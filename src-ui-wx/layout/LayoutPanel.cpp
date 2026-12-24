@@ -14605,7 +14605,7 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
     const bool isGroups = (tree == TreeListViewGroups);
     wxString& filterString = isGroups ? _groupFilterString : _filterString;
     wxFilterQuery& filterQuery = isGroups ? _groupFilterQuery : _filterQuery;
-    std::vector<wxString>& unfilteredRows = isGroups ? _unfilteredGroupRows : _unfilteredModelRows;
+    TreeFilterState& state = isGroups ? _groupTreeFilterState : _modelTreeFilterState;
 
     const wxFilterQuery newQuery(text);
     bool changed = false;
@@ -14619,8 +14619,14 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
         }
     }
 
+    std::vector<std::list<std::string>> selection;
+    if (tree == ActiveModelTree()) {
+        selection = GetSelectedTreeModelPaths();
+        selection.insert(selection.end(), _selectionHiddenByFilter.begin(), _selectionHiddenByFilter.end());
+    }
     if (filterString.IsEmpty()) {
-        unfilteredRows = LayoutUtils::GetTreeRowsInView(tree);
+        state.rowsInView = LayoutUtils::GetTreeRowsInView(tree);
+        state.selection = selection;
     }
     filterString = text;
     filterQuery = newQuery;
@@ -14628,17 +14634,13 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
         return;
     }
 
-    std::vector<std::list<std::string>> selection;
-    if (tree == ActiveModelTree()) {
-        selection = GetSelectedTreeModelPaths();
-        selection.insert(selection.end(), _selectionHiddenByFilter.begin(), _selectionHiddenByFilter.end());
-    }
     std::list<std::string> expanded;
     for (wxTreeListItem item = tree->GetFirstChild(tree->GetRootItem()); item.IsOk(); item = tree->GetNextSibling(item)) {
         if (tree->IsExpanded(item)) {
             expanded.push_back(tree->GetItemText(item));
         }
     }
+    expanded.splice(expanded.end(), state.hiddenExpanded);
 
     _applyingTreeFilter = true;
     wxDataViewModel* internalModel = isGroups ? TreeListGroupsInternalModel : TreeListMiewInternalModel;
@@ -14661,6 +14663,13 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
     }
     ThawTreeListView(tree, internalModel, toExpand, sortState);
     RefreshCollabBadges();
+
+    if (!text.IsEmpty()) {
+        state.hiddenExpanded = expanded;
+        for (wxTreeListItem item = tree->GetFirstChild(tree->GetRootItem()); item.IsOk(); item = tree->GetNextSibling(item)) {
+            state.hiddenExpanded.remove(tree->GetItemText(item).ToStdString());
+        }
+    }
 
     wxTreeListItem firstSelected;
     std::vector<std::list<std::string>> hidden;
@@ -14689,9 +14698,10 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
         _selectionHiddenByFilter = std::move(hidden);
     }
     if (text.IsEmpty()) {
-        LayoutUtils::ShowTreeRows(tree, unfilteredRows);
+        LayoutUtils::ShowTreeRows(tree, state.rowsInView);
     }
-    if (firstSelected.IsOk()) {
+    const bool sameSelection = std::is_permutation(selection.begin(), selection.end(), state.selection.begin(), state.selection.end());
+    if (firstSelected.IsOk() && (!text.IsEmpty() || !sameSelection)) {
         tree->EnsureVisible(firstSelected);
     }
 }

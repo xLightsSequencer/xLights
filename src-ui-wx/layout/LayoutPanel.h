@@ -880,13 +880,19 @@ class LayoutPanel: public wxPanel
         wxString _filterString;
         wxFilterQuery _filterQuery;
         FilterDelay _modelFilterDelay{ [this] { ApplyModelFilter(); } };
-        std::vector<wxString> _unfilteredModelRows; // in view when the filter began
+        // What a filter disturbs in a tree, to put it back when the filter is cleared.
+        struct TreeFilterState {
+            std::vector<wxString> rowsInView;                // when the filter began
+            std::vector<std::list<std::string>> selection;   // when the filter began
+            std::list<std::string> hiddenExpanded;           // expanded rows the filter took out
+        };
+        TreeFilterState _modelTreeFilterState;
 
         wxSearchCtrl* GroupFilterCtrl = nullptr;
         wxString _groupFilterString;
         wxFilterQuery _groupFilterQuery;
         FilterDelay _groupFilterDelay{ [this] { ApplyGroupFilter(); } };
-        std::vector<wxString> _unfilteredGroupRows;
+        TreeFilterState _groupTreeFilterState;
 
         bool _applyingTreeFilter = false;
         // Selected rows the filter took out of the tree, selected again when

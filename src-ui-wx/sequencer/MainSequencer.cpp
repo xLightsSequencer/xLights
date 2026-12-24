@@ -2453,12 +2453,14 @@ void MainSequencer::CloseSeqFilterPanel(const std::string& scrollToModel)
 int MainSequencer::FindFirstModelRow(const std::string& model) const
 {
     const int timingRows = mSequenceElements->GetNumberOfTimingRows();
+    int nested = -1; // inside an expanded group, used only if the model has no row of its own
     for (int i = timingRows; i < mSequenceElements->GetRowInformationSize(); ++i) {
-        if (mSequenceElements->GetRowInformation(i)->element->GetModelName() == model) {
-            return i - timingRows;
-        }
+        const Row_Information_Struct* ri = mSequenceElements->GetRowInformation(i);
+        if (ri->element->GetModelName() != model) continue;
+        if (ri->nestDepth == 0) return i - timingRows;
+        if (nested < 0) nested = i - timingRows;
     }
-    return -1;
+    return nested;
 }
 
 void MainSequencer::ResetSeqFilter()

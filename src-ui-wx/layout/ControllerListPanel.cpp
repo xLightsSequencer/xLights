@@ -386,6 +386,8 @@ void ControllerListPanel::UpdateControllerList() {
             expanded.insert(_tree->GetItemText(item, 0).ToStdString());
         }
     }
+    expanded.merge(_expandedHiddenByFilter);
+    _expandedHiddenByFilter.clear();
 
     _rebuildingTree = true;
     _tree->Freeze();
@@ -395,6 +397,9 @@ void ControllerListPanel::UpdateControllerList() {
         if (!ControllerMatchesFilter(it)) {
             if (std::find(selections.begin(), selections.end(), it->GetName()) != selections.end()) {
                 _selectionHiddenByFilter.push_back(it->GetName());
+            }
+            if (expanded.count(it->GetName())) {
+                _expandedHiddenByFilter.insert(it->GetName());
             }
             continue;
         }
@@ -552,6 +557,7 @@ void ControllerListPanel::ApplyControllerFilter() {
     const auto before = visible();
     if (_controllerFilterString.IsEmpty()) {
         _unfilteredRows = LayoutUtils::GetTreeRowsInView(_tree);
+        _unfilteredSelection = GetSelectedControllerNames();
     }
     _controllerFilterString = text;
     _controllerFilterQuery = wxFilterQuery(text);
@@ -564,7 +570,8 @@ void ControllerListPanel::ApplyControllerFilter() {
         LayoutUtils::ShowTreeRows(_tree, _unfilteredRows);
     }
     const auto selected = GetSelectedControllerNames();
-    if (!selected.empty()) {
+    const bool sameSelection = std::is_permutation(selected.begin(), selected.end(), _unfilteredSelection.begin(), _unfilteredSelection.end());
+    if (!selected.empty() && (!text.IsEmpty() || !sameSelection)) {
         LayoutUtils::ShowTreeRows(_tree, { selected.front() });
     }
 }
