@@ -371,8 +371,8 @@ void KeyBindingEditDialog::ShowSelected() {
     if (type == "EFFECT" && !Choice_Effect->SetStringSelection(FromUTF8(b->GetEffectName()))) {
         Choice_Effect->SetSelection(wxNOT_FOUND);
     }
-    if (type == "PRESET" && !Choice_Preset->SetStringSelection(FromUTF8(b->GetEffectName()))) {
-        Choice_Preset->SetSelection(wxNOT_FOUND);
+    if (type == "PRESET") {
+        Choice_Preset->SetSelection(Choice_Preset->FindString(FromUTF8(b->GetEffectName()), true)); // presets can differ only in case
     }
     TextCtrl_Settings->ChangeValue(b == nullptr ? wxString() : FromUTF8(b->GetEffectString()));
     StaticText_Effect->Show(type == "EFFECT");
