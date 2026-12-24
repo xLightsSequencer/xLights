@@ -12,9 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
-    -enh (ryanbuzzanca)          Sequencer: Reset to Defaults, and a show with no saved perspective,
-                                 give Color, Layer Blending, Layer Settings and Effect Settings a
-                                 useful size for the window. Saved perspectives are unchanged
+    -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
+                                 Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
                                  cut off on macOS
 

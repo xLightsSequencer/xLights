@@ -290,6 +290,14 @@ wxString xLightsFrame::DefaultSequencerPerspective() const
     return perspective;
 }
 
+void xLightsFrame::LoadDefaultSequencerPerspective()
+{
+    m_mgr->LoadPerspective(DefaultSequencerPerspective(), false);
+    m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
+    m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
+    m_mgr->GetPane("DisplayElements").MaximizeButton(true);
+}
+
 void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
 {
     // Both tabs get reset, not just the one that happens to be in front -- a
@@ -299,10 +307,7 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
     }
 
     if (m_mgr != nullptr && !_defaultSequencerPerspective.empty()) {
-        m_mgr->LoadPerspective(DefaultSequencerPerspective(), false);
-        m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
-        m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
-        m_mgr->GetPane("DisplayElements").MaximizeButton(true);
+        LoadDefaultSequencerPerspective();
         if (Notebook1->GetSelection() != NEWSEQUENCER) {
             // Off the Sequencer tab the floating panes are stashed in
             // savedPaneShown; drop the stash or returning to the tab would
@@ -372,13 +377,9 @@ void xLightsFrame::InitSequencer()
         return;
     }
 
-    if (_newDefaultPerspective && mCurrentPerpective != nullptr) {
-        // The window may have been resized or maximized since the show was loaded.
-        mCurrentPerpective->settings = BuildPerspectiveSettings(DefaultSequencerPerspective()).ToStdString();
-    }
-    _newDefaultPerspective = false;
-    if (mCurrentPerpective != nullptr) {
-        _sequencerArranged = true;
+    if (mCurrentPerpective == nullptr && !_sequencerArranged) {
+        LoadDefaultSequencerPerspective();
+        m_mgr->Update();
     }
 
     // if we have a saved perspective on this machine then make that the current one
@@ -407,6 +408,7 @@ void xLightsFrame::InitSequencer()
         DoLoadPerspective(mCurrentPerpective);
     }
 
+    _sequencerArranged = true;
     mSequencerInitialize = true;
     _housePreviewPanel->GetModelPreview()->InitializePreview(mBackgroundImage, mBackgroundBrightness, mBackgroundAlpha, GetDisplay2DCenter0());
     _housePreviewPanel->GetModelPreview()->SetScaleBackgroundImage(mScaleBackgroundImage);
@@ -425,12 +427,11 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
     
 
     mCurrentPerpective = nullptr;
-    _newDefaultPerspective = _perspectives.empty() && !_sequencerArranged;
     if (_perspectives.empty()) {
         _currentPerspectiveName = "Default Perspective";
         Perspective pv;
         pv.name = "Default Perspective";
-        wxString perspective = BuildPerspectiveSettings(_newDefaultPerspective ? DefaultSequencerPerspective() : SaveSequencerPerspective());
+        wxString perspective = BuildPerspectiveSettings();
         pv.settings = perspective.ToStdString();
         pv.version = "3.0";
         CapturePerspectiveViewSettings(pv);
@@ -3870,16 +3871,15 @@ wxString xLightsFrame::SaveSequencerPerspective()
 
 wxString xLightsFrame::BuildPerspectiveSettings()
 {
-    return BuildPerspectiveSettings(SaveSequencerPerspective());
-}
-
-wxString xLightsFrame::BuildPerspectiveSettings(wxString sequencer)
-{
+    // Until the Sequencer tab has been arranged, m_mgr only holds the sizes from
+    // a window that was not at its real size yet.  Leave that half empty instead
+    // of saving them; DoLoadPerspective then uses the default for the window.
+    wxString sequencer = _sequencerArranged ? SaveSequencerPerspective() : wxString();
     wxString layout = layoutPanel != nullptr ? layoutPanel->GetLayoutPerspective() : wxString();
     if (layout.empty()) {
         return sequencer;
     }
-    if (!sequencer.EndsWith("|")) {
+    if (!sequencer.empty() && !sequencer.EndsWith("|")) {
         sequencer += "|";
     }
     return sequencer + PERSPECTIVE_LAYOUT_SEP + layout;
@@ -3915,7 +3915,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
         UnsavedRgbEffectsChanges = true;
         mCurrentPerpective = perspective;
     }
-    if (settings.size() == 0) {
+    if (perspective->settings.empty()) {
         SyncFloatingPanePositions();
         wxString combined = BuildPerspectiveSettings();
         SplitPerspectiveSettings(combined, settings, layoutSettings);
@@ -3925,11 +3925,15 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
         spdlog::debug("Saved perspective.");
         LogPerspective(settings);
     }
+    if (settings.empty()) {
+        settings = DefaultSequencerPerspective();
+    }
     spdlog::debug("Loading perspective {}", name.ToStdString());
     PushTraceContext();
     AddTraceMessage(settings);
     LogPerspective(settings);
     m_mgr->LoadPerspective(settings, true);
+    _sequencerArranged = true;
     PopTraceContext();
 
     //perspectives may have been saved without the maximize button flag, we'll
