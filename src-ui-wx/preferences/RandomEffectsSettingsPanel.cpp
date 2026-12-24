@@ -9,13 +9,11 @@
  **************************************************************/
 
 #include "RandomEffectsSettingsPanel.h"
+#include "PreferencesLayout.h"
 
-//(*InternalHeaders(RandomEffectsSettingsPanel)
 #include <wx/intl.h>
 #include <wx/sizer.h>
-#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/preferences.h>
 #include <wx/statbmp.h>
@@ -23,30 +21,13 @@
 #include "effects/RenderableEffect.h"
 #include "xLightsMain.h"
 
-//(*IdInit(RandomEffectsSettingsPanel)
-//*)
-
 BEGIN_EVENT_TABLE(RandomEffectsSettingsPanel,wxPanel)
-	//(*EventTable(RandomEffectsSettingsPanel)
-	//*)
 END_EVENT_TABLE()
 
 RandomEffectsSettingsPanel::RandomEffectsSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id,const wxPoint& pos,const wxSize& size) : frame(f)
 {
-	//(*Initialize(RandomEffectsSettingsPanel)
-	wxStaticText* StaticText1;
-
 	Create(parent, id, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("id"));
-	MainSizer = new wxFlexGridSizer(0, 1, 0, 0);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Select Effects for Generate Random"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	MainSizer->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	EffectsGridSizer = new wxFlexGridSizer(0, 4, 0, 0);
-	MainSizer->Add(EffectsGridSizer, 1, wxALL|wxEXPAND, 0);
-	SetSizer(MainSizer);
-	MainSizer->Fit(this);
-	MainSizer->SetSizeHints(this);
-	//*)
-
+    auto* effects = new wxFlexGridSizer(0, 4, FromDIP(8), FromDIP(20));
     const wxArrayString &selected = frame->RandomEffectsToUse();
     for (int i = 0; i < (int)frame->GetEffectManager().size(); i++) {
         RenderableEffect* eff = frame->GetEffectManager()[i];
@@ -54,32 +35,25 @@ RandomEffectsSettingsPanel::RandomEffectsSettingsPanel(wxWindow* parent, xLights
         bool checked = selected.Index(n) >= 0;
         wxWindowID id = wxNewId();
 
-        wxBoxSizer* rowSizer = new wxBoxSizer(wxHORIZONTAL);
-
-        wxCheckBox *cb = new wxCheckBox(this, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, n);
+        auto* rowSizer = new wxBoxSizer(wxHORIZONTAL);
+        rowSizer->Add(new wxStaticBitmap(this, wxID_ANY, EffectIconCache::GetEffectIcon(eff, 16)), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        auto* cb = new wxCheckBox(this, id, n, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, n);
         cb->SetValue(checked);
-        rowSizer->Add(cb, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
-
-        wxStaticBitmap* icon = new wxStaticBitmap(this, wxID_ANY, EffectIconCache::GetEffectIcon(eff, 16));
-        rowSizer->Add(icon, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
-
-        wxStaticText* label = new wxStaticText(this, wxID_ANY, n);
-        rowSizer->Add(label, 0, wxALIGN_CENTER_VERTICAL, 0);
+        rowSizer->Add(cb, 0, wxALIGN_CENTER_VERTICAL);
 
         _effectCheckBoxes.push_back(cb);
-        EffectsGridSizer->Add(rowSizer, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+        effects->Add(rowSizer, 0, wxALIGN_CENTER_VERTICAL);
         Connect(id,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&RandomEffectsSettingsPanel::OnEffectCheckBoxClick);
     }
-    EffectsGridSizer->Layout();
-    MainSizer->Layout();
-    MainSizer->Fit(this);
-    MainSizer->SetSizeHints(this);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Effects Used by Generate Random"));
+    layout.AddWide(effects);
+    layout.Finish();
 }
 
 RandomEffectsSettingsPanel::~RandomEffectsSettingsPanel()
 {
-	//(*Destroy(RandomEffectsSettingsPanel)
-	//*)
 }
 
 bool RandomEffectsSettingsPanel::TransferDataToWindow() {

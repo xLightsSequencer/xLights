@@ -18,6 +18,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
                                  be orthographic from any side (viewFrom, projection), and renders that left models out say so
     -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
+    -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
+                                 pages, and Check Sequence options are explained without hovering (#7721)
+    -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and names, and a misdrawn
+                                 highlight on the selected page (#7721)
+    -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
+                                 (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
+    -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
     -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50

@@ -1149,7 +1149,7 @@ struct ShowFolderSetupView: View {
                 Text("Select your show folder to get started")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Button("Configure Folders…") {
+                Button("Set Up Show Folder…") {
                     showFolderConfig = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -1342,7 +1342,7 @@ struct SequencePickerView: View {
                         Button {
                             showFolderConfig = true
                         } label: {
-                            Image(systemName: "folder.badge.gearshape")
+                            Image(systemName: "folder.badge.gearshape").accessibilityLabel("Settings")
                         }
                     }
                 }

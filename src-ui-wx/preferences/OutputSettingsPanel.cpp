@@ -9,87 +9,52 @@
  **************************************************************/
 
 #include "OutputSettingsPanel.h"
+#include "PreferencesLayout.h"
 
-//(*InternalHeaders(OutputSettingsPanel)
 #include <wx/checkbox.h>
 #include <wx/choice.h>
-#include <wx/gbsizer.h>
 #include <wx/intl.h>
-#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/preferences.h>
 #include "xLightsMain.h"
 #include "utils/ip_utils.h"
 
-//(*IdInit(OutputSettingsPanel)
 const long OutputSettingsPanel::ID_CHECKBOX1 = wxNewId();
-const long OutputSettingsPanel::ID_STATICTEXT1 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE1 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE2 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE3 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE4 = wxNewId();
 const long OutputSettingsPanel::ID_CHOICE5 = wxNewId();
-//*)
 
 BEGIN_EVENT_TABLE(OutputSettingsPanel,wxPanel)
-	//(*EventTable(OutputSettingsPanel)
-	//*)
 END_EVENT_TABLE()
 
 OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWindowID id,const wxPoint& pos,const wxSize& size) : frame(f)
 {
-	//(*Initialize(OutputSettingsPanel)
-	wxGridBagSizer* GridBagSizer1;
-	wxStaticText* StaticText2;
-	wxStaticText* StaticText3;
-	wxStaticText* StaticText4;
-	wxStaticText* StaticText5;
-
 	Create(parent, id, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("id"));
-	GridBagSizer1 = new wxGridBagSizer(0, 0);
 	FrameSyncCheckBox = new wxCheckBox(this, ID_CHECKBOX1, _("Use Frame Sync"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	FrameSyncCheckBox->SetValue(false);
-	GridBagSizer1->Add(FrameSyncCheckBox, wxGBPosition(0, 0), wxGBSpan(1, 2), wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Force Local IP"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	GridBagSizer1->Add(StaticText1, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(this, wxID_ANY, _("Duplicate Frames to Suppress"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText2, wxGBPosition(2, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText3 = new wxStaticText(this, wxID_ANY, _("API Port"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText3, wxGBPosition(3, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	ForceLocalIPChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
 	ForceLocalIPChoice->SetSelection( ForceLocalIPChoice->Append(wxEmptyString) );
-	GridBagSizer1->Add(ForceLocalIPChoice, wxGBPosition(1, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	DuplicateSuppressChoice = new wxChoice(this, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
 	DuplicateSuppressChoice->SetSelection( DuplicateSuppressChoice->Append(_("None")) );
 	DuplicateSuppressChoice->Append(_("10"));
 	DuplicateSuppressChoice->Append(_("20"));
 	DuplicateSuppressChoice->Append(_("40"));
-	GridBagSizer1->Add(DuplicateSuppressChoice, wxGBPosition(2, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	xFadexScheduleChoice = new wxChoice(this, ID_CHOICE3, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE3"));
 	xFadexScheduleChoice->SetSelection( xFadexScheduleChoice->Append(_("Disabled")) );
 	xFadexScheduleChoice->Append(_("Port A (49913)"));
 	xFadexScheduleChoice->Append(_("Port B (49914)"));
-	GridBagSizer1->Add(xFadexScheduleChoice, wxGBPosition(3, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText4 = new wxStaticText(this, wxID_ANY, _("API Edit Approval"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText4, wxGBPosition(4, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	ApprovalChoice = new wxChoice(this, ID_CHOICE4, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE4"));
 	ApprovalChoice->SetSelection( ApprovalChoice->Append(_("Auto (web pages and other computers)")) );
 	ApprovalChoice->Append(_("Always"));
 	ApprovalChoice->Append(_("Never"));
 	ApprovalChoice->SetToolTip(_("Whether changes made through the automation API need your approval. Auto asks for web pages and other computers, and for programs on this computer that edit the open sequence or layout live (an edit session); the older commands from programs on this computer, such as addEffect or runScript, do not ask. Always asks for every program outside xLights. Never turns the prompts off and trusts every caller, including any web page open in your browser and, with API Access From set to \"Other computers too\", other computers: they can run the older commands (runScript, uploads) and read the replies. Auto is recommended. Scripts run inside xLights never ask."));
-	GridBagSizer1->Add(ApprovalChoice, wxGBPosition(4, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText5 = new wxStaticText(this, wxID_ANY, _("API Access From"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridBagSizer1->Add(StaticText5, wxGBPosition(5, 0), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	NetworkAccessChoice = new wxChoice(this, ID_CHOICE5, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE5"));
 	NetworkAccessChoice->SetSelection( NetworkAccessChoice->Append(_("This computer only")) );
 	NetworkAccessChoice->Append(_("Other computers too"));
 	NetworkAccessChoice->SetToolTip(_("Whether other computers on the network can reach the automation API. With \"This computer only\" it listens on 127.0.0.1."));
-	GridBagSizer1->Add(NetworkAccessChoice, wxGBPosition(5, 1), wxDefaultSpan, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(GridBagSizer1);
-	GridBagSizer1->Fit(this);
-	GridBagSizer1->SetSizeHints(this);
 
 	Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&OutputSettingsPanel::OnFrameSyncCheckBoxClick);
 	Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnForceLocalIPChoiceSelect);
@@ -97,7 +62,6 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	Connect(ID_CHOICE3,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnxFadexScheduleChoiceSelect);
 	Connect(ID_CHOICE4,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnApprovalChoiceSelect);
 	Connect(ID_CHOICE5,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnNetworkAccessChoiceSelect);
-	//*)
     
     std::string localIP = frame->_outputManager.GetGlobalForceLocalIP();
     auto ips = ip_utils::GetLocalIPs();
@@ -128,21 +92,27 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
     EnableSFXOutputCheckBox->SetToolTip(_("Off: xLights sends 0 to every flame, cold spark and CO2 model while outputting to lights, "
                                           "so a sequence can be tested with the machines connected. This only covers what xLights sends; "
                                           "a sequence played by FPP is not affected."));
-    GridBagSizer1->Add(EnableSFXOutputCheckBox, wxGBPosition(6, 0), wxGBSpan(1, 2), wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
     EnableSFXOutputCheckBox->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
             TransferDataFromWindow();
         }
     });
-    GridBagSizer1->Layout();
-    GridBagSizer1->Fit(this);
-    GridBagSizer1->SetSizeHints(this);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Lights"));
+    layout.AddRow(_("Force Local IP"), ForceLocalIPChoice);
+    layout.AddRow(_("Duplicate Frames to Suppress"), DuplicateSuppressChoice);
+    layout.AddCheckBox(FrameSyncCheckBox);
+    layout.AddCheckBox(EnableSFXOutputCheckBox);
+    layout.AddHeading(_("Automation API"));
+    layout.AddRow(_("API Port"), xFadexScheduleChoice);
+    layout.AddRow(_("API Access From"), NetworkAccessChoice);
+    layout.AddRow(_("API Edit Approval"), ApprovalChoice);
+    layout.Finish();
 }
 
 OutputSettingsPanel::~OutputSettingsPanel()
 {
-	//(*Destroy(OutputSettingsPanel)
-	//*)
 }
 
 bool OutputSettingsPanel::TransferDataFromWindow() {

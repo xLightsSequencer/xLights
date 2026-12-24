@@ -1056,6 +1056,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\OutputSettingsPanel.cpp" />
+    <ClCompile Include="..\src-ui-wx\preferences\PreferencesLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ViewSettingsPanel.cpp" />
@@ -1847,6 +1848,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\OutputSettingsPanel.h" />
+    <ClInclude Include="..\src-ui-wx\preferences\PreferencesLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ViewSettingsPanel.h" />

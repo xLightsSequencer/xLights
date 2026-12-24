@@ -1,4 +1,5 @@
 #include "ServicesPanel.h"
+#include "PreferencesLayout.h"
 
 #include "xLightsMain.h"
 #include "ai/chatGPT.h"
@@ -6,23 +7,16 @@
 #include "ai/PropertyGridBuilder.h"
 #include "ai/aiBase.h"
 
-//(*InternalHeaders(ServicesPanel)
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/app.h>
 
-//(*IdInit(ServicesPanel)
 const wxWindowID ServicesPanel::ID_PROPERYMANAGER_SERVICES = wxNewId();
-const wxWindowID ServicesPanel::ID_STATICTEXT1 = wxNewId();
 const wxWindowID ServicesPanel::ID_CHOICE_SERVICES = wxNewId();
 const wxWindowID ServicesPanel::ID_BUTTON_TEST = wxNewId();
-//*)
 
 BEGIN_EVENT_TABLE(ServicesPanel, wxPanel)
-//(*EventTable(ServicesPanel)
-//*)
 END_EVENT_TABLE()
 /*
 class EditableListCtrl : public wxListCtrl {
@@ -114,31 +108,26 @@ private:
 */
 ServicesPanel::ServicesPanel(wxWindow* parent, ServiceManager* sm, wxWindowID id, const wxPoint& pos, const wxSize& size) :
     m_serviceManager(sm) {
-	//(*Initialize(ServicesPanel)
-	wxBoxSizer* BoxSizer1;
-	wxFlexGridSizer* FlexGridSizer1;
-
 	Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
 	servicesGrid = new wxPropertyGrid(this,ID_PROPERYMANAGER_SERVICES,wxDefaultPosition,wxDefaultSize,wxPG_TOOLBAR|wxPG_SPLITTER_AUTO_CENTER|wxPG_DEFAULT_STYLE,_T("ID_PROPERYMANAGER_SERVICES"));
 	servicesGrid->SetMinSize(wxDLG_UNIT(this,wxSize(200,150)));
-	FlexGridSizer1->Add(servicesGrid, 1, wxALL|wxEXPAND, 5);
-	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-	StatictText1 = new wxStaticText(this, ID_STATICTEXT1, _("Select Service"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT, _T("ID_STATICTEXT1"));
-	BoxSizer1->Add(StatictText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ChoiceServicesTest = new wxChoice(this, ID_CHOICE_SERVICES, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_SERVICES"));
-	BoxSizer1->Add(ChoiceServicesTest, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	ChoiceServicesTest->SetMinSize(wxSize(FromDIP(150), -1)); // services enabled later are added to it
 	ButtonTest = new wxButton(this, ID_BUTTON_TEST, _("Test"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_TEST"));
 	ButtonTest->Disable();
-	BoxSizer1->Add(ButtonTest, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(BoxSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("AI Services"));
+    layout.AddWide(servicesGrid, true);
+    auto* test = new wxBoxSizer(wxHORIZONTAL);
+    test->Add(new wxStaticText(this, wxID_ANY, _("Select Service")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    test->Add(ChoiceServicesTest, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    test->Add(ButtonTest, 0, wxALIGN_CENTER_VERTICAL);
+    layout.AddWide(test);
+    layout.Finish();
 
 	Connect(ID_CHOICE_SERVICES, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&ServicesPanel::OnChoiceServicesTestSelect);
 	Connect(ID_BUTTON_TEST, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ServicesPanel::OnButtonTestClick);
-	//*)
     servicesGrid->SetPropertyAttributeAll(wxPG_BOOL_USE_CHECKBOX, true);
     servicesGrid->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&ServicesPanel::OnPropertyGridChange, 0, this);
 
@@ -156,9 +145,6 @@ ServicesPanel::ServicesPanel(wxWindow* parent, ServiceManager* sm, wxWindowID id
 
 ServicesPanel::~ServicesPanel()
 {
-	//(*Destroy(ServicesPanel)
-	//*)
-
     // Edits go straight into the services so Test can use them. Closing without
     // OK undoes the ones made since the last save.
     if (!wxPreferencesEditor::ShouldApplyChangesImmediately()) {

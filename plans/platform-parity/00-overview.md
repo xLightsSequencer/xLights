@@ -28,18 +28,18 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 08 Import & export | 54 | 12 | 48 | 2 | 3 | 11/13 effect-import formats work; exporters (.lcb/.vir/LSP/HLS) still trapped in desktop `TabConvert.cpp` |
 | 09 Render & playback | 65 | 11 | 19 | 9 | 12 | No render dependency tracking (stale effects); no per-model render progress; no FSEQ version selector |
 | 10 Presets, views, jukebox | 56 | 14 | 15 | 6 | 3 | Preset formats don't interchange; jukebox ported 2026-08-10; no workspace layouts |
-| 11 Preferences & shortcuts | 33 | 20 | 52 | 0 | 2 | No unified settings surface — 33 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
+| 11 Preferences & shortcuts | 36 | 20 | 50 | 1 | 2 | No unified settings surface — 36 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
 | 12 AI, automation, scripting | 57 | 11 | 3 | 97 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
 | 13 Tools, diagnostics, help | 58 | 14 | 12 | 5 | 6 | Light test & Check Sequence share core engines; gaps are targeting trees, report export, crash-time capture |
-| **Total (01–13)** | **1091** | **300** | **350** | **156** | **87** | |
+| **Total (01–13)** | **1094** | **300** | **348** | **157** | **87** | |
 
 Theme 11 additionally has 8 ➖ rows. Theme 14 (reverse parity) now has **50** 🔵 rows with a
 14-rank desktop-adoption shortlist. Theme 15 has 143 desktop cross-OS rows with no iPad status.
 
-**Parity index:** of the 1,741 rows where an iPad status is meaningful (✅+🟡+❌), **63%** are
+**Parity index:** of the 1,742 rows where an iPad status is meaningful (✅+🟡+❌), **63%** are
 at full parity and **80%** at full-or-partial. Counting partials at half weight the iPad sits
 at **≈71% of desktop**, with the shortfall concentrated in Layout depth (06), Import/Export
-writers (08), Preferences (11), and a long tail of small grid/file affordances. The 🚫 bucket (156) is dominated by one block: 108 automation verbs/endpoints iOS cannot host (theme 12).
+writers (08), Preferences (11), and a long tail of small grid/file affordances. The 🚫 bucket (157) is dominated by one block: 108 automation verbs/endpoints iOS cannot host (theme 12).
 
 **The structural headline:** the iPad is not a viewer. It creates 25/28 model types, runs all
 six discovery scanners, renders 53/57 effects with shared-core fidelity, imports 11 of 13
@@ -70,7 +70,7 @@ silently re-litigate them (originally recorded 2026-06-11; items 1–3 reviewed 
    thin bridge only. Low priority; slot opportunistically.
 3. **Settings: redo approved (2026-08-01, superseding the 2026-06-11 decline of a
    centralized dialog).** Some settings genuinely belong in a global settings surface; the
-   current placement (33 at-parity settings scattered across six unrelated surfaces) needs
+   current placement (36 at-parity settings scattered across six unrelated surfaces) needs
    cleanup, along with the drifted key naming.
 4. **AC toolbar cluster: DEFERRED to P3** — if demand surfaces, revisit as a *touch-first*
    design applying core AC render ops to the iPad's selection idioms, not a port of the
@@ -277,12 +277,12 @@ The ones that matter most:
 4. **GPU effect compute is near-parity by design** — `effects/vulkan/` mirrors
    `effects/metal/` effect-for-effect; divergence is *when acceleration is declined* — except
    **Windows ARM**, an unflagged third target with no Vulkan, no shaders, no SIMD.
-5. **Hidden-but-live preferences**: five controls hidden per-OS while the setting is read
+5. **Hidden-but-live preferences**: four controls hidden per-OS while the setting is read
    everywhere. Support advice of the form "uncheck X" is wrong on two OSes out of three.
 6. Per-subsystem splits — text rendering (CoreText / DirectWrite / FreeType), audio analysis
    rate (48k mac vs 44.1k elsewhere → timing marks differ per OS), audio speed-change
    (instant on mac, stalls elsewhere), controller ping (real ICMP only on Windows), video
-   decode HW-default (mac only), crash-bundle content, ML features (CoreML/ONNX/none),
+   decode backend, crash-bundle content, ML features (CoreML/ONNX/none),
    bundled-scripts location (12).
 7. The two divergence *mechanisms* to watch in review: `ExternalHooks.h` silent no-op stubs
    and `#ifdef` panel constructors hiding live settings.

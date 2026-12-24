@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-class wxBoxSizer;
 class wxButton;
 class wxCommandEvent;
 class wxDataViewEvent;
@@ -44,7 +43,6 @@ private:
     std::string GetRowName(unsigned int row) const;
 
     xLightsFrame* frame;
-    wxBoxSizer* _mainSizer = nullptr;
     wxDataViewListCtrl* _effectsToolbarList = nullptr;
     wxButton* _upButton = nullptr;
     wxButton* _downButton = nullptr;
