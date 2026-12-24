@@ -35,7 +35,7 @@
 														<cols>2</cols>
 														<object class="sizeritem">
 															<object class="wxButton" name="ID_BUTTON_Load" variable="Button_Load" member="yes">
-																<label>Load</label>
+																<label>Load Selection...</label>
 																<handler function="OnButton_LoadClick" entry="EVT_BUTTON" />
 															</object>
 															<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -44,7 +44,7 @@
 														</object>
 														<object class="sizeritem">
 															<object class="wxButton" name="ID_BUTTON_Save" variable="Button_Save" member="yes">
-																<label>Save</label>
+																<label>Save Selection...</label>
 																<handler function="OnButton_SaveClick" entry="EVT_BUTTON" />
 															</object>
 															<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -138,7 +138,7 @@
 												</object>
 											</object>
 										</object>
-										<label>Model</label>
+										<label>Pick on Model</label>
 									</object>
 									<object class="notebookpage">
 										<object class="wxPanel" name="ID_PANEL4" variable="Panel_Controllers" member="yes">

@@ -24,6 +24,7 @@
 #include <wx/dcclient.h>
 #include <wx/dcmemory.h>
 #include <wx/dcscreen.h>
+#include <wx/display.h>
 #include <wx/dnd.h>
 #include <wx/file.h>
 #include <wx/image.h>
@@ -1522,7 +1523,7 @@ public:
 
         _outline = false;
         if (_dragging && !printing) {
-            dc.SetBrush(wxColour(255, 255, 128));
+            dc.SetBrush(IsDarkMode() ? wxColour(100, 100, 0) : wxColour(255, 255, 128));
         } else if (mouse.x > portMargin && HitTest(adjustedMouse) != HITLOCATION::NONE && !printing) {
             _outline = true;
             dc.SetPen(wxPen(dc.GetPen().GetColour(), 3));
@@ -2251,6 +2252,17 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
     Connect(ID_SCROLLBAR3, wxEVT_SCROLL_CHANGED, (wxObjectEventFunction)&ControllerModelDialog::OnScrollBar_ModelsScrollChanged);
     //*)
 
+    auto* moreButton = new wxButton(Panel3, wxID_ANY, _("More..."));
+    moreButton->SetToolTip(_("Print, save as a spreadsheet or remove all models. Right-click a model or port for its own commands."));
+    moreButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        EnsureModelsCurrent();
+        ShowControllerMenu(nullptr);
+    });
+    moreButton->Bind(wxEVT_KEY_DOWN, &ControllerModelDialog::OnKeyDown, this);
+    moreButton->MoveAfterInTabOrder(Slider_Font_Scale);
+    TextCtrl_Check->SetMinSize(FromDIP(wxSize(-1, 100)));
+    Slider_Font_Scale->GetContainingSizer()->Add(moreButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(5));
+
     // Reset the static visualizer filter to empty on every dialog construction
     // so a stale value from a previous dialog session can't carry over and
     // unexpectedly dim models on the newly-opened visualizer. The SearchCtrl
@@ -2283,9 +2295,15 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
 
     wxSize panel4Size = wxSize(std::max((int)(LEFT_RIGHT_MARGIN + HORIZONTAL_SIZE + LEFT_RIGHT_MARGIN + ScrollBar_Models->GetSize().GetWidth() + 10), (int)CheckBox_HideOtherControllerModels->GetSize().GetWidth()), -1);
     Panel4->SetMinSize(panel4Size);
-    SetMinSize(wxSize(800, 400));
-    SetSize(wxSize(1200, 800));
-    SplitterWindow1->SetSashPosition(1000);
+    wxSize const screen = wxDisplay(this).GetClientArea().GetSize();
+    wxSize minimum = FromDIP(wxSize(640, 400));
+    minimum.DecTo(screen);
+    SetMinSize(minimum);
+    wxSize initial = FromDIP(wxSize(1200, 800));
+    initial.DecTo(screen);
+    SetSize(initial);
+    int const defaultSash = GetClientSize().GetWidth() - std::max(panel4Size.GetWidth(), FromDIP(200));
+    SplitterWindow1->SetSashPosition(defaultSash);
 
     if (_cud == nullptr) {
         spdlog::critical("ControllerModelDialog created with no ControllerUploadData ... this is not going to end well.");
@@ -2298,7 +2316,7 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
         Slider_Font_Scale->SetValue(config->ReadLong("ControllerModelFontScale", 15));
         _scale = Slider_Box_Scale->GetValue() / 10.0;
 
-        SplitterWindow1->SetSashPosition(config->ReadLong("ControllerModelSashPosition", 1000));
+        SplitterWindow1->SetSashPosition(config->ReadLong("ControllerModelSashPosition", defaultSash));
 
         wxPoint loc;
         wxSize sz;
@@ -2330,7 +2348,7 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
         // If you are doing auto layout then all models must have controller name set ... this may much up model chaining but it has to be done
         // or things will get funky
         if (_cud->SetAllModelsToControllerName(_controller->GetName())) {
-            wxMessageBox("At least one model had to have its controller name set because you are using Auto Layout. This may have mucked up the order of model chaining on some ports and you will need to fix that up here.", wxEmptyString, 5, parent);
+            wxMessageBox("This controller uses Auto Layout, so the models on its ports have been assigned to it. That can change the order of the models on a port. Check the order here and correct it if needed.", "Models Assigned to This Controller", wxOK | wxICON_INFORMATION | wxCENTER, parent);
             changed = true;
         }
     } else {
@@ -2848,7 +2866,7 @@ void ControllerModelDialog::OnPopupCommand(wxCommandEvent& event)
     } else if (id == CONTROLLERModel_SAVE_CSV) {
         SaveCSV();
     } else if (id == CONTROLLER_REMOVEALLMODELS) {
-        if (wxMessageBox("Are you sure You want to remove all the models from this Controller?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+        if (wxMessageBox("Remove all the models from this controller? The models stay in the layout.", "Remove All Models", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION | wxCENTER, this) == wxNO) {
             return;
         }
         spdlog::debug("removing all models from controller.");
@@ -3105,23 +3123,23 @@ namespace
 }
 
 ControllerModelPrintPreviewDialog::ControllerModelPrintPreviewDialog(ControllerModelDialog* owner, wxWindow* parent, const wxString& title) :
-    wxDialog(parent, wxID_ANY, title, wxDefaultPosition, wxSize(900, 760), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    wxDialog(parent, wxID_ANY, title, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _owner(owner)
 {
     wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
 
     wxBoxSizer* toolbar = new wxBoxSizer(wxHORIZONTAL);
-    toolbar->Add(new wxStaticText(this, wxID_ANY, "Print Box Size:"), 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    toolbar->Add(new wxStaticText(this, wxID_ANY, "Size on page"), 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
     // Print scale range is 0-1 with 0.1 precision; wxSlider is integer-only,
     // so the internal range is scaled up by 10 (0-10) and converted below.
     _boxSizeSlider = new wxSlider(this, wxID_ANY, std::lround(std::clamp(_owner->GetPrintScale(), 0.0, 1.0) * 10), 0, 10,
-                                   wxDefaultPosition, wxSize(200, -1));
-    _boxSizeSlider->SetToolTip("Print Box Size");
-    toolbar->Add(_boxSizeSlider, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+                                   wxDefaultPosition, FromDIP(wxSize(150, -1)));
+    _boxSizeSlider->SetToolTip("How big the ports and models are printed");
+    toolbar->Add(_boxSizeSlider, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
     wxButton* fitButton = new wxButton(this, wxID_ANY, "Fit to Page");
-    toolbar->Add(fitButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    toolbar->Add(fitButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
 
-    toolbar->Add(new wxStaticText(this, wxID_ANY, "Paper:"), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
+    toolbar->Add(new wxStaticText(this, wxID_ANY, "Paper"), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, FromDIP(6));
     _paperChoice = new wxChoice(this, wxID_ANY);
     int paperSel = 0;
     for (size_t i = 0; i < PRINT_PAPER_SIZE_OPTION_COUNT; ++i) {
@@ -3131,31 +3149,38 @@ ControllerModelPrintPreviewDialog::ControllerModelPrintPreviewDialog(ControllerM
         }
     }
     _paperChoice->SetSelection(paperSel);
-    toolbar->Add(_paperChoice, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    toolbar->Add(_paperChoice, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
 
     _orientationChoice = new wxChoice(this, wxID_ANY);
     _orientationChoice->Append("Portrait");
     _orientationChoice->Append("Landscape");
     _orientationChoice->SetSelection(_owner->GetPrintOrientation() == wxLANDSCAPE ? 1 : 0);
-    toolbar->Add(_orientationChoice, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
-
-    toolbar->AddStretchSpacer();
-    wxButton* printButton = new wxButton(this, wxID_ANY, "Print...");
-    toolbar->Add(printButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
-    wxButton* closeButton = new wxButton(this, wxID_CANCEL, "Close");
-    toolbar->Add(closeButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    toolbar->Add(_orientationChoice, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(6));
     topSizer->Add(toolbar, 0, wxEXPAND);
 
     _canvas = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SUNKEN);
-    _canvas->SetBackgroundColour(*wxLIGHT_GREY);
+    _canvas->SetBackgroundColour(LightOrMediumGrey());
     _bitmapCtrl = new wxStaticBitmap(_canvas, wxID_ANY, wxBitmap());
     wxBoxSizer* canvasSizer = new wxBoxSizer(wxVERTICAL);
-    canvasSizer->Add(_bitmapCtrl, 0, wxALL, 10);
+    canvasSizer->Add(_bitmapCtrl, 0, wxALL, FromDIP(10));
     _canvas->SetSizer(canvasSizer);
     _canvas->SetScrollRate(20, 20);
-    topSizer->Add(_canvas, 1, wxEXPAND | wxALL, 2);
+    _canvas->SetMinSize(FromDIP(wxSize(400, 200)));
+    topSizer->Add(_canvas, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
 
-    SetSizer(topSizer);
+    wxButton* printButton = new wxButton(this, wxID_ANY, "Print...");
+    wxStdDialogButtonSizer* buttons = new wxStdDialogButtonSizer();
+    buttons->SetAffirmativeButton(printButton);
+    buttons->SetCancelButton(new wxButton(this, wxID_CANCEL, "Close"));
+    buttons->Realize();
+    printButton->SetDefault();
+    topSizer->Add(buttons, 0, wxEXPAND | wxALL, FromDIP(6));
+
+    SetSizerAndFit(topSizer);
+    wxSize initial = FromDIP(wxSize(900, 760));
+    initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(initial);
+    CentreOnParent();
 
     // wxEVT_SLIDER (rather than wxEVT_SCROLL_CHANGED) so dragging updates the
     // preview live - cheap here since this just repaints a bitmap in place,
@@ -5020,7 +5045,11 @@ void ControllerModelDialog::OnPanelControllerRightDown(wxMouseEvent& event)
     wxPoint mouse = event.GetPosition();
     wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
     mouse += wxPoint(0, GetScrollPosition(PanelController).y);
+    ShowControllerMenu(GetControllerCMObjectAt(mouse, adjustedMouse));
+}
 
+void ControllerModelDialog::ShowControllerMenu(BaseCMObject* cm)
+{
     wxMenu mnu;
     mnu.Append(CONTROLLERModel_PRINT_PREVIEW, "Print...");
     mnu.Append(CONTROLLERModel_SAVE_CSV, "Save As Spreadsheet...");
@@ -5032,7 +5061,6 @@ void ControllerModelDialog::OnPanelControllerRightDown(wxMouseEvent& event)
         mnu.Append(CONTROLLER_ADDSERIALPORT, "Add Serial Adapter Port...");
     }
 
-    BaseCMObject* cm = GetControllerCMObjectAt(mouse, adjustedMouse);
     if (cm != nullptr) {
         cm->AddRightClickMenu(mnu, this);
     }

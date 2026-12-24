@@ -363,7 +363,7 @@ void FPPUploadProgressDialog::finish(bool wasCancelled, int returnCode, bool sta
 
 void FPPUploadProgressDialog::RequestCancel()
 {
-    CancelButton->SetLabelText("Canceling...");
+    CancelButton->SetLabelText(_("Cancelling..."));
     CancelButton->Enable(false);
     cancelled = true;
 }
@@ -378,7 +378,7 @@ wxGauge *FPPUploadProgressDialog::addGauge(const std::string &name) {
     scrolledWindowSizer->Add(label,1, wxALL |wxEXPAND,3);
     wxGauge *g = new wxGauge(scrolledWindow, wxID_ANY, 100);
     g->SetValue(0);
-    g->SetMinSize(wxSize(200, -1));
+    g->SetMinSize(FromDIP(wxSize(200, -1)));
     scrolledWindowSizer->Add(g, 1, wxALL |wxEXPAND,3);
     g->SetRange(1000);
     return g;

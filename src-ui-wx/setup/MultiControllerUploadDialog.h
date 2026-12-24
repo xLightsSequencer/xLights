@@ -10,14 +10,12 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(MultiControllerUploadDialog)
 #include <wx/button.h>
 #include <wx/dialog.h>
 #include <wx/listctrl.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
-//*)
 
 #include <wx/checkbox.h>
 #include <wx/srchctrl.h>
@@ -40,6 +38,7 @@ class MultiControllerUploadDialog : public wxDialog
 	std::vector<int> _rows; // list row -> index into _controllers
 	wxSearchCtrl* _filterCtrl = nullptr;
 	wxCheckBox* _selectAllCB = nullptr;
+	wxButton* _selectButton = nullptr;
 	wxTimer _filterTimer;
 	bool _rebuilding = false;
 	ControllerTree::ControllerLedIcons _pingIcons;
@@ -55,29 +54,21 @@ class MultiControllerUploadDialog : public wxDialog
 	void CheckRow(long row, bool checked);
 	long RowForController(int idx) const;
 	void UpdateSelectAll();
+	void ShowSelectMenu();
+	void ShowLog();
 
 public:
 
 	MultiControllerUploadDialog(wxWindow* parent, wxWindowID id = wxID_ANY, const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize);
 	virtual ~MultiControllerUploadDialog();
 
-	//(*Declarations(MultiControllerUploadDialog)
-	wxButton* Button_Cancel;
-	wxButton* Button_Upload;
-	wxListCtrl* ListCtrl_Controllers;
-	wxStaticText* StaticText1;
-	wxTextCtrl* TextCtrl_Log;
-	//*)
+	wxButton* Button_Cancel = nullptr;
+	wxButton* Button_Upload = nullptr;
+	wxListCtrl* ListCtrl_Controllers = nullptr;
+	wxStaticText* StaticText1 = nullptr;
+	wxTextCtrl* TextCtrl_Log = nullptr;
 
 protected:
-
-	//(*Identifiers(MultiControllerUploadDialog)
-	static const long ID_STATICTEXT1;
-	static const long ID_LISTCTRL_CONTROLLERS;
-	static const long ID_BUTTON1;
-	static const long ID_BUTTON2;
-	static const long ID_TEXTCTRL1;
-	//*)
 
 	static const long ID_MCU_SELECTALL;
 	static const long ID_MCU_SELECTNONE;
@@ -90,16 +81,12 @@ protected:
 
 private:
 
-	//(*Handlers(MultiControllerUploadDialog)
 	void OnButton_UploadClick(wxCommandEvent& event);
 	void OnButton_CancelClick(wxCommandEvent& event);
 	void OnListCtrl_ControllersItemChecked(wxListEvent& event);
-	//*)
 
-	void OnListRClick(wxContextMenuEvent& event);
 	void OnPopup(wxCommandEvent& event);
     void OnProxyPopup(wxCommandEvent& event);
     void SaveChecked();
     void LoadChecked();
-	DECLARE_EVENT_TABLE()
 };

@@ -71,7 +71,7 @@ class PixelTestDialog: public wxDialog
         wxSearchCtrl* SearchCtrl_ModelGroups = nullptr;
         wxSearchCtrl* SearchCtrl_Models = nullptr;
         wxSearchCtrl* SearchCtrl_Controllers = nullptr;
-        // The "Model" tab uses a dropdown, not a tree; this box filters the
+        // The "Pick on Model" tab uses a dropdown, not a tree; this box filters the
         // dropdown's entries against the full model list below.
         wxSearchCtrl* SearchCtrl_VisualModel = nullptr;
         std::vector<std::string> _visualModelNames;

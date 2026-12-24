@@ -11,6 +11,7 @@
 #include <wx/choicdlg.h>
 #include <wx/msgdlg.h>
 #include <wx/dcclient.h>
+#include <wx/display.h>
 #include <wx/settings.h>
 #include <wx/wupdlock.h>
 
@@ -163,7 +164,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	wxFlexGridSizer* FlexGridSizer4;
 	wxStaticText* StaticText3;
 
-	Create(parent, wxID_ANY, _("FPP Upload"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
+	Create(parent, wxID_ANY, _("FPP Connect"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
 	SetMinSize(wxSize(800,-1));
 	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer1->AddGrowableCol(0);
@@ -184,8 +185,8 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	StaticText1 = new wxStaticText(Panel1, ID_STATICTEXT1, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
 	FlexGridSizer3->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	ChoiceFilter = new wxChoice(Panel1, ID_CHOICE_FILTER, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_FILTER"));
-	ChoiceFilter->SetSelection( ChoiceFilter->Append(_("Recursive Search")) );
-	ChoiceFilter->Append(_("Only Current Directory"));
+	ChoiceFilter->SetSelection( ChoiceFilter->Append(_("Include Subfolders")) );
+	ChoiceFilter->Append(_("This Folder Only"));
 	FlexGridSizer3->Add(ChoiceFilter, 1, wxALL|wxEXPAND, 5);
 	StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Folder:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
 	FlexGridSizer3->Add(StaticText2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
@@ -210,7 +211,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	FlexGridSizer4->AddGrowableRow(0);
 	AddFPPButton = new wxButton(this, ID_BUTTON1, _("Add FPP"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
 	FlexGridSizer4->Add(AddFPPButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ReDiscover = new wxButton(this, ID_BUTTON2, _("Re-Discover"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
+	ReDiscover = new wxButton(this, ID_BUTTON2, _("Search Again"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
 	FlexGridSizer4->Add(ReDiscover, 1, wxALL, 5);
 	CheckBox_OnlyConfigured = new wxCheckBox(this, ID_CHECKBOX_ONLYCONFIGURED, _("Only Show Configured FPPs"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_ONLYCONFIGURED"));
 	CheckBox_OnlyConfigured->SetValue(false);
@@ -218,7 +219,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	FlexGridSizer4->Add(CheckBox_OnlyConfigured, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText3 = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer4->Add(StaticText3, 1, wxALL|wxEXPAND, 5);
-	KeepWinOpen = new wxCheckBox(this, ID_CHECKBOX1, _("Keep Open"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+	KeepWinOpen = new wxCheckBox(this, ID_CHECKBOX1, _("Keep open after upload"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	KeepWinOpen->SetValue(false);
 	FlexGridSizer4->Add(KeepWinOpen, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Upload = new wxButton(this, ID_BUTTON_Upload, _("Upload"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Upload"));
@@ -239,6 +240,10 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	Connect(wxID_CANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnCancelButtonClick);
 	//*)
 
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(100));
+    FPPInstanceList->SetMinSize(FromDIP(wxSize(740, 100)));
+    Button_Upload->SetDefault();
+
     FPPInstanceList->Bind(wxEVT_PAINT, &FPPConnectDialog::OnInstanceListPaint, this);
 
     ShowDirLabel->SetFont(ShowDirLabel->GetFont().Bold());
@@ -248,7 +253,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
                                                 wxDefaultPosition, wxDefaultSize,
                                                 wxTL_CHECKBOX | wxTL_MULTIPLE, "ID_TREELISTVIEW_SEQUENCES");
     Connect(CheckListBox_Sequences->GetId(), wxEVT_TREELIST_ITEM_CHECKED, (wxObjectEventFunction)&FPPConnectDialog::OnSequenceListToggled);
-    CheckListBox_Sequences->SetMinSize(wxSize(-1, 100));
+    CheckListBox_Sequences->SetMinSize(FromDIP(wxSize(-1, 100)));
     CheckListBox_Sequences->AppendColumn("Sequence", wxCOL_WIDTH_AUTOSIZE,
                                          wxALIGN_LEFT,
                                          wxCOL_RESIZABLE | wxCOL_SORTABLE);
@@ -353,7 +358,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     FlexGridSizer1->Fit(this);
     FlexGridSizer1->SetSizeHints(this);
 
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsFPPConnectPos", sz, loc);
     if (loc.x != -1) {
@@ -363,12 +368,16 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
             sz.SetHeight(300);
         SetPosition(loc);
         SetSize(sz);
+    } else {
+        wxSize initial = FromDIP(wxSize(1200, 760));
+        initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(initial);
+        CentreOnParent();
     }
+    Layout();
     int h = config->ReadLong("FPPConnectSashPosition", 0);
     if (h == 0) {
-        SplitterWindow1->GetSize().GetHeight();
-        h *= 33;
-        h /= 100;
+        h = SplitterWindow1->GetSize().GetHeight() * 33 / 100;
     }
     SplitterWindow1->SetSashPosition(h);
     KeepWinOpen->SetValue(config->ReadBool("FPPConnectKeepOpen", false));
@@ -706,9 +715,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
                 }
             } else {
                 wxChoice *Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
-                wxFont font = Choice1->GetFont();
-                font.SetPointSize(font.GetPointSize() - 2);
-                Choice1->SetFont(font);
                 Choice1->Append(_("V1"));
                 Choice1->Append(_("V2 zstd"));
                 Choice1->Append(_("V2 Sparse/zstd"));
@@ -720,9 +726,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         } else if (inst->fppType == FPP_TYPE::FALCONV4V5 
             || inst->fppType == FPP_TYPE::POWERDMX) {
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
-            wxFont font = Choice1->GetFont();
-            font.SetPointSize(font.GetPointSize() - 2);
-            Choice1->SetFont(font);
             Choice1->Append(_("V1"));
             Choice1->Append(_("V2 zlib"));
             Choice1->Append(_("V2 Sparse/zlib"));
@@ -736,9 +739,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, inst->canUploadZstdFseq ? "V2 Sparse/zstd" : "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
         } else if (inst->fppType == FPP_TYPE::GENIUS) {
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
-            wxFont font = Choice1->GetFont();
-            font.SetPointSize(font.GetPointSize() - 2);
-            Choice1->SetFont(font);
             if (inst->fullVersion.starts_with("1")) {
                 Choice1->Append(_("V2 Sparse/Uncompressed"));
             } else {                
@@ -764,9 +764,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             wxCheckBox *CheckBox1 = new wxCheckBox(FPPInstanceList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, MEDIA_COL + rowStr);
             mediaWidget = CheckBox1;
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, MODELS_COL + rowStr);
-            wxFont font = Choice1->GetFont();
-            font.SetPointSize(font.GetPointSize() - 2);
-            Choice1->SetFont(font);
 
             Choice1->Append(_("None"));
             Choice1->Append(_("All"));
@@ -775,9 +772,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             modelsWidget = Choice1;
 
             Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, UDP_COL + rowStr);
-            font = Choice1->GetFont();
-            font.SetPointSize(font.GetPointSize() - 2);
-            Choice1->SetFont(font);
 
             Choice1->Append(_("None"));
             Choice1->Append(_("All"));
@@ -800,9 +794,6 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
                 for (const auto& pl : inst->playlists) {
                     ComboBox1->Append(pl);
                 }
-                font = ComboBox1->GetFont();
-                font.SetPointSize(font.GetPointSize() - 2);
-                ComboBox1->SetFont(font);
                 playlistWidget = ComboBox1;
                 playlistExpands = true;
             } else {
@@ -854,6 +845,18 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
 
         ++row;
     }
+    for (size_t col = 0; col < 12; ++col) {
+        FPPInstanceSizer->Show(col, !instances.empty());
+    }
+    if (instances.empty()) {
+        wxString message = _("No FPP was found. Check that it is switched on and on this network, then choose Search Again.\nIf it still isn't listed, choose Add FPP and enter its address.");
+        if (!_hiddenInstances.empty()) {
+            message = _("None of the FPPs found belongs to this show. Untick Only Show Configured FPPs to see them.");
+        }
+        // Named like the first row, so that the next fill removes it
+        auto* label = new wxStaticText(FPPInstanceList, wxID_ANY, message, wxDefaultPosition, wxDefaultSize, 0, CHECK_COL + "0");
+        FPPInstanceSizer->Add(label, 1, wxALL, FromDIP(10));
+    }
     ApplySavedHostSettings();
 
     const wxColour shade = InstanceRowShade(FPPInstanceList, wxSYS_COLOUR_BTNFACE);
@@ -876,8 +879,7 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
     }
 
     FPPInstanceList->FitInside();
-    FPPInstanceList->SetScrollRate(100, 100);
-    FPPInstanceList->ShowScrollbars(wxSHOW_SB_ALWAYS, wxSHOW_SB_ALWAYS);
+    FPPInstanceList->SetScrollRate(FromDIP(10), FromDIP(10));
     FPPInstanceList->Thaw();
     FPPInstanceList->Refresh();
 }
@@ -1374,6 +1376,15 @@ void FPPConnectDialog::LoadSequences()
 
 void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 {
+    std::vector<bool> doUpload(instances.size());
+    for (size_t i = 0; i < doUpload.size(); ++i) {
+        doUpload[i] = GetCheckValue(CHECK_COL + std::to_string(i));
+    }
+    if (std::find(doUpload.begin(), doUpload.end(), true) == doUpload.end()) {
+        DisplayError("Tick Upload for at least one FPP in the list.", this);
+        return;
+    }
+
     Button_Upload->Enable(false);
     AddFPPButton->Enable(false);
 
@@ -1388,17 +1399,8 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 		inst->ResetUnreachable();
 	}
 
-    std::vector<bool> doUpload(instances.size());
-    int row = 0;
-    int uploadCount = 0;
-    for (row = 0; row < (int)doUpload.size(); ++row) {
-        std::string rowStr = std::to_string(row);
-        doUpload[row] = GetCheckValue(CHECK_COL + rowStr);
-        ++uploadCount;
-    }
-
     FPPUploadProgressDialog prgs(this);
-    row = 0;
+    int row = 0;
     for (auto* inst : instances) {
         inst->_ui = _frame;
         // not in discovery so we can increase the timeouts to make sure things get transferred
@@ -1418,51 +1420,49 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
         }
         ++row;
     }
-    if (uploadCount) {
-        //prgs.SetSize(450, 400);
-        prgs.scrolledWindow->SetSizer(prgs.scrolledWindowSizer);
-        prgs.scrolledWindow->FitInside();
-        prgs.scrolledWindow->SetScrollRate(5, 5);
-        std::vector<std::string> seqNames;
-        for (wxTreeListItem it = CheckListBox_Sequences->GetFirstItem(); it.IsOk(); it = CheckListBox_Sequences->GetNextItem(it)) {
-            if (CheckListBox_Sequences->GetCheckedState(it) == wxCHK_CHECKED) {
-                seqNames.push_back(ToUTF8(wxFileName(GetSequencePath(CheckListBox_Sequences, it)).GetFullName()));
-            }
+    //prgs.SetSize(450, 400);
+    prgs.scrolledWindow->SetSizer(prgs.scrolledWindowSizer);
+    prgs.scrolledWindow->FitInside();
+    prgs.scrolledWindow->SetScrollRate(5, 5);
+    std::vector<std::string> seqNames;
+    for (wxTreeListItem it = CheckListBox_Sequences->GetFirstItem(); it.IsOk(); it = CheckListBox_Sequences->GetNextItem(it)) {
+        if (CheckListBox_Sequences->GetCheckedState(it) == wxCHK_CHECKED) {
+            seqNames.push_back(ToUTF8(wxFileName(GetSequencePath(CheckListBox_Sequences, it)).GetFullName()));
         }
-        prgs.setSequences(seqNames);
-        prgs.SetSizeHints(350, 400);
-        prgs.Fit();
-        prgs.setActionLabel("Preparing Configuration");
-
-        _uploadProgressDialog = &prgs;
-        _uploadInProgress = true;
-        CallAfter(&FPPConnectDialog::doUpload, &prgs, doUpload);
-        int c = prgs.ShowModal();
-        _uploadInProgress = false;
-        _uploadProgressDialog = nullptr;
-
-        if (_closeRequestedDuringUpload) {
-            // The user tried to close this dialog while the upload was still
-            // running; we vetoed that close and cancelled the upload instead
-            // (see OnClose). Now that the nested modal has safely unwound,
-            // honor the close request.
-            _closeRequestedDuringUpload = false;
-            EndDialog(wxID_CLOSE);
-            return;
-        }
-
-        if (!c) {
-            SaveSettings();
-            auto kwo = this->KeepWinOpen->Get3StateValue();
-            if (kwo != wxCHK_CHECKED) {
-    #ifndef _DEBUG
-            EndDialog(wxID_CLOSE);
-    #endif
-            }
-        }
-        Button_Upload->Enable(true);
-        AddFPPButton->Enable(true);
     }
+    prgs.setSequences(seqNames);
+    prgs.SetSizeHints(prgs.FromDIP(wxSize(350, 400)));
+    prgs.Fit();
+    prgs.setActionLabel("Preparing Configuration");
+
+    _uploadProgressDialog = &prgs;
+    _uploadInProgress = true;
+    CallAfter(&FPPConnectDialog::doUpload, &prgs, doUpload);
+    int c = prgs.ShowModal();
+    _uploadInProgress = false;
+    _uploadProgressDialog = nullptr;
+
+    if (_closeRequestedDuringUpload) {
+        // The user tried to close this dialog while the upload was still
+        // running; we vetoed that close and cancelled the upload instead
+        // (see OnClose). Now that the nested modal has safely unwound,
+        // honor the close request.
+        _closeRequestedDuringUpload = false;
+        EndDialog(wxID_CLOSE);
+        return;
+    }
+
+    if (!c) {
+        SaveSettings();
+        auto kwo = this->KeepWinOpen->Get3StateValue();
+        if (kwo != wxCHK_CHECKED) {
+#ifndef _DEBUG
+        EndDialog(wxID_CLOSE);
+#endif
+        }
+    }
+    Button_Upload->Enable(true);
+    AddFPPButton->Enable(true);
 }
 
 // fppd prefers a saved model over the one it auto-creates for a port with the
@@ -2480,7 +2480,11 @@ void FPPConnectDialog::Rediscover() {
 void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
 {
     wxTextEntryDialog dlg(this, "Find FPP Instance", "Enter IP address or hostname for FPP Instance");
-    if (dlg.ShowModal() == wxID_OK && ip_utils::IsIPValidOrHostname(ToStdString(dlg.GetValue()))) {
+    if (dlg.ShowModal() == wxID_OK) {
+        if (!ip_utils::IsIPValidOrHostname(ToStdString(dlg.GetValue()))) {
+            DisplayError(wxString::Format("'%s' is not a valid IP address or host name.", dlg.GetValue()), this);
+            return;
+        }
         std::string ipAd = ToStdString(dlg.GetValue());
         // MapToFPPInstances only checks `instances` for duplicates, so put the hidden ones back first
         instances.splice(instances.end(), _hiddenInstances);
@@ -2535,6 +2539,9 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
         }
 
         prgs.Hide();
+        if (!added) {
+            DisplayError(wxString::Format("No new FPP was found at '%s'. Check the address and that the FPP is switched on.", dlg.GetValue()), this);
+        }
     }
 }
 

@@ -476,6 +476,7 @@ private:
 
     wxPanel* AddInstanceHeader(wxString const& h);
 
+    [[nodiscard]] bool AnyControllerIncluded() const;
     [[nodiscard]] bool GetCheckValue(wxString const& col) const;
     [[nodiscard]] wxString GetChoiceValue(wxString const& col) const;
     [[nodiscard]] int GetChoiceValueIndex(wxString const& col) const;

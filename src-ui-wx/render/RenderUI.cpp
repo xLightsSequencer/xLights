@@ -154,7 +154,7 @@ private:
             _dialog->scrolledWindowSizer->Add(label, 1, wxALL | wxEXPAND, 3);
             wxGauge* g = new wxGauge(_dialog->scrolledWindow, wxID_ANY, 100);
             g->SetValue(slots[i]->value.load(std::memory_order_relaxed));
-            g->SetMinSize(wxSize(200, -1));
+            g->SetMinSize(g->FromDIP(wxSize(200, -1)));
             _dialog->scrolledWindowSizer->Add(g, 1, wxALL | wxEXPAND, 3);
             _gauges.push_back(g);
         }
