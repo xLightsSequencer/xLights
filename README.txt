@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Dark mode: disabled toolbar buttons are now dimmed instead of looking
+                                 brighter than the enabled ones
 
 2026.24  December 24, 2026
 

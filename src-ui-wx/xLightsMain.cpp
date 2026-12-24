@@ -560,6 +560,57 @@ EVT_COMMAND(wxID_ANY, EVT_SET_EFFECT_DURATION, xLightsFrame::SetEffectDuration)
 EVT_SYS_COLOUR_CHANGED(xLightsFrame::OnSysColourChanged)
 END_EVENT_TABLE()
 
+namespace {
+// The disabled pictures of another bundle for a dark toolbar: see-through, so they fade into whatever is behind them.
+class DarkDisabledBundleImpl : public wxBitmapBundleImpl {
+public:
+    explicit DarkDisabledBundleImpl(const wxBitmapBundle& source) :
+        _source(source) {}
+
+    wxSize GetDefaultSize() const override { return _source.GetDefaultSize(); }
+    wxSize GetPreferredBitmapSizeAtScale(double scale) const override { return _source.GetPreferredBitmapSizeAtScale(scale); }
+
+    wxBitmap GetBitmap(const wxSize& size) override {
+        const wxBitmap bitmap = _source.GetBitmap(size);
+        wxImage image = bitmap.ConvertToImage().ConvertToDisabled();
+        if (!image.HasAlpha()) {
+            image.InitAlpha();
+        }
+        unsigned char* alpha = image.GetAlpha();
+        const size_t count = (size_t)image.GetWidth() * image.GetHeight();
+        for (size_t i = 0; i < count; ++i) {
+            alpha[i] = alpha[i] * 35 / 100;
+        }
+        return wxBitmap(image, wxBITMAP_SCREEN_DEPTH, bitmap.GetScaleFactor());
+    }
+
+private:
+    const wxBitmapBundle _source;
+};
+
+// By default wxAUI mixes disabled pictures with white. On a dark toolbar that makes them brighter than the enabled ones.
+class xlAuiToolBarArt : public wxAuiDefaultToolBarArt {
+public:
+    wxAuiToolBarArt* Clone() override { return new xlAuiToolBarArt(); }
+
+    void DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect) override {
+        if ((item.GetState() & wxAUI_BUTTON_STATE_DISABLED) && item.GetBitmapBundle().IsOk() &&
+            !item.GetDisabledBitmapBundle().IsOk() && IsDarkMode()) {
+            wxAuiToolBarItem faded(item);
+            faded.SetDisabledBitmap(wxBitmapBundle::FromImpl(new DarkDisabledBundleImpl(item.GetBitmapBundle())));
+            wxAuiDefaultToolBarArt::DrawButton(dc, wnd, faded, rect);
+        } else {
+            wxAuiDefaultToolBarArt::DrawButton(dc, wnd, item, rect);
+        }
+    }
+};
+}
+
+xlAuiToolBar::xlAuiToolBar(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size, long style) :
+    wxAuiToolBar(parent, id, pos, size, style) {
+    SetArtProvider(new xlAuiToolBarArt());
+}
+
 // Rebuilds the Effects toolbar from _effectsToolbarLayout (Preferences >
 // Toolbars), showing only visible effects in the saved order. Called once at
 // startup (after loading the saved layout) and again any time the layout
