@@ -52,9 +52,11 @@ std::function<float()> CreateNumberControl(wxWindow* parent, const Vamp::PluginB
         // 1000 to 10000 steps, each a round number
         step = range > 0.0 ? std::pow(10.0, std::floor(std::log10(range) - 3.0 + 1e-6)) : 1.0;
     }
-    const int last = std::max(1, int(std::lround(range / step)));
+    // Quantized settings stay on their steps, others also reach the maximum. 0.01 absorbs the rounding of float steps.
+    const double steps = param.isQuantized ? std::floor(range / step + 0.01) : std::ceil(range / step - 0.01);
+    const int last = std::max(1, int(steps));
     const int start = std::clamp(int(std::lround((value - min) / step)), 0, last);
-    auto valueAt = [=](int position) { return position == start ? value : float(min + position * step); };
+    auto valueAt = [=](int position) { return position == start ? value : float(min + std::min(position * step, range)); };
     auto textAt = [=](int position) { return wxString::Format("%g", valueAt(position)); };
 
     row = new wxPanel(parent);
