@@ -395,6 +395,8 @@
 		<Unit filename="../src-core/render/DissolveTransitionPattern.h" />
 		<Unit filename="../src-ui-wx/shared/utils/DragColoursBitmapButton.cpp" />
 		<Unit filename="../src-ui-wx/shared/utils/DragColoursBitmapButton.h" />
+		<Unit filename="../src-ui-wx/shared/controls/DialogParts.cpp" />
+		<Unit filename="../src-ui-wx/shared/controls/DialogParts.h" />
 		<Unit filename="../src-ui-wx/shared/controls/DragValueCurveBitmapButton.cpp" />
 		<Unit filename="../src-ui-wx/shared/controls/DragValueCurveBitmapButton.h" />
 		<Unit filename="../src-ui-wx/sequencer/DuplicateDialog.cpp" />
@@ -1900,8 +1902,6 @@
 		<Unit filename="../src-ui-wx/shared/utils/wxCheckedListCtrl.h" />
 		<Unit filename="../src-ui-wx/shared/utils/wxModelGridCellRenderer.cpp" />
 		<Unit filename="../src-ui-wx/shared/utils/wxModelGridCellRenderer.h" />
-		<Unit filename="../src-ui-wx/wxsmith/AIColorPaletteDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/AIImageDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/AboutDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/AlignmentDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/AssistPanel.wxs" />
@@ -1914,8 +1914,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/BulkEditSliderDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CharMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CheckboxSelectDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ColorCurveDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ColourReplaceDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ColoursPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" />
@@ -1998,7 +1996,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/TopEffectsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/UpdaterDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/VAMPPluginDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ValueCurveDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ValueCurvesPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/VendorModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/VendorMusicDialog.wxs" />
@@ -2079,7 +2076,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/ChannelLayoutDialog.wxs" src="../src-ui-wx/model/ChannelLayoutDialog.cpp" hdr="../src-ui-wx/model/ChannelLayoutDialog.h" fwddecl="0" i18n="1" name="ChannelLayoutDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CharMapDialog.wxs" src="../src-ui-wx/effects/CharMapDialog.cpp" hdr="../src-ui-wx/effects/CharMapDialog.h" fwddecl="0" i18n="1" name="CharMapDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CheckboxSelectDialog.wxs" src="../src-ui-wx/shared/dialogs/CheckboxSelectDialog.cpp" hdr="../src-ui-wx/shared/dialogs/CheckboxSelectDialog.h" fwddecl="0" i18n="1" name="CheckboxSelectDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ColorCurveDialog.wxs" src="../src-ui-wx/color/ColorCurveDialog.cpp" hdr="../src-ui-wx/color/ColorCurveDialog.h" fwddecl="0" i18n="1" name="ColorCurveDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" src="../src-ui-wx/setup/ControllerConnectionDialog.cpp" hdr="../src-ui-wx/setup/ControllerConnectionDialog.h" fwddecl="0" i18n="1" name="ControllerConnectionDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" src="../src-ui-wx/setup/ControllerModelDialog.cpp" hdr="../src-ui-wx/setup/ControllerModelDialog.h" fwddecl="0" i18n="1" name="ControllerModelDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertDialog.wxs" src="../src-ui-wx/import_export/ConvertDialog.cpp" hdr="../src-ui-wx/import_export/ConvertDialog.h" fwddecl="0" i18n="1" name="ConvertDialog" language="CPP" />
@@ -2134,7 +2130,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/SubModelGenerateDialog.wxs" src="../src-ui-wx/model/SubModelGenerateDialog.cpp" hdr="../src-ui-wx/model/SubModelGenerateDialog.h" fwddecl="0" i18n="1" name="SubModelGenerateDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/SuperStarImportDialog.wxs" src="../src-ui-wx/import_export/SuperStarImportDialog.cpp" hdr="../src-ui-wx/import_export/SuperStarImportDialog.h" fwddecl="0" i18n="1" name="SuperStarImportDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/UpdaterDialog.wxs" src="../src-ui-wx/app-shell/UpdaterDialog.cpp" hdr="../src-ui-wx/app-shell/UpdaterDialog.h" fwddecl="0" i18n="1" name="UpdaterDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ValueCurveDialog.wxs" src="../src-ui-wx/shared/dialogs/ValueCurveDialog.cpp" hdr="../src-ui-wx/shared/dialogs/ValueCurveDialog.h" fwddecl="0" i18n="1" name="ValueCurveDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VAMPPluginDialog.wxs" src="../src-ui-wx/sequencer/VAMPPluginDialog.cpp" hdr="../src-ui-wx/sequencer/VAMPPluginDialog.h" fwddecl="0" i18n="1" name="VAMPPluginDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VendorModelDialog.wxs" src="../src-ui-wx/import_export/VendorModelDialog.cpp" hdr="../src-ui-wx/import_export/VendorModelDialog.h" fwddecl="0" i18n="1" name="VendorModelDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VendorMusicDialog.wxs" src="../src-ui-wx/import_export/VendorMusicDialog.cpp" hdr="../src-ui-wx/import_export/VendorMusicDialog.h" fwddecl="0" i18n="1" name="VendorMusicDialog" language="CPP" />
@@ -2168,7 +2163,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/AboutDialog.wxs" src="../src-ui-wx/app-shell/AboutDialog.cpp" hdr="../src-ui-wx/app-shell/AboutDialog.h" fwddecl="1" i18n="1" name="AboutDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/MediaImportOptionsDialog.wxs" src="../src-ui-wx/media/MediaImportOptionsDialog.cpp" hdr="../src-ui-wx/media/MediaImportOptionsDialog.h" fwddecl="0" i18n="1" name="MediaImportOptionsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ScriptsDialog.wxs" src="../src-ui-wx/automation/ScriptsDialog.cpp" hdr="../src-ui-wx/automation/ScriptsDialog.h" fwddecl="0" i18n="1" name="ScriptsDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ColourReplaceDialog.wxs" src="../src-ui-wx/color/ColourReplaceDialog.cpp" hdr="../src-ui-wx/color/ColourReplaceDialog.h" fwddecl="0" i18n="1" name="ColourReplaceDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/TipOfTheDayDialog.wxs" src="../src-ui-wx/app-shell/TipOfTheDayDialog.cpp" hdr="../src-ui-wx/app-shell/TipOfTheDayDialog.h" fwddecl="0" i18n="1" name="TipOfTheDayDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ModelRemap.wxs" src="../src-ui-wx/import_export/ModelRemap.cpp" hdr="../src-ui-wx/import_export/ModelRemap.h" fwddecl="0" i18n="1" name="ModelRemap" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RestoreBackupDialog.wxs" src="../src-ui-wx/app-shell/RestoreBackupDialog.cpp" hdr="../src-ui-wx/app-shell/RestoreBackupDialog.h" fwddecl="0" i18n="1" name="RestoreBackupDialog" language="CPP" />
@@ -2180,8 +2174,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/EditAliasesDialog.wxs" src="../src-ui-wx/model/EditAliasesDialog.cpp" hdr="../src-ui-wx/model/EditAliasesDialog.h" fwddecl="0" i18n="1" name="EditAliasesDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/EditSubmodelAliasesDialog.wxs" src="../src-ui-wx/model/EditSubmodelAliasesDialog.cpp" hdr="../src-ui-wx/model/EditSubmodelAliasesDialog.h" fwddecl="0" i18n="1" name="EditSubmodelAliasesDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ShowFolderSearchDialog.wxs" src="../src-ui-wx/diagnostics/ShowFolderSearchDialog.cpp" hdr="../src-ui-wx/diagnostics/ShowFolderSearchDialog.h" fwddecl="0" i18n="1" name="ShowFolderSearchDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/AIColorPaletteDialog.wxs" src="../src-ui-wx/ai/AIColorPaletteDialog.cpp" hdr="../src-ui-wx/ai/AIColorPaletteDialog.h" fwddecl="0" i18n="0" name="AIColorPaletteDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/AIImageDialog.wxs" src="../src-ui-wx/ai/AIImageDialog.cpp" hdr="../src-ui-wx/ai/AIImageDialog.h" fwddecl="0" i18n="0" name="AIImageDialog" language="CPP" />
 				</resources>
 			</wxsmith>
 		</Extensions>

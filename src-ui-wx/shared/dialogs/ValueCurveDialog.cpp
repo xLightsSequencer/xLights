@@ -8,14 +8,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*InternalHeaders(ValueCurveDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include <wx/dcbuffer.h>
+#include <wx/display.h>
 #include <wx/file.h>
 #include <wx/filedlg.h>
+#include <wx/intl.h>
 #include <wx/msgdlg.h>
 #include <wx/settings.h>
 #include <wx/stdpaths.h>
@@ -24,6 +21,7 @@
 
 #include "utils/ExternalHooks.h"
 #include "UtilFunctions.h"
+#include "shared/controls/DialogParts.h"
 #include "shared/utils/wxUtilities.h"
 #include "render/ValueCurve.h"
 #include "ValueCurveDialog.h"
@@ -68,8 +66,12 @@ ValueCurvePanel::ValueCurvePanel(wxWindow* parent, Element* timingElement, int s
     _timingElement = timingElement;
 }
 
-#define X_VC_MARGIN 5.0
-#define Y_VC_MARGIN 3.0
+#define X_VC_MARGIN FromDIP(5)
+#define Y_VC_MARGIN FromDIP(4)
+
+bool ValueCurvePanel::CanEditPoints() const {
+    return _type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0;
+}
 
 void ValueCurvePanel::Convert(float& x, float& y, wxMouseEvent& event) {
     wxSize size = GetSize();
@@ -94,90 +96,50 @@ void ValueCurvePanel::Convert(float& x, float& y, wxMouseEvent& event) {
     }
 }
 
-//(*IdInit(ValueCurveDialog)
-const long ValueCurveDialog::ID_STATICTEXT3 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT7 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT4 = wxNewId();
 const long ValueCurveDialog::ID_CHOICE1 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT1 = wxNewId();
 const long ValueCurveDialog::ID_SLIDER_Parameter1 = wxNewId();
 const long ValueCurveDialog::IDD_TEXTCTRL_Parameter1 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT2 = wxNewId();
 const long ValueCurveDialog::ID_SLIDER_Parameter2 = wxNewId();
 const long ValueCurveDialog::IDD_TEXTCTRL_Parameter2 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT5 = wxNewId();
 const long ValueCurveDialog::ID_SLIDER_Parameter3 = wxNewId();
 const long ValueCurveDialog::IDD_TEXTCTRL_Parameter3 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT6 = wxNewId();
 const long ValueCurveDialog::ID_SLIDER_Parameter4 = wxNewId();
 const long ValueCurveDialog::IDD_TEXTCTRL_Parameter4 = wxNewId();
 const long ValueCurveDialog::ID_CHECKBOX_WrapValues = wxNewId();
 const long ValueCurveDialog::ID_BUTTON5 = wxNewId();
 const long ValueCurveDialog::ID_BUTTON6 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT8 = wxNewId();
 const long ValueCurveDialog::ID_SLIDER1 = wxNewId();
 const long ValueCurveDialog::ID_TEXTCTRL1 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT9 = wxNewId();
 const long ValueCurveDialog::ID_CHOICE2 = wxNewId();
-const long ValueCurveDialog::ID_STATICTEXT10 = wxNewId();
 const long ValueCurveDialog::ID_TEXTCTRL2 = wxNewId();
 const long ValueCurveDialog::ID_CHECKBOX1 = wxNewId();
 const long ValueCurveDialog::ID_BUTTON3 = wxNewId();
 const long ValueCurveDialog::ID_BUTTON4 = wxNewId();
-const long ValueCurveDialog::ID_BUTTON1 = wxNewId();
-const long ValueCurveDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-// Audio track ID (outside wxSmith guard)
 const long ValueCurveDialog::ID_CHOICE_AudioTrack = wxNewId();
 
 BEGIN_EVENT_TABLE(ValueCurveDialog, wxDialog)
-//(*EventTable(ValueCurveDialog)
-//*)
 END_EVENT_TABLE()
 
-ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slideridd, SequenceElements* sequenceElements, wxWindowID id, const wxPoint& pos, const wxSize& size) {
+// As on the Preferences pages: labels sit against their control on macOS.
+static wxString RowLabel(const wxString& text) {
+#ifdef __WXOSX__
+    return text + ":";
+#else
+    return text;
+#endif
+}
+
+ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slideridd, SequenceElements* sequenceElements, wxWindowID id) {
     _vc = vc;
     _slideridd = slideridd;
 
-    //(*Initialize(ValueCurveDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer5;
-    wxFlexGridSizer* FlexGridSizer6;
-    wxFlexGridSizer* FlexGridSizer7;
-    wxFlexGridSizer* FlexGridSizer8;
-    wxFlexGridSizer* FlexGridSizer9;
+    Create(parent, id, _("Value Curve"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER);
 
-    Create(parent, id, _("Value Curve"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX, _T("id"));
-    SetClientSize(wxDefaultSize);
-    Move(wxDefaultPosition);
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    FlexGridSizer6 = new wxFlexGridSizer(0, 3, 0, 0);
-    FlexGridSizer6->AddGrowableCol(1);
-    FlexGridSizer6->AddGrowableRow(0);
-    FlexGridSizer5 = new wxFlexGridSizer(3, 1, 0, 0);
-    FlexGridSizer5->AddGrowableCol(0);
-    FlexGridSizer5->AddGrowableRow(1);
-    StaticText_TopValue = new wxStaticText(this, ID_STATICTEXT3, _("100"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT, _T("ID_STATICTEXT3"));
-    FlexGridSizer5->Add(StaticText_TopValue, 1, wxALL|wxEXPAND, 2);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT7, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
-    FlexGridSizer5->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
-    StaticText_BottomValue = new wxStaticText(this, ID_STATICTEXT4, _("0"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT, _T("ID_STATICTEXT4"));
-    FlexGridSizer5->Add(StaticText_BottomValue, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer6->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer4->AddGrowableCol(0);
-    FlexGridSizer4->AddGrowableRow(0);
-    FlexGridSizer6->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer1->Add(FlexGridSizer6, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer2 = new wxFlexGridSizer(0, 3, 0, 0);
-    FlexGridSizer2->AddGrowableCol(1);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    StaticText_TopValue = new wxStaticText(this, wxID_ANY, _("100"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT);
+    StaticText_BottomValue = new wxStaticText(this, wxID_ANY, _("0"), wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT);
+    StaticText_Help = CreateHelpText(this);
+    StaticText_Help->Hide();
+
     Choice1 = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
     Choice1->SetSelection( Choice1->Append(_("Flat")) );
     Choice1->Append(_("Ramp"));
@@ -202,90 +164,117 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     Choice1->Append(_("Timing Track Fade Fixed"));
     Choice1->Append(_("Timing Track Fade Proportional"));
     Choice1->Append(_("Custom"));
-    FlexGridSizer2->Add(Choice1, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText_P1 = new wxStaticText(this, ID_STATICTEXT1, _("XXXXXXXXXXXXXXX"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer2->Add(StaticText_P1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    Slider_Parameter1 = new wxSlider(this, ID_SLIDER_Parameter1, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter1"));
-    FlexGridSizer2->Add(Slider_Parameter1, 1, wxALL|wxEXPAND, 2);
-    TextCtrl_Parameter1 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter1, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(30,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter1"));
-    TextCtrl_Parameter1->SetMaxLength(6);
-    FlexGridSizer2->Add(TextCtrl_Parameter1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    StaticText_P2 = new wxStaticText(this, ID_STATICTEXT2, _("Parameter 2"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-    FlexGridSizer2->Add(StaticText_P2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    Slider_Parameter2 = new wxSlider(this, ID_SLIDER_Parameter2, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter2"));
-    FlexGridSizer2->Add(Slider_Parameter2, 1, wxALL|wxEXPAND, 2);
-    TextCtrl_Parameter2 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter2, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(30,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter2"));
-    TextCtrl_Parameter2->SetMaxLength(6);
-    FlexGridSizer2->Add(TextCtrl_Parameter2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    StaticText_P3 = new wxStaticText(this, ID_STATICTEXT5, _("Parameter 3"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT5"));
-    FlexGridSizer2->Add(StaticText_P3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    Slider_Parameter3 = new wxSlider(this, ID_SLIDER_Parameter3, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter3"));
-    FlexGridSizer2->Add(Slider_Parameter3, 1, wxALL|wxEXPAND, 2);
-    TextCtrl_Parameter3 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter3, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(30,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter3"));
-    TextCtrl_Parameter3->SetMaxLength(6);
-    FlexGridSizer2->Add(TextCtrl_Parameter3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    StaticText_P4 = new wxStaticText(this, ID_STATICTEXT6, _("Label"), wxDefaultPosition, wxSize(121,16), 0, _T("ID_STATICTEXT6"));
-    FlexGridSizer2->Add(StaticText_P4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    Slider_Parameter4 = new wxSlider(this, ID_SLIDER_Parameter4, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter4"));
-    FlexGridSizer2->Add(Slider_Parameter4, 1, wxALL|wxEXPAND, 2);
-    TextCtrl_Parameter4 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter4, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(30,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter4"));
-    TextCtrl_Parameter4->SetMaxLength(6);
-    FlexGridSizer2->Add(TextCtrl_Parameter4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CheckBox_WrapValues = new wxCheckBox(this, ID_CHECKBOX_WrapValues, _("Wrap Values"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_WrapValues"));
-    CheckBox_WrapValues->SetValue(false);
-    FlexGridSizer2->Add(CheckBox_WrapValues, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer9 = new wxFlexGridSizer(0, 3, 0, 0);
     Button_Reverse = new wxButton(this, ID_BUTTON5, _("Reverse"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
-    FlexGridSizer9->Add(Button_Reverse, 1, wxALL|wxEXPAND, 2);
+    Button_Reverse->SetToolTip(_("Swap the start and the end of the curve."));
     Button_Flip = new wxButton(this, ID_BUTTON6, _("Flip"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON6"));
-    FlexGridSizer9->Add(Button_Flip, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-    FlexGridSizer2->Add(FlexGridSizer9, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText2 = new wxStaticText(this, ID_STATICTEXT8, _("Time Offset:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-    FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+    Button_Flip->SetToolTip(_("Turn the curve upside down."));
+
+    const wxSize valueSize = wxDLG_UNIT(this, wxSize(30, -1));
+    StaticText_P1 = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    Slider_Parameter1 = new wxSlider(this, ID_SLIDER_Parameter1, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter1"));
+    TextCtrl_Parameter1 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter1, _("0"), wxDefaultPosition, valueSize, 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter1"));
+    TextCtrl_Parameter1->SetMaxLength(6);
+    StaticText_P2 = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    Slider_Parameter2 = new wxSlider(this, ID_SLIDER_Parameter2, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter2"));
+    TextCtrl_Parameter2 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter2, _("0"), wxDefaultPosition, valueSize, 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter2"));
+    TextCtrl_Parameter2->SetMaxLength(6);
+    StaticText_P3 = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    Slider_Parameter3 = new wxSlider(this, ID_SLIDER_Parameter3, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter3"));
+    TextCtrl_Parameter3 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter3, _("0"), wxDefaultPosition, valueSize, 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter3"));
+    TextCtrl_Parameter3->SetMaxLength(6);
+    StaticText_P4 = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    Slider_Parameter4 = new wxSlider(this, ID_SLIDER_Parameter4, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Parameter4"));
+    TextCtrl_Parameter4 = new wxTextCtrl(this, IDD_TEXTCTRL_Parameter4, _("0"), wxDefaultPosition, valueSize, 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Parameter4"));
+    TextCtrl_Parameter4->SetMaxLength(6);
+    auto* offsetLabel = new wxStaticText(this, wxID_ANY, RowLabel(_("Time offset")));
     Slider_TimeOffset = new wxSlider(this, ID_SLIDER1, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER1"));
-    FlexGridSizer2->Add(Slider_TimeOffset, 1, wxALL|wxEXPAND, 5);
-    TextCtrl_TimeOffset = new wxTextCtrl(this, ID_TEXTCTRL1, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(25,-1)), 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
+    TextCtrl_TimeOffset = new wxTextCtrl(this, ID_TEXTCTRL1, _("0"), wxDefaultPosition, valueSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
     TextCtrl_TimeOffset->SetMaxLength(5);
-    FlexGridSizer2->Add(TextCtrl_TimeOffset, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText3 = new wxStaticText(this, ID_STATICTEXT9, _("Timing Track:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT9"));
-    FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+
+    auto* timingLabel = new wxStaticText(this, wxID_ANY, RowLabel(_("Timing track")));
     Choice_TimingTrack = new wxChoice(this, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
-    FlexGridSizer2->Add(Choice_TimingTrack, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText4 = new wxStaticText(this, ID_STATICTEXT10, _("Filter Label:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT10"));
-    FlexGridSizer2->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+    StaticText_TimingHelp = CreateHelpText(this);
+    auto* filterLabel = new wxStaticText(this, wxID_ANY, RowLabel(_("Label filter")));
     TextCtrl_FilterLabel = new wxTextCtrl(this, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL2"));
-    FlexGridSizer2->Add(TextCtrl_FilterLabel, 1, wxALL|wxEXPAND, 5);
-    CheckBox_FilterLabelRegex = new wxCheckBox(this, ID_CHECKBOX1, _("Regex"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-    CheckBox_FilterLabelRegex->SetValue(false);
-    FlexGridSizer2->Add(CheckBox_FilterLabelRegex, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer7 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer7->AddGrowableCol(0);
-    FlexGridSizer7->AddGrowableRow(0);
-    PresetSizer = new wxFlexGridSizer(0, 5, 0, 0);
-    FlexGridSizer7->Add(PresetSizer, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer8 = new wxFlexGridSizer(0, 2, 0, 0);
-    ButtonLoad = new wxButton(this, ID_BUTTON3, _("Load"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-    FlexGridSizer8->Add(ButtonLoad, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonExport = new wxButton(this, ID_BUTTON4, _("Export"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-    FlexGridSizer8->Add(ButtonExport, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer7->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer1->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 1);
-    FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-    Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer3->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer3->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 2);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    CheckBox_FilterLabelRegex = new wxCheckBox(this, ID_CHECKBOX1, _("Regular expression"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    auto* filterHelp = CreateHelpText(this, _("Use only timing marks with this text in their label. Separate several with ; or leave it empty to use every mark."));
+    filterHelp->Wrap(FromDIP(340));
+    StaticText_AudioTrack = new wxStaticText(this, wxID_ANY, RowLabel(_("Audio track")));
+    Choice_AudioTrack = new wxChoice(this, ID_CHOICE_AudioTrack, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0);
+    CheckBox_WrapValues = new wxCheckBox(this, ID_CHECKBOX_WrapValues, _("Wrap values"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_WrapValues"));
+    CheckBox_WrapValues->SetToolTip(_("A value past the top or the bottom goes on from the other side instead of stopping there."));
+
+    auto* presetHeading = new wxStaticText(this, wxID_ANY, _("Presets"));
+    presetHeading->SetFont(presetHeading->GetFont().Bold());
+    ButtonLoad = new wxButton(this, ID_BUTTON3, _("Load..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
+    ButtonExport = new wxButton(this, ID_BUTTON4, _("Export..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
+    PresetList = new CurvePresetList(this);
+
+    // Every row is a label and one cell, and the space between rows is part of the
+    // rows, so a row whose controls are all hidden takes no space.
+    const int gap = FromDIP(5);
+    const int margin = FromDIP(10);
+#ifdef __WXOSX__
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT;
+#else
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT;
+#endif
+    auto* rows = new wxFlexGridSizer(2, 0, margin);
+    rows->AddGrowableCol(1);
+    auto addRow = [rows, gap, labelAlign](wxStaticText* label, wxWindow* wide, wxWindow* right1 = nullptr, wxWindow* right2 = nullptr) {
+        auto* cell = new wxBoxSizer(wxHORIZONTAL);
+        cell->Add(wide, 1, wxALIGN_CENTER_VERTICAL);
+        for (auto* right : { right1, right2 }) {
+            if (right != nullptr) {
+                cell->Add(right, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+            }
+        }
+        rows->Add(label, 0, labelAlign | wxTOP, gap);
+        rows->Add(cell, 0, wxEXPAND | wxTOP, gap);
+    };
+    auto addWithoutLabel = [rows](wxWindow* window, int space) {
+        rows->Add(0, 0);
+        rows->Add(window, 0, wxTOP, space);
+    };
+    // The labels change with the curve. This keeps the column as wide as the widest of them.
+    rows->Add(GetTextExtent(RowLabel(_("Start/end level"))).x + gap, 0);
+    rows->Add(0, 0);
+    addRow(new wxStaticText(this, wxID_ANY, RowLabel(_("Curve"))), Choice1, Button_Reverse, Button_Flip);
+    addRow(StaticText_P1, Slider_Parameter1, TextCtrl_Parameter1);
+    addRow(StaticText_P2, Slider_Parameter2, TextCtrl_Parameter2);
+    addRow(StaticText_P3, Slider_Parameter3, TextCtrl_Parameter3);
+    addRow(StaticText_P4, Slider_Parameter4, TextCtrl_Parameter4);
+    addRow(offsetLabel, Slider_TimeOffset, TextCtrl_TimeOffset);
+    addRow(timingLabel, Choice_TimingTrack);
+    addWithoutLabel(StaticText_TimingHelp, FromDIP(2));
+    addRow(filterLabel, TextCtrl_FilterLabel, CheckBox_FilterLabelRegex);
+    addWithoutLabel(filterHelp, FromDIP(2));
+    _timingRows = { timingLabel, Choice_TimingTrack, filterLabel, TextCtrl_FilterLabel, CheckBox_FilterLabelRegex, filterHelp };
+    addRow(StaticText_AudioTrack, Choice_AudioTrack);
+    addWithoutLabel(CheckBox_WrapValues, gap);
+
+    auto* scale = new wxBoxSizer(wxVERTICAL);
+    scale->Add(StaticText_TopValue, 0, wxALIGN_RIGHT);
+    scale->AddStretchSpacer();
+    scale->Add(StaticText_BottomValue, 0, wxALIGN_RIGHT);
+    auto* graph = new wxBoxSizer(wxHORIZONTAL);
+    graph->Add(scale, 0, wxEXPAND | wxRIGHT, gap);
+
+    auto* presetRow = new wxBoxSizer(wxHORIZONTAL);
+    presetRow->Add(presetHeading, 0, wxALIGN_CENTER_VERTICAL);
+    presetRow->AddStretchSpacer();
+    presetRow->Add(ButtonLoad, 0, wxALIGN_CENTER_VERTICAL);
+    presetRow->Add(ButtonExport, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(graph, 3, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(StaticText_Help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(rows, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(presetRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(PresetList, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, margin);
+    SetSizer(sizer);
+    Button_Ok = wxDynamicCast(FindWindow(wxID_OK), wxButton);
 
     Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&ValueCurveDialog::OnChoice1Select);
     Connect(ID_SLIDER_Parameter1,wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&ValueCurveDialog::OnSlider_Parameter1CmdSliderUpdated);
@@ -306,31 +295,15 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnCheckBox_FilterLabelRegexClick);
     Connect(ID_BUTTON3,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButtonLoadClick);
     Connect(ID_BUTTON4,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButtonExportClick);
-    Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButton_OkClick);
-    Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButton_CancelClick);
-    Connect(wxEVT_SIZE,(wxObjectEventFunction)&ValueCurveDialog::OnResize);
-    //*)
+    Connect(wxID_OK,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButton_OkClick);
+    Connect(wxID_CANCEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ValueCurveDialog::OnButton_CancelClick);
 
     Connect(wxID_ANY, wxEVT_CHAR_HOOK, wxKeyEventHandler(ValueCurveDialog::OnChar), (wxObject*)nullptr, this);
 
-    // Audio track row — added as a proper 3-column row in FlexGridSizer2,
-    // matching the Timing Track and Filter Label rows above it.
-    {
-        StaticText_AudioTrack = new wxStaticText(this, wxID_ANY, _("Audio Track:"), wxDefaultPosition, wxDefaultSize, 0);
-        FlexGridSizer2->Add(StaticText_AudioTrack, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-        Choice_AudioTrack = new wxChoice(this, ID_CHOICE_AudioTrack, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0);
-        FlexGridSizer2->Add(Choice_AudioTrack, 1, wxALL | wxEXPAND, 5);
-        FlexGridSizer2->Add(-1, -1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
-        Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-            int sel = Choice_AudioTrack->GetSelection();
-            _vc->SetAudioTrack(sel > 0 ? Choice_AudioTrack->GetStringSelection().ToStdString() : "");
-        }, ID_CHOICE_AudioTrack);
-    }
-
-    TextCtrl_FilterLabel->SetToolTip("Only trigger on timing events which contain this token in their text. Blank matches all. Multiple tokens can be ; separated in non-regex mode.");
-
-    Button_Ok->SetDefault();
-    SetEscapeId(ID_BUTTON2);
+    Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        int sel = Choice_AudioTrack->GetSelection();
+        _vc->SetAudioTrack(sel > 0 ? Choice_AudioTrack->GetStringSelection().ToStdString() : "");
+    }, ID_CHOICE_AudioTrack);
 
     int start = -1;
     int end = -1;
@@ -347,16 +320,12 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
 
     Element* timingElement = xLightsApp::GetFrame()->GetMainSequencer()->PanelEffectGrid->GetActiveTimingElement();
 
-    _vcp = new ValueCurvePanel(this, timingElement, start, end, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
-    _vcp->SetMinSize(wxSize(200, 100));
+    _vcp = new ValueCurvePanel(this, timingElement, start, end, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
+    _vcp->SetMinSize(FromDIP(wxSize(200, 70)));
     _vcp->SetValue(_vc);
     _vcp->SetType(_vc->GetType());
     _vcp->SetTimeOffset(_vc->GetTimeOffset());
-    FlexGridSizer4->Add(_vcp, 1, wxALL | wxEXPAND, 2);
-    // ReSharper disable once CppVirtualFunctionCallInsideCtor
-    Layout();
-    // ReSharper disable once CppVirtualFunctionCallInsideCtor
-    Fit();
+    graph->Add(_vcp, 1, wxEXPAND);
 
     _backup = *_vc;
 
@@ -389,7 +358,10 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
 
     CheckBox_WrapValues->SetValue(_vc->GetWrap());
     Choice1->SetStringSelection(wxString(_vc->GetType().c_str()));
-    Choice_TimingTrack->SetStringSelection(_vc->GetTimingTrack());
+    Choice_TimingTrack->SetSelection(wxNOT_FOUND); // macOS starts with the first one
+    if (!_vc->GetTimingTrack().empty()) {
+        Choice_TimingTrack->SetStringSelection(_vc->GetTimingTrack());
+    }
     Slider_TimeOffset->SetValue(_vc->GetTimeOffset());
     SetParameter(1, _vc->GetParameter1());
     SetParameter(2, _vc->GetParameter2());
@@ -422,25 +394,12 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
         Choice_AudioTrack->SetSelection(0);
     }
 
-    Layout();
-    Fit();
-
-    wxSize sz = GetSize();
-
-    if (sz.x < 500) {
-        sz.x = 800;
-    }
-    if (sz.y < 400) {
-        sz.y = 600;
-    }
-    SetSize(sz);
-
-    ValidateWindow();
-}
-
-ValueCurveDialog::~ValueCurveDialog() {
-    //(*Destroy(ValueCurveDialog)
-    //*)
+    ValidateWindow(); // sets the smallest size
+    wxSize size = FromDIP(wxSize(620, 580));
+    size.IncTo(GetMinSize());
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CentreOnParent();
 }
 
 void ValueCurveDialog::OnButton_OkClick(wxCommandEvent& event) {
@@ -720,13 +679,14 @@ float ValueCurvePanel::ToNormalised(float y) {
 }
 
 void ValueCurvePanel::mouseLeftDClick(wxMouseEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
+    if (CanEditPoints()) {
         float x, y;
         Convert(x, y, event);
 
         if (_vc->NearCustomPoint(x, y)) {
             auto point = vcSortablePoint::Normalise(x);
-            wxTextEntryDialog dlg(GetParent(), "Enter value:", "Manual entry", std::to_string(ToReal(_vc->GetPointAt(point))));
+            wxTextEntryDialog dlg(GetParent(), wxString::Format(_("Value, from %g to %g:"), _vc->GetMin() / _vc->GetDivisor(), _vc->GetMax() / _vc->GetDivisor()),
+                                  _("Point Value"), wxString::Format("%g", ToReal(_vc->GetPointAt(point))));
             if (dlg.ShowModal() == wxID_OK) {
                 float v = wxAtof(dlg.GetValue());
                 if (v < _vc->GetMin() / _vc->GetDivisor())
@@ -741,8 +701,9 @@ void ValueCurvePanel::mouseLeftDClick(wxMouseEvent& event) {
     }
 }
 void ValueCurvePanel::mouseLeftDown(wxMouseEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
+    if (CanEditPoints()) {
         float x, y;
+        SetFocus(); // so that Delete and undo act on the point, not on a text box
         Convert(x, y, event);
         _grabbedPoint = x;
         if (_grabbedPoint < 0.0f) {
@@ -761,13 +722,13 @@ void ValueCurvePanel::mouseLeftDown(wxMouseEvent& event) {
     }
 }
 void ValueCurvePanel::mouseCaptureLost(wxMouseCaptureLostEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
+    if (CanEditPoints()) {
         // lets not do anything
     }
     Refresh();
 }
 void ValueCurvePanel::mouseLeftUp(wxMouseEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0 && HasCapture()) {
+    if (CanEditPoints() && HasCapture()) {
         float x, y;
         Convert(x, y, event);
         if (y < 0.0f) {
@@ -793,7 +754,7 @@ void ValueCurvePanel::Delete() {
 }
 
 void ValueCurvePanel::mouseEnter(wxMouseEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
+    if (CanEditPoints()) {
         SetCursor(wxCURSOR_CROSS);
         mouseMoved(event);
     }
@@ -804,7 +765,7 @@ void ValueCurvePanel::mouseLeave(wxMouseEvent& event) {
 }
 
 void ValueCurvePanel::mouseMoved(wxMouseEvent& event) {
-    if (_type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
+    if (CanEditPoints()) {
         static const wxCursor s_hand(wxCURSOR_HAND);
         static const wxCursor s_cross(wxCURSOR_CROSS);
 
@@ -945,6 +906,7 @@ void ValueCurveDialog::OnTextCtrl_Parameter1Text(wxCommandEvent& event) {
     if (low == MINVOID)
         i *= _vc->GetDivisor();
     _vc->SetParameter1(i);
+    UpdateHelp();
     _vcp->Refresh();
 }
 
@@ -952,6 +914,7 @@ void ValueCurveDialog::OnSlider_Parameter1CmdSliderUpdated(wxScrollEvent& event)
     int val = Slider_Parameter1->GetValue();
     UpdateLinkedTextCtrl(event);
     _vc->SetParameter1(val);
+    UpdateHelp();
     _vcp->Refresh();
 }
 
@@ -1032,7 +995,7 @@ void ValueCurvePanel::DrawTiming(wxAutoBufferedPaintDC& pdc, long timeMS) {
     float pos = (float)(timeMS - _start) / (float)interval;
     int x = pos * w + X_VC_MARGIN;
 
-    pdc.SetPen(*wxBLUE);
+    pdc.SetPen(BlueOrLightBlue());
     pdc.DrawLine(x, 0, x, s.GetHeight());
 }
 
@@ -1071,9 +1034,9 @@ void ValueCurvePanel::Paint(wxPaintEvent& event) {
     pdc.SetBrush(*wxTRANSPARENT_BRUSH);
     if (_vc != nullptr) {
         if (_type == "Custom" && std::lround(_vc->GetParameter1()) > 1) {
-            pdc.SetPen(wxPen(*wxRED, 2, wxPENSTYLE_LONG_DASH));
+            pdc.SetPen(wxPen(RedOrLightRed(), FromDIP(2), wxPENSTYLE_LONG_DASH));
         } else {
-            pdc.SetPen(wxPen(*wxGREEN, 2, wxPENSTYLE_LONG_DASH));
+            pdc.SetPen(wxPen(IsDarkMode() ? *wxGREEN : wxColour(0, 140, 0), FromDIP(2), wxPENSTYLE_LONG_DASH));
         }
         std::list<vcSortablePoint> pts = _vc->GetPoints();
         std::vector<double> offsets;
@@ -1148,7 +1111,9 @@ void ValueCurvePanel::Paint(wxPaintEvent& event) {
             }
         }
 
-        pdc.SetPen(wxPen(*wxRED, 2, wxPENSTYLE_SOLID));
+        const int dot = FromDIP(5);
+        const int half = dot / 2;
+        pdc.SetPen(wxPen(RedOrLightRed(), FromDIP(2), wxPENSTYLE_SOLID));
         for (auto it = pts.begin(); it != pts.end(); ++it) {
             double x = alignX(it->x);
 
@@ -1156,12 +1121,12 @@ void ValueCurvePanel::Paint(wxPaintEvent& event) {
             if (x > 1.0) {
                 x -= 1.0;
             }
-            pdc.DrawRectangle((x * w) - 2 + X_VC_MARGIN, th - (it->y * h) - 2 - Y_VC_MARGIN, 5, 5);
+            pdc.DrawRectangle((x * w) - half + X_VC_MARGIN, th - (it->y * h) - half - Y_VC_MARGIN, dot, dot);
         }
 
-        if (_grabbedPoint != -1 && _type == "Custom" && std::lround(_vc->GetParameter1()) == 1 && _timeOffset == 0) {
-            pdc.SetPen(wxPen(*wxBLUE, 2, wxPENSTYLE_SOLID));
-            pdc.DrawRectangle((_grabbedPoint * w) - 2 + X_VC_MARGIN, th - (_vc->GetValueAt(_grabbedPoint, 0, 1) * h) - 2 - Y_VC_MARGIN, 5, 5);
+        if (_grabbedPoint != -1 && CanEditPoints()) {
+            pdc.SetPen(wxPen(CyanOrBlue(), FromDIP(2), wxPENSTYLE_SOLID));
+            pdc.DrawRectangle((_grabbedPoint * w) - half + X_VC_MARGIN, th - (_vc->GetValueAt(_grabbedPoint, 0, 1) * h) - half - Y_VC_MARGIN, dot, dot);
         }
     }
 }
@@ -1207,190 +1172,86 @@ void ValueCurveDialog::ValidateWindow() {
         Slider_Parameter4->SetRange(min, max);
     Slider_Parameter4->SetPageSize(computePageSize(min, max));
 
-    if (type == "Custom") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Disable();
-        TextCtrl_Parameter2->Disable();
-        Slider_Parameter3->Disable();
-        TextCtrl_Parameter3->Disable();
-        Slider_Parameter4->Disable();
-        TextCtrl_Parameter4->Disable();
-    } else if (type == "Sine" || type == "Abs Sine" || type == "Decaying Sine" || type == "Music Trigger Fade") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Enable();
-        TextCtrl_Parameter2->Enable();
-        Slider_Parameter3->Enable();
-        TextCtrl_Parameter3->Enable();
-        Slider_Parameter4->Enable();
-        TextCtrl_Parameter4->Enable();
-    } else if (type == "Flat") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Disable();
-        TextCtrl_Parameter2->Disable();
-        Slider_Parameter3->Disable();
-        TextCtrl_Parameter3->Disable();
-        Slider_Parameter4->Disable();
-        TextCtrl_Parameter4->Disable();
-    } else if (type == "Ramp" || type == "Timing Track Toggle") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Enable();
-        TextCtrl_Parameter2->Enable();
-        Slider_Parameter3->Disable();
-        TextCtrl_Parameter3->Disable();
-        Slider_Parameter4->Disable();
-        TextCtrl_Parameter4->Disable();
-    } else if (type == "Parabolic Down" || type == "Parabolic Up" || type == "Logarithmic Up" || type == "Logarithmic Down" || type == "Exponential Up" || type == "Exponential Down") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Enable();
-        TextCtrl_Parameter2->Enable();
-        Slider_Parameter3->Enable();
-        TextCtrl_Parameter3->Enable();
-        Slider_Parameter4->Enable();
-        TextCtrl_Parameter4->Enable();
-    } else if (type == "Saw Tooth" || type == "Ramp Up/Down Hold" || type == "Ramp Up/Down" || type == "Square" || type == "Random" || type == "Music" || type == "Inverted Music" || type == "Timing Track Fade Fixed" || type == "Timing Track Fade Proportional") {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Enable();
-        TextCtrl_Parameter2->Enable();
-        Slider_Parameter3->Enable();
-        TextCtrl_Parameter3->Enable();
-        Slider_Parameter4->Disable();
-        TextCtrl_Parameter4->Disable();
-    } else {
-        Slider_Parameter1->Enable();
-        TextCtrl_Parameter1->Enable();
-        Slider_Parameter2->Enable();
-        TextCtrl_Parameter2->Enable();
-        Slider_Parameter3->Enable();
-        TextCtrl_Parameter3->Enable();
-        Slider_Parameter4->Enable();
-        TextCtrl_Parameter4->Enable();
-    }
+    struct ParameterRow {
+        wxStaticText* label;
+        wxSlider* slider;
+        wxTextCtrl* text;
+    };
+    const ParameterRow parameterRows[] = {
+        { StaticText_P1, Slider_Parameter1, TextCtrl_Parameter1 },
+        { StaticText_P2, Slider_Parameter2, TextCtrl_Parameter2 },
+        { StaticText_P3, Slider_Parameter3, TextCtrl_Parameter3 },
+        { StaticText_P4, Slider_Parameter4, TextCtrl_Parameter4 }
+    };
+    auto showParameters = [&parameterRows](const std::vector<wxString>& names) {
+        for (size_t i = 0; i < std::size(parameterRows); ++i) {
+            const auto& row = parameterRows[i];
+            const bool used = i < names.size();
+            if (used) {
+                row.label->SetLabel(RowLabel(names[i]));
+            }
+            row.label->Show(used);
+            row.slider->Show(used);
+            row.text->Show(used);
+        }
+    };
 
     if (type == "Flat") {
-        StaticText_P1->SetLabel("Level");
-        StaticText_P2->SetLabel("N/A");
-        StaticText_P3->SetLabel("N/A");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Level") });
         _vc->SetParameter2(0);
         _vc->SetParameter3(0);
         _vc->SetParameter4(0);
     } else if (type == "Ramp") {
-        StaticText_P1->SetLabel("Start Level");
-        StaticText_P2->SetLabel("End Level");
-        StaticText_P3->SetLabel("N/A");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Start level"), _("End level") });
         _vc->SetParameter3(0);
         _vc->SetParameter4(0);
     } else if (type == "Timing Track Toggle") {
-        StaticText_P1->SetLabel("Low");
-        StaticText_P2->SetLabel("High");
-        StaticText_P3->SetLabel("N/A");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Low"), _("High") });
         _vc->SetParameter3(0);
         _vc->SetParameter4(0);
     } else if (type == "Timing Track Fade Fixed") {
-        StaticText_P1->SetLabel("Low");
-        StaticText_P2->SetLabel("High");
-        StaticText_P3->SetLabel("Frames");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Low"), _("High"), _("Frames") });
         _vc->SetParameter4(0);
     } else if (type == "Timing Track Fade Proportional") {
-        StaticText_P1->SetLabel("Low");
-        StaticText_P2->SetLabel("High");
-        StaticText_P3->SetLabel("Prportion");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Low"), _("High"), _("Proportion") });
         _vc->SetParameter4(0);
     } else if (type == "Music" || type == "Inverted Music") {
-        StaticText_P1->SetLabel("Low");
-        StaticText_P2->SetLabel("High");
-        StaticText_P3->SetLabel("Gain");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Low"), _("High"), _("Gain") });
         _vc->SetParameter4(0);
     } else if (type == "Music Trigger Fade") {
-        StaticText_P1->SetLabel("Low");
-        StaticText_P2->SetLabel("High");
-        StaticText_P3->SetLabel("Trigger");
-        StaticText_P4->SetLabel("Fade");
+        showParameters({ _("Low"), _("High"), _("Trigger"), _("Fade") });
     } else if (type == "Ramp Up/Down") {
-        StaticText_P1->SetLabel("Start Level");
-        StaticText_P2->SetLabel("Mid Level");
-        StaticText_P3->SetLabel("End Level");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Start level"), _("Mid level"), _("End level") });
         _vc->SetParameter4(0);
     } else if (type == "Ramp Up/Down Hold") {
-        StaticText_P1->SetLabel("Start/End Level");
-        StaticText_P2->SetLabel("Mid Level");
-        StaticText_P3->SetLabel("Mid Level Time");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Start/end level"), _("Mid level"), _("Mid level time") });
         _vc->SetParameter4(0);
     } else if (type == "Saw Tooth") {
-        StaticText_P1->SetLabel("Start Level");
-        StaticText_P2->SetLabel("End Level");
-        StaticText_P3->SetLabel("Cycles");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Start level"), _("End level"), _("Cycles") });
         _vc->SetParameter4(0);
     } else if (type == "Parabolic Down") {
-        StaticText_P1->SetLabel("Slope");
-        StaticText_P2->SetLabel("Vertical Offset");
-        StaticText_P3->SetLabel("Start Level");
-        StaticText_P4->SetLabel("End Level");
+        showParameters({ _("Slope"), _("Vertical offset"), _("Start level"), _("End level") });
     } else if (type == "Parabolic Up") {
-        StaticText_P1->SetLabel("Slope");
-        StaticText_P2->SetLabel("Vertical Offset");
-        StaticText_P3->SetLabel("Start Level");
-        StaticText_P4->SetLabel("End Level");
+        showParameters({ _("Slope"), _("Vertical offset"), _("Start level"), _("End level") });
     } else if (type == "Logarithmic Up") {
-        StaticText_P1->SetLabel("Rate");
-        StaticText_P2->SetLabel("Vertical Offset");
-        StaticText_P3->SetLabel("Start Level");
-        StaticText_P4->SetLabel("End Level");
+        showParameters({ _("Rate"), _("Vertical offset"), _("Start level"), _("End level") });
     } else if (type == "Logarithmic Down") {
-        StaticText_P1->SetLabel("Rate");
-        StaticText_P2->SetLabel("Vertical Offset");
-        StaticText_P3->SetLabel("Start Level");
-        StaticText_P4->SetLabel("End Level");
+        showParameters({ _("Rate"), _("Vertical offset"), _("Start level"), _("End level") });
     } else if (type == "Exponential Up" || type == "Exponential Down") {
-        StaticText_P1->SetLabel("Rate");
-        StaticText_P2->SetLabel("Vertical Offset");
-        StaticText_P3->SetLabel("Start Level");
-        StaticText_P4->SetLabel("End Level");
+        showParameters({ _("Rate"), _("Vertical offset"), _("Start level"), _("End level") });
     } else if (type == "Sine") {
-        StaticText_P1->SetLabel("Start");
-        StaticText_P2->SetLabel("Amplitude");
-        StaticText_P3->SetLabel("Cycles");
-        StaticText_P4->SetLabel("Vertical Offset");
+        showParameters({ _("Start"), _("Amplitude"), _("Cycles"), _("Vertical offset") });
     } else if (type == "Decaying Sine") {
-        StaticText_P1->SetLabel("Start");
-        StaticText_P2->SetLabel("Amplitude");
-        StaticText_P3->SetLabel("Cycles");
-        StaticText_P4->SetLabel("Vertical Offset");
+        showParameters({ _("Start"), _("Amplitude"), _("Cycles"), _("Vertical offset") });
     } else if (type == "Random") {
-        StaticText_P1->SetLabel("Minimum");
-        StaticText_P2->SetLabel("Maximum");
-        StaticText_P3->SetLabel("Points");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Minimum"), _("Maximum"), _("Points") });
     } else if (type == "Abs Sine") {
-        StaticText_P1->SetLabel("Start");
-        StaticText_P2->SetLabel("Amplitude");
-        StaticText_P3->SetLabel("Cycles");
-        StaticText_P4->SetLabel("Vertical Offset");
+        showParameters({ _("Start"), _("Amplitude"), _("Cycles"), _("Vertical offset") });
     } else if (type == "Square") {
-        StaticText_P1->SetLabel("Start Level");
-        StaticText_P2->SetLabel("End Level");
-        StaticText_P3->SetLabel("Cycles");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Start level"), _("End level"), _("Cycles") });
         _vc->SetParameter4(0);
     } else if (type == "Custom") {
-        StaticText_P1->SetLabel("Cycles");
-        StaticText_P2->SetLabel("N/A");
-        StaticText_P3->SetLabel("N/A");
-        StaticText_P4->SetLabel("N/A");
+        showParameters({ _("Cycles") });
         _vc->SetParameter2(0);
         _vc->SetParameter3(0);
         _vc->SetParameter4(0);
@@ -1438,50 +1299,84 @@ void ValueCurveDialog::ValidateWindow() {
     if (type == "Timing Track Toggle" ||
         type == "Timing Track Fade Fixed" ||
         type == "Timing Track Fade Proportional") {
-        Choice_TimingTrack->Enable();
-        TextCtrl_FilterLabel->Enable();
-        CheckBox_FilterLabelRegex->Enable();
-
-        if (Choice_TimingTrack->GetStringSelection() == "") {
-            Button_Ok->Enable(false);
-        } else {
-            Button_Ok->Enable();
+        const bool hasTrack = Choice_TimingTrack->GetStringSelection() != "";
+        Button_Ok->Enable(hasTrack);
+        StaticText_TimingHelp->SetLabel(Choice_TimingTrack->IsEmpty() ? _("This sequence has no timing tracks. Add one to use this curve.")
+                                                                      : _("Choose the timing track this curve follows."));
+        StaticText_TimingHelp->Show(!hasTrack);
+        for (auto* w : _timingRows) {
+            w->Show();
         }
     } else {
         Button_Ok->Enable();
-        Choice_TimingTrack->Enable(false);
-        TextCtrl_FilterLabel->Enable(false);
-        CheckBox_FilterLabelRegex->Enable(false);
+        StaticText_TimingHelp->Hide();
+        for (auto* w : _timingRows) {
+            w->Hide();
+        }
         _vc->SetTimingTrack("");
     }
 
     // Show audio track selector only for music-reactive types
     bool isMusicType = (type == "Music" || type == "Inverted Music" || type == "Music Trigger Fade");
-    bool audioWasVisible = (StaticText_AudioTrack != nullptr && StaticText_AudioTrack->IsShown());
-    if (StaticText_AudioTrack != nullptr) StaticText_AudioTrack->Show(isMusicType);
-    if (Choice_AudioTrack != nullptr) Choice_AudioTrack->Show(isMusicType);
-    if (!isMusicType && _vc != nullptr) {
+    StaticText_AudioTrack->Show(isMusicType);
+    Choice_AudioTrack->Show(isMusicType);
+    if (!isMusicType) {
         _vc->SetAudioTrack("");
     }
-    GetSizer()->Layout();
-    if (isMusicType != audioWasVisible) {
-        int currentWidth = GetSize().x;
-        Fit();
-        SetSize(currentWidth, GetSize().y);
+    UpdateHelp();
+    FitContents();
+}
+
+void ValueCurveDialog::UpdateHelp() {
+    wxString help;
+    if (_vc->GetType() == "Custom") {
+        if (_vcp->CanEditPoints()) {
+#ifdef __WXOSX__
+            const wxString undo = "Cmd+Z";
+#else
+            const wxString undo = "Ctrl+Z";
+#endif
+            help = wxString::Format(_("Click to add a point, drag to move it, double-click to type its value. Delete removes the selected point, %s undoes."), undo);
+        } else {
+            help = _("Set Cycles to 1 and Time offset to 0 to move the points.");
+        }
+    }
+    if (help != _help) {
+        _help = help;
+        StaticText_Help->SetLabel(help);
+        StaticText_Help->Wrap(FromDIP(440));
+        StaticText_Help->Show(!help.empty());
+        FitContents();
     }
 }
 
+// The rows that show depend on the curve, so the window may need more room.
+// It never shrinks, so the buttons stay where they are while trying curves.
+void ValueCurveDialog::FitContents() {
+    const wxSize fit = GetSizer()->ComputeFittingWindowSize(this);
+    SetMinSize(fit);
+    wxSize size = GetSize();
+    size.IncTo(fit);
+    if (size != GetSize()) {
+        SetSize(size);
+    }
+    Layout();
+}
+
 void ValueCurveDialog::OnChar(wxKeyEvent& event) {
-    wxChar uc = event.GetUnicodeKey();
-    if (_vc->GetType() == "Custom" && std::lround(_vc->GetParameter1()) == 1 && Slider_TimeOffset->GetValue() == 0 && (int)uc == (int)WXK_DELETE && _vcp->HasSelected()) {
+    const int key = event.GetKeyCode();
+    const bool typing = dynamic_cast<wxTextEntry*>(wxWindow::FindFocus()) != nullptr;
+    if (typing || !_vcp->CanEditPoints()) {
+        event.Skip();
+    } else if ((key == WXK_DELETE || key == WXK_BACK) && _vcp->HasSelected()) {
         _vcp->SaveUndoSelected();
         _vcp->Delete();
-    } else if (_vc->GetType() == "Custom" && std::lround(_vc->GetParameter1()) == 1 && Slider_TimeOffset->GetValue() == 0 && (uc == 'Z' || uc == 'z') && event.ControlDown() && _vcp->IsDirty()) {
+    } else if (key == 'Z' && event.ControlDown() && _vcp->IsDirty()) {
         _vcp->Undo();
+        _vcp->Refresh();
     } else {
         event.Skip();
     }
-    Refresh();
 }
 
 void ValueCurveDialog::OnCheckBox_WrapValuesClick(wxCommandEvent& event) {
@@ -1489,27 +1384,8 @@ void ValueCurveDialog::OnCheckBox_WrapValuesClick(wxCommandEvent& event) {
     Refresh();
 }
 
-void ValueCurveDialog::OnResize(wxSizeEvent& event) {
-    OnSize(event);
-    if (PresetSizer->GetChildren().GetCount() > 0) {
-        int cols = (PresetSizer->GetSize().GetWidth() - 10) / 32;
-        if (cols == 0)
-            cols = 1;
-        int rows = PresetSizer->GetChildren().GetCount() / cols + 1;
-        PresetSizer->SetRows(std::max(1, rows));
-        PresetSizer->SetCols(cols);
-        PresetSizer->Layout();
-    }
-    Refresh();
-}
-
-void ValueCurveDialog::OnButtonLoadClick(wxCommandEvent& event) {
+void ValueCurveDialog::LoadCurve(const wxString& filename) {
     std::string id = _vc->GetId(); // save if because it will be overwritten
-
-    wxString filename = wxFileSelector(_("Choose value curve file"), wxEmptyString, wxEmptyString, wxEmptyString, "Value Curve files (*.xvc)|*.xvc", wxFD_OPEN);
-    if (filename.IsEmpty())
-        return;
-
     float min = _vc->GetMin();
     float max = _vc->GetMax();
     int div = _vc->GetDivisor();
@@ -1533,12 +1409,31 @@ void ValueCurveDialog::OnButtonLoadClick(wxCommandEvent& event) {
     SetTextCtrlsFromSliders();
     _vcp->SetType(_vc->GetType());
     _vcp->SetTimeOffset(_vc->GetTimeOffset());
+    if (_vc->GetTimingTrack().empty() || !Choice_TimingTrack->SetStringSelection(_vc->GetTimingTrack())) {
+        Choice_TimingTrack->SetSelection(wxNOT_FOUND);
+    }
+    TextCtrl_FilterLabel->ChangeValue(_vc->GetFilterLabelText());
+    CheckBox_FilterLabelRegex->SetValue(_vc->IsFilterLabelRegex());
     ValidateWindow();
+}
+
+void ValueCurveDialog::OnButtonLoadClick(wxCommandEvent& event) {
+    wxString filename = wxFileSelector(_("Choose value curve file"), wxEmptyString, wxEmptyString, wxEmptyString, "Value Curve files (*.xvc)|*.xvc", wxFD_OPEN, this);
+    if (!filename.IsEmpty()) {
+        LoadCurve(filename);
+    }
+}
+
+void ValueCurveDialog::LoadPreset(const wxString& filename) {
+    if (_vcp->IsDirty() && wxMessageBox(_("Replace the value curve you changed with this preset?"), _("Replace Value Curve"), wxYES_NO | wxCENTER, this) == wxNO) {
+        return;
+    }
+    LoadCurve(filename);
 }
 
 void ValueCurveDialog::OnButtonExportClick(wxCommandEvent& event) {
     wxLogNull logNo; // kludge: avoid "error 0" message from wxWidgets after new file is written
-    wxString filename = wxFileSelector(_("Choose output file"), wxEmptyString, "ValueCurve", wxEmptyString, "Value Curves (*.xvc)|*.xvc", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    wxString filename = wxFileSelector(_("Choose output file"), wxEmptyString, "ValueCurve", wxEmptyString, "Value Curves (*.xvc)|*.xvc", wxFD_SAVE | wxFD_OVERWRITE_PROMPT, this);
     if (filename.IsEmpty())
         return;
 
@@ -1555,32 +1450,18 @@ void ValueCurveDialog::ProcessPresetDir(wxDir& directory, bool subdirs) {
     
     spdlog::info("ValueCurveDialog Scanning directory for *.xvc files: {}.", (const char*)directory.GetNameWithSep().c_str());
 
-    auto existing = PresetSizer->GetChildren();
-
     wxArrayString files;
     GetAllFilesInDir(directory.GetNameWithSep(), files, "*.xvc");
     int count = 0;
     for (auto& filename : files) {
         wxFileName fn(filename);
         count++;
-        bool found = false;
-        for (const auto& it : existing) {
-            if (it->GetWindow()->GetLabel() == fn.GetFullPath()) {
-                // already there
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
+        const wxString path = fn.GetFullPath();
+        if (!PresetList->Contains(path)) {
             ValueCurve vc("");
-            vc.LoadXVC(fn.GetFullPath().ToStdString());
-            long id = wxNewId();
-            wxBitmapButton* bmb = new wxBitmapButton(this, id, GetValueCurveImage(vc, 30, 30, GetContentScaleFactor()), wxDefaultPosition,
-                                                     wxSize(30, 30), wxBU_AUTODRAW | wxNO_BORDER);
-            bmb->SetLabel(fn.GetFullPath());
-            bmb->SetToolTip(fn.GetFullPath());
-            PresetSizer->Add(bmb);
-            Connect(id, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ValueCurveDialog::OnButtonPresetClick);
+            vc.LoadXVC(path.ToStdString());
+            const wxSize size = PresetList->GetPictureSize();
+            PresetList->Add(path, GetValueCurveImage(vc, size.x, size.y, GetContentScaleFactor()), [this, path] { LoadPreset(path); });
         }
     }
     spdlog::info("    Found {}.", count);
@@ -1625,45 +1506,7 @@ void ValueCurveDialog::PopulatePresets() {
         spdlog::info("Directory for *.xvc files not found: {}.", (const char*)d.c_str());
     }
 
-    PresetSizer->Layout();
-    Layout();
-    // Fit();
-}
-
-void ValueCurveDialog::OnButtonPresetClick(wxCommandEvent& event) {
-    if (_vcp->IsDirty()) {
-        if (wxMessageBox("Are you sure you want to discard your current value curve?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
-            return;
-        }
-    }
-
-    wxString filename = ((wxBitmapButton*)event.GetEventObject())->GetLabel();
-
-    std::string id = _vc->GetId(); // save if because it will be overwritten
-    float min = _vc->GetMin();
-    float max = _vc->GetMax();
-    int div = _vc->GetDivisor();
-    _vc->SetLimits(0, 100);
-    _vc->SetDivisor(1);
-    _vc->LoadXVC(filename.ToStdString());
-    _vc->SetLimits(min, max);
-    _vc->SetDivisor(div);
-    SetSliderMinMax();
-    _vc->FixChangedScale(min, max, 1);
-    _vcp->Refresh();
-    _vcp->ClearUndo();
-    _vc->SetId(id);
-    Choice1->SetStringSelection(wxString(_vc->GetType().c_str()));
-    Slider_TimeOffset->SetValue(_vc->GetTimeOffset());
-    CheckBox_WrapValues->SetValue(_vc->GetWrap());
-    SetParameter(1, _vc->GetParameter1());
-    SetParameter(2, _vc->GetParameter2());
-    SetParameter(3, _vc->GetParameter3());
-    SetParameter(4, _vc->GetParameter4());
-    SetTextCtrlsFromSliders();
-    _vcp->SetType(_vc->GetType());
-    _vcp->SetTimeOffset(_vc->GetTimeOffset());
-    ValidateWindow();
+    PresetList->FitInside();
 }
 
 void ValueCurveDialog::OnButton_ReverseClick(wxCommandEvent& event) {
@@ -1690,6 +1533,7 @@ void ValueCurveDialog::OnSlider_TimeOffsetCmdSliderUpdated(wxScrollEvent& event)
     }
     _vc->SetTimeOffset(i);
     _vcp->SetTimeOffset(i);
+    UpdateHelp();
     _vcp->Refresh();
 }
 
@@ -1700,6 +1544,7 @@ void ValueCurveDialog::OnTextCtrl_TimeOffsetText(wxCommandEvent& event) {
     }
     _vc->SetTimeOffset(i);
     _vcp->SetTimeOffset(Slider_TimeOffset->GetValue());
+    UpdateHelp();
     _vcp->Refresh();
 }
 

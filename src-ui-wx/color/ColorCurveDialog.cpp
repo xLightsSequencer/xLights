@@ -8,15 +8,18 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
- //(*InternalHeaders(ColorCurveDialog)
- #include <wx/settings.h>
-#include <wx/intl.h>
- #include <wx/string.h>
- //*)
-
-#include <wx/dcbuffer.h>
-#include <wx/file.h>
+#include <wx/button.h>
+#include <wx/choice.h>
 #include <wx/colordlg.h>
+#include <wx/dcbuffer.h>
+#include <wx/display.h>
+#include <wx/file.h>
+#include <wx/filedlg.h>
+#include <wx/intl.h>
+#include <wx/msgdlg.h>
+#include <wx/settings.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/stdpaths.h>
 
 #include "ColorCurveDialog.h"
@@ -24,6 +27,7 @@
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
 #include "color/wxColorCurveRenderer.h"
+#include "shared/controls/DialogParts.h"
 #include "shared/utils/wxUtilities.h"
 #include "xLightsApp.h"
 #include "utils/ExternalHooks.h"
@@ -32,8 +36,6 @@
 
 #include <log.h>
 #include "shared/utils/wxUtilities.h"
-
-wxDEFINE_EVENT(EVT_CCP_CHANGED, wxCommandEvent);
 
 BEGIN_EVENT_TABLE(ColorCurvePanel, wxWindow)
 EVT_MOTION(ColorCurvePanel::mouseMoved)
@@ -82,84 +84,10 @@ void ColorCurvePanel::Convert(float &x, wxMouseEvent& event) const
     x = ccSortableColorPoint::Normalise(x);
 }
 
-//(*IdInit(ColorCurveDialog)
-const long ColorCurveDialog::ID_STATICTEXT1 = wxNewId();
-const long ColorCurveDialog::ID_CHOICE1 = wxNewId();
-const long ColorCurveDialog::ID_BUTTON5 = wxNewId();
-const long ColorCurveDialog::ID_BUTTON3 = wxNewId();
-const long ColorCurveDialog::ID_BUTTON4 = wxNewId();
-const long ColorCurveDialog::ID_BUTTON1 = wxNewId();
-const long ColorCurveDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(ColorCurveDialog,wxDialog)
-	//(*EventTable(ColorCurveDialog)
-	//*)
-END_EVENT_TABLE()
-
-ColorCurveDialog::ColorCurveDialog(wxWindow* parent, ColorCurve* cc, wxWindowID id,const wxPoint& pos,const wxSize& size)
+ColorCurveDialog::ColorCurveDialog(wxWindow* parent, ColorCurve* cc, wxWindowID id) :
+    wxDialog(parent, id, _("Color Curve"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    _cc(cc), _backup(*cc)
 {
-    _cc = cc;
-
-    //(*Initialize(ColorCurveDialog)
-    wxBoxSizer* ButtonSizer;
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer6;
-
-    Create(parent, wxID_ANY, _("Color Curve"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(2);
-    FlexGridSizer6 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer6->AddGrowableCol(0);
-    FlexGridSizer6->AddGrowableRow(0);
-    FlexGridSizer1->Add(FlexGridSizer6, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer2->AddGrowableCol(0);
-    FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer4->AddGrowableCol(1);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Blend Mode"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer4->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    Choice1 = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-    Choice1->SetSelection( Choice1->Append(_("None")) );
-    Choice1->Append(_("Gradient"));
-    Choice1->Append(_("Random"));
-    FlexGridSizer4->Add(Choice1, 1, wxALL|wxEXPAND, 2);
-    FlexGridSizer4->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Flip = new wxButton(this, ID_BUTTON5, _("Flip Colours"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
-    FlexGridSizer4->Add(Button_Flip, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 2);
-    PresetSizer = new wxFlexGridSizer(0, 5, 0, 0);
-    FlexGridSizer1->Add(PresetSizer, 1, wxALL|wxEXPAND, 5);
-    ButtonSizer = new wxBoxSizer(wxHORIZONTAL);
-    ButtonLoad = new wxButton(this, ID_BUTTON3, _("Load"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-    ButtonSizer->Add(ButtonLoad, 0, wxALL, 5);
-    ButtonExport = new wxButton(this, ID_BUTTON4, _("Export"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-    ButtonSizer->Add(ButtonExport, 0, wxALL, 5);
-    ButtonSizer->Add(-1,-1,1, wxALL|wxEXPAND, 5);
-    Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    ButtonSizer->Add(Button_Ok, 0, wxALL, 5);
-    Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    ButtonSizer->Add(Button_Cancel, 0, wxALL, 5);
-    FlexGridSizer1->Add(ButtonSizer, 1, wxALL|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
-
-    Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&ColorCurveDialog::OnChoice1Select);
-    Connect(ID_BUTTON5,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorCurveDialog::OnButton_FlipClick);
-    Connect(ID_BUTTON3,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorCurveDialog::OnButtonLoadClick);
-    Connect(ID_BUTTON4,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorCurveDialog::OnButtonExportClick);
-    Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorCurveDialog::OnButton_OkClick);
-    Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorCurveDialog::OnButton_CancelClick);
-    Connect(wxEVT_SIZE,(wxObjectEventFunction)&ColorCurveDialog::OnResize);
-    //*)
-
-    Connect(wxID_ANY, wxEVT_CHAR_HOOK, wxKeyEventHandler(ColorCurveDialog::OnChar), (wxObject*)nullptr, this);
-
     int start = -1;
     int end = -1;
     Effect* eff = xLightsApp::GetFrame()->GetMainSequencer()->GetSelectedEffect();
@@ -171,29 +99,73 @@ ColorCurveDialog::ColorCurveDialog(wxWindow* parent, ColorCurve* cc, wxWindowID 
 
     Element* timingElement = xLightsApp::GetFrame()->GetMainSequencer()->PanelEffectGrid->GetActiveTimingElement();
 
-    _ccp = new ColorCurvePanel(_cc, timingElement, start, end, this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER);
-    _ccp->SetMinSize(wxSize(500, 80));
+    _ccp = new ColorCurvePanel(_cc, timingElement, start, end, this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER | wxFULL_REPAINT_ON_RESIZE);
+    _ccp->SetMinSize(FromDIP(wxSize(440, 80)));
     _ccp->SetType(_cc->GetType());
-    FlexGridSizer6->Add(_ccp, 1, wxALL | wxEXPAND, 2);
-    wxTopLevelWindowBase::SetMinSize(wxSize(600, 400));
-    // ReSharper disable once CppVirtualFunctionCallInsideCtor
-    Layout();
-    // ReSharper disable once CppVirtualFunctionCallInsideCtor
-    Fit();
 
-    _backup = *_cc;
+#ifdef __WXOSX__
+    const wxString undo = "Cmd+Z";
+#else
+    const wxString undo = "Ctrl+Z";
+#endif
+    auto* help = CreateHelpText(this, wxString::Format(_("Click to add a color, drag to move it, double-click to change it. Delete removes the selected color, %s undoes."), undo));
+    help->Wrap(FromDIP(440));
 
-    Choice1->SetStringSelection(wxString(_cc->GetType().c_str()));
-    Choice1->SetFocus();
+    _blendMode = new wxChoice(this, wxID_ANY);
+    _blendMode->Append(_("None"));
+    _blendMode->Append(_("Gradient"));
+    _blendMode->Append(_("Random"));
+    _blendMode->SetStringSelection(_cc->GetType());
+    _blendMode->SetMinSize(wxSize(FromDIP(150), -1));
+    auto* flip = new wxButton(this, wxID_ANY, _("Flip Colors"));
+    flip->SetToolTip(_("Put the colors in the opposite order."));
 
-    Connect(wxID_ANY, EVT_CCP_CHANGED, (wxObjectEventFunction)&ColorCurveDialog::OnCCPChanged, 0, this);
+    auto* heading = new wxStaticText(this, wxID_ANY, _("Presets"));
+    heading->SetFont(heading->GetFont().Bold());
+    auto* load = new wxButton(this, wxID_ANY, _("Load..."));
+    auto* exportCurve = new wxButton(this, wxID_ANY, _("Export..."));
+    _presets = new CurvePresetList(this);
+
+    const int gap = FromDIP(10);
+    auto* blendRow = new wxBoxSizer(wxHORIZONTAL);
+    blendRow->Add(new wxStaticText(this, wxID_ANY, _("Blend mode")), 0, wxALIGN_CENTER_VERTICAL);
+    blendRow->Add(_blendMode, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    blendRow->AddStretchSpacer();
+    blendRow->Add(flip, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+
+    auto* presetRow = new wxBoxSizer(wxHORIZONTAL);
+    presetRow->Add(heading, 0, wxALIGN_CENTER_VERTICAL);
+    presetRow->AddStretchSpacer();
+    presetRow->Add(load, 0, wxALIGN_CENTER_VERTICAL);
+    presetRow->Add(exportCurve, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(_ccp, 2, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(help, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(blendRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(presetRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(_presets, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+    SetSizer(sizer);
+
+    _blendMode->Bind(wxEVT_CHOICE, &ColorCurveDialog::OnBlendMode, this);
+    flip->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { _ccp->Flip(); });
+    load->Bind(wxEVT_BUTTON, &ColorCurveDialog::OnLoad, this);
+    exportCurve->Bind(wxEVT_BUTTON, &ColorCurveDialog::OnExport, this);
+    Bind(wxEVT_BUTTON, &ColorCurveDialog::OnOk, this, wxID_OK);
+    Bind(wxEVT_BUTTON, &ColorCurveDialog::OnCancel, this, wxID_CANCEL);
+    Bind(wxEVT_CHAR_HOOK, &ColorCurveDialog::OnCharHook, this);
 
     PopulatePresets();
 
-    SetEscapeId(Button_Cancel->GetId());
-    Fit();
+    sizer->SetSizeHints(this);
+    wxSize size = FromDIP(wxSize(620, 440));
+    size.IncTo(GetMinSize());
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CentreOnParent();
 
-    ValidateWindow();
+    _blendMode->SetFocus();
 }
 
 void ColorCurveDialog::ProcessPresetDir(wxDir& directory, bool subdirs)
@@ -202,33 +174,19 @@ void ColorCurveDialog::ProcessPresetDir(wxDir& directory, bool subdirs)
 
     int count = 0;
 
-    auto existing = PresetSizer->GetChildren();
-
     wxArrayString files;
     GetAllFilesInDir(directory.GetNameWithSep(), files, "*.xcc");
     for (auto &filename : files) {
         count++;
         wxFileName fn(filename);
-        bool found = false;
-        for (const auto& it : existing) {
-            if (it->GetWindow()->GetLabel() == fn.GetFullPath()) {
-                // already there
-                found = true;
-                break;
-            }
-        }
-        if (!found && FileExists(fn.GetFullPath())) {
+        const wxString path = fn.GetFullPath();
+        if (!_presets->Contains(path) && FileExists(path)) {
             ColorCurve cc;
             cc.SetId("Dummy");
-            cc.LoadXCC(fn.GetFullPath());
+            cc.LoadXCC(path);
             if (cc.IsActive()) { // will only be active if it loaded ok
-                long id = wxNewId();
-                wxBitmapButton* bmb = new wxBitmapButton(this, id, wxColorCurveRenderer::GetColorCurveImage(cc, 30, 30, false), wxDefaultPosition,
-                    wxSize(30, 30), wxBU_AUTODRAW | wxNO_BORDER);
-                bmb->SetLabel(fn.GetFullPath());
-                bmb->SetToolTip(fn.GetFullPath());
-                PresetSizer->Add(bmb);
-                Connect(id, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)& ColorCurveDialog::OnButtonPresetClick);
+                const wxSize size = _presets->GetPictureSize();
+                _presets->Add(path, wxColorCurveRenderer::GetColorCurveImage(cc, size.x, size.y, false), [this, path] { LoadPreset(path); });
             }
         }
     }
@@ -281,38 +239,26 @@ void ColorCurveDialog::PopulatePresets()
         spdlog::info("Directory for *.xcc files not found: {}.", d.ToStdString());
     }
 
-    PresetSizer->Layout();
-    Layout();
+    _presets->FitInside();
 }
 
-ColorCurveDialog::~ColorCurveDialog()
-{
-	//(*Destroy(ColorCurveDialog)
-	//*)
-}
-
-void ColorCurveDialog::OnCCPChanged(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void ColorCurveDialog::OnButton_OkClick(wxCommandEvent& event)
+void ColorCurveDialog::OnOk(wxCommandEvent& event)
 {
     EndDialog(wxID_OK);
 }
 
-void ColorCurveDialog::OnButton_CancelClick(wxCommandEvent& event)
+void ColorCurveDialog::OnCancel(wxCommandEvent& event)
 {
     *_cc = _backup;
     EndDialog(wxID_CANCEL);
 }
 
-void ColorCurveDialog::OnChoice1Select(wxCommandEvent& event)
+void ColorCurveDialog::OnBlendMode(wxCommandEvent& event)
 {
-    _ccp->SetType(std::string(Choice1->GetStringSelection().c_str()));
-    _cc->SetType(std::string(Choice1->GetStringSelection().c_str()));
+    const std::string type = _blendMode->GetStringSelection().ToStdString();
+    _ccp->SetType(type);
+    _cc->SetType(type);
     _ccp->Refresh();
-    ValidateWindow();
 }
 
 #pragma region Mouse Control
@@ -338,7 +284,6 @@ void ColorCurvePanel::Undo()
             Undo();
         }
     }
-    NotifyChange();
     Reloaded();
 }
 
@@ -378,7 +323,7 @@ void ColorCurvePanel::mouseLeftDClick(wxMouseEvent& event)
 
     if (!_cc->IsSetPoint(x))
     {
-        _cc->SetValueAt(x, xlBLACK);
+        _cc->SetValueAt(x, _cc->GetValueAt(x));
     }
     ccSortableColorPoint* pt = _cc->GetPointAt(x);
 
@@ -411,7 +356,7 @@ void ColorCurvePanel::mouseLeftDown(wxMouseEvent& event)
     else
     {
         _startPoint = -1;
-        _cc->SetValueAt(_grabbedPoint, xlBLACK);
+        _cc->SetValueAt(_grabbedPoint, _cc->GetValueAt(_grabbedPoint));
     }
 
     _minGrabbedPoint = _cc->FindMinPointLessThan(_grabbedPoint);
@@ -443,7 +388,6 @@ void ColorCurvePanel::Flip()
     ClearUndo();
     SetToolTip("");
     Refresh();
-    NotifyChange();
 }
 
 void ColorCurvePanel::mouseLeftUp(wxMouseEvent& event)
@@ -490,7 +434,6 @@ void ColorCurvePanel::mouseLeftUp(wxMouseEvent& event)
 
         _startPoint = -1;
         ReleaseMouse();
-        NotifyChange();
     }
     Refresh();
     SetToolTip("");
@@ -507,7 +450,6 @@ void ColorCurvePanel::Delete()
         _cc->DeletePoint(_grabbedPoint);
         _grabbedPoint = -1;
         Refresh();
-        NotifyChange();
     }
 }
 
@@ -669,7 +611,7 @@ void ColorCurvePanel::DrawTiming(wxAutoBufferedPaintDC& pdc, long timeMS)
     float pos = (float)(timeMS - _start) / (float)interval;
     int x = pos * (s.GetWidth() - _totalBorderWidth);
 
-    pdc.SetPen(*wxBLUE);
+    pdc.SetPen(BlueOrLightBlue());
     pdc.DrawLine(x, 0, x, s.GetHeight());
 }
 
@@ -751,81 +693,60 @@ void ColorCurvePanel::Paint(wxPaintEvent& event)
     DrawTiming(pdc);
 }
 
-void ColorCurveDialog::ValidateWindow()
+void ColorCurveDialog::OnCharHook(wxKeyEvent& event)
 {
-}
-
-void ColorCurveDialog::OnChar(wxKeyEvent& event)
-{
-    wxChar uc = event.GetUnicodeKey();
-    if (uc == (wxChar)WXK_DELETE)
+    const int key = event.GetKeyCode();
+    if (key == WXK_DELETE || key == WXK_BACK)
     {
         _ccp->Delete();
     }
-    else if ((uc == 'Z' || uc == 'z') && event.ControlDown())
+    else if (key == 'Z' && event.ControlDown())
     {
         _ccp->Undo();
     }
-    _ccp->Refresh();
-    Refresh();
+    else
+    {
+        event.Skip();
+    }
 }
 
-void ColorCurveDialog::OnResize(wxSizeEvent& event)
+void ColorCurveDialog::LoadCurve(const wxString& filename)
 {
-    OnSize(event);
-    _ccp->Refresh();
-    PresetSizer->SetCols((event.m_size.GetWidth() - 10) / 32);
-    PresetSizer->Layout();
-    Refresh();
-}
-
-void ColorCurveDialog::OnButtonLoadClick(wxCommandEvent& event)
-{
-    std::string id = _cc->GetId(); // save if because it will be overwritten
-
-    wxString filename = wxFileSelector(_("Choose color curve file"), wxEmptyString, wxEmptyString, wxEmptyString, "Color Curve files (*.xcc)|*.xcc", wxFD_OPEN);
-    if (filename.IsEmpty()) return;
-
+    const std::string id = _cc->GetId(); // loading replaces it
     _cc->LoadXCC(filename);
     if (!_cc->IsOk())
     {
-        DisplayError("Could not load color curve " + filename);
+        DisplayError(("Could not load the color curve " + filename).ToStdString(), this);
     }
-    _ccp->Reloaded();
-    _ccp->Refresh();
-    _ccp->ClearUndo();
     _cc->SetId(id);
+    _ccp->SetType(_cc->GetType());
+    _ccp->Reloaded();
+    _ccp->ClearUndo();
+    _blendMode->SetStringSelection(_cc->GetType());
 }
 
-void ColorCurveDialog::OnButtonPresetClick(wxCommandEvent& event)
+void ColorCurveDialog::OnLoad(wxCommandEvent& event)
 {
-    if (_ccp->IsDirty())
+    wxString filename = wxFileSelector(_("Choose color curve file"), wxEmptyString, wxEmptyString, wxEmptyString, "Color Curve files (*.xcc)|*.xcc", wxFD_OPEN, this);
+    if (!filename.IsEmpty())
     {
-        if (wxMessageBox("Are you sure you want to discard your current color curve?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO)
-        {
-            return;
-        }
+        LoadCurve(filename);
     }
-
-    wxString filename = ((wxBitmapButton*)event.GetEventObject())->GetLabel();
-
-    std::string id = _cc->GetId(); // save if because it will be overwritten
-    _cc->LoadXCC(filename.ToStdString());
-    if (!_cc->IsOk())
-    {
-        DisplayError("Error loading colour curve from " + filename);
-    }
-    _ccp->Reloaded();
-    _ccp->Refresh();
-    _ccp->ClearUndo();
-    _cc->SetId(id);
-    Choice1->SetStringSelection(wxString(_cc->GetType().c_str()));
 }
 
-void ColorCurveDialog::OnButtonExportClick(wxCommandEvent& event)
+void ColorCurveDialog::LoadPreset(const wxString& filename)
+{
+    if (_ccp->IsDirty() && wxMessageBox(_("Replace the color curve you changed with this preset?"), _("Replace Color Curve"), wxYES_NO | wxCENTER, this) == wxNO)
+    {
+        return;
+    }
+    LoadCurve(filename);
+}
+
+void ColorCurveDialog::OnExport(wxCommandEvent& event)
 {
     wxLogNull logNo; //kludge: avoid "error 0" message from wxWidgets after new file is written
-    wxString filename = wxFileSelector(_("Choose output file"), wxEmptyString, "ColorCurve", wxEmptyString, "Color Curves (*.xcc)|*.xcc", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    wxString filename = wxFileSelector(_("Choose output file"), wxEmptyString, "ColorCurve", wxEmptyString, "Color Curves (*.xcc)|*.xcc", wxFD_SAVE | wxFD_OVERWRITE_PROMPT, this);
     if (filename.IsEmpty()) return;
 
     wxFile f(filename);
@@ -853,9 +774,4 @@ void ColorCurveDialog::OnButtonExportClick(wxCommandEvent& event)
     _ccp->ClearUndo();
 
     PopulatePresets();
-}
-
-void ColorCurveDialog::OnButton_FlipClick(wxCommandEvent& event)
-{
-    _ccp->Flip();
 }

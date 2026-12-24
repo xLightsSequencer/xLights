@@ -1,176 +1,192 @@
 #include "AIColorPaletteDialog.h"
 
-//(*InternalHeaders(AIColorPaletteDialog)
-#include <wx/string.h>
-//*)
-
-//(*IdInit(AIColorPaletteDialog)
-const wxWindowID AIColorPaletteDialog::ID_STATICTEXT1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_CHOICE1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_RADIOBUTTON1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_TEXTCTRL1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_RADIOBUTTON2 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_TEXTCTRL2 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_HTMLWINDOW1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_OK = wxNewId();
-const wxWindowID AIColorPaletteDialog::ID_CANCEL = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(AIColorPaletteDialog,wxDialog)
-    //(*EventTable(AIColorPaletteDialog)
-    //*)
-END_EVENT_TABLE()
+#include <wx/button.h>
+#include <wx/choice.h>
+#include <wx/display.h>
+#include <wx/html/htmlwin.h>
+#include <wx/radiobut.h>
+#include <wx/settings.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/utils.h>
 
 #include "../xLightsMain.h"
 #include "../xLightsApp.h"
 #include "../sequencer/MainSequencer.h"
-#include "../ai/aiBase.h"
 
-AIColorPaletteDialog::AIColorPaletteDialog(wxWindow* parent,wxWindowID id)
+// The reply is text from outside, so none of it may be read as HTML. XmlSafe()
+// would show &apos; for quotes, which wxHtmlWindow doesn't know.
+static wxString Escape(const std::string& text) {
+    wxString html = wxString::FromUTF8(text);
+    html.Replace("&", "&amp;");
+    html.Replace("<", "&lt;");
+    html.Replace(">", "&gt;");
+    html.Replace("\"", "&quot;");
+    return html;
+}
+
+AIColorPaletteDialog::AIColorPaletteDialog(wxWindow* parent, wxWindowID id) :
+    wxDialog(parent, id, _("Generate Color Palette"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 {
-    //(*Initialize(AIColorPaletteDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxStaticBoxSizer* StaticBoxSizer1;
-    wxStaticBoxSizer* StaticBoxSizer2;
-
-    Create(parent, id, _T("Generate Color Palette"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    StaticBoxSizer1 = new wxStaticBoxSizer(wxHORIZONTAL, this, _T("Parameters"));
-    FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _T("AI Service"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    AIServiceChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-    FlexGridSizer2->Add(AIServiceChoice, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    SongRadioButton = new wxRadioButton(this, ID_RADIOBUTTON1, _T("Song"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
+    AIServiceChoice = new wxChoice(this, wxID_ANY);
+    SongRadioButton = new wxRadioButton(this, wxID_ANY, _("A song"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
     SongRadioButton->SetValue(true);
-    FlexGridSizer2->Add(SongRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    SongTextCtrl = new wxTextCtrl(this, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxSize(600,-1), 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
+    FreeFormRadioButton = new wxRadioButton(this, wxID_ANY, _("Your own description"));
+    SongTextCtrl = new wxTextCtrl(this, wxID_ANY);
     SongTextCtrl->SetMaxLength(250);
-    FlexGridSizer2->Add(SongTextCtrl, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    FreeFormRadioButton = new wxRadioButton(this, ID_RADIOBUTTON2, _T("Free Form"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
-    FlexGridSizer2->Add(FreeFormRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_TOP, 5);
-    FreeFormText = new wxTextCtrl(this, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE, wxDefaultValidator, _T("ID_TEXTCTRL2"));
-    FreeFormText->Disable();
-    FlexGridSizer2->Add(FreeFormText, 1, wxALL|wxEXPAND, 5);
-    StaticBoxSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(StaticBoxSizer1, 1, wxALL|wxEXPAND, 5);
-    StaticBoxSizer2 = new wxStaticBoxSizer(wxHORIZONTAL, this, _T("Results"));
-    ResultHTMLCtrl = new wxHtmlWindow(this, ID_HTMLWINDOW1, wxDefaultPosition, wxSize(-1,300), wxHW_SCROLLBAR_AUTO, _T("ID_HTMLWINDOW1"));
-    StaticBoxSizer2->Add(ResultHTMLCtrl, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer1->Add(StaticBoxSizer2, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-    GenerateButton = new wxButton(this, ID_BUTTON1, _T("Generate"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    GenerateButton->SetDefault();
-    FlexGridSizer3->Add(GenerateButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    OkButon = new wxButton(this, ID_OK, _T("OK"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_OK"));
-    FlexGridSizer3->Add(OkButon, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CancelButton = new wxButton(this, ID_CANCEL, _T("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CANCEL"));
-    FlexGridSizer3->Add(CancelButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->SetSizeHints(this);
-    Center();
+    SongTextCtrl->SetHint(_("Title by artist"));
+    FreeFormText = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(-1, 70)), wxTE_MULTILINE);
+    GenerateButton = new wxButton(this, wxID_ANY, _("Generate"));
+    ResultHTMLCtrl = new wxHtmlWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO | wxBORDER_THEME);
+    ResultHTMLCtrl->SetMinSize(FromDIP(wxSize(400, 120)));
 
-    Connect(ID_RADIOBUTTON1, wxEVT_COMMAND_RADIOBUTTON_SELECTED, (wxObjectEventFunction)&AIColorPaletteDialog::OnSongRadioButtonSelect);
-    Connect(ID_TEXTCTRL1, wxEVT_COMMAND_TEXT_UPDATED, (wxObjectEventFunction)&AIColorPaletteDialog::OnSongTextCtrlText);
-    Connect(ID_TEXTCTRL1, wxEVT_COMMAND_TEXT_ENTER, (wxObjectEventFunction)&AIColorPaletteDialog::OnSongTextCtrlTextEnter);
-    Connect(ID_RADIOBUTTON2, wxEVT_COMMAND_RADIOBUTTON_SELECTED, (wxObjectEventFunction)&AIColorPaletteDialog::OnFreeFormRadioButtonSelect);
-    Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIColorPaletteDialog::OnGenerateButtonClick);
-    Connect(ID_OK, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIColorPaletteDialog::OnOkButonClick);
-    Connect(ID_CANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIColorPaletteDialog::OnCancelButtonClick);
-    //*)
+    const int gap = FromDIP(10);
+#ifdef __WXOSX__
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT;
+    const wxString colon = ":";
+#else
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT;
+    const wxString colon;
+#endif
+    auto* source = new wxBoxSizer(wxHORIZONTAL);
+    source->Add(SongRadioButton, 0, wxALIGN_CENTER_VERTICAL);
+    source->Add(FreeFormRadioButton, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    auto* prompt = new wxBoxSizer(wxHORIZONTAL);
+    prompt->Add(SongTextCtrl, 1, wxALIGN_CENTER_VERTICAL);
+    prompt->Add(FreeFormText, 1, wxALIGN_CENTER_VERTICAL);
+    prompt->Add(GenerateButton, 0, wxALIGN_BOTTOM | wxLEFT, gap);
 
-    if (xLightsFrame::CurrentSeqXmlFile->GetMedia()) {
-        auto title = xLightsFrame::CurrentSeqXmlFile->GetMedia()->Title();
-        auto artist = xLightsFrame::CurrentSeqXmlFile->GetMedia()->Artist();
+    auto* rows = new wxFlexGridSizer(2, gap, gap);
+    rows->AddGrowableCol(1);
+    rows->Add(new wxStaticText(this, wxID_ANY, _("AI service") + colon), 0, labelAlign);
+    rows->Add(AIServiceChoice, 0, wxALIGN_CENTER_VERTICAL);
+    rows->Add(new wxStaticText(this, wxID_ANY, _("Colors for") + colon), 0, labelAlign);
+    rows->Add(source, 0, wxALIGN_CENTER_VERTICAL);
+    rows->Add(0, 0);
+    rows->Add(prompt, 0, wxEXPAND);
+
+    auto* buttons = new wxStdDialogButtonSizer();
+    UseButton = new wxButton(this, wxID_OK, _("Use Palette"));
+    UseButton->Disable();
+    buttons->AddButton(UseButton);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(rows, 0, wxEXPAND | wxALL, gap);
+    sizer->Add(ResultHTMLCtrl, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    sizer->Add(CreateSeparatedSizer(buttons), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(sizer);
+
+    SongRadioButton->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { ShowSource(); });
+    FreeFormRadioButton->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { ShowSource(); });
+    // Enter asks for new colors once the question changed, not for the old ones.
+    SongTextCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
+        DescribeSong();
+        GenerateButton->SetDefault();
+    });
+    FreeFormText->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { GenerateButton->SetDefault(); });
+    GenerateButton->Bind(wxEVT_BUTTON, &AIColorPaletteDialog::OnGenerate, this);
+
+    auto* sequence = xLightsFrame::CurrentSeqXmlFile;
+    if (sequence != nullptr && sequence->GetMedia() != nullptr) {
+        auto title = sequence->GetMedia()->Title();
+        auto artist = sequence->GetMedia()->Artist();
         if (!artist.empty()) {
             title = title + " by " + artist;
         }
         SongTextCtrl->SetValue(title);
-        createFreeFormFromSong();
     }
-    
+
     for (auto s : xLightsApp::GetFrame()->GetAIServices(aiType::COLORPALETTES)) {
         AIServiceChoice->Append(s->GetLLMName());
     }
-    AIServiceChoice->SetSelection(0);
-}
-
-AIColorPaletteDialog::~AIColorPaletteDialog()
-{
-    //(*Destroy(AIColorPaletteDialog)
-    //*)
-}
-void AIColorPaletteDialog::createFreeFormFromSong() {
-    auto song = SongTextCtrl->GetValue();
-    if (!song.empty()) {
-        song = "from the song " + song;
-    }
-    FreeFormText->SetValue(song);
-}
-
-
-void AIColorPaletteDialog::OnSongRadioButtonSelect(wxCommandEvent& event)
-{
-    SongTextCtrl->Enable();
-    FreeFormText->Disable();
-}
-
-void AIColorPaletteDialog::OnSongTextCtrlTextEnter(wxCommandEvent& event)
-{
-    createFreeFormFromSong();
-}
-
-void AIColorPaletteDialog::OnFreeFormRadioButtonSelect(wxCommandEvent& event)
-{
-    SongTextCtrl->Disable();
-    FreeFormText->Enable();
-}
-
-void AIColorPaletteDialog::OnGenerateButtonClick(wxCommandEvent& event)
-{
-    auto prompt = FreeFormText->GetValue();
-    aiBase::AIColorPalette cp = xLightsApp::GetFrame()->GetAIServices(aiType::COLORPALETTES)[AIServiceChoice->GetSelection()]->GenerateColorPalette(prompt);
-    colors.clear();
-    std::string html;
-    html += "<html><body>\n";
-    if (cp.error.empty()) {
-        html += "<b>Description:</b> " + cp.description + "<br>\n";
-        html += "<br><ul>\n";
-        for (size_t x  = 0; x < cp.colors.size(); x++) {
-            html += "<li>";
-            html += "<span style='background-color: black; color: " + cp.colors[x].hexValue + "'><b>" + cp.colors[x].name + "</b></span> (" + cp.colors[x].hexValue + ")- " + cp.colors[x].description;
-            html += "</li>\n";
-            colors.push_back(cp.colors[x].hexValue);
-        }
-        
-        html += "</ul>";
+    if (AIServiceChoice->IsEmpty()) {
+        GenerateButton->Disable();
+        ShowPage(_("No AI service for color palettes is turned on. Set one up in the Preferences, on the Services page."));
     } else {
-        html += "<b>Error: </b> "  + cp.error;
+        AIServiceChoice->SetSelection(0);
+        ShowPage(_("Press Generate to ask for colors. They are not used until you press Use Palette."));
     }
-    html += "</body></html>";
-    ResultHTMLCtrl->SetPage(html);
+
+    // Leave room for the taller of the two text boxes.
+    SongTextCtrl->Hide();
+    sizer->SetSizeHints(this);
+    wxSize size = FromDIP(wxSize(640, 480));
+    size.IncTo(GetMinSize());
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    ShowSource();
+    GenerateButton->SetDefault();
+    CentreOnParent();
 }
 
-void AIColorPaletteDialog::OnOkButonClick(wxCommandEvent& event)
-{
-    EndModal(wxID_OK);
+void AIColorPaletteDialog::ShowSource() {
+    const bool song = SongRadioButton->GetValue();
+    SongTextCtrl->Show(song);
+    FreeFormText->Show(!song);
+    Layout();
+    (song ? SongTextCtrl : FreeFormText)->SetFocus();
 }
 
-void AIColorPaletteDialog::OnCancelButtonClick(wxCommandEvent& event)
-{
-    EndModal(wxID_CANCEL);
+// Starts the description off, until the user writes their own.
+void AIColorPaletteDialog::DescribeSong() {
+    if (!FreeFormText->IsModified()) {
+        const wxString song = SongTextCtrl->GetValue();
+        FreeFormText->ChangeValue(song.empty() ? song : "from the song " + song);
+    }
 }
 
+void AIColorPaletteDialog::OnGenerate(wxCommandEvent& event) {
+    const auto services = xLightsApp::GetFrame()->GetAIServices(aiType::COLORPALETTES);
+    const int service = AIServiceChoice->GetSelection();
+    if (service < 0 || service >= (int)services.size()) {
+        return;
+    }
 
-wxArrayString AIColorPaletteDialog::GetColorStrings() {
-    return colors;
+    wxString prompt = FreeFormText->GetValue();
+    if (SongRadioButton->GetValue()) {
+        const wxString song = SongTextCtrl->GetValue();
+        prompt = song.empty() ? song : "from the song " + song;
+    }
+
+    // The answer takes a while and this waits for it, so say so first.
+    GenerateButton->Disable();
+    ShowPage(_("Generating..."));
+    Update();
+    aiBase::AIColorPalette palette;
+    {
+        wxBusyCursor wait;
+        palette = services[service]->GenerateColorPalette(prompt.utf8_string());
+    }
+    GenerateButton->Enable();
+    ShowPalette(palette);
 }
 
-void AIColorPaletteDialog::OnSongTextCtrlText(wxCommandEvent& event)
-{
-    createFreeFormFromSong();
+void AIColorPaletteDialog::ShowPalette(const aiBase::AIColorPalette& palette) {
+    colors.clear();
+    wxString html;
+    if (!palette.error.empty()) {
+        html = "<b>" + _("The colors could not be generated.") + "</b><br>" + Escape(palette.error);
+    } else if (palette.colors.empty()) {
+        html = _("The answer had no colors. Try again, or describe the colors in other words.");
+    } else {
+        html = Escape(palette.description) + "<br><br><table cellspacing=0 cellpadding=" + wxString::Format("%d", FromDIP(4)) + ">";
+        for (const auto& color : palette.colors) {
+            html += wxString::Format("<tr><td width=%d bgcolor=\"%s\">&nbsp;</td><td valign=top>&nbsp;<b>%s</b> %s</td><td>%s</td></tr>", FromDIP(40),
+                                     Escape(color.hexValue), Escape(color.name), Escape(color.hexValue), Escape(color.description));
+            colors.push_back(color.hexValue);
+        }
+        html += "</table>";
+    }
+    ShowPage(html);
+    UseButton->Enable(!colors.empty());
+    (colors.empty() ? GenerateButton : UseButton)->SetDefault();
+}
+
+void AIColorPaletteDialog::ShowPage(const wxString& html) {
+    ResultHTMLCtrl->SetPage(wxString::Format("<html><body bgcolor=\"%s\" text=\"%s\">%s</body></html>",
+                                             wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW).GetAsString(wxC2S_HTML_SYNTAX),
+                                             wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT).GetAsString(wxC2S_HTML_SYNTAX), html));
 }

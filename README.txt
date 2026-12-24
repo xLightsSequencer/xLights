@@ -24,6 +24,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  highlight on the selected page (#7721)
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
                                  (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
+    -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
+                                 windows are clearer: they say how to use them, show only the settings that apply, and fit
+                                 small and high resolution screens
+    -bug (ryanbuzzanca)          Color Curve: Escape, Enter and Tab did nothing, and Blend Mode did not follow a loaded curve
+    -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded timing
+                                 track curve did not show its timing track and label filter
+    -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
+                                 picked when the new color was left alone
+    -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
+    -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
+                                 failed
     -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
     -bug (dkulp)                 iPad - A base show folder picked together with a new show folder was lost, and Update From Base
                                  Now could merge into the open show while another one was selected

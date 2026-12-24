@@ -1,11 +1,14 @@
 #include "AIImageDialog.h"
 
-//(*InternalHeaders(AIImageDialog)
-#include <wx/string.h>
-//*)
-#include <wx/mstream.h>
-#include <wx/numdlg.h>
+#include <wx/button.h>
 #include <wx/dcbuffer.h>
+#include <wx/dcgraph.h>
+#include <wx/display.h>
+#include <wx/filedlg.h>
+#include <wx/mstream.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
+#include <wx/utils.h>
 #include "../media/ResizeImageDialog.h"
 
 //#define BYPASS_GEMINI // set this to use a local image for testing local functions
@@ -16,6 +19,7 @@ wxBEGIN_EVENT_TABLE(CropPanel, wxPanel)
     EVT_LEFT_DOWN(CropPanel::OnLeftDown)
     EVT_LEFT_UP(CropPanel::OnLeftUp)
     EVT_MOTION(CropPanel::OnMouseMove)
+    EVT_SIZE(CropPanel::OnSize)
 wxEND_EVENT_TABLE()
 
 CropPanel::CropPanel(wxWindow* parent, wxWindowID id, const wxPoint& pos,
@@ -29,6 +33,10 @@ CropPanel::CropPanel(wxWindow* parent, wxWindowID id, const wxPoint& pos,
     , _offset(0, 0)
 {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
+    Bind(wxEVT_MOUSE_CAPTURE_LOST, [this](wxMouseCaptureLostEvent&) {
+        _isDragging = false;
+        Refresh();
+    });
 }
 
 void CropPanel::SetImage(const wxImage& image)
@@ -37,39 +45,41 @@ void CropPanel::SetImage(const wxImage& image)
     _hasSelection = false;
     _isDragging = false;
     
-    if (image.IsOk()) {
-        // Set minimum size to constrain the panel
-        SetMinSize(wxSize(400, 400));
-        SetMaxSize(wxSize(400, 400));
-        
-        // Scale image to fit within panel while maintaining aspect ratio
-        wxSize targetSize(400, 400);
-        wxImage scaledImage = image.Copy();
-        
-        double imageAspect = (double)image.GetWidth() / image.GetHeight();
-        double targetAspect = (double)targetSize.GetWidth() / targetSize.GetHeight();
-        
-        int scaledWidth, scaledHeight;
-        if (imageAspect > targetAspect) {
-            // Image is wider - fit to width
-            scaledWidth = targetSize.GetWidth();
-            scaledHeight = (int)(targetSize.GetWidth() / imageAspect);
-        } else {
-            // Image is taller - fit to height
-            scaledHeight = targetSize.GetHeight();
-            scaledWidth = (int)(targetSize.GetHeight() * imageAspect);
-        }
-        
-        scaledImage.Rescale(scaledWidth, scaledHeight, wxIMAGE_QUALITY_HIGH);
-        _bitmap = wxBitmap(scaledImage);
-        
-        // Calculate scale factor and offset for coordinate transformation
-        _scaleFactor = (double)scaledWidth / image.GetWidth();
-        _offset.x = (targetSize.GetWidth() - scaledWidth) / 2;
-        _offset.y = (targetSize.GetHeight() - scaledHeight) / 2;
-    }
-    
+    FitImage();
     Refresh();
+}
+
+// Shows the whole image as large as the panel allows.
+void CropPanel::FitImage()
+{
+    const wxSize panel = GetClientSize();
+    if (!_image.IsOk() || panel.GetWidth() < 1 || panel.GetHeight() < 1) {
+        return;
+    }
+
+    _scaleFactor = std::min((double)panel.GetWidth() / _image.GetWidth(), (double)panel.GetHeight() / _image.GetHeight());
+    _shownSize = wxSize(std::max(1, (int)(_image.GetWidth() * _scaleFactor)), std::max(1, (int)(_image.GetHeight() * _scaleFactor)));
+    _offset.x = (panel.GetWidth() - _shownSize.GetWidth()) / 2;
+    _offset.y = (panel.GetHeight() - _shownSize.GetHeight()) / 2;
+
+    const double pixels = GetContentScaleFactor();
+    _bitmap = wxBitmap(_image.Scale(std::max(1, (int)(_shownSize.GetWidth() * pixels)), std::max(1, (int)(_shownSize.GetHeight() * pixels)), wxIMAGE_QUALITY_HIGH), -1, pixels);
+}
+
+void CropPanel::OnSize(wxSizeEvent& event)
+{
+    // Keep the marked part on the same part of the image.
+    const double oldScale = _scaleFactor;
+    const wxPoint oldOffset = _offset;
+    FitImage();
+    auto move = [&](wxPoint& point) {
+        point.x = _offset.x + (int)std::lround((point.x - oldOffset.x) * _scaleFactor / oldScale);
+        point.y = _offset.y + (int)std::lround((point.y - oldOffset.y) * _scaleFactor / oldScale);
+    };
+    move(_startPoint);
+    move(_endPoint);
+    Refresh();
+    event.Skip();
 }
 
 void CropPanel::ClearSelection()
@@ -86,8 +96,12 @@ void CropPanel::ClearSelection()
 void CropPanel::OnPaint(wxPaintEvent& event)
 {
     wxAutoBufferedPaintDC dc(this);
+    dc.SetBackground(wxBrush(GetBackgroundColour()));
     dc.Clear();
-    
+    if (!_bitmap.IsOk()) {
+        return;
+    }
+
     // Draw the image centered
     dc.DrawBitmap(_bitmap, _offset.x, _offset.y, false);
     
@@ -96,19 +110,23 @@ void CropPanel::OnPaint(wxPaintEvent& event)
         wxPoint topLeft(std::min(_startPoint.x, _endPoint.x), std::min(_startPoint.y, _endPoint.y));
         wxPoint bottomRight(std::max(_startPoint.x, _endPoint.x), std::max(_startPoint.y, _endPoint.y));
         
-        // Draw semi-transparent overlay outside selection
-        wxRegion outsideRegion(GetClientRect());
-        wxRect selectionRect(topLeft, bottomRight);
-        outsideRegion.Subtract(selectionRect);
-        
-        dc.SetDeviceClippingRegion(outsideRegion);
-        dc.SetBrush(wxBrush(wxColour(0, 0, 0, 128)));
-        dc.SetPen(*wxTRANSPARENT_PEN);
-        dc.DrawRectangle(GetClientRect());
-        dc.DestroyClippingRegion();
-        
+        // Darken what the crop removes. Only wxGCDC draws see-through on Windows.
+        const wxRect selectionRect(topLeft, bottomRight);
+        const wxRect shown(_offset, _shownSize);
+        {
+            wxGCDC gdc(dc);
+            gdc.SetBrush(wxBrush(wxColour(0, 0, 0, 128)));
+            gdc.SetPen(*wxTRANSPARENT_PEN);
+            const int below = selectionRect.GetBottom() + 1;
+            const int after = selectionRect.GetRight() + 1;
+            gdc.DrawRectangle(shown.x, shown.y, shown.width, selectionRect.y - shown.y);
+            gdc.DrawRectangle(shown.x, below, shown.width, std::max(0, shown.y + shown.height - below));
+            gdc.DrawRectangle(shown.x, selectionRect.y, selectionRect.x - shown.x, selectionRect.height);
+            gdc.DrawRectangle(after, selectionRect.y, std::max(0, shown.x + shown.width - after), selectionRect.height);
+        }
+
         // Draw selection border
-        dc.SetPen(wxPen(*wxWHITE, 2, wxPENSTYLE_SOLID));
+        dc.SetPen(wxPen(*wxWHITE, FromDIP(2), wxPENSTYLE_SOLID));
         dc.SetBrush(*wxTRANSPARENT_BRUSH);
         dc.DrawRectangle(selectionRect);
         
@@ -123,8 +141,8 @@ void CropPanel::OnLeftDown(wxMouseEvent& event)
     wxPoint pos = event.GetPosition();
     
     // Adjust for offset and clamp to bitmap bounds
-    _startPoint.x = std::max(_offset.x, std::min(pos.x, _offset.x + _bitmap.GetWidth()));
-    _startPoint.y = std::max(_offset.y, std::min(pos.y, _offset.y + _bitmap.GetHeight()));
+    _startPoint.x = std::max(_offset.x, std::min(pos.x, _offset.x + _shownSize.GetWidth()));
+    _startPoint.y = std::max(_offset.y, std::min(pos.y, _offset.y + _shownSize.GetHeight()));
     _endPoint = _startPoint;
     _isDragging = true;
     _hasSelection = false;
@@ -143,7 +161,7 @@ void CropPanel::OnLeftUp(wxMouseEvent& event)
         wxRect rect(topLeft, bottomRight);
         
         // If the selection is too small (likely a click), clear any existing selection
-        const int minSelectionSize = 5; // pixels
+        const int minSelectionSize = FromDIP(5);
         if (rect.GetWidth() < minSelectionSize || rect.GetHeight() < minSelectionSize) {
             _hasSelection = false;
         } else {
@@ -165,8 +183,8 @@ void CropPanel::OnMouseMove(wxMouseEvent& event)
         wxPoint pos = event.GetPosition();
         
         // Clamp to bitmap bounds
-        _endPoint.x = std::max(_offset.x, std::min(pos.x, _offset.x + _bitmap.GetWidth()));
-        _endPoint.y = std::max(_offset.y, std::min(pos.y, _offset.y + _bitmap.GetHeight()));
+        _endPoint.x = std::max(_offset.x, std::min(pos.x, _offset.x + _shownSize.GetWidth()));
+        _endPoint.y = std::max(_offset.y, std::min(pos.y, _offset.y + _shownSize.GetHeight()));
         
         Refresh();
     }
@@ -187,31 +205,12 @@ bool CropPanel::GetCropRect(wxRect& rect) const
     bottomRight.x = (int)((bottomRight.x - _offset.x) / _scaleFactor);
     bottomRight.y = (int)((bottomRight.y - _offset.y) / _scaleFactor);
     
-    rect = wxRect(topLeft, bottomRight);
+    // The far edges are one past the last pixel, which GetSubImage() refuses.
+    rect = wxRect(topLeft, bottomRight).Intersect(wxRect(_image.GetSize()));
     
     // Ensure we have a valid rectangle
     return rect.GetWidth() > 0 && rect.GetHeight() > 0;
 }
-
-//(*IdInit(AIImageDialog)
-const wxWindowID AIImageDialog::ID_STATICTEXT1 = wxNewId();
-const wxWindowID AIImageDialog::ID_PROMPT = wxNewId();
-const wxWindowID AIImageDialog::ID_PANEL2 = wxNewId();
-const wxWindowID AIImageDialog::ID_STATICTEXT4 = wxNewId();
-const wxWindowID AIImageDialog::ID_RESIZE = wxNewId();
-const wxWindowID AIImageDialog::ID_CROP = wxNewId();
-const wxWindowID AIImageDialog::ID_RESET = wxNewId();
-const wxWindowID AIImageDialog::ID_PANEL1 = wxNewId();
-const wxWindowID AIImageDialog::ID_STATICTEXT2 = wxNewId();
-const wxWindowID AIImageDialog::ID_GENERATE = wxNewId();
-const wxWindowID AIImageDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID AIImageDialog::ID_OK = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(AIImageDialog,wxDialog)
-    //(*EventTable(AIImageDialog)
-    //*)
-END_EVENT_TABLE()
 
 #include "utils/CurlManager.h"
 #include "../xLightsMain.h"
@@ -222,6 +221,7 @@ END_EVENT_TABLE()
 #include "ai/PropertyGridBuilder.h"
 #include "TempFileManager.h"
 #include "UtilFunctions.h"
+#include "shared/controls/DialogParts.h"
 #include "shared/utils/wxUtilities.h"
 
 #include <wx/propgrid/propgrid.h>
@@ -229,190 +229,175 @@ END_EVENT_TABLE()
 #include <log.h>
 
 
-AIImageDialog::AIImageDialog(wxWindow* parent, aiBase* service, wxWindowID id)
-    : wxDialog()
+AIImageDialog::AIImageDialog(wxWindow* parent, aiBase* service, wxWindowID id) :
+    wxDialog(parent, id, _("Generate Image"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 {
-    //(*Initialize(AIImageDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxStaticText* SizeLabel1;
+    const int gap = FromDIP(10);
+    const int smallGap = FromDIP(5);
+#ifdef __WXOSX__
+    const int labelAlign = wxALIGN_TOP | wxALIGN_RIGHT;
+    const wxString colon = ":";
+#else
+    const int labelAlign = wxALIGN_TOP | wxALIGN_LEFT;
+    const wxString colon;
+#endif
 
-    Create(parent, id, _T("Generate Image"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxFULL_REPAINT_ON_RESIZE, _T("id"));
-    SetClientSize(wxDefaultSize);
-    Move(wxDefaultPosition);
-    MainSizer = new wxFlexGridSizer(0, 1, 0, 0);
-    MainSizer->AddGrowableCol(0);
-    MainSizer->AddGrowableRow(1);
-    ParametersBox = new wxStaticBoxSizer(wxHORIZONTAL, this, _T("Parameters"));
-    ParametersSizer = new wxFlexGridSizer(0, 2, 0, 0);
-    ParametersSizer->AddGrowableCol(1);
-    ParametersSizer->AddGrowableRow(0);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _T("Prompt"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    ParametersSizer->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    PromptBox = new wxTextCtrl(this, ID_PROMPT, wxEmptyString, wxDefaultPosition, wxSize(400,90), wxTE_MULTILINE|wxVSCROLL, wxDefaultValidator, _T("ID_PROMPT"));
-    PromptBox->SetFocus();
-    PromptBox->SetHelpText(_T("Enter a prompt"));
-    ParametersSizer->Add(PromptBox, 1, wxALL|wxEXPAND, 2);
-    ParametersBox->Add(ParametersSizer, 1, wxALL|wxEXPAND, 0);
-    MainSizer->Add(ParametersBox, 0, wxALL|wxEXPAND, 5);
-    ResultsBox = new wxStaticBoxSizer(wxHORIZONTAL, this, _T("Results"));
-    ResultBoxSizer = new wxFlexGridSizer(0, 3, 0, 0);
-    ResultBoxSizer->AddGrowableCol(1);
-    ResultBoxSizer->AddGrowableRow(0);
-    ImagePanel = new wxPanel(this, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-    ImagePanel->SetMinSize(wxSize(500,420));
-    FlexGridSizer1 = new wxFlexGridSizer(1, 2, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    cropPanel = new CropPanel(ImagePanel, ID_PANEL2, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
-    cropPanel->SetMinSize(wxSize(400,400));
-    FlexGridSizer1->Add(cropPanel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-    SizeLabel1 = new wxStaticText(ImagePanel, wxID_ANY, _T("Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-    FlexGridSizer2->Add(SizeLabel1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    SizeLabel = new wxStaticText(ImagePanel, ID_STATICTEXT4, _T("0x0"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-    FlexGridSizer2->Add(SizeLabel, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    ResizeButton = new wxButton(ImagePanel, ID_RESIZE, _T("Resize"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RESIZE"));
-    FlexGridSizer2->Add(ResizeButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CropButton = new wxButton(ImagePanel, ID_CROP, _T("Crop"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CROP"));
-    FlexGridSizer2->Add(CropButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ResetButton = new wxButton(ImagePanel, ID_RESET, _T("Reset"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RESET"));
-    FlexGridSizer2->Add(ResetButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-    ImagePanel->SetSizer(FlexGridSizer1);
-    ResultBoxSizer->Add(ImagePanel, 1, wxALL|wxEXPAND, 5);
-    ErrorText = new wxTextCtrl(this, ID_STATICTEXT2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY|wxTE_WORDWRAP|wxVSCROLL, wxDefaultValidator, _T("ID_STATICTEXT2"));
-    ErrorText->SetMinSize(wxSize(500,400));
-    ResultBoxSizer->Add(ErrorText, 1, wxALL|wxEXPAND, 5);
-    ResultsBox->Add(ResultBoxSizer, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-    MainSizer->Add(ResultsBox, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer3 = new wxFlexGridSizer(1, 4, 0, 0);
-    FlexGridSizer3->AddGrowableCol(1);
-    GenerateButton = new wxButton(this, ID_GENERATE, _T("Generate"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_GENERATE"));
-    GenerateButton->SetDefault();
-    FlexGridSizer3->Add(GenerateButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer3->Add(-1,-1,1, wxALL|wxEXPAND, 10);
-    SaveButton = new wxButton(this, ID_BUTTON1, _T("Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer3->Add(SaveButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CloseButton = new wxButton(this, ID_OK, _T("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_OK"));
-    FlexGridSizer3->Add(CloseButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    MainSizer->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 2);
-    SetSizer(MainSizer);
-    MainSizer->SetSizeHints(this);
-    Center();
+    PromptBox = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(300, 70)), wxTE_MULTILINE);
+    GenerateButton = new wxButton(this, wxID_ANY, _("Generate"));
+    auto* rows = new wxFlexGridSizer(2, gap, gap);
+    rows->AddGrowableCol(1);
+    auto* promptRow = new wxBoxSizer(wxHORIZONTAL);
+    promptRow->Add(PromptBox, 1, wxEXPAND);
+    promptRow->Add(GenerateButton, 0, wxALIGN_BOTTOM | wxLEFT, gap);
+    rows->Add(new wxStaticText(this, wxID_ANY, _("Prompt") + colon), 0, labelAlign);
+    rows->Add(promptRow, 0, wxEXPAND);
 
-    Connect(ID_RESIZE, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnResizeButtonClick);
-    Connect(ID_CROP, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnCropButtonClick);
-    Connect(ID_RESET, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnResetButtonClick);
-    Connect(ID_GENERATE, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnGenerateButtonClick);
-    Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnSaveButtonClicked);
-    Connect(ID_OK, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&AIImageDialog::OnCloseButtonClick);
-    Connect(wxEVT_SIZE, (wxObjectEventFunction)&AIImageDialog::OnResize);
-    //*)
-
-    SaveButton->Disable();
-    ResizeButton->Disable();
-    CropButton->Disable();
-    ResetButton->Disable();
-        
-    // Set up selection changed callback
-    cropPanel->OnSelectionChanged = [this](bool hasSelection) {
-        CropButton->Enable(hasSelection);
-    };
-    
-    if (service) {
-        ImagePanel->Hide();
-        generator = service->createAIImageGenerator();
+    generator = service != nullptr ? service->createAIImageGenerator() : nullptr;
+    if (generator != nullptr) {
         auto generatorProps = generator->GetProperties();
         if (!generatorProps.empty()) {
             aiBase::AIImageGenerator* gen = generator;
-            // Height scales with the number of rows so multi-property generators
-            // (e.g. OpenAI: Model + Size) aren't clipped.
-            int const gridHeight = static_cast<int>(generatorProps.size()) * 28 + 12;
-            auto* grid = new wxPropertyGrid(this, wxID_ANY, wxDefaultPosition, wxSize(-1, gridHeight),
+            auto* grid = new wxPropertyGrid(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                             wxPG_SPLITTER_AUTO_CENTER | wxPG_DEFAULT_STYLE);
             grid->SetPropertyAttributeAll(wxPG_BOOL_USE_CHECKBOX, true);
             PropertyGridBuilder::Append(grid, generatorProps);
+            // Tall enough for every row, so none needs scrolling to.
+            grid->SetMinSize(wxSize(FromDIP(200), (int)generatorProps.size() * (grid->GetRowHeight() + 1) + smallGap));
             grid->Bind(wxEVT_PG_CHANGED, [gen](wxPropertyGridEvent& e) {
                 PropertyGridBuilder::Dispatch(e,
                     [gen](const std::string& id, bool v)               { gen->SetProperty(id, v); },
                     [gen](const std::string& id, int v)                { gen->SetProperty(id, v); },
                     [gen](const std::string& id, const std::string& v) { gen->SetProperty(id, v); });
             });
-            // ParametersSizer is a 2-column grid (label | control). Put a label
-            // in column 0 and the property grid in column 1 — the growable
-            // column — so the dropdown gets full width instead of being squished
-            // into the narrow label column.
-            auto* optionsLabel = new wxStaticText(this, wxID_ANY, _T("Options"));
-            ParametersSizer->Add(optionsLabel, 1, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-            ParametersSizer->Add(grid, 1, wxALL | wxEXPAND, 5);
+            rows->Add(new wxStaticText(this, wxID_ANY, _("Options") + colon), 0, labelAlign);
+            rows->Add(grid, 0, wxEXPAND);
         }
-
-        MainSizer->SetSizeHints(this);
-        Center();
     }
+
+    ImagePanel = new wxPanel(this);
+    cropPanel = new CropPanel(ImagePanel);
+    cropPanel->SetMinSize(FromDIP(wxSize(240, 180)));
+    auto* cropHelp = CreateHelpText(ImagePanel, _("To crop, drag over the part of the image to keep, then press Crop."));
+    cropHelp->Wrap(FromDIP(300));
+    SizeLabel = new wxStaticText(ImagePanel, wxID_ANY, wxEmptyString);
+    ResizeButton = new wxButton(ImagePanel, wxID_ANY, _("Resize..."));
+    CropButton = new wxButton(ImagePanel, wxID_ANY, _("Crop"));
+    ResetButton = new wxButton(ImagePanel, wxID_ANY, _("Reset"));
+    ResetButton->SetToolTip(_("Go back to the image as it was generated."));
+    auto* tools = new wxBoxSizer(wxVERTICAL);
+    tools->Add(SizeLabel);
+    for (auto* button : { ResizeButton, CropButton, ResetButton }) {
+        tools->Add(button, 0, wxEXPAND | wxTOP, smallGap);
+    }
+    auto* imageRow = new wxBoxSizer(wxHORIZONTAL);
+    imageRow->Add(cropPanel, 1, wxEXPAND);
+    imageRow->Add(tools, 0, wxLEFT, gap);
+    auto* imageSizer = new wxBoxSizer(wxVERTICAL);
+    imageSizer->Add(imageRow, 1, wxEXPAND);
+    imageSizer->Add(cropHelp, 0, wxTOP, smallGap);
+    ImagePanel->SetSizer(imageSizer);
+
+    ErrorText = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY | wxTE_WORDWRAP);
+    ErrorText->SetMinSize(FromDIP(wxSize(300, 180)));
+
+    auto* buttons = new wxStdDialogButtonSizer();
+    SaveButton = new wxButton(this, wxID_ANY, _("Save..."));
+    CloseButton = new wxButton(this, wxID_CANCEL, _("Close"));
+    buttons->SetAffirmativeButton(SaveButton);
+    buttons->SetCancelButton(CloseButton);
+    buttons->Realize();
+
+    MainSizer = new wxBoxSizer(wxVERTICAL);
+    MainSizer->Add(rows, 0, wxEXPAND | wxALL, gap);
+    MainSizer->Add(ImagePanel, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    MainSizer->Add(ErrorText, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    MainSizer->Add(CreateSeparatedSizer(buttons), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(MainSizer);
+
+    GenerateButton->Bind(wxEVT_BUTTON, &AIImageDialog::OnGenerateButtonClick, this);
+    ResizeButton->Bind(wxEVT_BUTTON, &AIImageDialog::OnResizeButtonClick, this);
+    CropButton->Bind(wxEVT_BUTTON, &AIImageDialog::OnCropButtonClick, this);
+    ResetButton->Bind(wxEVT_BUTTON, &AIImageDialog::OnResetButtonClick, this);
+    SaveButton->Bind(wxEVT_BUTTON, &AIImageDialog::OnSaveButtonClicked, this);
+    cropPanel->OnSelectionChanged = [this](bool hasSelection) {
+        CropButton->Enable(hasSelection);
+    };
+
+    GenerateButton->Enable(generator != nullptr);
+    GenerateButton->SetDefault();
+    PromptBox->SetFocus();
+
+    wxSize size = FromDIP(wxSize(620, 620));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    ShowMessage(generator != nullptr ? _("Describe the image you want above, then press Generate.") : _("This AI service can't generate images."));
+    CentreOnParent();
 }
 
 AIImageDialog::~AIImageDialog()
 {
-    //(*Destroy(AIImageDialog)
-    //*)
-    if (generator) {
-        delete generator;
-    }
+    delete generator;
+}
+
+void AIImageDialog::ShowMessage(const wxString& message)
+{
+    ImagePanel->Hide();
+    ErrorText->ChangeValue(message);
+    ErrorText->Show();
+    SaveButton->Disable();
+    ResizeButton->Disable();
+    CropButton->Disable();
+    ResetButton->Disable();
+    RelayoutGrowOnly();
 }
 
 void AIImageDialog::OnGenerateButtonClick(wxCommandEvent& event)
 {
-    if (generator) {
-        ImagePanel->Hide();
-        ErrorText->SetValue("Generating image....");
-        ErrorText->Show();
-        RelayoutGrowOnly();
+    GenerateButton->Disable();
+    ShowMessage(_("Generating the image. This can take a minute..."));
+    // Most services answer before generateImage() returns, so show this first.
+    Update();
 
-        generator->generateImage(PromptBox->GetValue().ToStdString(), [this](aiBase::AIImageResult res) {
-            CallAfter([this, res = std::move(res)]() mutable {
-                wxImage decoded;
-                if (res.error.empty() && !res.pngBytes.empty()) {
-                    wxMemoryInputStream memStream(res.pngBytes.data(), res.pngBytes.size());
-                    decoded.LoadFile(memStream, wxBITMAP_TYPE_ANY);
-                    if (!decoded.IsOk()) {
-                        res.error = "Failed to decode generated image";
-                    }
-                }
-                if (res.error.empty()) {
-                    _originalImage = std::move(decoded);
-                    _currentImage = _originalImage.Copy();
-                    cropPanel->SetImage(_currentImage);
-                    cropPanel->ClearSelection();
-                    cropPanel->Show();
-                    UpdateSizeLabel();
-                    ImagePanel->Show();
-                    ErrorText->Hide();
-                    RelayoutGrowOnly();
-                    SaveButton->Enable();
-                    ResizeButton->Enable();
-                    CropButton->Disable();  // Will be enabled when user makes a selection
-                    ResetButton->Enable();
-                } else {
-                    ImagePanel->Hide();
-                    ErrorText->SetValue(res.error);
-                    ErrorText->Show();
-                    RelayoutGrowOnly();
-                    SaveButton->Disable();
-                    ResizeButton->Disable();
-                    CropButton->Disable();
-                    ResetButton->Disable();
-                }
-            });
+    wxBusyCursor wait;
+    generator->generateImage(PromptBox->GetValue().utf8_string(), [this, alive = std::weak_ptr<bool>(_alive)](aiBase::AIImageResult res) {
+        wxTheApp->CallAfter([this, alive, res = std::move(res)]() {
+            if (!alive.expired()) {
+                OnImageReady(res);
+            }
         });
-    }
+    });
 }
 
-void AIImageDialog::OnResize(wxSizeEvent& event) {
-    OnSize(event);
-    Refresh();
+void AIImageDialog::OnImageReady(aiBase::AIImageResult res)
+{
+    GenerateButton->Enable();
+
+    wxImage decoded;
+    if (res.error.empty()) {
+        if (!res.pngBytes.empty()) {
+            wxMemoryInputStream memStream(res.pngBytes.data(), res.pngBytes.size());
+            decoded.LoadFile(memStream, wxBITMAP_TYPE_ANY);
+        }
+        if (!decoded.IsOk()) {
+            res.error = "Failed to decode generated image";
+        }
+    }
+    if (!res.error.empty()) {
+        ShowMessage(_("The image could not be generated.") + "\n\n" + wxString::FromUTF8(res.error));
+        return;
+    }
+
+    _originalImage = std::move(decoded);
+    _currentImage = _originalImage.Copy();
+    cropPanel->SetImage(_currentImage);
+    cropPanel->ClearSelection(); // turns Crop off until a part is marked
+    UpdateSizeLabel();
+    ImagePanel->Show();
+    ErrorText->Hide();
+    SaveButton->Enable();
+    ResizeButton->Enable();
+    ResetButton->Enable();
+    RelayoutGrowOnly();
 }
 
 void AIImageDialog::RelayoutGrowOnly() {
@@ -436,9 +421,9 @@ void AIImageDialog::RelayoutGrowOnly() {
 
 void AIImageDialog::UpdateSizeLabel() {
     if (_currentImage.IsOk()) {
-        SizeLabel->SetLabel(wxString::Format("%dx%d", _currentImage.GetWidth(), _currentImage.GetHeight()));
+        SizeLabel->SetLabel(wxString::Format("%d x %d", _currentImage.GetWidth(), _currentImage.GetHeight()));
     } else {
-        SizeLabel->SetLabel("0x0");
+        SizeLabel->SetLabel(wxEmptyString);
     }
 }
 
@@ -624,7 +609,9 @@ void AIImageDialog::OnResetButtonClick(wxCommandEvent& event)
 void AIImageDialog::SetEmbeddedMode(bool embedded)
 {
     _embeddedMode = embedded;
-    SaveButton->SetLabel(embedded ? "Use Image" : "Save");
+    SaveButton->SetLabel(embedded ? _("Use Image") : _("Save..."));
+    CloseButton->SetLabel(embedded ? _("Cancel") : _("Close"));
+    RelayoutGrowOnly();
 }
 
 void AIImageDialog::OnSaveButtonClicked(wxCommandEvent& event)
@@ -642,9 +629,3 @@ void AIImageDialog::OnSaveButtonClicked(wxCommandEvent& event)
         }
     }
 }
-
-void AIImageDialog::OnCloseButtonClick(wxCommandEvent& event)
-{
-    EndModal(wxID_OK);
-}
-
