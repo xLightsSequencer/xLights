@@ -1294,6 +1294,7 @@ void LayoutPanel::Reset()
     last_selection = nullptr;
     // A show opened by a script or the automation API gets no start card.
     _startCardAllowed = !xlights->IsNonInteractiveSave();
+    _startCardDismissed = false;
     SetCurrentLayoutGroup(xlights->GetStoredLayoutGroup());
     ChoiceLayoutGroups->Clear();
     ChoiceLayoutGroups->Append("Default");
@@ -4450,10 +4451,10 @@ void LayoutPanel::CreateStartCard()
     });
 
     // What the empty preview offers stays in reach. A right-click brings the
-    // preview back with its menu (importing another layout), and after a click
-    // a model can be pasted.
+    // preview back with its menu (importing another layout) until the show is
+    // empty the next time, and after a click a model can be pasted.
     _startCard->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) {
-        _startCardAllowed = false;
+        _startCardDismissed = true;
         UpdateStartHints();
         wxMouseEvent click(wxEVT_RIGHT_DOWN);
         ShowPreviewContextMenu(click);
@@ -4475,8 +4476,10 @@ void LayoutPanel::ChooseHousePhoto()
         DisplayError("This picture cannot be read. Choose a JPG or PNG picture.", this);
         return;
     }
+    CreateUndoPoint("Background", "", "BkgImage", xlights->GetDefaultPreviewBackgroundImage());
     xlights->SetPreviewBackgroundImage(path);
     showBackgroundProperties();
+    modelPreview->SetFocus(); // the button that had the focus is gone
 }
 
 void LayoutPanel::ShowAddModelMenu(wxWindow* button)
@@ -4514,13 +4517,16 @@ void LayoutPanel::UpdateStartHints()
     if (_startCard == nullptr || (_loadingOverlay != nullptr && _loadingOverlay->IsShown())) {
         return;
     }
-    const bool empty = !xLightsFrame::CurrentDir.empty() && !xlights->IsLayoutLocked() &&
-                       std::none_of(xlights->AllModels.begin(), xlights->AllModels.end(),
-                                    [](const auto& it) { return it.second->GetDisplayAs() != DisplayAsType::ModelGroup; });
+    const bool hasModels = std::any_of(xlights->AllModels.begin(), xlights->AllModels.end(),
+                                       [](const auto& it) { return it.second->GetDisplayAs() != DisplayAsType::ModelGroup; });
+    if (hasModels) {
+        _startCardDismissed = false;
+    }
+    const bool empty = !hasModels && !xLightsFrame::CurrentDir.empty() && !xlights->IsLayoutLocked();
     const std::string tool = selectedButton == nullptr ? std::string() : selectedButton->GetModelType();
     // The DMX button only becomes a tool once a fixture is picked from its menu.
     const bool toolActive = !tool.empty() && (tool != "DMX" || !selectedDmxModelType.empty());
-    const bool showCard = empty && !toolActive && _startCardAllowed && !is_3d && currentLayoutGroup == "Default" &&
+    const bool showCard = empty && !toolActive && _startCardAllowed && !_startCardDismissed && !is_3d && currentLayoutGroup == "Default" &&
                           !IsControllersPageActive() && xlights->GetDefaultPreviewBackgroundImage().empty();
 
     wxString hint;
@@ -4546,6 +4552,10 @@ void LayoutPanel::UpdateStartHints()
         _previewHint->SetLabel(hint);
         _previewHint->Show(!hint.empty());
         _startCard->Show(showCard);
+        if (showCard && modelPreview->HasFocus()) {
+            // Undo and Paste only reach the canvas or a list that has the focus.
+            ActiveModelTree()->SetFocus();
+        }
         modelPreview->Show(!showCard);
         PreviewGLPanel->Layout();
     }
@@ -12166,7 +12176,9 @@ void LayoutPanel::DoUndo(wxCommandEvent& event) {
         {
             wxASSERT(false);
         }
-        modelPreview->SetFocus();
+        if (modelPreview->IsShown()) {
+            modelPreview->SetFocus();
+        }
 
         undoBuffer.resize(sz);
     }

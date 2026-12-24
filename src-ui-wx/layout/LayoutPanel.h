@@ -200,6 +200,7 @@ class LayoutPanel: public wxPanel
         wxStaticText* _previewHint = nullptr;
         wxStaticText* _noModelsText = nullptr;
         bool _startCardAllowed = true;
+        bool _startCardDismissed = false;           // by a right-click, until a model exists
         bool _startHintsQueued = false;
         void CreateStartCard();
         void ChooseHousePhoto();
