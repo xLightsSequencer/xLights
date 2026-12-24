@@ -552,6 +552,57 @@ TEST_CASE("Language files that can't be used are reported once and skipped", "[p
     CHECK(errors.messages == d.LoadErrors());
 }
 
+TEST_CASE("A language that couldn't be read is tried again", "[phoneme][language]") {
+    TempDir dir;
+    WriteStandardFiles(dir);
+    dir.Write("german_dictionary", "HAUS  A\n");
+    dir.Write("german_phoneme_mapping", "# nothing\n");
+    const std::vector<std::string> dirs{ dir.path.string() };
+    const fs::path mapping = dir.path / "german_phoneme_mapping";
+    const auto time = fs::last_write_time(mapping);
+    PhonemeDictionary d;
+    d.LoadDictionaries(dirs, {}, false);
+    d.LoadLanguage("german", false);
+    REQUIRE(d.LoadErrors().size() == 1);
+
+    // Same size and time, like a file whose download had stalled.
+    dir.Write("german_phoneme_mapping", "A AI     \n");
+    fs::last_write_time(mapping, time);
+    d.LoadDictionaries(dirs, {}, false);
+    d.LoadLanguage("german", false);
+    CHECK(d.LoadErrors().empty());
+    CHECK(Break(d, "haus", "german") == Mouths{ "AI" });
+    CHECK(d.AvailableLanguages(dirs).size() == 1);
+}
+
+TEST_CASE("The header of a dictionary that was only in the cloud is read later", "[phoneme][language]") {
+    TempDir dir;
+    dir.Write("french_dictionary", "## name: Fran\r\n## code: fr\r\n## common: LE\r\nCHAT  A\r\n");
+    LyricLanguage language;
+    language.code = "french";
+    language.name = "French";
+    language.dictionaryPath = (dir.path / "french_dictionary").string();
+    CHECK(FetchLyricLanguageHeader(language));
+    CHECK(language.code == "fr");
+    CHECK(language.name == "Fran");
+    CHECK(language.commonWords == std::set<std::string>{ "LE" });
+
+    LyricLanguage missing;
+    missing.dictionaryPath = (dir.path / "missing_dictionary").string();
+    CHECK_FALSE(FetchLyricLanguageHeader(missing));
+}
+
+TEST_CASE("A language is also known by its file name", "[phoneme][language]") {
+    // The menu offers a dictionary that is still in the cloud under that name.
+    TempDir dir;
+    WriteLanguageFiles(dir);
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    d.LoadLanguage("french");
+    CHECK(d.GetLanguages() == std::vector<std::string>{ "en", "fr" });
+    CHECK(Break(d, "chat", "french") == Mouths{ "etc", "AI" });
+}
+
 TEST_CASE("Removing a user word brings the standard one back", "[phoneme]") {
     TempDir dir;
     WriteStandardFiles(dir);

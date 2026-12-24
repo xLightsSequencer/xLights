@@ -36,6 +36,7 @@ const std::set<std::string>& EnglishCommonWords()
 
 void ReadHeader(LyricLanguage& language)
 {
+    language.headerRead = true;
     std::ifstream input(language.dictionaryPath);
     std::string line;
     bool first = true;
@@ -44,6 +45,9 @@ void ReadHeader(LyricLanguage& language)
             line.erase(0, UTF8_BOM.size());
         }
         first = false;
+        while (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         line = Trim(line);
         if (line.empty()) {
             continue;
@@ -79,7 +83,8 @@ std::string FileVersion(const std::filesystem::path& path)
     std::error_code ec;
     const auto size = std::filesystem::file_size(path, ec);
     const auto time = std::filesystem::last_write_time(path, ec);
-    return ec ? std::string() : std::to_string(size) + "/" + std::to_string(time.time_since_epoch().count());
+    // libc++ counts in 128 bits, which to_string() doesn't take.
+    return ec ? std::string() : std::to_string(size) + "/" + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
 }
 
 void FindInFolder(const std::filesystem::path& folder, std::vector<LyricLanguage>& out)
@@ -102,7 +107,7 @@ void FindInFolder(const std::filesystem::path& folder, std::vector<LyricLanguage
             continue;
         }
         LyricLanguage language;
-        language.code = Lower(stem);
+        language.fileCode = language.code = Lower(stem);
         language.name = stem;
         language.name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(stem[0])));
         language.dictionaryPath = path.string();
@@ -124,8 +129,7 @@ void FindInFolder(const std::filesystem::path& folder, std::vector<LyricLanguage
 
 bool LyricLanguage::SameFiles(const LyricLanguage& other) const
 {
-    return code == other.code && name == other.name && dictionaryPath == other.dictionaryPath &&
-           mappingPath == other.mappingPath && version == other.version;
+    return dictionaryPath == other.dictionaryPath && mappingPath == other.mappingPath && version == other.version;
 }
 
 std::vector<LyricLanguage> FindLyricLanguages(const std::vector<std::string>& searchDirs)
@@ -144,6 +148,14 @@ std::vector<LyricLanguage> FindLyricLanguages(const std::vector<std::string>& se
         }
     }
     return out;
+}
+
+bool FetchLyricLanguageHeader(LyricLanguage& language)
+{
+    if (!language.headerRead && FileExists(language.dictionaryPath) && FileIsLocal(language.dictionaryPath)) {
+        ReadHeader(language);
+    }
+    return language.headerRead;
 }
 
 std::vector<std::pair<std::string, std::string>> ReadPhonemeMapping(const std::string& path)
@@ -174,6 +186,10 @@ std::string LyricWordList::Load(const LyricLanguage& language)
     // FileExists() also fetches a file that is only in the cloud.
     if (!FileExists(language.mappingPath) || !FileExists(language.dictionaryPath)) {
         return "Failed to open the " + language.name + " phoneme dictionary!";
+    }
+    // FileExists() gives up on a stalled download, and reading the file then blocks.
+    if (!FileIsLocal(language.mappingPath) || !FileIsLocal(language.dictionaryPath)) {
+        return "The " + language.name + " phoneme dictionary hasn't been downloaded from the cloud yet!";
     }
     for (auto& [sound, mouth] : ReadPhonemeMapping(language.mappingPath)) {
         if (sound != ".") {

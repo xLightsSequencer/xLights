@@ -31,13 +31,16 @@ class PhonemeDictionary;
 //   ## common: LE LES UNE    everyday words no other language uses
 struct LyricLanguage {
     std::string code;
+    std::string fileCode; // from the file name: the code while the header isn't read
     std::string name;
     std::string dictionaryPath;
     std::string mappingPath;
     std::string version; // changes when one of the files does
+    bool headerRead = false; // false while the dictionary is only in the cloud
     std::set<std::string> commonWords;
 
     bool SameFiles(const LyricLanguage& other) const;
+    bool Is(const std::string& wanted) const { return wanted == code || wanted == fileCode; }
 };
 
 inline const std::string LYRIC_LANGUAGE_AUTO = "auto";
@@ -45,6 +48,10 @@ inline const std::string LYRIC_LANGUAGE_ENGLISH = "en";
 
 // The languages whose two files are in the folders; the first folder wins.
 std::vector<LyricLanguage> FindLyricLanguages(const std::vector<std::string>& searchDirs);
+
+// Reads the header FindLyricLanguages() left out because the dictionary was only
+// in the cloud, downloading the file first. False when it still isn't here.
+bool FetchLyricLanguageHeader(LyricLanguage& language);
 
 // The "SOUND MOUTH" lines of a mapping file, in order; empty when it can't be read.
 std::vector<std::pair<std::string, std::string>> ReadPhonemeMapping(const std::string& path);

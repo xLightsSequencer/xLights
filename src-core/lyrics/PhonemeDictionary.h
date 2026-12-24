@@ -41,7 +41,8 @@ public:
                         const ProgressCallback& progress = {});
 
     // Reads the files of an optional language when they haven't been yet: one code,
-    // or LYRIC_LANGUAGE_AUTO for all of them. LoadDictionaries() comes first.
+    // or LYRIC_LANGUAGE_AUTO for all of them. LoadDictionaries() comes first. Files
+    // that couldn't be read are tried again on each call, and reported once.
     void LoadLanguage(const std::string& language, bool showErrors = true);
 
     // The user's own words come first, then those of the language, then the
@@ -89,6 +90,7 @@ private:
     };
     void ReadFiles(const std::vector<std::string>& searchDirs, const ProgressCallback& progress);
     void FindLanguages(const std::vector<std::string>& searchDirs);
+    void FetchHeaders(const std::string& language);
     void ShowErrors();
     const LyricWordList* FindWordList(const std::string& language) const;
     std::vector<std::string> MouthsOf(const WordMap::const_iterator& word) const;

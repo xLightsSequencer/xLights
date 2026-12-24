@@ -251,7 +251,10 @@ void PhonemeDictionary::FindLanguages(const std::vector<std::string>& searchDirs
                 language = known;
             }
         }
-        language.files = std::move(files);
+        // A file that is evicted to the cloud again keeps the header it had.
+        if (files.headerRead || !language.files.headerRead) {
+            language.files = std::move(files);
+        }
         found.push_back(std::move(language));
     }
     languages = std::move(found);
@@ -273,10 +276,32 @@ std::vector<LyricLanguage> PhonemeDictionary::AvailableLanguages(const std::vect
     return out;
 }
 
+// The code of a dictionary that is only in the cloud isn't known before it is
+// downloaded, which is only worth it when no other one has the wanted code.
+void PhonemeDictionary::FetchHeaders(const std::string& code)
+{
+    const bool known = std::any_of(languages.begin(), languages.end(), [&](const InstalledLanguage& l) { return l.files.headerRead && l.files.Is(code); });
+    if (known || code == LYRIC_LANGUAGE_ENGLISH) {
+        return;
+    }
+    std::vector<InstalledLanguage> kept;
+    for (auto& language : languages) {
+        FetchLyricLanguageHeader(language.files);
+        const std::string& found = language.files.code;
+        const bool taken = found == LYRIC_LANGUAGE_AUTO || found == LYRIC_LANGUAGE_ENGLISH ||
+                           std::any_of(kept.begin(), kept.end(), [&](const InstalledLanguage& l) { return l.files.code == found; });
+        if (!taken) {
+            kept.push_back(std::move(language));
+        }
+    }
+    languages = std::move(kept);
+}
+
 void PhonemeDictionary::LoadLanguage(const std::string& code, bool showErrors)
 {
+    FetchHeaders(code);
     for (auto& language : languages) {
-        if (language.words || !language.error.empty() || (code != LYRIC_LANGUAGE_AUTO && code != language.files.code)) {
+        if (language.words || (code != LYRIC_LANGUAGE_AUTO && !language.files.Is(code))) {
             continue;
         }
         auto words = std::make_shared<LyricWordList>();
@@ -406,7 +431,7 @@ static std::vector<std::string> HyphenatedParts(const std::string& text)
 const LyricWordList* PhonemeDictionary::FindWordList(const std::string& language) const
 {
     for (const auto& installed : languages) {
-        if (installed.files.code == language) {
+        if (installed.files.Is(language)) {
             return installed.words.get();
         }
     }
@@ -416,7 +441,7 @@ const LyricWordList* PhonemeDictionary::FindWordList(const std::string& language
 const std::set<std::string>* PhonemeDictionary::CommonWords(const std::string& language) const
 {
     for (const auto& installed : languages) {
-        if (installed.files.code == language) {
+        if (installed.files.Is(language)) {
             return &installed.files.commonWords;
         }
     }

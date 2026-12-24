@@ -2716,8 +2716,9 @@ PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary(bool showErrors) {
     if (!_phonemeDict) {
         _phonemeDict = std::make_unique<PhonemeDictionary>();
     }
-    // Always call LoadDictionaries — the method short-circuits if
-    // the map is already populated, so repeat calls are cheap.
+    // Always call LoadDictionaries — it only reads the files again for
+    // other folders, but it lists the folders for new languages each
+    // time, so call this once per operation, not once per word.
     // Search dirs: show folder first (so user-override
     // `user_dictionary` files win), then the app bundle's
     // `dictionaries/` folder (where the shipped corpus lives), then the
