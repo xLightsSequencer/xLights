@@ -3959,8 +3959,10 @@ TEST_CASE("Video shows the clip's last frame until the clip ends", "[effects][me
     Fx f(Line("L", 20));
     const xlColor fill(3, 4, 5);
     // FFmpeg reports the video's length, 400 ms, and the others one that includes the audio.
+    // Opened scaled, as the effect opens it: on Windows a native size reader can get
+    // Media Foundation where a scaled one falls back to FFmpeg.
     int length = 0;
-    OnWorker([&] { length = VideoReader(clip, 128, 96, false, true).GetLengthMS(); });
+    OnWorker([&] { length = VideoReader(clip, 4, 4, false, false, true).GetLengthMS(); });
     REQUIRE(length >= 400);
     const int last = length / 50;
     Frames fr;
