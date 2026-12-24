@@ -131,6 +131,15 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     _filterTimer.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { RebuildList(); }, _filterTimer.GetId());
     _filterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { _filterTimer.StartOnce(200); });
+    // On macOS, Enter in the search box would otherwise press the default button and start the upload.
+    _filterCtrl->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+        if (event.GetKeyCode() != WXK_RETURN && event.GetKeyCode() != WXK_NUMPAD_ENTER) {
+            event.Skip();
+            return;
+        }
+        _filterTimer.Stop();
+        RebuildList();
+    });
     _filterCtrl->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, [this](wxCommandEvent&) {
         _filterCtrl->ChangeValue(wxEmptyString);
         _filterTimer.Stop();

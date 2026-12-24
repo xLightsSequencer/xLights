@@ -351,7 +351,7 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
     FlexGridSizer2->Insert(3, _playlistHint, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(5));
     FlexGridSizer2->RemoveGrowableRow(1);
     FlexGridSizer2->AddGrowableRow(2);
-    _scheduleHint = new wxStaticText(Panel4, wxID_ANY, _("There is nothing to schedule yet. Add a playlist on the Playlists tab first."));
+    _scheduleHint = new wxStaticText(Panel4, wxID_ANY, _("There is nothing to schedule yet. Add a playlist on the Playlists page first."));
     FlexGridSizer4->Insert(0, _scheduleHint, 0, wxALL, FromDIP(10));
     FlexGridSizer4->RemoveGrowableRow(0);
     FlexGridSizer4->AddGrowableRow(1);
@@ -486,7 +486,7 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
 
     if (m_hixControllers.empty()) {
         HinkControllerSizer->ShowItems(false);
-        wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, _("No HinksPix controllers found. Add one on the Controllers tab and set its vendor to HinksPix."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_IPADDRESS_0"));
+        wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, _("No HinksPix controllers found. Add one on the Controllers tab of the main xLights window and set its vendor to HinksPix."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_IPADDRESS_0"));
         HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(10));
     }
 
