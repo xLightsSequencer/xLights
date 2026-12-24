@@ -457,7 +457,7 @@ const std::vector<KeyBinding> DefaultBindings =
     KeyBinding(false, std::string("D"), "T_TEXTCTRL_Fadeout=1.00", xlights_version_string, false, false, true, false)
 };
 
-// These are the keys that were hard coded before 2018.28 and thus need to be inserted if they are not present
+// These are the keys that were hard coded before 2018.28 and thus need to be inserted into files from before then
 const std::vector<std::pair<std::string, std::string>> ConvertKeys =
 {
     { "OPEN_SEQUENCE", "CTRL+o" },
@@ -924,8 +924,7 @@ wxString KeyBinding::ShortcutText(bool control, bool alt, bool shift, bool rawCo
     if (shift) res += L"\u21E7";
     if (control) res += L"\u2318";
 #else
-    if (control) res += "Ctrl+";
-    if (rawControl) res += "macOS Control+";
+    if (control || rawControl) res += "Ctrl+"; // the same key everywhere but on a Mac
     if (alt) res += "Alt+";
     if (shift) res += "Shift+";
 #endif
@@ -937,7 +936,13 @@ wxString KeyBinding::ShortcutText() const
     if (_disabled || _key == WXK_NONE) {
         return wxString();
     }
-    return ShortcutText(_control, _alt, _shift && !IsShiftedKey(_key), _rcontrol, KeyName(_key));
+    wxString text = ShortcutText(_control, _alt, _shift && !IsShiftedKey(_key), _rcontrol, KeyName(_key));
+#ifndef __WXOSX__
+    if (_rcontrol) {
+        text += " (Control on a Mac)";
+    }
+#endif
+    return text;
 }
 
 wxString KeyBinding::KeyName(wxKeyCode key)
@@ -1051,8 +1056,15 @@ bool KeyBinding::IsDuplicateKey(const KeyBinding& b) const
     if (_id == b.GetId()) return false;
 
     if (b.GetScope() == GetScope() || GetScope() == KBSCOPE::All || b.GetScope() == KBSCOPE::All) {
-        if (b.GetKey() == GetKey() && b.RequiresAlt() == RequiresAlt() && KeyBinding::IsControlEqual(b, RequiresControl(), RequiresRawControl()) && b.RequiresShift() == RequiresShift()) {
-            return true;
+        if (b.GetKey() == GetKey() && b.RequiresAlt() == RequiresAlt() && b.RequiresShift() == RequiresShift()) {
+            if (KeyBinding::IsControlEqual(b, RequiresControl(), RequiresRawControl())) {
+                return true;
+            }
+#ifndef __WXOSX__
+            // Ctrl presses both kinds here. One action may have both, as Mark Spot does by default.
+            const bool sameAction = b._type == _type && b._effectName == _effectName && b._effectString == _effectString;
+            return !sameAction && (b._control || b._rcontrol) && (_control || _rcontrol);
+#endif
         }
     }
     return false;
@@ -1127,13 +1139,14 @@ void KeyBindingMap::Load(const wxFileName &fileName) noexcept
             }
 
             // add in the missing essential key bindings if not present
-            for (auto ck : ConvertKeys) {
-                // const auto&[type, key] = ck;
-                auto type = ck.first;
-                auto key = ck.second;
+            for (auto ck = begin(ConvertKeys); ck != end(ConvertKeys); ++ck) {
+                auto type = ck->first;
+                auto key = ck->second;
 
-                bool found = std::find_if(begin(_bindings), end(_bindings), [type, key](const KeyBinding& b) {return b.GetType() == type && b.KeyDescription() == key; }) != _bindings.end();
-                if (!found) {
+                // Look for the binding, not its key: the user may have changed or cleared that. Some types are listed twice.
+                const auto wanted = 1 + std::count_if(begin(ConvertKeys), ck, [&type](const auto& k) { return k.first == type; });
+                const auto found = std::count_if(begin(_bindings), end(_bindings), [&type](const KeyBinding& b) { return b.GetType() == type; });
+                if (found < wanted) {
                     bool ctrl = false;
                     bool rctrl = false;
                     bool alt = false;

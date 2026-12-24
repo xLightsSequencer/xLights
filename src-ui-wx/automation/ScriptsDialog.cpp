@@ -50,11 +50,11 @@ ScriptsDialog::ScriptsDialog(wxWindow* parent, wxWindowID id, const wxPoint& pos
     const int gap = FromDIP(5);
     const int margin = FromDIP(12);
 
-    SplitterWindow2 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow2 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow2->SetSashGravity(0.5);
     SplitterWindow2->SetMinimumPaneSize(FromDIP(110));
     SplitterWindow2->SetMinSize(FromDIP(wxSize(440, 280)));
-    SplitterWindow1 = new wxSplitterWindow(SplitterWindow2, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1 = new wxSplitterWindow(SplitterWindow2, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetSashGravity(0.5);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(200));
 
@@ -399,31 +399,31 @@ void ScriptsDialog::OnButton_DownloadClick(wxCommandEvent& event)
     //OptimiseDialogPosition(&dlg);
     wxString scriptFolder = _runner->GetUserScriptFolder();
     if (dlg.ShowModal() == wxID_OK ) {
-        wxProgressDialog prog = wxProgressDialog(_("Download Scripts"), _("Downloading..."), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
-        prog.Show();
-        prog.CenterOnParent();
-
         if (!wxDir::Exists(scriptFolder)) {
             wxDir::Make(scriptFolder);
         }
         wxString failed;
-        for (auto const& idx : dlg.GetSelections()) {
-            auto name = scripts[idx].first;
-            auto progress = [&prog](int pos) {
-                int uiPos = pos / 10;
-                if (uiPos < 0) {
-                    uiPos = 0;
+        { // the progress window goes away with this block: hiding it does nothing on Windows
+            wxProgressDialog prog = wxProgressDialog(_("Download Scripts"), _("Downloading..."), 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+            prog.Show();
+            prog.CenterOnParent();
+            for (auto const& idx : dlg.GetSelections()) {
+                auto name = scripts[idx].first;
+                auto progress = [&prog](int pos) {
+                    int uiPos = pos / 10;
+                    if (uiPos < 0) {
+                        uiPos = 0;
+                    }
+                    if (uiPos > 99) {
+                        uiPos = 99;
+                    }
+                    return prog.Update(uiPos);
+                };
+                if (!CurlManager::HTTPSGetFile(scripts[idx].second.ToStdString(), scriptFolder + wxFileName::GetPathSeparator() + name, "", "", 600, progress)) {
+                    failed += "\n" + name;
                 }
-                if (uiPos > 99) {
-                    uiPos = 99;
-                }
-                return prog.Update(uiPos);
-            };
-            if (!CurlManager::HTTPSGetFile(scripts[idx].second.ToStdString(), scriptFolder + wxFileName::GetPathSeparator() + name, "", "", 600, progress)) {
-                failed += "\n" + name;
             }
         }
-        prog.Hide();
         LoadScriptDir();
         if (!failed.empty()) {
             DisplayError(ToUTF8(_("These scripts could not be downloaded:") + failed), this);

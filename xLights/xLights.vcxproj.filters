@@ -3851,6 +3851,7 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\TreeListColumnVisibility.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxUtilities.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxFilterQuery.h" />
+    <ClInclude Include="..\src-ui-wx\shared\utils\xlListCtrl.h" />
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Models">

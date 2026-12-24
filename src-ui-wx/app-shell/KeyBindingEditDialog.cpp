@@ -16,7 +16,6 @@
 #include <wx/choice.h>
 #include <wx/display.h>
 #include <wx/intl.h>
-#include <wx/listctrl.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
@@ -29,6 +28,7 @@
 #include "effects/RenderableEffect.h"
 #include "xLightsMain.h"
 #include "shared/utils/wxUtilities.h"
+#include "shared/utils/xlListCtrl.h"
 
 namespace {
     enum Column { COL_ACTION, COL_SHORTCUT, COL_WHERE };
@@ -81,7 +81,9 @@ KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* 
 
     SearchCtrl = new wxSearchCtrl(this, wxID_ANY);
     SearchCtrl->SetDescriptiveText(_("Search actions and keys"));
-    SearchCtrl->ShowCancelButton(true);
+#ifdef __WXOSX__
+    SearchCtrl->ShowCancelButton(true); // the Mac hides it by itself while there is no text
+#endif
     auto* scopeLabel = new wxStaticText(this, wxID_ANY, _("Show:"));
     Choice_Scope = new wxChoice(this, wxID_ANY);
     Choice_Scope->Append(_("All shortcuts"));
@@ -130,7 +132,7 @@ KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* 
     wxCheckBox* const modifiers[] = { CheckBox_RawControl, CheckBox_Alt, CheckBox_Shift, CheckBox_Control };
 #else
     CheckBox_Control = new wxCheckBox(this, wxID_ANY, _("Ctrl"));
-    CheckBox_RawControl = new wxCheckBox(this, wxID_ANY, _("macOS Control"));
+    CheckBox_RawControl = new wxCheckBox(this, wxID_ANY, _("Ctrl (Control on a Mac)"));
     CheckBox_Alt = new wxCheckBox(this, wxID_ANY, _("Alt"));
     CheckBox_Shift = new wxCheckBox(this, wxID_ANY, _("Shift"));
     wxCheckBox* const modifiers[] = { CheckBox_Control, CheckBox_RawControl, CheckBox_Alt, CheckBox_Shift };
@@ -234,7 +236,7 @@ KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* 
 }
 
 void KeyBindingEditDialog::CreateList() {
-    ListCtrl_Bindings = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(480, 120)), wxLC_REPORT | wxLC_SINGLE_SEL);
+    ListCtrl_Bindings = new xlListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(480, 120)), wxLC_REPORT | wxLC_SINGLE_SEL);
     ListCtrl_Bindings->AppendColumn(_("Action"), wxLIST_FORMAT_LEFT, FromDIP(240));
     ListCtrl_Bindings->AppendColumn(_("Shortcut"), wxLIST_FORMAT_LEFT, FromDIP(170));
     ListCtrl_Bindings->AppendColumn(_("Works In"), wxLIST_FORMAT_LEFT, FromDIP(90));
@@ -264,6 +266,9 @@ KeyBinding* KeyBindingEditDialog::GetSelectedKeyBinding() {
 }
 
 void KeyBindingEditDialog::LoadList() {
+#ifndef __WXOSX__
+    SearchCtrl->ShowCancelButton(!SearchCtrl->IsEmpty());
+#endif
     const KeyBinding* selected = GetSelectedKeyBinding();
     const int selectedId = selected == nullptr ? -1 : selected->GetId();
 
@@ -359,7 +364,7 @@ void KeyBindingEditDialog::ShowSelected() {
         w->Enable(b != nullptr);
     }
 #ifndef __WXOSX__
-    // Only means something on a Mac, but a shared show folder can hold such shortcuts.
+    // Only differs from Ctrl on a Mac, but some default shortcuts have it, and a shared show folder can too.
     CheckBox_RawControl->Show(b != nullptr && b->RequiresRawControl());
 #endif
 

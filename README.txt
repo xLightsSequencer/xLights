@@ -371,6 +371,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that fit every screen scaling and small screens. The palette follows light and dark mode, and
                                  one click runs a command
     -bug (ryanbuzzanca)          Key bindings: clearing the shortcut of Add a timing mark set every shortcut back to its default
+    -bug (ryanbuzzanca)          Key bindings: a changed or cleared default shortcut, such as F10 for a backup, came back when
+                                 xLights started again
     -bug (ryanbuzzanca)          Key bindings: Page Down came back as P, and Control on a Mac was lost from effect setting
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed

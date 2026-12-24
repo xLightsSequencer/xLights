@@ -22,6 +22,7 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/dirdlg.h>
@@ -43,6 +44,7 @@
 #include "xLightsApp.h"
 #include "layout/LayoutPanel.h"
 #include "preferences/PreferencesLayout.h"
+#include "shared/utils/xlListCtrl.h"
 #include "models/BaseObject.h"
 #include "models/Model.h"
 #include "models/SubModel.h"
@@ -317,23 +319,25 @@ public:
     CollabSessionWindow(wxWindow* parent, DesktopCollab& collab) :
         wxDialog(parent, wxID_ANY, "Live Collaboration", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER), _collab(collab) {
         const int gap = FromDIP(8);
+        const int margin = FromDIP(12);
         auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->AddSpacer(margin);
         _status = new wxStaticText(this, wxID_ANY, wxEmptyString);
         wxFont bold = _status->GetFont();
         bold.MakeBold();
         _status->SetFont(bold);
-        sizer->Add(_status, 0, wxALL, gap);
+        sizer->Add(_status, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
         _codeLabel = new wxStaticText(this, wxID_ANY, "Pairing code - give it to the people joining:");
-        sizer->Add(_codeLabel, 0, wxLEFT | wxRIGHT, gap);
+        sizer->Add(_codeLabel, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
         _code = new wxStaticText(this, wxID_ANY, wxEmptyString);
         wxFont big = _code->GetFont();
         big.SetPointSize(big.GetPointSize() * 3);
         big.MakeBold();
         _code->SetFont(big);
-        sizer->Add(_code, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, gap);
+        sizer->Add(_code, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, margin);
         _addresses = new wxStaticText(this, wxID_ANY, wxEmptyString);
-        sizer->Add(_addresses, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
-        _people = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 140)), wxLC_REPORT | wxLC_SINGLE_SEL);
+        sizer->Add(_addresses, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
+        _people = new xlListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 140)), wxLC_REPORT | wxLC_SINGLE_SEL);
         _people->AppendColumn("Name", wxLIST_FORMAT_LEFT, FromDIP(180));
         _people->AppendColumn("Device", wxLIST_FORMAT_LEFT, FromDIP(90));
         _people->AppendColumn("Role", wxLIST_FORMAT_LEFT, FromDIP(70));
@@ -342,7 +346,13 @@ public:
         _people->SetImageList(_images, wxIMAGE_LIST_SMALL);
         _people->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent&) { UpdateRoleButton(); });
         _people->Bind(wxEVT_LIST_ITEM_DESELECTED, [this](wxListEvent&) { UpdateRoleButton(); });
-        sizer->Add(_people, 1, wxLEFT | wxRIGHT | wxEXPAND, gap);
+        _people->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+            const int others = _people->GetColumnWidth(0) + _people->GetColumnWidth(1) + _people->GetColumnWidth(2);
+            const int width = _people->GetSize().x - others - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) - FromDIP(6);
+            _people->SetColumnWidth(3, std::max(width, FromDIP(100)));
+            event.Skip();
+        });
+        sizer->Add(_people, 1, wxLEFT | wxRIGHT | wxEXPAND, margin);
         // The host's role controls.
         auto* roles = new wxBoxSizer(wxHORIZONTAL);
         _roleButton = new wxButton(this, wxID_ANY, Collab::Labels::MakeViewer);
@@ -353,9 +363,9 @@ public:
             _collab.Controller().SetJoinRole(e.IsChecked() ? Collab::ParticipantRole::Viewer : Collab::ParticipantRole::Editor);
         });
         roles->Add(_joinViewers, 0, wxALIGN_CENTER_VERTICAL);
-        sizer->Add(roles, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, gap);
+        sizer->Add(roles, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
         _report = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(380, 90)), wxTE_MULTILINE | wxTE_READONLY);
-        sizer->Add(_report, 0, wxALL | wxEXPAND, gap);
+        sizer->Add(_report, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         _end = new wxButton(this, wxID_ANY, "End Session");
         _end->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { _collab.EndOrLeave(); });
@@ -367,7 +377,7 @@ public:
         auto* close = new wxButton(this, wxID_CLOSE, "Close");
         close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Hide(); });
         buttons->Add(close, 0);
-        sizer->Add(buttons, 0, wxALL | wxEXPAND, gap);
+        sizer->Add(buttons, 0, wxALL | wxEXPAND, margin);
         close->SetDefault();
         SetEscapeId(wxID_CLOSE);
         SetSizerAndFit(sizer);
@@ -382,8 +392,8 @@ public:
         bool host = ctl.GetRole() == Role::Host;
         bool live = ctl.GetState() != State::Ended && ctl.GetState() != State::Idle;
         bool group = ctl.SessionNetwork() == Collab::CollabController::Network::Group;
-        _codeLabel->SetLabel(group ? "Shared over SharePlay - everyone in the call can join:" : "Pairing code - give it to the people joining:");
-        _codeLabel->Show(host && live);
+        _codeLabel->SetLabel(!live ? "To start or join a session, choose File > Collaborate." : group ? "Shared over SharePlay - everyone in the call can join:" : "Pairing code - give it to the people joining:");
+        _codeLabel->Show(host || !live);
         _code->Show(host && live);
         _code->SetLabel(group ? wxString("SharePlay") : wxString::FromUTF8(code));
         const std::string& addrs = _collab.JoinAddressesText();
@@ -411,7 +421,7 @@ public:
             }
             int img = _images->Add(swatch);
             std::string name = p.name + (p.isLocal ? " (you)" : "") + (p.isHost ? " (host)" : "");
-            long item = _people->InsertItem(row++, wxString::FromUTF8(name), img);
+            long item = _people->InsertItem(row++, " " + wxString::FromUTF8(name), img); // Windows leaves no room after the picture
             _people->SetItem(item, 1, DeviceLabel(p.deviceKind));
             _people->SetItem(item, 2, p.role == Collab::ParticipantRole::Viewer ? Collab::Labels::Viewer : Collab::Labels::Editor);
             std::string rows;
