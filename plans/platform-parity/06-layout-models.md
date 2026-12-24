@@ -18,7 +18,10 @@ differs is which editing affordances each UI reaches.
 (`src-iPad/Bridge/XLSequenceDocument.mm:5452`, array literal `:5462-5490`), which feeds the Add-Model sheet
 (`src-iPad/App/LayoutEditorView.swift:3490` → `:13273`). Desktop creation is the toolbar button row
 (`src-ui-wx/layout/LayoutPanel.cpp:881-902`) plus the DMX popup (`:9493`) and object popup (`:9414`), all
-landing in `ModelManager::CreateDefaultModel` (`src-core/models/ModelManager.cpp:1276`).
+landing in `ModelManager::CreateDefaultModel` (`src-core/models/ModelManager.cpp:1276`). For a show without models the
+desktop has a "Set up your show" card and a line that explains the active tool (`LayoutPanel::UpdateStartHints`); iPad
+shows "No models" with "Tap + on the canvas to add one" (`LayoutEditorView.swift:1232`), and its Add-Model sheet names
+every type.
 
 "iPad edit properties" = a dedicated per-type descriptor builder exists in
 `perTypePropertiesForModel` (`src-iPad/Bridge/XLSequenceDocument.mm:8973`, switch `:8979-9061`), rendered by

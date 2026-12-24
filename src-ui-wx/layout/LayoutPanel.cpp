@@ -48,6 +48,10 @@
 #include <wx/colordlg.h>
 #include <wx/numdlg.h>
 #include <wx/statline.h>
+#include <wx/dcbuffer.h>
+#include <wx/dcgraph.h>
+#include <wx/hyperlink.h>
+#include <wx/scrolwin.h>
 
 #include "layout/LayoutPanel.h"
 #include "layout/ModelPreview.h"
@@ -607,10 +611,26 @@ public:
     NewModelBitmapButton(wxWindow *parent, const wxImage &img, int iconSize, const std::string &type)
         : wxBitmapButton(parent, wxID_ANY, wxBitmapBundle()), modelType(type),
           originalImage(img), originalDisabled(img.ConvertToDisabled()), originalPressed(img.ConvertToDisabled(128)) {
-        SetToolTip("Create new " + type);
+        ResetToolTip();
         UpdateIconSize(iconSize);
     }
     virtual ~NewModelBitmapButton() {}
+
+    void ResetToolTip() {
+        if (modelType == "Download") {
+            SetToolTip(_("Download a model"));
+        } else if (modelType == "Import Custom") {
+            SetToolTip(_("Import a model from a file"));
+        } else if (modelType == "Add Object") {
+            SetToolTip(_("Add a 3D object"));
+        } else {
+            SetToolTip("Create new " + modelType);
+        }
+    }
+
+    wxBitmapBundle GetMenuBitmap() const {
+        return wxBitmapBundle::FromBitmaps(originalImage.Scale(24, 24, wxIMAGE_QUALITY_HIGH), originalImage.Scale(48, 48, wxIMAGE_QUALITY_HIGH));
+    }
 
     void UpdateIconSize(int iconSize) {
 #ifdef __WXMSW__
@@ -666,6 +686,21 @@ private:
     wxBitmapBundle bitmapDisabled;
     wxBitmapBundle pressedBitmap;
 };
+
+static wxString NoModelsText()
+{
+    return _("No models yet. Pick a shape above the preview, then drag in the preview to draw it.");
+}
+
+// `amount` of the first system colour in the second, as they are right now.
+static wxColour MixColours(wxSystemColour fg, wxSystemColour bg, double amount)
+{
+    const wxColour a = wxSystemSettings::GetColour(fg);
+    const wxColour b = wxSystemSettings::GetColour(bg);
+    return wxColour(wxColour::AlphaBlend(a.Red(), b.Red(), amount),
+                    wxColour::AlphaBlend(a.Green(), b.Green(), amount),
+                    wxColour::AlphaBlend(a.Blue(), b.Blue(), amount));
+}
 
 LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer) : xlights(xl), main_sequencer(sequencer)
 {
@@ -771,7 +806,16 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     spdlog::debug("LayoutPanel basic setup complete");
     modelPreview = new ModelPreview( (wxPanel*) PreviewGLPanel, xlights, true, 0, false, true);
     modelPreview->SetControllerObjectContext(ControllerObjectContext::LayoutEditor);
-    LayoutGLSizer->Insert(0, modelPreview, 1, wxALL | wxEXPAND, 0);
+    // The card takes the place of the canvas rather than lying on top of it:
+    // a window over an OpenGL/Metal/Vulkan surface is not reliable everywhere.
+    _previewHint = new wxStaticText(PreviewGLPanel, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    _previewHint->Hide();
+    CreateStartCard();
+    wxBoxSizer* canvasSizer = new wxBoxSizer(wxVERTICAL);
+    canvasSizer->Add(_previewHint, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+    canvasSizer->Add(_startCard, 1, wxEXPAND);
+    canvasSizer->Add(modelPreview, 1, wxEXPAND);
+    LayoutGLSizer->Insert(0, canvasSizer, 1, wxALL | wxEXPAND, 0);
     PreviewGLSizer->Fit(PreviewGLPanel);
     PreviewGLSizer->SetSizeHints(PreviewGLPanel);
     FlexGridSizerPreview->Fit(this);
@@ -836,6 +880,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         });
     filterSizer->Add(ModelFilterCtrl, 1, wxEXPAND | wxTOP, 2);
     sizer1->Add(filterSizer, 0, wxEXPAND);
+
+    _noModelsText = new wxStaticText(new_panel, wxID_ANY, NoModelsText(),
+                                     wxDefaultPosition, wxDefaultSize, wxST_WRAP);
+    _noModelsText->Hide();
+    sizer1->Add(_noModelsText, 0, wxEXPAND | wxALL, FromDIP(8));
 
     TreeListViewModels = CreateTreeListCtrl(wxTL_MULTIPLE, new_panel, ID_TREELISTVIEW_MODELS, "ID_TREELISTVIEW_MODELS", "LayoutModelListCols", _("Models"), modelsTreeCols);
     TreeListMiewInternalModel = TreeListViewModels->GetDataView()->GetModel();
@@ -1243,6 +1292,8 @@ void LayoutPanel::Reset()
     highlightedBaseObject = nullptr;
     last_highlight = nullptr;
     last_selection = nullptr;
+    // A show opened by a script or the automation API gets no start card.
+    _startCardAllowed = !xlights->IsNonInteractiveSave();
     SetCurrentLayoutGroup(xlights->GetStoredLayoutGroup());
     ChoiceLayoutGroups->Clear();
     ChoiceLayoutGroups->Append("Default");
@@ -2344,6 +2395,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
     ThawTreeListView(TreeListViewModels, TreeListMiewInternalModel, toExpand, modelsSortState);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpandGroups, groupsSortState);
     RefreshCollabBadges();
+    QueueStartHintsUpdate();
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::UpdateModelList took {}ms", sw.Time());
@@ -4081,6 +4133,10 @@ void LayoutPanel::RemoveSelectedFromExistingGroups() {
     }
 }
 
+static constexpr const char* BACKGROUND_IMAGE_WILDCARD = "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg"
+                                                         ";*.webp"
+                                                         "|All files (*.*)|*.*";
+
 class xlImageProperty : public wxImageFileProperty {
 public:
     xlImageProperty(const wxString& label,
@@ -4089,9 +4145,7 @@ public:
                     const wxImage* img) :
         wxImageFileProperty(label, name, ""), lastFileName(value)
     {
-        SetAttribute(wxPG_FILE_WILDCARD, "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg"
-                                         ";*.webp"
-                                         "|All files (*.*)|*.*");
+        SetAttribute(wxPG_FILE_WILDCARD, BACKGROUND_IMAGE_WILDCARD);
         SetValueFromString(value);
         if (img != nullptr) {
             setImage(*img);
@@ -4291,6 +4345,209 @@ void LayoutPanel::HideLoadingOverlay()
 {
     if (_loadingOverlay != nullptr) {
         _loadingOverlay->Hide();
+        QueueStartHintsUpdate();
+    }
+}
+
+void LayoutPanel::CreateStartCard()
+{
+    _startCard = new wxScrolledWindow(PreviewGLPanel, wxID_ANY);
+    _startCard->Hide();
+    _startCard->SetScrollRate(FromDIP(10), FromDIP(10));
+    _startCard->SetMinSize(wxSize(1, 1));
+    // Black like the empty preview it stands in for, in light and dark mode.
+    _startCard->SetOwnBackgroundColour(*wxBLACK);
+
+    wxPanel* card = new wxPanel(_startCard);
+    auto* title = new wxStaticText(card, wxID_ANY, _("Set up your show"));
+    title->SetFont(card->GetFont().Bold().Scaled(1.5f));
+    auto* subtitle = new wxStaticText(card, wxID_ANY, _("Three steps to your first lights."));
+    std::vector<wxStaticText*> quietTexts{ subtitle };
+
+    const int gap = FromDIP(12);
+    auto* steps = new wxFlexGridSizer(3, 0, gap);
+    steps->AddGrowableCol(1);
+    auto addStep = [&](const wxString& number, const wxString& heading, const wxString& text, const wxString& buttonLabel) {
+        auto* circle = new wxWindow(card, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(28, 28)));
+        circle->SetBackgroundStyle(wxBG_STYLE_PAINT);
+        circle->DisableFocusFromKeyboard();
+        circle->Bind(wxEVT_PAINT, [circle, number](wxPaintEvent&) {
+            wxAutoBufferedPaintDC pdc(circle);
+            pdc.SetBackground(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+            pdc.Clear();
+            wxGCDC dc(pdc);
+            dc.SetPen(*wxTRANSPARENT_PEN);
+            dc.SetBrush(MixColours(wxSYS_COLOUR_HIGHLIGHT, wxSYS_COLOUR_BTNFACE, 0.2));
+            const wxRect r = circle->GetClientRect();
+            dc.DrawEllipse(r);
+            dc.SetFont(circle->GetFont().Bold());
+            dc.SetTextForeground(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+            dc.DrawLabel(number, r, wxALIGN_CENTER);
+        });
+        auto* texts = new wxBoxSizer(wxVERTICAL);
+        auto* head = new wxStaticText(card, wxID_ANY, heading);
+        head->SetFont(card->GetFont().Bold());
+        quietTexts.push_back(new wxStaticText(card, wxID_ANY, text));
+        texts->Add(head);
+        texts->Add(quietTexts.back(), 0, wxTOP, FromDIP(2));
+        auto* button = new wxButton(card, wxID_ANY, buttonLabel);
+        steps->Add(circle, 0, wxALIGN_CENTER_VERTICAL);
+        steps->Add(texts, 0, wxALIGN_CENTER_VERTICAL);
+        steps->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, gap);
+        return button;
+    };
+    addStep("1", _("Add a photo of your house"), _("Draw your lights on top of it"), _("Choose photo..."))->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        ChooseHousePhoto();
+    });
+    wxButton* addModel = addStep("2", _("Add your props"), _("Trees, arches, matrices, or a downloaded model"), _("Add model") + wxString(L" \u25BE"));
+    addModel->Bind(wxEVT_BUTTON, [this, addModel](wxCommandEvent&) {
+        ShowAddModelMenu(addModel);
+    });
+    addStep("3", _("Make a sequence"), _("Pick a song and drop effects on it"), _("New sequence..."))->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        xlights->OnButtonNewSequenceClick(event);
+    });
+
+    auto* footer = new wxBoxSizer(wxHORIZONTAL);
+    quietTexts.push_back(new wxStaticText(card, wxID_ANY, _("Controllers can wait until later.")));
+    footer->Add(quietTexts.back(), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    auto* videos = new wxHyperlinkCtrl(card, wxID_ANY, _("Watch the video tutorials"), "https://videos.xlights.org");
+    videos->Bind(wxEVT_HYPERLINK, [this](wxHyperlinkEvent& event) {
+        xlights->OnMenuItem_VideoTutorialsSelected(event);
+    });
+    footer->Add(videos, 0, wxALIGN_CENTER_VERTICAL);
+
+    auto* cardSizer = new wxBoxSizer(wxVERTICAL);
+    cardSizer->Add(title);
+    cardSizer->Add(subtitle, 0, wxTOP, FromDIP(4));
+    cardSizer->Add(new wxStaticLine(card), 0, wxEXPAND | wxTOP | wxBOTTOM, gap);
+    cardSizer->Add(steps, 0, wxEXPAND);
+    cardSizer->Add(new wxStaticLine(card), 0, wxEXPAND | wxTOP | wxBOTTOM, gap);
+    cardSizer->Add(footer);
+    auto* border = new wxBoxSizer(wxVERTICAL);
+    border->Add(cardSizer, 1, wxEXPAND | wxALL, FromDIP(24));
+    card->SetSizer(border);
+
+    auto* centre = new wxBoxSizer(wxVERTICAL);
+    centre->AddStretchSpacer(1);
+    centre->Add(card, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, gap);
+    centre->AddStretchSpacer(1);
+    _startCard->SetSizer(centre);
+
+    auto setColours = [card, quietTexts, videos]() {
+        card->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        for (auto* t : quietTexts) {
+            t->SetForegroundColour(MixColours(wxSYS_COLOUR_BTNTEXT, wxSYS_COLOUR_BTNFACE, 0.7));
+        }
+        const wxColour link = wxHyperlinkCtrl::GetClassDefaultAttributes().colFg;
+        videos->SetNormalColour(link);
+        videos->SetVisitedColour(link);
+        card->Refresh();
+    };
+    setColours();
+    _startCard->Bind(wxEVT_SYS_COLOUR_CHANGED, [setColours](wxSysColourChangedEvent& event) {
+        event.Skip();
+        setColours();
+    });
+
+    // What the empty preview offers stays in reach. A right-click brings the
+    // preview back with its menu (importing another layout), and after a click
+    // a model can be pasted.
+    _startCard->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) {
+        _startCardAllowed = false;
+        UpdateStartHints();
+        wxMouseEvent click(wxEVT_RIGHT_DOWN);
+        ShowPreviewContextMenu(click);
+    });
+    auto focusList = [this](wxMouseEvent&) { ActiveModelTree()->SetFocus(); };
+    _startCard->Bind(wxEVT_LEFT_DOWN, focusList);
+    card->Bind(wxEVT_LEFT_DOWN, focusList);
+}
+
+void LayoutPanel::ChooseHousePhoto()
+{
+    wxFileDialog dlg(this, _("Choose a photo of your house"), wxEmptyString, wxEmptyString, BACKGROUND_IMAGE_WILDCARD, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dlg.ShowModal() != wxID_OK) {
+        return;
+    }
+    const wxString path = dlg.GetPath();
+    ObtainAccessToURL(path.ToStdString());
+    if (!wxImage::CanRead(path)) {
+        DisplayError("This picture cannot be read. Choose a JPG or PNG picture.", this);
+        return;
+    }
+    xlights->SetPreviewBackgroundImage(path);
+    showBackgroundProperties();
+}
+
+void LayoutPanel::ShowAddModelMenu(wxWindow* button)
+{
+    wxMenu menu;
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        // 3D objects only exist in 3D, where the card is not shown.
+        if (buttons[i] != obj_button) {
+            menu.Append((int)i + 1, buttons[i]->GetModelType())->SetBitmap(buttons[i]->GetMenuBitmap());
+        }
+    }
+    // The tool is started after the menu has closed: DMX opens a menu of its own.
+    const int id = button->GetPopupMenuSelectionFromUser(menu, wxPoint(0, button->GetSize().GetHeight()));
+    if (id > 0 && id <= (int)buttons.size()) {
+        wxCommandEvent event(wxEVT_BUTTON, buttons[id - 1]->GetId());
+        OnNewModelTypeButtonClicked(event);
+    }
+}
+
+void LayoutPanel::QueueStartHintsUpdate()
+{
+    if (!_startHintsQueued) {
+        _startHintsQueued = true;
+        CallAfter([this]() {
+            _startHintsQueued = false;
+            UpdateStartHints();
+        });
+    }
+}
+
+void LayoutPanel::UpdateStartHints()
+{
+    // While a show loads its models are not all there yet; HideLoadingOverlay
+    // asks again.
+    if (_startCard == nullptr || (_loadingOverlay != nullptr && _loadingOverlay->IsShown())) {
+        return;
+    }
+    const bool empty = !xLightsFrame::CurrentDir.empty() && !xlights->IsLayoutLocked() &&
+                       std::none_of(xlights->AllModels.begin(), xlights->AllModels.end(),
+                                    [](const auto& it) { return it.second->GetDisplayAs() != DisplayAsType::ModelGroup; });
+    const std::string tool = selectedButton == nullptr ? std::string() : selectedButton->GetModelType();
+    // The DMX button only becomes a tool once a fixture is picked from its menu.
+    const bool toolActive = !tool.empty() && (tool != "DMX" || !selectedDmxModelType.empty());
+    const bool showCard = empty && !toolActive && _startCardAllowed && !is_3d && currentLayoutGroup == "Default" &&
+                          !IsControllersPageActive() && xlights->GetDefaultPreviewBackgroundImage().empty();
+
+    wxString hint;
+    if (toolActive) {
+        if (tool == "Poly Line") {
+            hint = _("Poly Line: click each point in the preview. Double-click or press Enter to finish.");
+        } else if (tool == "Download" && _lastXlightsModel.empty()) {
+            hint = _("Download: draw a box in the preview, then choose a model. Esc cancels.");
+        } else if (tool == "Import Custom" && _lastXlightsModel.empty()) {
+            hint = _("Import Custom: draw a box in the preview, then choose a file. Esc cancels.");
+        } else {
+            hint = wxString::Format(_("%s: drag in the preview to draw. Esc cancels."), tool);
+        }
+    } else if (empty && !showCard) {
+        hint = NoModelsText();
+    }
+
+    if (_noModelsText->IsShown() != empty) {
+        _noModelsText->Show(empty);
+        _noModelsText->GetParent()->Layout();
+    }
+    if (_startCard->IsShown() != showCard || _previewHint->GetLabel() != hint) {
+        _previewHint->SetLabel(hint);
+        _previewHint->Show(!hint.empty());
+        _startCard->Show(showCard);
+        modelPreview->Show(!showCard);
+        PreviewGLPanel->Layout();
     }
 }
 
@@ -4609,7 +4866,7 @@ void LayoutPanel::UpdateLayoutLockState()
         if (locked) {
             b->SetToolTip(reason);
         } else {
-            b->SetToolTip("Create new " + b->GetModelType());
+            b->ResetToolTip();
         }
     }
     UpdateAddObjectButton();
@@ -4806,6 +5063,8 @@ void LayoutPanel::UpdateAddObjectButton()
         return;
     }
     obj_button->Enable(is_3d && currentLayoutGroup == "Default" && !xlights->IsLayoutLocked());
+    // Everything that changes the button (3D, preview, lock) matters to the start card too.
+    QueueStartHintsUpdate();
 }
 
 std::string LayoutPanel::GetSelectedModelName() const
@@ -10311,6 +10570,7 @@ void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
                 if (it->GetState()) {
                     selectedButton = it;
                     UnSelectAllModels();
+                    UpdateStartHints(); // brings the canvas back, so it can take the focus
                     modelPreview->SetFocus();
                 } else {
                     selectedButton = nullptr;
@@ -10324,6 +10584,7 @@ void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
             it->SetState(0);
         }
     }
+    UpdateStartHints();
 }
 
 void LayoutPanel::ExitModelDrawMode() {
@@ -10337,6 +10598,7 @@ void LayoutPanel::ExitModelDrawMode() {
     _lastXlightsModel = "";
     modelPreview->SetCursor(wxCURSOR_DEFAULT);
     modelPreview->Refresh();
+    UpdateStartHints();
 }
 
 void LayoutPanel::BeginImportModelFromFile(const std::string& xmodelPath) {
@@ -10364,10 +10626,11 @@ void LayoutPanel::BeginImportModelFromFile(const std::string& xmodelPath) {
     int modelsPage = FindNotebookPage(ObjectsPage::Models);
     if (modelsPage >= 0) Notebook_Objects->ChangeSelection(modelsPage);
     editing_models = true;
-    modelPreview->SetFocus();
     // Preset the path LAST: selecting a button leaves _lastXlightsModel untouched
     // (only deselecting clears it), and GetXlightsModel keys off it at click time.
     _lastXlightsModel = xmodelPath;
+    UpdateStartHints();
+    modelPreview->SetFocus();
 }
 
 void LayoutPanel::AddObjectButton(wxMenu& mnu, const long id, const std::string &name, const char *icon[]) {
@@ -10592,6 +10855,7 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
 
     if (object_created) {
         UnSelectAllModels();
+        UpdateStartHints();
         modelPreview->SetFocus();
         int modelsPage = FindNotebookPage(ObjectsPage::Models);
         if (modelsPage >= 0) Notebook_Objects->ChangeSelection(modelsPage);
@@ -13539,6 +13803,7 @@ void LayoutPanel::UpdateControllerObjectContext() {
 }
 
 void LayoutPanel::UpdateSettingsPaneForPage() {
+    QueueStartHintsUpdate();
     UpdateControllerObjectContext();
     // The Controllers page also edits view objects, so a left-over selection
     // from the 3D Objects page would still be the target of Delete / align /
