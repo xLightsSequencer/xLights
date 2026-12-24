@@ -57,9 +57,9 @@ struct WledFixture {
         return dynamic_cast<DDPOutput*>(ctl->GetFirstOutput());
     }
 
-    Model* Matrix(int strings, int nodes, int port = 1, const std::string& stringType = "RGB Nodes", const std::string& protocol = "ws2811", const std::string& extra = "") {
+    Model* Matrix(int strings, int nodes, int port = 1, const std::string& stringType = "RGB Nodes", const std::string& protocol = "ws2811", const std::string& extra = "", const std::string& name = "") {
         pugi::xml_document doc;
-        const std::string xml = "<model name=\"M" + std::to_string(port) + "\" DisplayAs=\"Horiz Matrix\" parm1=\"" + std::to_string(strings) + "\" parm2=\"" + std::to_string(nodes) +
+        const std::string xml = "<model name=\"" + (name.empty() ? "M" + std::to_string(port) : name) + "\" DisplayAs=\"Horiz Matrix\" parm1=\"" + std::to_string(strings) + "\" parm2=\"" + std::to_string(nodes) +
                                 "\" parm3=\"1\" StringType=\"" + stringType + "\" " + extra + " StartChannel=\"1\" Controller=\"Wled\"><ControllerConnection Protocol=\"" + protocol + "\" Port=\"" + std::to_string(port) + "\"/></model>";
         REQUIRE(doc.load_string(xml.c_str()));
         Model* m = mm.createAndAddModel(doc.first_child(), 100, 100);
@@ -223,7 +223,7 @@ TEST_CASE("A WLED controller on E1.31 takes RGBW nodes", "[controllers][wled]") 
 
 TEST_CASE("A matrix past port 400 only gets the invalid port error", "[controllers][wled]") {
     WledFixture f(VARIANT);
-    f.Matrix(200, 4, 256);
+    f.Matrix(455, 4);
     std::string res;
     CHECK_FALSE(f.Check(res));
     INFO(res);
@@ -328,4 +328,170 @@ TEST_CASE("A WLED controller with real pins still refuses more strings than it h
     CHECK_FALSE(f.Check(res));
     CHECK(res.find("Pixel port 9 is not valid") != std::string::npos);
     CHECK(ControllerCaps::GetControllerConfig(f.ctl)->SupportsUpload());
+}
+
+TEST_CASE("The WLED virtual matrix takes models that fill the rows without gaps", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    SECTION("two matrices, one below the other") {
+        f.Matrix(16, 16, 1);
+        f.Matrix(16, 16, 17);
+    }
+    SECTION("the lower matrix was added first") {
+        f.Matrix(16, 16, 17);
+        f.Matrix(16, 16, 1);
+    }
+    SECTION("a matrix on one port and a matrix with a port for each row below it") {
+        f.Matrix(1, 256, 1);
+        f.Matrix(16, 16, 2);
+    }
+    SECTION("a one string matrix after the last row of another") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(1, 256, 16, "RGB Nodes", "ws2811", "ModelChain=\">A\"", "B");
+    }
+    SECTION("the first string is the bottom row") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "StartSide=\"B\"");
+    }
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.find("ERR") == std::string::npos);
+    CHECK(res.find("WARN") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix reports empty ports before the last one used", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string error;
+    SECTION("at the start") {
+        f.Matrix(16, 16, 5);
+        error = "ERR: Pixel ports 1-4 have no model, but a later port has one.";
+    }
+    SECTION("in the middle") {
+        f.Matrix(4, 16, 1);
+        f.Matrix(4, 16, 6);
+        error = "ERR: Pixel port 5 has no model, but a later port has one.";
+    }
+    SECTION("in more than one place") {
+        f.Matrix(4, 16, 2);
+        f.Matrix(4, 16, 9);
+        error = "ERR: Pixel ports 1, 6-8 have no model, but a later port has one.";
+    }
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find(error) != std::string::npos);
+    CHECK(res.find("ERR:") == res.rfind("ERR:"));
+    CHECK(res.back() == '\n');
+}
+
+TEST_CASE("The WLED virtual matrix counts a port without models as empty", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(4, 16, 1);
+    f.Matrix(4, 16, 6);
+    UDController cud(f.ctl, &f.om, &f.mm, false);
+    // asking for a port adds it to the list
+    REQUIRE(cud.GetControllerPixelPort(5)->GetModelCount() == 0);
+    REQUIRE(cud.GetControllerPixelPort(20)->GetModelCount() == 0);
+    std::string res;
+    CHECK_FALSE(cud.Check(ControllerCaps::GetControllerConfig(f.ctl), res));
+    INFO(res);
+    CHECK(res.find("ERR: Pixel port 5 has no model") != std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix reports matrices side by side on the same ports", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+    Model* b = f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ModelChain=\">A\"", "B");
+    REQUIRE(b->GetModelStartChannel() == "!Wled:769");
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    // once for the two models, not once for each row
+    CHECK(res.find("ERR: Pixel port 1 has models A and B, but their channels don't follow each other.") != std::string::npos);
+    CHECK(res.find("ERR:") == res.rfind("ERR:"));
+    CHECK(res.back() == '\n');
+}
+
+TEST_CASE("The WLED virtual matrix reports ports whose channels are out of order", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    Model* a = f.Matrix(16, 16, 1);
+    Model* b = f.Matrix(16, 16, 17);
+    f.ctl->SetAutoLayout(false);
+    std::string error;
+    SECTION("the lower matrix comes first") {
+        a->SetStartChannel("!Wled:769");
+        b->SetStartChannel("!Wled:1");
+        error = "ERR: Pixel port 1 (model M1) starts at channel 769 of the controller but has to start at 1, its first channel.";
+    }
+    SECTION("channels between the matrices") {
+        a->SetStartChannel("!Wled:1");
+        b->SetStartChannel("!Wled:772");
+        error = "ERR: Pixel port 17 (model M17) starts at channel 772 of the controller but has to start at 769, right after the port before it.";
+        f.Ddp()->SetChannels(1539);
+        f.om.SomethingChanged();
+    }
+    SECTION("both on the same channels") {
+        a->SetStartChannel("!Wled:1");
+        b->SetStartChannel("!Wled:1");
+        error = "ERR: Pixel port 17 (model M17) starts at channel 1 of the controller but has to start at 769, right after the port before it.";
+    }
+    f.mm.RecalcStartChannels();
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find(error) != std::string::npos);
+    CHECK(res.find("ERR:") == res.rfind("ERR:"));
+    CHECK(res.back() == '\n');
+}
+
+TEST_CASE("The WLED virtual matrix reports rows that auto layout sorted by protocol", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(4, 16, 1, "RGB Nodes", "ws2811");
+    f.Matrix(4, 16, 5, "RGB Nodes", "sk6812rgbw");
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("ERR: Pixel port 1 (model M1) starts at channel 193 of the controller but has to start at 1, its first channel.") != std::string::npos);
+    CHECK(res.find("Give all its models the same pixel protocol.") != std::string::npos);
+    CHECK(res.find("Auto Layout") == std::string::npos);
+}
+
+TEST_CASE("A WLED controller with real pins can leave pins empty and chain models", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    f.ctl->SetProtocol(OUTPUT_DDP);
+    f.Matrix(2, 16, 3, "RGB Nodes", "ws2811", "", "A");
+    f.Matrix(2, 16, 3, "RGB Nodes", "ws2811", "ModelChain=\">A\"", "B");
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.find("ERR") == std::string::npos);
+}
+
+TEST_CASE("The bank check leaves out ports the controller does not have", "[controllers]") {
+    WledFixture f("");
+    f.ctl->SetVendor("Falcon");
+    f.ctl->SetModel("F16V3");
+    f.ctl->SetVariant("One Expansion Board");
+    auto* caps = ControllerCaps::GetControllerConfig(f.ctl);
+    REQUIRE(caps != nullptr);
+    REQUIRE(caps->GetNumberOfBanks() == 2);
+    REQUIRE(caps->GetBankSize() == 16);
+    std::string res;
+    SECTION("banks within the limit") {
+        f.Matrix(1, 16, 40);
+        CHECK_FALSE(f.Check(res));
+        INFO(res);
+        CHECK(res.find("'Bank' channel count") == std::string::npos);
+    }
+    SECTION("banks over the limit") {
+        f.Matrix(1, 700, 1);
+        f.Matrix(1, 600, 17);
+        f.Matrix(1, 800, 40);
+        CHECK_FALSE(f.Check(res));
+        INFO(res);
+        CHECK(res.find("'Bank' channel count [3900 (1300)]") != std::string::npos);
+        CHECK(res.find("Bank 1 - Port 1 [2100 (700)],  Bank 2 - Port 17 [1800 (600)]\n") != std::string::npos);
+    }
+    CHECK(res.find("ERR: Pixel port 40 is not valid on this controller. Valid ports 1-32.") != std::string::npos);
 }

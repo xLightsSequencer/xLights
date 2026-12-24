@@ -75,6 +75,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
+                                 of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
+    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
+                                 using both get new start channels: render again and update the controller
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
+                                 a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -630,13 +637,6 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Layout editor's output settings), off by default: until it is
                                  turned on, xLights sends 0 to flame, cold spark and CO2 models
                                  while outputting to lights
-    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
-                                 of a 2D matrix, filled from port 1 with no gaps; it has no upload (#7600)
-    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
-                                 using both get new start channels: render again and update the controller
-    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
-                                 a base show update could miss the DDP settings that came with a new one
-    -bug (ryanbuzzanca)          Checking a controller with models past port 400 could crash
     -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when
                                  not next to the coarse one) and their travel, and channels whose
                                  functions depend on a mode channel use the default mode's functions

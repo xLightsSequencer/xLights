@@ -82,6 +82,7 @@ public:
     bool AllInputUniversesMustBe510() const;
     bool UniversesMustBeInNumericalOrder() const;
     bool UniversesMustBeSequential() const;
+    bool PixelPortsMustBeSequential() const;
     bool NoWebUI() const;
     bool SupportsPixelPortBrightness() const;
     bool SupportsPixelPortGamma() const;

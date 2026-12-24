@@ -345,6 +345,7 @@ class UDController
 
     #pragma region Private Functions
     bool ModelProcessed(Model* m, int string);
+    bool CheckPixelPortsAreSequential(std::string& res) const;
     #pragma endregion
 
     void ClearPorts();

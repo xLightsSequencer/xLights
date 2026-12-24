@@ -1901,6 +1901,67 @@ bool UDController::IsError(const std::string& check)
     return Contains(check, "ERR:");
 }
 
+// The controller takes the ports' pixels as one stream and can't tell where a port starts, so a pixel
+// is only in the right place when the channels run on from port to port and from model to model.
+bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
+
+    bool success = true;
+
+    // a port can be in the list without a model on it
+    std::string empty;
+    int emptyPorts = 0;
+    int previous = 0;
+    for (const auto& [port, p] : _pixelPorts) {
+        if (port < 1 || p->GetModelCount() == 0) continue;
+        if (const int count = port - previous - 1; count > 0) {
+            if (!empty.empty()) empty += ", ";
+            empty += count == 1 ? std::to_string(port - 1) : fmt::format("{}-{}", previous + 1, port - 1);
+            emptyPorts += count;
+        }
+        previous = port;
+    }
+    if (emptyPorts > 0) {
+        res += fmt::format("ERR: Pixel port{} {} {} no model, but a later port has one. This controller shows the ports as rows with no gaps, so the later rows would move up. Change the models' ports so none is empty, or put a model on the empty rows.\n",
+                           emptyPorts == 1 ? "" : "s", empty, emptyPorts == 1 ? "has" : "have");
+        success = false;
+    }
+
+    bool sideBySide = false;
+    std::set<std::pair<Model*, Model*>> reported;
+    for (const auto& [port, p] : _pixelPorts) {
+        const UDControllerPortModel* before = nullptr;
+        for (const auto* m : p->GetModels()) {
+            if (before != nullptr && m->GetStartChannel() != before->GetEndChannel() + 1) {
+                sideBySide = true;
+                if (reported.insert({ before->GetModel(), m->GetModel() }).second) {
+                    res += fmt::format("ERR: Pixel port {} has models {} and {}, but their channels don't follow each other. This controller takes the pixels row by row, so models side by side on the same ports get mixed up. Use one model as wide as both, or put {} on the ports after {}.\n",
+                                       port, before->GetModel()->GetName(), m->GetModel()->GetName(), m->GetModel()->GetName(), before->GetModel()->GetName());
+                }
+            }
+            before = m;
+        }
+    }
+    if (sideBySide) return false; // the ports don't follow each other either, for the same reason
+
+    int32_t const first = _controller->GetStartChannel();
+    int32_t expected = first;
+    for (const auto& [port, p] : _pixelPorts) {
+        if (p->GetModelCount() == 0) continue;
+        const auto* m = p->GetFirstModel();
+        if (m->GetStartChannel() != expected) {
+            res += fmt::format("ERR: Pixel port {} (model {}) starts at channel {} of the controller but has to start at {}, {}. This controller takes the pixels row by row. {}\n",
+                               port, m->GetModel()->GetName(), m->GetStartChannel() - first + 1, expected - first + 1,
+                               expected == first ? "its first channel" : "right after the port before it",
+                               // auto layout goes by protocol before port
+                               _controller->IsAutoLayout() ? "Give all its models the same pixel protocol." : "Turn on Auto Layout Models for the controller, or change the model's start channel.");
+            return false; // the ports after it are off by the same amount
+        }
+        expected = p->GetLastModel()->GetEndChannel() + 1;
+    }
+
+    return success;
+}
+
 bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
     if (rules == nullptr) {
@@ -2120,6 +2181,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
             for (const auto& it : _pixelPorts) {
                 int const bank = (it.second->GetPort() - 1) / banksize;
+                if (bank < 0 || bank >= (int)bankSizes.size()) continue; // not a port of this controller, reported above
                 if (it.second->Channels() > bankSizes[bank]) {
                     bankSizes[bank] = it.second->Channels();
                     bankLargestPort[bank] = it.second->GetPort();
@@ -2202,6 +2264,10 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
                 }
             }
         }
+    }
+
+    if (rules->PixelPortsMustBeSequential()) {
+        success &= CheckPixelPortsAreSequential(res);
     }
 
     if (rules->GetMaxSerialPort() == 0 && !rules->SupportsExtraSerialPorts() && _serialPorts.size() > 0) {

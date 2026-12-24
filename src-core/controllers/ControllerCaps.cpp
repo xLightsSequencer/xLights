@@ -482,6 +482,12 @@ bool ControllerCaps::UniversesMustBeSequential() const {
     return DoesXmlNodeExist(_config, "UniversesMustBeSequential");
 }
 
+bool ControllerCaps::PixelPortsMustBeSequential() const {
+
+    // the ports are parts of one stream: none empty, and each starts where the one before it ends
+    return DoesXmlNodeExist(_config, "PixelPortsMustBeSequential");
+}
+
 bool ControllerCaps::NoWebUI() const
 {
     return DoesXmlNodeExist(_config, "NoWebUI");
