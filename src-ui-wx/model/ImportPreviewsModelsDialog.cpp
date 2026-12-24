@@ -582,6 +582,7 @@ void ImportPreviewsModelsDialog::SelectAll(bool checked)
     if (!checked) {
         _checkedModels.clear();
         _checkedPreviews.clear();
+        _viewpointsRootChecked = false;
     }
     for (wxTreeListItem it = TreeListCtrl1->GetFirstItem(); it.IsOk(); it = TreeListCtrl1->GetNextItem(it)) {
         TreeListCtrl1->CheckItem(it, checked ? wxCHK_CHECKED : wxCHK_UNCHECKED);

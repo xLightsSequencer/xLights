@@ -106,7 +106,7 @@ void ModelDimmingCurveDialog::AddValuesPage(const wxString& title, const wxStrin
         grid->Add(row.gamma, 0, wxALIGN_CENTER_VERTICAL);
 #endif
 
-        row.slider->Bind(wxEVT_SLIDER, [this, row](wxCommandEvent&) {
+        row.slider->Bind(wxEVT_SLIDER, [row](wxCommandEvent&) {
             row.brightness->SetValue(wxString::Format("%d", row.slider->GetValue()));
         });
         row.brightness->Bind(wxEVT_TEXT, [this, row](wxCommandEvent&) {

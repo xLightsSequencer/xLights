@@ -55,7 +55,7 @@ private:
     std::map<std::string, std::string> _modelsPreview;
     std::string _preview;
     Model* _model = nullptr;
-    wxString _missing; // the controller or model that the start channel refers to, when it does not exist
+    wxString _refused; // why what the start channel refers to cannot be chosen, when it cannot
 
     wxFlexGridSizer* _form;
     wxChoice* _startFrom;

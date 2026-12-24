@@ -67,7 +67,7 @@ StartChannelDialog::StartChannelDialog(wxWindow* parent) :
     SetSizer(sizer);
 
     _startFrom->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-        _missing.clear();
+        _refused.clear();
         if (UsesModel()) {
             _channel->SetValue(1);
         }
@@ -166,7 +166,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         if (sNet[0] == '!') {
             setStartFrom(StartFrom::CONTROLLER);
             if (!_controller->SetStringSelection(sNet.substr(1))) {
-                _missing = sNet.substr(1);
+                _refused = wxString::Format(_("%s no longer exists."), sNet.substr(1));
             }
         } else if (sNet[0] == '#') {
             setStartFrom(StartFrom::UNIVERSE);
@@ -178,10 +178,15 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
             setStartFrom(sNet[0] == '@' ? StartFrom::MODEL_START : StartFrom::MODEL_END);
             const wxString other = sNet[0] == '@' || sNet[0] == '<' || sNet[0] == '>' ? sNet.substr(1) : sNet;
             if (!_otherModel->SetStringSelection(other)) {
-                if (_modelsPreview.find(other.ToStdString()) != _modelsPreview.end()) {
-                    _otherModel->SetSelection(_otherModel->Append(other));
+                const Model* existing = models[other.ToStdString()];
+                if (existing == nullptr) {
+                    _refused = wxString::Format(_("%s no longer exists."), other);
+                } else if (existing->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                    _refused = wxString::Format(_("%s is a group, which has no start channel."), other);
                 } else {
-                    _missing = other;
+                    // A model of another preview, or a submodel, which UpdateModels lists only when it is known here.
+                    _modelsPreview.try_emplace(other.ToStdString(), existing->GetLayoutGroup());
+                    _otherModel->SetSelection(_otherModel->Append(other));
                 }
             }
         } else {
@@ -194,7 +199,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         const wxString number = universe[universe.size() - 2].Strip(wxString::both);
         if (!_universe->SetStringSelection(number)) {
             _universe->SetSelection(wxNOT_FOUND);
-            _missing = number;
+            _refused = wxString::Format(_("%s no longer exists."), number);
         }
     }
     _channel->SetValue(wxAtoi(start));
@@ -270,8 +275,8 @@ void StartChannelDialog::ValidateWindow() {
         ok = false;
         if (choice->IsEmpty()) {
             problem = none;
-        } else if (!_missing.empty()) {
-            problem = wxString::Format(_("%s no longer exists."), _missing) + " " + what;
+        } else if (!_refused.empty()) {
+            problem = _refused + " " + what;
         } else {
             problem = what;
         }

@@ -70,12 +70,11 @@ SubModelGenerateDialog::SubModelGenerateDialog(wxWindow* parent, int modelWidth,
         UpdateResult();
     });
     _count->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) {
-        const int step = GetStep();
-        const int count = _count->GetValue();
-        if (int extra = count % step; extra != 0) {
-            _count->SetValue(count < _lastCount ? count - extra : count + step - extra);
+        const int count = GetCount();
+        if (count != _count->GetValue()) {
+            _count->SetValue(count);
         }
-        _lastCount = _count->GetValue();
+        _lastCount = count;
         UpdateResult();
     });
     _count->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { UpdateResult(); });
@@ -164,7 +163,12 @@ void SubModelGenerateDialog::UpdateResult() {
 int SubModelGenerateDialog::GetCount() const {
     const int step = GetStep();
     const int count = _count->GetValue();
-    return std::max(step, count - count % step);
+    const int extra = count % step;
+    if (extra == 0) {
+        return count;
+    }
+    // Rounded in the direction of the change, so both arrows go to the next complete grid.
+    return count < _lastCount ? std::max(step, count - extra) : count + step - extra;
 }
 
 wxString SubModelGenerateDialog::GetBaseName() const {
