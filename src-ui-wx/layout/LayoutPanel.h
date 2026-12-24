@@ -374,7 +374,7 @@ class LayoutPanel: public wxPanel
 		void OnPreviewMouseWheel(wxMouseEvent& event);
 		void OnPreviewMouseWheelDown(wxMouseEvent& event);
 		void OnPreviewMouseWheelUp(wxMouseEvent& event);
-		void OnPreviewMagnify(wxMouseEvent& event);
+		void ZoomPreview(float factor, const wxPoint& pointer);
 		void OnPreviewModelPopup(wxCommandEvent &event);
 		void OnCheckBoxOverlapClick(wxCommandEvent& event);
 		void OnButtonSavePreviewClick(wxCommandEvent& event);
@@ -896,4 +896,6 @@ class LayoutPanel: public wxPanel
 
         bool zoom_gesture_active = false;
         bool rotate_gesture_active = false;
+        double _lastGestureZoom = 1.0;
+        double _lastGestureAngle = 0.0;
 };

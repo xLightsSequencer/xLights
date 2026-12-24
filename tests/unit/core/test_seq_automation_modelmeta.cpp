@@ -1,6 +1,9 @@
 #include "test_seq_automation_common.h"
 
+#include "utils/LayoutRecords.h"
+
 #include <catch2/catch_approx.hpp>
+#include <pugixml.hpp>
 #include <cmath>
 #include <set>
 
@@ -126,6 +129,106 @@ TEST_CASE("describeModelType with no type lists the types and the common attribu
     CHECK(hasStringType);
     CHECK(f.Run("describeModelType", { { "type", "Nope" } }).code == 404);
     CHECK(f.Run("listModelTypes").body["msg"].get<std::string>().find("describeModelType") != std::string::npos);
+}
+
+TEST_CASE("describeModelType leaves nothing a DMX colour type, fixed channel or superstring stores undescribed", "[automation][layout][modelmeta]") {
+    MetaFixture f;
+    for (const char* colorType : { "0", "1", "2" }) {
+        INFO("DmxColorType " << colorType);
+        const std::string name = std::string("Fixture") + colorType;
+        const char* type = *colorType == '0' ? "DmxGeneral" : "DmxMovingHead";
+        json attrs = { { "DmxColorType", colorType }, { "DmxChannelCount", "12" }, { "DmxPresetChannel0", "9" }, { "DmxPresetValue0", "200" }, { "DmxPresetDesc0", "Mode" } };
+        if (*colorType == '0') attrs.update({ { "DmxRedBrightness", "80" }, { "DmxWhiteGamma", "2" } });
+        if (*colorType == '1') attrs.update({ { "DmxColorWheelChannel", "3" }, { "DmxDimmerChannel", "4" }, { "DmxColorWheelColor0", "#ff0000" }, { "DmxColorWheelDMX0", "20" },
+                                              { "DmxColorWheelSplit", "1" }, { "DmxColorWheelScroll0Min", "200" }, { "DmxColorWheelScroll0Max", "255" }, { "DmxColorWheelScroll0From", "5" }, { "DmxColorWheelScroll0To", "60" } });
+        if (*colorType == '2') attrs.update({ { "DmxCyanChannel", "5" }, { "DmxMagentaChannel", "6" }, { "DmxYellowChannel", "7" } });
+        auto add = f.Run("addModel", { { "type", type }, { "name", name }, { "attributes", attrs } });
+        INFO(add.body.dump());
+        REQUIRE(add.code == 200);
+        std::set<std::string> described;
+        auto d = f.Run("describeModelType", { { "type", type } });
+        for (const char* part : { "attributes", "common" }) {
+            for (const auto& a : d.body[part]) described.insert(a["key"].get<std::string>());
+        }
+        // The model as it saves itself: the values survived and each has a description.
+        Collab::LayoutFiles files;
+        REQUIRE(f.host.SerializeLayout(files));
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(files.rgbEffects.c_str()));
+        pugi::xml_node rec = doc.document_element().child("models").find_child_by_attribute("model", "name", name.c_str());
+        REQUIRE(rec);
+        for (const auto& [k, v] : attrs.items()) {
+            INFO(k);
+            CHECK(described.count(k));
+            CHECK(std::string(rec.attribute(k.c_str()).value()).rfind(k.rfind("DmxColorWheelColor", 0) == 0 ? "#" : v.get<std::string>(), 0) == 0);
+        }
+        for (pugi::xml_attribute a : rec.attributes()) {
+            const std::string k = a.name();
+            if (k.rfind("DmxColor", 0) != 0 && k.rfind("DmxPreset", 0) != 0 && k.find("Channel") == std::string::npos) continue;
+            INFO(k);
+            CHECK(described.count(k));
+        }
+    }
+    REQUIRE(f.Run("addModel", { { "type", "Single Line" }, { "name", "Super" }, { "attributes", { { "StringType", "Superstring" }, { "SuperStringColour0", "#ff0000" }, { "SuperStringColour1", "#ffff00" } } } }).code == 200);
+    CHECK(f.host.LayoutText().find("SuperStringColour1") != std::string::npos);
+    CHECK(f.Run("describeModelType").body["common"].dump().find("SuperStringColour0") != std::string::npos);
+}
+
+TEST_CASE("describeModelType only offers colour types the model keeps", "[automation][layout][modelmeta]") {
+    MetaFixture f;
+    for (const char* type : { "DmxGeneral", "DmxFloodlight", "DmxFloodArea", "DmxSkull", "DmxMovingHead", "DmxMovingHeadAdv" }) {
+        auto d = f.Run("describeModelType", { { "type", type } });
+        REQUIRE(d.code == 200);
+        std::set<std::string> offered;
+        for (const auto& a : d.body["attributes"]) {
+            if (a["key"] != "DmxColorType") continue;
+            for (const auto& c : a["choices"]) offered.insert(c["value"].get<std::string>());
+        }
+        for (const char* ct : { "0", "1", "2", "3" }) {
+            INFO(type << " " << ct);
+            const std::string name = std::string(type) + ct;
+            REQUIRE(f.Run("addModel", { { "type", type }, { "name", name }, { "attributes", { { "DmxColorType", ct } } } }).code == 200);
+            auto rec = f.Run("getLayoutRecord", { { "name", name } });
+            INFO(rec.body.dump());
+            REQUIRE(rec.code == 200);
+            CHECK((rec.body.dump().find("\"DmxColorType\":\"" + std::string(ct) + "\"") != std::string::npos) == (offered.count(ct) == 1));
+        }
+    }
+}
+
+TEST_CASE("describeModelType describes every attribute a group stores", "[automation][layout][modelmeta]") {
+    MetaFixture f;
+    auto d = f.Run("describeModelType", { { "type", "ModelGroup" } });
+    REQUIRE(d.code == 200);
+    std::map<std::string, json> byKey;
+    for (const auto& a : d.body["attributes"]) CHECK(byKey.emplace(a["key"].get<std::string>(), a).second);
+    json attrs = { { "XCentreOffset", "250" }, { "YCentreOffset", "-100" }, { "centreDefined", "1" }, { "centrex", "12" }, { "centrey", "8" }, { "centreMinx", "1" },
+                   { "centreMiny", "2" }, { "centreMaxx", "30" }, { "centreMaxy", "20" }, { "TagColour", "#00ff00" }, { "GridSize", "300" } };
+    auto r = f.Run("setGroup", { { "name", "Every" }, { "create", true }, { "members", json::array({ "Grid" }) }, { "attributes", attrs } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    Collab::LayoutFiles files;
+    REQUIRE(f.host.SerializeLayout(files));
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(files.rgbEffects.c_str()));
+    pugi::xml_node rec = doc.document_element().child("modelGroups").find_child_by_attribute("modelGroup", "name", "Every");
+    REQUIRE(rec);
+    for (const auto& [k, v] : attrs.items()) {
+        INFO(k);
+        CHECK(rec.attribute(k.c_str()));
+    }
+    for (pugi::xml_attribute a : rec.attributes()) {
+        const std::string k = a.name();
+        if (k == "name" || k == "DisplayAs" || k == "models" || LayoutRecords::IsBookkeepingAttribute(k)) continue;
+        INFO(k);
+        CHECK(byKey.count(k));
+    }
+    // Each style offered is one a group takes.
+    for (const auto& c : byKey["layout"]["choices"]) {
+        REQUIRE(f.Run("setGroup", { { "name", "Every" }, { "attributes", { { "layout", c["value"] } } } }).code == 200);
+        REQUIRE(f.host.SerializeLayout(files));
+        CHECK(files.rgbEffects.find("layout=\"" + c["value"].get<std::string>() + "\"") != std::string::npos);
+    }
 }
 
 TEST_CASE("describeModelType describes the cold spark machine", "[automation][layout][modelmeta]") {
