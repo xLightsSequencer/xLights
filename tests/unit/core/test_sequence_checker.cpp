@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
@@ -363,29 +364,97 @@ TEST_CASE("Controller checks leave out port gaps when that check is turned off",
           std::vector<std::string>{ "WARN: Model B uses channels not being sent to this controller." });
 }
 
-TEST_CASE("Controller checks are quiet for models xLights laid out itself", "[diagnostics][checksequence][controllerwarnings]") {
+namespace {
+
+struct Board { const char* vendor; const char* model; const char* variant; int port; const char* cc; };
+
+// Auto Layout puts Arches and Canes, both four strings, on the same four ports, so on each port
+// the string of Canes starts well after the string of Arches ends: the other strings are in between.
+// Star is behind Arches and Tree on the port after, with all of Canes in between.
+void AutoLayoutProps(VendorShow& show, const Board& b) {
     if (!spdlog::get("work")) { // ReworkStartChannel logs to it
         spdlog::register_logger(std::make_shared<spdlog::logger>("work", std::make_shared<spdlog::sinks::null_sink_mt>()));
     }
-    // Two four string props share four ports, so on each port the second prop's string starts
-    // well after the first prop's string ends: the other strings are in between.
-    struct Case { const char* vendor; const char* model; const char* variant; int port; const char* cc; };
-    for (const auto& c : { Case{ "Falcon", "F16V4", kVariant, 1, "" },
-                           Case{ "Falcon", "F16V4", kVariant, 17, "SmartRemote=\"1\" SmartRemoteType=\"falcon_v2\"" },
-                           Case{ "HinksPix", "PRO V3", "", 1, "" },
-                           Case{ "HinksPix", "PRO V3", "", 1, "SmartRemote=\"1\" SmartRemoteType=\"hinkspix_4\"" } }) {
-        VendorShow show(c.vendor, c.model, c.variant, 8);
-        show.ctl->SetAutoLayout(true);
-        show.Pixels("Arches", c.port, 50, 1, c.cc, "ws2811", 4);
-        show.Pixels("Canes", c.port, 50, 1, c.cc, "ws2811", 4)->SetModelChain(">Arches");
-        show.Pixels("Star", c.port + 1, 50, 1, c.cc);
-        show.mm.ReworkStartChannel();
-        show.om.SomethingChanged();
-        show.mm.RecalcStartChannels();
-        INFO(c.vendor << " " << c.cc);
-        REQUIRE(show.mm["Canes"]->GetFirstChannel() + 1 == 601);
+    show.ctl->SetAutoLayout(true);
+    show.Pixels("Arches", b.port, 50, 1, b.cc, "ws2811", 4);
+    show.Pixels("Canes", b.port, 50, 1, b.cc, "ws2811", 4)->SetModelChain(">Arches");
+    show.Pixels("Star", b.port, 50, 1, b.cc)->SetModelChain(">Canes");
+    show.Pixels("Tree", b.port + 1, 50, 1, b.cc);
+    show.mm.ReworkStartChannel();
+    show.om.SomethingChanged();
+    show.mm.RecalcStartChannels();
+    REQUIRE(show.mm["Canes"]->GetFirstChannel() + 1 == 601);
+    REQUIRE(show.mm["Star"]->GetFirstChannel() + 1 == 1201);
+    REQUIRE(show.mm["Tree"]->GetFirstChannel() + 1 == 1351);
+}
+
+} // namespace
+
+TEST_CASE("Controller checks are quiet for models xLights laid out itself", "[diagnostics][checksequence][controllerwarnings]") {
+    for (const auto& b : { Board{ "Falcon", "F16V4", kVariant, 1, "" },
+                           Board{ "Falcon", "F16V4", kVariant, 17, "SmartRemote=\"1\" SmartRemoteType=\"falcon_v2\"" },
+                           Board{ "HinksPix", "PRO V3", "", 1, "" },
+                           Board{ "HinksPix", "PRO V3", "", 1, "SmartRemote=\"1\" SmartRemoteType=\"hinkspix_4\"" } }) {
+        VendorShow show(b.vendor, b.model, b.variant, 8);
+        INFO(b.vendor << " " << b.cc);
+        AutoLayoutProps(show, b);
 
         CHECK(VendorIssues(show, Issue::CRITICAL) == std::vector<std::string>{});
         CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
     }
+}
+
+TEST_CASE("Controller checks list gaps beside several strings without virtual strings", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Advatek", "PixLite E16-S Mk3", "Normal", 8);
+    AutoLayoutProps(show, { "Advatek", "PixLite E16-S Mk3", "Normal", 1, "" });
+
+    CHECK(VendorIssues(show, Issue::CRITICAL) == std::vector<std::string>{});
+    CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{
+        "WARN: Gap in models on pixel port 1 channel 150 to 601.",
+        "WARN: Gap in models on pixel port 1 channel 750 to 1201.",
+        "WARN: Gap in models on pixel port 2 channel 300 to 751.",
+        "WARN: Gap in models on pixel port 2 channel 900 to 1351.",
+        "WARN: Gap in models on pixel port 3 channel 450 to 901.",
+        "WARN: Gap in models on pixel port 4 channel 600 to 1051." });
+}
+
+TEST_CASE("Controller checks list unused channels beside a model with several strings", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 4);
+    show.Pixels("Arches", 1, 50, 1, "", "ws2811", 4); // channels 1-600
+    show.Pixels("Star", 2, 50, 1001);
+
+    CHECK(VendorIssues(show, Issue::WARNING) ==
+          std::vector<std::string>{ "WARN: Gap in models on pixel port 2 channel 300 to 1001." });
+}
+
+TEST_CASE("Controller checks accept a model across two entries with one IP address", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, "192.168.1.50"); // channels 1-1020
+    auto add = [&](const std::string& name, const std::string& ip, int universe) {
+        auto* c = new ControllerEthernet(&show.om);
+        c->SetName(name);
+        c->SetFullxLightsControl(false);
+        c->SetAutoLayout(false);
+        c->SetProtocol(OUTPUT_E131);
+        c->SetIP(ip);
+        c->AddOutput();
+        for (auto* o : c->GetOutputs()) {
+            o->SetUniverse(universe++);
+            o->SetChannels(510);
+        }
+        c->SetVendor("Falcon");
+        c->SetModel("F16V4");
+        c->SetVariant(kVariant);
+        show.om.AddController(c);
+        show.om.SomethingChanged();
+    };
+    add("Ctl2", "192.168.1.50", 3); // channels 1021-2040
+    add("Other", "192.168.1.51", 5); // channels 2041-3060
+    show.Pixels("Matrix", 1, 85, 1, "", "ws2811", 8); // channels 1-2040
+    CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
+
+    // the entry with another IP address does not count
+    show.Pixels("Over", 9, 20, 2011);
+    auto const warnings = VendorIssues(show, Issue::WARNING);
+    CHECK(std::count(warnings.begin(), warnings.end(), "WARN: Model Over uses channels not being sent to this controller.") > 0);
+    CHECK(std::count_if(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("Matrix") != std::string::npos; }) == 0);
 }
