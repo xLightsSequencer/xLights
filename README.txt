@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          View > Perspectives: Save Current and Save As New save only the
+                                 perspectives. They no longer save unsaved layout changes along with
+                                 them, and Save As New no longer asks a second question
 
 2026.24  December 24, 2026
 

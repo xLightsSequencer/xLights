@@ -480,6 +480,9 @@ public:
     PerspectiveId perspectives[10];
     void OnMenuItemLoadPerspectiveSelected(wxCommandEvent& event);
 	bool SaveEffectsFile(bool backup = false);
+    // Writes the perspectives into the layout file and leaves the rest of the
+    // file, and any other unsaved layout changes, as they are.
+    bool SavePerspectives();
     void SavePresetsFile(bool backup = false);
     // Saves the shared show files (layout, controllers, presets). When someone
     // else changed one on disk since it was loaded or last saved here, asks
@@ -1998,6 +2001,10 @@ public:
     // Points mCurrentPerpective at the entry named _currentPerspectiveName (or
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
+    // UnsavedRgbEffectsChanges.Generation() while perspectives are the only unsaved layout change.
+    uint64_t _perspectivesOnlyGeneration = 0;
+    void MarkPerspectivesUnsaved();
+    void SaveCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
