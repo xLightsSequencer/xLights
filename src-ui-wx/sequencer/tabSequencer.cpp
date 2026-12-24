@@ -1391,7 +1391,7 @@ void xLightsFrame::UnselectEffect(){
     selectedEffectString = "";
     selectedEffectPalette = "";
     _selectedEffectTextIncomplete = false;
-    _savePanelsOnceEnabled = false;
+    _panelsNeedSaving = false;
     _modelPreviewPanel->Refresh();
     _housePreviewPanel->Refresh();
     mainSequencer->PanelEffectGrid->UnselectEffect(false);
@@ -1408,7 +1408,7 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     selectedEffectString = "";
     selectedEffectPalette = "";
     _selectedEffectTextIncomplete = false;
-    _savePanelsOnceEnabled = false;
+    _panelsNeedSaving = false;
     // ClearSelection, not UnselectEffect: that one's event would land in
     // UnselectEffect above and stop playback.
     if (mainSequencer != nullptr) {
@@ -1458,14 +1458,14 @@ bool xLightsFrame::AreEffectPanelsEnabled() const {
 void xLightsFrame::NoteSelectedEffectText() {
     selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
     _selectedEffectTextIncomplete = !AreEffectPanelsEnabled();
-    _savePanelsOnceEnabled = false;
+    _panelsNeedSaving = false;
 }
 
 void xLightsFrame::SavePanelsOnceEnabled(const Effect* effect) {
     // Only the selected effect: the settings timer saves the panels into that one.
     if (effect != nullptr && effect == selectedEffect && !AreEffectPanelsEnabled()) {
         _selectedEffectTextIncomplete = false;
-        _savePanelsOnceEnabled = true;
+        _panelsNeedSaving = true;
     }
 }
 
@@ -2943,7 +2943,7 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
     }
 
     if (eff != nullptr && AreEffectPanelsEnabled()) {
-        _savePanelsOnceEnabled = false;
+        _panelsNeedSaving = false;
         AddTraceMessage("Effect not null and enabled");
 
         std::string palette;

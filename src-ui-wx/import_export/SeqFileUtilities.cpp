@@ -1176,6 +1176,8 @@ bool xLightsFrame::CloseSequence()
     previewPlaying = false;
     playType = 0;
     selectedEffect = nullptr;
+    _selectedEffectTextIncomplete = false;
+    _panelsNeedSaving = false;
     if (CurrentSeqXmlFile) {
         delete CurrentSeqXmlFile;
         CurrentSeqXmlFile = nullptr;

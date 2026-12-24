@@ -2143,7 +2143,7 @@ private:
     std::string selectedEffectString;
     std::string selectedEffectPalette;
     bool _selectedEffectTextIncomplete = false; // taken while the panels were disabled
-    bool _savePanelsOnceEnabled = false; // changed from code while they were disabled
+    bool _panelsNeedSaving = false; // changed from code while they were disabled
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;

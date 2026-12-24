@@ -21,7 +21,6 @@
 #include "assist/SketchAssistPanel.h"
 #include "effects/SketchEffect.h"
 #include "effects/SketchEffectDrawing.h"
-#include "sequencer/MainSequencer.h"
 #include "shared/controls/MediaPickerCtrl.h"
 #include "xLightsApp.h"
 #include "xLightsMain.h"
@@ -197,10 +196,12 @@ void SketchPanel::UpdateSketchAssistBackground() const {
 }
 
 AssistPanel* SketchPanel::GetAssistPanel(wxWindow* parent, xLightsFrame* /*xl_frame*/) {
+    auto* assistPanel = new AssistPanel(parent);
+
     // The assist panel writes back into our sketch def text, file picker,
     // and opacity slider via this lambda whenever the user finishes editing
     // a sketch in the canvas.
-    auto callback = [this](const std::string& sketchDef, const std::string& picPath, unsigned char alpha) {
+    auto callback = [this, assistPanel](const std::string& sketchDef, const std::string& picPath, unsigned char alpha) {
         if (_sketchDefText) {
             _sketchDefText->SetValue(sketchDef);
         }
@@ -211,11 +212,8 @@ AssistPanel* SketchPanel::GetAssistPanel(wxWindow* parent, xLightsFrame* /*xl_fr
             SetSliderValue(_opacitySlider, alpha);
         }
         // The canvas can still be drawn on while the panels are disabled.
-        auto* frame = xLightsApp::GetFrame();
-        frame->SavePanelsOnceEnabled(frame->GetMainSequencer()->GetSelectedEffect());
+        xLightsApp::GetFrame()->SavePanelsOnceEnabled(assistPanel->GetEffect());
     };
-
-    auto* assistPanel = new AssistPanel(parent);
 
     auto* sketchAssistPanel = new SketchAssistPanel(assistPanel->GetCanvasParent());
     if (_sketchDefText) {
