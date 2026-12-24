@@ -158,9 +158,23 @@ inline bool LeftDownIsNavigation(Style style, const ButtonState& b) {
 constexpr int CLICK_TOLERANCE = 3;
 constexpr float DRAG_ZOOM_PER_PIXEL = 0.005f;
 
-// Delta for ModelPreview::SetZoomDelta; dragging up (negative dy) zooms in.
-inline float DragZoomDelta(int dy) {
-    return std::clamp(dy * DRAG_ZOOM_PER_PIXEL, -0.5f, 0.5f);
+// What a drag multiplies the camera's distance by; dragging up (negative dy) zooms in.
+// Exponential, so it does not matter how the mouse splits the movement into steps.
+inline float DragZoomFactor(int dy) {
+    return std::exp(dy * DRAG_ZOOM_PER_PIXEL);
+}
+
+// The same for a pinch, from the scale it had, since it started, at the last event and now.
+inline float PinchZoomFactor(double last, double now) {
+    return last > 0.0 && now > 0.0 ? (float)(last / now) : 1.0f;
+}
+
+// What a zoom delta (negative zooms in) multiplies the camera's distance by.
+// Equal and opposite deltas cancel out, so as long as no limit is reached (see
+// PreviewCamera::ZoomBy) zooming in and back out returns to the same place.
+inline float ZoomFactor(float delta) {
+    const float mag = std::min(std::fabs(delta), 0.5f);
+    return delta < 0.0f ? 1.0f - mag : 1.0f / (1.0f - mag);
 }
 
 struct Step {

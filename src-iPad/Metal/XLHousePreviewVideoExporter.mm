@@ -140,26 +140,12 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             // aspect recomputes for the export size, so copy the camera as-is.
             preview.Get3DCamera() = liveCam3d;
         } else {
-            // 2D pan + zoom-correction are window-pixel translations. The live
-            // pane fits the layout into liveCanvas via scale2d = min(H/vH, W/vW);
-            // the export fits into width×height with its own scale2d. Rescale the
-            // pixel terms by the ratio so the same fraction of the layout stays
-            // framed (the relative zoom copies directly — scale2d handles the
-            // absolute fit at the export resolution).
+            // The 2D pan is in window pixels, so say which window it is for;
+            // drawing converts it to the export's size.
             PreviewCamera cam = liveCam2d;
-            const int vW = ctx->GetPreviewWidth();
-            const int vH = ctx->GetPreviewHeight();
-            if (vW > 0 && vH > 0 && liveCanvasW > 0 && liveCanvasH > 0) {
-                float liveScale = std::min((float)liveCanvasH / vH, (float)liveCanvasW / vW);
-                float expScale = std::min((float)height / vH, (float)width / vW);
-                if (liveScale > 0.0f) {
-                    float f = expScale / liveScale;
-                    cam.SetPanX(cam.GetPanX() * f);
-                    cam.SetPanY(cam.GetPanY() * f);
-                    cam.SetZoomCorrX(cam.GetZoomCorrX() * f);
-                    cam.SetZoomCorrY(cam.GetZoomCorrY() * f);
-                }
-            }
+            cam.SetWindow2D((float)liveCanvasW, (float)liveCanvasH,
+                            (float)ctx->GetPreviewWidth(), (float)ctx->GetPreviewHeight(),
+                            ctx->GetDisplay2DCenter0());
             preview.Get2DCamera() = cam;
         }
     } else {

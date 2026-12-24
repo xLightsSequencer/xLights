@@ -4257,8 +4257,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
                 }
                 housePreview->SetActiveCamera(wholeCamera->second);
             } else if (!housePreview->Is3D()) {
-                const wxSize liveSize(housePreview->getWidth(), housePreview->getHeight());
-                housePreview->Set2DViewOffset(housePreview->Scaled2DViewOffset(liveSize, wxSize(width, height)));
+                housePreview->Fit2DViewToWindow();
             }
             const bool drawn = draw();
             if (!drawn) {

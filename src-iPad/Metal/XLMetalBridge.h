@@ -31,15 +31,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setPreviewModel:(NSString*)modelName;
 
 // Camera controls — route through the active PreviewCamera on iPadModelPreview.
-// Zoom: 1.0 default, >1 zooms in. Pan is in world units. Rotate is in degrees.
-- (void)setCameraZoom:(float)zoom;
-- (float)cameraZoom;
-- (void)setCameraPanX:(float)x panY:(float)y;
-- (void)offsetCameraPanX:(float)dx panY:(float)dy;
-// 3D: pan by a screen movement in points (y down), following the camera's rotation.
-- (void)panCamera3DByScreenDX:(float)dx dY:(float)dy;
-- (float)cameraPanX;
-- (float)cameraPanY;
+// Rotate is in degrees.
+// Zoom in (scale > 1) or out around a point this far, in points (y down), from
+// the centre of the view. In 3D it goes on through the scene, as the desktop
+// wheel does.
+- (void)zoomCameraByScale:(float)scale dX:(float)dx dY:(float)dy;
+// Zoom of 1, undoing how far zooming has moved the view but not pans.
+- (void)resetCameraZoom;
+// Pan by a screen movement in points (y down), so the scene follows the finger.
+- (void)panCameraByScreenDX:(float)dx dY:(float)dy;
 - (void)setCameraAngleX:(float)ax angleY:(float)ay;
 - (void)offsetCameraAngleX:(float)dx angleY:(float)dy;
 - (float)cameraAngleX;
