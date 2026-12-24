@@ -33,6 +33,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Preferences, View: Zoom To Cursor turned itself back on
     -bug (dkulp)                 macOS Preferences: changing Low Definition Render or Render on Save took no effect on the
                                  models or the Save button tooltips until later
+    -bug (dkulp)                 Windows and Linux: Cancel in Preferences kept the changes made on the Colors page
+    -bug (dkulp)                 Windows: Cancel in Preferences kept a changed Video Decoder
     -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50

@@ -46,7 +46,8 @@ class ColorManagerSettingsPanel: public wxPanel
     
         void UpdateButtonColors();
         void AddButtonsToDialog();
-        void RefreshColors();
+        void ColorsChanged();
+        bool _colorsChanged = false;
         void SetButtonColor(wxBitmapButton* btn, const wxColour &c);
         void SetButtonColor(wxBitmapButton* btn, const xlColor &color);
     

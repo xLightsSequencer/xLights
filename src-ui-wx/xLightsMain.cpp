@@ -4497,6 +4497,15 @@ void xLightsFrame::SetLowDefinitionRender(bool b)
     }
 }
 
+void xLightsFrame::RefreshUIColors()
+{
+    color_mgr.RefreshColors();
+    mainSequencer->PanelEffectGrid->ForceRefresh();
+    mainSequencer->PanelRowHeadings->Refresh();
+    mainSequencer->PanelTimeLine->Refresh();
+    mainSequencer->PanelWaveForm->Refresh();
+}
+
 void xLightsFrame::SetSaveFseqOnSave(bool b)
 {
     bool const turnedOff = mSaveFseqOnSave && !b;

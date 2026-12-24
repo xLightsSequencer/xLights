@@ -22,7 +22,6 @@
 #include <wx/preferences.h>
 #include "xLightsMain.h"
 #include <array>
-#include "sequencer/MainSequencer.h"
 #include "UtilFunctions.h"
 #include "color/xlColourData.h"
 #include "XmlSerializer/XmlSerializingVisitor.h"
@@ -75,6 +74,10 @@ bool ColorManagerSettingsPanel::TransferDataFromWindow() {
 #ifdef __WXMSW__
     SetSuppressDarkMode(CheckBox_SuppressDarkMode->IsChecked());
 #endif
+    if (_colorsChanged) {
+        _colorsChanged = false;
+        frame->color_mgr.SetDirty();
+    }
     return true;
 }
 
@@ -159,13 +162,16 @@ void ColorManagerSettingsPanel::SetButtonColor(wxBitmapButton* btn, const xlColo
     SetButtonColor(btn, xlColorToWxColour(color));
 }
 
-void ColorManagerSettingsPanel::RefreshColors()
+// Colors show in the main window as they are picked. Where the dialog has a
+// Cancel button, ShowPreferencesDialog puts them back, so the show only counts
+// as changed once OK saves this page.
+void ColorManagerSettingsPanel::ColorsChanged()
 {
-    frame->color_mgr.RefreshColors();
-    frame->GetMainSequencer()->PanelEffectGrid->ForceRefresh();
-    frame->GetMainSequencer()->PanelRowHeadings->Refresh();
-    frame->GetMainSequencer()->PanelTimeLine->Refresh();
-    frame->GetMainSequencer()->PanelWaveForm->Refresh();
+    frame->RefreshUIColors();
+    _colorsChanged = true;
+    if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        TransferDataFromWindow();
+    }
 }
 
 void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
@@ -180,8 +186,7 @@ void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
                 if (std::string_view(colorNode.name()) == "colors") {
                     frame->color_mgr.Load(colorNode);
                     UpdateButtonColors();
-                    RefreshColors();
-                    frame->color_mgr.SetDirty();
+                    ColorsChanged();
                 }
             }
         }
@@ -203,8 +208,7 @@ void ColorManagerSettingsPanel::OnButton_ResetClick(wxCommandEvent& event) {
     }
     frame->color_mgr.ResetDefaults();
     UpdateButtonColors();
-    RefreshColors();
-    frame->color_mgr.SetDirty();
+    ColorsChanged();
 }
 void ColorManagerSettingsPanel::ColorButtonSelected(wxCommandEvent& event) {
     wxBitmapButton * button = (wxBitmapButton*)event.GetEventObject();
@@ -216,8 +220,7 @@ void ColorManagerSettingsPanel::ColorButtonSelected(wxCommandEvent& event) {
         SetButtonColor(button, newcolor);
         xlColor c = wxColourToXlColor(newcolor);
         frame->color_mgr.SetNewColor(name.ToStdString(), c);
-        RefreshColors();
-        frame->color_mgr.SetDirty();
+        ColorsChanged();
     }
 
 }

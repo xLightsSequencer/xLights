@@ -240,7 +240,10 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
     mPreferencesEditor->Show(this);
 #else
     xlPreferencesListDialog dlg(this, pages, initialPage);
-    dlg.ShowModal();
+    color_mgr.Snapshot();
+    if (dlg.ShowModal() != wxID_OK && color_mgr.RestoreSnapshot()) {
+        RefreshUIColors();
+    }
 #endif
 
     ResizeMainSequencer(); // just in case row height has changed

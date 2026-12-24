@@ -2417,6 +2417,7 @@ public:
     std::map<std::string, std::unique_ptr<LayoutGroup>> LayoutGroups;
     std::vector<ModelPreview *> PreviewWindows;
     ColorManager color_mgr;
+    void RefreshUIColors();
     EffectTreeDialog *EffectTreeDlg = nullptr;
     bool _effectPresetsInitialized = false;
 
