@@ -3556,7 +3556,8 @@ void xLightsFrame::ShowStartupTip()
     }
     // A show or sequence opened at launch may still be loading, or a question may be up.
     // Quitting can be cancelled and a batch render ends, so those wait too.
-    if (IsSequenceBusy() || _inSetDir > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr) {
+    // A progress dialog disables the frame without being modal.
+    if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr) {
         _startupTipTimer.StartOnce(500);
         return;
     }
