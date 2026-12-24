@@ -84,7 +84,9 @@
 												<border>0</border>
 											</object>
 											<object class="sizeritem">
-												<object class="wxStaticText" name="ID_STATICTEXT4" variable="ShowDirLabel" member="yes" />
+												<object class="wxStaticText" name="ID_STATICTEXT4" variable="ShowDirLabel" member="yes">
+													<style>wxST_ELLIPSIZE_MIDDLE</style>
+												</object>
 												<flag>wxALL|wxEXPAND</flag>
 												<border>5</border>
 												<option>1</option>

@@ -117,7 +117,7 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     ListCtrl_Controllers->Bind(wxEVT_LIST_ITEM_CHECKED, &MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked, this);
     ListCtrl_Controllers->Bind(wxEVT_LIST_ITEM_UNCHECKED, &MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked, this);
     ListCtrl_Controllers->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) { ShowSelectMenu(); });
-    _selectButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowSelectMenu(); });
+    _selectButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowSelectMenu(_selectButton->GetPosition() + wxPoint(0, _selectButton->GetSize().y)); });
     Button_Upload->Bind(wxEVT_BUTTON, &MultiControllerUploadDialog::OnButton_UploadClick, this);
     Button_Cancel->Bind(wxEVT_BUTTON, &MultiControllerUploadDialog::OnButton_CancelClick, this);
 
@@ -178,12 +178,14 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
                 // GetFPPProxy() here instead triggers a synchronous DNS lookup per controller
                 // (uncached on failure, ~5s timeout each) just to build a display label.
                 auto fppProxy = eth->GetControllerFPPProxy();
-                wxString label;
+                wxString label = eth->GetIP();
                 if (!fppProxy.empty()) {
-                    label = eth->GetIP() + " (via FPP " + fppProxy + ") " + eth->GetDescription() + " " + eth->GetName();
-                } else {
-                    label = eth->GetIP() + " " + eth->GetDescription() + " " + eth->GetName();
+                    label += " (via FPP " + fppProxy + ")";
                 }
+                if (!eth->GetDescription().empty()) {
+                    label += " " + eth->GetDescription();
+                }
+                label += " " + eth->GetName();
                 _labels.push_back(label);
             }
         }
@@ -322,6 +324,7 @@ void MultiControllerUploadDialog::RefreshPingIcons()
 
 void MultiControllerUploadDialog::OnButton_UploadClick(wxCommandEvent& event)
 {
+    SaveChecked(); // the window can be closed while the upload runs
     SetCursor(wxCURSOR_WAIT);
 
     ListCtrl_Controllers->Disable();
@@ -439,7 +442,7 @@ void MultiControllerUploadDialog::ShowLog()
     Update();
 }
 
-void MultiControllerUploadDialog::ShowSelectMenu()
+void MultiControllerUploadDialog::ShowSelectMenu(const wxPoint& pos)
 {
     wxMenu mnu;
     if (ListCtrl_Controllers->GetSelectedItemCount() > 0) {
@@ -476,7 +479,7 @@ void MultiControllerUploadDialog::ShowSelectMenu()
     }
 
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&MultiControllerUploadDialog::OnPopup, nullptr, this);
-    PopupMenu(&mnu);
+    PopupMenu(&mnu, pos);
 }
 
 void MultiControllerUploadDialog::OnPopup(wxCommandEvent& event)

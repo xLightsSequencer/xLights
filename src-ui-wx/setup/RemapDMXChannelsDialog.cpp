@@ -46,6 +46,11 @@ RemapDMXChannelsDialog::RemapDMXChannelsDialog(wxWindow* parent, wxWindowID id, 
     ca->SetReadOnly();
     Grid1->SetColAttr(DMXMappingColumns::From, ca);
 
+    for (int col : { DMXMappingColumns::Scale, DMXMappingColumns::Offset }) {
+        auto* centred = new wxGridCellAttr();
+        centred->SetAlignment(wxALIGN_CENTRE, wxALIGN_TOP);
+        Grid1->SetColAttr(col, centred);
+    }
     Grid1->SetColFormatFloat(DMXMappingColumns::Scale, 3, 2);
     Grid1->SetColFormatNumber(DMXMappingColumns::Offset);
     Grid1->SetColSize(DMXMappingColumns::From, FromDIP(110));

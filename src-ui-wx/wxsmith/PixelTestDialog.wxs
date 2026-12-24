@@ -191,7 +191,7 @@
 							<object class="sizeritem">
 								<object class="wxNotebook" name="ID_NOTEBOOK2" variable="Notebook2" member="yes">
 									<object class="notebookpage">
-										<object class="wxPanel" name="ID_PANEL8" variable="PanelStandard" member="yes">
+										<object class="wxScrolledWindow" name="ID_PANEL8" variable="PanelStandard" member="yes">
 											<object class="wxFlexGridSizer" variable="FlexGridSizer6" member="no">
 												<cols>4</cols>
 												<rows>1</rows>
@@ -385,11 +385,12 @@
 													<option>1</option>
 												</object>
 											</object>
+											<style>wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL</style>
 										</object>
 										<label>Standard</label>
 									</object>
 									<object class="notebookpage">
-										<object class="wxPanel" name="ID_PANEL9" variable="PanelRGB" member="yes">
+										<object class="wxScrolledWindow" name="ID_PANEL9" variable="PanelRGB" member="yes">
 											<object class="wxFlexGridSizer" variable="FlexGridSizer10" member="no">
 												<cols>4</cols>
 												<rows>1</rows>
@@ -609,11 +610,12 @@
 													<option>1</option>
 												</object>
 											</object>
+											<style>wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL</style>
 										</object>
 										<label>RGB</label>
 									</object>
 									<object class="notebookpage">
-										<object class="wxPanel" name="ID_PANEL10" variable="PanelRGBCycle" member="yes">
+										<object class="wxScrolledWindow" name="ID_PANEL10" variable="PanelRGBCycle" member="yes">
 											<object class="wxFlexGridSizer" variable="FlexGridSizer12" member="no">
 												<cols>2</cols>
 												<growablerows>0</growablerows>
@@ -692,11 +694,12 @@
 													<option>1</option>
 												</object>
 											</object>
+											<style>wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL</style>
 										</object>
 										<label>RGB Cycle</label>
 									</object>
 									<object class="notebookpage">
-										<object class="wxPanel" name="ID_PANEL12" variable="PanelController" member="yes">
+										<object class="wxScrolledWindow" name="ID_PANEL12" variable="PanelController" member="yes">
 											<object class="wxFlexGridSizer" variable="FlexGridSizer17" member="no">
 												<cols>1</cols>
 												<object class="sizeritem">
@@ -732,11 +735,12 @@
 													<option>1</option>
 												</object>
 											</object>
+											<style>wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL</style>
 										</object>
 										<label>Controller</label>
 									</object>
 								</object>
-								<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+								<flag>wxALL|wxEXPAND</flag>
 								<border>5</border>
 								<option>1</option>
 							</object>

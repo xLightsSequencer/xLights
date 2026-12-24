@@ -509,6 +509,9 @@ private:
     void ExtractFirmware(ControllerEthernet* controller);
     void UploadSchedules(ControllerEthernet* controller);
 
+    wxStaticText* _playlistHint = nullptr;
+    wxStaticText* _scheduleHint = nullptr;
+
     // fseq path -> its cloud-only xsq; checked rows showing "(cloud only)" read their media from it when stored
     mutable std::map<wxString, wxString> m_cloudXsq;
 

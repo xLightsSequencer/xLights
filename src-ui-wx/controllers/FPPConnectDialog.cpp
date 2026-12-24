@@ -196,7 +196,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	FlexGridSizer3->Add(Selected_Label, 1, wxALL|wxEXPAND, 5);
 	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
 	BoxSizer1->Add(40,0,0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-	ShowDirLabel = new wxStaticText(Panel1, ID_STATICTEXT4, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
+	ShowDirLabel = new wxStaticText(Panel1, ID_STATICTEXT4, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE, _T("ID_STATICTEXT4"));
 	BoxSizer1->Add(ShowDirLabel, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer3->Add(BoxSizer1, 1, wxEXPAND, 0);
 	FlexGridSizer2->Add(FlexGridSizer3, 1, wxEXPAND, 0);
@@ -248,6 +248,13 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 
     ShowDirLabel->SetFont(ShowDirLabel->GetFont().Bold());
     ShowDirLabel->SetLabel(xLightsFrame::CurrentDir);
+    ShowDirLabel->SetToolTip(xLightsFrame::CurrentDir);
+    ShowDirLabel->SetMinSize(FromDIP(wxSize(150, -1)));
+    for (auto* label : { Selected_Label, ShowDirLabel }) {
+        label->GetContainingSizer()->GetItem(label)->SetFlag(wxALL | wxALIGN_CENTER_VERTICAL);
+    }
+    FlexGridSizer1->GetItem(SplitterWindow1)->SetBorder(FromDIP(10));
+    FPPInstanceSizer->SetVGap(FromDIP(2));
 
     CheckListBox_Sequences = new wxTreeListCtrl(Panel1, wxID_ANY,
                                                 wxDefaultPosition, wxDefaultSize,
@@ -310,7 +317,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 
     wxPanel *p1 = AddInstanceHeader("Upload", "Enable to Upload Files/Configs to this FPP Device.");
     p1->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& FPPConnectDialog::UploadPopupMenu, nullptr, this);
-    wxPanel *p2 = AddInstanceHeader("HostName/IP Address", "FPP's hostname and current IP Address.");
+    wxPanel *p2 = AddInstanceHeader("Host Name/IP Address", "FPP's hostname and current IP Address.");
     p2->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& FPPConnectDialog::HostSortMenu, nullptr, this);
     AddInstanceHeader("Mode", "FPP Mode.");
     wxPanel* p4 = AddInstanceHeader("Media", "Enable to upload MP3, MP4 or WAV files to play your show music.*\n \nSuggested to only enable on the FPP device that plays your audio.\n \n* - Special use cases for sending video files to a Virtual Matrix.");
@@ -413,7 +420,11 @@ void FPPConnectDialog::UpdateSeqCount()
         item = CheckListBox_Sequences->GetNextItem(item);
     }
 
-    Selected_Label->SetLabel(wxString::Format("Selected: %u/%u", selected, items));
+    if (items == 0) {
+        Selected_Label->SetLabel(_("No rendered sequences (FSEQ files) here"));
+    } else {
+        Selected_Label->SetLabel(wxString::Format("Selected: %u/%u", selected, items));
+    }
     if (CloudNoticeLabel != nullptr) {
         if (cloudItems > 0) {
             CloudNoticeLabel->SetLabel(wxString::Format(_("Cloud only: %u sequence(s), %u selected. They are downloaded when uploaded, which may take a while."),
@@ -649,6 +660,10 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         }
     }
 
+    // Lines the cells up with the text of their column heading
+    const int cellBorder = FromDIP(6);
+    const int textCell = wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL;
+
     int row = 0;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
@@ -689,19 +704,19 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             hostIPWidget = hostIPPanel;
         }
         hostIPWidget->SetMinSize(wxSize(hostIPWidget->GetBestSize().GetWidth() + 2 * hostIPWidget->GetCharWidth(), -1));
-        FPPInstanceSizer->Add(hostIPWidget, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
+        FPPInstanceSizer->Add(hostIPWidget, 1, textCell, cellBorder);
 
         auto descriptionLabel = new wxStaticText(FPPInstanceList, wxID_ANY, inst->description, wxDefaultPosition, wxDefaultSize, 0, "ID_DESCRIPTION_" + rowStr);
         descriptionLabel->SetMinSize(wxSize(descriptionLabel->GetBestSize().GetWidth() + 2 * descriptionLabel->GetCharWidth(), -1));
 
         auto mode = inst->mode;
         auto modeLabel = new wxStaticText(FPPInstanceList, wxID_ANY, mode, wxDefaultPosition, wxDefaultSize, 0, "ID_MODE_" + rowStr);
-        FPPInstanceSizer->Add(modeLabel, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
+        FPPInstanceSizer->Add(modeLabel, 1, textCell, cellBorder);
 
         auto versionLabel = new wxStaticText(FPPInstanceList, wxID_ANY, inst->fullVersion, wxDefaultPosition, wxDefaultSize, 0, "ID_VERSION_" + rowStr);
 
         wxWindow* fseqWidget = nullptr;
-        int fseqBorder = 1;
+        int fseqBorder = cellBorder;
         //FSEQ Type listbox
         if (inst->fppType == FPP_TYPE::FPP) {
             if (!inst->supportedForFPPConnect()) {
@@ -836,12 +851,12 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         addCell(mediaWidget, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         addCell(udpWidget, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         addCell(proxyWidget, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
-        addCell(capeWidget, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
-        addCell(fseqWidget, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, fseqBorder);
+        addCell(capeWidget, textCell, cellBorder);
+        addCell(fseqWidget, textCell, fseqBorder);
         addCell(modelsWidget, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         addCell(playlistWidget, playlistExpands ? (wxALL | wxEXPAND) : (wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL), playlistExpands ? 0 : 1);
-        FPPInstanceSizer->Add(descriptionLabel, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
-        FPPInstanceSizer->Add(versionLabel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
+        FPPInstanceSizer->Add(descriptionLabel, 1, textCell, cellBorder);
+        FPPInstanceSizer->Add(versionLabel, 1, textCell, cellBorder);
 
         ++row;
     }
@@ -1372,6 +1387,9 @@ void FPPConnectDialog::LoadSequences()
     CheckListBox_Sequences->SetColumnWidth(2, wxCOL_WIDTH_AUTOSIZE);
     CheckListBox_Sequences->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
     CheckListBox_Sequences->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
+    if (!CheckListBox_Sequences->GetFirstItem().IsOk()) {
+        CheckListBox_Sequences->SetColumnWidth(0, FromDIP(250));
+    }
 }
 
 void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
@@ -1381,7 +1399,11 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
         doUpload[i] = GetCheckValue(CHECK_COL + std::to_string(i));
     }
     if (std::find(doUpload.begin(), doUpload.end(), true) == doUpload.end()) {
-        DisplayError("Tick Upload for at least one FPP in the list.", this);
+        if (instances.empty()) {
+            DisplayError("There is no FPP in the list. Choose Search Again to look for one, or Add FPP to enter its address.", this);
+        } else {
+            DisplayError("Tick Upload for at least one FPP in the list.", this);
+        }
         return;
     }
 

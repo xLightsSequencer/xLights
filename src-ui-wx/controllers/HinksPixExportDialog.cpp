@@ -290,11 +290,11 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
 	GridSchedule->CreateGrid(0,6);
 	GridSchedule->EnableEditing(true);
 	GridSchedule->EnableGridLines(true);
-	GridSchedule->SetColLabelValue(0, _("PlayList"));
+	GridSchedule->SetColLabelValue(0, _("Playlist"));
 	GridSchedule->SetColLabelValue(1, _("Start Hour"));
-	GridSchedule->SetColLabelValue(2, _("Start Min"));
+	GridSchedule->SetColLabelValue(2, _("Start Minute"));
 	GridSchedule->SetColLabelValue(3, _("End Hour"));
-	GridSchedule->SetColLabelValue(4, _("End Min"));
+	GridSchedule->SetColLabelValue(4, _("End Minute"));
 	GridSchedule->SetColLabelValue(5, _("Enabled"));
 	GridSchedule->SetDefaultCellFont( GridSchedule->GetFont() );
 	GridSchedule->SetDefaultCellTextColour( GridSchedule->GetForegroundColour() );
@@ -339,6 +339,26 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
     BitmapButtonMoveDown->SetMinSize(FromDIP(wxSize(28, 28)));
     BitmapButtonMoveDown->SetToolTip(_("Move the selected sequences down"));
     SetEscapeId(wxID_Close);
+    FlexGridSizer1->GetItem(NotebookExportItems)->SetBorder(FromDIP(10));
+    for (auto* choice : { ChoicePlaylists, ChoiceFilter, ChoiceFolder }) {
+        choice->GetContainingSizer()->GetItem(choice)->SetFlag(wxALL | wxALIGN_CENTER_VERTICAL);
+    }
+    FlexGridSizer2->GetItem(BoxSizer2)->SetFlag(wxALIGN_TOP);
+
+    _playlistHint = new wxStaticText(Panel1, wxID_ANY, _("Choose Add to make a playlist, then tick the sequences to play in it."));
+    FlexGridSizer2->SetRows(0);
+    FlexGridSizer2->Insert(2, 0, 0);
+    FlexGridSizer2->Insert(3, _playlistHint, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(5));
+    FlexGridSizer2->RemoveGrowableRow(1);
+    FlexGridSizer2->AddGrowableRow(2);
+    _scheduleHint = new wxStaticText(Panel4, wxID_ANY, _("There is nothing to schedule yet. Add a playlist on the Playlists tab first."));
+    FlexGridSizer4->Insert(0, _scheduleHint, 0, wxALL, FromDIP(10));
+    FlexGridSizer4->RemoveGrowableRow(0);
+    FlexGridSizer4->AddGrowableRow(1);
+    GridSchedule->SetRowLabelSize(FromDIP(110));
+    for (int col = 0; col < GridSchedule->GetNumberCols(); ++col) {
+        GridSchedule->SetColSize(col, FromDIP(100));
+    }
 
     HinkControllerSizer->SetCols(10);
     AddInstanceHeader("Include");
@@ -406,13 +426,13 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         HinkControllerSizer->Add(CheckBox1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         std::string l = it->GetIP();
         wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, l, wxDefaultPosition, wxDefaultSize, 0, "ID_IPADDRESS_" + rowStr);
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         label = new wxStaticText(HinkControllerList, wxID_ANY, it->GetName(), wxDefaultPosition, wxDefaultSize, 0, "ID_DESCRIPTION_" + rowStr);
         label->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::ControllerPopupMenu, nullptr, this);
         wxStaticText* nameLabel = label;
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         label = new wxStaticText(HinkControllerList, wxID_ANY, it->GetModel(), wxDefaultPosition, wxDefaultSize, 0, "ID_MODEL_" + rowStr);
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
 
         wxChoice* Choice1 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, MODE_COL + rowStr);
 
@@ -424,12 +444,12 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         } else {
             Choice1->SetSelection(1);
         }
-        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
 
         Choice1 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, DISK_COL + rowStr);
         Choice1->Append(m_drives);
 
-        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
 
         wxChoice* Choice2 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, SLAVE1_COL + rowStr);
         Choice2->Append(_(""));
@@ -442,8 +462,8 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         Choice2->SetSelection(0);
         Choice3->SetSelection(0);
 
-        HinkControllerSizer->Add(Choice2, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
-        HinkControllerSizer->Add(Choice3, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice2, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
+        HinkControllerSizer->Add(Choice3, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
         if (otherControllers.size() == 0) {
             Choice2->Enable(false);
             Choice3->Enable(false);
@@ -455,12 +475,12 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         HinkControllerSizer->Add(CheckBoxMedia, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         wxButton* moreButton = new wxButton(HinkControllerList, wxID_ANY, _("More..."));
         moreButton->SetToolTip(_("Set the time or mode of this controller, or upload schedules, firmware or a file to it"));
-        moreButton->Bind(wxEVT_BUTTON, [this, nameLabel](wxCommandEvent&) {
-            wxContextMenuEvent menuEvent;
+        moreButton->Bind(wxEVT_BUTTON, [this, nameLabel, moreButton](wxCommandEvent&) {
+            wxContextMenuEvent menuEvent(wxEVT_CONTEXT_MENU, wxID_ANY, moreButton->ClientToScreen(wxPoint(0, moreButton->GetSize().y)));
             menuEvent.SetEventObject(nameLabel);
             ControllerPopupMenu(menuEvent);
         });
-        HinkControllerSizer->Add(moreButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(moreButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
         row++;
     }
 
@@ -562,7 +582,8 @@ void HinksPixExportDialog::ControllerPopupMenu(wxContextMenuEvent& event) {
         }
     });
 
-    PopupMenu(&mnu);
+    wxPoint const pos = event.GetPosition();
+    PopupMenu(&mnu, pos == wxDefaultPosition ? pos : ScreenToClient(pos));
 }
 
 void HinksPixExportDialog::ExtractFirmware(ControllerEthernet* controller) {
@@ -1067,8 +1088,10 @@ void HinksPixExportDialog::LoadSequences() {
         freqDir = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + folder;
     }
 
-    CheckListBox_Sequences->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    CheckListBox_Sequences->SetColumnWidth(1, wxLIST_AUTOSIZE);
+    for (int col = 0; col < 2; ++col) {
+        CheckListBox_Sequences->SetColumnWidth(col, wxLIST_AUTOSIZE);
+        CheckListBox_Sequences->SetColumnWidth(col, std::max(CheckListBox_Sequences->GetColumnWidth(col), FromDIP(250)));
+    }
 }
 
 void HinksPixExportDialog::CreateDriveList() {
@@ -1218,10 +1241,12 @@ void HinksPixExportDialog::LoadSettings()
     if (!loaded) {
         ChoiceFolder->SetSelection(0);
         LoadSequences();
-        RedrawPlayList(wxString());
-    } else if (ChoicePlaylists->GetStrings().size() > 0) {
+    }
+    if (ChoicePlaylists->GetCount() > 0) {
         ChoicePlaylists->SetSelection(0);
-        RedrawPlayList(ChoicePlaylists->GetStrings()[0], false);
+        RedrawPlayList(ChoicePlaylists->GetString(0), false);
+    } else {
+        RedrawPlayList(wxString(), false);
     }
 }
 
@@ -1277,7 +1302,7 @@ void HinksPixExportDialog::OnGridScheduleCellRightClick(wxGridEvent& event)
 {
     wxMenu mnu;
     mnu.Append(ID_MNU_SETALL, "Set All");
-    mnu.Append(ID_MNU_SETALLPLAY, "Set All - PlayList");
+    mnu.Append(ID_MNU_SETALLPLAY, "Set All - Playlist");
     mnu.Append(ID_MNU_SETALLDAYS, "Copy Row to Other Days");
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::OnPopupGrid, nullptr, this);
     PopupMenu(&mnu);
@@ -2363,6 +2388,13 @@ void HinksPixExportDialog::RedrawPlayList(std::string const& new_playlist, bool 
         CheckListBox_Sequences->Disable();
         m_selectedPlayList.clear();
     }
+    bool const hasPlaylist = !new_playlist.empty();
+    ChoicePlaylists->Enable(hasPlaylist);
+    ButtonRemove->Enable(hasPlaylist);
+    BitmapButtonMoveUp->Enable(hasPlaylist);
+    BitmapButtonMoveDown->Enable(hasPlaylist);
+    _playlistHint->Show(!hasPlaylist);
+    Panel1->Layout();
 
     RedrawSchedules();
 }
@@ -2486,6 +2518,8 @@ void HinksPixExportDialog::RedrawSchedules()
     if (row < currentRows) {
         GridSchedule->DeleteRows(row, currentRows - row);
     }
+    _scheduleHint->Show(row == 0);
+    Panel4->Layout();
 }
 
 bool HinksPixExportDialog::CheckSchedules()

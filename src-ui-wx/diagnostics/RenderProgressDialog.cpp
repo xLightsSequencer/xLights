@@ -57,6 +57,9 @@ RenderProgressDialog::RenderProgressDialog(wxWindow* parent)
 	FlexGridSizer1->SetSizeHints(this);
 	//*)
 
+	FlexGridSizer1->GetItem(scrolledWindow)->SetBorder(FromDIP(8));
+	FlexGridSizer1->GetItem(ButtonSizer)->SetBorder(FromDIP(5));
+
 	// Restore the size and position of the dialog
     wxPoint loc(-1, -1);
     wxSize sz;

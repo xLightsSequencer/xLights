@@ -22,11 +22,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  pages, and Check Sequence options are explained without hovering (#7721)
     -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and names, and a misdrawn
                                  highlight on the selected page (#7721)
-    -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser and
-                                 DMX remap fit small and scaled screens, and say what they do and what is missing
+    -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
+                                 All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
+                                 is missing
     -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset and invert, and could stop early
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
+    -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
                                  (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
     -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number

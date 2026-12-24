@@ -2168,13 +2168,13 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
     FlexGridSizer5->Add(ScrollBar_Controller_H, 1, wxALL|wxEXPAND, 0);
     FlexGridSizer5->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
     BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-    StaticText1 = new wxStaticText(Panel3, ID_STATICTEXT1, _("Box Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
+    StaticText1 = new wxStaticText(Panel3, ID_STATICTEXT1, _("Box size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
     BoxSizer1->Add(StaticText1, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
     Slider_Box_Scale = new wxSlider(Panel3, ID_SLIDER_BOX_SCALE, 10, 1, 50, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_BOX_SCALE"));
     Slider_Box_Scale->SetTickFreq(1);
     Slider_Box_Scale->SetToolTip(_("Box Size"));
     BoxSizer1->Add(Slider_Box_Scale, 1, wxALL|wxEXPAND, 1);
-    StaticText2 = new wxStaticText(Panel3, ID_STATICTEXT2, _("Font Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
+    StaticText2 = new wxStaticText(Panel3, ID_STATICTEXT2, _("Font size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     BoxSizer1->Add(StaticText2, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
     Slider_Font_Scale = new wxSlider(Panel3, ID_SLIDER_FONT_SCALE, 15, 1, 72, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_FONT_SCALE"));
     Slider_Font_Scale->SetTickFreq(1);
@@ -2254,14 +2254,17 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
 
     auto* moreButton = new wxButton(Panel3, wxID_ANY, _("More..."));
     moreButton->SetToolTip(_("Print, save as a spreadsheet or remove all models. Right-click a model or port for its own commands."));
-    moreButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+    moreButton->Bind(wxEVT_BUTTON, [this, moreButton](wxCommandEvent&) {
         EnsureModelsCurrent();
-        ShowControllerMenu(nullptr);
+        ShowControllerMenu(nullptr, ScreenToClient(moreButton->ClientToScreen(wxPoint(0, moreButton->GetSize().y))));
     });
     moreButton->Bind(wxEVT_KEY_DOWN, &ControllerModelDialog::OnKeyDown, this);
     moreButton->MoveAfterInTabOrder(Slider_Font_Scale);
     TextCtrl_Check->SetMinSize(FromDIP(wxSize(-1, 100)));
     Slider_Font_Scale->GetContainingSizer()->Add(moreButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(5));
+    for (auto* slider : { Slider_Box_Scale, Slider_Font_Scale }) {
+        slider->GetContainingSizer()->GetItem(slider)->SetFlag(wxALL | wxALIGN_CENTER_VERTICAL);
+    }
 
     // Reset the static visualizer filter to empty on every dialog construction
     // so a stale value from a previous dialog session can't carry over and
@@ -2293,7 +2296,7 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
     // PanelController->SetBackgroundStyle(wxBG_STYLE_PAINT);
     // PanelModels->SetBackgroundStyle(wxBG_STYLE_PAINT);
 
-    wxSize panel4Size = wxSize(std::max((int)(LEFT_RIGHT_MARGIN + HORIZONTAL_SIZE + LEFT_RIGHT_MARGIN + ScrollBar_Models->GetSize().GetWidth() + 10), (int)CheckBox_HideOtherControllerModels->GetSize().GetWidth()), -1);
+    wxSize panel4Size = wxSize(std::max((int)(LEFT_RIGHT_MARGIN + HORIZONTAL_SIZE + LEFT_RIGHT_MARGIN + ScrollBar_Models->GetSize().GetWidth() + 10), (int)CheckBox_HideOtherControllerModels->GetSize().GetWidth() + FromDIP(12)), -1);
     Panel4->SetMinSize(panel4Size);
     wxSize const screen = wxDisplay(this).GetClientArea().GetSize();
     wxSize minimum = FromDIP(wxSize(640, 400));
@@ -2318,7 +2321,7 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
 
         SplitterWindow1->SetSashPosition(config->ReadLong("ControllerModelSashPosition", defaultSash));
 
-        wxPoint loc;
+        wxPoint loc(-1, -1);
         wxSize sz;
         LoadWindowPosition("ControllerModelDialogPosition", sz, loc);
         if (loc.x != -1) {
@@ -3061,12 +3064,14 @@ wxBitmap ControllerModelDialog::RenderFullPreview()
     double ratio = GetPrintRatio();
     int w = std::max(20, (int)std::lround(extent.GetWidth() * ratio));
     int h = std::max(20, (int)std::lround(extent.GetHeight() * ratio));
+    // RenderPicture() moves everything down by the height of the title
+    h += (int)std::lround((TOP_BOTTOM_MARGIN + (VERTICAL_SIZE / 2) + VERTICAL_GAP) * ratio);
     // Start one pixel above/left of the origin: RenderPicture()'s bounds
     // check is strictly-greater-than (it's written for splitting content
     // across print pages, where a shared boundary must only count once), so
     // an object whose scaled position rounds down to exactly 0 - routine at
     // low box sizes - would otherwise be silently dropped instead of drawn.
-    wxBitmap bmp = RenderPicture(-1, -1, w + 1, h + 1, _title);
+    wxBitmap bmp = RenderPicture(-1, -1, w + 1, h + 1, wxEmptyString);
 
     // Overlay page-break lines so the preview shows how content actually
     // splits across pages at the current paper size/orientation/box size,
@@ -5048,7 +5053,7 @@ void ControllerModelDialog::OnPanelControllerRightDown(wxMouseEvent& event)
     ShowControllerMenu(GetControllerCMObjectAt(mouse, adjustedMouse));
 }
 
-void ControllerModelDialog::ShowControllerMenu(BaseCMObject* cm)
+void ControllerModelDialog::ShowControllerMenu(BaseCMObject* cm, const wxPoint& pos)
 {
     wxMenu mnu;
     mnu.Append(CONTROLLERModel_PRINT_PREVIEW, "Print...");
@@ -5067,7 +5072,7 @@ void ControllerModelDialog::ShowControllerMenu(BaseCMObject* cm)
     _popup = cm;
 
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&ControllerModelDialog::OnPopupCommand, nullptr, this);
-    PopupMenu(&mnu);
+    PopupMenu(&mnu, pos);
 }
 
 void ControllerModelDialog::OnPanelControllerPaint(wxPaintEvent& event)

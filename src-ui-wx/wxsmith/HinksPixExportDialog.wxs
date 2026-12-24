@@ -156,11 +156,11 @@
 									<object class="wxGrid" name="ID_GRID_SCHEDULE" variable="GridSchedule" member="yes">
 										<cols>6</cols>
 										<collabels>
-											<item>PlayList</item>
+											<item>Playlist</item>
 											<item>Start Hour</item>
-											<item>Start Min</item>
+											<item>Start Minute</item>
 											<item>End Hour</item>
-											<item>End Min</item>
+											<item>End Minute</item>
 											<item>Enabled</item>
 										</collabels>
 										<pos>0,-112</pos>

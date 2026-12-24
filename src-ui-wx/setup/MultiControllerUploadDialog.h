@@ -54,7 +54,7 @@ class MultiControllerUploadDialog : public wxDialog
 	void CheckRow(long row, bool checked);
 	long RowForController(int idx) const;
 	void UpdateSelectAll();
-	void ShowSelectMenu();
+	void ShowSelectMenu(const wxPoint& pos = wxDefaultPosition);
 	void ShowLog();
 
 public:

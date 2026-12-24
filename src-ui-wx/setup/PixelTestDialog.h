@@ -24,6 +24,7 @@
 #include <wx/notebook.h>
 #include <wx/panel.h>
 #include <wx/radiobut.h>
+#include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/splitter.h>
@@ -128,10 +129,10 @@ class PixelTestDialog: public wxDialog
 		wxNotebook* Notebook2;
 		wxPanel* Panel1;
 		wxPanel* Panel2;
-		wxPanel* PanelController;
-		wxPanel* PanelRGB;
-		wxPanel* PanelRGBCycle;
-		wxPanel* PanelStandard;
+		wxScrolledWindow* PanelController;
+		wxScrolledWindow* PanelRGB;
+		wxScrolledWindow* PanelRGBCycle;
+		wxScrolledWindow* PanelStandard;
 		wxPanel* Panel_Controllers;
 		wxPanel* Panel_Model;
 		wxPanel* Panel_ModelGroups;
