@@ -2143,8 +2143,7 @@ private:
     std::string selectedEffectString;
     std::string selectedEffectPalette;
     bool _selectedEffectTextIncomplete = false; // taken while the panels were disabled
-    bool AreEffectPanelsEnabled() const;
-    void NoteSelectedEffectText();
+    bool _savePanelsOnceEnabled = false; // changed from code while they were disabled
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2235,9 +2234,9 @@ public:
     // Also does now what a reload otherwise only posts, so the settings timer
     // finds nothing to save.
     void ReloadAndSettleSelectedEffectPanels();
-    // The panels were changed while disabled: when they are enabled, save them
-    // into the selected effect instead of loading it again.
-    void SavePanelsOnceEnabled() { _selectedEffectTextIncomplete = false; }
+    // Call after changing the panels from code. If they are disabled, they are
+    // saved into the effect once enabled, instead of the effect being loaded again.
+    void SavePanelsOnceEnabled(const Effect* effect);
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();
@@ -2317,6 +2316,8 @@ private:
     void TimeSelected( wxCommandEvent& event);
     void MousePositionUpdated( wxCommandEvent& event);
     void SelectedEffectChanged( SelectedEffectChangedEvent& event);
+    bool AreEffectPanelsEnabled() const;
+    void NoteSelectedEffectText();
     void SelectedRowChanged( wxCommandEvent& event);
     void EffectChanged( wxCommandEvent& event);
     void EffectUpdated( wxCommandEvent& event);

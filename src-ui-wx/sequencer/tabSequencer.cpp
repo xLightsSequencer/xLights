@@ -1391,6 +1391,7 @@ void xLightsFrame::UnselectEffect(){
     selectedEffectString = "";
     selectedEffectPalette = "";
     _selectedEffectTextIncomplete = false;
+    _savePanelsOnceEnabled = false;
     _modelPreviewPanel->Refresh();
     _housePreviewPanel->Refresh();
     mainSequencer->PanelEffectGrid->UnselectEffect(false);
@@ -1407,6 +1408,7 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     selectedEffectString = "";
     selectedEffectPalette = "";
     _selectedEffectTextIncomplete = false;
+    _savePanelsOnceEnabled = false;
     // ClearSelection, not UnselectEffect: that one's event would land in
     // UnselectEffect above and stop playback.
     if (mainSequencer != nullptr) {
@@ -1456,6 +1458,15 @@ bool xLightsFrame::AreEffectPanelsEnabled() const {
 void xLightsFrame::NoteSelectedEffectText() {
     selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
     _selectedEffectTextIncomplete = !AreEffectPanelsEnabled();
+    _savePanelsOnceEnabled = false;
+}
+
+void xLightsFrame::SavePanelsOnceEnabled(const Effect* effect) {
+    // Only the selected effect: the settings timer saves the panels into that one.
+    if (effect != nullptr && effect == selectedEffect && !AreEffectPanelsEnabled()) {
+        _selectedEffectTextIncomplete = false;
+        _savePanelsOnceEnabled = true;
+    }
 }
 
 void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
@@ -1497,7 +1508,7 @@ void xLightsFrame::EffectChanged(wxCommandEvent& event)
                       effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                       effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
     selectedEffectString = "";  // force update to effect rendering
-    SavePanelsOnceEnabled();
+    SavePanelsOnceEnabled(effect);
 }
 
 // flags something has changed in an effect but does not send the effect
@@ -2932,6 +2943,7 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
     }
 
     if (eff != nullptr && AreEffectPanelsEnabled()) {
+        _savePanelsOnceEnabled = false;
         AddTraceMessage("Effect not null and enabled");
 
         std::string palette;

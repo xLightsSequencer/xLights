@@ -3061,7 +3061,9 @@ void xLightsFrame::EnableSequenceControls(bool enable)
     enableAllChildControls(jukeboxPanel, enableSeqNotAC);
     enableAllChildControls(_findDataPanel, enableSeq);
     // if (enableSeqNotAC) jukeboxPanel->ValidateWindow();
-    if (enableSeqNotAC && _selectedEffectTextIncomplete) {
+    if (enableSeqNotAC && _savePanelsOnceEnabled) {
+        EffectSettingsTimer.StartOnce(25);
+    } else if (enableSeqNotAC && _selectedEffectTextIncomplete) {
         // An effect was selected while the panels were disabled. Load it again,
         // or the settings timer takes the difference for an edit.
         ReloadAndSettleSelectedEffectPanels();

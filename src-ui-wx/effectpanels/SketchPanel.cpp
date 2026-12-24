@@ -21,7 +21,9 @@
 #include "assist/SketchAssistPanel.h"
 #include "effects/SketchEffect.h"
 #include "effects/SketchEffectDrawing.h"
+#include "sequencer/MainSequencer.h"
 #include "shared/controls/MediaPickerCtrl.h"
+#include "xLightsApp.h"
 #include "xLightsMain.h"
 
 namespace {
@@ -208,6 +210,9 @@ AssistPanel* SketchPanel::GetAssistPanel(wxWindow* parent, xLightsFrame* /*xl_fr
         if (_opacitySlider) {
             SetSliderValue(_opacitySlider, alpha);
         }
+        // The canvas can still be drawn on while the panels are disabled.
+        auto* frame = xLightsApp::GetFrame();
+        frame->SavePanelsOnceEnabled(frame->GetMainSequencer()->GetSelectedEffect());
     };
 
     auto* assistPanel = new AssistPanel(parent);
