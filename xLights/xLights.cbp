@@ -1687,6 +1687,7 @@
 		<Unit filename="../src-core/render/SeqAutomationLayoutLocation.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutModels.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutObjects.cpp" />
+		<Unit filename="../src-core/render/SeqAutomationLayoutControllers.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutWiring.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationLayoutSubModels.cpp" />
 		<Unit filename="../src-core/render/SeqAutomationConsent.cpp" />

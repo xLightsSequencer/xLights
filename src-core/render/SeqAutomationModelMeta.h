@@ -54,6 +54,8 @@ struct ModelTypeMeta {
 
 // Attributes every model type has (string type, pixel style, start channel...).
 const std::vector<ModelAttrMeta>& CommonModelAttributes();
+// What setGroup's attributes mean.
+const std::vector<ModelAttrMeta>& GroupAttributes();
 // nullptr for a type the table doesn't cover.
 const ModelTypeMeta* FindModelTypeMeta(const std::string& type);
 // What a buffer style means; "" for a style the table doesn't know.

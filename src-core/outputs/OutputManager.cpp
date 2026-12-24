@@ -194,11 +194,11 @@ bool OutputManager::Load(const std::string& showdir, bool syncEnabled) {
     return LoadImpl(showdir, syncEnabled, nullptr);
 }
 
-bool OutputManager::LoadFromText(const std::string& showdir, const std::string& text) {
-    return LoadImpl(showdir, false, &text);
+bool OutputManager::LoadFromText(const std::string& showdir, const std::string& text, bool ping) {
+    return LoadImpl(showdir, false, &text, ping);
 }
 
-bool OutputManager::LoadImpl(const std::string& showdir, bool syncEnabled, const std::string* text) {
+bool OutputManager::LoadImpl(const std::string& showdir, bool syncEnabled, const std::string* text, bool ping) {
 
     // Remove any existing outputs
     DeleteAllControllers();
@@ -429,7 +429,7 @@ bool OutputManager::LoadImpl(const std::string& showdir, bool syncEnabled, const
 
     spdlog::debug("Networks loaded.");
 
-    AsyncPingAll();
+    if (ping) AsyncPingAll();
     UpdateUnmanaged();
 
     SomethingChanged();

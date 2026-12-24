@@ -744,6 +744,39 @@ TEST_CASE("Serial controller protocol change swaps the output type", "[outputs]"
     CHECK_FALSE(s->SupportsAutoSize());
 }
 
+TEST_CASE("Serial controller that stops being an FPP sends to its own port again", "[outputs]") {
+    OutputManager om;
+    const char* viaFPP = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    auto c = Load(om, viaFPP);
+    auto* s = dynamic_cast<ControllerSerial*>(c.get());
+    REQUIRE(s != nullptr);
+    REQUIRE(s->GetFirstOutput()->GetType() == OUTPUT_DDP);
+    REQUIRE(s->GetIP() == "10.0.0.30");
+    s->SetChannels(120);
+    s->SetVendor("");
+    s->SetModel("");
+    CHECK(s->GetPort() == "ttyUSB0");
+    REQUIRE(s->GetOutputCount() == 1);
+    CHECK(s->GetFirstOutput() == s->GetSerialOutput());
+    CHECK(s->GetFirstOutput()->GetCommPort() == "ttyUSB0");
+    CHECK(s->GetChannels() == 120);
+
+    // A port of its own may hold colons.
+    s->SetPort("/dev/serial/by-path/usb-0:1:1.0");
+    s->SetVendor("Other");
+    s->SetModel("Thing");
+    CHECK(s->GetPort() == "/dev/serial/by-path/usb-0:1:1.0");
+
+    auto from = Load(om, R"(<Controller Id="1" Name="s" Type="Serial" Protocol="DMX" Port="COM3" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="COM3" BaudRate="250000" MaxChannels="50"/></Controller>)");
+    auto updated = Load(om, viaFPP);
+    auto* u = dynamic_cast<ControllerSerial*>(updated.get());
+    CHECK(u->UpdateFrom(from.get()));
+    REQUIRE(u->GetOutputCount() == 1);
+    CHECK(u->GetFirstOutput() == u->GetSerialOutput());
+    CHECK(u->GetPort() == "COM3");
+    CHECK(u->GetChannels() == 50);
+}
+
 TEST_CASE("Serial controller Copy and UpdateFrom", "[outputs]") {
     OutputManager om;
     const char* xml = R"(<Controller Id="1" Name="s" Type="Serial" Protocol="DMX" Port="COM3" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="COM3" BaudRate="250000" MaxChannels="100"/></Controller>)";
