@@ -77,7 +77,9 @@ MovingHeadSongDialog::MovingHeadSongDialog(wxWindow* parent, SequenceElements& e
     _labelPanel = new wxScrolledWindow(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_THEME);
     _labelPanel->SetScrollRate(0, FromDIP(10));
     _labelSizer = new wxFlexGridSizer(3, FromDIP(4), FromDIP(12));
-    _labelPanel->SetSizer(_labelSizer);
+    auto* labelMargin = new wxBoxSizer(wxVERTICAL);
+    labelMargin->Add(_labelSizer, 0, wxALL, FromDIP(6));
+    _labelPanel->SetSizer(labelMargin);
 
     struct Head {
         std::string name;
@@ -380,7 +382,7 @@ void MovingHeadSongDialog::RebuildLabelRows() {
 
 void MovingHeadSongDialog::ShowLabelRows() {
     _labelPanel->Show(!_rows.empty());
-    _labelPanel->SetMinSize(wxSize(-1, std::min(_labelSizer->GetMinSize().y + FromDIP(8), FromDIP(170))));
+    _labelPanel->SetMinSize(wxSize(-1, std::min(_labelPanel->GetSizer()->GetMinSize().y + FromDIP(4), FromDIP(170))));
     _labelPanel->FitInside();
     _labelPanel->Layout();
     _page->FitInside();

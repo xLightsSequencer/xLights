@@ -789,9 +789,10 @@ void EffectTreeDialog::OnbtRenameClick(wxCommandEvent& event)
 void EffectTreeDialog::DeleteSelectedItem()
 {
     wxTreeItemId selected = TreeCtrl1->GetSelection();
-    if (selected.IsOk() && selected != treeRootID) {
-        const wxString name = StripLayers(TreeCtrl1->GetItemText(selected));
-        const wxString question = TreeCtrl1->ItemHasChildren(selected) ? wxString::Format(_("Delete the group \"%s\" and everything in it?"), name)
+    if (selected.IsOk() && selected != treeRootID && selected != _baseRootID) {
+        MyTreeItemData* data = (MyTreeItemData*)TreeCtrl1->GetItemData(selected);
+        const wxString name = data->GetItem()->GetName();
+        const wxString question = data->IsGroup() ? wxString::Format(_("Delete the group \"%s\" and everything in it?"), name)
                                                                        : wxString::Format(_("Delete the preset \"%s\"?"), name);
         if (wxMessageBox(question, _("Delete"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
             return;
@@ -803,7 +804,7 @@ void EffectTreeDialog::DeleteSelectedItem()
     wxTreeItemId itemID = TreeCtrl1->GetSelection();
     wxTreeItemId parentID;
 
-    if (!itemID.IsOk() || itemID == treeRootID) {
+    if (!itemID.IsOk() || itemID == treeRootID || itemID == _baseRootID) {
         DisplayError(_("You cannot delete this item"), this);
         ValidateWindow();
         return;
@@ -1134,9 +1135,9 @@ void EffectTreeDialog::ValidateWindow()
     {
         btApply->Disable();
         btExport->Enable();
-        btDelete->Enable();
+        btDelete->Enable(id != _baseRootID);
         btUpdate->Disable();
-        btRename->Enable();
+        btRename->Enable(id != _baseRootID);
         btPosition->Disable();
         btLayers->Disable();
     }
@@ -1169,7 +1170,9 @@ void EffectTreeDialog::ValidateWindow()
     }
 
     const bool canMove = id.IsOk() && id != treeRootID && id != _baseRootID;
-    const bool canMoveUp = canMove && TreeCtrl1->GetPrevSibling(id).IsOk();
+    const wxTreeItemId previous = canMove ? TreeCtrl1->GetPrevSibling(id) : wxTreeItemId();
+    // The presets of the base show folder stay at the top.
+    const bool canMoveUp = previous.IsOk() && previous != _baseRootID;
     const bool canMoveDown = canMove && TreeCtrl1->GetNextSibling(id).IsOk();
     Button_Top->Enable(canMoveUp);
     Button_MoveUp->Enable(canMoveUp);
@@ -1853,7 +1856,7 @@ void EffectTreeDialog::OnButton_TopClick(wxCommandEvent& event)
         return;
     }
     wxTreeItemId prevSiblingId = TreeCtrl1->GetPrevSibling(movedItem);
-    if (!prevSiblingId.IsOk()) {
+    if (!prevSiblingId.IsOk() || prevSiblingId == _baseRootID) {
         return;
     }
     wxTreeItemId parentItem = TreeCtrl1->GetItemParent(movedItem);
@@ -1862,6 +1865,9 @@ void EffectTreeDialog::OnButton_TopClick(wxCommandEvent& event)
     }
     wxTreeItemIdValue cookie;
     wxTreeItemId firstChild = TreeCtrl1->GetFirstChild(parentItem, cookie);
+    if (firstChild.IsOk() && firstChild == _baseRootID) {
+        firstChild = TreeCtrl1->GetNextSibling(firstChild);
+    }
     if (!firstChild.IsOk()) {
         return;
     }
@@ -1881,7 +1887,7 @@ void EffectTreeDialog::OnButton_MoveUpClick(wxCommandEvent& event)
     }
 
     wxTreeItemId prevSiblingId = TreeCtrl1->GetPrevSibling(movedItem);
-    if (!prevSiblingId.IsOk()) { 
+    if (!prevSiblingId.IsOk() || prevSiblingId == _baseRootID) {
         return;
     }
     MoveNode(prevSiblingId, movedItem, false);

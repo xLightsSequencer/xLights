@@ -17,6 +17,7 @@
 #include <wx/choice.h>
 #include <wx/dialog.h>
 #include <wx/radiobut.h>
+#include <wx/stattext.h>
 #include <wx/textctrl.h>
 
 class ButtonControl;
@@ -46,5 +47,6 @@ private:
     void OnChoice_ModelSelect(wxCommandEvent& event);
 
     MainSequencer* _mainSequencer;
+    wxStaticText* _reason; // why OK is off
     std::vector<int> _times; // matches Choice_Time
 };

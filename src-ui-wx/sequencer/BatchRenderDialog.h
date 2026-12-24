@@ -61,7 +61,7 @@ private:
     void SelectFromFPPPlayList();
     uint32_t UpdateCount();
     void ValidateWindow();
-    void SaveSettings();
+    void SaveSettings(const wxArrayString& files);
 
     wxChoice* FolderChoice;
     wxTreeListCtrl* CheckListBox_Sequences;

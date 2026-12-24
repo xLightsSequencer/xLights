@@ -54,9 +54,9 @@ EffectWheelDialog::EffectWheelDialog(wxWindow* parent, const std::vector<const K
     SetBackgroundStyle(wxBG_STYLE_PAINT);
 
     int total = (int)m_bindings.size();
-    int sizeVal = FromDIP(240);
+    int sizeVal = FromDIP(264);
     m_innerRadius = FromDIP(30);
-    m_outerRadius = FromDIP(119);
+    m_outerRadius = FromDIP(131);
 
     if (total > kPageSize) {
         sizeVal = FromDIP(332);
@@ -251,22 +251,22 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
         int ty = m_center.y + r_text * sin(midAngle);
 
         // Tell effects that are on several keys apart by their key
-        wxString label = effectName;
+        const wxString name = effectName;
+        wxString key;
         const auto sameName = std::count_if(pageBindings.begin(), pageBindings.end(),
                                             [&](const KeyBinding* other) { return GetEffectNameFromBinding(other) == effectName; });
         if (sameName > 1) {
-            label += " (" + kb->KeyDescription() + ")";
+            key = " (" + kb->KeyDescription() + ")";
         }
 
         gc->SetFont(makeFont(fontSize, wxFONTWEIGHT_NORMAL), wxColour(*wxWHITE));
         double tw, th;
+        wxString label = name + key;
         gc->GetTextExtent(label, &tw, &th);
-        const double room = r_icon - FromDIP(16) - m_innerRadius - FromDIP(4);
-        for (size_t keep = label.length(); tw > room && keep > 1;) {
-            gc->GetTextExtent(label.Left(--keep) + wxS("\u2026"), &tw, &th);
-            if (tw <= room) {
-                label = label.Left(keep) + wxS("\u2026");
-            }
+        const double room = r_icon - iconSize / 2.0 - m_innerRadius - FromDIP(6);
+        for (size_t keep = name.length(); tw > room && keep > 1;) {
+            label = name.Left(--keep).Trim() + wxS("\u2026") + key;
+            gc->GetTextExtent(label, &tw, &th);
         }
 
         gc->PushState();

@@ -15,6 +15,7 @@
 
 #include <wx/checklst.h>
 #include <wx/dialog.h>
+#include <wx/stattext.h>
 
 class LayerSelectDialog : public wxDialog
 {
@@ -38,6 +39,7 @@ private:
     bool HasEffects(size_t item) const;
     void SelectLayersWithEffects();
 
+    wxStaticText* _instruction;
     int _start;
     bool _blending;
     std::vector<int> _layerWithEffect;

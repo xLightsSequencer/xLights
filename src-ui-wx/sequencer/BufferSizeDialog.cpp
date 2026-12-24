@@ -68,6 +68,7 @@ BufferSizeDialog::BufferSizeDialog(wxWindow* parent, bool usevc) :
         curve->SetToolTip(_("Use a value curve"));
         curve->GetValue()->SetLimits(min, max);
         curve->Show(_usevc);
+        curve->SetMinSize(curve->GetBestSize()); // the picture of a curve can be smaller
         curve->Bind(wxEVT_BUTTON, &BufferSizeDialog::OnValueCurve_Click, this);
         auto* sideSizer = new wxBoxSizer(wxHORIZONTAL);
         sideSizer->Add(spin, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
@@ -83,6 +84,15 @@ BufferSizeDialog::BufferSizeDialog(wxWindow* parent, bool usevc) :
     // Added to both sides, so they move the whole area.
     addSide(_("Move right"), SpinCtrl_XC, ValueCurve_XC, ID_VALUECURVE_BufferXC, "ID_VALUECURVE_BufferXC", SB_CENTRE_MIN, SB_CENTRE_MAX, 0);
     addSide(_("Move up"), SpinCtrl_YC, ValueCurve_YC, ID_VALUECURVE_BufferYC, "ID_VALUECURVE_BufferYC", SB_CENTRE_MIN, SB_CENTRE_MAX, 0);
+    // The best width depends on the range, which would leave the rows ragged.
+    const auto spins = { SpinCtrl_Top, SpinCtrl_Bottom, SpinCtrl_Left, SpinCtrl_Right, SpinCtrl_XC, SpinCtrl_YC };
+    int spinWidth = 0;
+    for (const auto* spin : spins) {
+        spinWidth = std::max(spinWidth, spin->GetBestSize().x);
+    }
+    for (auto* spin : spins) {
+        spin->SetMinSize(wxSize(spinWidth, -1));
+    }
     SpinCtrl_XC->SetToolTip(_("Moves the whole area. A negative number moves it left."));
     SpinCtrl_YC->SetToolTip(_("Moves the whole area. A negative number moves it down."));
     layout.Finish();
@@ -269,10 +279,15 @@ bool BufferSizeDialog::SaveBufferPreset(wxString const& name)
 {
     wxLogNull logNo; //kludge: avoid "error 0" message from wxWidgets after new file is written
 
-    if (!wxDir::Exists(xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + "buffers")) {
-        wxDir::Make(xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + "buffers");
+    // A preset can also be in the show folder itself, and that one is loaded first.
+    wxString filename = FindBufferPreset(name);
+    if (filename.IsEmpty()) {
+        const wxString folder = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + "buffers";
+        if (!wxDir::Exists(folder)) {
+            wxDir::Make(folder);
+        }
+        filename = folder + wxFileName::GetPathSeparator() + name + ".xbuffer";
     }
-    const wxString filename = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + "buffers" + wxFileName::GetPathSeparator() + name + ".xbuffer";
 
     pugi::xml_document doc;
     pugi::xml_node n = doc.append_child("Buffer");

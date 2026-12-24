@@ -27,6 +27,7 @@ LinkJukeboxButtonDialog::LinkJukeboxButtonDialog(wxWindow* parent, int button, B
 {
     auto* page = new wxPanel(this);
     RadioButton_MLT = new wxRadioButton(page, wxID_ANY, _("Play one effect"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+    RadioButton_MLT->SetValue(true);
     Choice_Model = new wxChoice(page, wxID_ANY);
     Choice_Layer = new wxChoice(page, wxID_ANY);
     Choice_Time = new wxChoice(page, wxID_ANY);
@@ -35,6 +36,7 @@ LinkJukeboxButtonDialog::LinkJukeboxButtonDialog(wxWindow* parent, int button, B
     TextCtrl_Tooltip = new wxTextCtrl(page, wxID_ANY);
     CheckBox_LoopEffect = new wxCheckBox(page, wxID_ANY, _("Loop effect playback"));
     CheckBox_LoopEffect->SetValue(true);
+    _reason = new wxStaticText(page, wxID_ANY, wxEmptyString);
 
     LoadChoices();
     if (buttonControl != nullptr) {
@@ -66,12 +68,10 @@ LinkJukeboxButtonDialog::LinkJukeboxButtonDialog(wxWindow* parent, int button, B
     layout.AddRow(_("Start time"), Choice_Time);
     layout.AddWide(RadioButton_ED);
     layout.AddRow(_("Description"), Choice_Description);
-    if (Choice_Description->IsEmpty()) {
-        layout.AddText(_("No effect has a description yet. To add one, right-click an effect in the sequencer and choose Description."));
-    }
     layout.AddHeading(_("Button"));
     layout.AddRow(_("Tooltip"), TextCtrl_Tooltip);
     layout.AddCheckBox(CheckBox_LoopEffect);
+    layout.AddWide(_reason);
     layout.Finish();
 
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
@@ -85,7 +85,7 @@ LinkJukeboxButtonDialog::LinkJukeboxButtonDialog(wxWindow* parent, int button, B
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(page, 1, wxEXPAND);
     sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
-    SetSizerAndFit(sizer);
+    SetSizer(sizer);
 
     auto validate = [this](wxCommandEvent&) { ValidateWindow(); };
     RadioButton_MLT->Bind(wxEVT_RADIOBUTTON, validate);
@@ -113,9 +113,23 @@ void LinkJukeboxButtonDialog::ValidateWindow()
     Choice_Layer->Enable(!byDescription);
     Choice_Time->Enable(!byDescription);
 
-    const bool complete = byDescription ? Choice_Description->GetSelection() >= 0
-                                        : Choice_Model->GetSelection() >= 0 && Choice_Layer->GetSelection() >= 0 && Choice_Time->GetSelection() >= 0;
-    FindWindow(wxID_OK)->Enable(complete);
+    wxString reason;
+    if (byDescription) {
+        if (Choice_Description->IsEmpty()) {
+            reason = _("No effect has a description yet. To add one, right-click an effect in the sequencer and choose Description.");
+        } else if (Choice_Description->GetSelection() < 0) {
+            reason = _("Choose a description.");
+        }
+    } else if (Choice_Model->IsEmpty()) {
+        reason = _("The sequence has no effects yet.");
+    } else if (Choice_Model->GetSelection() < 0 || Choice_Layer->GetSelection() < 0 || Choice_Time->GetSelection() < 0) {
+        reason = _("Choose a model, a layer and a start time.");
+    }
+    _reason->SetLabel(reason);
+    _reason->Wrap(FromDIP(380));
+    _reason->Show(!reason.IsEmpty());
+    FindWindow(wxID_OK)->Enable(reason.IsEmpty());
+    GetSizer()->SetSizeHints(this);
 }
 
 void LinkJukeboxButtonDialog::LoadChoices()

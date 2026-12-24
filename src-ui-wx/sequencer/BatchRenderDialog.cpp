@@ -71,9 +71,18 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
     FolderChoice->Append(_("All folders"));
     FolderChoice->Append(_("Show folder only"));
     FolderChoice->SetSelection(ALL_FOLDERS);
+    FolderChoice->SetMinSize(wxSize(FromDIP(260), -1));
+#ifdef __WXOSX__
+    const wxString folderLabel = _("Folder:");
+#else
+    const wxString folderLabel = _("Folder");
+#endif
+    auto* folderRow = new wxBoxSizer(wxHORIZONTAL);
+    folderRow->Add(new wxStaticText(page, wxID_ANY, folderLabel), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    folderRow->Add(FolderChoice, 0, wxALIGN_CENTER_VERTICAL);
 
     CheckListBox_Sequences = new wxTreeListCtrl(page, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTL_CHECKBOX | wxTL_MULTIPLE, "ID_TREELISTVIEW_SEQUENCES");
-    CheckListBox_Sequences->SetMinSize(FromDIP(wxSize(480, 120)));
+    CheckListBox_Sequences->SetMinSize(FromDIP(wxSize(620, 120)));
     CheckListBox_Sequences->AppendColumn(_("Sequence"), wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
     CheckListBox_Sequences->AppendColumn(_("Modified"), FromDIP(150), wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
     CheckListBox_Sequences->AppendColumn(_("Last render"), FromDIP(150), wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
@@ -87,7 +96,8 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
     addSelect(ID_MNU_SELECTALL, _("Select All"));
     addSelect(ID_MNU_SELECTNONE, _("Select None"));
     addSelect(ID_MNU_SELECTFPP, _("From FPP Playlist..."));
-    StaticText_Selected = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
+    StaticText_Selected = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT | wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    StaticText_Selected->SetToolTip(_("Only the ticked sequences in the list above are rendered."));
     selection->Add(StaticText_Selected, 1, wxALIGN_CENTER_VERTICAL);
 
     CheckBox_ForceHighDefinition = new wxCheckBox(page, wxID_ANY, _("Force high definition"));
@@ -95,8 +105,8 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
     CheckBox_ValidateAssets = new wxCheckBox(page, wxID_ANY, _("Check for missing or relocated files"));
 
     PreferencesLayout layout(page);
-    layout.AddRow(_("Folder"), FolderChoice);
-    FolderChoice->SetMinSize(wxSize(FromDIP(260), -1));
+    // Not AddRow: a label column would indent the check boxes on macOS.
+    layout.AddWide(folderRow);
     layout.AddWide(CheckListBox_Sequences, true);
     layout.AddWide(selection);
     layout.AddCheckBox(CheckBox_ForceHighDefinition, _("Render at full detail even when Low Definition Render is on."));
@@ -343,7 +353,7 @@ bool BatchRenderDialog::Prepare(const wxString& showDir)
 
 void BatchRenderDialog::OnInit(wxInitDialogEvent& event)
 {
-    wxSize size = FromDIP(wxSize(700, 520));
+    wxSize size = FromDIP(wxSize(780, 560));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
     Center();
@@ -398,7 +408,8 @@ void BatchRenderDialog::ValidateWindow()
 
 void BatchRenderDialog::OnButton_OkClick(wxCommandEvent& event)
 {
-    SaveSettings();
+    // FPP Connect's "Select Batch Render" takes the saved list as what was rendered.
+    SaveSettings(GetFileList());
     xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
@@ -416,7 +427,14 @@ void BatchRenderDialog::OnButton_OkClick(wxCommandEvent& event)
 
 void BatchRenderDialog::OnButton_CancelClick(wxCommandEvent& event)
 {
-    SaveSettings();
+    RememberTicks();
+    wxArrayString ticked;
+    for (const auto& name : allFiles) {
+        if (_ticked.count(name) != 0) {
+            ticked.Add(name);
+        }
+    }
+    SaveSettings(ticked);
     EndDialog(wxID_CANCEL);
 }
 
@@ -449,20 +467,21 @@ uint32_t BatchRenderDialog::UpdateCount()
         item = CheckListBox_Sequences->GetNextItem(item);
     }
 
-    StaticText_Selected->SetLabel(total == 0 ? _("No sequences in this folder") : wxString::Format(_("%u of %u selected"), selected, total));
+    RememberTicks();
+    const auto ticked = (uint32_t)std::count_if(allFiles.begin(), allFiles.end(), [this](const wxString& name) { return _ticked.count(name) != 0; });
+    wxString text = total == 0 ? wxString(_("No sequences in this folder")) : wxString::Format(_("%u of %u selected"), selected, total);
+    if (ticked > selected) {
+        text += wxString::Format(_(", %u in other folders skipped"), ticked - selected);
+    }
+    StaticText_Selected->SetLabel(text);
     return selected;
 }
 
-void BatchRenderDialog::SaveSettings()
+void BatchRenderDialog::SaveSettings(const wxArrayString& files)
 {
     std::vector<std::string> selected;
-    wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
-    while (item.IsOk()) {
-        bool const isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
-        if (isChecked) {
-            selected.push_back(CheckListBox_Sequences->GetItemText(item).utf8_string());
-        }
-        item = CheckListBox_Sequences->GetNextItem(item);
+    for (const auto& name : files) {
+        selected.push_back(name.utf8_string());
     }
 
     unsigned int sortCol { SORT_SEQ_NAME_COL };
@@ -521,7 +540,7 @@ void BatchRenderDialog::SelectFromFPPPlayList()
         return;
     }
 
-    wxSingleChoiceDialog dlg(this, "Select a FPP Device", "FPP", itemList);
+    wxSingleChoiceDialog dlg(this, "Select an FPP Device", "FPP", itemList);
 
     if (dlg.ShowModal() == wxID_OK) {
         int const index = dlg.GetSelection();
@@ -536,7 +555,7 @@ void BatchRenderDialog::SelectFromFPPPlayList()
                 std::transform(fpp->playlists.begin(), fpp->playlists.end(), std::back_inserter(wxplaylists),
                                [](auto const& it) { return it; });
 
-                wxSingleChoiceDialog dlg(this, "Select a FPP PlayList", "PlayList", wxplaylists);
+                wxSingleChoiceDialog dlg(this, "Select an FPP Playlist", "Playlist", wxplaylists);
 
                 if (dlg.ShowModal() == wxID_OK) {
                     auto const selected_playlist = dlg.GetStringSelection();

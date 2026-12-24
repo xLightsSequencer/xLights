@@ -10,7 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include <cstdlib>
+#include <algorithm>
 
 #include <wx/dialog.h>
 #include <wx/spinctrl.h>
@@ -19,95 +19,52 @@
 class Effect;
 class EffectLayer;
 
+// Keeps its value on a multiple of the step, and tells its parent about every change.
 class StepSpinCtrl : public wxSpinCtrl
 {
-    int _lastDir;
-    int _step;
-    int _lastValue;
+    int _step = 1;
     wxWindow* _parent;
-public:
 
-    void OnKillFocus(wxFocusEvent& event) {
+    void OnKillFocus(wxFocusEvent& event)
+    {
         wxPostEvent(_parent, event);
         event.Skip();
     }
 
-    void OnSpin(wxSpinEvent& event) {
-        int delta = GetValue() - _lastValue;
-
-        if (std::abs(delta) >= _step)
-        {
-            // typed in, so go to the nearest step
-            _lastDir = 0;
-            SetValue(GetValue());
-        }
-        else if (delta > 0)
-        {
-            if (GetValue() % _step != 0) SetValue(GetValue() - delta + _step);
-            _lastDir = 1;
-        }
-        else if (delta < 0)
-        {
-            if (GetValue() % _step != 0) SetValue(GetValue() - delta - _step);
-            _lastDir = -1;
-        }
-    }
-    
-    void SetValue(wxString value)
+    void OnSpin(wxSpinEvent& event)
     {
-        SetValue(wxAtoi(value));
+        SetValue(GetValue());
+        event.Skip();
     }
 
-    virtual void SetValue(int value)
+public:
+    StepSpinCtrl(wxWindow* parent, wxWindowID id) :
+        wxSpinCtrl(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS | wxALIGN_RIGHT), _parent(parent)
     {
-        int oldValue = GetValue();
-        int v = value;
-
-        if (value % _step != 0)
-        {
-            if (_lastDir > 0)
-            {
-                v = (value / _step) * _step + _step;
-                wxSpinCtrl::SetValue(v);
-            }
-            else if (_lastDir < 0)
-            {
-                v = (value / _step) * _step;
-                wxSpinCtrl::SetValue(v);
-            }
-            else {
-                v = (int)((float)value / (float)_step + 0.5) * _step;
-                wxSpinCtrl::SetValue(v);
-            }
-        }
-        else
-        {
-            wxSpinCtrl::SetValue(v);
-        }
-
-        if (v != oldValue)
-        {
-            wxSpinEvent event(wxEVT_SPINCTRL, GetId());
-            event.SetEventObject(this);
-            event.SetInt(v);
-
-            wxPostEvent(_parent, event);
-        }
-        _lastValue = v;
-    }
-
-    StepSpinCtrl(wxWindow *parent, wxWindowID id = wxID_ANY, const wxString &value = wxEmptyString, const wxPoint &pos = wxDefaultPosition, const wxSize &size = wxDefaultSize, long style = wxSP_ARROW_KEYS | wxALIGN_RIGHT, int min = 0, int max = 100, int initial = 0, const wxString &name = "wxSpinCtrl") :
-        wxSpinCtrl(parent, id, value, pos, size, style, min, max, initial, name)
-    {
-        _parent = parent;
-        _lastValue = 0;
-        _lastDir = 0;
-        _step = 50;
         Bind(wxEVT_SPINCTRL, &StepSpinCtrl::OnSpin, this);
         Bind(wxEVT_KILL_FOCUS, &StepSpinCtrl::OnKillFocus, this);
     }
-    virtual ~StepSpinCtrl() {}
-    void SetStep(int step) { _step = step; }
+
+    void SetStep(int step)
+    {
+        _step = step;
+        SetIncrement(step);
+    }
+
+    // Goes to the nearest step.
+    virtual void SetValue(int value)
+    {
+        const int oldValue = GetValue();
+        const int v = std::clamp((value + _step / 2) / _step * _step, GetMin(), GetMax());
+        wxSpinCtrl::SetValue(v);
+
+        if (v != oldValue) {
+            wxSpinEvent event(wxEVT_SPINCTRL, GetId());
+            event.SetEventObject(this);
+            event.SetInt(v);
+            wxPostEvent(_parent, event);
+        }
+    }
 };
 
 class EffectTimingDialog : public wxDialog

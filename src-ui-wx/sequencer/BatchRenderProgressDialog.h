@@ -56,6 +56,7 @@ private:
     void OnCloseWindow(wxCloseEvent& event);
     void SetRowResult(long row, Result result, const wxString& detail);
     void SetRowIssues(long row, const std::vector<std::string>& issues);
+    void FitIssuesColumn();
     void UpdateOverall();
     long RowFor(const wxString& file) const;
     wxString DisplayName(const wxString& file) const;

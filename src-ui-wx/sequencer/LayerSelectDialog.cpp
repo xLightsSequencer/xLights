@@ -48,8 +48,10 @@ LayerSelectDialog::LayerSelectDialog(wxWindow* parent, int startLayer, int endLa
     select->Add(none, 0, wxRIGHT, FromDIP(5));
     select->Add(withEffects);
 
+    _instruction = new wxStaticText(page, wxID_ANY, _("Tick the layers this effect draws on top of."));
+
     PreferencesLayout layout(page);
-    layout.AddText(_("Tick the layers this effect draws on top of."));
+    layout.AddWide(_instruction);
     layout.AddWide(CheckListBox_Layers, true);
     layout.AddWide(select);
     layout.Finish();
@@ -128,6 +130,7 @@ void LayerSelectDialog::ValidateWindow()
     wxArrayInt items;
     CheckListBox_Layers->GetCheckedItems(items);
     FindWindow(wxID_OK)->Enable(items.Count() != 0);
+    _instruction->SetLabel(items.IsEmpty() ? _("Tick at least one layer to draw on top of.") : _("Tick the layers this effect draws on top of."));
 }
 
 void LayerSelectDialog::OnListRClick(wxContextMenuEvent& event)
@@ -144,7 +147,7 @@ void LayerSelectDialog::OnListRClick(wxContextMenuEvent& event)
 void LayerSelectDialog::OnPopup(wxCommandEvent& event)
 {
     if (event.GetId() == ID_MCU_SELECTALL) {
-        SelectAllLayers();
+        SelectAllLayers(true);
     } else if (event.GetId() == ID_MCU_SELECTNONE) {
         DeselectAllLayers();
     } else if (event.GetId() == ID_MCU_SELECTPOPULATED) {
