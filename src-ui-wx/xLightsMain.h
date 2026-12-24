@@ -431,7 +431,7 @@ public:
     #endif
 
     PhonemeDictionary dictionary;
-    void LoadPhonemeDictionaries(bool showProgress = true);
+    void LoadPhonemeDictionaries(bool interactive = true);
 
     bool IsExiting() const { return _exiting; }
     void SetEffectControls(const std::string &modelName, const std::string &name,

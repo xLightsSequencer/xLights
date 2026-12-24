@@ -2712,7 +2712,7 @@ Model* iPadRenderContext::GetModel(const std::string& name) const {
     return nullptr;
 }
 
-PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary() {
+PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary(bool showErrors) {
     if (!_phonemeDict) {
         _phonemeDict = std::make_unique<PhonemeDictionary>();
     }
@@ -2729,7 +2729,7 @@ PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary() {
     if (!res.empty()) {
         searchDirs.push_back(res + "/dictionaries");
     }
-    _phonemeDict->LoadDictionaries(searchDirs);
+    _phonemeDict->LoadDictionaries(searchDirs, {}, showErrors);
     return *_phonemeDict;
 }
 

@@ -8661,7 +8661,7 @@ void xLightsFrame::SetAutomationAllowNetwork(bool allow)
     }
 }
 
-void xLightsFrame::LoadPhonemeDictionaries(bool showProgress)
+void xLightsFrame::LoadPhonemeDictionaries(bool interactive)
 {
     wxString exeDir = wxFileName::FileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
     std::vector<std::string> searchDirs = {
@@ -8671,8 +8671,8 @@ void xLightsFrame::LoadPhonemeDictionaries(bool showProgress)
         exeDir.ToStdString()
     };
 
-    if (!showProgress) {
-        dictionary.LoadDictionaries(searchDirs);
+    if (!interactive) {
+        dictionary.LoadDictionaries(searchDirs, {}, false);
         return;
     }
 

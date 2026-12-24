@@ -825,7 +825,8 @@ Timing tracks
     {"cmd":"setTimingMarks","track":"Lyrics","layer":0,"start":10000,"end":12000,"marks":[...]}
         replaces the marks of one layer (in the window, if given).
     {"cmd":"breakdownLyrics","track":"Lyrics","start":0,"end":30000}
-        rebuilds words from phrases and phonemes from words.
+        rebuilds words from phrases and phonemes from words. "warnings" lists dictionary files
+        that could not be read.
     {"cmd":"renameTimingTrack","track":"Bars","name":"Bars 4/4"}
         also updates effects that name the track; in a session limited to some rows, refused when
         effects outside those rows use it.

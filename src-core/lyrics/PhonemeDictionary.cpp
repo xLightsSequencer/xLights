@@ -130,20 +130,43 @@ std::string UpperLyricWord(const std::string& word)
     return out;
 }
 
-void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
-                                         const ProgressCallback& progress)
+std::string PhonemeDictionary::Key(const std::string& word)
 {
-    if (!phoneme_dict.empty()) {
-        return;
+    std::string key = word;
+    for (const std::string_view quote : { "\xE2\x80\x98", "\xE2\x80\x99" }) {
+        for (size_t pos = 0; (pos = key.find(quote, pos)) != std::string::npos; ++pos) {
+            key.replace(pos, quote.size(), "'");
+        }
     }
+    return UpperLyricWord(key);
+}
 
+void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
+                                         const ProgressCallback& progress, bool showErrors)
+{
+    if (phoneme_dict.empty()) {
+        load_errors.clear();
+        load_errors_shown = false;
+        ReadFiles(searchDirs, progress);
+    }
+    if (showErrors && !load_errors_shown) {
+        load_errors_shown = true;
+        for (const auto& err : load_errors) {
+            DisplayError(err);
+        }
+    }
+}
+
+void PhonemeDictionary::ReadFiles(const std::vector<std::string>& searchDirs, const ProgressCallback& progress)
+{
     LoadDictionary("standard_dictionary", searchDirs, progress);
     LoadDictionary("extended_dictionary", searchDirs, progress);
     LoadDictionary("user_dictionary", searchDirs, progress); // load user last so it overrides the other dictionaries
 
     std::string mappingPath = FindFile("phoneme_mapping", searchDirs);
     if (mappingPath.empty()) {
-        DisplayError("Failed to open Phoneme Mapping file!");
+        spdlog::warn("Failed to open phoneme mapping file.");
+        load_errors.push_back("Failed to open Phoneme Mapping file!");
         return;
     }
 
@@ -173,7 +196,7 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     std::string path = FindFile(filename, searchDirs);
     if (path.empty()) {
         spdlog::warn("Failed to open phoneme dictionary. '{}'", filename);
-        DisplayError("Failed to open Phoneme dictionary!");
+        load_errors.push_back("Failed to open Phoneme dictionary '" + filename + "'!");
         return;
     }
 
@@ -196,7 +219,7 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
         }
         auto strList = SplitWhitespace(line);
         if (strList.size() > 1) {
-            phoneme_dict[strList[0]] = strList;
+            phoneme_dict[Key(strList[0])] = strList;
         }
         ++linenum;
         if (progress && totalSize > 0 && (linenum % 1000) == 0) {
@@ -216,9 +239,14 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
 
 PhonemeDictionary::DictEntry PhonemeDictionary::FindWord(const std::string& cleanWord) const
 {
-    auto it = phoneme_dict.find(Upper(cleanWord));
+    const std::string key = Key(cleanWord);
+    auto it = phoneme_dict.find(key);
     if (it == phoneme_dict.end()) {
-        it = phoneme_dict.find(UpperLyricWord(cleanWord));
+        // 'hello' in single quotes; tried second because 'CAUSE is a word
+        const size_t first = key.find_first_not_of('\'');
+        if (first != std::string::npos) {
+            it = phoneme_dict.find(key.substr(first, key.find_last_not_of('\'') - first + 1));
+        }
     }
     return it;
 }
@@ -283,12 +311,12 @@ void PhonemeDictionary::InsertPhoneme(const std::vector<std::string>& phonemes)
     if (phonemes.empty()) {
         return;
     }
-    phoneme_dict[phonemes[0]] = phonemes;
+    phoneme_dict[Key(phonemes[0])] = phonemes;
 }
 
 void PhonemeDictionary::RemovePhoneme(const std::string& text)
 {
-    phoneme_dict.erase(text);
+    phoneme_dict.erase(Key(text));
 }
 
 std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
@@ -303,7 +331,7 @@ std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
 
 std::vector<std::string> PhonemeDictionary::GetPhoneme(const std::string& word) const
 {
-    auto it = phoneme_dict.find(word);
+    auto it = phoneme_dict.find(Key(word));
     if (it == phoneme_dict.end()) {
         return {};
     }

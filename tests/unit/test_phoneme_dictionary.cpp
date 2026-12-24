@@ -121,6 +121,25 @@ TEST_CASE("PhonemeDictionary reports missing files", "[phoneme]") {
     CHECK(d.GetPhonemeList().empty());
 }
 
+TEST_CASE("PhonemeDictionary can load without showing its errors", "[phoneme]") {
+    TempDir dir;
+    dir.Write("standard_dictionary", "HELLO HH\n");
+    dir.Write("extended_dictionary", "");
+    dir.Write("phoneme_mapping", "HH etc\n");
+    CaptureErrors errors;
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() }, {}, false);
+    CHECK(errors.messages.empty());
+    REQUIRE(d.LoadErrors().size() == 1);
+    CHECK(d.LoadErrors()[0].find("user_dictionary") != std::string::npos);
+
+    // The next interactive load still tells the user, once.
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(errors.messages == d.LoadErrors());
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(errors.messages.size() == 1);
+}
+
 TEST_CASE("PhonemeDictionary progress callback reaches 100", "[phoneme]") {
     TempDir dir;
     std::string big;
@@ -200,4 +219,31 @@ TEST_CASE("Accented user words are found however they are typed", "[phoneme]") {
     PhonemeDictionary d;
     d.InsertPhoneme({ "\xC3\x89LO\xC3\x8FSE", "EH1" });
     CHECK(Break(d, "\xC3\x89lo\xC3\xAFse").size() == 1);
+}
+
+TEST_CASE("User words stored with a typographic apostrophe are found either way", "[phoneme]") {
+    TempDir dir;
+    dir.Write("standard_dictionary", "DON'T D\n");
+    dir.Write("extended_dictionary", "");
+    dir.Write("user_dictionary", "L\xE2\x80\x99HIVER L IY1\nDON\xE2\x80\x99T D OW1 N\n");
+    dir.Write("phoneme_mapping", "");
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(Break(d, "l\xE2\x80\x99hiver").size() == 2);
+    CHECK(Break(d, "l'hiver").size() == 2);
+    CHECK(Break(d, "don't").size() == 3); // the user's word replaces the standard one
+    CHECK(d.ContainsPhoneme("L\xE2\x80\x99HIVER"));
+    CHECK(d.GetPhoneme("L\xE2\x80\x99HIVER").size() == 3);
+    d.RemovePhoneme("L\xE2\x80\x99HIVER");
+    CHECK(Break(d, "l'hiver").empty());
+}
+
+TEST_CASE("Single quotes around a word are ignored", "[phoneme]") {
+    PhonemeDictionary d;
+    d.InsertPhoneme({ "HELLO", "HH" });
+    d.InsertPhoneme({ "'CAUSE", "K", "AH0", "Z" });
+    d.InsertPhoneme({ "CAUSE", "K" });
+    CHECK(Break(d, "\xE2\x80\x98hello\xE2\x80\x99").size() == 1);
+    CHECK(Break(d, "\xE2\x80\x98""cause").size() == 3);
+    CHECK(Break(d, "''").empty());
 }
