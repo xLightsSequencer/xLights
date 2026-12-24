@@ -281,6 +281,8 @@ private:
     void UpdateSelectedEffects();
     Effect* FindFirstSelectedEffect() const;
     void ShowSelectedEffect(Effect* effect);
+    int VisibleRowToRow(int visibleRow) const;
+    void RaiseSelectedRowChanged(Element* element);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
     void RaisePlayModelEffect(Element* element, Effect* effect,bool renderEffect) const;
@@ -353,7 +355,7 @@ private:
     wxWindow* mParent;
     TimeLine* mTimeline;
 
-    int mSelectedRow;
+    int mSelectedRow; // index into the full row list, not the visible rows; -1 for none
     Effect* mSelectedEffect;
     std::string mBreakdownLanguage;
     unsigned int mSelectedEffectCheckedChangeCount = 0;

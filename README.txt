@@ -346,6 +346,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  move, and could change effects it only passed over
     -bug (dkulp)                 Sequencer: with the grid scrolled down, a Ctrl+press on empty space could select effects on a
                                  different row
+    -bug (dkulp)                 Sequencer: with the grid scrolled down, the insert layer, expand and enable/disable model
+                                 shortcuts could act on the wrong model, moving an effect up could put it on a timing track,
+                                 and the wrong row heading could be highlighted
     -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
                                  dialog, and a request could close the sequence a batch render was working on
     -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
