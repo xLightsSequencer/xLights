@@ -596,20 +596,18 @@ void ShowLink(wxHyperlinkCtrl* link, const wxString& url) {
 }
 
 void FillListColumn(wxListCtrl* list, int column) {
-    int room = list->GetClientSize().x;
-#ifndef __WXMSW__
-    // The client size of the generic list includes its scroll bar.
-    room -= wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list);
-#endif
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = list->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list) - list->FromDIP(6);
     for (int i = 0; i < list->GetColumnCount(); ++i) {
         if (i != column) {
-            room -= list->GetColumnWidth(i);
+            width -= list->GetColumnWidth(i);
         }
     }
-    list->SetColumnWidth(column, wxLIST_AUTOSIZE);
-    if (list->GetColumnWidth(column) < room) {
-        list->SetColumnWidth(column, room);
+    for (int row = 0; row < list->GetItemCount(); ++row) {
+        width = std::max(width, list->GetTextExtent(list->GetItemText(row, column)).x + list->FromDIP(16));
     }
+    list->SetColumnWidth(column, width);
 }
 
 void CleanupIpAddress(wxString& IpAddr) {
