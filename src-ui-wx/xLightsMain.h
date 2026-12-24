@@ -1786,6 +1786,7 @@ public:
     std::vector<std::string> _sequenceBusy;
     std::vector<std::function<void()>> _runWhenSequenceNotBusy;
     wxRecursionGuardFlag _inSetDir = 0;
+    wxRecursionGuardFlag _inCloseSequence = 0;
     bool _checkSequenceMode = false;
 
     void SuspendAutoSave(bool dosuspend) override { _suspendAutoSave = dosuspend; }

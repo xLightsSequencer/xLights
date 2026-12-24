@@ -3558,7 +3558,7 @@ void xLightsFrame::ShowStartupTip()
     // A progress dialog disables the frame without being modal. The tip page downloads
     // on this thread, which would stall the lights during playback or output.
     // Drag and drop does not capture the mouse, hence the button check.
-    if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr ||
+    if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _inCloseSequence > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr ||
         wxGetMouseState().LeftIsDown() || playType != PLAY_TYPE_STOPPED || _outputManager.IsOutputting()) {
         // After two minutes it is no longer a startup tip; leave it for the next launch.
         if (++_startupTipRetries < 240) {

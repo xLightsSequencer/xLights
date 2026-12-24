@@ -18,11 +18,13 @@
 #include <wx/sizer.h>
 //*)
 
+#include <memory>
 #include <pugixml.hpp>
 
 //#define USE_WEBVIEW_FOR_TOD
 
 class TipOfDayThread;
+struct TipOfDayLink;
 class TODTracker;
 class xlCachedHtmlWindow;
 
@@ -33,6 +35,7 @@ class wxWebView;
 class TipOfTheDayDialog: public wxDialog
 {
     TipOfDayThread* _thread = nullptr;
+    std::shared_ptr<TipOfDayLink> _link;
     
     const std::string &GetTODXMLFile() const { return todFileLocation; }
     bool GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level);

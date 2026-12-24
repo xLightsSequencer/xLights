@@ -594,10 +594,11 @@ struct ContentView: View {
         // After two minutes it is no longer a startup tip.
         .task(id: isReadyForStartupTip) {
             guard isReadyForStartupTip else { return }
+            let deadline = TipOfDayPrefs.startupDeadline ?? ContinuousClock.now + .seconds(120)
+            TipOfDayPrefs.startupDeadline = deadline
             repeat {
                 guard !TipOfDayPrefs.shownThisLaunch else { return }
-                TipOfDayPrefs.startupTries += 1
-                guard TipOfDayPrefs.startupTries <= 200 else {
+                guard ContinuousClock.now < deadline else {
                     TipOfDayPrefs.shownThisLaunch = true
                     return
                 }

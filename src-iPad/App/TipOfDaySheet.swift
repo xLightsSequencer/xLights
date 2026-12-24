@@ -125,7 +125,7 @@ enum TipOfDayPrefs {
     /// No startup tip is due any more this launch: it was shown, it is
     /// turned off, it waited too long, or the user opened one from Help.
     @MainActor static var shownThisLaunch = false
-    @MainActor static var startupTries = 0
+    @MainActor static var startupDeadline: ContinuousClock.Instant?
 }
 
 private struct TipWebView: UIViewRepresentable {
