@@ -267,7 +267,12 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
     mCanPaste = false;
 
     auto* config = GetXLightsConfig();
-    int w = config->ReadLong("xLightsRowHeaderWidth", _minRowHeadingWidth);
+    int w = 0;
+    if (!config->Read("xLightsRowHeaderWidth", &w, _minRowHeadingWidth) && config->ReadLong("xLightsGridSpacing", 0) == 0) {
+        // A new installation may start with larger rows (see xLightsFrame), whose names need more room.
+        w = FromDIP(_minRowHeadingWidth);
+        config->Write("xLightsRowHeaderWidth", w);
+    }
     CallAfter(&RowHeading::SetWidth, w);
     _scrollTimer.Bind(wxEVT_TIMER, &RowHeading::OnScrollTimer, this);
 }

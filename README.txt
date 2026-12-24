@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          Windows: on a new installation the Sequencer grid starts with larger
+                                 rows and names when the screen scaling is 150% or more
 
 2026.24  December 24, 2026
 
