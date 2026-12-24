@@ -44,6 +44,7 @@
 #include "render/TextDrawingContext.h"
 #include "utils/UtilClasses.h"
 
+#include "../support/PromptFreeScope.h"
 #include "../support/TempDir.h"
 
 #ifdef DrawText
@@ -1941,6 +1942,7 @@ TEST_CASE("Sketch effect settings checks", "[effects][drawing][sketch]") {
 }
 
 TEST_CASE("A released layer gives its text bitmap back to the pool at its smallest", "[effects][drawing][text]") {
+    PromptFreeScope prompt;
     Fixture fx;
     PixelBufferClass pb(&fx.ctx);
     pb.SetDeferIdleLayers(true, true);
