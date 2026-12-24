@@ -13214,7 +13214,7 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     UpdateLayoutSplitter();
     if (setModelListHeight) {
         int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-        if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+        if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
         layout_mgr->GetPane("ModelList").BestSize(-1, halfHeight);
     }
     layout_mgr->Update();
@@ -13275,7 +13275,7 @@ void LayoutPanel::ResetToDefaults() {
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
     int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13325,7 +13325,7 @@ void LayoutPanel::ResetToDefaults() {
     UpdateLayoutSplitter();
     layout_mgr->Update();
 
-    // Same as a first launch with no saved config.
+    // The same width as on a first launch with no saved config.
     _defaultSash = true;
     SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
     SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
