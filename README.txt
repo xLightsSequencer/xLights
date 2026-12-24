@@ -10,6 +10,9 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
+2026.25  December ??, 2026
+
+
 2026.24  December 24, 2026
 
     -change (Upercat)            Sequencer: clicking the ruler or waveform moves the playhead there
