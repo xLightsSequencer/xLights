@@ -1681,6 +1681,7 @@ Effect* EffectsGrid::FillRandomEffects() {
 }
 
 void EffectsGrid::ProcessDroppedEffect(Effect* effect) {
+    DropMarquee();
     mSelectedEffect = effect;
     mSelectedRow = mDropRow;
     RaiseSelectedEffectChanged(effect, true);
@@ -1690,11 +1691,36 @@ void EffectsGrid::OnLostMouseCapture(wxMouseCaptureLostEvent& event) {
     CancelMouseOperations();
     // Loading the panels takes the focus and can open a dialog, which must wait until the capture has gone.
     CallAfter([this] {
-        // Not behind a dialog that took the capture: the next mouse move or key press loads them then.
-        if (!xLightsFrame::IsModalDialogOpen()) {
+        if (xLightsFrame::IsModalDialogOpen()) {
+            FinishMarqueeOnIdle();
+        } else {
             FinishMarquee();
         }
     });
+}
+
+// The panels must be loaded before the user can edit in them, so don't wait for the mouse to come back to the grid.
+void EffectsGrid::FinishMarqueeOnIdle() {
+    if (!mMarqueeActive || mMarqueeIdleBound) {
+        return;
+    }
+    mMarqueeIdleBound = true;
+    // The frame sets wxIDLE_PROCESS_SPECIFIED, so only windows with this style get idle events.
+    SetExtraStyle(GetExtraStyle() | wxWS_EX_PROCESS_IDLE);
+    Bind(wxEVT_IDLE, &EffectsGrid::OnMarqueeIdle, this);
+}
+
+void EffectsGrid::OnMarqueeIdle(wxIdleEvent& event) {
+    event.Skip();
+    if (mMarqueeActive && !mDragging && xLightsFrame::IsModalDialogOpen()) {
+        return;
+    }
+    mMarqueeIdleBound = false;
+    SetExtraStyle(GetExtraStyle() & ~wxWS_EX_PROCESS_IDLE);
+    Unbind(wxEVT_IDLE, &EffectsGrid::OnMarqueeIdle, this);
+    if (!mDragging) {
+        FinishMarquee();
+    }
 }
 
 bool EffectsGrid::AdjustDropLocations(int x, EffectLayer* el) {
@@ -6950,6 +6976,7 @@ void EffectsGrid::SelectEffect(Effect* ef) {
     if (ef == nullptr)
         return;
 
+    DropMarquee();
     mSelectedEffect = ef;
     ef->SetSelected(EFFECT_SELECTED);
     RaiseSelectedEffectChanged(ef, false);

@@ -38,6 +38,9 @@
 
 #include <log.h>
 
+#include <set>
+#include <string>
+
 //(*IdInit(MainSequencer)
 const wxWindowID MainSequencer::ID_BITMAPBUTTON_VIEW_SEARCH = wxNewId();
 const wxWindowID MainSequencer::ID_CHOICE_VIEW_CHOICE = wxNewId();
@@ -557,6 +560,20 @@ void MainSequencer::mouseWheelMoved(wxMouseEvent& event)
     }
 }
 
+// Bindings that only move the view or the playback, so they leave a marquee drag in progress.
+static bool KeepsMarqueeDrag(const std::string& type)
+{
+    static const std::set<std::string> types = {
+        "ZOOM_IN", "ZOOM_OUT", "MARK_SPOT", "RETURN_TO_SPOT",
+        "PRIOR_TAG", "NEXT_TAG", "PLAY_PRIOR_TAG", "PLAY_NEXT_TAG",
+        "PREVIOUS_FRAME", "NEXT_FRAME", "INCREASE_SPEED", "DECREASE_SPEED",
+        "AUDIO_FULL_SPEED", "AUDIO_F_1_5_SPEED", "AUDIO_F_2_SPEED", "AUDIO_F_3_SPEED", "AUDIO_F_4_SPEED",
+        "AUDIO_S_3_4_SPEED", "AUDIO_S_1_2_SPEED", "AUDIO_S_1_4_SPEED",
+        "CANCEL_RENDER", "TOGGLE_RENDER"
+    };
+    return types.contains(type);
+}
+
 bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
 {
     
@@ -575,12 +592,13 @@ bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
             }
         }
 
-        // A key can arrive in the middle of a drag, and most of them act on the selected effect.
-        PanelEffectGrid->FinishMarquee();
-
         auto binding = keyBindings.Find(event, KBSCOPE::Sequence);
         if (binding != nullptr) {
             std::string type = binding->GetType();
+            // A key can arrive in the middle of a drag, and most of them act on the selected effect.
+            if (!KeepsMarqueeDrag(type)) {
+                PanelEffectGrid->FinishMarquee();
+            }
             if (type == "TIMING_ADD") {
                 InsertTimingMarkFromRange();
             }
@@ -958,6 +976,21 @@ void MainSequencer::OnCharHook(wxKeyEvent& event)
 
     if (HandleSequencerKeyBinding(event)) return;
 
+    switch (uc) {
+    case WXK_BACK:
+    case WXK_INSERT:
+    case WXK_NUMPAD_INSERT:
+    case WXK_DELETE:
+    case WXK_UP:
+    case WXK_DOWN:
+    case WXK_LEFT:
+    case WXK_RIGHT:
+        PanelEffectGrid->FinishMarquee();
+        break;
+    default:
+        break;
+    }
+
     //printf("OnCharHook %d   %c\n", uc, uc);
     switch(uc)
     {
@@ -1130,6 +1163,10 @@ void MainSequencer::OnChar(wxKeyEvent& event)
     }
 
     if (HandleSequencerKeyBinding(event)) return;
+
+    if (event.CmdDown() || event.ControlDown()) {
+        PanelEffectGrid->FinishMarquee(); // cut, copy, paste, undo and redo
+    }
 
     //printf("OnChar %d   %c\n", uc, uc);
     switch(uc)

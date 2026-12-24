@@ -275,6 +275,8 @@ private:
     void UpdateSelectionRectangle();
     void RestoreAdditiveDragBaseSelection();
     void DropMarquee();
+    void FinishMarqueeOnIdle();
+    void OnMarqueeIdle(wxIdleEvent& event);
     int SelectEffectsInCellRange();
     void UpdateSelectedEffects();
     Effect* FindFirstSelectedEffect() const;
@@ -392,6 +394,7 @@ private:
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
     unsigned int mAdditiveDragBaseChangeCount = 0;
     bool mMarqueeActive = false;       // a marquee drag has cleared the panels
+    bool mMarqueeIdleBound = false;    // waiting for a dialog to close before loading the panels
     Effect* mMarqueePrimary = nullptr; // what the panels will show when the drag ends; may be stale
     int mDragStartRow;
     int mDragStartX;
