@@ -60,6 +60,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
+    -enh (ryanbuzzanca)          Model editors (custom model, wiring, faces, states, submodels, 2D path, print layout):
+                                 clearer layouts that fit small screens and high scaling, and work in dark mode
+    -bug (ryanbuzzanca)          Custom Model: importing from a Twinkly controller or fading the background image and then
+                                 pressing Cancel lost the change without asking
+    -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
+    -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
+    -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
+    -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
+                                 were never made
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long

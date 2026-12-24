@@ -94,6 +94,7 @@ public:
     wxGrid* NodeRangeGrid = nullptr;
     wxGrid* SingleNodeGrid = nullptr;
     wxPanel* Matrix = nullptr;
+    wxStaticText* StaticText_MissingImages = nullptr;
     wxPanel* Panel_Matrix = nullptr;
     wxPanel* Panel_NodeRanges = nullptr;
     wxPanel* Panel_SingleNode = nullptr;

@@ -20,15 +20,17 @@
 #include <wx/clrpicker.h>
 #include <wx/dcmemory.h>
 #include <wx/event.h>
+#include <wx/panel.h>
 #include <wx/print.h>
 #include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/spinctrl.h>
 #include <wx/statbmp.h>
-#include <wx/statline.h>
-#include <wx/stattext.h>
 
 #include "layout/ModelPreview.h"
+#include "model/ModelEditorLayout.h"
+#include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/NodeLabelLayout.h"
@@ -56,6 +58,8 @@ namespace
     // Pages with labels are composed at least this big (300 dpi) so the text
     // prints sharp even from a small capture.
     constexpr int MIN_PAGE_LONG_SIDE = 3000;
+    // Rendering the layout again can take a while, so wait until typing stops.
+    constexpr int REFRESH_DELAY_MS = 400;
 
     wxRect scaledRect(int srcWidth, int srcHeight, int dstWidth, int dstHeight)
     {
@@ -265,7 +269,7 @@ namespace
 LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFrame* xlights, ModelPreview* liveCanvas,
                                                      const std::string& initialLayoutGroup,
                                                      int currentPreviewWidth, int currentPreviewHeight) :
-    wxDialog(parent, wxID_ANY, _("Print Layout"), wxDefaultPosition, wxSize(900, 760), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    wxDialog(parent, wxID_ANY, _("Print Layout"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _xlights(xlights),
     _previewCanvas(liveCanvas)
 {
@@ -275,42 +279,28 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     // before we do anything"). Only needed once, not on every refresh.
     xlights->DoAllWork();
 
-    _presets.push_back({ wxString::Format(_("Current Layout Tab Size (%d x %d)"), currentPreviewWidth, currentPreviewHeight), currentPreviewWidth, currentPreviewHeight });
+    _presets.push_back({ wxString::Format(_("Same as Layout tab (%d x %d)"), currentPreviewWidth, currentPreviewHeight), currentPreviewWidth, currentPreviewHeight });
     _presets.push_back({ "1280 x 720 (HD)", 1280, 720 });
     _presets.push_back({ "1920 x 1080 (Full HD)", 1920, 1080 });
     _presets.push_back({ "2560 x 1440 (QHD)", 2560, 1440 });
     _presets.push_back({ "3840 x 2160 (4K UHD)", 3840, 2160 });
     _presets.push_back({ _("Custom"), CUSTOM_RESOLUTION_INDEX_SENTINEL, CUSTOM_RESOLUTION_INDEX_SENTINEL });
 
-    wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+    auto* options = new wxPanel(this, wxID_ANY);
 
-    wxFlexGridSizer* grid = new wxFlexGridSizer(0, 2, 5, 10);
-    grid->AddGrowableCol(1);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Preview:")), 0, wxALIGN_CENTER_VERTICAL);
-    _groupChoice = new wxChoice(this, wxID_ANY);
+    _groupChoice = new wxChoice(options, wxID_ANY);
     PopulateGroupChoice(initialLayoutGroup);
-    _groupChoice->SetToolTip(_("Choose a specific Preview to print, or \"All Models\" for the whole layout."));
-    grid->Add(_groupChoice, 1, wxEXPAND);
+    _groupChoice->SetToolTip(_("Choose one preview to print, or \"All Models\" for the whole layout."));
 
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Resolution:")), 0, wxALIGN_CENTER_VERTICAL);
-    _resolutionChoice = new wxChoice(this, wxID_ANY);
+    _resolutionChoice = new wxChoice(options, wxID_ANY);
     for (auto const& preset : _presets) {
         _resolutionChoice->Append(preset.label);
     }
-    grid->Add(_resolutionChoice, 1, wxEXPAND);
+    _resolutionChoice->SetToolTip(_("The size of the picture in pixels. It is scaled to fit the paper."));
 
-    wxSize spinSize = wxSize(FromDIP(80), -1);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Width:")), 0, wxALIGN_CENTER_VERTICAL);
-    _widthSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 7680, currentPreviewWidth);
-    grid->Add(_widthSpin, 0, wxALIGN_LEFT);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Height:")), 0, wxALIGN_CENTER_VERTICAL);
-    _heightSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 4320, currentPreviewHeight);
-    grid->Add(_heightSpin, 0, wxALIGN_LEFT);
-
-    mainSizer->Add(grid, 0, wxALL | wxEXPAND, 10);
+    const wxSize spinSize = wxSize(FromDIP(80), -1);
+    _widthSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 7680, currentPreviewWidth);
+    _heightSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 4320, currentPreviewHeight);
 
     auto* config = GetXLightsConfig();
     _originalShowNames = config->ReadBool(SHOW_NAMES_KEY, false);
@@ -348,22 +338,17 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     _widthSpin->Enable(isCustom);
     _heightSpin->Enable(isCustom);
 
-    wxBoxSizer* checkSizer = new wxBoxSizer(wxHORIZONTAL);
-    _showNamesCheck = new wxCheckBox(this, wxID_ANY, _("Show Names"));
+    _showNamesCheck = new wxCheckBox(options, wxID_ANY, _("Show model names"));
     _showNamesCheck->SetValue(_originalShowNames);
-    checkSizer->Add(_showNamesCheck, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
 
-    _showInfoCheck = new wxCheckBox(this, wxID_ANY, _("Show Start Channel"));
+    _showInfoCheck = new wxCheckBox(options, wxID_ANY, _("Show controllers and ports"));
+    _showInfoCheck->SetToolTip(_("Models without a controller show their start channel."));
     _showInfoCheck->SetValue(_originalShowInfo);
-    checkSizer->Add(_showInfoCheck, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
 
-    checkSizer->Add(new wxStaticText(this, wxID_ANY, _("Label Size (pt):")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
-    _labelSizeSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(60), -1), wxSP_ARROW_KEYS, 4, 72,
+    _labelSizeSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 4, 72,
                                      (int)config->Read(LABEL_SIZE_KEY, (long)DEFAULT_LABEL_POINTS));
-    _labelSizeSpin->SetToolTip(_("Text size when printed on Letter or A4 paper."));
-    checkSizer->Add(_labelSizeSpin, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    _labelSizeSpin->SetToolTip(_("Text size in points when printed on Letter or A4 paper."));
 
-    checkSizer->Add(new wxStaticText(this, wxID_ANY, _("Label Color:")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
     wxString colorStr = wxBLACK->GetAsString(wxC2S_HTML_SYNTAX);
     config->Read(LABEL_COLOR_KEY, &colorStr, colorStr);
     wxColour initialLabelColor;
@@ -373,47 +358,67 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     if (!initialLabelColor.IsOk() || initialLabelColor == *wxWHITE) {
         initialLabelColor = *wxBLACK;
     }
-    _labelColorPicker = new wxColourPickerCtrl(this, wxID_ANY, initialLabelColor);
-    checkSizer->Add(_labelColorPicker, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
+    _labelColorPicker = new wxColourPickerCtrl(options, wxID_ANY, initialLabelColor);
 
-    _invertCheck = new wxCheckBox(this, wxID_ANY, _("Invert Colors For Printing"));
+    _invertCheck = new wxCheckBox(options, wxID_ANY, _("White background (saves ink)"));
+    _invertCheck->SetToolTip(_("Prints the colors inverted, so that the black background becomes white."));
     _invertCheck->SetValue(true);
-    checkSizer->Add(_invertCheck, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
-    mainSizer->Add(checkSizer, 0, wxLEFT | wxRIGHT, 4);
 
-    mainSizer->Add(new wxStaticText(this, wxID_ANY,
-                                     _("The layout is rendered at this resolution, then scaled to fit\n"
-                                       "the paper size/orientation you choose in the print dialog.")),
-                    0, wxALL, 10);
+    PreferencesLayout layout(options);
+    layout.AddHeading(_("Picture"));
+    layout.AddRow(_("Preview"), _groupChoice);
+    layout.AddRow(_("Resolution"), _resolutionChoice);
+    layout.AddRow(_("Width"), _widthSpin);
+    layout.AddRow(_("Height"), _heightSpin);
+    layout.AddCheckBox(_invertCheck);
+    layout.AddHeading(_("Labels"));
+    layout.AddCheckBox(_showNamesCheck);
+    layout.AddCheckBox(_showInfoCheck);
+    layout.AddRow(_("Text size"), _labelSizeSpin);
+    layout.AddRow(_("Text color"), _labelColorPicker);
+    layout.Finish();
+    // A long preview name must not push the page off the window.
+    _groupChoice->SetMinSize(wxSize(std::min(_groupChoice->GetMinSize().x, FromDIP(250)), -1));
 
     _canvas = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SUNKEN);
-    _canvas->SetBackgroundColour(*wxLIGHT_GREY);
+    _canvas->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_APPWORKSPACE));
+    _canvas->SetMinSize(FromDIP(wxSize(240, 240)));
     _bitmapCtrl = new wxStaticBitmap(_canvas, wxID_ANY, wxBitmap());
     wxBoxSizer* canvasSizer = new wxBoxSizer(wxVERTICAL);
     canvasSizer->Add(_bitmapCtrl, 0, wxALL, 10);
     _canvas->SetSizer(canvasSizer);
     _canvas->SetScrollRate(20, 20);
-    mainSizer->Add(_canvas, 1, wxEXPAND | wxALL, 2);
 
-    wxBoxSizer* buttonSizer = new wxBoxSizer(wxHORIZONTAL);
-    buttonSizer->AddStretchSpacer();
-    wxButton* printButton = new wxButton(this, wxID_ANY, _("Print..."));
-    buttonSizer->Add(printButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
-    wxButton* closeButton = new wxButton(this, wxID_CANCEL, _("Close"));
-    buttonSizer->Add(closeButton, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
-    mainSizer->Add(buttonSizer, 0, wxEXPAND);
+    auto* columns = new wxBoxSizer(wxHORIZONTAL);
+    columns->Add(options, 0, wxEXPAND);
+    columns->Add(_canvas, 1, wxEXPAND | wxTOP | wxRIGHT | wxBOTTOM, FromDIP(10));
 
+    auto* buttonSizer = new wxStdDialogButtonSizer();
+    auto* printButton = new wxButton(this, wxID_PRINT, _("Print..."));
+    buttonSizer->SetAffirmativeButton(printButton);
+    buttonSizer->SetCancelButton(new wxButton(this, wxID_CANCEL, _("Close")));
+    buttonSizer->Realize();
+    printButton->SetDefault();
+
+    auto* mainSizer = new wxBoxSizer(wxVERTICAL);
+    mainSizer->Add(columns, 1, wxEXPAND);
+    mainSizer->Add(buttonSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
     SetSizer(mainSizer);
+    mainSizer->SetSizeHints(this);
+    SetSize(FromDIP(wxSize(1000, 700)));
+    ModelEditorLayout::LimitToScreen(this);
     CentreOnParent();
+    EnableLabelOptions();
 
     _groupChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { RefreshPreview(); });
     _resolutionChoice->Bind(wxEVT_CHOICE, &LayoutPrintPreviewDialog::OnResolutionChoice, this);
-    _widthSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { RefreshPreview(); });
-    _widthSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { RefreshPreview(); });
-    _heightSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { RefreshPreview(); });
-    _heightSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { RefreshPreview(); });
-    _showNamesCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { ComposePage(); });
-    _showInfoCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { ComposePage(); });
+    _widthSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { _refreshTimer.StartOnce(REFRESH_DELAY_MS); });
+    _widthSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { _refreshTimer.StartOnce(REFRESH_DELAY_MS); });
+    _heightSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { _refreshTimer.StartOnce(REFRESH_DELAY_MS); });
+    _heightSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { _refreshTimer.StartOnce(REFRESH_DELAY_MS); });
+    _refreshTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { RefreshPreview(); });
+    _showNamesCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { EnableLabelOptions(); ComposePage(); });
+    _showInfoCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { EnableLabelOptions(); ComposePage(); });
     _labelSizeSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { ComposePage(); });
     _labelSizeSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { ComposePage(); });
     _labelColorPicker->Bind(wxEVT_COLOURPICKER_CHANGED, [this](wxColourPickerEvent&) { ComposePage(); });
@@ -490,8 +495,16 @@ void LayoutPrintPreviewDialog::OnResolutionChoice(wxCommandEvent& event)
     RefreshPreview();
 }
 
+void LayoutPrintPreviewDialog::EnableLabelOptions()
+{
+    const bool labels = _showNamesCheck->GetValue() || _showInfoCheck->GetValue();
+    _labelSizeSpin->Enable(labels);
+    _labelColorPicker->Enable(labels);
+}
+
 void LayoutPrintPreviewDialog::RefreshPreview()
 {
+    _refreshTimer.Stop();
     if (_previewCanvas == nullptr) {
         return;
     }
@@ -696,6 +709,9 @@ void LayoutPrintPreviewDialog::OnOwnerActivate(wxActivateEvent& event)
 
 void LayoutPrintPreviewDialog::OnPrint(wxCommandEvent& event)
 {
+    if (_refreshTimer.IsRunning()) {
+        RefreshPreview(); // print the size just typed
+    }
     if (!_page.IsOk()) {
         DisplayError("Problem grabbing ModelPreview image for printing", this);
         return;

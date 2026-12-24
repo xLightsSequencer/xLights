@@ -10,24 +10,20 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
- //(*Headers(CustomModelDialog)
  #include <wx/dialog.h>
- class wxBitmapButton;
+ class wxBoxSizer;
  class wxButton;
  class wxCheckBox;
  class wxFilePickerCtrl;
- class wxFlexGridSizer;
  class wxNotebook;
  class wxNotebookEvent;
- class wxPanel;
+ class wxScrolledWindow;
  class wxSlider;
  class wxSpinCtrl;
  class wxSpinEvent;
  class wxSplitterEvent;
  class wxSplitterWindow;
- class wxStaticBoxSizer;
  class wxStaticText;
- //*)
 
 #include <wx/timer.h>
 #include <wx/wx.h>
@@ -74,6 +70,8 @@ class CustomModelDialog: public wxDialog
     void ValidateWindow();
     void UpdateBkgOffsetLabel();
     void UpdateBkgOffsetVisibility();
+    void EnableNumberingOptions();
+    void ShowGridMenu(int row, int col);
     void ApplyBkgOffsetDelta(float dx, float dy);
 	void CreateSubmodelFromLayer(int layer);
 	void CreateMinimalSubmodelFromLayer(int layer);
@@ -139,44 +137,23 @@ class CustomModelDialog: public wxDialog
 		virtual ~CustomModelDialog();
         float GetLineLen(const std::tuple<float, float, float>& pt1, const std::tuple<float, float, float>& pt2) const;
 
-		//(*Declarations(CustomModelDialog)
 		CustomNotebook* Notebook1;
 		ImageFilePickerCtrl* FilePickerCtrl1;
-		wxBitmapButton* BitmapButtonCustomBkgrd;
-		wxBitmapButton* BitmapButtonCustomCopy;
-		wxButton* BtnBkgDown;
-		wxButton* BtnBkgLeft;
-		wxButton* BtnBkgReset;
-		wxButton* BtnBkgRight;
-		wxButton* BtnBkgUp;
+		wxBoxSizer* BkgOffsetSizer;
 		wxStaticText* StaticTextBkgOffset;
-		wxStaticText* StaticTextBkgVert;
-		wxBitmapButton* BitmapButtonCustomCut;
-		wxBitmapButton* BitmapButtonCustomPaste;
-		wxButton* ButtonCancel;
 		wxButton* ButtonOk;
-		wxButton* ButtonWiring;
-		wxButton* Button_CustomModelZoomIn;
-		wxButton* Button_CustomModelZoomOut;
-		wxButton* Button_ImportFromController;
 		wxCheckBox* CheckBoxAutoIncrement;
 		wxCheckBox* CheckBoxAutoNumber;
 		wxCheckBox* CheckBox_OutputToLights;
+		wxCheckBox* CheckBox_ShowImage;
 		wxCheckBox* CheckBox_ShowWiring;
 		wxCheckBox* CheckBox_Show_Duplicates;
-		wxFlexGridSizer* FlexGridSizer10;
-		wxFlexGridSizer* Sizer1;
-		wxPanel* Panel11;
-		wxPanel* Panel1;
 		wxSlider* SliderCustomLightness;
 		wxSpinCtrl* HeightSpin;
 		wxSpinCtrl* SpinCtrlNextChannel;
 		wxSpinCtrl* SpinCtrl_Depth;
 		wxSpinCtrl* WidthSpin;
 		wxSplitterWindow* SplitterWindow1;
-		wxStaticText* StaticText4;
-		//*)
-
 
         void Setup(CustomModel *m);
         void Save(CustomModel *m);
@@ -188,10 +165,8 @@ class CustomModelDialog: public wxDialog
         void Paste();
 		void UpdateHighlight(int r, int c);
 
-		//(*Identifiers(CustomModelDialog)
 		static const long ID_SPINCTRL1;
 		static const long ID_SPINCTRL2;
-		static const long ID_STATICTEXT1;
 		static const long ID_SPINCTRL3;
 		static const long ID_CHECKBOX1;
 		static const long ID_BUTTON3;
@@ -204,7 +179,6 @@ class CustomModelDialog: public wxDialog
 		static const long ID_BUTTON_CustomModelZoomOut;
 		static const long ID_FILEPICKERCTRL1;
 		static const long ID_SLIDER_CUSTOM_LIGHTNESS;
-		static const long ID_BITMAPBUTTON_CUSTOM_BKGRD;
 		static const long ID_BUTTON_BKG_LEFT;
 		static const long ID_BUTTON_BKG_RIGHT;
 		static const long ID_BUTTON_BKG_UP;
@@ -214,13 +188,8 @@ class CustomModelDialog: public wxDialog
 		static const long ID_CHECKBOX_AUTO_INCREMENT;
 		static const long ID_SPINCTRL_NEXT_CHANNEL;
 		static const long ID_BUTTON4;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
 		static const long ID_NOTEBOOK1;
-		static const long ID_PANEL2;
-		static const long ID_PANEL1;
 		static const long ID_SPLITTERWINDOW1;
-		//*)
 
 		std::string background_image;
 		wxImage* bkg_image = nullptr;
@@ -228,7 +197,7 @@ class CustomModelDialog: public wxDialog
         int lightness;
         float _bkg_offset_x = 0.0f;
         float _bkg_offset_y = 0.0f;
-        wxStaticText* StaticTextBkgLabel = nullptr;
+        wxScrolledWindow* _tools = nullptr;
         bool autonumber = false;
         bool autoincrement = false;
         int next_channel = 1;
@@ -243,7 +212,6 @@ class CustomModelDialog: public wxDialog
 
 	public:
 
-		//(*Handlers(CustomModelDialog)
 		void OnWidthSpinChange(wxSpinEvent& event);
 		void OnHeightSpinChange(wxSpinEvent& event);
 		void OnBitmapButtonCustomCutClick(wxCommandEvent& event);
@@ -252,7 +220,7 @@ class CustomModelDialog: public wxDialog
 		void OnButton_CustomModelZoomInClick(wxCommandEvent& event);
 		void OnButton_CustomModelZoomOutClick(wxCommandEvent& event);
 		void OnButtonCustomModelHelpClick(wxCommandEvent& event);
-		void OnBitmapButtonCustomBkgrdClick(wxCommandEvent& event);
+		void OnCheckBox_ShowImageClick(wxCommandEvent& event);
 		void OnSliderCustomLightnessCmdSliderUpdated(wxScrollEvent& event);
 		void OnCheckBoxAutoNumberClick(wxCommandEvent& event);
 		void OnCheckBoxAutoIncrementClick(wxCommandEvent& event);
@@ -274,7 +242,6 @@ class CustomModelDialog: public wxDialog
 		void OnBtnBkgUp(wxCommandEvent& event);
 		void OnBtnBkgDown(wxCommandEvent& event);
 		void OnBtnBkgReset(wxCommandEvent& event);
-		//*)
 
 	    void OnTimer1Trigger(wxTimerEvent& event);
         void OnMove(wxMoveEvent& event);

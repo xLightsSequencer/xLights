@@ -153,9 +153,14 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     AddButton = new wxButton(this, ID_BUTTON_ADD, _("Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ADD"));
     FlexGridSizer7->Add(AddButton, 1, wxTOP|wxBOTTOM|wxLEFT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 
-    ButtonMore = new wxButton(this, ID_BUTTON_MORE, _T("..."), wxDefaultPosition, wxSize(20, -1), 0, wxDefaultValidator, _T("ID_BUTTON_MORE"));
-    ButtonMore->SetMinSize(wxSize(20, -1));
-    FlexGridSizer7->Add(ButtonMore, 0, wxTOP|wxBOTTOM|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    ButtonMore = new wxButton(this, ID_BUTTON_MORE, _("More..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MORE"));
+    ButtonMore->SetToolTip(_("Copy, rename or delete this face, import or export faces, and shift or reverse its nodes."));
+    FlexGridSizer7->Add(ButtonMore, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+
+    auto* deleteButton = new wxButton(this, wxID_ANY, _("Delete"));
+    deleteButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnFaceDeleteSelected(); });
+    deleteButton->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(NameChoice->GetSelection() != wxNOT_FOUND); });
+    FlexGridSizer7->Add(deleteButton, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
 
     FlexGridSizer4->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 5);
 
@@ -180,12 +185,12 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
 
     SingleNodeGrid = new wxGrid(CoroPanel, ID_GRID_COROFACES, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID_COROFACES"));
     SingleNodeGrid->CreateGrid(13, 2);
-    SingleNodeGrid->SetMinSize(wxDLG_UNIT(CoroPanel, wxSize(-1, 200)));
+    SingleNodeGrid->SetMinSize(wxDLG_UNIT(CoroPanel, wxSize(-1, 100)));
     SingleNodeGrid->EnableEditing(true);
     SingleNodeGrid->EnableGridLines(true);
-    SingleNodeGrid->SetColLabelSize(20);
-    SingleNodeGrid->SetRowLabelSize(150);
-    SingleNodeGrid->SetDefaultColSize(200, true);
+    SingleNodeGrid->SetColLabelSize(FromDIP(20));
+    SingleNodeGrid->SetRowLabelSize(FromDIP(150));
+    SingleNodeGrid->SetDefaultColSize(FromDIP(200), true);
     SingleNodeGrid->SetColLabelValue(0, _("Nodes"));
     SingleNodeGrid->SetColLabelValue(1, _("Color"));
     SingleNodeGrid->SetRowLabelValue(0, _("Face Outline"));
@@ -304,12 +309,12 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
 
     NodeRangeGrid = new wxGrid(NodeRangePanel, ID_GRID3, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID3"));
     NodeRangeGrid->CreateGrid(28, 2);
-    NodeRangeGrid->SetMinSize(wxDLG_UNIT(NodeRangePanel, wxSize(-1, 200)));
+    NodeRangeGrid->SetMinSize(wxDLG_UNIT(NodeRangePanel, wxSize(-1, 100)));
     NodeRangeGrid->EnableEditing(true);
     NodeRangeGrid->EnableGridLines(true);
-    NodeRangeGrid->SetColLabelSize(20);
-    NodeRangeGrid->SetRowLabelSize(150);
-    NodeRangeGrid->SetDefaultColSize(200, true);
+    NodeRangeGrid->SetColLabelSize(FromDIP(20));
+    NodeRangeGrid->SetRowLabelSize(FromDIP(150));
+    NodeRangeGrid->SetDefaultColSize(FromDIP(200), true);
     NodeRangeGrid->SetColLabelValue(0, _("Nodes"));
     NodeRangeGrid->SetColLabelValue(1, _("Color"));
     NodeRangeGrid->SetRowLabelValue(0, _("Face Outline"));
@@ -381,12 +386,12 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
 
     MatrixModelsGrid = new wxGrid(Matrix, ID_GRID1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID1"));
     MatrixModelsGrid->CreateGrid(10, 2);
-    MatrixModelsGrid->SetMinSize(wxDLG_UNIT(Matrix, wxSize(-1, 200)));
+    MatrixModelsGrid->SetMinSize(wxDLG_UNIT(Matrix, wxSize(-1, 100)));
     MatrixModelsGrid->EnableEditing(true);
     MatrixModelsGrid->EnableGridLines(true);
-    MatrixModelsGrid->SetColLabelSize(20);
-    MatrixModelsGrid->SetRowLabelSize(150);
-    MatrixModelsGrid->SetDefaultColSize(200, true);
+    MatrixModelsGrid->SetColLabelSize(FromDIP(20));
+    MatrixModelsGrid->SetRowLabelSize(FromDIP(150));
+    MatrixModelsGrid->SetDefaultColSize(FromDIP(200), true);
     MatrixModelsGrid->SetColLabelValue(0, _("Eyes Open"));
     MatrixModelsGrid->SetColLabelValue(1, _("Eyes Closed"));
     MatrixModelsGrid->SetRowLabelValue(0, _("Mouth - AI"));
@@ -402,6 +407,10 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     MatrixModelsGrid->SetDefaultCellFont(MatrixModelsGrid->GetFont());
     MatrixModelsGrid->SetDefaultCellTextColour(MatrixModelsGrid->GetForegroundColour());
     FlexGridSizer10->Add(MatrixModelsGrid, 1, wxALL|wxEXPAND, 0);
+
+    StaticText_MissingImages = new wxStaticText(Matrix, wxID_ANY, _("The images shown in red were not found."));
+    StaticText_MissingImages->Hide();
+    FlexGridSizer10->Add(StaticText_MissingImages, 0, wxALL, FromDIP(5));
 
     FlexGridSizer3->Add(FlexGridSizer10, 1, wxALL|wxEXPAND, 0);
     Matrix->SetSizer(FlexGridSizer3);
@@ -532,10 +541,10 @@ void ModelFacesPanel::OnDeactivate()
 
 void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std::string, std::string>> const& finfo)
 {
-    NodeRangeGrid->SetColSize(1, 50);
-    NodeRangeGrid->SetColSize(0, std::max(NodeRangeGrid->GetSize().x - 50 - NodeRangeGrid->GetRowLabelSize(), MIN_COL_SIZE));
-    SingleNodeGrid->SetColSize(1, 50);
-    SingleNodeGrid->SetColSize(0, std::max(SingleNodeGrid->GetSize().x - 50 - SingleNodeGrid->GetRowLabelSize(), MIN_COL_SIZE));
+    NodeRangeGrid->SetColSize(1, FromDIP(50));
+    NodeRangeGrid->SetColSize(0, std::max(NodeRangeGrid->GetSize().x - FromDIP(50) - NodeRangeGrid->GetRowLabelSize(), MIN_COL_SIZE));
+    SingleNodeGrid->SetColSize(1, FromDIP(50));
+    SingleNodeGrid->SetColSize(0, std::max(SingleNodeGrid->GetSize().x - FromDIP(50) - SingleNodeGrid->GetRowLabelSize(), MIN_COL_SIZE));
     MatrixModelsGrid->SetColSize(0, std::max((MatrixModelsGrid->GetSize().x - MatrixModelsGrid->GetRowLabelSize()) / 2, MIN_COL_SIZE));
     MatrixModelsGrid->SetColSize(1, std::max((MatrixModelsGrid->GetSize().x - MatrixModelsGrid->GetRowLabelSize()) / 2, MIN_COL_SIZE));
     NameChoice->Clear();
@@ -925,6 +934,17 @@ void ModelFacesPanel::ValidateMatrixGrid(int r, int c) const
         MatrixModelsGrid->SetCellBackgroundColour(r, c, *wxRED);
     } else {
         MatrixModelsGrid->SetCellBackgroundColour(r, c, wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
+    }
+
+    bool missing = false;
+    for (int row = 0; row < MatrixModelsGrid->GetNumberRows(); ++row) {
+        for (int col = 0; col < MatrixModelsGrid->GetNumberCols(); ++col) {
+            missing = missing || MatrixModelsGrid->GetCellBackgroundColour(row, col) == *wxRED;
+        }
+    }
+    if (StaticText_MissingImages->IsShown() != missing) {
+        StaticText_MissingImages->Show(missing);
+        Matrix->Layout();
     }
 }
 
@@ -2450,12 +2470,12 @@ void ModelFacesPanel::OnMatrixModelsGridResize(wxSizeEvent& event)
 
 void ModelFacesPanel::OnSingleNodeGridResize(wxSizeEvent& event)
 {
-    SingleNodeGrid->SetColSize(0, std::max(event.GetSize().x - SingleNodeGrid->GetColSize(1) - 30 - SingleNodeGrid->GetRowLabelSize(), MIN_COL_SIZE));
+    SingleNodeGrid->SetColSize(0, std::max(event.GetSize().x - SingleNodeGrid->GetColSize(1) - FromDIP(30) - SingleNodeGrid->GetRowLabelSize(), MIN_COL_SIZE));
 }
 
 void ModelFacesPanel::OnNodeRangeGridResize(wxSizeEvent& event)
 {
-    NodeRangeGrid->SetColSize(0, std::max(event.GetSize().x - NodeRangeGrid->GetColSize(1) - 30 - NodeRangeGrid->GetRowLabelSize(), MIN_COL_SIZE));
+    NodeRangeGrid->SetColSize(0, std::max(event.GetSize().x - NodeRangeGrid->GetColSize(1) - FromDIP(30) - NodeRangeGrid->GetRowLabelSize(), MIN_COL_SIZE));
 }
 
 void ModelFacesPanel::ExportFacesToOtherModels()

@@ -99,6 +99,7 @@ public:
     wxGrid*     NodeRangeGrid = nullptr;
     wxGrid*     SingleNodeGrid = nullptr;
     wxStaticText* StaticText3 = nullptr;
+    wxStaticText* StaticText_Incomplete = nullptr;
 
 private:
     // wxWindow IDs — new values, not reusing ModelStateDialog's IDs

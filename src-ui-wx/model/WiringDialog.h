@@ -10,14 +10,13 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(WiringDialog)
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/dialog.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/statbmp.h>
 #include <wx/stattext.h>
-//*)
 
 #include <wx/grid.h>
 #include <wx/bitmap.h>
@@ -155,6 +154,8 @@ class WiringDialog: public wxDialog
     static const long ID_MNU_FONTLARGER;
     static const long ID_MNU_ROTATE;
     void Render();
+    void ShowSettings();
+    void ChooseTheme(COLORTHEMETYPE themeType);
 
     public:
 
@@ -165,29 +166,15 @@ class WiringDialog: public wxDialog
         void SetData(Model* model);
         void DrawBitmap(wxBitmap& bitmap, bool printer = false);
 
-		//(*Declarations(WiringDialog)
 		WiringStaticBitmap* StaticBitmap_Wiring;
-		wxStaticText* StaticText_FontSize;
 		wxSlider* Slider_FontSize;
 		wxCheckBox* CheckBox_3D;
-		//*)
-
-	protected:
-
-		//(*Identifiers(WiringDialog)
-		static const long ID_STATICBITMAP1;
-		static const long ID_STATICTEXT_FONTSIZE;
-		static const long ID_SLIDER_FONTSIZE;
-		static const long ID_CHECKBOX_3D;
-		//*)
+		wxChoice* Choice_View;
+		wxChoice* Choice_Theme;
 
 	private:
 
-		//(*Handlers(WiringDialog)
 		void OnResize(wxSizeEvent& event);
 		void OnFontSizeSliderChanged(wxCommandEvent& event);
 		void On3DCheckBoxChanged(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
 };

@@ -1,0 +1,45 @@
+#pragma once
+
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <wx/colour.h>
+#include <wx/display.h>
+#include <wx/stattext.h>
+#include <wx/toplevel.h>
+
+namespace ModelEditorLayout {
+
+// Small text that explains the control above it, like the help on the
+// Preferences pages. Pass a width of 0 for one line.
+inline wxStaticText* NewHelpText(wxWindow* parent, const wxString& text, int wrapWidth = 480) {
+    auto* help = new wxStaticText(parent, wxID_ANY, text);
+    help->SetWindowVariant(wxWINDOW_VARIANT_SMALL);
+#ifndef __WXOSX__
+    // The system grey for disabled text is too faint to read in dark mode.
+    const wxColour fg = parent->GetForegroundColour();
+    const wxColour bg = parent->GetBackgroundColour();
+    auto blend = [](unsigned char f, unsigned char b) { return wxColour::AlphaBlend(f, b, 0.65); };
+    help->SetForegroundColour(wxColour(blend(fg.Red(), bg.Red()), blend(fg.Green(), bg.Green()), blend(fg.Blue(), bg.Blue())));
+#endif
+    if (wrapWidth > 0) {
+        help->Wrap(parent->FromDIP(wrapWidth));
+    }
+    return help;
+}
+
+// Makes the window no larger than its screen, so that its buttons stay in reach.
+inline void LimitToScreen(wxTopLevelWindow* window) {
+    wxSize size = window->GetSize();
+    size.DecTo(wxDisplay(window).GetClientArea().GetSize());
+    window->SetSize(size);
+}
+
+}

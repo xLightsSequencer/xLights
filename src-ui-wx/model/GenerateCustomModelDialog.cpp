@@ -18,6 +18,7 @@
 #include <wx/msgdlg.h>
 #include <wx/file.h>
 #include <wx/dcmemory.h>
+#include <wx/display.h>
 #include <wx/log.h>
 #include <wx/generic/statbmpg.h>
 
@@ -25,6 +26,7 @@
 #include <list>
 
 #include "GenerateCustomModelDialog.h"
+#include "ModelEditorLayout.h"
 #include "effectpanels/VideoPanel.h"
 #include "xLightsVersion.h"
 #include "render/SequenceFile.h"
@@ -40,6 +42,8 @@
 
 #define GCM_DISPLAYIMAGEWIDTH 800
 #define GCM_DISPLAYIMAGEHEIGHT 600
+
+#define TEXT_WIDTH 440
 
 #define PAGE_PREPARE 0
 #define PAGE_GENERATE 1
@@ -2494,18 +2498,18 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	wxStaticText* StaticText7;
 	wxStaticText* StaticText8;
 
-	Create(parent, wxID_ANY, _("Generate Custom Models"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(1, 1, 0, 0);
+	Create(parent, wxID_ANY, _("Generate Custom Model"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
+	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer1->AddGrowableCol(0);
 	FlexGridSizer1->AddGrowableRow(0);
-	AuiNotebook1 = new wxAuiNotebook(this, ID_AUINOTEBOOK1, wxDefaultPosition, wxSize(1400,700), wxTAB_TRAVERSAL);
+	AuiNotebook1 = new wxAuiNotebook(this, ID_AUINOTEBOOK1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
 	Panel_Prepare = new wxPanel(AuiNotebook1, ID_PANEL_Prepare, wxPoint(63,54), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_Prepare"));
 	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer2->AddGrowableCol(0);
-	StaticText1 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Use this page to generate the lights that you need to video before you can proceed to the processing tab to create your custom model."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	StaticText1 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Record a video of your lights here. Then open it on the Process tab to make the custom model."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer2->Add(StaticText1, 1, wxALL, 2);
 	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Using a steady video camera to record a clear video showing all the lights running this test pattern."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	StaticText2 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Place a steady camera so that it sees all the lights, then run this test pattern."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText7 = new wxStaticText(Panel_Prepare, wxID_ANY, _("The test pattern must start within the first 30 seconds of the video."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer2->Add(StaticText7, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
@@ -2574,7 +2578,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer25->Add(NodesRadioButtonPg2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	NodesManualRadioButtonPg2 = new wxRadioButton(Panel1, ID_RADIOBUTTON6, _("Nodes - Manual"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON6"));
 	FlexGridSizer25->Add(NodesManualRadioButtonPg2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SLRadioButton = new wxRadioButton(Panel1, ID_RADIOBUTTON5, _("Static Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
+	SLRadioButton = new wxRadioButton(Panel1, ID_RADIOBUTTON5, _("Static Lights (from a photo)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
 	FlexGridSizer25->Add(SLRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer24->Add(FlexGridSizer25, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer24->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
@@ -2597,7 +2601,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer22->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	TextCtrl_GCM_Filename = new wxTextCtrl(Panel_ChooseVideo, ID_TEXTCTRL_GCM_Filename, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL_GCM_Filename"));
 	FlexGridSizer22->Add(TextCtrl_GCM_Filename, 1, wxALL|wxEXPAND, 2);
-	Button_GCM_SelectFile = new wxButton(Panel_ChooseVideo, ID_BUTTON_GCM_SelectFile, _("..."), wxDefaultPosition, wxSize(29,28), 0, wxDefaultValidator, _T("ID_BUTTON_GCM_SelectFile"));
+	Button_GCM_SelectFile = new wxButton(Panel_ChooseVideo, ID_BUTTON_GCM_SelectFile, _("Browse..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_GCM_SelectFile"));
 	FlexGridSizer22->Add(Button_GCM_SelectFile, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
 	StaticText19 = new wxStaticText(Panel_ChooseVideo, ID_STATICTEXT13, _("Node/Channel Count"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT13"));
 	FlexGridSizer22->Add(StaticText19, 1, wxALL|wxEXPAND, 2);
@@ -2631,13 +2635,13 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer10 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer10->AddGrowableCol(0);
 	FlexGridSizer10->AddGrowableRow(4);
-	StaticText11 = new wxStaticText(Panel_StartFrame, ID_STATICTEXT3, _("This is the frame the scan has identified as being the most likely to show all your bulbs. \nIt should be a frame showing all the bulbs on."), wxDefaultPosition, wxSize(658,99), wxALIGN_LEFT, _T("ID_STATICTEXT3"));
+	StaticText11 = new wxStaticText(Panel_StartFrame, ID_STATICTEXT3, _("This frame should show all your bulbs on. If it does not, go back and choose another video."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT3"));
 	FlexGridSizer10->Add(StaticText11, 1, wxALL|wxEXPAND, 2);
 	StaticText_StartFrameOk = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartFrameOk, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE, _T("ID_STATICTEXT_StartFrameOk"));
 	wxFont StaticText_StartFrameOkFont(12,wxFONTFAMILY_SWISS,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD,false,wxEmptyString,wxFONTENCODING_DEFAULT);
 	StaticText_StartFrameOk->SetFont(StaticText_StartFrameOkFont);
 	FlexGridSizer10->Add(StaticText_StartFrameOk, 1, wxALL|wxEXPAND, 2);
-	StaticText_StartTime = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartTime, wxEmptyString, wxDefaultPosition, wxSize(95,16), 0, _T("ID_STATICTEXT_StartTime"));
+	StaticText_StartTime = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartTime, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_StartTime"));
 	FlexGridSizer10->Add(StaticText_StartTime, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 2);
 	FlexGridSizer10->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer12 = new wxFlexGridSizer(0, 3, 0, 0);
@@ -2695,7 +2699,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer15 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer15->AddGrowableCol(0);
 	FlexGridSizer15->AddGrowableRow(5);
-	StaticText_BI = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT5, _("The red circles on the image show the bulbs we have identify.\nAdjust the sensitivity if there are bulbs missing or phantom bulbs identified.\n\nClick next when you are happy that all bulbs have been detected."), wxDefaultPosition, wxSize(-1,100), wxALIGN_LEFT, _T("ID_STATICTEXT5"));
+	StaticText_BI = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT5, _("The red circles show the bulbs that were found. Adjust the sensitivity if some are missing or in the wrong place.\n\nClick Next when all the bulbs are found."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT5"));
 	FlexGridSizer15->Add(StaticText_BI, 1, wxALL|wxEXPAND, 5);
 	CheckBox_Advanced = new wxCheckBox(Panel_BulbIdentify, ID_CHECKBOX2, _("Advanced Controls"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
 	CheckBox_Advanced->SetValue(false);
@@ -2777,7 +2781,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer18 = new wxFlexGridSizer(4, 1, 0, 0);
 	FlexGridSizer18->AddGrowableCol(0);
 	FlexGridSizer18->AddGrowableRow(1);
-	StaticText17 = new wxStaticText(Panel_CustomModel, ID_STATICTEXT9, _("This is the new custom model. Click save to create a model file that you can then import into your layout."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT9"));
+	StaticText17 = new wxStaticText(Panel_CustomModel, ID_STATICTEXT9, _("This is the new custom model. Click Save to make a model file that you can import on the Layout tab."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT9"));
 	FlexGridSizer18->Add(StaticText17, 1, wxALL|wxEXPAND, 2);
 	FlexGridSizer19 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer19->AddGrowableCol(0);
@@ -2814,7 +2818,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer3->SetSizeHints(Panel_Generate);
 	AuiNotebook1->AddPage(Panel_Prepare, _("Prepare"), true);
 	AuiNotebook1->AddPage(Panel_Generate, _("Process"));
-	FlexGridSizer1->Add(AuiNotebook1, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 2);
+	FlexGridSizer1->Add(AuiNotebook1, 1, wxALL|wxEXPAND, 2);
 	SetSizer(FlexGridSizer1);
 	FileDialog1 = new wxFileDialog(this, _("Select file"), wxEmptyString, wxEmptyString, wxFileSelectorDefaultWildcardStr, wxFD_OPEN|wxFD_FILE_MUST_EXIST|wxFD_CHANGE_DIR, wxDefaultPosition, wxDefaultSize, _T("wxFileDialog"));
 	FlexGridSizer1->Fit(this);
@@ -2868,7 +2872,11 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 
     StaticBitmap_Preview = new MyGenericStaticBitmap(Panel_Generate, ID_STATICBITMAP_Preview, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER, _T("ID_STATICBITMAP_Preview"));
     StaticBitmap_Preview->SetScaleMode(wxStaticBitmapBase::ScaleMode::Scale_AspectFit);
-    StaticBitmap_Preview->SetSizeHints(wxSize(800, 600), wxSize(800, 600));
+    // The picture is as large as the screen allows beside the settings, which need the rest.
+    const wxSize screen = wxDisplay(this).GetClientArea().GetSize();
+    const int previewWidth = std::max(FromDIP(240), std::min({ FromDIP(800), screen.x - FromDIP(480), (screen.y - FromDIP(200)) * 4 / 3 }));
+    const wxSize previewSize(previewWidth, previewWidth * 3 / 4);
+    StaticBitmap_Preview->SetSizeHints(previewSize, previewSize);
     StaticBitmap_Preview->SetBitmap(_displaybmp);
     FlexGridSizer14->Insert(0, StaticBitmap_Preview, 1, wxALL | wxEXPAND, 2);
     FlexGridSizer14->Layout();
@@ -2879,6 +2887,30 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
     FlexGridSizer19->Layout();
 
     Slider_Intensity->SetValue(10);
+
+    for (auto* number : { TextCtrl_MI_ModelScale, TextCtrl_BC_Blur, TextCtrl_BI_Sensitivity, TextCtrl_BI_MinSeparation, TextCtrl_Despeckle,
+                          TextCtrl_BI_Contrast, TextCtrl_Gamma, TextCtrl_Saturation, TextCtrl_BI_MinScale }) {
+        number->SetMinSize(FromDIP(wxSize(45, -1)));
+    }
+    Slider_Intensity->SetMinSize(FromDIP(wxSize(300, -1)));
+    SpinCtrl_ProcessNodeCount->SetMinSize(FromDIP(wxSize(100, -1)));
+    Button_Shrink->SetMinSize(FromDIP(wxSize(28, -1)));
+    Button_Shrink->SetToolTip(_("Zoom Out"));
+    Button_Grow->SetMinSize(FromDIP(wxSize(28, -1)));
+    Button_Grow->SetToolTip(_("Zoom In"));
+    for (auto* text : { StaticText11, StaticText9, StaticText17 }) {
+        text->Wrap(FromDIP(TEXT_WIDTH));
+    }
+
+    GetSizer()->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxALL | wxEXPAND, FromDIP(10));
+    SetEscapeId(wxID_CLOSE);
+    Bind(wxEVT_BUTTON, &GenerateCustomModelDialog::OnButton_CloseClick, this, wxID_CLOSE);
+
+    AuiNotebook1->SetMinSize(FromDIP(wxSize(720, 430)));
+    GetSizer()->SetSizeHints(this);
+    SetSize(FromDIP(wxSize(1400, 780)));
+    ModelEditorLayout::LimitToScreen(this);
+    Layout();
 
     StaticBitmap_Preview->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&GenerateCustomModelDialog::OnStaticBitmapLeftDown, 0, this);
     StaticBitmap_Preview->Connect(wxEVT_LEFT_UP, (wxObjectEventFunction)&GenerateCustomModelDialog::OnStaticBitmapLeftUp, 0, this);
@@ -2926,17 +2958,37 @@ void GenerateCustomModelDialog::OnResize(wxSizeEvent& event)
     event.Skip();
 }
 
+void GenerateCustomModelDialog::OnButton_CloseClick(wxCommandEvent& event)
+{
+    if (!_lights.empty() && !_saved) {
+        wxMessageDialog prompt(this, _("The bulbs found so far will be lost."),
+                               _("Close Without Saving the Model?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Working"));
+        if (prompt.ShowModal() != wxID_OK) {
+            return;
+        }
+    }
+    event.Skip();
+}
+
 void GenerateCustomModelDialog::ValidateWindow()
 {
     if (_state == VideoProcessingStates::CHOOSE_VIDEO)
     {
         wxString file = TextCtrl_GCM_Filename->GetValue();
         if (FileExists(file)) {
-            TextCtrl_GCM_Filename->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
             Button_CV_Next->Enable();
         } else {
-            TextCtrl_GCM_Filename->SetBackgroundColour(*wxRED);
             Button_CV_Next->Disable();
+        }
+        wxString request = SLRadioButton->GetValue() ? _("Choose a photo that shows all the lights on.")
+                                                     : _("Choose the video you recorded while the lights ran the test pattern.");
+        if (!file.empty() && !FileExists(file)) {
+            request += "\n" + _("There is no such file.");
+        }
+        if (StaticText_CM_Request->GetLabel() != request) {
+            StaticText_CM_Request->SetLabel(request);
+            Panel_ChooseVideo->Layout();
         }
         Button_GCM_SelectFile->Enable();
     }
@@ -3235,7 +3287,6 @@ void GenerateCustomModelDialog::CVTabEntry()
 
     if (SLRadioButton->GetValue())
     {
-        StaticText_CM_Request->SetLabel("Select a picture of your static lights model.");
         CheckBox_BI_IsSteady->Hide();
         CheckBox_AdvancedStartScan->Hide();
         SpinCtrl_ProcessNodeCount->Hide();
@@ -3247,7 +3298,6 @@ void GenerateCustomModelDialog::CVTabEntry()
     }
     else
     {
-        StaticText_CM_Request->SetLabel("Select the video you recorded of your model using the prepare tab.");
         CheckBox_BI_IsSteady->Show();
         CheckBox_AdvancedStartScan->Show();
         SpinCtrl_ProcessNodeCount->Show();
@@ -3369,7 +3419,8 @@ void GenerateCustomModelDialog::OnButton_CV_NextClick(wxCommandEvent& event)
             SwapPage(PAGE_CHOOSEVIDEO, PAGE_STARTFRAME);
         }
         else {
-            wxMessageBox("Start frame could not be found.");
+            wxMessageBox(_("The start of the test pattern was not found in this video.\n\nCheck that the camera is steady and sees all the lights, and that the pattern starts within the first 30 seconds."),
+                         _("Generate Custom Model"), wxOK | wxICON_INFORMATION, this);
             CVTabEntry();
         }
         ShowProgress(false);
@@ -3593,7 +3644,8 @@ void GenerateCustomModelDialog::BITabEntry(bool setdefault)
         SetBIDefault();
     }
     CreateDetectedImage(nullptr, ShowPixelLines());
-    StaticText_BI->SetLabel("The red circles on the image show the bulbs we have identified. Adjust the sensitivity if there are bulbs missing or phantom bulbs identified.\n\nClick next when you are happy that all bulbs have been detected.");
+    StaticText_BI->SetLabel(_("The red circles show the bulbs that were found. Adjust the sensitivity if some are missing or in the wrong place.\n\nClick Next when all the bulbs are found."));
+    StaticText_BI->Wrap(FromDIP(TEXT_WIDTH));
     CheckBox_Advanced->Enable();
     CheckBox_GuessSingle->Enable();
     Slider_BI_Sensitivity->Enable();
@@ -3869,9 +3921,18 @@ bool GenerateCustomModelDialog::ShowPixelLines()
     return NodesRadioButtonPg2->GetValue();
 }
 
+void GenerateCustomModelDialog::ShowSaveText(const wxString& text)
+{
+    StaticText17->SetLabelText(text);
+    StaticText17->Wrap(FromDIP(TEXT_WIDTH));
+    Panel_CustomModel->Layout();
+}
+
 void GenerateCustomModelDialog::CMTabEntry()
 {
     _state = VideoProcessingStates::REVIEW_CUSTOM_MODEL;
+    _saved = false;
+    ShowSaveText(_("This is the new custom model. Click Save to make a model file that you can import on the Layout tab."));
     CreateDetectedImage(nullptr, ShowPixelLines());
 }
 
@@ -4069,6 +4130,9 @@ void GenerateCustomModelDialog::OnButton_CM_SaveClick(wxCommandEvent& event)
     f.Write(" >\n");
     f.Write("</custommodel>");
     f.Close();
+
+    _saved = true;
+    ShowSaveText(wxString::Format(_("The model was saved to %s. You can now import it on the Layout tab."), filename));
 }
 
 void GenerateCustomModelDialog::OnButton_GrowClick(wxCommandEvent& event)
