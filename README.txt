@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          A controller's Force Local IP is now used after a show is loaded, a
+                                 protocol change, added universes or a base show folder update
+    -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
 
 2026.24  December 24, 2026
 
