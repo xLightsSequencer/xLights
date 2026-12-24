@@ -1309,7 +1309,7 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
     } else if (id == ID_GRID_MNU_AUTOLABEL) {
         AutoLabelDialog dlg(this);
 
-        if (dlg.ShowModal() == wxOK) {
+        if (dlg.ShowModal() == wxID_OK) {
             int start = dlg.GetStart();
             int end = dlg.GetEnd();
             bool overwrite = dlg.IsOverwrite();
@@ -9705,7 +9705,7 @@ void EffectsGrid::PasteModelEffectsWithSubModelLayers(ModelElement* me, Element*
 }
 
 void EffectsGrid::DuplicateSelectedEffects() {
-    DuplicateDialog dialog(mParent);
+    DuplicateDialog dialog(mParent, ((MainSequencer*)mParent)->PasteByCellActive());
 
     if (dialog.ShowModal() == wxID_OK) {
         if (mSelectedEffect != nullptr) {

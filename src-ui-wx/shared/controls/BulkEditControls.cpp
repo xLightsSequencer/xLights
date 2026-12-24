@@ -724,6 +724,10 @@ void BulkEditColourPickerCtrl::OnColourPickerPopup(wxCommandEvent& event)
     {
         // Get the label
         std::string label = "Colour";
+        wxStaticText* l = GetSettingLabelControl(GetParent(), GetName().ToStdString(), "COLOURPICKERCTRL");
+        if (l != nullptr) {
+            label = l->GetLabel();
+        }
 
         BulkEditColourPickerDialog dlg(this, label, GetValue());
         OptimiseDialogPosition(&dlg);

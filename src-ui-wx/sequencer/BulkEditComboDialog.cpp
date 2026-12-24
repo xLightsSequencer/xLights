@@ -1,112 +1,60 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
 #include "BulkEditComboDialog.h"
-#include "UtilFunctions.h"
 
-//(*InternalHeaders(BulkEditComboDialog)
+#include <wx/button.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/panel.h>
+#include <wx/sizer.h>
 
-//(*IdInit(BulkEditComboDialog)
-const long BulkEditComboDialog::ID_STATICTEXT1 = wxNewId();
-const long BulkEditComboDialog::ID_COMBOBOX1 = wxNewId();
-const long BulkEditComboDialog::ID_BUTTON1 = wxNewId();
-const long BulkEditComboDialog::ID_BUTTON2 = wxNewId();
-//*)
+#include "UtilFunctions.h"
+#include "preferences/PreferencesLayout.h"
 
-BEGIN_EVENT_TABLE(BulkEditComboDialog,wxDialog)
-	//(*EventTable(BulkEditComboDialog)
-	//*)
-END_EVENT_TABLE()
-
-BulkEditComboDialog::BulkEditComboDialog(wxWindow* parent, const std::string& value, const std::string& label, const wxArrayString& choices, wxWindowID id, const wxPoint& pos, const wxSize& size)
+BulkEditComboDialog::BulkEditComboDialog(wxWindow* parent, const std::string& value, const std::string& label, const wxArrayString& choices) :
+    wxDialog(parent, wxID_ANY, _("Bulk Edit"))
 {
-	//(*Initialize(BulkEditComboDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-
-	Create(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText_Combo = new wxStaticText(this, ID_STATICTEXT1, _("Label"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText_Combo, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ComboBox_Combo = new wxComboBox(this, ID_COMBOBOX1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_COMBOBOX1"));
-	FlexGridSizer2->Add(ComboBox_Combo, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	Button_Ok->SetDefault();
-	FlexGridSizer3->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer3->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_COMBOBOX1,wxEVT_COMMAND_COMBOBOX_SELECTED,(wxObjectEventFunction)&BulkEditComboDialog::OnComboBox_ComboSelected);
-	Connect(ID_COMBOBOX1,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&BulkEditComboDialog::OnComboBox_ComboTextUpdated);
-	Connect(ID_COMBOBOX1,wxEVT_COMMAND_TEXT_ENTER,(wxObjectEventFunction)&BulkEditComboDialog::OnComboBox_ComboTextEnter);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&BulkEditComboDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&BulkEditComboDialog::OnButton_CancelClick);
-	//*)
-
-	SetEscapeId(Button_Cancel->GetId());
-    Button_Ok->SetDefault();
-
-	StaticText_Combo->SetLabel(label);
-
-	for (const auto& it: choices) {
-        ComboBox_Combo->AppendString(it);
-	}
+    auto* page = new wxPanel(this);
+    ComboBox_Combo = new wxComboBox(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, choices);
     ComboBox_Combo->SetValue(value);
+    StaticText_Hint = new wxStaticText(page, wxID_ANY, _("Enter a number."));
+    StaticText_Hint->Hide();
 
-    Layout();
-    Fit();
-}
+    // AddRow adds the colon itself where the platform uses one.
+    wxString name(label);
+    if (name.EndsWith(":")) {
+        name.RemoveLast();
+    }
 
-BulkEditComboDialog::~BulkEditComboDialog()
-{
-	//(*Destroy(BulkEditComboDialog)
-	//*)
-}
+    PreferencesLayout layout(page);
+    layout.AddText(_("Changes this setting in all selected effects."));
+    layout.AddRow(name, ComboBox_Combo);
+    layout.AddWide(StaticText_Hint);
+    layout.Finish();
 
-void BulkEditComboDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    SetSizerAndFit(sizer);
 
-void BulkEditComboDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void BulkEditComboDialog::OnComboBox_ComboTextUpdated(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void BulkEditComboDialog::OnComboBox_ComboSelected(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void BulkEditComboDialog::OnComboBox_ComboTextEnter(wxCommandEvent& event)
-{
-    ValidateWindow();
+    ComboBox_Combo->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { ValidateWindow(); });
+    ComboBox_Combo->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { ValidateWindow(); });
+    ComboBox_Combo->SetFocus();
 }
 
 void BulkEditComboDialog::ValidateWindow()
 {
-    if (IsFloat(ComboBox_Combo->GetValue())) {
-        Button_Ok->Enable();
-	} else {
-        Button_Ok->Disable();
+    const bool valid = IsFloat(ComboBox_Combo->GetValue());
+    FindWindow(wxID_OK)->Enable(valid);
+    if (StaticText_Hint->IsShown() == valid) {
+        StaticText_Hint->Show(!valid);
+        GetSizer()->SetSizeHints(this);
     }
-}
-
-std::string BulkEditComboDialog::GetValue()
-{
-    return ComboBox_Combo->GetValue();
 }

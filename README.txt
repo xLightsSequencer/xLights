@@ -73,6 +73,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
+    -enh (ryanbuzzanca)          The sequencer's small windows (Batch Render, Sub-Buffer, Canvas Layers, Bulk Edit, Jukebox links
+                                 and others) are easier to read, say what is missing when OK is off, and scale on every display
+    -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
+    -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
+    -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
+                                 and changed typed times that fall between two frames to the next frame of the old time
+    -bug (ryanbuzzanca)          Effect Presets could move the first preset above the presets of the base show folder, which
+                                 mixed the two up
+    -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and

@@ -10,106 +10,68 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
- //(*Headers(BatchRenderDialog)
- #include <wx/dialog.h>
- class wxButton;
- class wxCheckBox;
- class wxChoice;
- class wxFlexGridSizer;
- class wxPanel;
- class wxStaticText;
- class wxTextCtrl;
- //*)
+#include <wx/dialog.h>
+#include <wx/progdlg.h>
+#include <wx/treelist.h>
 
- #include <wx/treelist.h>
- #include <wx/progdlg.h>
+#include <set>
+#include <string>
 
- #include <string>
-
-class wxMouseEvent;
-class wxCommandEvent;
+class wxButton;
+class wxCheckBox;
+class wxChoice;
+class wxStaticText;
 class OutputManager;
 
 class SeqScanProgress;
 
-class BatchRenderDialog: public wxDialog
+class BatchRenderDialog : public wxDialog
 {
-	public:
+public:
+    BatchRenderDialog(wxWindow* parent, OutputManager* outputManager);
 
-		BatchRenderDialog(wxWindow* parent, OutputManager* outputManager);
-		virtual ~BatchRenderDialog();
+    [[nodiscard]] bool Prepare(const wxString& dir);
+    [[nodiscard]] wxArrayString GetFileList() const;
 
-		//(*Declarations(BatchRenderDialog)
-		wxButton* Button_Cancel;
-		wxButton* Button_Ok;
-		wxCheckBox* CheckBox_ForceHighDefinition;
-		wxCheckBox* CheckBox_ValidateAssets;
-		wxChoice* FilterChoice;
-		wxChoice* FolderChoice;
-		wxPanel* CheckListBoxHolder;
-		wxStaticText* StaticText3;
-		wxTextCtrl* TextCtrl_Selected;
-		//*)
+    wxButton* Button_Ok;
+    wxCheckBox* CheckBox_ForceHighDefinition;
+    wxCheckBox* CheckBox_ValidateAssets;
 
-		wxTreeListCtrl* CheckListBox_Sequences;
+private:
+    static const long ID_MNU_SELECTALL;
+    static const long ID_MNU_SELECTNONE;
+    static const long ID_MNU_SELECTHIGH;
+    static const long ID_MNU_DESELECTHIGH;
+    static const long ID_MNU_SELECTFPP;
+    static const long ID_MNU_SELECTFOLDER;
 
-        [[nodiscard]] bool Prepare(const wxString& dir);
-        void SequenceListPopup(wxTreeListEvent& event);
-        void OnPopupCommand(wxCommandEvent &event);
+    void OnInit(wxInitDialogEvent& event);
+    void OnButton_OkClick(wxCommandEvent& event);
+    void OnButton_CancelClick(wxCommandEvent& event);
+    void SequenceListPopup(wxTreeListEvent& event);
+    void OnPopupCommand(wxCommandEvent& event);
 
-        [[nodiscard]] wxArrayString GetFileList() const;
-        void GetSeqList(const wxString& folder, SeqScanProgress* prgs = nullptr);
-        void GetFolderList(const wxString& folder) const;
-        [[nodiscard]] bool isFileInFolder(const wxString& file) const;
+    void GetSeqList(const wxString& folder, SeqScanProgress* prgs = nullptr);
+    void FillFolderList();
+    void RememberTicks();
+    void FillSequenceList();
+    [[nodiscard]] bool isFileInFolder(const wxString& file) const;
+    void DisplayDateModified(std::string const& fileName, wxTreeListItem& index) const;
+    void DisplayDateRendered(std::string const& fileName, wxTreeListItem& item) const;
+    void SelectFromFPPPlayList();
+    uint32_t UpdateCount();
+    void ValidateWindow();
+    void SaveSettings();
 
-protected:
-        wxArrayString allFiles;
-		wxString showDirectory;
+    wxChoice* FolderChoice;
+    wxTreeListCtrl* CheckListBox_Sequences;
+    wxStaticText* StaticText_Selected;
 
-		OutputManager* m_outputManager;
+    wxArrayString allFiles;
+    std::set<wxString> _ticked; // also in the folders not shown
+    wxString showDirectory;
+    wxString m_contextMenuFolder;
+    OutputManager* m_outputManager;
 
-		//(*Identifiers(BatchRenderDialog)
-		static const wxWindowID ID_CHOICE_FILTER;
-		static const wxWindowID ID_CHOICE_FOLDER;
-		static const wxWindowID ID_STATICTEXT1;
-		static const wxWindowID ID_TEXTCTRL1;
-		static const wxWindowID ID_CHECKBOX1;
-		static const wxWindowID ID_CHECKBOX_VALIDATE_ASSETS;
-		static const wxWindowID ID_PANEL_HOLDER;
-		static const wxWindowID ID_BUTTON1;
-		static const wxWindowID ID_BUTTON2;
-		//*)
-		
-        static const long ID_MNU_SELECTALL;
-        static const long ID_MNU_SELECTNONE;
-        static const long ID_MNU_SELECTHIGH;
-        static const long ID_MNU_DESELECTHIGH;
-        static const long ID_MNU_SELECTFPP;
-        static const long ID_MNU_SELECTFOLDER;
-
-        wxString m_contextMenuFolder;
-
-	public:
-
-		//(*Handlers(BatchRenderDialog)
-		void OnFilterChoiceSelect(wxCommandEvent& event);
-        void OnButton_OkClick(wxCommandEvent& event);
-		void OnButton_CancelClick(wxCommandEvent& event);
-		void OnFolderChoiceSelect(wxCommandEvent& event);
-		void OnInit(wxInitDialogEvent& event);
-		//*)
-
-        void DisplayDateModified(std::string const& fileName, wxTreeListItem& index) const;
-        void DisplayDateRendered(std::string const& fileName, wxTreeListItem& item) const;
-
-        void ValidateWindow();
-
-        void OnSequenceListToggled(wxDataViewEvent& event);
-        void SaveSettings();
-
-        DECLARE_EVENT_TABLE()
-
-	private:
-        void SelectFromFPPPlayList();
-        uint32_t UpdateCount();
+    DECLARE_EVENT_TABLE()
 };

@@ -8299,6 +8299,7 @@ void xLightsFrame::OnMenuItemBatchRenderSelected(wxCommandEvent& event)
     }
 
     BatchRenderDialog dlg(this, &_outputManager);
+    dlg.Button_Ok->SetLabel(_("Render"));
     if (dlg.Prepare(this->GetShowDirectory()) && dlg.ShowModal() == wxID_OK && CloseSequence()) {
         wxArrayString files = dlg.GetFileList();
         wxArrayString filesToRender;

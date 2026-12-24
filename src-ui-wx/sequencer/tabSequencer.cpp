@@ -235,7 +235,7 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("CreateSequencer: Adding Effect Presets Panel.");
     EffectTreeDlg = new EffectTreeDialog(PanelSequencer);
     m_mgr->AddPane(EffectTreeDlg, wxAuiPaneInfo().Name(wxT("EffectPresets")).Caption(wxT("Effect Presets"))
-        .Float().BestSize(700, 600).Hide());
+        .Float().BestSize(FromDIP(wxSize(700, 600))).Hide());
     // The three shared panels use an internal wxScrolledWindow so they can
     // shrink below the natural content size. MinSize on the AUI pane lets
     // the user drag below the natural content height — the inner scroll
@@ -352,7 +352,6 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
     SaveWindowPosition("RenderProgress", nullptr);
     SaveWindowPosition("BatchRendererPos", nullptr);
     SaveWindowPosition("ControllerFullColumnsDialogPosition", nullptr);
-    SaveWindowPosition("xLightsBufferSizeDialogPosition", nullptr);
     SaveWindowPosition("xLightsWiringDialogPosition", nullptr);
 
     UpdateViewMenu();
