@@ -2,7 +2,9 @@
 #define _FILE_OFFSET_BITS 64
 #define __STDC_FORMAT_MACROS
 
+#include <algorithm>
 #include <cstring>
+#include <exception>
 #include <memory>
 
 #include <sys/stat.h>
@@ -130,6 +132,8 @@ inline void AddSlowStorageWarning() {}
 #include <deque>
 #include <mutex>
 #include <condition_variable>
+#include <atomic>
+#include <exception>
 
 #ifdef ZSTD_STATIC_LINKING_ONLY
 class ZSTDThreadPoolHolder {
@@ -769,7 +773,8 @@ public:
         FrameData(frame),
         m_ranges(ranges) {
         m_size = sz;
-        m_data = (uint8_t*)malloc(sz);
+        // zeroed so a short read or corrupt block hands out blank channels, not stale heap bytes
+        m_data = (uint8_t*)calloc(1, sz);
     }
     virtual ~UncompressedFrameData() {
         if (m_data != nullptr) {
@@ -784,8 +789,12 @@ public:
         for (auto& rng : m_ranges) {
             uint32_t toRead = rng.second;
             if (offset + toRead <= m_size) {
-                uint32_t toCopy = std::min(toRead, maxChannels - rng.first);
-                memcpy(&data[rng.first], &m_data[offset], toCopy);
+                // sparse ranges are absolute channel numbers and can start past a buffer
+                // sized by getChannelCount(); the unsigned subtraction would wrap
+                if (rng.first < maxChannels) {
+                    uint32_t toCopy = std::min(toRead, maxChannels - rng.first);
+                    memcpy(&data[rng.first], &m_data[offset], toCopy);
+                }
                 offset += toRead;
             } else {
                 return false;
@@ -843,6 +852,9 @@ FrameData* V1FSEQFile::getFrame(uint32_t frame) {
         std::vector<std::pair<uint32_t, uint32_t>> range;
         range.push_back(std::pair<uint32_t, uint32_t>(0, m_seqChannelCount));
         prepareRead(range, frame);
+    }
+    if (frame >= m_seqNumFrames) {
+        return nullptr;
     }
     uint64_t offset = m_seqChannelCount;
     offset *= frame;
@@ -1105,7 +1117,7 @@ public:
 
             //we'll use the offset to the data for the 0 frame
             seek(0, SEEK_SET);
-            uint8_t header[10];
+            uint8_t header[10] = {};
             read(header, 10);
             int seqChanDataOffset = read2ByteUInt(&header[4]);
             seek(off, SEEK_SET);
@@ -1166,6 +1178,10 @@ public:
     }
     virtual ~V2ZSTDCompressionHandler() {
         bulkShutdown();
+        // Destroyed without finalize(): let the blocks still compressing finish,
+        // but don't write them.
+        m_abandonWrites = true;
+        drainWrites();
         free(m_outBuffer.dst);
         if (m_inBuffer.src != nullptr) {
             free((void*)m_inBuffer.src);
@@ -1612,67 +1628,213 @@ public:
         write(m_outBuffer.dst, m_outBuffer.pos);
         m_outBuffer.pos = 0;
     }
+    // Block buffers are written in full before they are read, so unlike
+    // vector::resize they are never zero-filled.
+    struct ByteBuf {
+        std::unique_ptr<uint8_t[]> p;
+        size_t cap = 0;
+        size_t len = 0;
+        void reserve(size_t n) {
+            if (n > cap) {
+                size_t ncap = std::max(n, cap + cap / 2);
+                std::unique_ptr<uint8_t[]> np(new uint8_t[ncap]);
+                if (len > 0) {
+                    memcpy(np.get(), p.get(), len);
+                }
+                p = std::move(np);
+                cap = ncap;
+            }
+        }
+        void append(const uint8_t* d, size_t n) {
+            reserve(len + n);
+            memcpy(p.get() + len, d, n);
+            len += n;
+        }
+    };
+    // Recycles block buffers.  Each block is many MB, and allocating it fresh
+    // means the OS maps, zeroes and faults in new pages for every one of
+    // thousands of blocks (and on Windows unmaps them again when freed).
+    struct BufferPool {
+        std::mutex lock;
+        std::vector<ByteBuf> free;
+        ByteBuf get(size_t n) {
+            ByteBuf b;
+            {
+                std::lock_guard<std::mutex> lg(lock);
+                if (!free.empty()) {
+                    b = std::move(free.back());
+                    free.pop_back();
+                }
+            }
+            b.len = 0;
+            b.reserve(n);
+            return b;
+        }
+        void put(ByteBuf&& b) {
+            if (b.cap > 0) {
+                std::lock_guard<std::mutex> lg(lock);
+                free.push_back(std::move(b));
+            }
+            b.cap = 0;
+            b.len = 0;
+        }
+        void clear() {
+            std::lock_guard<std::mutex> lg(lock);
+            free.clear();
+        }
+    };
     // A single seekable block, buffered uncompressed while it fills, then
     // compressed on a worker thread and written (in block order) by the caller.
     struct ParallelBlock {
         uint32_t startFrame = 0;
         int level = 3;
-        std::vector<uint8_t> raw;
-        std::vector<uint8_t> comp;
+        ByteBuf raw;
+        ByteBuf comp;
     };
-    static void compressParallelBlock(ParallelBlock* b) {
-        size_t bound = ZSTD_compressBound(b->raw.size());
-        b->comp.resize(bound);
+    void compressParallelBlock(ParallelBlock* b) {
+        size_t bound = ZSTD_compressBound(b->raw.len);
+        b->comp = m_compPool.get(bound);
         ZSTD_CCtx* cctx = ZSTD_createCCtx();
         ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, b->level);
-        size_t r = ZSTD_compress2(cctx, b->comp.data(), bound, b->raw.data(), b->raw.size());
+        size_t r = ZSTD_compress2(cctx, b->comp.p.get(), bound, b->raw.p.get(), b->raw.len);
         ZSTD_freeCCtx(cctx);
+        m_rawPool.put(std::move(b->raw));
         if (ZSTD_isError(r)) {
             LogErr(VB_SEQUENCE, "ZSTD block compression failed: %s\n", ZSTD_getErrorName(r));
-            b->comp.clear();
+            b->comp.len = 0;
         } else {
-            b->comp.resize(r);
+            b->comp.len = r;
         }
     }
-    // Pull the oldest still-pending block, wait for its compression to finish,
-    // record its offset and write it.  Called only on the writing thread.
-    void writeOldestBlock() {
-        std::shared_ptr<ParallelBlock> b = m_pendingBlocks.front().get();
+    struct PendingBlock {
+        std::future<std::shared_ptr<ParallelBlock>> block;
+        size_t rawBytes = 0;
+    };
+    // Takes the oldest queued block, waits for its compression, records its
+    // offset and writes it, so blocks reach the file strictly in order.  Runs
+    // on the writer thread, or on the adding thread if the writer thread could
+    // not be started.  Called and returns with m_writeLock held; drops it while
+    // waiting and writing.
+    void writeOldestBlock(std::unique_lock<std::mutex>& lk) {
+        PendingBlock pb = std::move(m_pendingBlocks.front());
         m_pendingBlocks.pop_front();
-        m_inFlightBytes -= b->raw.size();
-        uint64_t offset = tell();
-        m_file->m_frameOffsets.push_back(std::pair<uint32_t, uint64_t>(b->startFrame, offset));
-        write(b->comp.data(), b->comp.size());
+        lk.unlock();
+        try {
+            std::shared_ptr<ParallelBlock> b = pb.block.get();
+            // After a failed block, or once the handler is being torn down
+            // without finalize(), blocks are still waited for but no longer
+            // written: the block table could not describe them.
+            if (!m_writeError && !m_abandonWrites) {
+                uint64_t offset = tell();
+                m_file->m_frameOffsets.push_back(std::pair<uint32_t, uint64_t>(b->startFrame, offset));
+                write(b->comp.p.get(), b->comp.len);
+            }
+            m_compPool.put(std::move(b->comp));
+        } catch (...) {
+            if (!m_writeError) {
+                m_writeError = std::current_exception();
+            }
+        }
+        lk.lock();
+        m_inFlightBlocks--;
+        m_inFlightBytes -= pb.rawBytes;
+        m_spaceCv.notify_one();
+    }
+    void writerLoop() {
+        std::unique_lock<std::mutex> lk(m_writeLock);
+        for (;;) {
+            m_writeCv.wait(lk, [this] { return !m_pendingBlocks.empty() || m_writerStop; });
+            if (m_pendingBlocks.empty()) {
+                return;
+            }
+            writeOldestBlock(lk);
+        }
+    }
+    // Writes every block still queued and stops the writer thread.
+    void drainWrites() {
+        if (m_writer.joinable()) {
+            {
+                std::lock_guard<std::mutex> lg(m_writeLock);
+                m_writerStop = true;
+            }
+            m_writeCv.notify_one();
+            m_writer.join();
+        } else {
+            std::unique_lock<std::mutex> lk(m_writeLock);
+            while (!m_pendingBlocks.empty()) {
+                writeOldestBlock(lk);
+            }
+        }
     }
     void submitCurrentBlock() {
+        if (!m_writerStarted) {
+            // The in-order fwrite of each compressed block gets its own thread
+            // so the thread adding frames only copies them into blocks.
+            m_writerStarted = true;
+            try {
+                m_writer = std::thread(&V2ZSTDCompressionHandler::writerLoop, this);
+            } catch (...) {
+                // No thread to spare: write the blocks from this thread instead.
+            }
+        }
         auto b = std::make_shared<ParallelBlock>();
         b->startFrame = m_curBlockStartFrame;
         b->level = m_curBlockLevel;
+        size_t blockBytes = m_curRaw.len;
         b->raw = std::move(m_curRaw);
-        m_curRaw = std::vector<uint8_t>();
-        // Bound the work in flight by both block count (keep the workers fed) and
-        // total buffered bytes (so long sequences with large blocks don't balloon
-        // memory).  Always leave room for at least this block to make progress.
-        size_t blockBytes = b->raw.size();
-        while (!m_pendingBlocks.empty() && ((int)m_pendingBlocks.size() >= m_maxBlocksInFlight || (m_inFlightBytes + blockBytes) > INFLIGHT_BYTE_BUDGET)) {
-            writeOldestBlock();
+        m_curRaw = ByteBuf();
+        {
+            // Bound the work in flight, from submission until the block is
+            // written, by both block count (keep the workers fed) and total
+            // buffered bytes (so long sequences with large blocks don't balloon
+            // memory).  Always leave room for at least this block to make progress.
+            std::unique_lock<std::mutex> lk(m_writeLock);
+            auto full = [&]() {
+                return m_inFlightBlocks > 0 && (m_inFlightBlocks >= m_maxBlocksInFlight || (m_inFlightBytes + blockBytes) > INFLIGHT_BYTE_BUDGET);
+            };
+            if (m_writer.joinable()) {
+                m_spaceCv.wait(lk, [&]() { return !full(); });
+            } else {
+                while (!m_pendingBlocks.empty() && full()) {
+                    writeOldestBlock(lk);
+                }
+            }
+            m_inFlightBlocks++;
+            m_inFlightBytes += blockBytes;
         }
-        m_inFlightBytes += blockBytes;
         try {
-            m_pendingBlocks.push_back(std::async(std::launch::async, [b]() {
+            PendingBlock pb;
+            pb.rawBytes = blockBytes;
+            try {
+                pb.block = std::async(std::launch::async, [this, b]() {
+                    compressParallelBlock(b.get());
+                    return b;
+                });
+            } catch (...) {
+                // std::async throws if a worker thread can't be started (e.g. heavy
+                // thread pressure when many controller uploads run at once).  Compress
+                // inline instead and hand back an already-satisfied future so ordering
+                // and byte accounting are unchanged.
                 compressParallelBlock(b.get());
-                return b;
-            }));
+                std::promise<std::shared_ptr<ParallelBlock>> p;
+                p.set_value(b);
+                pb.block = p.get_future();
+            }
+            std::lock_guard<std::mutex> lg(m_writeLock);
+            m_pendingBlocks.push_back(std::move(pb));
         } catch (...) {
-            // std::async throws if a worker thread can't be started (e.g. heavy
-            // thread pressure when many controller uploads run at once).  Compress
-            // inline instead and hand back an already-satisfied future so ordering
-            // and byte accounting are unchanged.
-            compressParallelBlock(b.get());
-            std::promise<std::shared_ptr<ParallelBlock>> p;
-            p.set_value(b);
-            m_pendingBlocks.push_back(p.get_future());
+            // The block never made it into the queue: give back its slot, or a
+            // caller that carries on after the exception (parallel_for swallows
+            // it) would wait forever for a write that never comes.
+            {
+                std::lock_guard<std::mutex> lg(m_writeLock);
+                m_inFlightBlocks--;
+                m_inFlightBytes -= blockBytes;
+            }
+            m_spaceCv.notify_one();
+            throw;
         }
+        m_writeCv.notify_one();
         m_curFrameInBlock = 0;
     }
     void addFrameParallel(uint32_t frame, const uint8_t* data) {
@@ -1690,12 +1852,15 @@ public:
                 clevel = 0;
             }
             m_curBlockLevel = clevel;
+            // Size the block for all its frames up front (the first block holds
+            // 10); only the last block can outgrow it.
+            m_curRaw = m_rawPool.get((size_t)std::max<uint32_t>(m_framesPerBlock, 10) * frameBytes());
         }
         if (m_file->m_sparseRanges.empty()) {
-            m_curRaw.insert(m_curRaw.end(), data, data + m_file->getChannelCount());
+            m_curRaw.append(data, m_file->getChannelCount());
         } else {
             for (auto& a : m_file->m_sparseRanges) {
-                m_curRaw.insert(m_curRaw.end(), &data[a.first], &data[a.first] + a.second);
+                m_curRaw.append(&data[a.first], a.second);
             }
         }
         m_curFrameInBlock++;
@@ -1707,10 +1872,28 @@ public:
         if (m_curFrameInBlock) {
             submitCurrentBlock();
         }
-        while (!m_pendingBlocks.empty()) {
-            writeOldestBlock();
+        drainWrites();
+        m_rawPool.clear();
+        m_compPool.clear();
+        if (m_writeError) {
+            // Surface a failed block (e.g. out of memory) to V2FSEQFile, which
+            // reports it through writeFailed().
+            std::exception_ptr e = m_writeError;
+            m_writeError = nullptr;
+            std::rethrow_exception(e);
         }
         V2CompressedHandler::finalize();
+    }
+    // Bytes one frame adds to a block: its sparse ranges, or every channel.
+    size_t frameBytes() const {
+        if (m_file->m_sparseRanges.empty()) {
+            return m_file->getChannelCount();
+        }
+        size_t n = 0;
+        for (const auto& a : m_file->m_sparseRanges) {
+            n += a.second;
+        }
+        return n;
     }
 
     virtual void addFrame(uint32_t frame, const uint8_t* data) override {
@@ -1818,9 +2001,25 @@ public:
     uint32_t m_blocksStarted = 0;
     uint32_t m_curBlockStartFrame = 0;
     int m_curBlockLevel = 2;
+    ByteBuf m_curRaw;
+    // Declared before m_pendingBlocks so that, if the handler is destroyed
+    // without finalize(), the futures finish (and stop using the pools) first.
+    BufferPool m_rawPool;
+    BufferPool m_compPool;
+    // Guards the queue, the in-flight counts and m_writerStop.
+    std::mutex m_writeLock;
+    std::condition_variable m_writeCv; // a block was queued, or stop
+    std::condition_variable m_spaceCv; // a block was written
+    std::deque<PendingBlock> m_pendingBlocks;
+    int m_inFlightBlocks = 0;
     size_t m_inFlightBytes = 0;
-    std::vector<uint8_t> m_curRaw;
-    std::deque<std::future<std::shared_ptr<ParallelBlock>>> m_pendingBlocks;
+    bool m_writerStop = false;
+    bool m_writerStarted = false;
+    std::thread m_writer;
+    // Touched only by whichever thread writes blocks; read by the adding thread
+    // once the writer has been joined.
+    std::exception_ptr m_writeError;
+    std::atomic<bool> m_abandonWrites{ false };
 
     // Block-parallel read state (see bulkConfigure).  m_bulkWorkers == 0 selects
     // the serial streaming path, which is what ReadPattern::Streaming - the
@@ -1906,6 +2105,10 @@ public:
 
             if (m_outBuffer != nullptr) {
                 inflate(m_stream, Z_SYNC_FLUSH);
+                // corrupt data leaves the rest of the block unwritten; blank it, as the zstd path does
+                if (m_stream->total_out < m_outBufferSize) {
+                    memset(m_outBuffer + m_stream->total_out, 0, m_outBufferSize - m_stream->total_out);
+                }
             }
             inflateEnd(m_stream);
             free(m_stream);
@@ -2099,6 +2302,29 @@ V2FSEQFile::V2FSEQFile(const std::string& fn, CompressionType ct, int cl) :
 
     createHandler();
 }
+void V2FSEQFile::fitSparseRangesToHeader(std::vector<std::pair<uint32_t, uint32_t>>& ranges) {
+    if (ranges.size() <= 255) {
+        return;
+    }
+    std::sort(ranges.begin(), ranges.end());
+    while (ranges.size() > 255) {
+        size_t best = 1;
+        uint32_t bestGap = UINT32_MAX;
+        for (size_t i = 1; i < ranges.size(); ++i) {
+            uint32_t prevEnd = ranges[i - 1].first + ranges[i - 1].second;
+            uint32_t gap = ranges[i].first > prevEnd ? ranges[i].first - prevEnd : 0;
+            if (gap < bestGap) {
+                bestGap = gap;
+                best = i;
+            }
+        }
+        auto& prev = ranges[best - 1];
+        uint32_t end = std::max(prev.first + prev.second, ranges[best].first + ranges[best].second);
+        prev.second = end - prev.first;
+        ranges.erase(ranges.begin() + best);
+    }
+}
+
 void V2FSEQFile::writeHeader() {
     if (!m_sparseRanges.empty()) {
         //make sure the sparse ranges fit, and then
@@ -2113,6 +2339,9 @@ void V2FSEQFile::writeHeader() {
             }
         }
         m_sparseRanges = newRanges;
+        if (m_seqVersionMinor < 3) {
+            fitSparseRangesToHeader(m_sparseRanges);
+        }
         if (!m_sparseRanges.empty()) {
             m_seqChannelCount = 0;
             for (auto& a : m_sparseRanges) {
@@ -2126,10 +2355,28 @@ void V2FSEQFile::writeHeader() {
 
     uint16_t maxBlocks = m_handler->computeMaxBlocks(m_allowExtendedBlocks ? 4095 : 255) & 0xFFF;
 
+    // A table longer than the header can count goes whole into an 'SR' block.  The
+    // header keeps the first 255 so readers that predate 'SR' still play those channels.
+    std::erase_if(m_variableHeaders, [](const VariableHeader& vh) { return vh.code[0] == 'S' && vh.code[1] == 'R'; });
+    size_t headerRanges = m_sparseRanges.size();
+    if (headerRanges > 255) {
+        headerRanges = 255;
+        VariableHeader sr;
+        sr.code[0] = 'S';
+        sr.code[1] = 'R';
+        sr.extendedData = true;
+        sr.data.resize(m_sparseRanges.size() * V2FSEQ_SPARSE_RANGE_SIZE);
+        for (size_t i = 0; i < m_sparseRanges.size(); i++) {
+            write3ByteUInt(&sr.data[i * V2FSEQ_SPARSE_RANGE_SIZE], m_sparseRanges[i].first);
+            write3ByteUInt(&sr.data[i * V2FSEQ_SPARSE_RANGE_SIZE + 3], m_sparseRanges[i].second);
+        }
+        m_variableHeaders.push_back(sr);
+    }
+
     // Compute headerSize to include the header, compression blocks and sparse ranges
     int headerSize = V2FSEQ_HEADER_SIZE;
     headerSize += maxBlocks * V2FSEQ_COMPRESSION_BLOCK_SIZE;
-    headerSize += m_sparseRanges.size() * V2FSEQ_SPARSE_RANGE_SIZE;
+    headerSize += headerRanges * V2FSEQ_SPARSE_RANGE_SIZE;
 
     // Channel data offset is the headerSize plus size of variable headers
     // Round to a product of 4 for better memory alignment
@@ -2176,7 +2423,9 @@ void V2FSEQFile::writeHeader() {
     write2ByteUInt(&header[4], m_seqChanDataOffset);
 
     // File format version - 2 bytes
-    header[6] = m_seqVersionMinor;
+    // 2.3 only changes how the sparse ranges are stored, so a file that doesn't
+    // need it is marked 2.2 and older readers take it without complaint.
+    header[6] = (m_seqVersionMinor >= 3 && headerRanges == m_sparseRanges.size()) ? 2 : m_seqVersionMinor;
     header[7] = m_seqVersionMajor;
 
     // Computed header length - 2 bytes
@@ -2195,7 +2444,7 @@ void V2FSEQFile::writeHeader() {
     // Number of blocks in compressed channel data (should be 0 if not compressed) - 1 byte, lower 8 bits
     header[21] = maxBlocks & 0xFF;
     // Number of ranges in sparse range index - 1 byte
-    header[22] = m_sparseRanges.size();
+    header[22] = headerRanges;
     // Flags (unused & reserved, should be 0) - 1 byte
     header[23] = 0;
 
@@ -2213,9 +2462,9 @@ void V2FSEQFile::writeHeader() {
 
     // Sparse ranges
     // 6 byte size (3 byte value + 3 byte value)
-    for (auto& a : m_sparseRanges) {
-        write3ByteUInt(&header[writePos], a.first);
-        write3ByteUInt(&header[writePos + 3], a.second);
+    for (size_t i = 0; i < headerRanges; i++) {
+        write3ByteUInt(&header[writePos], m_sparseRanges[i].first);
+        write3ByteUInt(&header[writePos + 3], m_sparseRanges[i].second);
         writePos += V2FSEQ_SPARSE_RANGE_SIZE;
     }
 
@@ -2280,7 +2529,7 @@ V2FSEQFile::V2FSEQFile(const std::string& fn, FILE* file, const std::vector<uint
     m_compressionType(none),
     m_allowExtendedBlocks(false),
     m_handler(nullptr) {
-    if (m_seqVersionMajor == 2 && m_seqVersionMinor > 2) {
+    if (m_seqVersionMajor == 2 && m_seqVersionMinor > 3) {
         LogErr(VB_SEQUENCE, "Unknown minor version: %d.  FSEQ may not load properly.\n", m_seqVersionMinor);
     }
 
@@ -2411,6 +2660,23 @@ V2FSEQFile::V2FSEQFile(const std::string& fn, FILE* file, const std::vector<uint
         // 6 byte size each (3 byte firstChannel + 3 byte length)
         // header[22] is the "sparse range count" field
         int numRanges = header[22];
+        // Writers before 2.3 stored tables of more than 255 ranges with only the low
+        // byte of the count.  Take the count implied by the header size (bytes 8-9) when
+        // its low byte matches, the table fits in the header, and the ranges add up to
+        // the channel count.
+        int tableEnd = read2ByteUInt(&header[8]);
+        if (tableEnd > readPos + numRanges * V2FSEQ_SPARSE_RANGE_SIZE && tableEnd <= (int)header.size() &&
+            (tableEnd - readPos) % V2FSEQ_SPARSE_RANGE_SIZE == 0) {
+            int fullRanges = (tableEnd - readPos) / V2FSEQ_SPARSE_RANGE_SIZE;
+            uint64_t total = 0;
+            for (int i = 0; i < fullRanges; i++) {
+                total += read3ByteUInt(&header[readPos + i * V2FSEQ_SPARSE_RANGE_SIZE + 3]);
+            }
+            if ((fullRanges & 0xFF) == numRanges && total == m_seqChannelCount) {
+                LogInfo(VB_SEQUENCE, "FSEQ header range count %d is the low byte of %d, using %d.\n", numRanges, fullRanges, fullRanges);
+                numRanges = fullRanges;
+            }
+        }
         if (readPos + numRanges * V2FSEQ_SPARSE_RANGE_SIZE > (int)header.size()) {
             LogErr(VB_SEQUENCE, "FSEQ header claims %d sparse ranges but only has room for %d.  File is truncated or corrupt.\n",
                    numRanges, ((int)header.size() - readPos) / V2FSEQ_SPARSE_RANGE_SIZE);
@@ -2441,6 +2707,27 @@ V2FSEQFile::V2FSEQFile(const std::string& fn, FILE* file, const std::vector<uint
         // This will loop and continue reading until it hits padding or m_seqChanDataOffset
         // As long as readPos == headerSize prior to this call, the read is a success
         parseVariableHeaders(header, readPos);
+
+        // 2.3+: the whole table when it is longer than the 255 the header can count.
+        // Only take it when it extends the header's table and covers the channel count,
+        // so a stale copy carried along by an older writer is ignored.
+        auto sr = std::find_if(m_variableHeaders.begin(), m_variableHeaders.end(),
+                               [](const VariableHeader& vh) { return vh.code[0] == 'S' && vh.code[1] == 'R'; });
+        if (sr != m_variableHeaders.end()) {
+            std::vector<std::pair<uint32_t, uint32_t>> ranges;
+            uint64_t total = 0;
+            for (size_t pos = 0; pos + V2FSEQ_SPARSE_RANGE_SIZE <= sr->data.size(); pos += V2FSEQ_SPARSE_RANGE_SIZE) {
+                ranges.emplace_back(read3ByteUInt(&sr->data[pos]), read3ByteUInt(&sr->data[pos + 3]));
+                total += ranges.back().second;
+            }
+            if (sr->data.size() % V2FSEQ_SPARSE_RANGE_SIZE == 0 && ranges.size() > 255 && m_sparseRanges.size() == 255 &&
+                std::equal(m_sparseRanges.begin(), m_sparseRanges.end(), ranges.begin()) && total == m_seqChannelCount) {
+                m_sparseRanges = std::move(ranges);
+            } else {
+                LogErr(VB_SEQUENCE, "FSEQ extended sparse range block does not match the header, using the %d ranges in the header.\n", (int)m_sparseRanges.size());
+            }
+            m_variableHeaders.erase(sr);
+        }
     }
 
     createHandler();
@@ -2554,14 +2841,32 @@ FrameData* V2FSEQFile::getFrame(uint32_t frame) {
 }
 void V2FSEQFile::addFrame(uint32_t frame,
                           const uint8_t* data) {
-    if (m_handler != nullptr) {
-        m_handler->addFrame(frame, data);
+    if (m_handler != nullptr && !m_writeFailed) {
+        try {
+            m_handler->addFrame(frame, data);
+        } catch (const std::exception& e) {
+            LogErr(VB_SEQUENCE, "Error adding frame %d to %s: %s\n", (int)frame, m_filename.c_str(), e.what());
+            m_writeFailed = true;
+        } catch (...) {
+            LogErr(VB_SEQUENCE, "Error adding frame %d to %s\n", (int)frame, m_filename.c_str());
+            m_writeFailed = true;
+        }
     }
 }
 
 void V2FSEQFile::finalize() {
-    if (m_handler != nullptr) {
-        m_handler->finalize();
+    // After a failure the handler is left for its destructor to clean up: the
+    // file can't be completed, and its state may be part way through a frame.
+    if (m_handler != nullptr && !m_writeFailed) {
+        try {
+            m_handler->finalize();
+        } catch (const std::exception& e) {
+            LogErr(VB_SEQUENCE, "Error finishing %s: %s\n", m_filename.c_str(), e.what());
+            m_writeFailed = true;
+        } catch (...) {
+            LogErr(VB_SEQUENCE, "Error finishing %s\n", m_filename.c_str());
+            m_writeFailed = true;
+        }
     }
     FSEQFile::finalize();
 }

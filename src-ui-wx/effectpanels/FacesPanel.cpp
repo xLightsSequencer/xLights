@@ -99,6 +99,17 @@ wxWindow* FacesPanel::BuildMouthMovements(wxWindow* parentWin, wxSizer* sizer) {
         UpdateMouthMovementEnable();
         e.Skip();
     });
+    // Right-click "Bulk Edit" on a radio switches all selected Faces effects to that source.
+    _radioPhoneme->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) {
+        ShowExclusiveSourceBulkEditMenu(this, _radioPhoneme, _phonemeChoice, "Faces",
+                                        "E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack",
+                                        [this]() { UpdateMouthMovementEnable(); });
+    });
+    _radioTiming->Bind(wxEVT_RIGHT_DOWN, [this](wxMouseEvent&) {
+        ShowExclusiveSourceBulkEditMenu(this, _radioTiming, _timingTrackChoice, "Faces",
+                                        "E_CHOICE_Faces_TimingTrack", "E_CHOICE_Faces_Phoneme",
+                                        [this]() { UpdateMouthMovementEnable(); });
+    });
 
     return _phonemeChoice;
 }
@@ -153,6 +164,13 @@ void FacesPanel::ValidateWindow() {
 
 void FacesPanel::SetDefaultParameters() {
     JsonEffectPanel::SetDefaultParameters();
+    // The metadata default "Default" is not listed when the model has faces;
+    // fall back to the first face rather than keeping the previous selection.
+    auto* faceChoice = dynamic_cast<wxChoice*>(
+        wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
+    if (faceChoice != nullptr && faceChoice->GetCount() > 0 && faceChoice->FindString("Default") == wxNOT_FOUND) {
+        faceChoice->SetSelection(0);
+    }
     if (_radioPhoneme) _radioPhoneme->SetValue(true);
     if (_radioTiming) _radioTiming->SetValue(false);
     if (_phonemeChoice) _phonemeChoice->SetStringSelection("AI");
@@ -161,6 +179,21 @@ void FacesPanel::SetDefaultParameters() {
     }
     if (_transparentBlackCheck) _transparentBlackCheck->SetValue(false);
     UpdateMouthMovementEnable();
+}
+
+// Same exclusive pair as the State panel: only one of Phoneme / TimingTrack is stored.
+// Leaving both would make the phoneme win the mouth shape while "suppress when not
+// singing" still follows the timing track.
+bool FacesPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId == "ID_CHOICE_Faces_Phoneme") {
+        BulkEditSetExclusiveSetting("Faces", "E_CHOICE_Faces_Phoneme", value, "E_CHOICE_Faces_TimingTrack");
+        return true;
+    }
+    if (rawId == "ID_CHOICE_Faces_TimingTrack") {
+        BulkEditSetExclusiveSetting("Faces", "E_CHOICE_Faces_TimingTrack", value, "E_CHOICE_Faces_Phoneme");
+        return true;
+    }
+    return false;
 }
 
 void FacesPanel::PopulateLyricTimingTracks() {
@@ -193,12 +226,13 @@ void FacesPanel::SetPanelStatus(Model* cls) {
     // dynamicOptions:"timingTracks" — Faces has none of those.
     JsonEffectPanel::SetPanelStatus(cls);
 
-    // Append the "Default" (and optional "Rendered") special entries to the
-    // face-definition choice, matching legacy panel behavior.
+    // "Default" means "the first face definition", so it is only offered when
+    // there are none; otherwise a new effect gets the first real face.
     auto* faceChoice = dynamic_cast<wxChoice*>(
         wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
     if (faceChoice != nullptr) {
         wxString selection = faceChoice->GetStringSelection();
+        bool hasFaces = faceChoice->GetCount() > 0;
 
         // Submodel falls back to its parent model (matches old behavior).
         Model* m = cls;
@@ -229,7 +263,7 @@ void FacesPanel::SetPanelStatus(Model* cls) {
             if (s == "Default") hasDefault = true;
             if (s == "Rendered") hasRendered = true;
         }
-        if (!hasDefault) faceChoice->Append("Default");
+        if (!hasFaces && !hasDefault) faceChoice->Append("Default");
         if (addRender && !hasRendered) faceChoice->Append("Rendered");
 
         if (!selection.empty() && faceChoice->SetStringSelection(selection)) {

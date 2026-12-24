@@ -17,6 +17,7 @@
 #include "XmlSerializeFunctions.h"
 #include "DimmingCurve.h"
 #include "UtilFunctions.h"
+#include "../utils/LayoutObjectId.h"
 #include "../models/ArchesModel.h"
 #include "../models/CandyCaneModel.h"
 #include "../models/ChannelBlockModel.h"
@@ -43,11 +44,23 @@
 #include "../models/DMX/DmxColorAbilityCMY.h"
 #include "../models/DMX/DmxColorAbilityRGB.h"
 #include "../models/DMX/DmxColorAbilityWheel.h"
+#include "../models/DMX/DmxPrismAbility.h"
 #include "../models/DMX/DmxPresetAbility.h"
 #include "../models/DMX/DmxDimmerAbility.h"
+#include "../models/DMX/DmxOpticsAbility.h"
+#include "../models/DMX/DmxGoboAbility.h"
+#include "../models/DMX/DmxGoboImages.h"
 #include "../models/DMX/DmxShutterAbility.h"
 #include "../models/DMX/DmxFloodArea.h"
 #include "../models/DMX/DmxFloodlight.h"
+#include "../models/DMX/DmxFountain.h"
+#include "../models/DMX/DmxColdSpark.h"
+#include "../models/DMX/DmxFlame.h"
+#include "../models/DMX/DmxCO2.h"
+#include "../models/DMX/DmxSmoke.h"
+#include "../models/DMX/DmxSnow.h"
+#include "../models/DMX/DmxBubble.h"
+#include "../models/DMX/DmxLightBar.h"
 #include "../models/DMX/DmxGeneral.h"
 #include "../models/DMX/DmxImage.h"
 #include "../models/DMX/DmxMovingHeadAdv.h"
@@ -61,11 +74,31 @@
 #include "../render/UICallbacks.h"
 #include "../utils/string_utils.h"
 #include "../utils/FileUtils.h"
+#include <algorithm>
 #include <cstring>
+#include <map>
 #include <set>
 #include <string_view>
+#include <vector>
 
 using namespace XmlSerialize;
+
+// Face/state definitions read from a model file being imported, added under
+// cleaned names so one with a '/' or ',' can still be picked in an effect.
+// `read` holds every definition of that kind in the file, those with the same
+// name already merged. Each is merged into the one of its name already there,
+// as a layout load does; a cleaned name never takes a name the file or the
+// model already uses, so only two different names that clean the same get -2.
+static void AddImportedDefinitions(const ModelManager& mm, const std::string& kind, const FaceStateData& read, FaceStateData& into) {
+    for (const auto& [name, def] : read) {
+        const std::string clean = mm.CleanImportedName(kind, name, true,
+                                                       [&](const std::string& n) { return into.count(n) > 0 || read.count(n) > 0; });
+        auto& target = into[clean];
+        for (const auto& [key, value] : def) {
+            target[key] = value;
+        }
+    }
+}
 
 // Helper to read an attribute, falling back to a legacy attribute name
 static std::string GetAttrWithLegacyFallback(pugi::xml_node node, const char* newAttr, const char* legacyAttr, const char* defaultVal = "") {
@@ -88,12 +121,35 @@ static long ReadAttrWithParmFallback(pugi::xml_node node, const char* newAttr, c
     return std::strtol(node.attribute(parmAttr).as_string(defaultVal), nullptr, 10);
 }
 
+// Counts and dimensions are divisors and allocation sizes in the models, so a zero or negative value in a corrupt file must not reach them
+static long ReadPositiveAttrWithParmFallback(pugi::xml_node node, const char* newAttr, const char* parmAttr, const char* defaultVal) {
+    return std::max(1L, ReadAttrWithParmFallback(node, newAttr, parmAttr, defaultVal));
+}
+
+// Colour channels are unsigned in the models, so a negative value must not wrap around to a huge channel number
+static int ReadChannelAttr(pugi::xml_node node, const char* attr, int defaultVal) {
+    return std::max(0, node.attribute(attr).as_int(defaultVal));
+}
+
+// Every model allocates a coordinate per light per node, so an absurd value in a corrupt file would exhaust memory
+static int ReadLightsPerNodeAttr(pugi::xml_node node) {
+    return (int)std::min(1000L, ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::LightsPerNodeAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+}
+
 // Helper to read an integer attribute, falling back to a legacy attribute name
 static int ReadIntAttrWithLegacyFallback(pugi::xml_node node, const char* newAttr, const char* legacyAttr, int defaultVal) {
     if (!node.attribute(newAttr).empty()) {
         return node.attribute(newAttr).as_int(defaultVal);
     }
     return node.attribute(legacyAttr).as_int(defaultVal);
+}
+
+// True when the model node was written before the 2026.04 serializer, whose files can omit
+// attributes whose missing-value default differs from the current one. Versions are
+// "YYYY.NN[.x]" so a string compare orders them.
+static bool IsPre2026Serializer(pugi::xml_node node) {
+    std::string_view ver = node.attribute(XmlNodeKeys::xlightsVersionAttr).as_string();
+    return ver.empty() || ver < "2026.04";
 }
 
 static void SetAttr(pugi::xml_node node, const char* name, const std::string& value) {
@@ -147,14 +203,34 @@ static void MigrateDmxMovingHead3D(pugi::xml_node node) {
     MigrateFlatDmxMotors(node);
 }
 
+// Before the 2020 DMX split every DMX fixture was DisplayAs="DMX" with the real
+// type carried in DmxStyle. Old vendor .xmodel downloads still use this form.
+static void MigrateLegacyDmx(pugi::xml_node node) {
+    std::string_view style = node.attribute(XmlNodeKeys::DmxStyleAttribute).as_string();
+    if (style == "Flood Light") {
+        SetAttr(node, XmlNodeKeys::DisplayAsAttribute, XmlNodeKeys::DmxFloodlightType);
+    } else if (style == "Skulltronix Skull") {
+        SetAttr(node, XmlNodeKeys::DisplayAsAttribute, XmlNodeKeys::DmxSkullType);
+    } else {
+        SetAttr(node, XmlNodeKeys::DisplayAsAttribute, XmlNodeKeys::DmxMovingHeadType);
+        MigrateFlatDmxMotors(node);
+    }
+}
+
 void XmlDeserializingModelFactory::MigrateLegacyModelNode(pugi::xml_node node) {
-    if (std::string_view(node.attribute(XmlNodeKeys::DisplayAsAttribute).as_string()) == "DmxMovingHead3D") {
+    std::string_view type = node.attribute(XmlNodeKeys::DisplayAsAttribute).as_string();
+    if (type == "DmxMovingHead3D") {
         MigrateDmxMovingHead3D(node);
+    } else if (type == "DMX") {
+        MigrateLegacyDmx(node);
+    } else if (type == XmlNodeKeys::DmxMovingHeadType) {
+        MigrateFlatDmxMotors(node);
     }
 }
 
 Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     MigrateLegacyModelNode(node);
+    UpgradeLegacyScreenLocationNode(node, modelManager.GetPreviewWidth(), modelManager.GetPreviewHeight());
     std::string type = node.attribute(XmlNodeKeys::DisplayAsAttribute).as_string("DisplayAs Missing");
 
     if (type.empty()) {
@@ -184,6 +260,22 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         model = DeserializeDmxFloodArea(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxFloodlightType) {
         model = DeserializeDmxFloodlight(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxFountainType) {
+        model = DeserializeDmxFountain(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxColdSparkType) {
+        model = DeserializeDmxColdSpark(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxFlameType) {
+        model = DeserializeDmxFlame(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxCO2Type) {
+        model = DeserializeDmxCO2(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxSmokeType) {
+        model = DeserializeDmxSmoke(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxSnowType) {
+        model = DeserializeDmxSnow(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxBubbleType) {
+        model = DeserializeDmxBubble(node, modelManager, importing);
+    } else if (type == XmlNodeKeys::DmxLightBarType) {
+        model = DeserializeDmxLightBar(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxGeneralType || node_name == "dmxgeneral") {
         model = DeserializeDmxGeneral(node, modelManager, importing);
     } else if (type == XmlNodeKeys::DmxServoType || node_name == "dmxservo") {
@@ -227,6 +319,8 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
         throw std::runtime_error("Unknown model type: " + type);
     }
 
+    FinishLegacyScreenLocationUpgrade(model, node, modelManager.GetPreviewWidth(), modelManager.GetPreviewHeight());
+
     // Apply real-world dimensions after Setup() has initialized RenderWi/RenderHt.
     // This must happen here rather than in DeserializeCommonModelChildElements because
     // SetMWidth/SetMHeight divide by (RenderWi-1) / (RenderHt-1), and those values are
@@ -240,6 +334,18 @@ Model* XmlDeserializingModelFactory::Deserialize(pugi::xml_node node, ModelManag
             float depth  = dimNode.attribute(XmlNodeKeys::DimDepthAttribute).as_float(0);
             model->ApplyDimensions(units, width, height, depth);
             modelManager.SetUsedRuler();
+        }
+    }
+
+    // A model saved by a version that packed its strings has its string start channels rewritten to where those
+    // strings were: an imported one here, any other once ModelManager::RecalcStartChannels has worked out every
+    // model's channels. A record with no SourceVersion is that old only when it comes from a file, so an import
+    // counts it here and the layout load and base show folder merge mark it themselves.
+    pugi::xml_attribute sourceVersion = node.attribute(XmlNodeKeys::xlightsVersionAttr);
+    if (model != nullptr && (sourceVersion || importing) && Model::SavedBeforeIndivStringsPlaced(sourceVersion.as_string())) {
+        model->SetSavedBeforeIndivStringsPlaced();
+        if (importing && model->MigratePackedIndivStrings()) {
+            model->UpdateChannels();
         }
     }
 
@@ -291,11 +397,48 @@ void XmlDeserializingModelFactory::DeserializeControllerConnection(Model* model,
     cc.UpdateProperty(CtrlProps::USE_SMART_REMOTE, cc.GetSmartRemote());
 }
 
+// Every model name in the model file `node` is part of: the models of a
+// <models> file (or the file's one model) and the shadow and associated
+// models each of them brings, as the import reads them all.
+static void AddModelNamesInFile(pugi::xml_node m, std::set<std::string>& names) {
+    names.insert(Trim(m.attribute("name").as_string()));
+    for (pugi::xml_node c = m.first_child(); c; c = c.next_sibling()) {
+        if (c.type() == pugi::node_element &&
+            (strcasecmp(c.name(), "shadowmodels") == 0 || strcasecmp(c.name(), "associatedmodels") == 0)) {
+            for (pugi::xml_node s = c.first_child(); s; s = s.next_sibling()) {
+                if (s.type() == pugi::node_element) {
+                    AddModelNamesInFile(s, names);
+                }
+            }
+        }
+    }
+}
+
+static std::set<std::string> ModelNamesInFile(pugi::xml_node node) {
+    std::set<std::string> names;
+    pugi::xml_node root = node.root().first_child();
+    while (root && root.type() != pugi::node_element) {
+        root = root.next_sibling();
+    }
+    if (std::string_view(root.name()) == "models") {
+        for (pugi::xml_node m = root.first_child(); m; m = m.next_sibling()) {
+            if (m.type() == pugi::node_element) {
+                AddModelNamesInFile(m, names);
+            }
+        }
+    } else if (root) {
+        AddModelNamesInFile(root, names);
+    }
+    names.erase("");
+    return names;
+}
+
 void XmlDeserializingModelFactory::DeserializeBaseObjectAttributes(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing) {
-    std::string name = Trim(node.attribute("name").as_string());
+    const std::string fileName = node.attribute("name").as_string();
+    std::string name = Trim(fileName);
     if (importing)
     {
-        name = modelManager.GenerateModelName(name);
+        name = modelManager.NameImportedModel(node, fileName, ModelNamesInFile(node));
         model->SetLayoutGroup("Unassigned", true);
     } else {
         model->SetLayoutGroup(node.attribute(XmlNodeKeys::LayoutGroupAttribute).as_string("Unassigned"), true);
@@ -303,6 +446,8 @@ void XmlDeserializingModelFactory::DeserializeBaseObjectAttributes(Model* model,
     model->SetName(name);
     model->SetActive(node.attribute(XmlNodeKeys::ActiveAttribute).as_int(1));
     model->SetFromBase(node.attribute(XmlNodeKeys::FromBaseAttribute).as_int(0));
+    // An imported model is a new record; ModelManager gives it an id when it is added.
+    model->SetObjectId(importing ? std::string() : LayoutObjectId::Read(node));
 }
 
 void XmlDeserializingModelFactory::DeserializeCommonModelAttributes(Model* model, pugi::xml_node node, ModelManager& modelManager, bool importing) {
@@ -322,6 +467,8 @@ void XmlDeserializingModelFactory::DeserializeCommonModelAttributes(Model* model
     model->SetStringType(node.attribute(XmlNodeKeys::StringTypeAttribute).as_string("RGB Nodes"));
     model->SetLowDefFactor(node.attribute(XmlNodeKeys::LowDefinitionAttribute).as_int(100));
     model->SetShadowModelFor(node.attribute(XmlNodeKeys::ShadowModelAttribute).as_string(""), false);
+    model->SetMotionParent(node.attribute(XmlNodeKeys::MotionParentAttribute).as_string(""),
+                           node.attribute(XmlNodeKeys::MotionParentPartAttribute).as_string(""));
     model->SetTransparency(node.attribute(XmlNodeKeys::TransparencyAttribute).as_int(0));
     model->SetBlackTransparency(node.attribute(XmlNodeKeys::BTransparencyAttribute).as_int(0));
     model->SetDescription(node.attribute(XmlNodeKeys::DescriptionAttribute).as_string());
@@ -414,27 +561,55 @@ void XmlDeserializingModelFactory::DeserializeCommonModelChildElements(Model* mo
         }
     }
 
+    // An imported file's names can be cleaned as they are read, so everything
+    // that refers to them by name waits until all of them are known: faces and
+    // states are gathered and added once, groups are added last.
+    std::set<std::string> fileSubModelNames;
+    std::map<std::string, std::string> subModelNames;
+    FaceStateData importedFaces;
+    FaceStateData importedStates;
+    bool hasImportedFaces = false;
+    bool hasImportedStates = false;
+    std::vector<pugi::xml_node> importedGroups;
+    if (importing) {
+        for (pugi::xml_node c = node.first_child(); c; c = c.next_sibling()) {
+            if (std::string_view(c.name()) == "subModel") {
+                fileSubModelNames.insert(Trim(c.attribute(XmlNodeKeys::NameAttribute).as_string()));
+            }
+        }
+    }
+
     pugi::xml_node f = node.first_child();
     while (f) {
         std::string_view fname = f.name();
         if ("faceInfo" == fname) {
-            FaceStateData newFaceInfo(model->GetFaceInfo());
-            XmlSerialize::DeserializeFaceInfo(f, newFaceInfo);
-            model->SetFaceInfo(newFaceInfo);
-            model->UpdateFaceInfoNodes();
+            if (importing) {
+                XmlSerialize::DeserializeFaceInfo(f, importedFaces);
+                hasImportedFaces = true;
+            } else {
+                FaceStateData newFaceInfo(model->GetFaceInfo());
+                XmlSerialize::DeserializeFaceInfo(f, newFaceInfo);
+                model->SetFaceInfo(newFaceInfo);
+                model->UpdateFaceInfoNodes();
+            }
         } else if ("stateInfo" == fname) {
-            FaceStateData newStateInfo(model->GetStateInfo());
-            XmlSerialize::DeserializeStateInfo(f, newStateInfo);
-            model->SetStateInfo(newStateInfo);
-            model->UpdateStateInfoNodes();
+            if (importing) {
+                XmlSerialize::DeserializeStateInfo(f, importedStates);
+                hasImportedStates = true;
+            } else {
+                FaceStateData newStateInfo(model->GetStateInfo());
+                XmlSerialize::DeserializeStateInfo(f, newStateInfo);
+                model->SetStateInfo(newStateInfo);
+                model->UpdateStateInfoNodes();
+            }
         } else if (XmlNodeKeys::DimmingCurveName == fname) {
             DeserializeDimmingCurve(model, f);
         } else if ("subModel" == fname) {
-            DeserializeSubModel(model, f);
+            DeserializeSubModel(model, f, importing, fileSubModelNames, subModelNames);
         } else if ("modelGroup" == fname && importing) {
             std::string gname = f.attribute("name").as_string();
             if (selectedGroups.count(gname)) {
-                model->AddModelGroups(f, model->GetName(), merge, showPopup);
+                importedGroups.push_back(f);
             }
         } else if (strcasecmp(f.name(), "shadowmodels") == 0 && importing) {
             model->ImportExtraModels(f, modelManager, "Unassigned");
@@ -462,6 +637,25 @@ void XmlDeserializingModelFactory::DeserializeCommonModelChildElements(Model* mo
         }
         f = f.next_sibling();
     }
+
+    if (importing) {
+        if (hasImportedFaces) {
+            FaceStateData newFaceInfo(model->GetFaceInfo());
+            AddImportedDefinitions(modelManager, "Face", importedFaces, newFaceInfo);
+            model->SetFaceInfo(newFaceInfo);
+            model->UpdateFaceInfoNodes();
+        }
+        if (hasImportedStates) {
+            FaceStateData newStateInfo(model->GetStateInfo());
+            AddImportedDefinitions(modelManager, "State", importedStates, newStateInfo);
+            model->SetStateInfo(newStateInfo);
+            model->UpdateStateInfoNodes();
+        }
+        modelManager.NoteImportedSubModelNames(node.attribute("name").as_string(), subModelNames);
+        for (const auto& g : importedGroups) {
+            modelManager.AddModelGroups(g, model->GetName(), subModelNames, merge, showPopup);
+        }
+    }
 }
 void XmlDeserializingModelFactory::DeserializeDimmingCurve(Model* model, pugi::xml_node node) {
     std::map<std::string, std::map<std::string, std::string>> dimmingInfo;
@@ -479,12 +673,21 @@ void XmlDeserializingModelFactory::DeserializeDimmingCurve(Model* model, pugi::x
     model->SetDimmingInfo(dimmingInfo);
 }
 
-void XmlDeserializingModelFactory::DeserializeSubModel(Model* model, pugi::xml_node node)
+void XmlDeserializingModelFactory::DeserializeSubModel(Model* model, pugi::xml_node node, bool importing,
+                                                       const std::set<std::string>& fileSubModelNames,
+                                                       std::map<std::string, std::string>& subModelNames)
 {
     // Use the shared parsing function from XmlSerializeFunctions
     auto smData = XmlSerialize::ParseSubModelNode(node);
     if (!smData) {
         return; // Invalid submodel node
+    }
+    if (importing) {
+        const std::string fileName = smData->name;
+        smData->name = model->GetModelManager().CleanImportedName("Submodel", fileName, true, [model, &fileSubModelNames](const std::string& n) {
+            return model->GetSubModel(n) != nullptr || fileSubModelNames.count(n) > 0;
+        });
+        subModelNames[fileName] = smData->name;
     }
 
     // Create the SubModel object
@@ -495,6 +698,10 @@ void XmlDeserializingModelFactory::DeserializeSubModel(Model* model, pugi::xml_n
         smData->isRanges,
         smData->bufferStyle
     );
+    // Read before AddSubmodel, which assigns one when it is missing or repeated.
+    if (!importing) {
+        sm->SetObjectId(LayoutObjectId::Read(node));
+    }
 
     model->AddSubmodel(sm);
 
@@ -564,11 +771,13 @@ void XmlDeserializingModelFactory::DeserializeSuperStrings(Model* model, pugi::x
 Model* XmlDeserializingModelFactory::DeserializeArches(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     ArchesModel* model = new ArchesModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumArches(ReadAttrWithParmFallback(node, XmlNodeKeys::NumArchesAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerArch(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerArchAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetLightsPerNode(ReadAttrWithParmFallback(node, XmlNodeKeys::LightsPerNodeAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumArches(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumArchesAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerArch(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerArchAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetLightsPerNode(ReadLightsPerNodeAttr(node));
     DeserializeThreePointScreenLocationAttributes(model, node);
-    model->SetZigZag(std::string_view(node.attribute(XmlNodeKeys::ZigZagAttribute).as_string()) == "true");
+    // Pre-2026 files omit ZigZag when never toggled and treated that as on; 2026.04+ omitted it when off
+    const char* zigZagDefault = IsPre2026Serializer(node) ? "true" : "false";
+    model->SetZigZag(std::string_view(node.attribute(XmlNodeKeys::ZigZagAttribute).as_string(zigZagDefault)) == "true");
     if (!node.attribute(XmlNodeKeys::HollowAttribute).empty()) { model->SetHollow(node.attribute(XmlNodeKeys::HollowAttribute).as_int(0)); }
     if (!node.attribute(XmlNodeKeys::GapAttribute).empty()) { model->SetGap(node.attribute(XmlNodeKeys::GapAttribute).as_int(0)); }
     if (HasAttrOrLegacy(node, XmlNodeKeys::ArcAttribute, XmlNodeKeys::CArcAttribute)) {
@@ -587,9 +796,9 @@ Model* XmlDeserializingModelFactory::DeserializeArches(pugi::xml_node node, Mode
 Model* XmlDeserializingModelFactory::DeserializeCandyCane(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     CandyCaneModel* model = new CandyCaneModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumCanes(ReadAttrWithParmFallback(node, XmlNodeKeys::NumCanesAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerCane(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerCaneAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetLightsPerNode(ReadAttrWithParmFallback(node, XmlNodeKeys::LightsPerNodeAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumCanes(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumCanesAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerCane(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerCaneAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetLightsPerNode(ReadLightsPerNodeAttr(node));
     DeserializeThreePointScreenLocationAttributes(model, node);
     model->SetReverse(std::string_view(node.attribute(XmlNodeKeys::CCReverseAttribute).as_string("false")) == "true");
     model->SetSticks(std::string_view(node.attribute(XmlNodeKeys::CCSticksAttribute).as_string("false")) == "true");
@@ -607,7 +816,7 @@ Model* XmlDeserializingModelFactory::DeserializeCandyCane(pugi::xml_node node, M
 Model* XmlDeserializingModelFactory::DeserializeChannelBlock(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     ChannelBlockModel* model = new ChannelBlockModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumChannels(ReadAttrWithParmFallback(node, XmlNodeKeys::NumChannelsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNumChannels(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumChannelsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
     DeserializeTwoPointScreenLocationAttributes(model, node);
     // Setup the model early to size the vector for number of colors
     model->Setup();
@@ -621,8 +830,8 @@ Model* XmlDeserializingModelFactory::DeserializeChannelBlock(pugi::xml_node node
 Model* XmlDeserializingModelFactory::DeserializeCircle(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     CircleModel* model = new CircleModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumCircleStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetCircleNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetNumCircleStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetCircleNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
     // convert old circle sizes to new Layer sizes setting - this also reverses the order
     std::string layer_sizes;
     std::string circleSizes = node.attribute(XmlNodeKeys::CircleSizesAttribute).as_string("");
@@ -633,7 +842,7 @@ Model* XmlDeserializingModelFactory::DeserializeCircle(pugi::xml_node node, Mode
     }
     model->DeserializeLayerSizes(layer_sizes, false);
     if (node.attribute("StartSide").empty()) {
-        model->SetIsBtoT(false);
+        model->SetStartSide("T");
     }
     model->SetCenterPercent(ReadAttrWithParmFallback(node, XmlNodeKeys::CenterPercentAttribute, XmlNodeKeys::Parm3Attribute, "0"));
     model->SetInsideOut(std::string_view(node.attribute(XmlNodeKeys::InsideOutAttribute).as_string("0")) == "1");
@@ -644,10 +853,12 @@ Model* XmlDeserializingModelFactory::DeserializeCircle(pugi::xml_node node, Mode
 Model* XmlDeserializingModelFactory::DeserializeCube(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     CubeModel* model = new CubeModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetCubeWidth(ReadAttrWithParmFallback(node, XmlNodeKeys::CubeWidthAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetCubeHeight(ReadAttrWithParmFallback(node, XmlNodeKeys::CubeHeightAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetCubeDepth(ReadAttrWithParmFallback(node, XmlNodeKeys::CubeDepthAttribute, XmlNodeKeys::Parm3Attribute, "1"));
-    model->SetCubeStrings(node.attribute(XmlNodeKeys::CubeStringsAttribute).as_int(1));
+    model->SetCubeWidth(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::CubeWidthAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetCubeHeight(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::CubeHeightAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetCubeDepth(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::CubeDepthAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    // Each string needs a start channel, so more strings than nodes (or a huge corrupt value) is clamped
+    double cubeNodes = (double)model->GetCubeWidth() * model->GetCubeHeight() * model->GetCubeDepth();
+    model->SetCubeStrings((int)std::clamp((double)node.attribute(XmlNodeKeys::CubeStringsAttribute).as_int(1), 1.0, std::max(1.0, cubeNodes)));
     model->SetCubeStart(node.attribute(XmlNodeKeys::CubeStartAttribute).as_string(""));
     model->SetCubeStyle(node.attribute(XmlNodeKeys::StyleAttribute).as_string(""));
     model->SetStrandStyle(node.attribute(XmlNodeKeys::StrandPerLineAttribute).as_string(""));
@@ -726,8 +937,8 @@ Model* XmlDeserializingModelFactory::DeserializeCustom(pugi::xml_node node, Mode
 Model* XmlDeserializingModelFactory::DeserializeIcicles(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     IciclesModel* model = new IciclesModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumIcicleStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetLightsPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetNumIcicleStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetLightsPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
     DeserializeThreePointScreenLocationAttributes(model, node);
     model->SetDropPattern(node.attribute(XmlNodeKeys::DropPatternAttribute).as_string("3,4,5,4"));
     model->SetAlternateNodes(std::string_view(node.attribute(XmlNodeKeys::AlternateNodesAttribute).as_string("false")) == "true");
@@ -760,9 +971,9 @@ Model* XmlDeserializingModelFactory::DeserializeLabel(pugi::xml_node node, Model
 Model* XmlDeserializingModelFactory::DeserializeMatrix(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     MatrixModel* model = new MatrixModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumMatrixStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetStrandsPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumMatrixStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetStrandsPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
     model->SetAlternateNodes(std::string_view(node.attribute(XmlNodeKeys::AlternateNodesAttribute).as_string("false")) == "true");
     model->SetNoZigZag(std::string_view(node.attribute(XmlNodeKeys::NoZigZagAttribute).as_string("false")) == "true");
     std::string type = node.attribute(XmlNodeKeys::DisplayAsAttribute).as_string("Matrix");
@@ -807,9 +1018,9 @@ Model* XmlDeserializingModelFactory::DeserializeMultiPoint(pugi::xml_node node, 
 Model* XmlDeserializingModelFactory::DeserializeSingleLine(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     SingleLineModel* model = new SingleLineModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumLines(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerLine(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "50"));
-    model->SetLightsPerNode(ReadAttrWithParmFallback(node, XmlNodeKeys::LightsPerNodeAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumLines(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerLine(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "50"));
+    model->SetLightsPerNode(ReadLightsPerNodeAttr(node));
     DeserializeTwoPointScreenLocationAttributes(model, node);
     model->Setup();
     return model;
@@ -818,7 +1029,7 @@ Model* XmlDeserializingModelFactory::DeserializeSingleLine(pugi::xml_node node, 
 Model* XmlDeserializingModelFactory::DeserializePolyLine(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     PolyLineModel* model = new PolyLineModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetLightsPerNode(ReadAttrWithParmFallback(node, XmlNodeKeys::LightsPerNodeAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetLightsPerNode(ReadLightsPerNodeAttr(node));
     model->SetTotalLightCount(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "0"));
     // A Poly Line's segment count is num_points - 1 and is used to size the
     // per-segment lead/trail offset vectors below; a saved NumPoints < 2
@@ -879,9 +1090,9 @@ Model* XmlDeserializingModelFactory::DeserializePolyLine(pugi::xml_node node, Mo
 Model* XmlDeserializingModelFactory::DeserializeSphere(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     SphereModel* model = new SphereModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumMatrixStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetStrandsPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumMatrixStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetStrandsPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
     model->SetStartLatitude(node.attribute(XmlNodeKeys::StartLatAttribute).as_int(-86));
     model->SetEndLatitude(node.attribute(XmlNodeKeys::EndLatAttribute).as_int(86));
     model->SetDegrees(node.attribute(XmlNodeKeys::DegreesAttribute).as_int(360));
@@ -923,9 +1134,9 @@ Model* XmlDeserializingModelFactory::DeserializeSphere(pugi::xml_node node, Mode
 Model* XmlDeserializingModelFactory::DeserializeSpinner(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     SpinnerModel* model = new SpinnerModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumSpinnerStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerArm(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerArmAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetArmsPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::ArmsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumSpinnerStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerArm(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerArmAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetArmsPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::ArmsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
     model->SetHollow(node.attribute(XmlNodeKeys::HollowAttribute).as_int(20));
     model->SetStartAngle(node.attribute(XmlNodeKeys::StartAngleAttribute).as_int(0));
     model->SetArc(node.attribute(XmlNodeKeys::ArcAttribute).as_int(360));
@@ -938,8 +1149,8 @@ Model* XmlDeserializingModelFactory::DeserializeSpinner(pugi::xml_node node, Mod
 Model* XmlDeserializingModelFactory::DeserializeStar(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     StarModel* model = new StarModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumStarStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetStarNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetNumStarStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetStarNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
     model->SetStarPoints(ReadAttrWithParmFallback(node, XmlNodeKeys::StarPointsAttribute, XmlNodeKeys::Parm3Attribute, "5"));
 
     // convert old star sizes to new Layer sizes setting
@@ -967,9 +1178,9 @@ Model* XmlDeserializingModelFactory::DeserializeStar(pugi::xml_node node, ModelM
 Model* XmlDeserializingModelFactory::DeserializeTree(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     TreeModel* model = new TreeModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumMatrixStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
-    model->SetStrandsPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
+    model->SetNumMatrixStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "1"));
+    model->SetStrandsPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::StrandsPerStringAttribute, XmlNodeKeys::Parm3Attribute, "1"));
     model->SetAlternateNodes(std::string_view(node.attribute(XmlNodeKeys::AlternateNodesAttribute).as_string("false")) == "true");
     model->SetNoZigZag(std::string_view(node.attribute(XmlNodeKeys::NoZigZagAttribute).as_string("false")) == "true");
     model->SetVertical(std::string_view(node.attribute(XmlNodeKeys::StrandDirAttribute).as_string("Vertical")) == "Vertical");
@@ -1019,8 +1230,8 @@ Model* XmlDeserializingModelFactory::DeserializeWindow(pugi::xml_node node, Mode
 Model* XmlDeserializingModelFactory::DeserializeWreath(pugi::xml_node node, ModelManager& modelManager, bool importing) {
     WreathModel* model = new WreathModel(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
-    model->SetNumWreathStrings(ReadAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
-    model->SetWreathNodesPerString(ReadAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "50"));
+    model->SetNumWreathStrings(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NumStringsAttribute, XmlNodeKeys::Parm1Attribute, "1"));
+    model->SetWreathNodesPerString(ReadPositiveAttrWithParmFallback(node, XmlNodeKeys::NodesPerStringAttribute, XmlNodeKeys::Parm2Attribute, "50"));
     model->Setup();
     return model;
 }
@@ -1075,11 +1286,16 @@ Model* XmlDeserializingModelFactory::DeserializeModelGroup(pugi::xml_node node, 
     if (!modelsStr.empty()) {
         std::vector<std::string> modelNames;
         Split(modelsStr, ',', modelNames, true);
+        // All at once: AddModel looks every member up again for each one added.
+        std::vector<std::string> members;
+        std::set<std::string> seen;
         for (const auto& modelName : modelNames) {
-            if (!modelName.empty()) {
-                model->AddModel(modelName);
+            std::string member = Trim(modelName);
+            if (!member.empty() && seen.insert(member).second) {
+                members.push_back(member);
             }
         }
+        model->SetModels(members);
     }
 
     // Deserialize child elements (Aliases)
@@ -1101,6 +1317,9 @@ Model* XmlDeserializingModelFactory::DeserializeModelGroup(pugi::xml_node node, 
 // **********************                        DMX Section                           ************************
 // ************************************************************************************************************
 void XmlDeserializingModelFactory::DeserializeDmxModel(DmxModel* dmx_model, pugi::xml_node node) {
+    if (node.attribute(XmlNodeKeys::StringTypeAttribute).empty()) {
+        dmx_model->SetStringType("Single Color White");
+    }
     dmx_model->SetDmxChannelCount(ReadAttrWithParmFallback(node, XmlNodeKeys::DmxChannelCountAttribute, XmlNodeKeys::Parm1Attribute, "1"));
     if (dmx_model->HasBeamAbility()) {
         DeserializeBeamAbility(dmx_model, node);
@@ -1116,6 +1335,15 @@ void XmlDeserializingModelFactory::DeserializeDmxModel(DmxModel* dmx_model, pugi
     }
     if (dmx_model->HasDimmerAbility()) {
         DeserializeDimmerAbility(dmx_model, node);
+    }
+    if (dmx_model->HasOpticsAbility()) {
+        DeserializeOpticsAbility(dmx_model, node);
+    }
+    if (dmx_model->HasGoboAbility()) {
+        DeserializeGoboAbility(dmx_model, node);
+    }
+    if (dmx_model->HasPrismAbility()) {
+        DeserializePrismAbility(dmx_model, node);
     }
 }
 
@@ -1136,7 +1364,7 @@ void XmlDeserializingModelFactory::DeserializePresetAbility(DmxModel* model, pug
         if (node.attribute(dmxChanKey).empty() || node.attribute(dmxValueKey).empty()) {
             break;
         }
-        uint8_t dmxChan = node.attribute(dmxChanKey).as_int(1);
+        uint16_t dmxChan = (uint16_t)std::clamp(node.attribute(dmxChanKey).as_int(1), 0, 65535);
         uint8_t dmxVal = node.attribute(dmxValueKey).as_int(0);
         std::string dmxDesc = node.attribute(descKey).as_string();
         preset_ability->AddPreset(dmxChan, dmxVal, dmxDesc);
@@ -1161,10 +1389,10 @@ void XmlDeserializingModelFactory::DeserializeColorAbility(DmxModel* model, pugi
 }
 
 void XmlDeserializingModelFactory::DeserializeColorAbilityRGBAttributes(DmxColorAbilityRGB* ability, pugi::xml_node node) {
-    ability->SetRedChannel(node.attribute("DmxRedChannel").as_int(1));
-    ability->SetGreenChannel(node.attribute("DmxGreenChannel").as_int(2));
-    ability->SetBlueChannel(node.attribute("DmxBlueChannel").as_int(3));
-    ability->SetWhiteChannel(node.attribute("DmxWhiteChannel").as_int(0));
+    ability->SetRedChannel(ReadChannelAttr(node, "DmxRedChannel", 1));
+    ability->SetGreenChannel(ReadChannelAttr(node, "DmxGreenChannel", 2));
+    ability->SetBlueChannel(ReadChannelAttr(node, "DmxBlueChannel", 3));
+    ability->SetWhiteChannel(ReadChannelAttr(node, "DmxWhiteChannel", 0));
 
     ability->SetRedBrightness(node.attribute("DmxRedBrightness").as_int(100));
     ability->SetGreenBrightness(node.attribute("DmxGreenBrightness").as_int(100));
@@ -1178,8 +1406,8 @@ void XmlDeserializingModelFactory::DeserializeColorAbilityRGBAttributes(DmxColor
  }
 
 void XmlDeserializingModelFactory::DeserializeColorWheelAttributes(DmxColorAbilityWheel* ability, pugi::xml_node node) {
-    ability->SetWheelChannel(node.attribute("DmxColorWheelChannel").as_int(0));
-    ability->SetDimmerChannel(node.attribute("DmxDimmerChannel").as_int(0));
+    ability->SetWheelChannel(ReadChannelAttr(node, "DmxColorWheelChannel", 0));
+    ability->SetDimmerChannel(ReadChannelAttr(node, "DmxDimmerChannel", 0));
     ability->SetWheelDelay(node.attribute("DmxColorWheelDelay").as_int(0));
     ability->ClearColors();
     for (int i = 0; i< DmxColorAbilityWheel::MAX_COLORS; ++i) {
@@ -1192,13 +1420,31 @@ void XmlDeserializingModelFactory::DeserializeColorWheelAttributes(DmxColorAbili
         std::string dmxcolor = node.attribute(colorkey).as_string();
         ability->AddColor(dmxcolor, dmxVal);
     }
+    namespace K = XmlNodeKeys;
+    ability->SetSplit(node.attribute(K::DmxColorWheelSplitAttribute).as_bool(false));
+    auto& scrolls = ability->GetScrolls();
+    scrolls.clear();
+    for (int i = 0; i < DmxColorAbilityWheel::MAX_SCROLLS; ++i) {
+        const std::string b = K::DmxColorWheelScrollPart + std::to_string(i);
+        pugi::xml_attribute mn = node.attribute((b + K::DmxGoboMinSuffix).c_str());
+        if (mn.empty()) {
+            break;
+        }
+        DmxChannelRange r;
+        r.type = (int)DmxRotationType::Spin;
+        r.dmx_min = std::clamp(mn.as_int(0), 0, 255);
+        r.dmx_max = std::clamp(node.attribute((b + K::DmxGoboMaxSuffix).c_str()).as_int(255), 0, 255);
+        r.phys_from = node.attribute((b + K::DmxGoboFromSuffix).c_str()).as_float(0.0f);
+        r.phys_to = node.attribute((b + K::DmxGoboToSuffix).c_str()).as_float(0.0f);
+        scrolls.push_back(r);
+    }
 }
 
 void XmlDeserializingModelFactory::DeserializeColorAbilityCMYAttributes(DmxColorAbilityCMY* ability, pugi::xml_node node) {
-    ability->SetCyanChannel(node.attribute("DmxCyanChannel").as_int(1));
-    ability->SetMagentaChannel(node.attribute("DmxMagentaChannel").as_int(2));
-    ability->SetYellowChannel(node.attribute("DmxYellowChannel").as_int(3));
-    ability->SetWhiteChannel(node.attribute("DmxWhiteChannel").as_int(0));
+    ability->SetCyanChannel(ReadChannelAttr(node, "DmxCyanChannel", 1));
+    ability->SetMagentaChannel(ReadChannelAttr(node, "DmxMagentaChannel", 2));
+    ability->SetYellowChannel(ReadChannelAttr(node, "DmxYellowChannel", 3));
+    ability->SetWhiteChannel(ReadChannelAttr(node, "DmxWhiteChannel", 0));
 }
 
 void XmlDeserializingModelFactory::DeserializeShutterAbility(DmxModel* model, pugi::xml_node node) {
@@ -1206,6 +1452,150 @@ void XmlDeserializingModelFactory::DeserializeShutterAbility(DmxModel* model, pu
     shutter_ability->SetShutterChannel(node.attribute("DmxShutterChannel").as_int(0));
     shutter_ability->SetShutterThreshold(node.attribute("DmxShutterOpen").as_int(1));
     shutter_ability->SetShutterOnValue(node.attribute("DmxShutterOnValue").as_int(0));
+    std::vector<DmxChannelRange> ranges;
+    for (int i = 0; i < DmxShutterAbility::MAX_RANGES; ++i) {
+        std::string idx = std::to_string(i);
+        pugi::xml_attribute type = node.attribute((XmlNodeKeys::DmxShutterRangeTypeAttribute + idx).c_str());
+        if (type.empty()) {
+            break;
+        }
+        int t = DmxShutterAbility::RangeTypeFromName(type.as_string());
+        if (t < 0) {
+            continue;
+        }
+        DmxChannelRange r;
+        r.type = t;
+        r.dmx_min = std::clamp(node.attribute((XmlNodeKeys::DmxShutterRangeMinAttribute + idx).c_str()).as_int(0), 0, 255);
+        r.dmx_max = std::clamp(node.attribute((XmlNodeKeys::DmxShutterRangeMaxAttribute + idx).c_str()).as_int(255), 0, 255);
+        r.phys_from = node.attribute((XmlNodeKeys::DmxShutterRangeFromAttribute + idx).c_str()).as_float(0.0f);
+        r.phys_to = node.attribute((XmlNodeKeys::DmxShutterRangeToAttribute + idx).c_str()).as_float(0.0f);
+        ranges.push_back(r);
+    }
+    shutter_ability->SetRanges(ranges);
+}
+
+void XmlDeserializingModelFactory::DeserializeOpticsAbility(DmxModel* model, pugi::xml_node node) {
+    DmxOpticsAbility* optics = model->GetOpticsAbility();
+    for (int f = 0; f < DmxOpticsAbility::FEATURE_COUNT; ++f) {
+        const auto feature = (DmxOpticsAbility::Feature)f;
+        const std::string base = std::string("Dmx") + DmxOpticsAbility::FeatureName(feature);
+        DmxLinearChannel& c = optics->Get(feature);
+        float from = 0.0f;
+        float to = 0.0f;
+        DmxOpticsAbility::DefaultSpan(feature, from, to);
+        c.coarse = ReadChannelAttr(node, (base + XmlNodeKeys::DmxOpticsChannelSuffix).c_str(), 0);
+        c.fine = ReadChannelAttr(node, (base + XmlNodeKeys::DmxOpticsFineChannelSuffix).c_str(), 0);
+        c.dmx_min = std::clamp(node.attribute((base + XmlNodeKeys::DmxOpticsDmxMinSuffix).c_str()).as_int(0), 0, 255);
+        c.dmx_max = std::clamp(node.attribute((base + XmlNodeKeys::DmxOpticsDmxMaxSuffix).c_str()).as_int(255), 0, 255);
+        c.phys_from = node.attribute((base + XmlNodeKeys::DmxOpticsFromSuffix).c_str()).as_float(from);
+        c.phys_to = node.attribute((base + XmlNodeKeys::DmxOpticsToSuffix).c_str()).as_float(to);
+    }
+    optics->SetFocusSharp(std::clamp(node.attribute(XmlNodeKeys::DmxFocusSharpAttribute).as_float(50.0f), 0.0f, 100.0f));
+}
+
+void XmlDeserializingModelFactory::DeserializeGoboAbility(DmxModel* model, pugi::xml_node node) {
+    namespace K = XmlNodeKeys;
+    DmxGoboAbility* gobo = model->GetGoboAbility();
+    auto attr = [&](const std::string& name) { return node.attribute(name.c_str()); };
+    auto dmx = [&](const std::string& name, int def) { return std::clamp(attr(name).as_int(def), 0, 255); };
+    for (int w = 0; w < DmxGoboAbility::WHEEL_COUNT; ++w) {
+        DmxGoboWheel& wheel = gobo->GetWheel(w);
+        wheel = DmxGoboWheel();
+        const std::string p = DmxGoboAbility::AttrPrefix(w);
+        wheel.channel = ReadChannelAttr(node, (p + K::DmxGoboChannelSuffix).c_str(), 0);
+        wheel.rotation_channel = ReadChannelAttr(node, (p + K::DmxGoboRotationChannelSuffix).c_str(), 0);
+        wheel.rotation_fine = ReadChannelAttr(node, (p + K::DmxGoboRotationFineSuffix).c_str(), 0);
+        for (int i = 0; i < DmxGoboAbility::MAX_SLOTS; ++i) {
+            const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+            pugi::xml_attribute name = attr(b + K::DmxGoboNameSuffix);
+            if (name.empty()) {
+                break;
+            }
+            DmxGoboSlot s;
+            s.name = name.as_string();
+            std::string image = attr(b + K::DmxGoboImageSuffix).as_string("");
+            s.image = (image.empty() || !DmxGoboImages::BuiltinName(image).empty()) ? image : FileUtils::FixFile(std::string(""), image);
+            s.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            s.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            wheel.slots.push_back(s);
+        }
+        for (int i = 0; i < DmxGoboAbility::MAX_RANGES; ++i) {
+            const std::string b = p + K::DmxGoboShakePart + std::to_string(i);
+            pugi::xml_attribute slot = attr(b + K::DmxGoboShakeSlotSuffix);
+            if (slot.empty()) {
+                break;
+            }
+            DmxChannelRange r;
+            r.index = slot.as_int(1) - 1;
+            r.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            r.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            r.phys_from = attr(b + K::DmxGoboFromSuffix).as_float(0.0f);
+            r.phys_to = attr(b + K::DmxGoboToSuffix).as_float(0.0f);
+            wheel.shakes.push_back(r);
+        }
+        for (int i = 0; i < DmxGoboAbility::MAX_RANGES; ++i) {
+            const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+            pugi::xml_attribute type = attr(b + K::DmxGoboTypeSuffix);
+            if (type.empty()) {
+                break;
+            }
+            int t = DmxGoboAbility::RotationTypeFromName(type.as_string());
+            if (t < 0) {
+                continue;
+            }
+            DmxChannelRange r;
+            r.type = t;
+            r.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+            r.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+            r.phys_from = attr(b + K::DmxGoboFromSuffix).as_float(0.0f);
+            r.phys_to = attr(b + K::DmxGoboToSuffix).as_float(0.0f);
+            wheel.rotations.push_back(r);
+        }
+    }
+}
+
+void XmlDeserializingModelFactory::DeserializePrismAbility(DmxModel* model, pugi::xml_node node) {
+    namespace K = XmlNodeKeys;
+    DmxPrism& prism = model->GetPrismAbility()->Get();
+    prism = DmxPrism();
+    auto attr = [&](const std::string& name) { return node.attribute(name.c_str()); };
+    auto dmx = [&](const std::string& name, int def) { return std::clamp(attr(name).as_int(def), 0, 255); };
+    const std::string p = K::DmxPrismPrefix;
+    prism.channel = ReadChannelAttr(node, (p + K::DmxGoboChannelSuffix).c_str(), 0);
+    prism.rotation_channel = ReadChannelAttr(node, (p + K::DmxGoboRotationChannelSuffix).c_str(), 0);
+    prism.rotation_fine = ReadChannelAttr(node, (p + K::DmxGoboRotationFineSuffix).c_str(), 0);
+    for (int i = 0; i < DmxPrismAbility::MAX_SLOTS; ++i) {
+        const std::string b = p + K::DmxGoboSlotPart + std::to_string(i);
+        pugi::xml_attribute name = attr(b + K::DmxGoboNameSuffix);
+        if (name.empty()) {
+            break;
+        }
+        DmxPrismSlot s;
+        s.name = name.as_string();
+        s.facets = std::clamp(attr(b + K::DmxPrismFacetsSuffix).as_int(0), 0, DmxPrismAbility::MAX_FACETS);
+        s.linear = attr(b + K::DmxPrismLinearSuffix).as_bool(false);
+        s.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+        s.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+        prism.slots.push_back(s);
+    }
+    for (int i = 0; i < DmxPrismAbility::MAX_RANGES; ++i) {
+        const std::string b = p + K::DmxGoboRotationPart + std::to_string(i);
+        pugi::xml_attribute type = attr(b + K::DmxGoboTypeSuffix);
+        if (type.empty()) {
+            break;
+        }
+        int t = DmxRotationTypeFromName(type.as_string());
+        if (t < 0) {
+            continue;
+        }
+        DmxChannelRange r;
+        r.type = t;
+        r.dmx_min = dmx(b + K::DmxGoboMinSuffix, 0);
+        r.dmx_max = dmx(b + K::DmxGoboMaxSuffix, 255);
+        r.phys_from = attr(b + K::DmxGoboFromSuffix).as_float(0.0f);
+        r.phys_to = attr(b + K::DmxGoboToSuffix).as_float(0.0f);
+        prism.rotations.push_back(r);
+    }
 }
 
 void XmlDeserializingModelFactory::DeserializeDimmerAbility(DmxModel* model, pugi::xml_node node) {
@@ -1272,6 +1662,13 @@ void XmlDeserializingModelFactory::DeserializeServo(Servo* servo, pugi::xml_node
     servo->SetControllerReverse(node.attribute("ControllerReverse").as_int(0) != 0);
     servo->SetControllerZero(node.attribute("ControllerZeroBehavior").as_string("Hold"));
     servo->SetControllerDataType(node.attribute("ControllerDataType").as_string("Scaled"));
+    servo->SetDrive(Servo::DriveFromString(node.attribute("Drive").as_string("Proportional")));
+    servo->SetExtendMs(node.attribute("ExtendTime").as_int(servo->GetExtendMs()));
+    servo->SetRetractMs(node.attribute("RetractTime").as_int(servo->GetRetractMs()));
+    servo->SetRetractChannel(node.attribute("RetractChannel").as_int(0));
+    servo->SetTravelMs(node.attribute("TravelTime").as_int(0));
+    servo->SetAirSupply(node.attribute("AirSupply").as_string(""));
+    servo->SetAirMax(node.attribute("AirMax").as_int(0));
 }
 
 void XmlDeserializingModelFactory::DeserializeDmxMovingHeadComm(DmxMovingHeadComm* model, pugi::xml_node node) {
@@ -1291,6 +1688,180 @@ Model* XmlDeserializingModelFactory::DeserializeDmxFloodlight(pugi::xml_node nod
     DmxFloodlight* model = new DmxFloodlight(modelManager);
     CommonDeserializeSteps(model, node, modelManager, importing);
     DeserializeDmxModel(model, node);
+    model->Setup();
+    return model;
+}
+
+// Missing attributes keep the subclass's defaults.
+static void DeserializeDmxEmitter(DmxEmitter* model, pugi::xml_node node) {
+    model->SetNumHeads(node.attribute(XmlNodeKeys::EmitterHeadsAttribute).as_int(model->GetNumHeads()));
+    model->SetHeight16Bit(node.attribute(XmlNodeKeys::EmitterHeight16BitAttribute).as_bool(model->IsHeight16Bit()));
+    model->SetChannelLayout(static_cast<DmxEmitter::ChannelLayout>(node.attribute(XmlNodeKeys::EmitterChannelLayoutAttribute).as_int(0)));
+    model->SetArrangement(static_cast<DmxEmitter::Arrangement>(node.attribute(XmlNodeKeys::EmitterArrangementAttribute).as_int(0)));
+    model->SetReverseNumbering(node.attribute(XmlNodeKeys::EmitterReverseNumberingAttribute).as_bool(false));
+    model->SetDrawPool(node.attribute(XmlNodeKeys::EmitterPoolAttribute).as_bool(false));
+    model->SetMaxHeight(node.attribute(XmlNodeKeys::EmitterMaxHeightAttribute).as_float(model->GetMaxHeight()));
+    model->SetHeightGamma(node.attribute(XmlNodeKeys::EmitterHeightGammaAttribute).as_float(model->GetHeightGamma()));
+    model->SetHeightMax(node.attribute(XmlNodeKeys::EmitterHeightMaxAttribute).as_int(model->GetHeightMax()));
+    model->SetHeightStart(node.attribute(XmlNodeKeys::EmitterHeightStartAttribute).as_int(model->GetHeightStart()));
+    model->SetResponseMs(node.attribute(XmlNodeKeys::EmitterResponseAttribute).as_int(model->GetResponseMs()));
+    model->SetSprayAngle(node.attribute(XmlNodeKeys::EmitterSprayAngleAttribute).as_float(model->GetSprayAngle()));
+    model->SetFixedTilt(node.attribute(XmlNodeKeys::EmitterFixedTiltAttribute).as_float(model->GetFixedTilt()));
+    model->SetFixedPan(node.attribute(XmlNodeKeys::EmitterFixedPanAttribute).as_float(model->GetFixedPan()));
+    model->SetAimPattern(static_cast<DmxEmitter::AimPattern>(node.attribute(XmlNodeKeys::EmitterAimPatternAttribute).as_int(0)));
+    model->SetHasPanChannel(node.attribute(XmlNodeKeys::EmitterPanChannelAttribute).as_bool(false));
+    model->SetHasTiltChannel(node.attribute(XmlNodeKeys::EmitterTiltChannelAttribute).as_bool(false));
+    model->SetPanRange(node.attribute(XmlNodeKeys::EmitterPanRangeAttribute).as_float(model->GetPanRange()));
+    model->SetTiltRange(node.attribute(XmlNodeKeys::EmitterTiltRangeAttribute).as_float(model->GetTiltRange()));
+    model->SetMotionResponseMs(node.attribute(XmlNodeKeys::EmitterMotionResponseAttribute).as_int(model->GetMotionResponseMs()));
+    model->SetAllowPixelFire(node.attribute(XmlNodeKeys::EmitterAllowPixelFireAttribute).as_bool(false));
+    model->SetArmMode(static_cast<DmxEmitter::ArmMode>(node.attribute(XmlNodeKeys::EmitterArmModeAttribute).as_int(0)));
+    model->SetArmLayout(static_cast<DmxEmitter::ArmLayout>(node.attribute(XmlNodeKeys::EmitterArmLayoutAttribute).as_int(0)));
+    model->SetArmAddress(node.attribute(XmlNodeKeys::EmitterArmAddressAttribute).as_string(""));
+    model->SetHasFanChannel(node.attribute(XmlNodeKeys::EmitterFanAttribute).as_bool(model->GetHasFanSetting()));
+    model->SetFanMode(static_cast<DmxEmitter::FanMode>(node.attribute(XmlNodeKeys::EmitterFanModeAttribute).as_int(static_cast<int>(model->GetFanMode()))));
+    model->SetFanLevel(node.attribute(XmlNodeKeys::EmitterFanLevelAttribute).as_int(model->GetFanLevel()));
+    model->SetFanMin(node.attribute(XmlNodeKeys::EmitterFanMinAttribute).as_int(model->GetFanMin()));
+    model->SetDropHeight(node.attribute(XmlNodeKeys::EmitterDropHeightAttribute).as_float(model->GetDropHeight()));
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxFountain(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxFountain* model = new DmxFountain(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetHasValve(node.attribute(XmlNodeKeys::FountainValveAttribute).as_bool(false));
+    model->SetMinValveCycleMs(node.attribute(XmlNodeKeys::FountainMinValveCycleAttribute).as_int(model->GetMinValveCycleMs()));
+    model->SetMinPumpRestartS(node.attribute(XmlNodeKeys::FountainMinPumpRestartAttribute).as_int(model->GetMinPumpRestartS()));
+    model->SetColorMode(static_cast<DmxFountain::ColorMode>(node.attribute(XmlNodeKeys::FountainColorAttribute).as_int(1)));
+    model->SetStreamStyle(static_cast<DmxFountain::StreamStyle>(node.attribute(XmlNodeKeys::FountainStreamAttribute).as_int(0)));
+    model->SetSplash(node.attribute(XmlNodeKeys::FountainSplashAttribute).as_bool(true));
+    model->SetFallResponseMs(node.attribute(XmlNodeKeys::FountainFallResponseAttribute).as_int(model->GetFallResponseMs()));
+    model->SetInstantRise(node.attribute(XmlNodeKeys::FountainInstantRiseAttribute).as_float(model->GetInstantRise()));
+    model->SetPumpDelayMs(node.attribute(XmlNodeKeys::FountainPumpDelayAttribute).as_int(model->GetPumpDelayMs()));
+    model->SetCenterMaxHeight(node.attribute(XmlNodeKeys::FountainCenterHeightAttribute).as_float(model->GetCenterMaxHeight()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxColdSpark(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxColdSpark* model = new DmxColdSpark(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetHasArm(node.attribute(XmlNodeKeys::ColdSparkArmAttribute).as_bool(true));
+    model->SetBurnTimeMs(node.attribute(XmlNodeKeys::ColdSparkBurnTimeAttribute).as_int(model->GetBurnTimeMs()));
+    model->SetWarmUpS(node.attribute(XmlNodeKeys::ColdSparkWarmUpAttribute).as_int(model->GetWarmUpS()));
+    model->SetArmMax(node.attribute(XmlNodeKeys::ColdSparkArmMaxAttribute).as_int(model->GetArmMax()));
+    model->SetArmMin(node.attribute(XmlNodeKeys::ColdSparkArmMinAttribute).as_int(model->GetArmMin()));
+    model->SetArmOn(node.attribute(XmlNodeKeys::ColdSparkArmOnAttribute).as_int(model->GetArmOn()));
+    model->SetFireMode(static_cast<DmxColdSpark::FireMode>(node.attribute(XmlNodeKeys::ColdSparkFireModeAttribute).as_int(0)));
+    model->SetMinTriggerMs(node.attribute(XmlNodeKeys::ColdSparkMinTriggerAttribute).as_int(model->GetMinTriggerMs()));
+    model->SetMaxFireS(node.attribute(XmlNodeKeys::ColdSparkMaxFireAttribute).as_float(model->GetMaxFireS()));
+    model->SetMinGapS(node.attribute(XmlNodeKeys::ColdSparkMinGapAttribute).as_float(model->GetMinGapS()));
+    model->SetIgnitionDelayMs(node.attribute(XmlNodeKeys::ColdSparkIgnitionAttribute).as_int(model->GetIgnitionDelayMs()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxFlame(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxFlame* model = new DmxFlame(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    model->SetFireMode(static_cast<DmxFlame::FireMode>(node.attribute(XmlNodeKeys::FlameFireModeAttribute).as_int(0)));
+    model->SetHasSafety(node.attribute(XmlNodeKeys::FlameSafetyAttribute).as_bool(true));
+    model->SetSafetyMax(node.attribute(XmlNodeKeys::FlameSafetyMaxAttribute).as_int(model->GetSafetyMax()));
+    model->SetSafetyMin(node.attribute(XmlNodeKeys::FlameSafetyMinAttribute).as_int(model->GetSafetyMin()));
+    model->SetSafetyOn(node.attribute(XmlNodeKeys::FlameSafetyOnAttribute).as_int(model->GetSafetyOn()));
+    model->SetFlameStyle(static_cast<DmxFlame::FlameStyle>(node.attribute(XmlNodeKeys::FlameStyleAttribute).as_int(0)));
+    model->SetBurnOffS(node.attribute(XmlNodeKeys::FlameBurnOffAttribute).as_float(model->GetBurnOffS()));
+    model->SetRiseSpeed(node.attribute(XmlNodeKeys::FlameRiseAttribute).as_float(model->GetRiseSpeed()));
+    model->SetMaxBurnS(node.attribute(XmlNodeKeys::FlameMaxBurnAttribute).as_float(model->GetMaxBurnS()));
+    model->SetMaxDutyPct(node.attribute(XmlNodeKeys::FlameMaxDutyAttribute).as_int(model->GetMaxDutyPct()));
+    model->SetRequireSafety(node.attribute(XmlNodeKeys::FlameRequireSafetyAttribute).as_bool(true));
+    model->SetMaxBurnAllS(node.attribute(XmlNodeKeys::FlameMaxBurnAllAttribute).as_float(model->GetMaxBurnAllS()));
+    DeserializeDmxEmitter(model, node);
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxCO2(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxCO2* model = new DmxCO2(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetMinValveCycleMs(node.attribute(XmlNodeKeys::CO2MinValveCycleAttribute).as_int(model->GetMinValveCycleMs()));
+    model->SetMaxBlastS(node.attribute(XmlNodeKeys::CO2MaxBlastAttribute).as_float(model->GetMaxBlastS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxSmoke(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxSmoke* model = new DmxSmoke(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetSmokeStyle(static_cast<DmxSmoke::SmokeStyle>(node.attribute(XmlNodeKeys::SmokeStyleAttribute).as_int(0)));
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::SmokeMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxSnow(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxSnow* model = new DmxSnow(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::SnowMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxBubble(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxBubble* model = new DmxBubble(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    DeserializeDmxEmitter(model, node);
+    model->SetColorMode(static_cast<DmxBubble::ColorMode>(node.attribute(XmlNodeKeys::BubbleLightsAttribute).as_int(0)));
+    model->SetBubbleSizeCm(node.attribute(XmlNodeKeys::BubbleSizeAttribute).as_float(model->GetBubbleSizeCm()));
+    model->SetMaxRunS(node.attribute(XmlNodeKeys::BubbleMaxRunAttribute).as_float(model->GetMaxRunS()));
+    model->SetHasHaze(node.attribute(XmlNodeKeys::BubbleHazeAttribute).as_int(0) != 0);
+    model->SetHazeFromPixels(node.attribute(XmlNodeKeys::BubbleHazePixelsAttribute).as_int(0) != 0);
+    model->SetHazeWarmUpS(node.attribute(XmlNodeKeys::BubbleHazeWarmUpAttribute).as_int(0));
+    model->SetUpdateNodeNames(false);
+    model->Setup();
+    return model;
+}
+
+Model* XmlDeserializingModelFactory::DeserializeDmxLightBar(pugi::xml_node node, ModelManager& modelManager, bool importing) {
+    DmxLightBar* model = new DmxLightBar(modelManager);
+    CommonDeserializeSteps(model, node, modelManager, importing);
+    DeserializeDmxModel(model, node);
+    // Rows before columns: each is limited so the cells fit kMaxCells.
+    model->SetRows(node.attribute(XmlNodeKeys::LightBarRowsAttribute).as_int(model->GetRows()));
+    model->SetColumns(node.attribute(XmlNodeKeys::LightBarColumnsAttribute).as_int(model->GetColumns()));
+    model->SetCellChannels(node.attribute(XmlNodeKeys::LightBarCellChannelsAttribute).as_string(model->GetCellChannels().c_str()));
+    model->SetChannelsBefore(node.attribute(XmlNodeKeys::LightBarBeforeAttribute).as_string(""));
+    model->SetChannelsAfter(node.attribute(XmlNodeKeys::LightBarAfterAttribute).as_string(""));
+    model->SetCellLayout(static_cast<DmxLightBar::CellLayout>(node.attribute(XmlNodeKeys::LightBarCellLayoutAttribute).as_int(0)));
+    model->SetStartCorner(static_cast<DmxLightBar::StartCorner>(node.attribute(XmlNodeKeys::LightBarStartCornerAttribute).as_int(0)));
+    model->SetZigZag(node.attribute(XmlNodeKeys::LightBarZigZagAttribute).as_bool(false));
+    model->SetWhiteMode(static_cast<DmxLightBar::WhiteMode>(std::clamp(node.attribute(XmlNodeKeys::LightBarWhiteModeAttribute).as_int(0), 0, 2)));
+    model->SetDimmerLevel(node.attribute(XmlNodeKeys::LightBarDimmerLevelAttribute).as_int(model->GetDimmerLevel()));
+    model->SetMaxFlashRate(node.attribute(XmlNodeKeys::LightBarMaxFlashRateAttribute).as_int(model->GetMaxFlashRate()));
+    model->SetTiltRange(node.attribute(XmlNodeKeys::LightBarTiltRangeAttribute).as_int(model->GetTiltRange()));
+    model->SetTiltTravelMs(node.attribute(XmlNodeKeys::LightBarTiltTravelAttribute).as_int(model->GetTiltTravelMs()));
+    model->SetTiltHold(node.attribute(XmlNodeKeys::LightBarTiltHoldAttribute).as_int(model->GetTiltHold()));
+    model->SetZoomAt0(node.attribute(XmlNodeKeys::LightBarZoomAt0Attribute).as_int(model->GetZoomAt0()));
+    model->SetZoomAt255(node.attribute(XmlNodeKeys::LightBarZoomAt255Attribute).as_int(model->GetZoomAt255()));
+    model->SetZoomHold(node.attribute(XmlNodeKeys::LightBarZoomHoldAttribute).as_int(model->GetZoomHold()));
+    model->SetUpdateNodeNames(false);
     model->Setup();
     return model;
 }
@@ -1329,21 +1900,21 @@ Model* XmlDeserializingModelFactory::DeserializeDmxServo3d(pugi::xml_node node, 
         } else if (static_idx != std::string::npos) {
             std::string num = name.substr(10, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumStatic()) {
+            if (id >= 0 && id < model->GetNumStatic()) {
                 Mesh* msh = model->CreateStaticMesh(name, id);
                 DeserializeMesh(msh, n);
             }
         } else if (motion_idx != std::string::npos) {
             std::string num = name.substr(10, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumMotion()) {
+            if (id >= 0 && id < model->GetNumMotion()) {
                 Mesh* msh = model->CreateMotionMesh(name, id);
                 DeserializeMesh(msh, n);
             }
         } else if (servo_idx != std::string::npos) {
             std::string num = name.substr(5, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumServos()) {
+            if (id >= 0 && id < model->GetNumServos()) {
                 Servo* sv = model->CreateServo(name, id);
                 DeserializeServo(sv, n);
             }
@@ -1362,7 +1933,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxServo3d(pugi::xml_node node, 
         }
         std::string num2 = link.substr(5, link.length());
         int link_id = atoi(num2.c_str());
-        if (link_id < 1) {
+        if (link_id < 0) {
             link_id = 1;
         }
         if (link_id != i + 1) {
@@ -1381,7 +1952,7 @@ Model* XmlDeserializingModelFactory::DeserializeDmxServo3d(pugi::xml_node node, 
         }
         std::string num2 = link.substr(5, link.length());
         int link_id = atoi(num2.c_str());
-        if (link_id < 1) {
+        if (link_id < 0) {
             link_id = 1;
         }
         if (link_id != i + 1) {
@@ -1413,26 +1984,26 @@ Model* XmlDeserializingModelFactory::DeserializeDmxServo(pugi::xml_node node, Mo
             DmxImage* img = model->CreateStaticImage("StaticImage1", 0);
             DeserializeDmxImage(img, n);
         } else if ("MotionImage" == name) { // convert original name that had no number
-            DmxImage* img = model->CreateStaticImage("MotionImage1", 0);
+            DmxImage* img = model->CreateMotionImage("MotionImage1", 0);
             DeserializeDmxImage(img, n);
         } else if (static_idx != std::string::npos) {
             std::string num = name.substr(11, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumServos()) {
+            if (id >= 0 && id < model->GetNumServos()) {
                 DmxImage* img = model->CreateStaticImage(name, id);
                 DeserializeDmxImage(img, n);
             }
         } else if (motion_idx != std::string::npos) {
             std::string num = name.substr(11, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumServos()) {
+            if (id >= 0 && id < model->GetNumServos()) {
                 DmxImage* img = model->CreateMotionImage(name, id);
                 DeserializeDmxImage(img, n);
             }
         } else if (servo_idx != std::string::npos) {
             std::string num = name.substr(5, name.length());
             int id = atoi(num.c_str()) - 1;
-            if (id < model->GetNumServos()) {
+            if (id >= 0 && id < model->GetNumServos()) {
                 Servo* sv = model->CreateServo(name, id);
                 DeserializeServo(sv, n);
             }

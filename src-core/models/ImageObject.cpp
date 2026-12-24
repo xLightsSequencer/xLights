@@ -169,11 +169,9 @@ std::list<std::string> ImageObject::CheckModelSettings()
 bool ImageObject::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_imageFile)) {
-        if (!ctx->IsInShowFolder(_imageFile)) {
-            _imageFile = ctx->MoveToShowFolder(_imageFile, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(_imageFile) && FileExists(_imageFile)) {
+        _imageFile = ctx->MoveToShowFolder(_imageFile, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        rc = true;
     }
     return BaseObject::CleanupFileLocations(ctx) || rc;
 }

@@ -59,18 +59,16 @@ void MeshObject::SetObjectFile(const std::string & objFile)
 bool MeshObject::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_objFile)) {
-        if (!ctx->IsInShowFolder(_objFile)) {
-            auto fr = GetFileReferences();
-            for (auto f: fr) {
-                if (f != _objFile) {
-                    ctx->MoveToShowFolder(f, std::string(1, std::filesystem::path::preferred_separator) + "3D");
-                }
+    if (!ctx->IsInShowFolder(_objFile) && FileExists(_objFile)) {
+        auto fr = GetFileReferences();
+        for (auto f: fr) {
+            if (f != _objFile) {
+                ctx->MoveToShowFolder(f, std::string(1, std::filesystem::path::preferred_separator) + "3D");
             }
-
-            _objFile = ctx->MoveToShowFolder(_objFile, std::string(1, std::filesystem::path::preferred_separator) + "3D");
-            rc = true;
         }
+
+        _objFile = ctx->MoveToShowFolder(_objFile, std::string(1, std::filesystem::path::preferred_separator) + "3D");
+        rc = true;
     }
     return BaseObject::CleanupFileLocations(ctx) || rc;
 }
@@ -213,11 +211,12 @@ void MeshObject::loadObject(xlGraphicsContext *ctx)
         mesh = ctx->loadMeshFromObjFile(_objFile);
         if (mesh) {
             obj_loaded = true;
-            width = std::max(std::abs(mesh->GetXMax()), std::abs(mesh->GetXMin())) * 2;
-            height = std::max(std::abs(mesh->GetYMax()), std::abs(mesh->GetYMin())) * 2;
-            depth = std::max(std::abs(mesh->GetZMax()), std::abs(mesh->GetZMin())) * 2;
-            
-            screenLocation.SetRenderSize(width, height, depth);
+            if (mesh->HasBounds()) {
+                width = std::max(std::abs(mesh->GetXMax()), std::abs(mesh->GetXMin())) * 2;
+                height = std::max(std::abs(mesh->GetYMax()), std::abs(mesh->GetYMin())) * 2;
+                depth = std::max(std::abs(mesh->GetZMax()), std::abs(mesh->GetZMin())) * 2;
+                screenLocation.SetRenderSize(width, height, depth);
+            }
             mesh->SetName(GetName());
         }
     }

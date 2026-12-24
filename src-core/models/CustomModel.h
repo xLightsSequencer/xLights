@@ -10,6 +10,11 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "Model.h"
 
 class xlTexture;
@@ -43,6 +48,8 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
                                           float *boundingBox = nullptr) override;
 
         virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+        virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const override;
+        [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const override;
 
         [[nodiscard]] virtual std::string GetStartLocation() const override { return "n/a"; }
 
@@ -91,6 +98,11 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] static std::string ToCustomModel(const std::vector<std::vector<std::vector<int>>>& model);
         [[nodiscard]] std::vector<std::vector<std::vector<int>>> & GetData() { return _locations; }  // letting the XmlSerializer functions access this member data for speed
         [[nodiscard]] int GetCustomNodeStringNumber(int node) const;
+        using Model::GetNodeNumber;
+        // StringNum holds the node's index in the custom grid, not its string
+        [[nodiscard]] uint32_t GetNodeNumber(size_t nodenum) const override {
+            return nodenum < Nodes.size() ? (uint32_t)Nodes[nodenum]->StringNum + 1 : 0;
+        }
         // On a custom model StringNum holds the zero-based custom node number
         // (InitModel sets it from the grid value), not a string number, so the
         // base implementation would return nonsense. -1 means "unknown".
@@ -103,14 +115,27 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         {
             return std::string("NodeStart") + std::to_string(idx + 1);
         }
+        // The highest node number in the grid; start nodes run up to it, unused numbers included
+        [[nodiscard]] int GetCustomMaxChannel() const;
+        // An even split of the highest node number, as the nodes are placed. The base splits the number of
+        // nodes, which leaves out unused node numbers.
+        [[nodiscard]] virtual int ComputeStringStartNode(int x) const override;
 
     protected:
         virtual void InitModel() override;
+        // Names are stored by node number, which can have gaps
+        [[nodiscard]] virtual size_t GetNodeNameSlots() const override;
+        virtual void ApplyNodeNames() override;
         virtual void SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString) override;
+        [[nodiscard]] virtual int PlacedStringLength(int x) const override;
+        [[nodiscard]] virtual bool UsedToPackIndivStrings() const override { return true; }
+        virtual bool GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const override;
 
     private:
-        [[nodiscard]] int GetCustomMaxChannel() const;
+        [[nodiscard]] std::vector<int> GetStringStartNodes() const;
+        [[nodiscard]] std::vector<int> GetStringStartNodes(int maxNode) const;
         void InitCustomMatrix();
+        [[nodiscard]] bool ShowsBackground() const;
 
         long _customWidth = 1;
         long _customHeight = 1;
@@ -120,7 +145,10 @@ class CustomModel : public ModelWithScreenLocation<BoxedScreenLocation>
         int _bkg_brightness = 20;
         int _bkg_transparency = 0;
         std::map<std::string, xlTexture*> _bkg_images;
+        mutable std::optional<bool> _bkg_loads; // whether the picture file could be read, once tried
         int _strings = 1;
         long _lightness = 0;
         std::vector<std::vector<std::vector<int>>> _locations;
+        std::vector<int> _stringStartNodes; // as the nodes were last placed
+        int _placingMaxNode = 0;            // the highest node number while SetStringStartChannels runs
 };

@@ -69,6 +69,8 @@ public:
     virtual void RefreshLayoutOnShow() override;
     virtual bool IsBulkEditAllowed() override;
     virtual bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
+    // The panel holds the head settings itself, and a reload would uncheck a group's fixtures.
+    virtual bool ReloadAfterBulkEdit() const override { return false; }
     std::list<Model*> GetActiveModels();
     void UpdateStatusPanel();
     void CheckAllFixtures(bool force = false);
@@ -477,6 +479,17 @@ public:
     const Element* GetDimmerTimingTrack() const override;
 
 private:
+    // Beam tab (zoom, iris, focus, frost, strobe). Built in code, outside the wxSmith block.
+    void CreateBeamPanel();
+    void UpdateBeamSettings();
+    void ResetBeamControls();
+    void OnCheckBox_MHBeamClick(wxCommandEvent& event);
+    void OnComboBox_MHGobo(wxCommandEvent& event);
+    // fills the gobo slot choices from the moving heads in `model`
+    void UpdateGoboChoices(const Model* model);
+    static bool IsBeamControlName(const wxString& name);
+    wxScrolledWindow* PanelBeam = nullptr;
+
     bool canContinuePath() const;
     void OnCharHook(wxKeyEvent& event);
     void UpdatePathBehindWarning();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <list>
 #include <map>
 #include <set>
@@ -20,6 +21,8 @@ class DiscoveryDelegate;
 typedef void CURL;
 class UICallbacks;
 class Discovery;
+class UDControllerPort;
+class Controller;
 
 enum class FPP_TYPE { FPP,
                       FALCONV4V5,
@@ -49,6 +52,8 @@ class FPP : public BaseController
     virtual ~FPP();
     
     std::string &proxy() { return _fppProxy; }
+    // The port this FPP's web UI is on, as discovery heard (ip_utils::GetWebPort).
+    int WebPort() const;
     
     std::string hostName;
     std::string description;
@@ -77,8 +82,10 @@ class FPP : public BaseController
     std::string controllerVendor;
     std::string controllerModel;
     std::string controllerVariant;
-    bool upload;
+    bool upload{ false };
     bool canZipUpload = false;
+    // the controller converts FSEQ files compressed with zstd by itself, so they are sent as they are
+    bool canUploadZstdFseq = false;
 
     UICallbacks *_ui = nullptr;
     DiscoveryDelegate *_authDelegate = nullptr;
@@ -99,16 +106,39 @@ class FPP : public BaseController
     std::list<std::string> faileduploads;
     int defaultConnectTimeout = 2000;
 
+    // A request that gets no answer (HTTP code 0), or a 502-504 from FPP's web
+    // server while fppd is down, is sent again after each of these waits.
+    std::vector<int> retryDelaysMs{ 500, 1500, 3000 };
+    // How long UpdateChannelRanges waits for fppd to come back after Restart.
+    int restartWaitMs = 60000;
+    // Set once a request still gets no answer after its retries: everything
+    // else for this FPP is then skipped, with one message saying why, rather
+    // than each step failing in turn. Cleared by ResetUnreachable.
+    bool IsUnreachable() const { return unreachable; }
+    void ResetUnreachable() {
+        unreachable = false;
+        unreachableError.clear();
+    }
+    // Records that this FPP gives no answer, telling the user once.
+    void MarkUnreachable(const std::string& url, const std::string& error);
+    // V7 chunked uploads queued on CurlManager that still point at this
+    // instance; the destructor drains them so none outlives it.
+    int pendingV7Uploads = 0;
+
     std::map<int, int> GetExpansionPorts(ControllerCaps* caps) const;
     bool AuthenticateAndUpdateVersions();
     void probePixelControllerType();
     
     void UpdateChannelRanges();
     void FillRanges(std::map<int, int> &rngs);
+    // false, after telling the user, for a serial port that would start before the controller's channels
+    bool SerialPortUsable(const UDControllerPort* port, const Controller* controller);
     void SetNewRanges(const std::map<int, int> &rngs);
     bool IsDDPInputEnabled();
 
     [[nodiscard]] bool IsVersionAtLeast(uint32_t maj, uint32_t min, uint32_t patch = 0) const;
+
+    enum class MediaUploadState { None, Checking, UpToDate, Uploading, NotFound };
 
 #ifndef DISCOVERYONLY
     bool PrepareUploadSequence(FSEQFile *file,
@@ -118,18 +148,37 @@ class FPP : public BaseController
                                FSEQFile::CompressionType ctype,
                                bool sparse);
     bool CheckUploadMedia(const std::string &media, std::string &mediaBaseName);
+    // Queues the remote's metadata request for seq so several remotes can be asked at once;
+    // PrepareUploadSequence uses the answer. Completes when CurlManager::processCurls runs.
+    void PrefetchSequenceMeta(const std::string &seq);
     bool WillUploadSequence() const;
     bool NeedCustomSequence() const;
     bool AddFrameToUpload(uint32_t frame, uint8_t *data);
     bool FinalizeUploadSequence();
     std::string GetTempFile() const { return tempFileName; }
     void ClearTempFile() { tempFileName = ""; }
+    // Describes the sequence prepared by the most recent PrepareUploadSequence() call,
+    // valid until FinalizeUploadSequence(). For UI/logging only.
+    uint32_t GetUploadChannelCount() const { return lastUploadChannelCount; }
+    FSEQFile::CompressionType GetUploadCompressionType() const { return lastUploadCompressionType; }
+    bool GetUploadSparse() const { return lastUploadSparse; }
+    int GetUploadFSEQVersion() const { return lastUploadFSEQVersion; }
+    // What CheckUploadMedia decided for the prepared sequence's media; final once
+    // the meta GET it queues has been processed.
+    MediaUploadState GetUploadMediaState() const { return lastUploadMediaState; }
+    const std::string &GetUploadMediaName() const { return lastUploadMediaName; }
+    uint64_t GetUploadMediaSize() const { return lastUploadMediaSize; }
+    // The prepared sequence was skipped because none of its channels are on this controller.
+    bool GetUploadNoChannels() const { return lastUploadNoChannels; }
 #endif
     bool supportedForFPPConnect() const;
 
     bool UploadUDPOutputsForProxy(OutputManager* outputManager);
     
     bool UploadPlaylist(const std::string &playlist);
+    // The playlist gets every sequence prepared since the last clear, so call this
+    // at the start of each upload when the instance is reused (FPP Connect kept open).
+    void ClearUploadedSequences() { sequences.clear(); }
     bool UploadModels(const nlohmann::json& models);
     bool UploadSubModelsAndGroups(ModelManager* allmodels, int32_t startChan, int32_t endChannel);
     bool UploadDisplayMap(std::map<std::string, std::string> &virtualDisplayData);
@@ -154,7 +203,9 @@ class FPP : public BaseController
 
     bool UploadControllerProxies(OutputManager* outputManager);
 
-    bool SetRestartFlag(bool forceOn9 = false);
+    // why is logged, so a log shows what made FPP Connect restart fppd.
+    bool SetRestartFlag(bool forceOn9 = false, const std::string& why = "");
+    // Returns true if a restart was needed but fppd could not be asked to restart.
     bool Restart(bool ifNeeded = false);
     void SetDescription(const std::string &st);
     [[nodiscard]] std::vector<std::string> GetProxyList();
@@ -165,7 +216,15 @@ class FPP : public BaseController
     static void PrepareDiscovery(Discovery &discovery, const std::list<std::string> &addresses, bool broadcastPing = true);
     static void PrepareSingleDiscovery(Discovery &discovery, const std::string &address);
     static void PrepareControllerTypeProbes(Discovery &discovery, const std::list<std::string> &addresses);
+    static std::list<std::string> StartControllerSeeding(const OutputManager* outputManager);
+    static void FinishControllerSeeding(Discovery &discovery, const std::list<std::string> &seeded);
     static void MapToFPPInstances(Discovery &discovery, std::list<FPP*> &instances, OutputManager* outputManager);
+    // The hosts that belong to the show, lower-cased: each ethernet controller's IP or host name and its
+    // resolved IP, every FPP proxy (per controller and global), and extraAddresses (FPP Connect's forced IPs).
+    static std::set<std::string> GetShowHosts(const OutputManager* outputManager, const std::list<std::string>& extraAddresses);
+    // True when ipAddress or hostName is one of showHosts. A bare host name ("fpp1") also matches a show
+    // host given with a domain ("fpp1.local"), as FPP reports its name without one.
+    static bool IsShowHost(const std::set<std::string>& showHosts, const std::string& ipAddress, const std::string& hostName = "");
     static bool ValidateProxy(const std::string& to, const std::string& via);
 
     static void TypeIDtoControllerType(int typeId, FPP* inst);
@@ -189,6 +248,9 @@ class FPP : public BaseController
     using BaseController::GetModel;
     static std::string GetVendor(const std::string& type);
     static std::string GetModel(const std::string& type);
+    // Name shown for the cape/hat (ControllerCaps::GetDisplayName). caps, when
+    // set, wins over the FPP-reported type.
+    static std::string GetCapeDisplayName(const std::string& type, const ControllerCaps* caps);
 
 #pragma region Getters and Setters
 #ifndef DISCOVERYONLY
@@ -204,18 +266,35 @@ private:
     
     void DumpJSON(const nlohmann::json& json) const;
 
+    // "http://host[:port]", or the same through the proxy.  ipAddForGet is the
+    // URL's host part, which is what CurlManager keeps credentials by.
+    std::string BaseURL(std::string& ipAddForGet) const;
+    std::string MakeFullURL(const std::string& url, std::string& ipAddForGet) const;
+    bool ProbeWebPort();
+    bool webPortProbed = false;
     bool GetURLAsJSON(const std::string& url, nlohmann::json& val, bool recordError = true);
     bool GetURLAsString(const std::string& url, std::string& val, bool recordError = true);
+    enum class ContentCheck { Same, Different, Unknown };
+    // Different also covers a file that isn't there; Unknown is a read that got no
+    // answer, which must not be taken as a change.
+    ContentCheck CheckURLContent(const std::string& url, const std::string& content);
     bool URLContentMatches(const std::string& url, const std::string& content);
     bool PostToURLIfChanged(const std::string& url, const std::string& content, const std::string& contentType = "application/octet-stream");
 
     int PostJSONToURL(const std::string& url, const nlohmann::json& val);
     int PostJSONToURLAsFormData(const std::string& url, const std::string& extra, const nlohmann::json& val);
-    int PostToURL(const std::string& url, const std::string& val, const std::string& contentType = "application/octet-stream") const;
-    int PostToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType = "application/octet-stream") const;
-    int PutToURL(const std::string& url, const std::string& val, const std::string& contentType = "application/octet-stream") const;
-    int PutToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType = "application/octet-stream") const;
-    int TransferToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType, bool isPost) const;
+    int PostToURL(const std::string& url, const std::string& val, const std::string& contentType = "application/octet-stream");
+    int PostToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType = "application/octet-stream");
+    int PutToURL(const std::string& url, const std::string& val, const std::string& contentType = "application/octet-stream");
+    int PutToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType = "application/octet-stream");
+    int TransferToURL(const std::string& url, const std::vector<uint8_t>& val, const std::string& contentType, bool isPost);
+    // One request, retried as retryDelaysMs says when retry is set. Returns the HTTP
+    // code (0: no answer); resp is the body, or curl's error text for a 0.
+    int SendRequest(const std::string& method, const std::string& url, const std::vector<uint8_t>* body,
+                    const std::string& contentType, std::string& resp, bool retry = true);
+    // Waits ms while keeping queued transfers and the UI going.
+    void PumpFor(int ms);
+    void WaitForRestartedFPPD();
 
     bool uploadOrCopyFile(const std::string &filename,
                           const std::string &file,
@@ -253,14 +332,35 @@ private:
     std::map<std::string, PlaylistEntry> sequences;
     nlohmann::json capeInfo;
     std::string tempFileName;
+    std::string _prefetchedMetaName;
+    std::string _prefetchedMeta;
+    int _prefetchedMetaRC = -1;
     std::string baseSeqName;
     FSEQFile *outputFile = nullptr;
     bool outputFileIsOriginal = false;
+    uint32_t lastUploadChannelCount = 0;
+    FSEQFile::CompressionType lastUploadCompressionType = FSEQFile::CompressionType::none;
+    bool lastUploadSparse = false;
+    int lastUploadFSEQVersion = 0;
+    MediaUploadState lastUploadMediaState = MediaUploadState::None;
+    std::string lastUploadMediaName;
+    uint64_t lastUploadMediaSize = 0;
+    bool lastUploadNoChannels = false;
 
     CURL *setupCurl(const std::string &url, bool isGet = true, int timeout = 30000);
     std::string curlInputBuffer;
     
     bool restartNeeded = false;
+    // fppd was asked to restart and UpdateChannelRanges hasn't waited for it yet
+    bool restartPending = false;
+    std::chrono::steady_clock::time_point restartRequestedAt;
+    // Answer code of the last GetURLAsString
+    int lastResponseCode = 0;
+    // CreateModelMemoryMap couldn't read the models already on the FPP, so its
+    // result would drop the ones defined there; UploadModels refuses to send it.
+    bool modelMapIncomplete = false;
+    bool unreachable = false;
+    std::string unreachableError;
 
     bool sysInfoLoaded = false;
 };

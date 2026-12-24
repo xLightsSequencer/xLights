@@ -45,6 +45,7 @@
 #include <wx/preferences.h>
 #include <wx/choicebk.h>
 #include <wx/filename.h>
+#include <wx/recguard.h>
 #include <wx/xml/xml.h>
 #include <wx/dir.h>
 
@@ -57,6 +58,7 @@
 #include <wx/appprogress.h>
 
 #include <atomic>
+#include <mutex>
 #include <memory>
 #include <unordered_map>
 #include <map>
@@ -64,6 +66,7 @@
 #include <set>
 #include <source_location>
 #include <functional>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -79,6 +82,7 @@
 
 #include "../common/xlBaseApp.h"
 #include "outputs/OutputManager.h"
+#include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
 #include "render/SequenceData.h"
 #include "import_export/SuperStarImporter.h"
@@ -97,6 +101,7 @@
 #include "render/SequenceFile.h"
 #include "sequencer/EffectsGrid.h"
 #include "render/RenderCache.h"
+#include "render/EffectEditCoalescer.h"
 #include "outputs/ZCPP.h"
 #include "models/OutputModelManager.h"
 #include "render/RenderContext.h"
@@ -118,15 +123,23 @@
 class wxDebugReport;
 class ControlSurfaceManager;
 namespace seqmedia { struct VideoConversionResult; }
+namespace ShowSaveMerge { struct FileToSave; class Plan; struct SaveReport; }
 
 class aiBase;
 class BaseSerializingVisitor;
+class ShowFileWatcher;
+class DesktopCollab;
+class DesktopAutomationConsent;
+class AutomationAgentBar;
+namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
+namespace Collab { struct LayoutFiles; struct LayoutApplied; }
 class CopyFormat1;
 class Controller;
 class ControllerCaps;
 class Discovery;
 class DiscoveryDelegate;
 class EffectTreeDialog;
+class BatchRenderProgressDialog;
 class FPP;
 class ConvertDialog;
 class ConvertLogDialog;
@@ -349,9 +362,13 @@ public:
         _value = v.value;
         _reason.clear();
         _detail.clear();
+        ++_generation;
         return *this;
     }
     operator bool() const { return _value; }
+    // Moves on every assignment: each edit sets the flag again even when it
+    // is already set, so this counts edits, not clean/dirty transitions.
+    uint64_t Generation() const { return _generation; }
     // Used for the log if the next assignment dirties the flag and gives no reason of its own.
     void SetReason(const std::string& reason, const std::string& detail) {
         _reason = reason;
@@ -364,13 +381,14 @@ private:
     std::string _reason;
     std::string _detail;
     bool _value = false;
+    uint64_t _generation = 0;
 };
 
 class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallbacks
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false, bool checkSequenceMode = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -414,9 +432,16 @@ public:
     #else
     TipOfTheDayDialog* _tod = nullptr;
     #endif
+    bool _fetchTips = false;       // Help > Tip of the Day needs the list even when no startup tip is due
+    bool _showStartupTip = false;  // somebody launched xLights to use it, not a script
+    bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
+    int _startupTipRetries = 0;
+    wxTimer _startupTipTimer;
+    wxTimer _postStartupTimer;
+    bool _unattended = false;      // nobody is there to answer a startup prompt
 
     PhonemeDictionary dictionary;
-    void LoadPhonemeDictionaries();
+    void LoadPhonemeDictionaries(bool interactive = true);
 
     bool IsExiting() const { return _exiting; }
     void SetEffectControls(const std::string &modelName, const std::string &name,
@@ -436,6 +461,9 @@ public:
         std::string version;
         int gridSpacing = 0;
         int iconSize = 0;
+        // Permanent layout record id (utils/LayoutObjectId.h). A new
+        // perspective gets one here; a loaded one takes the file's.
+        std::string objectId = LayoutObjectId::Generate();
     };
 
     void CapturePerspectiveViewSettings(Perspective& p) const;
@@ -451,6 +479,52 @@ public:
     void OnMenuItemLoadPerspectiveSelected(wxCommandEvent& event);
 	bool SaveEffectsFile(bool backup = false);
     void SavePresetsFile(bool backup = false);
+    // Saves the shared show files (layout, controllers, presets). When someone
+    // else changed one on disk since it was loaded or last saved here, asks
+    // Merge / Overwrite / Save Mine as a Copy / Cancel; Merge lists the
+    // conflicts to decide, writes the merged files and brings memory up to
+    // them. writeCopy saves this session's version of a file to the path it
+    // is given (nullptr: the file's text as given). Batch, command line and
+    // automation saves never prompt: they merge when nothing conflicts and
+    // otherwise save nothing.
+    enum class ShowFileConflict { NoConflict, Merge, Overwrite, SavedCopy, Cancel };
+    // LayoutHeld: a collaboration session kept the layout and controllers
+    // files from being written; the rest of the save was written.
+    enum class ShowSaveResult { Saved, SavedCopy, Cancelled, Failed, LayoutHeld };
+    ShowSaveResult SaveShowFiles(const std::vector<ShowSaveMerge::FileToSave>& files,
+                                 const std::function<bool(const ShowSaveMerge::FileToSave&, const std::string& copyPath)>& writeCopy,
+                                 wxWindow* parent = nullptr);
+    ShowFileConflict AskShowFileConflict(const std::vector<std::string>& paths, bool canMerge, wxWindow* parent);
+    void ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSaveMerge::SaveReport& report);
+    void ReloadMergedLayoutSections(pugi::xml_node root, const std::set<std::string>& sections);
+    // Brings the previews up to the layout settings just reloaded into
+    // _xmlSettings (canvas size, the Default background, and the 2D/3D mode
+    // when it changed). Marks nothing unsaved.
+    void ApplyLayoutSettingsToPreviews(bool modeChanged);
+    // Writes the controllers file through SaveShowFiles.
+    bool WriteNetworksFile(wxWindow* parent = nullptr);
+    bool IsNonInteractiveSave() const;
+    // Shared show folders: publishes what this install is doing and shows who
+    // else is editing the layout or controllers. Runs on a timer.
+    void UpdatePresence();
+    void ShowPresenceHint(const std::string& hint);
+    // Shared show folders: brings changes someone else saved to the layout,
+    // controllers or presets into the open show as soon as they land
+    // (ShowFileWatch.cpp). Runs on a timer.
+    void CheckShowFilesOnDisk();
+    void ReviewIncomingShowChanges();
+    // Before opening sequencePath: when someone else sharing the show folder
+    // has it open, asks whether to open it anyway. True to go ahead.
+    bool ConfirmOpenSequenceOpenElsewhere(const wxString& sequencePath);
+    // At load: offers an autosave of realPath back when this install wrote it
+    // (or an older version did) and it holds changes the real file lacks.
+    // backupFirst runs a forced backup of the show folder before replacing the
+    // real file. True when the real file was replaced.
+    bool OfferAutosaveRecovery(const std::string& realPath, const std::string& backupPath,
+                               const wxString& what, bool backupFirst);
+    // At load, before the show files are read: offers to merge each conflicted
+    // copy a sync client left of them (ShowConflictedCopies) into the file.
+    void OfferConflictedCopies(const std::string& showDir);
     void SaveModelsFile();
     void MarkEffectsFileDirty(std::source_location loc = std::source_location::current());
     void MarkPresetsDirty(std::source_location loc = std::source_location::current());
@@ -495,6 +569,7 @@ public:
     AudioManager* GetCurrentMediaManager() const override;
     AudioManager* GetPlaybackAudio() const; // Returns active alt track audio if selected, else main media
     void ReleaseAudio(AudioManager* audio); // Call before the sequence deletes audio the UI may still hold
+    void WatchSequenceAudio(SequenceFile* sf);
     void ReleaseAltAudioTrack(int altIndex, bool removing);
     ControlSurfaceManager* GetControlSurfaceManager() const { return _controlSurface.get(); }
     void ExecuteControlSurfaceAction(const mcu::Action& action);
@@ -513,13 +588,21 @@ public:
     void ClearSequenceData();
     void LoadAudioData(SequenceFile& xml_file);
     virtual void CreateDebugReport(xlCrashHandler* crashHandler) override;
+#ifdef __WXMSW__
+    virtual WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override;
+#endif
     virtual std::string GetCurrentDir() const override { return CurrentDir.ToStdString(); }
     wxString GetThreadStatusReport();
     void PushTraceContext();
     void PopTraceContext();
     void AddTraceMessage(const std::string &msg);
     void ClearTraceMessages();
-    bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1);
+    // frameCount <= 0 = to the end of the sequence. Given `error`, a failure is
+    // reported there instead of in a message box. `wholeLayout` ignores the
+    // pane's zoom and pan, and leaves them as they are.
+    bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
+                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr,
+                            bool wholeLayout = false);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the
@@ -581,6 +664,43 @@ public:
 		return readOnlyMode;
 	}
     void UpdateReadOnlyState();
+
+    // Collaboration-session layout lock (xLightsShowContext::SetCollaborationLock).
+    void OnLayoutLockChanged() override;
+    void UpdateLayoutLockState();
+    // Shows the lock reason and returns true while the layout is locked.
+    bool RefuseIfLayoutLocked(wxWindow* parent = nullptr);
+
+    // Live collaboration (app-shell/Collaboration.cpp).
+    DesktopCollab* GetCollab() { return _collab.get(); }
+    DesktopAutomationConsent* GetAutomationConsent() { return _automationConsent.get(); }
+    // Why the open sequence's settings can't be changed now; empty when they can.
+    std::string SequenceSettingsFreezeReason() const;
+    // Why `action` ("upload to controllers") is refused here: only the
+    // session host may do it. Empty when allowed.
+    std::string CollabHostOnlyReason(const std::string& action) const;
+    // Shows CollabHostOnlyReason and returns true when it is not empty.
+    bool RefuseIfCollabHostOnly(const std::string& action, wxWindow* parent = nullptr);
+    // Before an upload: offers to save unsaved sequence changes, except for
+    // scripted runs and a collaboration session's temporary copy.
+    void OfferSaveBeforeUpload(wxWindow* parent);
+    // Changes whenever the layout or controllers in memory may have changed.
+    uint64_t LayoutGeneration() const;
+    // A layout edit is under way: a drag, a model being created, a modal
+    // dialog, typing not yet committed in a property grid.
+    bool LayoutEditInProgress();
+    // Brings memory from `current` to `target` (collaboration session
+    // layout commit). False when it can't be done now (try again later).
+    bool ApplySessionLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, Collab::LayoutApplied& out);
+    // Automation layout edits (SeqAutomationLayout): the same apply as a
+    // collaboration commit, but as this user's own edit (marked unsaved, so a
+    // live-layout session proposes it), and why the layout can't be changed now.
+    bool ApplyAutomationLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why);
+    std::string AutomationLayoutBusyReason();
+    // Takes back an automation client's newest steps across its sessions (0: all); "" on success, else why not.
+    std::string AutomationUndoClientSteps(const std::string& client, int count);
+    bool SaveLayoutForAutomation(std::string& why);
+    void PushAutomationLayoutUndo(const std::string& label, const Collab::LayoutFiles& before, const Collab::LayoutFiles& after);
 
 
     bool ImportLMS(pugi::xml_document &doc, const wxFileName &filename);
@@ -701,6 +821,7 @@ public:
     void OnMenuItem_ShowACRampsSelected(wxCommandEvent& event);
     void OnMenuItem_PerspectiveAutosaveSelected(wxCommandEvent& event);
     void OnMenuItem_GenerateLyricsSelected(wxCommandEvent& event);
+    void OnMenuItem_GenerateMovingHeadSongSelected(wxCommandEvent& event);
     void OnMenuItem_CrashXLightsSelected(wxCommandEvent& event);
     void OnMenuItemBatchRenderSelected(wxCommandEvent& event);
     void OnMenuItem_UpdateSelected(wxCommandEvent& event);
@@ -867,6 +988,7 @@ public:
     static const wxWindowID ID_MENUITEM2;
     static const wxWindowID ID_MENUITEM8;
     static const wxWindowID ID_MENUITEM_RECENTFOLDERS;
+    static const wxWindowID ID_MENUITEM_FAVFOLDERS;
     static const wxWindowID ID_FILE_BACKUP;
     static const wxWindowID ID_FILE_RESTOREBACKUP;
     static const wxWindowID ID_FILE_ALTBACKUP;
@@ -898,6 +1020,7 @@ public:
     static const wxWindowID ID_MNU_REMAPCUSTOM;
     static const wxWindowID ID_MENUITEM_GenerateAIImage;
     static const wxWindowID ID_MNU_GENERATELYRICS;
+    static const wxWindowID ID_MNU_GENERATEMOVINGHEADSONG;
     static const wxWindowID ID_MENUITEM_CONVERT;
     static const wxWindowID ID_MNU_PREPAREAUDIO;
     static const wxWindowID ID_MENU_USER_DICT;
@@ -996,6 +1119,7 @@ public:
     wxGauge* ProgressBar;
     wxGridBagSizer* StatusBarSizer;
     wxMenu* AudioMenu;
+    wxMenu* FavoriteShowFoldersMenu;
     wxMenu* Menu1;
     wxMenu* Menu3;
     wxMenu* MenuFile;
@@ -1066,6 +1190,7 @@ public:
     wxMenuItem* MenuItem_File_SaveAs_Sequence;
     wxMenuItem* MenuItem_Generate2DPath;
     wxMenuItem* MenuItem_GenerateLyrics;
+    wxMenuItem* MenuItem_GenerateMovingHeadSong;
     wxMenuItem* MenuItem_Help_Download;
     wxMenuItem* MenuItem_Help_Facebook;
     wxMenuItem* MenuItem_Help_Forum;
@@ -1184,6 +1309,7 @@ public:
     bool _autoShowHousePreview = false;
     bool _housePreviewKeepOnTop = false;
     bool _zoomMethodToCursor = true;
+    int _navigation3DStyle = 0;
     bool _hidePresetPreview = false;
     bool _disableKeyAcceleration = false;
     bool _smallWaveform = false;
@@ -1191,7 +1317,19 @@ public:
     bool _lowDefinitionRender = false;
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
+    std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    bool _lastFullRenderIncomplete = false;
+    SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
+    BatchRenderProgressDialog* _batchRenderDialog = nullptr;
+    bool _batchRenderStopRequested = false;
+    // Set by the Batch Render menu; scripted and command-line batches get no progress window.
+    bool _batchRenderShowProgress = false;
+    // Batch Render dialog's "Check for Missing/Relocated Files" option. Only
+    // cleared for the duration of a menu-started batch; scripted and
+    // command-line renders keep the default and always validate.
+    bool _batchRenderValidateAssets = true;
     bool _snapToTimingMarks = true;
     bool _autoSavePerspecive = true;
     bool _renderBellEnabled = false;
@@ -1219,7 +1357,11 @@ public:
     std::unique_ptr< wxTaskBarIcon > _taskBarIcon;
 
     HttpServer* _automationServer = nullptr;
+    std::atomic<int> _automationRequestsInFlight{ 0 };      // requests being served; the listener isn't replaced meanwhile
+    bool _automationRestartPending = false;   // a listener change arrived during one
     int _xFadePort = 0;
+    int _automationApproval = 0; // AutomationApproval
+    bool _automationAllowNetwork = false; // listen on every interface, not just this computer
 
     [[nodiscard]] bool IsRenderBell() const { return _renderBellEnabled; }
     void SetRenderBell(bool b) { _renderBellEnabled = b; }
@@ -1227,8 +1369,13 @@ public:
     void SetPasteAsLayers(bool b) { _pasteAsLayers = b; }
 	[[nodiscard]] bool IsIgnoreVendorModelRecommendations() const { return _ignoreVendorModelRecommendations; }
     void StartAutomationListener();
+    void BeginAutomationRequest();
+    void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
+    bool AutomationSaveSequence(const std::string& path, std::string& why);
+    bool AutomationRenderAll(bool highDefinition, std::string& why);
+    bool LastFullRenderIncomplete() const { return _lastFullRenderIncomplete; }
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,
@@ -1236,6 +1383,9 @@ public:
                                                     int responseCode,
                                                     bool msgIsJSON)> &sendResponse);
     [[nodiscard]] std::string ProcessxlDoAutomation(const std::string& msg);
+    // The access-control-allow-origin value for a reply to the caller marked in
+    // `params` (see MarkAutomationCaller), or "" for none.
+    [[nodiscard]] std::string AutomationCorsOrigin(const std::map<std::string, std::string>& params, const std::string& cmd);
     [[nodiscard]] std::string FindSequence(const std::string& seq);
 
     void CollectUserEmail();
@@ -1324,6 +1474,10 @@ public:
 
     int XFadePort() const { return _xFadePort; }
     void SetXFadePort(int i);
+    int AutomationApprovalMode() const { return _automationApproval; }
+    void SetAutomationApprovalMode(int mode);
+    bool AutomationAllowNetwork() const { return _automationAllowNetwork; }
+    void SetAutomationAllowNetwork(bool allow);
 
     bool E131Sync() const {return me131Sync;}
     void SetE131Sync(bool b);
@@ -1390,15 +1544,17 @@ public:
     void SetEnablePositionZones(bool b) { _enablePositionZones = b; }
     bool GetShowZoneIndicator() const override { return _showZoneIndicator; }
     void SetShowZoneIndicator(bool b) { _showZoneIndicator = b; }
+    // "Live collaboration (beta)": shown only where a transport exists.
+    bool CollaborationAvailable() const;
+    bool GetCollaborationEnabled() const;
+    void SetCollaborationEnabled(bool b);
 
     bool GetRecycleTips() const;
     void SetRecycleTips(bool b);
 
     bool ModelBlendDefaultOff() const { return _modelBlendDefaultOff;}
     void SetModelBlendDefaultOff(bool b) { _modelBlendDefaultOff = b;}
-    void SetLowDefinitionRender(bool b) {
-        _lowDefinitionRender = b;
-    }
+    void SetLowDefinitionRender(bool b);
     bool IsLowDefinitionRender() const override {
         return _lowDefinitionRender;
     }
@@ -1412,6 +1568,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
+    void UpdateSaveToolTips();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -1459,6 +1616,9 @@ public:
     bool ZoomMethodToCursor() const { return _zoomMethodToCursor;}
     void SetZoomMethodToCursor(bool b);
 
+    int Get3DNavigationStyle() const { return _navigation3DStyle; }
+    void Set3DNavigationStyle(int style);
+
     int EffectAssistMode() const { return mEffectAssistMode;}
     void SetEffectAssistMode(int i);
 
@@ -1480,6 +1640,7 @@ public:
 
     std::string GetMinTipLevel() const;
     void SetMinTipLevel(const wxString& level);
+    void SetTipsEnabled(bool enabled);
 
     const int& GetVideoExportBitrate() const { return _videoExportBitrate; }
     void SetVideoExportBitrate(int bitrate);
@@ -1501,6 +1662,8 @@ public:
     void OnPingTimer(wxTimerEvent& event);
     void waitForPingsToComplete();
     void PingActiveControllers();
+    void PingControllerAsync(Controller* controller);
+    void RestartPingTimer();
     void RefreshControllerStatusColumn();
     void OnControllerPingComplete();
     void RefreshControllerStatusNow();
@@ -1525,15 +1688,33 @@ public:
     void OnButtonAddControllerNullClick(wxCommandEvent& event);
 
     void OnMenuMRU(wxCommandEvent& event);
+    // Favorites show a user-chosen name, so the path cannot be read back off the
+    // menu label the way OnMenuMRU does - keep an id -> path map instead.
+    void OnMenuFavoriteShowFolder(wxCommandEvent& event);
+    void RebuildFavoriteShowFoldersMenu();
+    // Skips the current folder, checks access and existence, and closes the
+    // sequence before clearing layout undo, so a failed switch changes nothing.
+    bool SwitchToShowFolder(const wxString& dir, bool permanent);
+    std::map<int, wxString> _favoriteMenuPaths;
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
+    // Set only while the startup splash is up, so show-folder loading can name its phase there.
+    std::function<void(const wxString&, int)> _loadStatusHook;
+    // percent is how far through startup the phase begins.
+    void ReportLoadStatus(const wxString& status, int percent) {
+        if (_loadStatusHook) {
+            _loadStatusHook(status, percent);
+        }
+    }
     void SetBaseShowDir(const wxString& baseShowDir);
     void UpdateFromBaseShowFolder(bool prompt);
     bool CanPromoteToBaseShowFolder() const;
     void PromoteToBaseShowFolder(const std::vector<std::string>& controllers, const std::vector<std::string>& models, const std::vector<std::string>& objects);
     void UpdateRecentFilesList(bool reload);
     void AddToMRU(const std::string& filename);
-    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "");
+    // What PromptForShowDirectory does with a folder after its pre-check runs.
+    enum class PickedFolderAction { Accept, PickAgain, Abort };
+    bool PromptForShowDirectory(bool permanent, const std::string &defaultDir = "", const std::function<PickedFolderAction(const wxString&)>& preCheck = nullptr);
     bool OfferDefaultShowDirectory(bool permanent);
     bool PromptForDirectorySelection(const std::string &msg, std::string &dir);
     bool SaveNetworksFile();
@@ -1568,9 +1749,51 @@ public:
 public:
     xlUnsavedFlag UnsavedRgbEffectsChanges{ "Models, Views and Perspectives" };
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
+    wxTimer _presenceTimer;
+    wxStaticText* _presenceHint = nullptr;
+    // Presence file I/O runs on a worker thread (the show folder can be a
+    // stalled network share). The worker posts its result back only while
+    // `alive`, which closing the frame clears under `lock`.
+    struct PresenceWorkerLink {
+        std::mutex lock;
+        bool alive = true;
+        std::atomic<bool> busy{ false };
+    };
+    std::shared_ptr<PresenceWorkerLink> _presenceLink = std::make_shared<PresenceWorkerLink>();
+    wxTimer _showFileWatchTimer;
+    std::unique_ptr<ShowFileWatcher> _showFileWatcher;
+    // Live collaboration (app-shell/Collaboration.cpp).
+    std::unique_ptr<DesktopCollab> _collab;
+    std::unique_ptr<DesktopAutomationConsent> _automationConsent;
+    AutomationAgentBar* _agentBar = nullptr; // owned by the sequencer window
+    // Menu help texts as built, put back once a session no longer refuses
+    // the item (UpdateLayoutLockState shows the refusal in their place).
+    std::map<wxMenuItem*, wxString> _unlockedMenuHelp;
+    std::unique_ptr<ShowFileLiveMerge::Incoming> _pendingIncoming;
+    wxPanel* _showFileBanner = nullptr;
+    wxStaticText* _showFileBannerText = nullptr;
+    wxButton* _showFileBannerReview = nullptr;
+    long long _showFileBannerHideAt = 0;
+    bool _inShowFileCheck = false;
+    bool _autoReloadShowFiles = true;
+    void StartShowFileWatch();
+    void StopShowFileWatch();
+    void CreateShowFileBanner();
+    void ShowShowFileBanner(const wxString& text, bool review);
+    void HideShowFileBanner();
+    std::vector<ShowFileLiveMerge::LocalFile> LiveShowFiles();
+    // The layout and controller files as memory holds them (what a save
+    // would write); either pointer may be null. Writes nothing.
+    void SerializeLayoutFiles(std::string* rgbEffects, std::string* networks);
+    uint64_t _layoutChanges = 0;
+    void HandleIncomingShowChanges(bool review);
+    void RefreshAfterIncomingShowChanges(const ShowFileLiveMerge::Applied& applied);
     bool _renderMode = false;
+    int _automationDepth = 0;
     std::vector<std::string> _sequenceBusy;
     std::vector<std::function<void()>> _runWhenSequenceNotBusy;
+    wxRecursionGuardFlag _inSetDir = 0;
+    wxRecursionGuardFlag _inCloseSequence = 0;
     bool _checkSequenceMode = false;
 
     void SuspendAutoSave(bool dosuspend) override { _suspendAutoSave = dosuspend; }
@@ -1646,13 +1869,17 @@ private:
     void WriteFalconPiModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
                                 SeqDataType *dataBuf, int startAddr, int modelSize,
                                 bool v2 = false); //Falcon Pi sub sequence .eseq
-    void WriteVideoModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
-        SeqDataType *dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality = false, bool forceProRes = false,
-        int exportWidth = 0, int exportHeight = 0);
+    // False when the video wasn't written; `canceled` says the user stopped it.
+    bool WriteVideoModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+        SeqDataType *dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality, bool forceProRes,
+        int exportWidth, int exportHeight, bool& canceled);
     void WriteMinleonNECModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType *dataBuf, int startAddr, int modelSize, Model* model); //.bin file
-    void WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+    bool WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const;
+    // While set (an automation export), ConversionError stores its first message here instead of showing it.
+    std::string* _conversionErrorSink = nullptr;
+    bool _conversionFailed = false;
 
     // sequence
     void LoadEffectsFile();
@@ -1668,6 +1895,10 @@ public:
     std::string BuildEffectsXml();
     bool IsNewModel(Model* m) const;
     int GetCurrentPlayTime();
+    long GetPlaybackClockMS() const;
+    void SyncPausedPlaybackClock();
+    void MovePlaybackClock(int fromMS, int toMS);
+    void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
     void RenderGridToSeqData(std::function<void(bool)>&& callback);
     bool AbortRender(int maxTimeMs = 60000) override;
@@ -1677,7 +1908,7 @@ public:
     void LogRenderStatus();
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
-    void RenderTimeSlice(int startms, int endms, bool clear);
+    void RenderTimeSlice(int startms, int endms);
 
     void RenderRange(RenderCommandEvent &cmd);
     void RenderDone();
@@ -1713,6 +1944,8 @@ public:
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
     bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);
     void UpdateSequenceLength();
+    SequenceFile* GetOpenSequenceFile() override { return CurrentSeqXmlFile; }
+    void OnSequenceSettingsChanged(bool duration, bool altTracks) override;
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
@@ -1721,7 +1954,7 @@ public:
     void SetXmlSetting(const std::string& settingName, const std::string& value);
     std::string GetXmlSetting(const std::string& settingName, const std::string& defaultValue) const;
     bool NeedsBaseRgbEffectsUpdate() const;
-    void MarkBaseRgbEffectsSynced();
+    void MarkBaseRgbEffectsSynced(bool markDirty = true);
     uint32_t GetMaxNumChannels();
 
     void UpdateSequenceVideoPanel( const wxString& path );
@@ -1742,8 +1975,11 @@ protected:
     void SetCommandLineFseqDir(const std::string& dir) { _commandLineFseqDir = dir; }
     std::string _commandLineFseqDir;
     void OpenRenderAndSaveSequences(const wxArrayString& filenames, bool exitOnDone, bool alreadyRetried = false);
+    void AdvanceBatchRender(const wxArrayString& fileNames, bool exitOnDone);
+    void SkipStoppedBatchSequence(const wxArrayString& fileNames, bool exitOnDone);
+    void FinishBatchRenderDialog(bool stopped);
     void OpenAndCheckSequence(const wxArrayString& origFilenames, bool exitOnDone);
-    std::string OpenAndCheckSequence(const std::string& origFilenames);
+    std::string OpenAndCheckSequence(const std::string& origFilenames, std::string* why = nullptr);
     void AddAllModelsToSequence();
     void ShowPreviewTime(long ElapsedMSec);
     void TimerOutput(int period);
@@ -1756,8 +1992,13 @@ protected:
 
     bool Grid1HasFocus; //cut/copy/paste handled differently with grid vs. other text controls -DJ
 public:
-    std::vector<Perspective> _perspectives;
+    // A list, not a vector: mCurrentPerpective, the perspectives menu and the
+    // Perspectives panel hold pointers to its entries across adds and deletes.
+    std::list<Perspective> _perspectives;
     std::string _currentPerspectiveName;
+    // Points mCurrentPerpective at the entry named _currentPerspectiveName (or
+    // null) after _perspectives is rebuilt or an entry is removed.
+    void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
@@ -1765,7 +2006,12 @@ public:
     EffectPresetManager& GetEffectPresetManager() { return _effectPresetManager; }
     // skipFseqData: caller is about to re-render every frame, so don't pay to read
     // the existing fseq. Ignored for canvas-mode sequences, which augment it.
-    void OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false);
+    // Returns false, with the reason in `why`, unless the requested sequence is now
+    // open with its XML loaded (FSEQ data alone counts only when an .fseq was asked for).
+    bool OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false, std::string* why = nullptr);
+    // After a failed open: closes what it left behind (a sequence whose XML did not
+    // load), discarding it, so nothing can later save it over the file.
+    void CloseHalfOpenedSequence();
     void OpenSequence(const wxString& passed_filename) {
      OpenSequence(passed_filename, nullptr);
     }
@@ -1781,9 +2027,16 @@ public:
     // Now" action. `offerSuppress` adds the don't-show-again-this-version box.
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
-    void SaveSequence();
+    bool SaveSequence(); // false when the xsq was not written
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
+    // Set by an automation command with force=true: the next CloseSequence drops
+    // the unsaved changes, and their autosave, without asking.
+    bool _discardChangesOnClose = false;
+    // Set by OpenSequence for the close it makes: the file it is about to open.
+    wxString _autosaveToKeep;
+    // Only once nothing can refuse the close any more.
+    void DiscardSequenceChanges(const wxString& autosaveToKeep);
 
     // Held across an operation that runs nested event loops (modal dialogs) over
     // the open sequence, such as Import Effects. While held, anything that would
@@ -1800,14 +2053,20 @@ public:
         xLightsFrame* _frame;
     };
     bool IsSequenceBusy() const { return !_sequenceBusy.empty(); }
+    // Counts native dialogs (wxMessageBox, file pickers) too, which a scan of the
+    // top level windows for a modal wxDialog misses.
+    static bool IsModalDialogOpen();
     std::string SequenceBusyReason() const { return _sequenceBusy.empty() ? std::string() : _sequenceBusy.back(); }
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.
     void RunWhenSequenceNotBusy(std::function<void()> fn);
 
-    void NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "");
-    void SaveAsSequence();
-    void SaveAsSequence(const std::string& filename);
+    bool NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "", std::string* why = nullptr);
+    bool SaveAsSequence();
+    bool SaveAsSequence(const std::string& filename);
     bool IsSequenceInShowDir(const wxString& filename) const;
+    // Why the open sequence can't be saved to `path` ("" = it can). An empty
+    // path skips the show-folder check.
+    std::string SequenceSaveRefusal(const wxString& path) const;
     wxString GetLastSequenceDialogDir() const;
     void SetLastSequenceDialogDir(const wxString& dir);
     void SetPasteByCell();
@@ -1873,6 +2132,9 @@ private:
     int playStartTime;
     int playOffsetTime;
     int playEndTime;
+    int playSelectionStartMS = -1; // selection when playback started
+    int playSelectionEndMS = -1;
+    bool steppedPastPlayEnd = false; // paused playback was stepped past playEndTime
     bool replaySection;
     double playSpeed;
     int playVolume;
@@ -1881,6 +2143,8 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Groups settings-panel edits of the selected effect into undo steps.
+    EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
 
     std::string lastPlayEffect;
@@ -1896,7 +2160,8 @@ private:
 public:
     //stuf used by layoutPanel for now
     void SetPreviewBackgroundScaled(bool scaled);
-    void SetPreviewSize(int width, int height);
+    // Returns whether that resized any model groups, which then need rendering again.
+    bool SetPreviewSize(int width, int height);
     void SetPreviewBackgroundImage(const wxString &filename);
     void SetDisplay2DBoundingBox(bool bb);
     bool GetDisplay2DBoundingBox() const;
@@ -1944,10 +2209,12 @@ public:
     // Discovery helpers — consolidate controller discovery logic
     // Gather start addresses from OutputManager controllers + forced IPs from config
     std::list<std::string> GetDiscoveryAddresses(std::list<std::string>* forcedOut = nullptr) const;
+    // The FPP Connect forced IPs ("Add FPP") from config
+    static std::list<std::string> GetForcedFPPAddresses();
     // FPP-only discovery: discover FPP instances using addresses from GetDiscoveryAddresses
     std::list<FPP*> DiscoverFPPInstances(DiscoveryDelegate* delegate, const std::string& targetIp = "");
     // Full multi-protocol discovery: prepare all protocol handlers on the given Discovery object
-    void PrepareAllControllerDiscovery(Discovery& discovery);
+    std::list<std::string> PrepareAllControllerDiscovery(Discovery& discovery);
 
     void RenderLayout();
     ViewsModelsPanel* GetDisplayElementsPanel() const { return displayElementsPanel; }
@@ -1957,6 +2224,23 @@ public:
     void ResetAllPanelDefaultSettings();
 
     void UnselectEffect();
+    // Drops the selected effect and the effect panel's hold on it without
+    // touching playback; for changes (undo/redo, merges) that can delete it.
+    void ClearEffectSelectionForDocumentChange();
+    // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
+    void ClearEffectSelectionIfRemoved();
+    void ReloadSelectedEffectPanels();
+    // Also does now what a reload otherwise only posts, so the settings timer
+    // finds nothing to save.
+    void ReloadAndSettleSelectedEffectPanels();
+    // A bulk edit sets its control from code, which sends no change event, and
+    // edits the effects directly: bring the panels back in step with both.
+    void RefreshPanelsAfterBulkEdit();
+    // The next settings-panel change to the selected effect starts a new undo step.
+    void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
+    // The next effect panel change joins the undo step just recorded (a
+    // panel that embedded the media it is about to point the effect at).
+    void JoinNextPanelEditToLastStep() { _panelEditCoalescer.JoinNextToCurrentStep(_sequenceElements); }
     FindDataPanel* GetFindDataPanel() const
     {
         return _findDataPanel;
@@ -2021,6 +2305,9 @@ private:
 
     // Events
     void Scrub(wxCommandEvent& event);
+    void RenderScrubFrame(int ms, int frame, bool sendOutput = true);
+    void SeekToFrame(int timeMS, bool newStart, bool sendOutput = true);
+    bool SeekPlaybackAudio(AudioManager* audio, int ms);
     void Zoom(wxCommandEvent& event);
     void Scroll( wxCommandEvent& event);
     void WindowResized( wxCommandEvent& event);
@@ -2064,12 +2351,15 @@ private:
     void SequenceReplaySection(wxCommandEvent& event);
     void TogglePlay(wxCommandEvent& event);
     void ExportModel(wxCommandEvent& event);
-    bool DoExportModel(unsigned int startFrame, unsigned int endFrame, const std::string& model, const std::string& fn, const std::string& fmt, bool doRender);
+    // Given `error`, a failure is reported there instead of in a message box.
+    bool DoExportModel(unsigned int startFrame, unsigned int endFrame, const std::string& model, const std::string& fn, const std::string& fmt, bool doRender,
+                       std::string* error = nullptr);
     void ShowDisplayElements(wxCommandEvent& event);
     void ShowHidePreviewWindow(wxCommandEvent& event);
     void ShowHideAllPreviewWindows(wxCommandEvent& event);
     void SetEffectChoice(wxCommandEvent& event);
     void TipOfDayReady(wxCommandEvent& event);
+    void ShowStartupTip();
     void SetEffectDuration(wxCommandEvent& event);
 
     bool isRandom_(wxControl* ctl, const char*debug);
@@ -2090,8 +2380,9 @@ private:
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();
     void CheckForValidModels() override;
-    void ExportModels(wxString const& filename);
-    void ExportEffects(wxString const& filename);
+    // Given `error`, a failure is reported there instead of in a message box.
+    bool ExportModels(wxString const& filename, std::string* error = nullptr);
+    void ExportEffects(wxString const& filename, std::string* error = nullptr);
     int ExportElement(wxFile& f, Element* e, std::map<std::string, int>& effectfrequency, std::map<std::string, int>& effectTotalTime, std::list<std::string>& allfiles);
     int ExportNodes(wxFile& f, StrandElement* e, NodeLayer* nl, int n, std::map<std::string, int>& effectfrequency, std::map<std::string, int>& effectTotalTime, std::list<std::string>& allfiles);
     std::map<int, std::vector<float>> LoadPolyphonicTranscription(AudioManager* audio, int intervalMS);
@@ -2100,7 +2391,8 @@ private:
     std::map<int, std::vector<float>> LoadMusicXMLFile(std::string file, int intervalMS, int speedAdjust, int startAdjustMS, std::string track);
     void CreateNotes(EffectLayer* el, std::map<int, std::vector<float>>& notes, int interval, int frames);
     std::string CreateNotesLabel(const std::vector<float>& notes) const;
-    std::string CheckSequence(bool displayInEditor, bool writeToFile);
+    // With `why`, a failure is reported there instead of in a message box.
+    std::string CheckSequence(bool displayInEditor, bool writeToFile, std::string* why = nullptr);
     void ValidateEffectAssets();
     bool CleanupRGBEffectsFileLocations();
     bool CleanupSequenceFileLocations();
@@ -2111,8 +2403,6 @@ private:
     void CheckForUpdate(int maxRetries, bool canSkipUpdates, bool showMessageBoxes);
     void RequestReleaseList(int retriesLeft, bool canSkipUpdates, bool showMessageBoxes);
     void HandleReleaseList(const std::string& resp, bool canSkipUpdates, bool showMessageBoxes);
-    void ShiftEffectsOnLayer(EffectLayer* el, int milliseconds);
-    void ShiftSelectedEffectsOnLayer(EffectLayer* el, int milliseconds);
     void InitSequencer();
     void CreateSequencer();
     void DoStopSequence();
@@ -2126,6 +2416,7 @@ private:
 
     DECLARE_EVENT_TABLE()
     friend class xLightsApp; //kludge: allow xLightsApp to call OnPaneNutcrackerChar -DJ
+    friend class DesktopCollab;
 
 public:
     FILE* _logfile = nullptr;
@@ -2136,6 +2427,7 @@ public:
     std::map<std::string, std::unique_ptr<LayoutGroup>> LayoutGroups;
     std::vector<ModelPreview *> PreviewWindows;
     ColorManager color_mgr;
+    void RefreshUIColors();
     EffectTreeDialog *EffectTreeDlg = nullptr;
     bool _effectPresetsInitialized = false;
 

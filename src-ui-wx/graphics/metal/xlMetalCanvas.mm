@@ -23,11 +23,7 @@ END_EVENT_TABLE()
 
 class MSAATextureInfo {
 public:
-    MSAATextureInfo(xlMetalCanvas *c) : canvas(c) {
-        CAMetalLayer *layer = (CAMetalLayer *)[c->getMTKView() layer];
-        width = [layer drawableSize].width;
-        height = [layer drawableSize].height;
-    }
+    MSAATextureInfo(xlMetalCanvas *c, int w, int h) : width(w), height(h), canvas(c) {}
     
     bool supportsMemoryless() {
         if (@available(macOS 11.0, *)) {
@@ -78,11 +74,7 @@ public:
 
 class DepthTextureInfo {
 public:
-    DepthTextureInfo(xlMetalCanvas *c) : canvas(c) {
-        CAMetalLayer *layer = (CAMetalLayer *)[c->getMTKView() layer];
-        width = [layer drawableSize].width;
-        height = [layer drawableSize].height;
-    }
+    DepthTextureInfo(xlMetalCanvas *c, int w, int h) : width(w), height(h), canvas(c) {}
 
     bool supportsMemoryless() {
         if (@available(macOS 11.0, *)) {
@@ -201,7 +193,8 @@ public:
                                                                                                width:w
                                                                                               height:h
                                                                                            mipmapped:false];
-        description.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+        description.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        description.storageMode = MTLStorageModePrivate;
         target = [dev newTextureWithDescriptor:description];
     }
     
@@ -234,6 +227,9 @@ bool xlMetalCanvas::drawingUsingLogicalSize() const {
 }
 
 double xlMetalCanvas::translateToBacking(double x) const {
+    if (offscreenCapture) {
+        return x; // the window size is already in capture pixels
+    }
     return GetDPIScaleFactor() * x;
 }
 double xlMetalCanvas::mapLogicalToAbsolute(double x) const {
@@ -279,9 +275,11 @@ void xlMetalCanvas::PrepareCanvas() {
     }
 }
 xlGraphicsContext * xlMetalCanvas::PrepareContextForDrawing() {
-    MTKView *view = getMTKView();
-    if (view == nil || [view window] == nil) {
-        return nullptr;
+    if (!offscreenCapture) {
+        MTKView *view = getMTKView();
+        if (view == nil || [view window] == nil) {
+            return nullptr;
+        }
     }
     xlMetalGraphicsContext *ret = new xlMetalGraphicsContext(this, captureBuffer == nullptr || !captureBuffer->captureNext ? nil : captureBuffer->target, !firstDraw);
     if (!ret->isValid()) {
@@ -318,7 +316,7 @@ id<MTLTexture> xlMetalCanvas::getMSAATexture(int w, int h) {
         }
     }
     if (msaaTextures[curMSAATexture] == nullptr) {
-        msaaTextures[curMSAATexture] = new MSAATextureInfo(this);
+        msaaTextures[curMSAATexture] = new MSAATextureInfo(this, w, h);
     }
     return msaaTextures[curMSAATexture]->getMSAATexture();
 }
@@ -334,7 +332,7 @@ id<MTLTexture> xlMetalCanvas::getDepthTexture(int w, int h) {
         }
     }
     if (depthTextures[curDepthTexture] == nullptr) {
-        depthTextures[curDepthTexture] = new DepthTextureInfo(this);
+        depthTextures[curDepthTexture] = new DepthTextureInfo(this, w, h);
     }
     return depthTextures[curDepthTexture]->getDepthTexture();
 }
@@ -351,12 +349,56 @@ void xlMetalCanvas::captureNextFrame(int w, int h) {
     captureBuffer->captureNext = true;
 }
 
+bool xlMetalCanvas::renderOffscreen(int w, int h, const std::function<void()>& draw) {
+    if (w <= 0 || h <= 0 || offscreenCapture) {
+        return false;
+    }
+    // An export draws every frame from one event handler, so without a pool per
+    // frame the command buffers, and all they retain, pile up until it ends.
+    @autoreleasepool {
+        captureNextFrame(w, h);
+        if (captureBuffer->target == nil || captureBuffer->buffer == nil) {
+            captureBuffer->captureNext = false;
+            return false;
+        }
+        struct Restore {
+            xlMetalCanvas *c;
+            size_t w, h;
+            int resized;
+            ~Restore() {
+                c->mWindowWidth = w;
+                c->mWindowHeight = h;
+                c->mWindowResized = resized; // the window's own next frame still has to see it
+                c->offscreenCapture = false;
+                c->captureBuffer->captureNext = false;
+            }
+        } restore{ this, mWindowWidth, mWindowHeight, mWindowResized };
+        mWindowWidth = w;
+        mWindowHeight = h;
+        offscreenCapture = true;
+        draw();
+        // FinishDrawing clears it once the frame is in the capture texture.
+        return !captureBuffer->captureNext;
+    }
+}
+
+void xlMetalCanvas::releaseCapture() {
+    delete captureBuffer;
+    captureBuffer = nullptr;
+    for (int x = 0; x < 3; x++) {
+        delete msaaTextures[x];
+        msaaTextures[x] = nullptr;
+        delete depthTextures[x];
+        depthTextures[x] = nullptr;
+    }
+}
+
 
 extern void VideoToolboxRenderToPixelBuffer(CIImage *image, CVPixelBufferRef buf, id<MTLDevice> d);
 
 bool xlMetalCanvas::getFrameForExport(VideoWriterFrame& frame) {
     if (captureBuffer == nullptr || captureBuffer->buffer == nil) {
-        return true;
+        return false;
     }
     static CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
 
@@ -373,7 +415,7 @@ bool xlMetalCanvas::getFrameForExport(VideoWriterFrame& frame) {
 
             VideoToolboxRenderToPixelBuffer(i2, (CVPixelBufferRef)frame.nativeSurface, getMTLDevice());
         }
-        return false;
+        return true;
     }
     const int w = frame.width;
     const int h = frame.height;
@@ -382,6 +424,9 @@ bool xlMetalCanvas::getFrameForExport(VideoWriterFrame& frame) {
     // Fail fast if the caller-provided RGB buffer is too small.
     size_t requiredSize = (size_t)w * (size_t)h * 3;
     if (buffer == nullptr || bufferSize < 0 || (size_t)bufferSize < requiredSize) {
+        return false;
+    }
+    if (w != captureBuffer->width || h != captureBuffer->height) {
         return false;
     }
 

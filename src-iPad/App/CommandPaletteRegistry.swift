@@ -183,7 +183,11 @@ enum CommandPaletteRegistry {
         }
         add("FPP Connect…", "Tools", "antenna.radiowaves.left.and.right", "",
             vm.isShowFolderLoaded) {
-            vm.showingFPPConnect = true
+            if let refusal = vm.collabUploadRefusal {
+                vm.showCollabLayoutNotice(refusal)
+            } else {
+                vm.showingFPPConnect = true
+            }
         }
         add("View Log…", "Tools", "text.alignleft", "", true) {
             vm.showingLogViewer = true
@@ -202,7 +206,7 @@ enum CommandPaletteRegistry {
         }
         add("Stop", "Playback", "stop.fill", "", loaded) { vm.stop() }
         add("Render All", "Playback", "arrow.triangle.2.circlepath", "⌘R", loaded) {
-            vm.startBackgroundRender()
+            vm.requestRenderAll()
         }
         add(vm.renderSuspended ? "Resume Background Render" : "Suspend Background Render",
             "Playback", "pause.rectangle", "⇧⌘R", loaded) {

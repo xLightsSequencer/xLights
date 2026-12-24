@@ -35,12 +35,14 @@ public:
     xLightsApp();
 
     virtual bool OnInit() override;
+    virtual int OnRun() override;
     static xLightsFrame* GetFrame() { return __frame; }
     static wxString showDir;
     static wxString mediaDir;
     static wxString cleanupDir;
     static wxArrayString sequenceFiles;
     static xLightsFrame* __frame;
+    static int exitCode;
 
     #ifdef __WXOSX__
     virtual void MacOpenFiles(wxArrayString const& fileNames) override;

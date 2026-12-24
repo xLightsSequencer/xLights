@@ -68,6 +68,7 @@ struct XLightsApp: App {
             vm.purgeDownloadCache()
         }
         vm.startMemoryMonitoring()
+        vm.startLayoutLockMonitoring()
         _viewModel = State(initialValue: vm)
         LaunchTiming.mark("app-init-done")
         // restorePersistedShowFolder is deliberately NOT called here.
@@ -83,6 +84,7 @@ struct XLightsApp: App {
         WindowGroup("xLights", id: "sequencer") {
             ContentView()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
                 // F-5: declare a content-size minimum so iPadOS is
                 // forced to resize main up to at least this on
                 // launch. Without it, iPadOS inherits the
@@ -116,8 +118,10 @@ struct XLightsApp: App {
                 // otherwise they crash mid-frame on freed
                 // SequenceElements / SequenceData.
                 XLDiagnosticUploader.shared.endCurrentSession()
+                viewModel.automationSuspend()
                 viewModel.shutdownForBackground()
             case .active:
+                viewModel.automationPreferencesChanged()
                 XLDiagnosticUploader.shared.beginCurrentSession()
                 XLDiagnosticUploader.shared.kickoffOnForegroundReturn()
             @unknown default:
@@ -186,6 +190,7 @@ struct XLightsApp: App {
         WindowGroup("Edit Layout", id: "layout-editor") {
             LayoutEditorWindowRoot()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
         }
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentSize)
@@ -201,13 +206,13 @@ struct ContentView: View {
 
     @State private var showMediaManager = false
 
-    /// Autosave recovery state. When a sequence opens with a
-    /// newer `.xbkp` alongside its `.xsq`, we sheet the user:
-    /// Recover (promote .xbkp → .xsq + reopen) or Discard
-    /// (delete .xbkp). Checked once per open; the
+    /// Autosave recovery state. When a sequence opens with an
+    /// autosave `.xbkp` alongside its `.xsq` that this device wrote
+    /// (or an older version did) holding changes the `.xsq` lacks, we
+    /// ask the user to recover or keep it. Checked once per open; the
     /// `lastCheckedSequencePath` guard prevents re-offering on
     /// every re-render of the shell.
-    @State private var autosaveRecoveryDate: Date? = nil
+    @State private var autosaveRecovery: XLAutosaveOffer? = nil
     @State private var lastCheckedSequencePath: String = ""
 
     // F-5 detach-state persistence. iPadOS's native scene restoration
@@ -233,9 +238,27 @@ struct ContentView: View {
 
     /// G-3 — sequence URL handed to us by the system (Files /
     /// AirDrop / share sheet) before the show folder finished
-    /// loading. Replayed via the
-    /// `viewModel.isShowFolderLoaded` onChange below.
+    /// loading, or while another load or open was in progress.
+    /// Replayed via the `viewModel.isShowFolderLoaded` and
+    /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
+
+    private var isReadyForStartupTip: Bool {
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
+    }
+
+    private var isUserBusy: Bool {
+        viewModel.isPlaying || viewModel.isPaused || viewModel.isOutputting || viewModel.isScrubbing || viewModel.activeDrag != nil ||
+            viewModel.layoutEditorOpen || viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
+    }
+
+    private static var isPresentingAnything: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState != .background }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
 
     /// User-facing error when an incoming package (`.xsqz` tapped
     /// in Files) can't be copied into the app sandbox. Non-nil
@@ -264,6 +287,41 @@ struct ContentView: View {
             if viewModel.isSequenceLoaded && viewModel.isReadOnly {
                 ReadOnlyBanner { viewModel.saveAsRequestToken &+= 1 }
             }
+            if let update = viewModel.showFileUpdate {
+                ShowFileUpdateBanner(update: update,
+                                     onReview: {
+                                         if viewModel.reviewIncomingShowChanges() {
+                                             viewModel.showFileMergeSheet = true
+                                         }
+                                     },
+                                     onDismiss: { viewModel.showFileUpdate = nil })
+            }
+            if let offer = viewModel.collab.groupOfferToAnnounce {
+                CollabGroupOfferBanner(offer: offer,
+                                       onJoin: { viewModel.showJoinForGroupOffer() },
+                                       onDismiss: { viewModel.collab.dismissedOfferId = offer.id })
+            }
+            AutomationAgentBar(viewModel: viewModel)
+            if viewModel.collab.isVisible, let toast = viewModel.collab.rejectToast {
+                CollabRejectBanner(toast: toast,
+                                   onNewLayer: { viewModel.putRejectedOnNewLayer(toast) },
+                                   onDismiss: { viewModel.collab.rejectToast = nil })
+            }
+            if viewModel.collab.isVisible, let notice = viewModel.collab.layoutNotice {
+                CollabLayoutNoticeBanner(notice: notice,
+                                         onDismiss: { viewModel.collab.layoutNotice = nil })
+            }
+            if viewModel.collab.isVisible, let notice = viewModel.collab.hostNotice {
+                CollabLayoutNoticeBanner(notice: notice,
+                                         onDismiss: { viewModel.collab.hostNotice = nil })
+            }
+            if viewModel.collab.isVisible, let ended = viewModel.collab.endNotice {
+                CollabEndedBanner(message: ended,
+                                  showSaveCopy: viewModel.collab.endedAsClient && viewModel.isSequenceLoaded
+                                      && viewModel.collab.clientDocument,
+                                  onSaveCopy: { viewModel.saveCollabCopy() },
+                                  onDismiss: { viewModel.collab.endNotice = nil })
+            }
             Group {
                 if !viewModel.isShowFolderLoaded {
                     ShowFolderSetupView(showFolderConfig: $showFolderConfig)
@@ -273,14 +331,29 @@ struct ContentView: View {
                     SequencerView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if let message = viewModel.loadingMessage {
+                    LoadingOverlay(message: message)
+                }
+            }
         }
         .sheet(isPresented: $showMediaManager) {
             MediaManagerSheet()
                 .environment(viewModel)
         }
+        // Live collaboration: hosting from the sequencer toolbar, joining
+        // from the sequence list. Root-hosted so a join that opens the
+        // sequence keeps the sheet up.
+        .sheet(isPresented: Bindable(viewModel.collab).showingSheet) {
+            CollaborationSheet()
+                .environment(viewModel)
+        }
+        .onAppear { viewModel.ensureCollabSession() }
         .sheet(isPresented: $showFolderConfig) {
             FolderConfigView()
                 .environment(viewModel)
+                .modifier(AutomationPromptModifier(viewModel: viewModel))
         }
         .sheet(isPresented: Binding(
             get: { viewModel.showingAbout },
@@ -517,9 +590,22 @@ struct ContentView: View {
             _ = viewModel.restorePersistedShowFolder()
             LaunchTiming.flushSidecar()
         }
-        // Help → Tip of the Day at startup. Show once per launch when
-        // the pref is on (mirrors desktop's startup TipOfTheDayDialog).
-        .task {
+        // Mirrors desktop's startup TipOfTheDayDialog. Loading that starts
+        // meanwhile cancels the task, and it runs again when that is done.
+        // After two minutes it is no longer a startup tip.
+        .task(id: isReadyForStartupTip) {
+            guard isReadyForStartupTip else { return }
+            let deadline = TipOfDayPrefs.startupDeadline ?? ContinuousClock.now + .seconds(120)
+            TipOfDayPrefs.startupDeadline = deadline
+            repeat {
+                guard !TipOfDayPrefs.shownThisLaunch else { return }
+                guard ContinuousClock.now < deadline else {
+                    TipOfDayPrefs.shownThisLaunch = true
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            } while !isReadyForStartupTip || isUserBusy || Self.isPresentingAnything
             guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {
@@ -554,20 +640,24 @@ struct ContentView: View {
                     showFolderConfig = false
                 }
             } else {
-                autosaveRecoveryDate = nil
+                autosaveRecovery = nil
                 lastCheckedSequencePath = ""
             }
         }
         // G-3 — replay any deferred Open-in-xLights once the show
         // folder finishes loading (typical on cold-launch via Files
         // tap, where the URL arrives before bookmarks restore).
-        // Note: `.xsqz` opens never land here — those go direct in
-        // `handleIncomingSequenceURL` since the package brings its
-        // own show folder. Only `.xsq` taps defer.
+        // `.xsqz` taps only defer while a load or open is in progress,
+        // since the package brings its own show folder.
         .onChange(of: viewModel.isShowFolderLoaded) { _, loaded in
             guard loaded, let url = pendingOpenURL else { return }
             pendingOpenURL = nil
-            viewModel.openSequence(path: url.path)
+            handleIncomingSequenceURL(url)
+        }
+        .onChange(of: viewModel.isBusyLoading) { _, busy in
+            guard !busy, let url = pendingOpenURL else { return }
+            pendingOpenURL = nil
+            handleIncomingSequenceURL(url)
         }
         // F-1 runtime coupling — when the main window is about to
         // close, dismiss the detached preview / inspector scenes
@@ -604,7 +694,7 @@ struct ContentView: View {
             guard siblingsActive else { return }
 
             if viewModel.isDirty {
-                _ = viewModel.saveSequence()
+                _ = viewModel.saveSequence(interactive: false)
             }
             // F-5: snapshot detach state before auto-dismiss so
             // next launch restores the user's exit layout. Must
@@ -669,29 +759,26 @@ struct ContentView: View {
         } message: {
             Text("\(backupOpenNoticeName ?? "This file") is an xLights autosave backup (.xbkp), not a normal sequence. Use Save As to write your changes to a regular .xsq file.")
         }
-        .alert("Recover Autosave Backup?",
-               isPresented: Binding(
-                get: { autosaveRecoveryDate != nil },
-                set: { if !$0 { autosaveRecoveryDate = nil } }
-               )) {
-            Button("Recover") {
-                Task { _ = await viewModel.applyAutosaveBackup() }
-                autosaveRecoveryDate = nil
-            }
-            Button("Discard Backup", role: .destructive) {
-                viewModel.suppressAutosaveBackup()
-                autosaveRecoveryDate = nil
-            }
-            Button("Keep for Later", role: .cancel) {
-                autosaveRecoveryDate = nil
-            }
-        } message: {
-            if let date = autosaveRecoveryDate {
-                Text("An autosave backup newer than the sequence file was found (saved \(date.formatted(date: .abbreviated, time: .shortened))). Recover changes from the backup, or discard it?")
-            } else {
-                Text("")
-            }
-        }
+        .showFileConflictAlert(
+            Binding(get: { viewModel.saveConflict },
+                    set: { viewModel.saveConflict = $0 }),
+            notice: Binding(get: { viewModel.saveCopyNotice },
+                            set: { viewModel.saveCopyNotice = $0 }),
+            onOverwrite: { viewModel.overwriteAfterConflict($0) },
+            onSaveCopy: { viewModel.saveCopyAfterConflict($0) },
+            onMerge: { viewModel.mergeAfterConflict($0) })
+        .modifier(ShowFileMergeFlow(document: viewModel.document,
+                                    showSheet: Binding(get: { viewModel.showFileMergeSheet },
+                                                       set: { viewModel.showFileMergeSheet = $0 }),
+                                    report: Binding(get: { viewModel.showFileMergeReport },
+                                                    set: { viewModel.showFileMergeReport = $0 }),
+                                    onFinished: {
+                                        viewModel.reloadPresets()
+                                        viewModel.finishIncomingShowChangesReview()
+                                    }))
+        .modifier(SequenceAutosaveRecoveryModifier(viewModel: viewModel,
+                                                   offer: $autosaveRecovery))
+        .modifier(ShowFolderNoticesModifier(viewModel: viewModel))
         // F-1 scene title — propagates to the iPadOS 26 Window menu's
         // "Open Windows" listing. Without this, the nested
         // `SequencePickerView` NavigationStack title ("Sequences")
@@ -731,9 +818,9 @@ struct ContentView: View {
     /// Obtains security-scoped access via the bridge so subsequent
     /// reads/writes work after the app relaunches, then routes
     /// into the standard `openSequence` flow. If the show folder
-    /// isn't loaded yet we wait — the open is queued in
-    /// `pendingOpenURL` and re-tried whenever the folder becomes
-    /// available.
+    /// isn't loaded yet, or a load or open is in progress, we wait —
+    /// the open is queued in `pendingOpenURL` and re-tried when that
+    /// ends.
     ///
     /// `.xsqz` (sequence package) taps route to the packaged-open
     /// path instead. Packages carry their own temp show folder, so
@@ -744,6 +831,12 @@ struct ContentView: View {
     private func handleIncomingSequenceURL(_ url: URL) {
         let path = url.path
         guard !path.isEmpty else { return }
+        // A load or open in progress would drop this one (after a package
+        // was already copied into the sandbox for it). Replayed when it ends.
+        if viewModel.isBusyLoading {
+            pendingOpenURL = url
+            return
+        }
 
         if isPackageURL(url) {
             // `.xsqz` on iOS: the URL typically points at
@@ -761,15 +854,23 @@ struct ContentView: View {
             // package back to the original URL (also URL-based, same
             // scope mechanism) so the user's edits land in the
             // original `.xsqz` they tapped.
-            guard let sandboxURL = copyPackageToSandbox(originalURL: url) else {
-                openURLErrorMessage =
-                    "Couldn't open \(url.lastPathComponent). "
-                    + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
-                    + "make sure the item is downloaded and try again."
-                return
+            // Off the main actor: the copy waits for an iCloud download.
+            viewModel.prepareToOpen(path)
+            Task {
+                defer { viewModel.endPreparing(path) }
+                let sandboxURL = await Task.detached {
+                    copyPackageToSandbox(originalURL: url)
+                }.value
+                guard let sandboxURL else {
+                    openURLErrorMessage =
+                        "Couldn't open \(url.lastPathComponent). "
+                        + "xLights was unable to read the file from its source — if it lives in iCloud Drive, "
+                        + "make sure the item is downloaded and try again."
+                    return
+                }
+                viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
+                                                originalURL: url)
             }
-            viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
-                                            originalURL: url)
             return
         }
 
@@ -800,49 +901,6 @@ struct ContentView: View {
         }
     }
 
-    /// Copy a Files-provider `.xsqz` into the app sandbox so the
-    /// bridge's path-based extract APIs work. iCloud Drive items are
-    /// downloaded on demand by NSFileCoordinator; non-iCloud items
-    /// are just byte-copied. Returns the sandboxed URL on success.
-    private func copyPackageToSandbox(originalURL: URL) -> URL? {
-        let scopeStarted = originalURL.startAccessingSecurityScopedResource()
-        defer {
-            if scopeStarted {
-                originalURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        // Use a per-open subdirectory so closeSequence can wipe just
-        // this session's copy without disturbing any concurrent open.
-        let sandboxDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("xsqz-incoming", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        do {
-            try FileManager.default.createDirectory(at: sandboxDir,
-                                                     withIntermediateDirectories: true)
-        } catch {
-            return nil
-        }
-        let dest = sandboxDir.appendingPathComponent(originalURL.lastPathComponent)
-
-        var coordErr: NSError?
-        var copyErr: Error?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: originalURL,
-                                options: [],
-                                error: &coordErr) { readURL in
-            do {
-                try FileManager.default.copyItem(at: readURL, to: dest)
-            } catch {
-                copyErr = error
-            }
-        }
-        if coordErr != nil || copyErr != nil {
-            return nil
-        }
-        return dest
-    }
-
     /// True iff the URL's pathExtension marks it as a sequence
     /// package the iPad bridge can unpack. Matches
     /// `SequencePackage`'s constructor detection on the core side.
@@ -851,14 +909,16 @@ struct ContentView: View {
         return ext == "xsqz" || ext == "zip" || ext == "piz"
     }
 
-    /// Run once per open: compare `.xbkp` mtime vs. `.xsq` and
-    /// surface the recovery alert when the backup is newer.
+    /// Run once per open: surface the recovery alert when the
+    /// `.xbkp` beside the `.xsq` should be offered back.
     private func checkAutosaveRecovery() {
         let path = viewModel.document.currentSequencePath()
         guard !path.isEmpty, path != lastCheckedSequencePath else { return }
+        // Reopened after a failed restore, and that alert is still up.
+        // The next open asks again.
+        guard viewModel.autosaveRecoveryError == nil else { return }
         lastCheckedSequencePath = path
-        let (has, when) = viewModel.hasRecoverableBackup()
-        if has { autosaveRecoveryDate = when }
+        autosaveRecovery = viewModel.recoverableBackup()
     }
 
     /// F-5 — re-opens any detached scenes that the user had open
@@ -900,7 +960,7 @@ struct MemoryWarningBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-            Text("Low memory — renders paused")
+            Text("Low memory — rendering may slow down or stop")
                 .font(.caption)
             Spacer()
         }
@@ -1000,36 +1060,99 @@ struct ReadOnlyBanner: View {
     }
 }
 
+/// Copy a Files-provider `.xsqz` into the app sandbox so the
+/// bridge's path-based extract APIs work. iCloud Drive items are
+/// downloaded on demand by NSFileCoordinator; non-iCloud items
+/// are just byte-copied. Returns the sandboxed URL on success.
+private func copyPackageToSandbox(originalURL: URL) -> URL? {
+    let scopeStarted = originalURL.startAccessingSecurityScopedResource()
+    defer {
+        if scopeStarted {
+            originalURL.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    // Use a per-open subdirectory so closeSequence can wipe just
+    // this session's copy without disturbing any concurrent open.
+    let sandboxDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("xsqz-incoming", isDirectory: true)
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    do {
+        try FileManager.default.createDirectory(at: sandboxDir,
+                                                 withIntermediateDirectories: true)
+    } catch {
+        return nil
+    }
+    let dest = sandboxDir.appendingPathComponent(originalURL.lastPathComponent)
+
+    var coordErr: NSError?
+    var copyErr: Error?
+    let coordinator = NSFileCoordinator()
+    coordinator.coordinate(readingItemAt: originalURL,
+                            options: [],
+                            error: &coordErr) { readURL in
+        do {
+            try FileManager.default.copyItem(at: readURL, to: dest)
+        } catch {
+            copyErr = error
+        }
+    }
+    if coordErr != nil || copyErr != nil {
+        try? FileManager.default.removeItem(at: sandboxDir)
+        return nil
+    }
+    return dest
+}
+
+/// Covers the main screen, and takes its touches, while a show folder or
+/// sequence is loading.
+struct LoadingOverlay: View {
+    let message: String
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+            VStack(spacing: 16) {
+                ProgressView()
+                    .controlSize(.large)
+                Text(message)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(24)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 struct ShowFolderSetupView: View {
+    @Environment(SequencerViewModel.self) private var viewModel
     @Binding var showFolderConfig: Bool
 
-    /// True when a show-folder path is persisted in `FolderConfig`
-    /// but the deferred restore hasn't reported back yet. We show a
+    /// True while the show folder is loading, including before the
+    /// deferred launch restore has started. We show a
     /// "Loading…" affordance instead of the configure prompt so the
     /// user understands the app is materializing their iCloud-backed
     /// folder, not waiting on them to pick one.
     private var isRestoring: Bool {
-        FolderConfig.showFolder != nil
+        viewModel.isLoadingFirstShowFolder
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("xLights™")
-                .font(.largeTitle)
-            if isRestoring {
-                ProgressView()
-                Text("Loading show folder…")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Text("Large iCloud-backed folders may take a few moments.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else {
+        if isRestoring {
+            ShowLoadingCard(status: viewModel.showLoadStatus, percent: viewModel.showLoadPercent)
+        } else {
+            VStack(spacing: 20) {
+                Text("xLights™")
+                    .font(.largeTitle)
                 Text("Select your show folder to get started")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Button("Configure Folders…") {
+                Button("Set Up Show Folder…") {
                     showFolderConfig = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -1209,10 +1332,20 @@ struct SequencePickerView: View {
                             Image(systemName: "square.stack.3d.up")
                         }
                         .disabled(viewModel.sequenceFiles.isEmpty)
+                        if viewModel.collab.isVisible {
+                            Button {
+                                viewModel.collab.sheetMode = .join
+                                viewModel.collab.showingSheet = true
+                            } label: {
+                                Image(systemName: "person.2.badge.plus")
+                            }
+                            .help("Join a collaboration session")
+                            .accessibilityLabel("Join Session")
+                        }
                         Button {
                             showFolderConfig = true
                         } label: {
-                            Image(systemName: "folder.badge.gearshape")
+                            Image(systemName: "folder.badge.gearshape").accessibilityLabel("Settings")
                         }
                     }
                 }
@@ -1399,16 +1532,33 @@ struct SequencePickerView: View {
     /// open once it's local. For `.downloading` / `.downloaded`
     /// cases we just open immediately.
     private func openWithDownloadIfNeeded(path: String) {
-        // Read fresh rather than trusting the row cache — the cache exists to
-        // keep `body` off the file system, and a stale `.local` here would send
-        // an evicted iCloud file down the "no longer exists" path below.
-        let status = ubiquityStatus(for: URL(fileURLWithPath: path))
+        // The loading overlay covers the picker, so this is a second tap
+        // before it appears, or a keyboard / VoiceOver activation under it.
+        guard !viewModel.isBusyLoading else {
+            AccessibilityNotification.Announcement("Still loading. Try again when it finishes.").post()
+            return
+        }
+        viewModel.prepareToOpen(path)
+        Task {
+            // Read fresh rather than trusting the row cache — the cache exists to
+            // keep `body` off the file system, and a stale `.local` here would send
+            // an evicted iCloud file down the "no longer exists" path below.
+            // Off the main actor: on a network share these can block for seconds.
+            let (status, exists) = await Task.detached {
+                (ubiquityStatus(for: URL(fileURLWithPath: path)),
+                 FileManager.default.fileExists(atPath: path))
+            }.value
+            open(path: path, status: status, exists: exists)
+        }
+    }
+
+    private func open(path: String, status: UbiquityStatus, exists: Bool) {
         // Race guard for files deleted between display and tap
         // (e.g. a recent entry whose source vanished while the
         // picker was on screen). Skip the iCloud branch — those
         // files don't have to be locally present yet.
-        if status != .notDownloaded
-            && !FileManager.default.fileExists(atPath: path) {
+        if status != .notDownloaded && !exists {
+            viewModel.endPreparing(path)
             let name = (path as NSString).lastPathComponent
             openErrorMessage = "\"\(name)\" no longer exists. It has been removed from Recent."
             RecentSequences.remove(path: path, forShowFolder: viewModel.showFolderPath)
@@ -1447,10 +1597,6 @@ struct SequencePickerView: View {
 }
 
 
-/// Layout autosave recovery prompt — a `xlights_rgbeffects.xbkp` newer
-/// than the show file means a previous session ended with unsaved
-/// layout edits. Its own modifier so the app shell's modifier chain
-/// stays inside the Swift type-checker's complexity budget.
 /// File → Back Up Show Folder alerts: the pre-flight confirmation
 /// (desktop's DoBackup prompt) and the completion/result alert. A
 /// modifier rather than inline chain so the root view body stays
@@ -1497,18 +1643,123 @@ private struct ShowFolderBackupAlertsModifier: ViewModifier {
     }
 }
 
+/// Wording shared by the layout and sequence autosave recovery prompts.
+private enum AutosaveRecoveryText {
+    static func when(_ offer: XLAutosaveOffer) -> String {
+        guard let d = offer.savedAt else { return "" }
+        return " from \(d.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    static func title(_ offer: XLAutosaveOffer) -> String {
+        switch offer.kind {
+        case .conflict: return "Autosave and Someone Else's Changes"
+        case .legacy: return "Older Autosave Found"
+        default: return "Unsaved Changes Found"
+        }
+    }
+
+    static func message(_ offer: XLAutosaveOffer, what: String, file: String) -> String {
+        switch offer.kind {
+        case .conflict:
+            return "An autosave of \(what)\(when(offer)) has changes that were never saved, but \(file) was changed by someone else (or another app) since then. Restoring the autosave would replace their changes."
+        case .legacy:
+            return "An autosave of \(what)\(when(offer)) is newer than \(file). It was written by an older version of xLights, so if this show folder is shared it may be someone else's. Use it instead? The current file is kept as a copy."
+        default:
+            return "An autosave of \(what)\(when(offer)) has changes that were never saved. Use the autosave instead?"
+        }
+    }
+}
+
+/// Layout autosave recovery prompt — this device's autosave (or an
+/// older version's) holding layout edits a previous session never
+/// saved. Its own modifier so the app shell's modifier chain stays
+/// inside the Swift type-checker's complexity budget.
 private struct LayoutAutosaveRecoveryModifier: ViewModifier {
     let viewModel: SequencerViewModel
 
     func body(content: Content) -> some View {
-        content.alert("Newer Layout Autosave Found", isPresented: Binding(
-            get: { viewModel.pendingLayoutAutosaveRecovery },
-            set: { if !$0 { viewModel.pendingLayoutAutosaveRecovery = false } }
-        )) {
-            Button("Use Autosave") { viewModel.acceptLayoutAutosave() }
-            Button("Discard", role: .destructive) { viewModel.declineLayoutAutosave() }
+        let offer = viewModel.pendingLayoutAutosave
+        // Carried here rather than on the app shell's chain, which is at
+        // the type-checker's limit.
+        content.modifier(PresenceOpenWarningModifier(viewModel: viewModel))
+               .alert(offer.map { AutosaveRecoveryText.title($0) } ?? "",
+                      isPresented: Binding(
+                        get: { viewModel.pendingLayoutAutosave != nil },
+                        set: { if !$0 { viewModel.pendingLayoutAutosave = nil } }),
+                      presenting: offer) { o in
+            switch o.kind {
+            case .conflict:
+                Button("Save Autosave as a Copy") { viewModel.saveLayoutAutosaveAsCopy() }
+                Button("Restore Anyway", role: .destructive) { viewModel.acceptLayoutAutosave(keepingCurrent: true) }
+                Button("Ignore", role: .cancel) { viewModel.declineLayoutAutosave() }
+            case .legacy:
+                Button("Use Autosave") { viewModel.acceptLayoutAutosave(keepingCurrent: true) }
+                Button("Ignore", role: .cancel) { viewModel.declineLayoutAutosave() }
+            default:
+                Button("Use Autosave") { viewModel.acceptLayoutAutosave(keepingCurrent: false) }
+                Button("Ignore", role: .cancel) { viewModel.declineLayoutAutosave() }
+            }
+        } message: { o in
+            Text(AutosaveRecoveryText.message(o, what: "the layout", file: "the show's layout file"))
+        }
+    }
+}
+
+/// Sequence autosave recovery prompt, shown once per open when the
+/// `.xbkp` beside the `.xsq` should be offered back.
+private struct SequenceAutosaveRecoveryModifier: ViewModifier {
+    let viewModel: SequencerViewModel
+    @Binding var offer: XLAutosaveOffer?
+
+    func body(content: Content) -> some View {
+        content.alert(offer.map { AutosaveRecoveryText.title($0) } ?? "",
+                      isPresented: Binding(
+                        get: { offer != nil },
+                        set: { if !$0 { offer = nil } }),
+                      presenting: offer) { o in
+            switch o.kind {
+            case .conflict:
+                Button("Save Autosave as a Copy") {
+                    viewModel.saveAutosaveBackupAsCopy()
+                    offer = nil
+                }
+                Button("Restore Anyway", role: .destructive) {
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    offer = nil
+                }
+                Button("Ignore", role: .cancel) {
+                    viewModel.declineAutosaveBackup()
+                    offer = nil
+                }
+            case .legacy:
+                Button("Recover") {
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    offer = nil
+                }
+                Button("Ignore", role: .cancel) {
+                    viewModel.declineAutosaveBackup()
+                    offer = nil
+                }
+            default:
+                Button("Recover") {
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: false) }
+                    offer = nil
+                }
+                Button("Ignore", role: .cancel) {
+                    viewModel.declineAutosaveBackup()
+                    offer = nil
+                }
+            }
+        } message: { o in
+            Text(AutosaveRecoveryText.message(o, what: "this sequence", file: "the sequence file"))
+        }
+        .alert("Autosave Not Recovered",
+               isPresented: Binding(
+                get: { viewModel.autosaveRecoveryError != nil },
+                set: { if !$0 { viewModel.autosaveRecoveryError = nil } })) {
+            Button("OK", role: .cancel) { viewModel.autosaveRecoveryError = nil }
         } message: {
-            Text("Layout changes from a previous session were autosaved but never saved to the show file. Use the autosave, or discard it and keep the show file as it is?")
+            Text(viewModel.autosaveRecoveryError ?? "")
         }
     }
 }

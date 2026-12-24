@@ -41,6 +41,10 @@ struct VideoWriterFrame {
     uint8_t* rgbBuffer = nullptr;
     int rgbBufferSize = 0;
     void* nativeSurface = nullptr;
+    // CPU frames (rgbBuffer) of a video-only writer: the callback sets this,
+    // instead of filling the frame, when its source has run out. The video
+    // ends before this frame, so exportFrames' count is only an upper bound.
+    bool endOfInput = false;
 };
 
 struct VideoWriterParams {
@@ -56,9 +60,9 @@ struct VideoWriterParams {
     bool cpuFrames = false;        // true: GetVideoFrameCb fills the CPU rgbBuffer (no GPU nativeSurface)
 };
 
-// Fill `frame` for the given output frame index. Return true if the CPU
-// rgbBuffer was filled; return false if the native surface was filled
-// directly (zero-copy) or the frame should be left as-is.
+// Fill `frame` for the given output frame index. Return true if the
+// active target (rgbBuffer or nativeSurface) was filled; return false if it
+// was not and the frame should be left as-is.
 typedef std::function<bool(VideoWriterFrame& frame, unsigned frameIndex)> GetVideoFrameCb;
 
 // Provide one encoder frame of stereo audio (planar float L/R).
@@ -84,7 +88,8 @@ public:
 
     // Each may throw std::runtime_error on a fatal encoder/muxer error.
     void initialize();
-    void exportFrames(int videoFrameCount);
+    // False when the cancel callback stopped it; then don't call completeExport.
+    bool exportFrames(int videoFrameCount);
     void completeExport();
 
     const VideoWriterParams& inputParams() const;

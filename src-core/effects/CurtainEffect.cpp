@@ -172,8 +172,8 @@ void CurtainEffect::Render(Effect *eff, const SettingsMap &SettingsMap, RenderBu
     cache->LastCurtainLimit = xlimit;
     if (CurtainDir == 0)
     {
-        xlimit = buffer.BufferWi - xlimit - 1;
-        ylimit = buffer.BufferHt - ylimit - 1;
+        xlimit = buffer.BufferWi - xlimit;
+        ylimit = buffer.BufferHt - ylimit;
     }
     switch (edge) {
     case 0:

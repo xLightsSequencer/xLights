@@ -1,0 +1,132 @@
+name: Unit Tests
+
+# Catch2 tests for src-core (tests/unit). Runs in the same build container as
+# Ubuntu CI, which already has the dev packages and the pinned ISPC.
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'src-core/**'
+      - 'tests/unit/**'
+      - 'cmake/**'
+      - 'dependencies/**'
+      - 'tests/render/data.version'
+      - '.github/workflows/Unit_Tests.yml'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'src-core/**'
+      - 'tests/unit/**'
+      - 'cmake/**'
+      - 'dependencies/**'
+      - 'tests/render/data.version'
+      - '.github/workflows/Unit_Tests.yml'
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-unit
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+
+    container:
+      image: ghcr.io/xlightssequencer/xlights-build-docker:master
+
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: 'true'
+
+    # A few tests read the show in the xLights-test-data repository
+    # (XL_TEST_DATA); they skip without it. Same revision as the render manifest.
+    - name: Read pinned test-data revision
+      id: data
+      shell: bash
+      run: echo "rev=$(tr -d '[:space:]' < tests/render/data.version)" >> "$GITHUB_OUTPUT"
+
+    - name: Check out test data
+      uses: actions/checkout@v4
+      with:
+        repository: xLightsSequencer/xLights-test-data
+        ref: ${{ steps.data.outputs.rev }}
+        path: xLights-test-data
+
+    # Restore and save are separate steps so a compile cache is kept even when a
+    # test fails (actions/cache only saves when the whole job succeeds). Pull
+    # requests restore master's cache but don't save their own: a PR's cache is
+    # usable only by that PR, and those entries pushed master's out of the
+    # repository's cache quota.
+    - name: Restore ccache
+      id: ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-unit-tests-${{ github.sha }}
+        restore-keys: |
+          ccache-unit-tests-
+
+    - name: Configure ccache
+      run: |
+        ccache --max-size=2G
+        ccache --set-config=compression=true
+        ccache --zero-stats
+
+    - name: Tools
+      run: |
+        for t in cmake ninja; do
+          command -v $t >/dev/null || NEED="$NEED $t"
+        done
+        if [ -n "$NEED" ]; then
+          apt-get update -qq && apt-get install -y -qq $(echo $NEED | sed 's/ninja/ninja-build/')
+        fi
+        cmake --version | head -1
+        ninja --version
+        ispc --version
+        cat /etc/ispc_version || true
+        # lavapipe, the software Vulkan device the [gpu] tests render on
+        ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 2>&1 || \
+          { apt-get update -qq && apt-get install -y -qq mesa-vulkan-drivers libvulkan1; }
+
+    - name: Configure
+      run: |
+        cmake -S tests/unit -B build-tests -G Ninja \
+          -DXL_TEST_FULL_CORE=ON \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_ISPC_COMPILER=$(command -v ispc) \
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+    - name: Build
+      id: build
+      run: cmake --build build-tests -j $(nproc)
+
+    - name: Test
+      run: |
+        export XL_TEST_DATA="$GITHUB_WORKSPACE/xLights-test-data"
+        mkdir -p results
+        ctest --test-dir build-tests --output-on-failure -j $(nproc) --output-junit "$PWD/results/unit-linux-x64.xml"
+
+    - name: ccache stats
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: ccache --show-stats
+
+    - name: Save ccache
+      if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.ccache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-unit-tests-${{ github.sha }}
+
+    - name: Upload results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: results-unit-linux-x64
+        path: results
+        retention-days: 14

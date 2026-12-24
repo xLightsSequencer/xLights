@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include "ModelListCache.h"
 #include "aiBase.h"
 
 #include <string>
@@ -19,24 +20,18 @@ class OpenAIAPI : public aiBase {
 
 protected:
     std::string base_url = "https://api.openai.com/v1";
-    std::string model = "gpt-4o-mini";
-    std::string image_model = "gpt-image-1";
+    std::string model = "gpt-6-luna";
+    std::string image_model = "gpt-image-2.6-flare";
     std::string transcribe_model = "gpt-4o-transcribe";
     std::string token;
 
-    // Cached model list from GET {base_url}/models. Mutable so the const
-    // GetAvailableModels()/GetProperties() can populate/read it. _modelsFetched
-    // tracks "we already tried" so a failed/empty fetch isn't retried on every
-    // GetProperties() call (iPad rebuilds the settings sheet per redraw).
-    mutable std::vector<std::string> _cachedModels;
-    mutable bool _modelsFetched = false;
+    // Model list from GET {base_url}/models. Mutable so the const
+    // GetAvailableModels() can fill it.
+    mutable ModelListCache _modelCache;
 
-    // Drop the cached model list so the next GetAvailableModels() re-queries.
-    // Call whenever a credential/endpoint change invalidates the list.
-    void clearModelCache() const {
-        _cachedModels.clear();
-        _modelsFetched = false;
-    }
+    // base_url and token are only written here: the model list is fetched from
+    // them on a worker thread.
+    void setEndpoint(const std::string& url, const std::string& key);
 
     // Build a model-picker property: a Choice populated from the cached model
     // list when one is available, otherwise a free-text String so the user can

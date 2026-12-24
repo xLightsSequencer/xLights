@@ -9,6 +9,7 @@
  **************************************************************/
 #pragma once
 
+#include <atomic>
 #include <stack>
 
 
@@ -19,7 +20,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "graphics/xlGraphicsContext.h"
-#include "xlGLCanvas.h"
+#include "IGLCanvas.h"
 
 
 class xlOGL3GraphicsContext : public xlGraphicsContext {
@@ -32,10 +33,12 @@ public:
         glm::mat4 perspectiveMatrix;
     };
     
-    xlOGL3GraphicsContext(xlGLCanvas *c);
+    xlOGL3GraphicsContext(IGLCanvas *c);
     virtual ~xlOGL3GraphicsContext();
     
+    // Compiles the shared programs in the current context's share group.
     static bool InitializeSharedContext();
+    static bool IsSharedContextReady() { return s_sharedContextReady; }
     
     
     virtual xlVertexAccumulator *createVertexAccumulator() override;
@@ -61,6 +64,7 @@ public:
     virtual xlGraphicsContext* drawLineStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawTriangleStrip(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
+    virtual xlGraphicsContext* drawAdditiveTriangles(xlVertexColorAccumulator *vac, int start = 0, int count = -1) override;
     virtual xlGraphicsContext* drawPoints(xlVertexColorAccumulator *vac, float pointSize, bool smoothPoints, int start = 0, int count = -1) override;
 
 
@@ -79,6 +83,8 @@ public:
                                            int brightness = 100, int alpha = 255) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, int brightness, uint8_t alpha, int start, int count) override;
     virtual xlGraphicsContext* drawTexture(xlVertexTextureAccumulator *vac, xlTexture *texture, const xlColor &c, int start = 0, int count = -1) override;
+    virtual bool supportsProcedural(xlProceduralKind kind) const override;
+    virtual xlGraphicsContext* drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator *vac, const xlProceduralParams &params, int start = 0, int count = -1) override;
 
     virtual std::unique_ptr<xlMesh> loadMeshFromObjFile(const std::string &file) override;
     virtual xlGraphicsContext* drawMeshSolids(xlMesh *mesh, int brightness, bool useViewMatrix) override;
@@ -92,6 +98,7 @@ public:
 
     // Setup the Viewport
     xlGraphicsContext* SetViewport(int x1, int y1, int x2, int y2, bool is3D) override;
+    xlGraphicsContext* SetProjection(const glm::mat4& m) override;
 
     //manipulating the matrices
     virtual xlGraphicsContext* PushMatrix() override;
@@ -108,9 +115,12 @@ public:
 
     int enableCapabilities = 0;
     bool isBlending = false;
-    xlGLCanvas *canvas;
+    IGLCanvas *canvas;
     
     std::stack<glm::mat4> matrixStack;
     OGLFrameData frameData;
     bool frameDataChanged = true;
+
+private:
+    static std::atomic<bool> s_sharedContextReady;
 };

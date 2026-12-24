@@ -1,5 +1,6 @@
 {
     "effectName": "Color Wash",
+    "summary": "Fills the whole model with one colour that fades through the palette over the effect; optional fades toward the edges and a shimmer.",
     "properties": [
         {
             "id": "ColorWash_Cycles",

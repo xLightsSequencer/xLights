@@ -10,9 +10,9 @@
  **************************************************************/
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
-#include <unordered_set>
 #ifdef _MSC_VER
 	// required so M_PI will be defined by MSC
 	#define _USE_MATH_DEFINES
@@ -28,6 +28,7 @@
 #include "DimmingCurve.h"
 #include "UtilFunctions.h"
 #include "ValueCurveConsts.h"
+#include "models/DMX/DmxChannelNode.h"
 #include "models/DMX/DmxModel.h"
 #include "models/DMX/DmxColorAbility.h"
 #include "GPURenderUtils.h"
@@ -180,19 +181,49 @@ uint64_t RenderBuffer::GetApproxMemoryBytes() const
                + (uint64_t)tempbufVector.capacity() * sizeof(xlColor)
                + (uint64_t)transformScratch.capacity() * sizeof(xlColor)
                + (uint64_t)blendBuffer.capacity() * sizeof(uint32_t)
-               + (uint64_t)indexVector.capacity() * sizeof(uint32_t);
+               + (uint64_t)indexVector.capacity() * sizeof(uint32_t)
+               + (uint64_t)uncoveredRuns.capacity() * sizeof(PixelRun)
+               + (uint64_t)inputMap.capacity() * sizeof(InputRun)
+               + (uint64_t)inputCurves.capacity() * sizeof(InputCurve)
+               + (uint64_t)inputCurveTables.capacity();
     // Each node is an individually-allocated clone; on a whole-house group
     // buffer there are tens of thousands of them, so they are not noise.
-    b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr);
-    for (const auto& n : Nodes) {
-        if (n != nullptr) {
-            b += sizeof(NodeBaseClass) + 16; // + typical allocator header
-            if (n->Coords.size() > 1) {
-                b += (uint64_t)n->Coords.size() * sizeof(NodeBaseClass::CoordStruct);
-            }
-        }
+    b += (uint64_t)Nodes.capacity() * sizeof(NodeBaseClassPtr) + nodeBytes;
+    if (_textDrawingContext != nullptr && !_isCopy) {
+        b += (uint64_t)_textDrawingContext->GetWidth() * _textDrawingContext->GetHeight() * 4;
     }
     return b;
+}
+
+void RenderBuffer::ReleaseStorage(bool tempPixels)
+{
+    GPURenderUtils::cleanUp(this);
+    xlColorVector().swap(pixelVector);
+    pixels = nullptr;
+    if (tempPixels) {
+        xlColorVector().swap(tempbufVector);
+        tempbuf = nullptr;
+    }
+    xlColorVector().swap(transformScratch);
+    std::vector<NodeBaseClassPtr>().swap(Nodes);
+    nodeBytes = 0;
+    std::vector<uint32_t>().swap(blendBuffer);
+    std::vector<uint32_t>().swap(indexVector);
+    indexNodeCount = 0;
+    std::vector<PixelRun>().swap(uncoveredRuns);
+    uncoveredRunsValid = false;
+    std::vector<uint32_t>().swap(channelNodeIndices);
+    std::vector<InputRun>().swap(inputMap);
+    std::vector<InputCurve>().swap(inputCurves);
+    std::vector<uint8_t>().swap(inputCurveTables);
+    inputMapBuilt = false;
+    // A bitmap the size of the buffer. The pool keeps a context at its last
+    // size, so shrink it first; GetTextDrawingContext sizes the next one.
+    if (_textDrawingContext != nullptr && !_isCopy) {
+        _textDrawingContext->ResetSize(1, 1);
+        TextDrawingContext::ReleaseContext(_textDrawingContext);
+        _textDrawingContext = nullptr;
+    }
 }
 
 void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::string& bufferTransform, bool nodeBuffer)
@@ -209,14 +240,14 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
     //wxASSERT(NumPixels < 500000);
 
     if (NumPixels != pixelVector.size()) {
-        bool resetPtr = pixelVector.size() == 0 || pixels == &pixelVector[0];
+        bool resetPtr = pixelVector.size() == 0 || pixels == pixelVector.data();
         pixelVector.resize(NumPixels);
         if (resetPtr) {
             // If the pixels ptr did not point to the first element
             // originally, then it is pointing into GPU memory and we need
             // to keep that pointer pointing there so the data can be retreived
             // from the GPU.
-            pixels = &pixelVector[0];
+            pixels = pixelVector.data();
         }
         // tempbufVector is lazily allocated (most effects never touch tempbuf -
         // see ensureTempBuf()); only keep it in step with the pixel count if
@@ -231,35 +262,30 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
         }
     }
     
+    inputMap.clear();
+    inputCurves.clear();
+    inputMapBuilt = false;
+
     blendBuffer.resize(Nodes.size());
     int indexCount = Nodes.size();
+    nodeBytes = (uint64_t)Nodes.size() * (sizeof(NodeBaseClass) + 16); // + typical allocator header
     for (auto &n : Nodes) {
         if (n->Coords.size() > 1) {
             indexCount += n->Coords.size() + 1;
+            nodeBytes += (uint64_t)n->Coords.size() * sizeof(NodeBaseClass::CoordStruct);
         }
     }
     if (indexVector.size() < (size_t)indexCount) {
         indexVector.resize(indexCount);
     }
-    // Groups can legitimately contain the same channels twice (e.g. a group
-    // listing both a nested group and that group's members).  GetColors'
-    // parallel path would let those nodes race for fdata[ActChan], so flag
-    // the buffer and let callers fall back to the serial last-node-wins loop.
-    dupActChans = false;
-    {
-        std::unordered_set<uint32_t> seen;
-        seen.reserve(Nodes.size());
-        for (auto &n : Nodes) {
-            if (!seen.insert(n->ActChan).second) {
-                dupActChans = true;
-                break;
-            }
-        }
-    }
     allSimpleIndex = true;
+    channelNodeIndices.clear();
     int idx = 0;
     int extraIdx = Nodes.size();
     for (auto &n : Nodes) {
+        if (dynamic_cast<const DmxChannelNode*>(n.get()) != nullptr) {
+            channelNodeIndices.push_back((uint32_t)idx);
+        }
         if (n->Coords.size() > 1) {
             allSimpleIndex = false;
             indexVector[idx] = extraIdx | 0x80000000;
@@ -290,8 +316,91 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
         }
         ++idx;
     }
-    
+    indexNodeCount = (uint32_t)Nodes.size();
+    uncoveredRunsValid = false;
+
     isTransformed = (bufferTransform != "None");
+}
+
+const std::vector<RenderBuffer::PixelRun>& RenderBuffer::GetUncoveredPixelRuns()
+{
+    if (uncoveredRunsValid) {
+        return uncoveredRuns;
+    }
+    uncoveredRuns.clear();
+    const size_t w = BufferWi > 0 ? (size_t)BufferWi : 0;
+    const size_t h = (BufferHt > 0 && w > 0) ? std::min((size_t)BufferHt, pixelVector.size() / w) : 0;
+    const size_t total = w * h;
+    if (total == 0) {
+        uncoveredRunsValid = true;
+        return uncoveredRuns;
+    }
+
+    // Built in parallel because a variable sub-buffer can rebuild the index
+    // every frame. Nodes can share a pixel, so the marks are atomic (relaxed
+    // stores of the same value; the parallel_for join orders them before the
+    // scan).
+    std::vector<std::atomic<uint8_t>> covered(total);
+    const size_t nodeCount = std::min((size_t)indexNodeCount, indexVector.size());
+    constexpr size_t nodesPerBlock = 8192;
+    const int nodeBlocks = (int)((nodeCount + nodesPerBlock - 1) / nodesPerBlock);
+    parallel_for(0, nodeBlocks, [&](int b) {
+        const size_t end = std::min(nodeCount, (size_t)(b + 1) * nodesPerBlock);
+        for (size_t n = (size_t)b * nodesPerBlock; n < end; ++n) {
+            const uint32_t idx = indexVector[n];
+            if (idx == 0xFFFFFFFF) {
+                continue;
+            }
+            if (idx & 0x80000000) {
+                const size_t countIdx = idx & 0x7FFFFFFF;
+                if (countIdx >= indexVector.size()) {
+                    continue;
+                }
+                const size_t last = std::min(indexVector.size(), countIdx + 1 + indexVector[countIdx]);
+                for (size_t c = countIdx + 1; c < last; ++c) {
+                    if (indexVector[c] < total) {
+                        covered[indexVector[c]].store(1, std::memory_order_relaxed);
+                    }
+                }
+            } else if (idx < total) {
+                covered[idx].store(1, std::memory_order_relaxed);
+            }
+        }
+    });
+
+    const size_t rowsPerBlock = std::max((size_t)1, (size_t)16384 / w);
+    const int rowBlocks = (int)((h + rowsPerBlock - 1) / rowsPerBlock);
+    std::vector<std::vector<PixelRun>> blockRuns(rowBlocks);
+    parallel_for(0, rowBlocks, [&](int b) {
+        auto& runs = blockRuns[b];
+        const size_t endRow = std::min(h, (size_t)(b + 1) * rowsPerBlock);
+        for (size_t y = (size_t)b * rowsPerBlock; y < endRow; ++y) {
+            const size_t rowStart = y * w;
+            size_t x = 0;
+            while (x < w) {
+                while (x < w && covered[rowStart + x].load(std::memory_order_relaxed)) {
+                    ++x;
+                }
+                const size_t start = x;
+                while (x < w && !covered[rowStart + x].load(std::memory_order_relaxed)) {
+                    ++x;
+                }
+                if (x > start) {
+                    runs.push_back({ (uint32_t)(rowStart + start), (uint32_t)(x - start) });
+                }
+            }
+        }
+    });
+    size_t runCount = 0;
+    for (const auto& runs : blockRuns) {
+        runCount += runs.size();
+    }
+    uncoveredRuns.reserve(runCount);
+    for (const auto& runs : blockRuns) {
+        uncoveredRuns.insert(uncoveredRuns.end(), runs.begin(), runs.end());
+    }
+    uncoveredRunsValid = true;
+    return uncoveredRuns;
 }
 
 void RenderBuffer::Clear()
@@ -429,10 +538,10 @@ void RenderBuffer::SetPixel(int x, int y, const xlColor &color, bool wrap, bool 
         while (y < 0) {
             y += BufferHt;
         }
-        while (x > BufferWi) {
+        while (x >= BufferWi) {
             x -= BufferWi;
         }
-        while (y > BufferHt) {
+        while (y >= BufferHt) {
             y -= BufferHt;
         }
     }
@@ -506,10 +615,10 @@ void RenderBuffer::SetPixel(int x, int y, const HSVValue& hsv, bool wrap)
         while (y < 0) {
             y += BufferHt;
         }
-        while (x > BufferWi) {
+        while (x >= BufferWi) {
             x -= BufferWi;
         }
-        while (y > BufferHt) {
+        while (y >= BufferHt) {
             y -= BufferHt;
         }
     }
@@ -1172,8 +1281,9 @@ xlSize RenderBuffer::GetMaxBuffer(const SettingsMap& SettingsMap) const
     std::string bufferstyle = SettingsMap.Get("CHOICE_BufferStyle", "Default");
     std::string transform = SettingsMap.Get("CHOICE_BufferTransform", "None");
     std::string camera = SettingsMap.Get("CHOICE_PerPreviewCamera", "2D");
-    int w, h;
-    
+    int w = -1;
+    int h = -1;
+
     static const std::string PER_MODEL("Per Model");
     static const std::string DEEP("Deep");
     if (bufferstyle.compare(0, 9, PER_MODEL) == 0) {
@@ -1184,6 +1294,12 @@ xlSize RenderBuffer::GetMaxBuffer(const SettingsMap& SettingsMap) const
     }
     
     m->GetBufferSize(bufferstyle, camera, transform, w, h, SettingsMap.GetInt("B_SPINCTRL_BufferStagger", 0));
+    // Render buffers are capped at 100000 per side (Model::InitRenderBufferNodes).
+    // Anything outside that scaled into an int overflowed to INT_MIN, which Fire
+    // then used as its grid width and wrote far outside its grid.
+    if (w <= 0 || h <= 0 || w > 100000 || h > 100000) {
+        return xlSize(-1, -1);
+    }
     float xScale = (SB_RIGHT_TOP_MAX - SB_LEFT_BOTTOM_MIN) / 100.0;
     float yScale = (SB_RIGHT_TOP_MAX - SB_LEFT_BOTTOM_MIN) / 100.0;
     return xlSize(xScale * w, yScale * h);
@@ -1341,7 +1457,7 @@ RenderBuffer::RenderBuffer(RenderBuffer& buffer) : pixelVector(buffer.pixels, &b
     rngLayerIndex = buffer.rngLayerIndex;
     rngSeededForPeriod = buffer.rngSeededForPeriod;
 
-    pixels = &pixelVector[0];
+    pixels = pixelVector.data();
     _textDrawingContext = buffer._textDrawingContext;
     gpuRenderData = nullptr;
 }
@@ -1352,7 +1468,7 @@ void RenderBuffer::Forget()
     _textDrawingContext = nullptr;
 }
 
-void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color)
+void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color, bool fixedChannels)
 {
     const Model* model_info = GetModel();
     if (model_info != nullptr) {
@@ -1368,7 +1484,9 @@ void RenderBuffer::SetPixelDMXModel(int x, int y, const xlColor& color)
                 DmxColorAbility* dmx_color = dmx->GetColorAbility();
                 dmx_color->SetColorPixels(color,pixelVector);
             }
-            dmx->EnableFixedChannels(pixelVector);
+            if (fixedChannels) {
+                dmx->EnableFixedChannels(pixelVector);
+            }
         }
     }
 }

@@ -19,10 +19,14 @@
 // same API desktop uses.
 
 #include "graphics/IModelPreview.h"
+#include "render/LayoutAlign.h"
+#include "render/ViewCube.h"
 #include "render/ViewpointMgr.h"
 #include "xlStandaloneMetalCanvas.h"
 
 #include <glm/glm.hpp>
+#include <memory>
+#include <optional>
 #include <string>
 
 #ifdef __OBJC__
@@ -67,6 +71,20 @@ public:
     bool GetShowZoneIndicator() const override { return _showZoneIndicator; }
     void SetShowZoneIndicator(bool v) { _showZoneIndicator = v; }
 
+    // The clickable orientation cube (core ViewCube), 3D only. Points are in
+    // canvas pixels, y down.
+    // Spacing of the grid behind square-on orthographic views; 0 for none
+    void SetAlignGridSpacing(float spacing) { _alignGridSpacing = spacing; }
+    // Lines showing what the current drag lined up with
+    void SetAlignGuides(const std::vector<LayoutAlign::Guide>& guides) { _alignGuides = guides; }
+
+    void SetShowViewCube(bool v) { _showViewCube = v; }
+    bool GetShowViewCube() const { return _showViewCube; }
+    std::optional<ViewCube::Region> HitTestViewCube(float x, float y) const;
+    ViewCube::Angles GetViewCubeAngles() const;
+    void SetViewCubeHighlight(const std::optional<ViewCube::Region>& r) { _viewCubeHighlight = r; }
+    const std::optional<ViewCube::Region>& GetViewCubeHighlight() const { return _viewCubeHighlight; }
+
     // Mirrors desktop ModelPreview::IsControllerHighlighted: the controller
     // whose row is selected on the Controllers tab, empty for none.
     bool IsControllerHighlighted(const std::string& controllerName) const override {
@@ -103,6 +121,8 @@ public:
     // Camera access — callers drive zoom/pan/rotate via the active camera's
     // PreviewCamera setters (see ViewpointMgr.h).
     PreviewCamera& Get2DCamera() { return _camera2d; }
+    // Converts the 2D pan, which is in canvas pixels, if the canvas or layout has changed size.
+    void Fit2DViewToCanvas();
     PreviewCamera& Get3DCamera() { return _camera3d; }
     const PreviewCamera& ActiveCamera() const { return _is3d ? _camera3d : _camera2d; }
     PreviewCamera& ActiveCamera() { return _is3d ? _camera3d : _camera2d; }
@@ -143,6 +163,8 @@ public:
     }
 
 private:
+    std::optional<ViewCube::Placement> GetViewCubePlacement() const;
+
     std::string _name = "iPadPreview";
     xlStandaloneMetalCanvas* _canvas;
     xlMetalGraphicsContext* _ctx = nullptr;
@@ -164,6 +186,11 @@ private:
     bool _center2D0 = false;
     int _handleScale = 1;
     bool _showZoneIndicator = false;
+    bool _showViewCube = false;
+    float _alignGridSpacing = 0.0f;
+    std::vector<LayoutAlign::Guide> _alignGuides;
+    std::optional<ViewCube::Region> _viewCubeHighlight;
+    std::unique_ptr<xlTexture> _viewCubeFont;
     std::string _highlightedController;
     void* _offscreenTarget = nullptr;   // id<MTLTexture>, non-owning
     void* _offscreenCapture = nullptr;  // id<MTLBuffer>, non-owning

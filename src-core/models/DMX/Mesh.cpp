@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include "DmxModel.h"
@@ -88,7 +89,8 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
     if (!prefetch) {
         prefetch = std::make_unique<xlMeshFilePrefetch>();
     }
-    if (!prefetch->Ready(_objFile)) {
+    waiting_for_file = !prefetch->Ready(_objFile);
+    if (waiting_for_file) {
         return;
     }
     if (FileExists(_objFile)) {
@@ -97,15 +99,50 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
                 
         spdlog::debug("Loading mesh model file {}.", _objFile);
         mesh3d = ctx->loadMeshFromObjFile(_objFile);
-        width = mesh3d->GetXMax() - mesh3d->GetXMin();
-        height = mesh3d->GetYMax() - mesh3d->GetYMin();
-        depth = mesh3d->GetZMax() - mesh3d->GetZMin();
+        color_applied = false;
+        obj_bounds.reset();
+        if (mesh3d->HasBounds()) {
+            width = mesh3d->GetXMax() - mesh3d->GetXMin();
+            height = mesh3d->GetYMax() - mesh3d->GetYMin();
+            depth = mesh3d->GetZMax() - mesh3d->GetZMin();
+            min_y = mesh3d->GetYMin();
+            obj_bounds.emplace(glm::vec3(mesh3d->GetXMin(), mesh3d->GetYMin(), mesh3d->GetZMin()),
+                               glm::vec3(mesh3d->GetXMax(), mesh3d->GetYMax(), mesh3d->GetZMax()));
+        } else if (width < 0.0f || height < 0.0f || depth < 0.0f) {
+            // Saved by a version that took the size from those bounds.
+            width = height = depth = 1.0f;
+        }
         obj_loaded = true;
         
         std::string name = base->GetName() + ":" + base_name;
         mesh3d->SetName(name);
     }
 }
+bool Mesh::IsWaitingForFile() const {
+    return waiting_for_file && prefetch && !prefetch->Failed();
+}
+
+void Mesh::AppendCorners(std::vector<glm::vec3>& points) const {
+    if (!obj_loaded || !obj_bounds) {
+        return;
+    }
+    const auto& [lo, hi] = *obj_bounds;
+    // As Draw places it
+    const glm::mat4 Identity(1.0f);
+    const glm::mat4 rx = glm::rotate(Identity, glm::radians(rotatex), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 ry = glm::rotate(Identity, glm::radians(rotatey), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 rz = glm::rotate(Identity, glm::radians(rotatez), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::mat4 m = glm::translate(Identity, glm::vec3(offset_x, offset_y, offset_z)) * rz * ry * rx *
+                        glm::scale(Identity, glm::vec3(scalex * rscale, scaley * rscale, scalez * rscale));
+    for (float x : { lo.x, hi.x }) {
+        for (float y : { lo.y, hi.y }) {
+            for (float z : { lo.z, hi.z }) {
+                points.emplace_back(m * glm::vec4(x, y, z, 1.0f));
+            }
+        }
+    }
+}
+
 bool Mesh::GetExists(BaseObject* base, xlGraphicsContext *ctx) {
     if (!obj_loaded) {
         loadObject(base, ctx);
@@ -155,8 +192,9 @@ void Mesh::Draw(BaseObject* base, IModelPreview* preview, xlGraphicsProgram *spr
 
         // skip updating color if it hasn't changed.
         if (update_color) {
-            if (new_color != last_color) {
+            if (!color_applied || new_color != last_color) {
                 last_color = new_color;
+                color_applied = true;
             } else {
                 update_color = false;
             }
@@ -165,42 +203,6 @@ void Mesh::Draw(BaseObject* base, IModelPreview* preview, xlGraphicsProgram *spr
             mesh3d->SetMaterialColor(color_name, &new_color);
         }
 
-        auto vac = sprogram->getAccumulator();
-        int start = vac->getCount();
-        if (use_pivot && rotation) {
-            /*
-            glm::vec3 scale = base->GetBaseObjectScreenLocation().GetScaleMatrix();
-            float mw = std::min(std::min(4.0f / scale.x, 4.0f / scale.y);
-            float mw2 = std::min(std::min(3.0f / scale.x, 3.0f / scale.y);
-
-            
-            xlColor pink = xlColor(255, 0, 255);
-            vac->AddCircleAsTriangles(0, 0, 0, mw, xlBLACK);
-            vac->AddCircleAsTriangles(0, 0, 0, mw2, pink);
-            vac->AddVertex(0.0-mw/2, 0.0-mw/2, 0, xlBLACK);
-            vac->AddVertex(0.0+mw/2, 0.0+mw/2, 0, xlBLACK);
-            vac->AddVertex(0.0-mw/2, 0.0+mw/2, 0, xlBLACK);
-            vac->AddVertex(0.0+mw/2, 0.0-mw/2, 0, xlBLACK);
-             
-             
-             
-             glm::vec3 scale = base->GetBaseObjectScreenLocation().GetScaleMatrix();
-             float x1 = pivot_offset_x;
-             float y1 = pivot_offset_y;
-             float z1 = pivot_offset_z;
-             float offx = width * scalex * scale.x * rscale;
-             float offz = depth * scalez * scale.z * rscale;
-             glm::vec4 v = base_matrix * translationMatrix * glm::vec4(glm::vec3(x1, y1, z1), 1.0f);
-             x1 = v.x; y1 = v.y; z1 = v.z;
-             va.AddVertex(x1 - offx, y1, z1, pink);
-             va.AddVertex(x1 + offx, y1, z1, pink);
-             va.AddVertex(x1, y1, z1 - offz, pink);
-             va.AddVertex(x1, y1, z1 + offz, pink);
-             va.Finish(GL_LINES);
-            */
-        }
-
-        int end = vac->getCount();
         sprogram->addStep([=, this](xlGraphicsContext *ctx) {
             ctx->PushMatrix();
             ctx->ApplyMatrix(m);
@@ -209,13 +211,6 @@ void Mesh::Draw(BaseObject* base, IModelPreview* preview, xlGraphicsProgram *spr
             } else {
                 ctx->drawMeshSolids(mesh3d.get(), this->brightness, preview->Is3D());
             }
-            if (end != start) {
-                if (rotation) {
-                    ctx->Translate(pivot_offset_x, pivot_offset_y, 0.0f);
-                }
-                ctx->drawTriangles(vac, start, end - 4 - start);
-                ctx->drawLines(vac, end - 4, 4);
-            }
             ctx->PopMatrix();
         });
         if (!mesh_only) {
@@ -223,13 +218,30 @@ void Mesh::Draw(BaseObject* base, IModelPreview* preview, xlGraphicsProgram *spr
                 ctx->PushMatrix();
                 ctx->ApplyMatrix(m);
                 ctx->drawMeshTransparents(mesh3d.get(), this->brightness);
-                if (end != start) {
-                    if (rotation) {
-                        ctx->Translate(pivot_offset_x, pivot_offset_y, 0.0f);
-                    }
-                    ctx->drawTriangles(vac, start, end - 4 - start);
-                    ctx->drawLines(vac, end - 4, 4);
-                }
+                ctx->PopMatrix();
+            });
+        }
+        if (use_pivot && rotation) {
+            // Axes through the pivot, in the frame the mesh turns in, so they
+            // stay put while the mesh rotates. About 10 world units each way.
+            glm::vec3 scale = base->GetBaseObjectScreenLocation().GetScaleMatrix();
+            auto half = [](float s) { return 10.0f / std::max(std::abs(s), 0.001f); };
+            const float hx = half(scale.x), hy = half(scale.y), hz = half(scale.z);
+            const float px = pivot_offset_x, py = pivot_offset_y, pz = pivot_offset_z;
+            const xlColor pink(255, 0, 255);
+            auto vac = sprogram->getAccumulator();
+            int start = vac->getCount();
+            vac->AddVertex(px - hx, py, pz, pink);
+            vac->AddVertex(px + hx, py, pz, pink);
+            vac->AddVertex(px, py - hy, pz, pink);
+            vac->AddVertex(px, py + hy, pz, pink);
+            vac->AddVertex(px, py, pz - hz, pink);
+            vac->AddVertex(px, py, pz + hz, pink);
+            glm::mat4 pm = base_matrix * translationMatrix;
+            sprogram->addStep([=](xlGraphicsContext *ctx) {
+                ctx->PushMatrix();
+                ctx->ApplyMatrix(pm);
+                ctx->drawLines(vac, start, 6);
                 ctx->PopMatrix();
             });
         }

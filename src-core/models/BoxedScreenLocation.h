@@ -28,6 +28,8 @@ public:
     virtual void PrepareToDraw(bool is_3d, bool allow_selected) const override;
     virtual void TranslatePoint(float &x, float &y, float &z) const override;
     virtual void ApplyModelViewMatrices(xlGraphicsContext *ctx) const override;
+    // The matrix ApplyModelViewMatrices applies, without any preview motion.
+    glm::mat4 GetModelViewMatrix(bool is_3d) const;
 
     virtual bool IsContained(IModelPreview* preview, int x1, int y1, int x2, int y2) const override;
     virtual bool HitTest(glm::vec3& ray_origin, glm::vec3& ray_direction) const override;
@@ -128,6 +130,7 @@ public:
     virtual float GetBottom() const override;
     virtual float GetFront() const override;
     virtual float GetBack() const override;
+    virtual void GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const override;
     virtual void SetTop(float i) override;
     virtual void SetLeft(float i) override;
     virtual void SetRight(float i) override;
@@ -164,6 +167,7 @@ protected:
     float perspective;
 
     void GetWorldZExtent(float& zMin, float& zMax) const;
+    void GetRotatedBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const;
 
     glm::vec3 nodeMin = glm::vec3(0.0f);
     glm::vec3 nodeMax = glm::vec3(0.0f);

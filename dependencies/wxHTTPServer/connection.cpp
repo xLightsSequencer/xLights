@@ -55,7 +55,41 @@ bool HttpConnection::HandleRequest()
 	}
 	else
 	{
-		HttpRequest request(*this, wxString((char *)input.GetData(), input.GetDataLen()));
+		_pending.append((const char*)input.GetData(), input.GetDataLen());
+		std::string head;
+		std::string body;
+		std::string charset;
+		int errorStatus = 400;
+		Gather g = GatherRequest(head, body, charset, errorStatus);
+		if (g == Gather::NeedMore)
+			return true; // the rest arrives with the next input event
+		if (g == Gather::Error)
+		{
+			_pending.clear();
+			_sentContinue = false;
+			std::string msg = errorStatus == 413 ? "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+			                                     : "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+			_socket->SetFlags(wxSOCKET_WAITALL);
+			_socket->Write(msg.data(), msg.size());
+			_socket->SetFlags(wxSOCKET_NOWAIT);
+			return false;
+		}
+		// The body in the charset its Content-Type names, else UTF-8 (JSON's
+		// encoding), never the locale's code page, which garbled it on Windows.
+		// Bytes that don't decode fall back to Latin-1 so none are lost.
+		wxString decodedBody;
+		if (!body.empty()) {
+			if (!charset.empty() && charset != "utf-8" && charset != "utf8") {
+				wxCSConv conv(charset);
+				if (conv.IsOk())
+					decodedBody = wxString(body.data(), conv, body.size());
+			}
+			if (decodedBody.empty())
+				decodedBody = wxString::FromUTF8(body.data(), body.size());
+			if (decodedBody.empty())
+				decodedBody = wxString(body.data(), wxConvISO8859_1, body.size());
+		}
+		HttpRequest request(*this, wxString(head.data(), wxConvISO8859_1, head.size()) + decodedBody);
 
 		if (request.Method() == "GET")
 		{
@@ -112,6 +146,118 @@ bool HttpConnection::HandleRequest()
 	}
 
 	return false;
+}
+
+// Collects one whole request in _pending: the head, then Content-Length bytes
+// of body (or a chunked body, rewritten with a Content-Length). A client that
+// sent Expect: 100-continue is told to go on.
+HttpConnection::Gather HttpConnection::GatherRequest(std::string& headOut, std::string& bodyOut, std::string& charset, int& errorStatus)
+{
+	static const size_t kMaxHead = 64 * 1024;
+	static const size_t kMaxBody = 48 * 1024 * 1024;
+	size_t sepLen = 4;
+	size_t headEnd = _pending.find("\r\n\r\n");
+	if (headEnd == std::string::npos) {
+		sepLen = 2;
+		headEnd = _pending.find("\n\n");
+	}
+	if (headEnd == std::string::npos) {
+		if (_pending.size() > kMaxHead) { errorStatus = 400; return Gather::Error; }
+		return Gather::NeedMore;
+	}
+	const std::string head = _pending.substr(0, headEnd);
+	const size_t bodyStart = headEnd + sepLen;
+
+	long long contentLength = -1;
+	bool chunked = false;
+	bool expectContinue = false;
+	std::string kept; // the head without Content-Length / Transfer-Encoding
+	size_t pos = 0;
+	bool first = true;
+	while (pos <= head.size()) {
+		size_t eol = head.find('\n', pos);
+		std::string line = head.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+		pos = eol == std::string::npos ? head.size() + 1 : eol + 1;
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		std::string lower = line;
+		for (char& c : lower) c = (char)tolower((unsigned char)c);
+		bool drop = false;
+		if (!first) {
+			size_t colon = lower.find(':');
+			std::string name = colon == std::string::npos ? lower : lower.substr(0, colon);
+			std::string value = colon == std::string::npos ? std::string() : lower.substr(colon + 1);
+			while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(0, 1);
+			while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+			if (name == "content-length") {
+				char* end = nullptr;
+				contentLength = strtoll(value.c_str(), &end, 10);
+				if (end == value.c_str() || contentLength < 0) { errorStatus = 400; return Gather::Error; }
+				drop = true;
+			} else if (name == "transfer-encoding") {
+				chunked = value.find("chunked") != std::string::npos;
+				drop = true;
+			} else if (name == "expect") {
+				expectContinue = value == "100-continue";
+			} else if (name == "content-type") {
+				size_t cs = value.find("charset=");
+				if (cs != std::string::npos) {
+					charset = value.substr(cs + 8);
+					size_t stop = charset.find_first_of("; \t");
+					if (stop != std::string::npos) charset.erase(stop);
+					if (charset.size() >= 2 && charset.front() == '"' && charset.back() == '"')
+						charset = charset.substr(1, charset.size() - 2);
+				}
+			}
+		}
+		first = false;
+		if (!drop) { kept += line; kept += "\r\n"; }
+	}
+
+	std::string body;
+	bool complete = false;
+	if (chunked) {
+		size_t p = bodyStart;
+		for (;;) {
+			size_t eol = _pending.find("\r\n", p);
+			if (eol == std::string::npos) break;
+			std::string sizeText = _pending.substr(p, eol - p);
+			char* end = nullptr;
+			unsigned long long n = strtoull(sizeText.c_str(), &end, 16);
+			if (end == sizeText.c_str()) { errorStatus = 400; return Gather::Error; }
+			if (n > kMaxBody || body.size() + n > kMaxBody) { errorStatus = 413; return Gather::Error; }
+			if (n == 0) {
+				// Optional trailers, then an empty line.
+				complete = _pending.find("\r\n", eol + 2) != std::string::npos;
+				break;
+			}
+			if (_pending.size() < eol + 2 + n + 2) break;
+			body.append(_pending, eol + 2, n);
+			p = eol + 2 + n + 2;
+		}
+	} else {
+		const size_t want = contentLength < 0 ? 0 : (size_t)contentLength;
+		if (want > kMaxBody) { errorStatus = 413; return Gather::Error; }
+		if (_pending.size() - bodyStart >= want) {
+			body = _pending.substr(bodyStart, want);
+			complete = true;
+		}
+	}
+	if (!complete) {
+		if (expectContinue && !_sentContinue) {
+			static const char kContinue[] = "HTTP/1.1 100 Continue\r\n\r\n";
+			_socket->SetFlags(wxSOCKET_WAITALL);
+			_socket->Write(kContinue, sizeof(kContinue) - 1);
+			_socket->SetFlags(wxSOCKET_NOWAIT);
+			_sentContinue = true;
+		}
+		return Gather::NeedMore;
+	}
+	kept += "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+	headOut = std::move(kept);
+	bodyOut = std::move(body);
+	_pending.clear();
+	_sentContinue = false;
+	return Gather::Done;
 }
 
 bool HttpConnection::SendResponse(HttpResponse &response)

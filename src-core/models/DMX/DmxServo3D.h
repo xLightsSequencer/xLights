@@ -10,15 +10,16 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include "DmxModel.h"
+#include "ServoMotion.h"
 
 class Mesh;
 class Servo;
 
-class DmxServo3d : public DmxModel
+class DmxServo3d : public DmxServoBase
 {
 public:
     DmxServo3d(const ModelManager& manager);
+    [[nodiscard]] std::vector<const Servo*> GetServoList() const override;
     virtual ~DmxServo3d();
 
     virtual void DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext *ctx,
@@ -60,11 +61,24 @@ public:
 
     void GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const override;
 
+    [[nodiscard]] std::vector<std::string> GetMotionParts() const override;
+
     void Accept(BaseObjectVisitor &visitor) const override { return visitor.Visit(*this); }
 
 protected:
     virtual void InitModel() override;
     void DrawModel(IModelPreview* preview, xlGraphicsContext *ctx, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram, bool active);
+    bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
+    [[nodiscard]] std::vector<const Mesh*> GetMeshes() const override;
+    bool HasValidServoSetup() const;
+    // From the servo positions, fills for each motion mesh the motion its own
+    // servos give it (own, following Servo Linkage) and the motion of the
+    // meshes it hangs from (carried, following Mesh Linkage). Mesh i is drawn
+    // at carried[i] * offset * pivot * own[i] * pivot^-1, so a linked mesh
+    // swings about each parent's pivot as well as turning about its own.
+    void ComputeMotionMatrices(const float* servo_pos, glm::mat4* own, glm::mat4* carried) const;
+    // A mesh's own motion in model space: own about its pivot, at its offset.
+    glm::mat4 MeshMotion(int mesh, const glm::mat4& own) const;
 
     float brightness = 100.0f;
 

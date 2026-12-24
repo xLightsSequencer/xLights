@@ -28,12 +28,8 @@
 #include <algorithm>
 #include <chrono>
 
-std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string>* forcedOut) const {
-    std::list<std::string> addresses;
-    auto gdaStart = std::chrono::steady_clock::now();
-    spdlog::info("FPP Discovery - gathering discovery addresses");
-
-    // Read forced IPs from config
+std::list<std::string> xLightsFrame::GetForcedFPPAddresses() {
+    std::list<std::string> forced;
     auto* config = GetXLightsConfig();
     wxString force;
     config->Read("FPPConnectForcedIPs", &force, "");
@@ -41,32 +37,25 @@ std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string
         // older builds wrote this list back comma-separated
         std::string forceStr = force.ToStdString();
         std::replace(forceStr.begin(), forceStr.end(), ',', '|');
-        auto const ips = Split(forceStr, '|');
-        for (const auto& a : ips) {
+        for (const auto& a : Split(forceStr, '|')) {
             if (!a.empty()) {
-                addresses.push_back(a);
-                if (forcedOut) {
-                    forcedOut->push_back(a);
-                }
+                forced.push_back(a);
             }
         }
+    }
+    return forced;
+}
+
+std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string>* forcedOut) const {
+    auto gdaStart = std::chrono::steady_clock::now();
+    spdlog::info("FPP Discovery - gathering discovery addresses");
+
+    std::list<std::string> addresses = GetForcedFPPAddresses();
+    if (forcedOut) {
+        forcedOut->insert(forcedOut->end(), addresses.begin(), addresses.end());
     }
 
-    // Add active controller IPs from OutputManager
-    for (auto& it : _outputManager.GetControllers()) {
-        auto eth = dynamic_cast<ControllerEthernet*>(it);
-        if (eth != nullptr && !eth->GetIP().empty() && eth->GetIP() != "MULTICAST") {
-            std::string resolvedIP = eth->GetResolvedIP(true);
-            if (resolvedIP.empty()) {
-                addresses.push_back(::Lower(eth->GetIP()));
-            } else if (eth->IsActive() && (ip_utils::IsIPValid(resolvedIP) || resolvedIP != eth->GetIP())) {
-                addresses.push_back(::Lower(resolvedIP));
-            }
-            if (!eth->GetFPPProxy().empty()) {
-                addresses.push_back(::Lower(ip_utils::ResolveIP(eth->GetFPPProxy())));
-            }
-        }
-    }
+    addresses.splice(addresses.end(), FPP::StartControllerSeeding(&_outputManager));
 
     addresses.sort();
     addresses.unique();
@@ -75,7 +64,7 @@ std::list<std::string> xLightsFrame::GetDiscoveryAddresses(std::list<std::string
     return addresses;
 }
 
-void xLightsFrame::PrepareAllControllerDiscovery(Discovery& discovery) {
+std::list<std::string> xLightsFrame::PrepareAllControllerDiscovery(Discovery& discovery) {
     auto addresses = GetDiscoveryAddresses();
     FPP::PrepareDiscovery(discovery, addresses);
     ArtNetOutput::PrepareDiscovery(discovery);
@@ -83,6 +72,7 @@ void xLightsFrame::PrepareAllControllerDiscovery(Discovery& discovery) {
     Pixlite16::PrepareDiscovery(discovery);
     DDPOutput::PrepareDiscovery(discovery);
     WLED::PrepareDiscovery(discovery);
+    return addresses;
 }
 
 // Timer for cleaning up Discovery objects after outstanding curl requests complete
@@ -151,6 +141,7 @@ std::list<FPP*> xLightsFrame::DiscoverFPPInstances(DiscoveryDelegate* delegate, 
     FPP::PrepareDiscovery(*discovery, addresses);
     FPP::PrepareControllerTypeProbes(*discovery, forcedAddresses);
     discovery->Discover();
+    FPP::FinishControllerSeeding(*discovery, addresses);
     FPP::MapToFPPInstances(*discovery, instances, &_outputManager);
     for (auto* fpp : instances) {
         fpp->_authDelegate = delegate;

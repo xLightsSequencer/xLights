@@ -1956,6 +1956,7 @@ public:
 #define SCROLLBY 20
     virtual wxDragResult OnDragOver(wxCoord x, wxCoord y, wxDragResult def) override
     {
+        _owner->EnsureModelsCurrent();
         // handle auto scroll while dragging
         if (y > _target->GetSize().GetHeight() - SCROLLMARGIN) {
             if (_owner->Scroll(_target, 0, SCROLLBY))
@@ -2412,6 +2413,22 @@ bool ModelSortName(const BaseCMObject* first, const BaseCMObject* second)
     return NumberAwareStringCompare(m1, m2) < 0;
 }
 
+// _cud's ports hold the Model* from its last Rescan, but this dialog's modal
+// loop still dispatches collaboration edits and queued model work, which can
+// add, replace or delete models under it. Every handler that reads _cud or
+// _lastDropped calls this first.
+bool ControllerModelDialog::EnsureModelsCurrent()
+{
+    if (_cud->IsCurrent()) {
+        return false;
+    }
+    if (!_mm->IsModelValid(_lastDropped)) {
+        _lastDropped = nullptr;
+    }
+    ReloadModels();
+    return true;
+}
+
 void ControllerModelDialog::ReloadModels()
 {
     // we are  deleting the models, make sure the deleted stuff is not referenced
@@ -2436,9 +2453,13 @@ void ControllerModelDialog::ReloadModels()
 
     FixDMXChannels();
 
+    int hiddenUnassignedPreview = 0;
     for (const auto& it : *_mm) {
         if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-            if (_controller->ContainsChannels(it.second->GetFirstChannel(), it.second->GetLastChannel())) {
+            if (it.second->IsActive() && it.second->GetLayoutGroup() == "Unassigned" && _cud->GetControllerPortModel(it.second->GetName(), 0) == nullptr) {
+                ++hiddenUnassignedPreview;
+            }
+            if (_controller->ContainsChannels(it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1)) {
                 auto shadows = it.second->GetShadowedBy();
                 if (shadows.size() > 0) {
                     std::string sh;
@@ -2458,17 +2479,21 @@ void ControllerModelDialog::ReloadModels()
     if (!_controller->IsAutoSize()) {
         check += "WARN: Auto Size not set. Some functionality disabled.\n";
     }
+    // a handful is normal; many usually means an import or deleted preview left models with nowhere to show
+    if (hiddenUnassignedPreview > 10) {
+        check += "WARN: " + std::to_string(hiddenUnassignedPreview) + " models are not shown because their Preview is 'Unassigned'. Set their Preview in Layout to make them available here.\n";
+    }
 
     TextCtrl_Check->SetValue(check);
 
     wxString modelFilter = TextCtrl_ModelFilter->GetValue().Lower();
     wxFilterQuery const modelFilterQuery(TextCtrl_ModelFilter->GetValue());
     for (const auto& it : *_mm) {
-        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->IsActive() && it.second->GetLayoutGroup() != "Unassigned") {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->IsActive()) {
             if (_cud->GetControllerPortModel(it.second->GetName(), 0) == nullptr &&
                 ((_autoLayout && !CheckBox_HideOtherControllerModels->GetValue()) || // hide models on other controllers not set
-                    ((_autoLayout && CheckBox_HideOtherControllerModels->GetValue() && (it.second->GetController() == nullptr || _controller->GetName() == it.second->GetControllerName() || it.second->GetControllerName() == "" || it.second->GetControllerName() == NO_CONTROLLER || _controller->ContainsChannels(it.second->GetFirstChannel(), it.second->GetLastChannel()))) ||
-                        _controller->ContainsChannels(it.second->GetFirstChannel(), it.second->GetLastChannel())))) {
+                    ((_autoLayout && CheckBox_HideOtherControllerModels->GetValue() && (it.second->GetController() == nullptr || _controller->GetName() == it.second->GetControllerName() || it.second->GetControllerName() == "" || it.second->GetControllerName() == NO_CONTROLLER || _controller->ContainsChannels(it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1))) ||
+                        _controller->ContainsChannels(it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1)))) {
                 if (modelFilter.empty() || modelFilterQuery.Matches(it.second->GetName())) {
                     _models.push_back(new ModelCMObject(nullptr, 0, it.second->GetName(), it.second->GetName(), _mm, _cud, _caps, wxPoint(5, 0), wxSize(HORIZONTAL_SIZE, VERTICAL_SIZE), BaseCMObject::STYLE_STRINGS, _scale));
                 }
@@ -2814,6 +2839,7 @@ void ControllerModelDialog::ReloadModels()
 
 void ControllerModelDialog::OnPopupCommand(wxCommandEvent& event)
 {
+    EnsureModelsCurrent();
     
 
     int id = event.GetId();
@@ -3411,8 +3437,8 @@ void ControllerModelDialog::FixDMXChannels()
         _xLights->GetOutputModelManager()->RemoveWork("ASAP", OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW);
     }
 
-    // if we changed anything we need to scan it one more time
-    if (changed) {
+    // if we changed anything, or the work above changed the models, we need to scan it one more time
+    if (changed || !_cud->IsCurrent()) {
         _cud->Rescan(true);
     }
 }
@@ -3568,6 +3594,7 @@ void ControllerModelDialog::DropModelFromModelsPaneOnModel(ModelCMObject* droppe
 
 void ControllerModelDialog::DropFromModels(const wxPoint& location, const std::string& name, wxPanel* target)
 {
+    EnsureModelsCurrent();
     
 
     auto m = _mm->GetModel(name);
@@ -3798,7 +3825,76 @@ bool CloseTo(const wxPoint& p1, const wxPoint& p2)
 
 void ControllerModelDialog::DropFromController(const wxPoint& location, const std::string& name, wxPanel* target)
 {
-    
+    EnsureModelsCurrent();
+
+
+    if (StartsWith(name, "PORT:")) {
+        // this is a port label being dropped - move every model on it
+
+        auto dr = dynamic_cast<PortCMObject*>(GetDragging());
+        if (dr == nullptr) {
+            _lastDropped = nullptr;
+            return;
+        }
+
+        if (target == PanelModels) {
+            // dropped on the models pool - remove every model on the port from the controller
+            UDControllerPort* from = dr->GetUDPort();
+            if (from != nullptr) {
+                for (const auto& it : from->GetModels()) {
+                    it->GetModel()->SetModelChain("");
+                    if (it->GetModel()->GetControllerName() != "") {
+                        it->GetModel()->SetControllerName(NO_CONTROLLER);
+                    }
+                    it->GetModel()->SetControllerPort(0);
+                }
+
+                while (!_xLights->DoAllWork()) {
+                    // dont get into a redraw loop from here
+                    _xLights->GetOutputModelManager()->RemoveWork("ASAP", OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW);
+                }
+                ReloadModels();
+            }
+            _lastDropped = nullptr;
+        } else {
+            auto port = GetControllerPortAtLocation(location);
+            if (port != nullptr && port->GetPortType() == dr->GetPortType() && port->GetPort() != dr->GetPort()) {
+                spdlog::debug("Port {} dropped onto port {} - moving all its models.", dr->GetPort(), port->GetPort());
+
+                UDControllerPort* from = dr->GetUDPort();
+                UDControllerPort* to = port->GetUDPort();
+                if (from != nullptr && to != nullptr) {
+                    auto last = to->GetLastModel();
+                    bool first = true;
+                    for (const auto& it : from->GetModels()) {
+                        if (first) {
+                            it->GetModel()->SetModelChain("");
+                            first = false;
+                            if (last != nullptr) {
+                                it->GetModel()->SetModelChain(last->GetName());
+                            }
+                        }
+                        it->GetModel()->SetControllerPort(to->GetPort());
+                    }
+                }
+            }
+
+            if (port != nullptr)
+                port->SetOver(BaseCMObject::HITLOCATION::NONE);
+
+            while (!_xLights->DoAllWork()) {
+                // dont get into a redraw loop from here
+                _xLights->GetOutputModelManager()->RemoveWork("ASAP", OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW);
+            }
+            ReloadModels();
+        }
+
+        _dragStartLocation = wxPoint(-99999, -99999);
+
+        ClearOver(PanelController, _controllers);
+
+        return;
+    }
 
     if (StartsWith(name, "SR:")) {
         // this is a SR being dropped
@@ -3999,7 +4095,8 @@ void ControllerModelDialog::DropFromController(const wxPoint& location, const st
                         } else {
                             if (fmud != nullptr && fmud->IsFirstModelString()) {
                                 Model* lm = fmud->GetModel();
-                                if (lm != nullptr) {
+                                // m already last on this port: it stays where it is
+                                if (lm != nullptr && lm != m) {
                                     m->SetModelChain(">" + lm->GetName());
                                 }
                             }
@@ -4031,8 +4128,11 @@ void ControllerModelDialog::DropFromController(const wxPoint& location, const st
                         // Because we are moving a model already in a chain we need to patch that over first
                         Model* nextfrom = _cud->GetModelAfter(m);
                         if (nextfrom != nullptr) {
-                            if ((nextfrom == droppedOn && hit == BaseCMObject::HITLOCATION::LEFT) ||
-                                (">" + droppedOn->GetName() == m->GetModelChain())) {
+                            // Already right after droppedOn only means "not moved" for a right-hand drop;
+                            // dropping on its left swaps them, so whatever followed m must be re-chained.
+                            bool unmoved = hit == BaseCMObject::HITLOCATION::LEFT ? nextfrom == droppedOn
+                                                                                  : m->GetModelChain() == ">" + droppedOn->GetName();
+                            if (unmoved) {
                                 spdlog::debug("    Model did not actually move.");
                             } else {
                                 spdlog::debug("    Model {} was removed from existing chain so {} now chains to {}", (const char*)m->GetName().c_str(), (const char*)nextfrom->GetName().c_str(), (const char*)m->GetModelChain().c_str());
@@ -4124,12 +4224,51 @@ void ControllerModelDialog::DropFromController(const wxPoint& location, const st
 
 void ControllerModelDialog::OnPanelControllerLeftDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     int portMargin = _controllers.front()->GetRect().GetRight() + 2;
 
     wxPoint mouse = event.GetPosition();
 
-    if (mouse.x < portMargin)
+    if (mouse.x < portMargin) {
+        // clicked on the port label itself (not a model tile) - dragging it
+        // elsewhere moves every model on the port, not just one
+        wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
+        auto port = GetControllerPortAtLocation(adjustedMouse);
+        if (port != nullptr) {
+            _dragStartLocation = adjustedMouse;
+
+            wxTextDataObject dragData("Controller:PORT:" + std::to_string(port->GetPort()));
+
+            wxBitmap bmp(32, 32);
+            wxMemoryDC dc;
+            dc.SelectObject(bmp);
+            port->Draw(dc, portMargin, wxPoint(-4, -4), wxPoint(-4, -4), wxSize(-1 * port->GetRect().GetLeft(), -1 * port->GetRect().GetTop()), 1, false, false, _lastDropped, "");
+
+#ifdef __linux__
+            wxIcon dragCursor;
+            dragCursor.CopyFromBitmap(bmp.ConvertToImage());
+#else
+            wxCursor dragCursor(bmp.ConvertToImage());
+#endif
+
+            wxDropSource dragSource(this, dragCursor, dragCursor, dragCursor);
+
+            if (PanelController->GetToolTipText() != "") {
+                PanelController->SetToolTip("");
+            }
+            if (PanelModels->GetToolTipText() != "") {
+                PanelModels->SetToolTip("");
+            }
+
+            _dragging = port;
+
+            dragSource.SetData(dragData);
+            dragSource.DoDragDrop(wxDragMove);
+
+            _dragging = nullptr;
+        }
         return;
+    }
 
     mouse += GetScrollPosition(PanelController);
 
@@ -4298,6 +4437,7 @@ bool ControllerModelDialog::MaybeSetSmartRemote(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelControllerKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4310,6 +4450,7 @@ void ControllerModelDialog::OnPanelControllerKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4322,6 +4463,7 @@ void ControllerModelDialog::OnKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelModelsKeyDown(wxKeyEvent& event)
 {
+    EnsureModelsCurrent();
     if (!MaybeSetSmartRemote(event)) {
         ScrollToKey(event.GetKeyCode());
     }
@@ -4334,12 +4476,14 @@ void ControllerModelDialog::OnPanelModelsKeyDown(wxKeyEvent& event)
 
 void ControllerModelDialog::OnPanelControllerLeftUp(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     _dragging = nullptr;
     ClearOver(PanelController, _controllers);
 }
 
 void ControllerModelDialog::OnPanelControllerLeftDClick(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
 
@@ -4357,6 +4501,7 @@ void ControllerModelDialog::OnPanelControllerLeftDClick(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelControllerMouseMove(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelController);
 
@@ -4871,6 +5016,7 @@ wxPoint ControllerModelDialog::GetScrollPosition(wxPanel* panel) const
 
 void ControllerModelDialog::OnPanelControllerRightDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     wxPoint adjustedMouse = mouse + GetScrollPosition(PanelController);
     mouse += wxPoint(0, GetScrollPosition(PanelController).y);
@@ -4903,6 +5049,13 @@ void ControllerModelDialog::OnPanelControllerPaint(wxPaintEvent& event)
     dc.SetPen(__backgroundPen);
     dc.SetBrush(__backgroundBrush);
     dc.DrawRectangle(0, 0, PanelController->GetSize().GetWidth(), PanelController->GetSize().GetHeight());
+
+    // Reloading runs queued model work, which doesn't belong inside a paint;
+    // the reload refreshes both panels.
+    if (!_cud->IsCurrent()) {
+        CallAfter([this]() { EnsureModelsCurrent(); });
+        return;
+    }
 
     if (_controllers.size() == 0)
         return;
@@ -5069,6 +5222,13 @@ void ControllerModelDialog::OnPanelModelsPaint(wxPaintEvent& event)
     dc.SetBrush(__backgroundBrush);
     dc.DrawRectangle(0, 0, PanelModels->GetSize().GetWidth(), PanelModels->GetSize().GetHeight());
 
+    // Reloading runs queued model work, which doesn't belong inside a paint;
+    // the reload refreshes both panels.
+    if (!_cud->IsCurrent()) {
+        CallAfter([this]() { EnsureModelsCurrent(); });
+        return;
+    }
+
     int yOffset = ScrollBar_Models->GetThumbPosition();
 
     dc.SetDeviceOrigin(0, -yOffset);
@@ -5099,6 +5259,7 @@ void ControllerModelDialog::ScrollToKey(int keyCode)
 
 void ControllerModelDialog::OnPanelModelsLeftDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
 
     mouse += GetScrollPosition(PanelModels);
@@ -5238,6 +5399,7 @@ void ControllerModelDialog::ClearNotOnControllerHighlight()
 
 void ControllerModelDialog::OnPanelModelsLeftUp(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     _dragging = nullptr;
     ClearOver(PanelController, _controllers);
     ClearNotOnControllerHighlight();
@@ -5245,6 +5407,7 @@ void ControllerModelDialog::OnPanelModelsLeftUp(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelModelsLeftDClick(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     if (_lastDropped == nullptr)
         return;
 
@@ -5311,6 +5474,7 @@ void ControllerModelDialog::EnsureSelectedModelIsVisible(ModelCMObject* cm)
 
 void ControllerModelDialog::OnPanelModelsRightDown(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelModels);
 
@@ -5328,6 +5492,7 @@ void ControllerModelDialog::OnPanelModelsRightDown(wxMouseEvent& event)
 
 void ControllerModelDialog::OnPanelModelsMouseMove(wxMouseEvent& event)
 {
+    EnsureModelsCurrent();
     wxPoint mouse = event.GetPosition();
     mouse += GetScrollPosition(PanelModels);
 

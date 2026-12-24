@@ -16,6 +16,7 @@
 #endif
 #include <wx/glcanvas.h>
 #include <wx/event.h>
+#include <wx/settings.h>
 #include <wx/bitmap.h>
 #include <wx/intl.h>
 #include <wx/image.h>
@@ -87,6 +88,8 @@ const long Waveform::ID_WAVE_MNU_STEM_DRUMS = wxNewId();
 const long Waveform::ID_WAVE_MNU_STEM_BASS = wxNewId();
 const long Waveform::ID_WAVE_MNU_STEM_OTHER = wxNewId();
 const long Waveform::ID_WAVE_MNU_STEM_VOCALS = wxNewId();
+const long Waveform::ID_WAVE_MNU_STEM_GUITAR = wxNewId();
+const long Waveform::ID_WAVE_MNU_STEM_PIANO = wxNewId();
 #endif
 #ifdef __APPLE__
 const long Waveform::ID_WAVE_MNU_CLASSIFY = wxNewId();
@@ -118,10 +121,12 @@ Waveform::Waveform(wxPanel* parent, wxWindowID id, const wxPoint &pos, const wxS
     mFrequency = 40;
     _media = nullptr;
     mTimeline = nullptr;
+    _clickSeekTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { PostClickSeek(); });
 }
 
 Waveform::~Waveform()
 {
+    _clickSeekTimer.Stop();
     CloseMedia();
     if (_spectrogramTexture) {
         delete _spectrogramTexture;
@@ -181,6 +186,7 @@ void Waveform::SetTimeline(TimeLine* timeLine)
 void Waveform::OnLeftDClick(wxMouseEvent& event)
 {
     if(!mIsInitialized){return;}
+    _clickSeekTimer.Stop();
     // Zoom on double click
     wxCommandEvent eventZoom(EVT_ZOOM);
 
@@ -214,6 +220,7 @@ void Waveform::mouseLeftDown( wxMouseEvent& event)
 {
     if(!mIsInitialized) return;
 
+    _clickSeekTimer.Stop();
     if (!m_dragging) {
         m_dragging = true;
         CaptureMouse();
@@ -229,8 +236,17 @@ void Waveform::mouseLeftDown( wxMouseEvent& event)
     wxPostEvent(mParent, eventSelected);
 }
 
+void Waveform::PostClickSeek()
+{
+    wxCommandEvent seekEvent(EVT_TIME_SELECTED);
+    seekEvent.SetEventObject(this);
+    seekEvent.SetInt(_clickSeekMS);
+    wxPostEvent(mParent, seekEvent);
+}
+
 void Waveform::mouseLeftUp( wxMouseEvent& event)
 {
+    const bool normalSelection = m_dragging && m_drag_mode == DRAG_NORMAL && !event.ControlDown();
     if (m_dragging) {
         ReleaseMouse();
         m_dragging = false;
@@ -241,6 +257,16 @@ void Waveform::mouseLeftUp( wxMouseEvent& event)
 
     wxCommandEvent eventSelected(EVT_WAVE_FORM_HIGHLIGHT);
     if (mTimeline->GetNewEndTimeMS() == -1) {
+        if (normalSelection) {
+            _clickSeekMS = mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX());
+            if (xLightsApp::GetFrame()->GetPlayStatus() == PLAY_TYPE_MODEL) {
+                // seeking pauses playback, so make sure this isn't a double click to zoom
+                const int doubleClickMS = wxSystemSettings::GetMetric(wxSYS_DCLICK_MSEC, this);
+                _clickSeekTimer.StartOnce(doubleClickMS > 0 ? doubleClickMS : 500);
+            } else {
+                PostClickSeek();
+            }
+        }
         eventSelected.SetInt(0);
     } else {
         eventSelected.SetInt(abs(mTimeline->GetNewStartTimeMS() - mTimeline->GetNewEndTimeMS()));
@@ -293,6 +319,14 @@ void Waveform::rightClick(wxMouseEvent& event)
             ->Check(_type == AUDIOSAMPLETYPE::STEM_OTHER);
         mnuWave.AppendRadioItem(ID_WAVE_MNU_STEM_VOCALS, "Stem — Vocals (ML)")
             ->Check(_type == AUDIOSAMPLETYPE::STEM_VOCALS);
+#ifdef HAVE_ORT
+        // Guitar/piano come from the 6-stem model; picking either runs it
+        // (and downloads it on first use) if the current stems are 4-stem.
+        mnuWave.AppendRadioItem(ID_WAVE_MNU_STEM_GUITAR, "Stem — Guitar")
+            ->Check(_type == AUDIOSAMPLETYPE::STEM_GUITAR);
+        mnuWave.AppendRadioItem(ID_WAVE_MNU_STEM_PIANO, "Stem — Piano")
+            ->Check(_type == AUDIOSAMPLETYPE::STEM_PIANO);
+#endif
 #endif
 #ifdef __APPLE__
         // Keep the classify entry inside the same radio group so its
@@ -435,11 +469,20 @@ void Waveform::OnGridPopup(wxCommandEvent& event)
     } else if (id == ID_WAVE_MNU_STEM_DRUMS ||
                id == ID_WAVE_MNU_STEM_BASS ||
                id == ID_WAVE_MNU_STEM_OTHER ||
-               id == ID_WAVE_MNU_STEM_VOCALS) {
+               id == ID_WAVE_MNU_STEM_VOCALS ||
+               id == ID_WAVE_MNU_STEM_GUITAR ||
+               id == ID_WAVE_MNU_STEM_PIANO) {
         if (_media == nullptr) return;
-        if (!_media->HasStemData()) {
-            if (!PrepareStemData()) {
+        const bool sixStem = id == ID_WAVE_MNU_STEM_GUITAR || id == ID_WAVE_MNU_STEM_PIANO;
+        if (!_media->HasStemData() || (sixStem && !_media->HasSixStemData())) {
+            if (!PrepareStemData(sixStem)) {
                 // User cancelled or error — bail without switching.
+                ForceRedraw();
+                Refresh();
+                return;
+            }
+            if (sixStem && !_media->HasSixStemData()) {
+                DisplayError("The stem-separation model didn't produce guitar/piano stems. Check the log for details.");
                 ForceRedraw();
                 Refresh();
                 return;
@@ -449,6 +492,8 @@ void Waveform::OnGridPopup(wxCommandEvent& event)
             id == ID_WAVE_MNU_STEM_DRUMS  ? AUDIOSAMPLETYPE::STEM_DRUMS :
             id == ID_WAVE_MNU_STEM_BASS   ? AUDIOSAMPLETYPE::STEM_BASS :
             id == ID_WAVE_MNU_STEM_OTHER  ? AUDIOSAMPLETYPE::STEM_OTHER :
+            id == ID_WAVE_MNU_STEM_GUITAR ? AUDIOSAMPLETYPE::STEM_GUITAR :
+            id == ID_WAVE_MNU_STEM_PIANO  ? AUDIOSAMPLETYPE::STEM_PIANO :
                                              AUDIOSAMPLETYPE::STEM_VOCALS;
         _type = stem;
         views.clear();
@@ -550,20 +595,7 @@ void Waveform::OnGridPopup(wxCommandEvent& event)
 
     wxSetCursor(wxCURSOR_WAIT);
 
-    mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
-    for (size_t i = 0; i < views.size(); i++) {
-        if (views[i].GetZoomLevel() == mZoomLevel && views[i].GetType() == _type) {
-            if (_type == AUDIOSAMPLETYPE::CUSTOM) {
-                if (views[i].GetLowNote() == _lowNote && views[i].GetHighNote() == _highNote) {
-                    mCurrentWaveView = i;
-                    break;
-                }
-            } else {
-                mCurrentWaveView = i;
-                break;
-            }
-        }
-    }
+    mCurrentWaveView = FindWaveView();
     if (_media) {
         _media->SwitchTo(_type, _lowNote, _highNote);
     }
@@ -630,7 +662,7 @@ void Waveform::mouseMoved(wxMouseEvent& event)
         int selected_x2 = mTimeline->GetSelectedPositionEnd();
         DRAG_MODE new_mode;
         const wxCursor* new_cursor;
-        if (event.GetX() >= selected_x1 && event.GetX() < selected_x1 + 6) {
+        if (selected_x2 >= 0 && event.GetX() >= selected_x1 && event.GetX() < selected_x1 + 6) {
             new_mode = DRAG_LEFT_EDGE;
             new_cursor = &s_pointLeftCursor;
         } else if (event.GetX() > selected_x2 - 6 && event.GetX() <= selected_x2) {
@@ -735,6 +767,8 @@ void Waveform::SaveStemTracksAsAltTracks(const StemOutput& stems)
         { "Bass",   &stems.bassL,   &stems.bassR },
         { "Other",  &stems.otherL,  &stems.otherR },
         { "Vocals", &stems.vocalsL, &stems.vocalsR },
+        { "Guitar", &stems.guitarL, &stems.guitarR },
+        { "Piano",  &stems.pianoL,  &stems.pianoR },
     };
 
     // Registering a track replaces the AudioManager an alt track wraps and
@@ -781,7 +815,7 @@ void Waveform::SaveStemTracksAsAltTracks(const StemOutput& stems)
 #if defined(HAVE_OPENVINO) || defined(HAVE_ORT)
 // Non-Apple PrepareStemData:
 //    ONNX Runtime or OpenVINO
-bool Waveform::PrepareStemData()
+bool Waveform::PrepareStemData(bool sixStem)
 {
     if (_media == nullptr) return false;
     auto* frame = xLightsApp::GetFrame();
@@ -823,8 +857,31 @@ bool Waveform::PrepareStemData()
     auto modelDirs = AIModelStore::CandidateModelDirs(roots);
 
     // ONNX Runtime / OpenVINO path ─────────────────────────────────────────────────
-    std::string modelPath = AIModelStore::FindModel(AIModelStore::kDemucsOnnxModelName, modelDirs);
-    spdlog::info("Stem separation: model {}", modelPath.empty() ? std::string("not found, offering download") : "found at " + modelPath);
+    // Drums/bass/other/vocals keep using the 4-stem model when it's installed so
+    // existing stems don't change; guitar/piano need the 6-stem model.
+    std::string modelPath;
+    if (sixStem) {
+        // Re-running with the 6-stem model rewrites any existing stem files,
+        // and "Other" loses the guitar/piano content it used to carry.
+        std::filesystem::path src(_media->FileName());
+        std::filesystem::path existingOther = src.parent_path() / (src.stem().string() + "_Stem_Other.m4a");
+        if (FileExists(existingOther.string()) &&
+            wxMessageBox("This song already has separated stems. Separating guitar and piano re-runs the separation "
+                         "with the 6-stem model and replaces the existing Drums, Bass, Other and Vocals stem files. "
+                         "The Other stem will no longer include guitar or piano, so effects driven by it may change.\n\nContinue?",
+                         "Separate Guitar and Piano", wxYES_NO | wxICON_QUESTION, this) != wxYES) {
+            return false;
+        }
+        modelPath = AIModelStore::FindModel(AIModelStore::kDemucs6sOnnxModelName, modelDirs);
+    } else {
+        modelPath = AIModelStore::FindModel(AIModelStore::kDemucsOnnxModelName, modelDirs);
+        if (modelPath.empty()) {
+            modelPath = AIModelStore::FindModel(AIModelStore::kDemucs6sOnnxModelName, modelDirs);
+        }
+    }
+    const char* modelName = sixStem ? AIModelStore::kDemucs6sOnnxModelName : AIModelStore::kDemucsOnnxModelName;
+    const char* modelURL = sixStem ? AIModelStore::kDemucs6sOnnxDownloadURL : AIModelStore::kDemucsOnnxDownloadURL;
+    spdlog::info("Stem separation: {}-stem model {}", sixStem ? 6 : 4, modelPath.empty() ? std::string("not found, offering download") : "found at " + modelPath);
 
     if (modelPath.empty()) {
         // No cached model — confirm with user, let them pick install
@@ -837,20 +894,21 @@ bool Waveform::PrepareStemData()
         for (const auto& r : roots) {
             choices.Add(wxString::FromUTF8(r));
         }
-        wxSingleChoiceDialog locDlg(this,
-                                    "The HTDemucs stem-separation model isn't installed yet.\n"
-                                    "Download (~300 MB) and install it to:",
-                                    "Install Stem Separation Model", choices);
+        wxString prompt = sixStem ? "The 6-stem HTDemucs model (adds guitar and piano) isn't installed yet.\n"
+                                    "Download (~250 MB) and install it to:"
+                                  : "The HTDemucs stem-separation model isn't installed yet.\n"
+                                    "Download (~300 MB) and install it to:";
+        wxSingleChoiceDialog locDlg(this, prompt, "Install Stem Separation Model", choices);
         if (locDlg.ShowModal() != wxID_OK)
             return false;
         const std::string chosenRoot = roots[locDlg.GetSelection()];
-        const std::string destDir = chosenRoot + "\\" + AIModelStore::kModelsSubdir;
+        const std::string destDir = (std::filesystem::path(chosenRoot) / AIModelStore::kModelsSubdir).string();
         if (!AIModelStore::EnsureDirectory(destDir)) {
             DisplayError("Couldn't create directory: " + destDir);
             return false;
         }
 
-        const std::string local_Path = destDir + "\\" + AIModelStore::kDemucsOnnxModelName;
+        const std::string local_Path = (std::filesystem::path(destDir) / modelName).string();
         {
             wxProgressDialog prog("Downloading Model",
                                     "Downloading HTDemucs stem-separation model…",
@@ -865,7 +923,7 @@ bool Waveform::PrepareStemData()
                     dlPct.store(pos);
                     return !dlAbort.load();
                 };
-                dlOk = CurlManager::HTTPSGetFile(AIModelStore::kDemucsOnnxDownloadURL, local_Path, {}, {}, 300, cb);
+                dlOk = CurlManager::HTTPSGetFile(modelURL, local_Path, {}, {}, 300, cb);
                 dlDone.store(true);
             });
             bool dlCancelled = false;
@@ -901,7 +959,8 @@ bool Waveform::PrepareStemData()
     StemOutput stems;
     {
         wxProgressDialog prog("Separating Stems",
-            "Running HTDemucs — drums, bass, vocals, other…",
+            sixStem ? "Running HTDemucs — drums, bass, vocals, guitar, piano, other…"
+                    : "Running HTDemucs — drums, bass, vocals, other…",
             100, this,
                               wxPD_APP_MODAL | wxPD_AUTO_HIDE | wxPD_ELAPSED_TIME | wxPD_REMAINING_TIME | wxPD_CAN_ABORT);
         std::atomic<bool> done(false);
@@ -952,12 +1011,14 @@ bool Waveform::PrepareStemData()
         }
     }
 
-    _media->SetStemData(
-        stems.drumsL, stems.drumsR,
-        stems.bassL,  stems.bassR,
-        stems.otherL, stems.otherR,
-        stems.vocalsL, stems.vocalsR);
     SaveStemTracksAsAltTracks(stems);
+    _media->SetStemData(
+        std::move(stems.drumsL), std::move(stems.drumsR),
+        std::move(stems.bassL),  std::move(stems.bassR),
+        std::move(stems.otherL), std::move(stems.otherR),
+        std::move(stems.vocalsL), std::move(stems.vocalsR),
+        std::move(stems.guitarL), std::move(stems.guitarR),
+        std::move(stems.pianoL),  std::move(stems.pianoR));
     return true;
 }
 #endif // HAVE_OPENVINO  || HAVE_ORT
@@ -968,7 +1029,7 @@ bool Waveform::PrepareStemData()
 // confirmation) if not, then run the separator and hand the result
 // off to `AudioManager::SetStemData`. Returns true if stem data is
 // now available.
-bool Waveform::PrepareStemData()
+bool Waveform::PrepareStemData(bool /*sixStem*/)
 {
     if (_media == nullptr) return false;
     // The CoreML model uses Float16 MLMultiArray I/O — macOS 12+.
@@ -1031,11 +1092,13 @@ bool Waveform::PrepareStemData()
         std::error_code ec;
         if (!std::filesystem::exists(rootDir, ec)) return {};
         std::string found;
-        for (auto& entry : std::filesystem::recursive_directory_iterator(rootDir, ec)) {
-            if (ec) break;
-            if (entry.is_directory(ec) &&
-                entry.path().filename().string() == AIModelStore::kDemucsModelName) {
-                found = entry.path().string();
+        // increment(ec) rather than range-for: the latter's operator++ throws on a damaged folder
+        std::filesystem::recursive_directory_iterator it(rootDir, std::filesystem::directory_options::skip_permission_denied, ec);
+        for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            std::error_code dec;
+            if (it->is_directory(dec) &&
+                it->path().filename().string() == AIModelStore::kDemucsModelName) {
+                found = it->path().string();
                 break;
             }
         }
@@ -1191,12 +1254,12 @@ bool Waveform::PrepareStemData()
         }
     }
 
-    _media->SetStemData(
-        stems.drumsL, stems.drumsR,
-        stems.bassL,  stems.bassR,
-        stems.otherL, stems.otherR,
-        stems.vocalsL, stems.vocalsR);
     SaveStemTracksAsAltTracks(stems);
+    _media->SetStemData(
+        std::move(stems.drumsL), std::move(stems.drumsR),
+        std::move(stems.bassL),  std::move(stems.bassR),
+        std::move(stems.otherL), std::move(stems.otherR),
+        std::move(stems.vocalsL), std::move(stems.vocalsR));
     return true;
 }
 #endif
@@ -1632,6 +1695,19 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     mWindowResized = false;
 }
 
+// The view already built for the current zoom level and filter, or NO_WAVE_VIEW_SELECTED.
+int Waveform::FindWaveView() const
+{
+    for (size_t i = 0; i < views.size(); i++) {
+        const WaveView& view = views[i];
+        if (view.GetZoomLevel() == mZoomLevel && view.GetType() == _type &&
+            (_type != AUDIOSAMPLETYPE::CUSTOM || (view.GetLowNote() == _lowNote && view.GetHighNote() == _highNote))) {
+            return (int)i;
+        }
+    }
+    return NO_WAVE_VIEW_SELECTED;
+}
+
 void Waveform::SetZoomLevel(int level)
 {
     mZoomLevel = level;
@@ -1644,12 +1720,7 @@ void Waveform::SetZoomLevel(int level)
         mLastEffectiveTick = effectiveTick;
     }
 
-    mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
-    for (size_t i = 0; i < views.size(); i++) {
-        if (views[i].GetZoomLevel() == mZoomLevel && views[i].GetType() == _type) {
-            mCurrentWaveView = i;
-        }
-    }
+    mCurrentWaveView = FindWaveView();
     if (mCurrentWaveView == NO_WAVE_VIEW_SELECTED) {
         float samplesPerLine = GetSamplesPerLineFromZoomLevel();
         views.emplace_back(mZoomLevel, samplesPerLine, _media, _type, _lowNote, _highNote);

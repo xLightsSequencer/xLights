@@ -11,6 +11,7 @@
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/editors.h>
 
+#include "app-shell/Collaboration.h"
 #include "DmxSkullPropertyAdapter.h"
 #include "../helpers/DmxAbilityPropertyHelpers.h"
 #include "../helpers/DmxComponentPropertyHelpers.h"
@@ -33,6 +34,10 @@ public:
     virtual bool DoShowDialog(wxPropertyGrid* propGrid,
                               wxPGProperty* WXUNUSED(property)) override
     {
+        CollabLayoutEditLock collabLock(m_model, "DMX setup", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         SkullConfigDialog dlg(propGrid);
 
         dlg.CheckBox_16bits->SetValue(m_model->Is16Bit());
@@ -88,6 +93,7 @@ public:
 
             if (changed) {
                 m_model->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxSkull::SkullConfigDialogAdapter");
+                m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxSkull::SkullConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "DmxSkull::SkullConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "DmxSkull::SkullConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxSkull::SkullConfigDialogAdapter");
@@ -159,22 +165,22 @@ void DmxSkullPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, O
     bool doPWM = _skull.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM();
 
     if (_skull.HasJaw() && _skull.GetJawServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetJawServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetJawServo(), doPWM, true);
     }
     if (_skull.HasPan() && _skull.GetPanServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetPanServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetPanServo(), doPWM, true);
     }
     if (_skull.HasTilt() && _skull.GetTiltServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetTiltServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetTiltServo(), doPWM, true);
     }
     if (_skull.HasNod() && _skull.GetNodServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetNodServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetNodServo(), doPWM, true);
     }
     if (_skull.HasEyeUD() && _skull.GetEyeUDServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeUDServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeUDServo(), doPWM, true);
     }
     if (_skull.HasEyeLR() && _skull.GetEyeLRServo() != nullptr) {
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeLRServo(), doPWM);
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_skull.GetEyeLRServo(), doPWM, true);
     }
 
     grid->Append(new wxPropertyCategory("Orientation Properties", "OrientProperties"));

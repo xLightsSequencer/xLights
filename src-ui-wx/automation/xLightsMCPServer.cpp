@@ -22,7 +22,10 @@
 #include "nlohmann/json.hpp"
 
 #include "AutomationJson.h"
+#include "render/AutomationService.h"
+#include "render/SeqAutomation.h"
 #include "../../dependencies/wxHTTPServer/wxhttpserver.h"
+#include "AutomationRequestCaller.h"
 
 #include <log.h>
 #include <map>
@@ -30,8 +33,6 @@
 #include <vector>
 
 namespace {
-    const char* MCP_PROTOCOL_VERSION = "2025-06-18";
-    const wxString MIME_JSON = "application/json";
 
     struct MCPToolDef {
         std::string name;
@@ -47,14 +48,21 @@ namespace {
     const std::vector<MCPToolDef>& GetMCPTools() {
         static const std::vector<MCPToolDef> tools = {
             { "xlights_command",
-              "Call any xLights automation command by name. Use this for anything not covered by a "
-              "dedicated tool -- the full command list and their parameters are documented in "
-              "xLights' 'documentation/xlDo Commands.txt'.",
+              "Call an xLights automation command that has no tool of its own (use the tool when there is one). "
+              "Commands and their params: "
+              "listSequences; getSequenceInfo {filename}; changeShowFolder {folder, force}; importXLightsSequence {filename, mapfile, importmedia}; "
+              "exportModel {model, filename, format}; exportModelWithRender {model, filename, format}; exportModelsCSV {filename}; "
+              "packageSequence; getViews; makeMaster {view}; "
+              "getMediaIssues; convertMedia; embedMedia {file, type}; extractMedia {file, dir, type}; getMedia {type}; "
+              "getControllerIPs; getControllerPortMap {name or ip}; uploadController {ip}; uploadFPPConfig {ip, udp, models, displayMap}; "
+              "uploadSequence {ip, media, format, seq}; "
+              "playJukebox {button}; runScript {filename}; cleanupFileLocations; purgeRenderCache; packageLogFiles. "
+              "The reply's msg says what is missing or wrong. Full reference, for people: documentation/xlDo Commands.txt in the xLights source.",
               "",
               Schema(R"({
                 "type": "object",
                 "properties": {
-                    "cmd": { "type": "string", "description": "Automation command name, e.g. 'renderAll', 'uploadController', 'batchRender'." },
+                    "cmd": { "type": "string", "description": "Automation command name, e.g. 'uploadController'." },
                     "params": { "type": "object", "description": "Command-specific parameters as key/value pairs. An array value is flattened to name_0, name_1, ... automatically, matching the xlDoAutomation JSON protocol." }
                 },
                 "required": ["cmd"]
@@ -65,12 +73,15 @@ namespace {
               Schema(R"({"type":"object","properties":{}})") },
             { "getOpenSequence", "Get details of the currently open sequence, if any.", "getOpenSequence",
               Schema(R"({"type":"object","properties":{}})") },
-            { "openSequence", "Open a sequence file in xLights.", "openSequence",
+            { "openSequence", "Open a sequence file in xLights, closing the one that is open. Refused while the open one has unsaved changes "
+              "unless force is true, which DISCARDS them: saveSequence first unless the user wants them gone. When that sequence is already "
+              "the open one nothing is reloaded (alreadyOpen: true) unless reload is true.", "openSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
                     "seq": { "type": "string", "description": "Sequence filename or path to open." },
-                    "force": { "type": "boolean", "description": "Force opening even if a sequence is already open." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." },
+                    "reload": { "type": "boolean", "description": "Read the file from disk again even if it is the open sequence; with unsaved changes this needs force too, and loses them." },
                     "promptIssues": { "type": "boolean", "description": "Prompt for any issues found while opening." }
                 },
                 "required": ["seq"]
@@ -90,7 +101,58 @@ namespace {
                     "seq": { "type": "string", "description": "Filename to save as; omit to save using the sequence's current name." }
                 }
               })") },
-            { "renderAll", "Render the currently open sequence.", "renderAll",
+            { "newSequence", "Create a new sequence and open it. It needs mediaFile, or durationSecs for one without music. Refused when a sequence "
+              "is open unless force is true, which closes it and DISCARDS its unsaved changes. The new sequence has no file until "
+              "saveSequence gives it a name (seq).", "newSequence",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "mediaFile": { "type": "string", "description": "Audio or video file, a full path or one in the show or media folders. The reply's media says which file was used." },
+                    "durationSecs": { "type": "integer", "description": "Length in seconds; needed without a mediaFile." },
+                    "frameMS": { "type": "integer", "description": "Frame time in ms, e.g. 25 or 50 (default 50)." },
+                    "view": { "type": "string", "description": "View whose models go in the sequence: All Models (default), Empty, or one getViews lists." },
+                    "force": { "type": "boolean", "description": "Close the open sequence, discarding its unsaved changes." }
+                }
+              })") },
+            { "checkSequence", "Run the full Check Sequence on a sequence file and write its report as a web page for people; output is the path. "
+              "For the open sequence use getSequenceIssues instead, which returns the problems as data. The open sequence is checked as it is "
+              "and stays open; any other is opened, checked and closed, which closes the open one, so that is refused while it has unsaved "
+              "changes unless force is true, which DISCARDS them.", "checkSequence",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "seq": { "type": "string", "description": "Sequence filename or path." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." }
+                },
+                "required": ["seq"]
+              })") },
+            { "batchRender", "Open, render and save the FSEQ of several sequences, one after the other; the reply comes when all are done, which can take "
+              "many minutes. It closes the open sequence, so it is refused while that has unsaved changes unless force is true, which "
+              "DISCARDS them. incomplete lists sequences saved with models missing (skippedRows): render those again.", "batchRender",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "seqs": { "type": "array", "items": { "type": "string" }, "description": "Sequence filenames or paths." },
+                    "highdef": { "type": "boolean", "description": "Render at full definition even when low-definition rendering is on." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." }
+                },
+                "required": ["seqs"]
+              })") },
+            { "exportVideoPreview", "Write an MP4 of the house preview, with sound, for the open sequence or part of it. Render first. To look at the show "
+              "yourself use exportFrame or exportClip, which return pictures.", "exportVideoPreview",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "filename": { "type": "string", "description": "File to write; default the sequence's name with .mp4 in the show folder." },
+                    "width": { "type": "integer", "description": "Video width in pixels; give height too. Default: the house preview's size." },
+                    "height": { "type": "integer", "description": "Video height in pixels." },
+                    "start": { "type": "integer", "description": "Start of the part to export, in ms (default 0)." },
+                    "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." },
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
+                }
+              })") },
+            { "renderAll", "Render the whole open sequence and wait until it is done. incomplete: true in the reply means models were left out "
+              "(skippedRows) or the render was stopped: render again.", "renderAll",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -107,7 +169,7 @@ namespace {
               })") },
             { "getControllers", "Get the list of configured controllers.", "getControllers",
               Schema(R"({"type":"object","properties":{}})") },
-            { "getEffectSettings", "Get the settings, palette, and timing of one effect on a model.", "getEffectSettings",
+            { "getEffectSettings", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use getEffect / findEffects instead. Get the settings, palette, and timing of one effect on a model.", "getEffectSettings",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -117,7 +179,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "setEffectSettings", "Set the settings, palette, and/or timing of one effect on a model.", "setEffectSettings",
+            { "setEffectSettings", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead. Set the settings, palette, and/or timing of one effect on a model.", "setEffectSettings",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -132,7 +194,7 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
-            { "addEffect", "Add a new effect to a model.", "addEffect",
+            { "addEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead (several effects in one undo step). Add a new effect to a model.", "addEffect",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -146,7 +208,7 @@ namespace {
                 },
                 "required": ["target", "effect", "startTime", "endTime"]
               })") },
-            { "deleteEffect", "Delete one effect from a model.", "deleteEffect",
+            { "deleteEffect", "Deprecated (kept for existing scripts; effect ids are positions that change as effects are added): use editEffects instead. Delete one effect from a model.", "deleteEffect",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -156,6 +218,10 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
+            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video that ignores the current zoom and pan, without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
+              Schema(R"({"type":"object","properties":{}})") },
+            { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
+              Schema(R"({"type":"object","properties":{}})") },
             { "lightsOn", "Turn output to lights on.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",
@@ -164,179 +230,92 @@ namespace {
         return tools;
     }
 
-    const MCPToolDef* FindMCPTool(const std::string& name) {
-        for (auto& t : GetMCPTools()) {
+    const MCPToolDef* FindMCPToolDef(const std::string& name) {
+        for (const auto& t : GetMCPTools()) {
             if (t.name == name) return &t;
         }
         return nullptr;
     }
-
-    // Built with explicit object()/array() + assignment throughout, rather than brace-init
-    // json literals: nlohmann decides object-vs-array per nesting level by inspecting the
-    // already-constructed element values (a list is an object only if every element resolved
-    // to a 2-item array with a string first item), so a brace literal can silently resolve to
-    // the wrong shape with no compile error. Explicit construction has no such ambiguity.
-    nlohmann::json MakeToolListJson() {
-        nlohmann::json arr = nlohmann::json::array();
-        for (auto& t : GetMCPTools()) {
-            nlohmann::json tj = nlohmann::json::object();
-            tj["name"] = t.name;
-            tj["description"] = t.description;
-            tj["inputSchema"] = t.inputSchema;
-            arr.push_back(tj);
-        }
-        nlohmann::json result = nlohmann::json::object();
-        result["tools"] = arr;
-        return result;
-    }
-
-    nlohmann::json MakeToolResultJson(const std::string& text, bool isError) {
-        nlohmann::json contentItem = nlohmann::json::object();
-        contentItem["type"] = "text";
-        contentItem["text"] = text;
-        nlohmann::json arr = nlohmann::json::array();
-        arr.push_back(contentItem);
-        nlohmann::json result = nlohmann::json::object();
-        result["content"] = arr;
-        result["isError"] = isError;
-        return result;
-    }
-
-    nlohmann::json MakeRpcResult(const nlohmann::json& id, const nlohmann::json& result) {
-        nlohmann::json resp = nlohmann::json::object();
-        resp["jsonrpc"] = "2.0";
-        resp["id"] = id;
-        resp["result"] = result;
-        return resp;
-    }
-
-    nlohmann::json MakeRpcError(const nlohmann::json& id, int code, const std::string& message) {
-        nlohmann::json err = nlohmann::json::object();
-        err["code"] = code;
-        err["message"] = message;
-        nlohmann::json resp = nlohmann::json::object();
-        resp["jsonrpc"] = "2.0";
-        resp["id"] = id;
-        resp["error"] = err;
-        return resp;
-    }
 }
 
-bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& request)
-{
-    auto send = [&](HttpStatus::HttpStatusCode code, const wxString& mime, const std::string& body) {
-        HttpResponse resp(connection, request, code);
-        resp.AddHeader("access-control-allow-origin", "*");
-        resp.MakeFromText(body, mime);
-        if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
-            connection.SendResponse(resp);
-            return true;
+bool xLightsFrame::ProcessMCPRequest(HttpConnection& connection, HttpRequest& request) {
+    std::map<std::string, std::string> callerParams;
+    MarkAutomationCaller(callerParams, AutomationCallerOf(connection, request));
+
+    // The desktop tools first, then the core sequence-editing commands; every
+    // call runs through the same dispatcher as the REST API, which applies
+    // approval, busy checks and the old-style commands.
+    AutomationMcpTools tools;
+    for (const auto& t : GetMCPTools()) {
+        tools.tools.push_back({ t.name, t.description, t.inputSchema });
+    }
+    for (const auto& c : SeqAutomationCommands()) {
+        if (FindMCPToolDef(c.name) == nullptr) {
+            tools.tools.push_back({ c.name, c.description, c.inputSchema });
         }
-        spdlog::warn("MCP did not send result because connection lost.");
-        return false;
+    }
+    tools.run = [this, &callerParams](const std::string& toolName, const nlohmann::json& args) {
+        std::vector<std::string> autoPaths;
+        std::map<std::string, std::string> autoParams;
+        if (toolName == "xlights_command") {
+            if (!args.contains("cmd") || !args["cmd"].is_string()) {
+                return AutomationMcpCallResult{ "{\"res\":400,\"msg\":\"Missing required 'cmd' argument.\"}", true };
+            }
+            autoPaths.push_back(args["cmd"].get<std::string>());
+            if (args.contains("params") && args["params"].is_object()) {
+                FlattenAutomationParams(args["params"], autoParams);
+                autoParams["_JSON"] = args["params"].dump();
+            }
+        } else {
+            const MCPToolDef* tool = FindMCPToolDef(toolName);
+            autoPaths.push_back(tool != nullptr ? tool->automationCmd : toolName);
+            FlattenAutomationParams(args, autoParams);
+            autoParams["_JSON"] = args.dump();
+        }
+        autoParams["_METHOD"] = "POST";
+        for (const auto& [k, v] : callerParams) {
+            autoParams[k] = v;
+        }
+        std::string msgOut, jsonKeyOut;
+        int codeOut = 200;
+        bool isJsonOut = false;
+        bool answered = false;
+        bool processed = ProcessAutomation(autoPaths, autoParams, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
+            answered = true;
+            msgOut = msg;
+            jsonKeyOut = jsonKey;
+            codeOut = responseCode;
+            isJsonOut = isJson;
+            return true;
+        });
+        if (processed && !answered) {
+            codeOut = 500;
+        }
+        std::string text = !processed ? BuildAutomationResponseJson(404, "msg", "Unknown command: '" + autoPaths[0] + "'.", false)
+                           : !answered ? BuildAutomationResponseJson(500, "msg", "'" + autoPaths[0] + "' finished without a reply.", false)
+                                       : BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut);
+        return AutomationMcpCallResult{ text, !processed || codeOut >= 400 };
     };
 
-    if (request.Method() != "POST") {
-        return send(HttpStatus::OK, "text/plain",
-                     "xLights MCP server. POST JSON-RPC 2.0 requests here (Streamable HTTP transport, stateless).");
+    AutomationServiceOptions options;
+    options.appVersion = GetDisplayVersionString();
+    AutomationHttpResponse r = HandleAutomationMcp(request.Method().ToStdString(), std::string(request.Data().utf8_str()), options, tools,
+                                                    [&request](const std::string& n) { return AutomationRequestHeader(request, n); });
+
+    HttpResponse resp(connection, request, static_cast<HttpStatus::HttpStatusCode>(r.status));
+    const std::string cors = AutomationCorsOrigin(callerParams, "mcp");
+    if (!cors.empty()) {
+        resp.AddHeader("access-control-allow-origin", cors);
+        resp.AddHeader("vary", "Origin");
     }
-
-    nlohmann::json req;
-    try {
-        req = nlohmann::json::parse(request.Data().ToStdString());
-    } catch (const std::exception&) {
-        // Use HttpStatus::OK, not BadRequest: a 400 here makes the underlying
-        // HTTP server auto-inject its own configured 400 error page (see
-        // ctx.ErrorPage400 below) on top of the JSON-RPC error body we just
-        // sent, corrupting the response. JSON-RPC-over-HTTP convention is to
-        // report the error inside the envelope with a 200 anyway, matching
-        // every other error path in this file.
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(nullptr, -32700, "Parse error.").dump());
+    for (const auto& [k, v] : r.headers) {
+        resp.AddHeader(k, v);
     }
-    if (!req.is_object() || !req.contains("method") || !req["method"].is_string()) {
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(nullptr, -32600, "Invalid request.").dump());
+    resp.MakeFromText(wxString::FromUTF8(r.body), r.contentType);
+    if (_automationServer != nullptr && _automationServer->IsConnectionValid(&connection)) {
+        connection.SendResponse(resp);
+        return true;
     }
-
-    bool isNotification = !req.contains("id");
-    nlohmann::json id = isNotification ? nlohmann::json(nullptr) : req["id"];
-    // Everything below reads typed values out of caller-supplied JSON, and
-    // nlohmann throws on a type mismatch (a non-string tool name, a number in
-    // a string array). This runs on the main thread from a socket event, so an
-    // escape here is an unhandled-exception crash, not a failed request.
-    try {
-        std::string method = req["method"].get<std::string>();
-        nlohmann::json params = (req.contains("params") && req["params"].is_object()) ? req["params"] : nlohmann::json::object();
-
-        if (isNotification) {
-            // Nothing to do for notifications/initialized, notifications/cancelled, etc. --
-            // this server keeps no per-session state to update.
-            return send(HttpStatus::Accepted, "text/plain", "");
-        }
-
-        nlohmann::json response;
-        if (method == "initialize") {
-            nlohmann::json capabilities = nlohmann::json::object();
-            capabilities["tools"] = nlohmann::json::object();
-            nlohmann::json serverInfo = nlohmann::json::object();
-            serverInfo["name"] = "xlights-automation";
-            serverInfo["version"] = GetDisplayVersionString();
-            nlohmann::json initResult = nlohmann::json::object();
-            initResult["protocolVersion"] = MCP_PROTOCOL_VERSION;
-            initResult["capabilities"] = capabilities;
-            initResult["serverInfo"] = serverInfo;
-            response = MakeRpcResult(id, initResult);
-        } else if (method == "ping") {
-            response = MakeRpcResult(id, nlohmann::json::object());
-        } else if (method == "tools/list") {
-            response = MakeRpcResult(id, MakeToolListJson());
-        } else if (method == "tools/call") {
-            std::string toolName = params.value("name", "");
-            nlohmann::json args = (params.contains("arguments") && params["arguments"].is_object()) ? params["arguments"] : nlohmann::json::object();
-
-            std::vector<std::string> autoPaths;
-            std::map<std::string, std::string> autoParams;
-
-            if (toolName == "xlights_command") {
-                if (!args.contains("cmd") || !args["cmd"].is_string()) {
-                    response = MakeRpcError(id, -32602, "Missing required 'cmd' argument.");
-                    return send(HttpStatus::OK, MIME_JSON, response.dump());
-                }
-                autoPaths.push_back(args["cmd"].get<std::string>());
-                if (args.contains("params") && args["params"].is_object()) {
-                    FlattenAutomationParams(args["params"], autoParams);
-                }
-            } else {
-                const MCPToolDef* tool = FindMCPTool(toolName);
-                if (tool == nullptr) {
-                    response = MakeRpcError(id, -32602, "Unknown tool: '" + toolName + "'.");
-                    return send(HttpStatus::OK, MIME_JSON, response.dump());
-                }
-                autoPaths.push_back(tool->automationCmd);
-                FlattenAutomationParams(args, autoParams);
-            }
-            autoParams["_METHOD"] = "POST";
-
-            std::string msgOut, jsonKeyOut;
-            int codeOut = 200;
-            bool isJsonOut = false;
-            bool processed = ProcessAutomation(autoPaths, autoParams, [&](const std::string& msg, const std::string& jsonKey, int responseCode, bool isJson) {
-                msgOut = msg;
-                jsonKeyOut = jsonKey;
-                codeOut = responseCode;
-                isJsonOut = isJson;
-                return true;
-            });
-
-            std::string bodyText = processed ? BuildAutomationResponseJson(codeOut, jsonKeyOut, msgOut, isJsonOut)
-                                              : ("{\"res\":504,\"msg\":\"Unknown command: '" + autoPaths[0] + "'.\"}");
-            response = MakeRpcResult(id, MakeToolResultJson(bodyText, !processed || codeOut >= 400));
-        } else {
-            response = MakeRpcError(id, -32601, "Method not found: '" + method + "'.");
-        }
-
-        return send(HttpStatus::OK, MIME_JSON, response.dump());
-    } catch (const std::exception& ex) {
-        spdlog::warn("MCP request rejected: {}", ex.what());
-        return send(HttpStatus::OK, MIME_JSON, MakeRpcError(id, -32602, std::string("Invalid params: ") + ex.what()).dump());
-    }
+    spdlog::warn("MCP did not send result because connection lost.");
+    return false;
 }

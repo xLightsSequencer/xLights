@@ -25,9 +25,15 @@
 [Setup]
 ; Authenticode signing is applied in CI via Azure Trusted Signing (see the
 ; "Sign ... (Trusted Signing)" steps in .github/workflows/Ubuntu_Window_Release.yml
-; and win_nightly.yml): xLights.exe, the bundled DLLs that have no vendor
-; signature, and the finished installer .exe are signed with the Kulp Lights LLC
-; certificate. Inno's own SignTool directive is not used.
+; and win_nightly.yml): xLights.exe and the bundled DLLs that have no vendor
+; signature are signed before ISCC runs. CI then compiles with /DSIGN and defines
+; the "trusted" Sign Tool (sign_trusted.ps1), so ISCC signs the installer itself,
+; the uninstaller, and the setup program the installer unpacks to %TEMP% while
+; it runs. Signing the installer after ISCC would leave that unpacked .tmp
+; unsigned, and Smart App Control blocks it.
+#ifdef SIGN
+SignTool=trusted
+#endif
 ; Tell Windows Explorer to reload the environment
 ChangesEnvironment=yes
 ; setting to DisableDirPage no makes it so users can change the installation directory
@@ -110,6 +116,11 @@ Source: "../../bin64/onnxruntime.dll"; DestDir: "{app}";  Flags: "ignoreversion"
 ; KLightMapper (Map-from-Lights camera scan) — required; the vcxproj's
 ; FetchKLightMapper target stages klightmapper.dll into bin64 at build time.
 Source: "../../bin64/klightmapper.dll"; DestDir: "{app}";  Flags: "ignoreversion"
+
+; Python for Tools > Run Script - python3XY.dll beside the exe, stdlib and
+; extension modules in python\ (both staged by ci_scripts\fetch_dependencies.ps1).
+Source: "../../bin64/python3*.dll"; DestDir: "{app}";  Flags: "ignoreversion"
+Source: "../../bin64/python/*"; DestDir: "{app}/python"; Excludes: ".python_version"; Flags: "ignoreversion recursesubdirs createallsubdirs"
 
 ; Scripts
 ;Source: "../../scripts/*.*"; DestDir: "{app}/scripts"   ; Flags: ignoreversion recursesubdirs

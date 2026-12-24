@@ -57,7 +57,7 @@ void DmxServoPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid, O
 
     for (int i = 0; i < _servo.GetNumServos(); ++i) {
         ControllerCaps* caps = _servo.GetControllerCaps();
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo.GetServo(i), _servo.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM());
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo.GetServo(i), _servo.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM(), true);
     }
 
     for (int i = 0; i < _servo.GetNumServos(); ++i) {
@@ -91,6 +91,7 @@ int DmxServoPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         _servo.SetUpdateNodeNames(true);
         _servo.SetNumServos((int)event.GetPropertyValue().GetLong());
         _servo.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo::OnPropertyGridChange::NumServos");
+        _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxServo::OnPropertyGridChange::NumServos");
@@ -112,6 +113,7 @@ int DmxServoPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         }
         _servo.SetUpdateNodeNames(true);
         _servo.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo::OnPropertyGridChange::Bits16");
+        _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo::OnPropertyGridChange::Bits16");
         _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxServo::OnPropertyGridChange::Bits16");
         _servo.AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "DmxServo::OnPropertyGridChange::Bits16");
         return 0;

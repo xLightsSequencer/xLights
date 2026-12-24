@@ -1,5 +1,6 @@
 {
     "effectName": "DMX",
+    "summary": "Sets the raw values of up to 48 DMX channels of the model (0-255 each, optionally inverted or animated with value curves), for fixtures controlled channel by channel.",
     "properties": [
         {
             "id": "DMX_ChannelsNotebook",
@@ -8,7 +9,40 @@
             "controlType": "custom",
             "default": "",
             "fullWidth": true,
-            "description": "Notebook with three tabs (Channels 1-16, 17-32, 33-48). Each tab contains 16 rows of: channel label + slider + value curve + text buddy + invert checkbox. Channel values are serialized as E_SLIDER_DMX<N> (0-255), value curves as E_VALUECURVE_DMX<N>, and invert flags as E_CHECKBOX_INVDMX<N>. Channel labels are driven by the target model's node names via SetPanelStatus, and out-of-range channels are disabled based on the model's channel count."
+            "description": "Notebook with three tabs (Channels 1-16, 17-32, 33-48). Each tab contains 16 rows of: channel label + slider + value curve + text buddy + invert checkbox. Channel values are serialized as E_SLIDER_DMX<N> (0-255), value curves as E_VALUECURVE_DMX<N>, and invert flags as E_CHECKBOX_INVDMX<N>. Channel labels are driven by the target model's node names via SetPanelStatus, and out-of-range channels are disabled based on the model's channel count.",
+            "serializedSettings": [
+                {
+                    "keyPattern": "E_SLIDER_DMX{N}",
+                    "n": [
+                        1,
+                        48
+                    ],
+                    "label": "Channel N",
+                    "type": "int",
+                    "control": "slider",
+                    "min": 0,
+                    "max": 255,
+                    "default": 0,
+                    "valueCurve": {
+                        "keyPattern": "E_VALUECURVE_DMX{N}",
+                        "min": 0,
+                        "max": 255
+                    },
+                    "description": "Value of the model's DMX channel N (1-48), 0-255."
+                },
+                {
+                    "keyPattern": "E_CHECKBOX_INVDMX{N}",
+                    "n": [
+                        1,
+                        48
+                    ],
+                    "label": "Invert channel N",
+                    "type": "bool",
+                    "control": "checkbox",
+                    "default": 0,
+                    "description": "1 = channel N outputs 255 minus its value."
+                }
+            ]
         },
         {
             "id": "DMX_ButtonsRow",
@@ -17,7 +51,8 @@
             "controlType": "custom",
             "default": "",
             "fullWidth": true,
-            "description": "Custom row with three buttons: Remap Channels (opens the remap dialog, with a right-click menu for bulk-editing selected effects), Save As State (saves the current channel values as a SingleNode CustomColors state on the target model), and Load From State (reads channel values from an existing SingleNode state). The Save button is disabled when any channel has an active value curve."
+            "description": "Custom row with three buttons: Remap Channels (opens the remap dialog, with a right-click menu for bulk-editing selected effects), Save As State (saves the current channel values as a SingleNode CustomColors state on the target model), and Load From State (reads channel values from an existing SingleNode state). The Save button is disabled when any channel has an active value curve.",
+            "serializedSettings": []
         }
     ]
 }

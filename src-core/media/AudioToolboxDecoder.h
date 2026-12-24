@@ -33,7 +33,9 @@ public:
     bool EncodeToFile(const std::vector<float>& left,
                       const std::vector<float>& right,
                       size_t sampleRate,
-                      const std::string& filename) override;
+                      const std::string& filename,
+                      const std::map<std::string, std::string>& metadata = {},
+                      long bitRate = 0) override;
 
     size_t GetAudioFileLength(const std::string& filename) override;
 };

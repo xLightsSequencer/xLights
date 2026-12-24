@@ -111,6 +111,7 @@ const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_FACE = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_FILE = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_CUSTOM = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_CSV = wxNewId();
+const long SubModelsPanel::SUBMODEL_DIALOG_ADD_DEFAULTS = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_LAYOUT = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_IMPORT_DOWNLOAD = wxNewId();
 const long SubModelsPanel::SUBMODEL_DIALOG_EXPORT_CSV = wxNewId();
@@ -685,12 +686,24 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
         }
     }
 
+    // Layout ids of the target's current submodels: an entry standing in for one
+    // of them (matched by the name it had when the dialog opened) is the same
+    // record and keeps its id. Anything else gets a fresh one from AddSubmodel.
+    std::map<std::string, std::string> submodelIds;
+    for (auto& sub : subs) {
+        submodelIds[sub->GetName()] = sub->GetObjectId();
+    }
+
     // Delete all current submodels from the target model
     m->RemoveAllSubModels();
 
     // Now create new submodels in the target model from the SubModelInfo
     for (auto a = _subModels.begin(); a != _subModels.end(); ++a) {
         SubModel *sm = new SubModel(m, (*a)->name, (*a)->vertical, (*a)->isRanges, (*a)->bufferStyle);
+        if (auto idIt = submodelIds.find((*a)->oldName.ToStdString()); idIt != submodelIds.end()) {
+            sm->SetObjectId(idIt->second);
+            submodelIds.erase(idIt);
+        }
         m->AddSubmodel(sm);
 
         if ((*a)->isRanges) {
@@ -894,6 +907,9 @@ void SubModelsPanel::OnButtonImportClick(wxCommandEvent& event)
         mnu.Append(SUBMODEL_DIALOG_IMPORT_CUSTOM, "Import Custom Model Overlay");
     }
     mnu.Append(SUBMODEL_DIALOG_IMPORT_CSV, "Import CSV as SubModel");
+    if (!model->GetDefaultSubModels().empty()) {
+        mnu.Append(SUBMODEL_DIALOG_ADD_DEFAULTS, "Add Default SubModels");
+    }
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)& SubModelsPanel::OnImportBtnPopup, nullptr, this);
     PopupMenu(&mnu);
     event.Skip();
@@ -919,9 +935,9 @@ void SubModelsPanel::OnImportBtnPopup(wxCommandEvent& event)
         //Import Submodels from another Model
         xLightsFrame* xlights = xLightsApp::GetFrame();
         wxArrayString choices = getModelList(&xlights->AllModels);
-        wxSingleChoiceDialog dlg(GetParent(), "", "Select Model", choices);
-        if (dlg.ShowModal() == wxID_OK) {
-            Model *m = xlights->GetModel(dlg.GetStringSelection());
+        const wxString selectedModel = ChooseModelWithFilter(GetParent(), choices);
+        if (!selectedModel.IsEmpty()) {
+            Model *m = xlights->GetModel(selectedModel);
             if (m == nullptr) {
                 return;
             }
@@ -1105,6 +1121,19 @@ void SubModelsPanel::OnImportBtnPopup(wxCommandEvent& event)
         wxString filename = wxFileSelector(_("Choose CSV file"), wxEmptyString, wxEmptyString, wxEmptyString, "CSV Files (*.csv)|*.csv", wxFD_OPEN);
         if (filename.IsEmpty()) return;
         ImportCSVSubModel(filename);
+        NotifyChange();
+    } else if (event.GetId() == SUBMODEL_DIALOG_ADD_DEFAULTS) {
+        std::vector<XmlSerialize::SubModelImportData> subModels;
+        for (const auto& d : model->GetDefaultSubModels()) {
+            XmlSerialize::SubModelImportData smData;
+            smData.name = d.name;
+            smData.vertical = false;
+            smData.isRanges = true;
+            smData.bufferStyle = d.bufferStyle;
+            smData.strands = d.lines;
+            subModels.push_back(std::move(smData));
+        }
+        ImportSubModels(subModels);
         NotifyChange();
     } else if (event.GetId() == SUBMODEL_DIALOG_IMPORT_DOWNLOAD) {
         wxString const filename = GetDownloadSubmodels();
@@ -1304,7 +1333,7 @@ void SubModelsPanel::OnNodesGridCellRightClick(wxGridEvent& event)
     mnu.Append(SUBMODEL_DIALOG_SORT_POINTS_ALL, "Geometrically Sort Points All Strands...");
 
     mnu.AppendSeparator();
-    if (model->IsCustom()) {
+    if (SubModelSymmetrize::SupportsModel(model)) {
         mnu.Append(SUBMODEL_DIALOG_SYMMETRIZE, "Symmetrize (Rotational)");
         wxString mname = GetSelectedName();
         SubModelInfo* sm = mname.empty() ? nullptr : GetSubModelInfo(mname);
@@ -3272,8 +3301,31 @@ void SubModelsPanel::ImportCustomModel(std::string filename)
     }
     
     // Calculate alignment offsets
-    int xStart = CalculateAlignmentOffset((int)dlg.GetX(), modelw, customModel.width);
-    int yStart = CalculateAlignmentOffset((int)dlg.GetY(), modelh, customModel.height);
+    NodeUtils::OverlayAnchor xAnchor = NodeUtils::OverlayAnchor::Centre;
+    switch (dlg.GetX()) {
+    case AlignmentDialog::Alignment::LEFT:
+        xAnchor = NodeUtils::OverlayAnchor::Start;
+        break;
+    case AlignmentDialog::Alignment::RIGHT:
+        xAnchor = NodeUtils::OverlayAnchor::End;
+        break;
+    default:
+        break;
+    }
+    // Buffer Y runs bottom-up, so BOTTOM is the low-index edge.
+    NodeUtils::OverlayAnchor yAnchor = NodeUtils::OverlayAnchor::Centre;
+    switch (dlg.GetY()) {
+    case AlignmentDialog::Alignment::BOTTOM:
+        yAnchor = NodeUtils::OverlayAnchor::Start;
+        break;
+    case AlignmentDialog::Alignment::TOP:
+        yAnchor = NodeUtils::OverlayAnchor::End;
+        break;
+    default:
+        break;
+    }
+    int xStart = NodeUtils::OverlayOffset(xAnchor, modelw, customModel.width);
+    int yStart = NodeUtils::OverlayOffset(yAnchor, modelh, customModel.height);
     
     // Create node mapping and main submodel
     std::map<int, int> nodeMap;
@@ -3302,18 +3354,6 @@ void SubModelsPanel::ImportCustomModel(std::string filename)
     TextCtrl_Name->SelectAll();
 }
 
-// Helper: Calculate alignment offset
-int SubModelsPanel::CalculateAlignmentOffset(int alignment, int targetSize, int sourceSize)
-{
-    // AlignmentDialog::Alignment enum values: LEFT=0, CENTRE=1, RIGHT=2, BOTTOM=0, MIDDLE=1, TOP=2
-    if (alignment == 1) { // CENTRE or MIDDLE
-        return (float)targetSize / 2.0 - (float)sourceSize / 2.0;
-    } else if (alignment == 2) { // RIGHT or TOP
-        return targetSize - sourceSize;
-    }
-    return 0; // LEFT or BOTTOM
-}
-
 // Helper: Create submodel from custom model data
 SubModelsPanel::SubModelInfo* SubModelsPanel::CreateSubModelFromCustomModelData(
     const XmlSerialize::CustomModelImportData& customModel,
@@ -3329,13 +3369,16 @@ SubModelsPanel::SubModelInfo* SubModelsPanel::CreateSubModelFromCustomModelData(
     
     const auto& data = customModel.modelData;
     
-    int rnum = yStart;
-    for (size_t row = 0; row < data[0].size(); ++row) {
+    // Row 0 of the xmodel data is the top row; buffer Y 0 is the bottom, so walk
+    // the rows bottom-up to keep the overlay the right way up.
+    const int rows = (int)data[0].size();
+    for (int row = rows - 1; row >= 0; --row) {
+        int const rnum = yStart + (rows - 1 - row);
         int cnum = xStart;
         wxString outRow = "";
-        
+
         for (size_t col = 0; col < data[0][0].size(); ++col) {
-            if (data[0][row][col] == 0) {
+            if (data[0][row][col] < 0) { // the parser marks empty cells as -1
                 outRow += ",";
             } else {
                 long nn = model->GetNodeNumber(rnum, cnum);
@@ -3348,15 +3391,14 @@ SubModelsPanel::SubModelInfo* SubModelsPanel::CreateSubModelFromCustomModelData(
             }
             cnum++;
         }
-        
+
         // Remove trailing comma
         if (outRow.size() > 0) {
             outRow = outRow.Left(outRow.size() - 1);
         }
         sm->strands.push_back(outRow.ToStdString());
-        rnum++;
     }
-    
+
     return sm;
 }
 
@@ -4078,11 +4120,11 @@ void SubModelsPanel::ReadRGBEffectsFile(wxString const& filename) {
         }
 
         choices.Sort();
-        wxSingleChoiceDialog dlg(GetParent(), "", "Select Model", choices);
-        if (dlg.ShowModal() == wxID_OK) {
+        const wxString selectedModel = ChooseModelWithFilter(GetParent(), choices);
+        if (!selectedModel.IsEmpty()) {
             for (pugi::xml_node m = models.first_child(); m; m = m.next_sibling()) {
                 wxString const mn = m.attribute("name").as_string();
-                if (dlg.GetStringSelection() == mn) {
+                if (selectedModel == mn) {
                     ImportSubModelXML(m);
                     break;
                 }

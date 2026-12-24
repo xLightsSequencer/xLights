@@ -24,8 +24,8 @@ SUDO		= `which sudo`
 
 SUBDIRS         = xLights
 
-WXWIDGETS_TAG=xlights_2026.19
-ISPC_VERSION=1.31.0
+WXWIDGETS_TAG=xlights_2026.23
+ISPC_VERSION=1.32.0
 ISPC_ARCH=$(shell uname -m)
 
 ifeq '$(ISPC_ARCH)' 'aarch64'
@@ -43,7 +43,7 @@ endif
 .NOTPARALLEL:
 .SECONDEXPANSION:
 
-all: wxwidgets33 cbp2make linkliquid ispc klightmapper makefile vulkanshaders subdirs
+all: wxwidgets33 cbp2make linkliquid ispc klightmapper onnxruntime makefile vulkanshaders subdirs
 
 #############################################################################
 
@@ -105,6 +105,13 @@ wxwidgets33: FORCE
 klightmapper: FORCE
 	@printf "Checking KLightMapper desktop scan library\n"
 	@bash ci_scripts/fetch_klightmapper.sh
+
+# Called unconditionally: the script itself compares the staged copy's version
+# stamp against ci_scripts/onnxruntime_version.txt and exits immediately when
+# they match.
+onnxruntime: FORCE
+	@printf "Checking ONNX Runtime (stem separation)\n"
+	@bash ci_scripts/fetch_onnxruntime_linux.sh
 
 ispc: FORCE
 	@printf "Checking ispc\n"
@@ -175,12 +182,17 @@ install:
 			install -m 755 -p "$$shim" $(DESTDIR)/${PREFIX}/lib/; \
 		done; \
 	fi
+	@if ls lib/linux/libonnxruntime.so* >/dev/null 2>&1; then \
+		install -d -m 755 $(DESTDIR)/${PREFIX}/lib; \
+		cp -fP lib/linux/libonnxruntime.so* $(DESTDIR)/${PREFIX}/lib/; \
+	fi
 
 uninstall:
 	-$(DEL_FILE) $(DESTDIR)/${PREFIX}/bin/xLights
 	-$(DEL_FILE) $(DESTDIR)/${PREFIX}/share/applications/xlights.desktop
 	-$(DEL_FILE) $(DESTDIR)/${PREFIX}/lib/libklightmapper.so
 	-$(DEL_FILE) $(DESTDIR)/${PREFIX}/lib/libklightmapper_av*.so
+	-$(DEL_FILE) $(DESTDIR)/${PREFIX}/lib/libonnxruntime.so*
 
 #############################################################################
 

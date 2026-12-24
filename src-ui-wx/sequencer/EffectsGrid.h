@@ -29,6 +29,7 @@
 
 #include <map>
 #include <array>
+#include <utility>
 
 #define MINIMUM_EFFECT_WIDTH_FOR_SMALL_RECT 4
 
@@ -131,6 +132,7 @@ public:
     void SetEffectsTiming();
     void ProcessDroppedEffect(Effect* effect);
     void DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime);
+    void GenerateAIImageForPhrase(Effect* phraseEffect);
     void CutModelEffects(int row_number, bool allLayers);
     void CopyModelEffects(int row_number, bool allLayers, bool incSubModels = false);
     void CopyModelEffectsToModels(int row_number);
@@ -166,6 +168,7 @@ public:
     int GetEffectRow(Effect* ef);
     Effect* OldPaste(const wxString &data, const wxString &pasteDataVer);
     Effect* Paste(const wxString &data, const wxString &pasteDataVer, bool row_paste = false, bool layerMode = false);
+    Effect* PasteImpl(const wxString &data, const wxString &pasteDataVer, bool row_paste, bool layerMode);
     int GetStartColumn() { return mRangeStartCol < mRangeEndCol ? mRangeStartCol : mRangeEndCol; }
     int GetStartRow() { return mRangeStartRow < mRangeEndRow ? mRangeStartRow : mRangeEndRow; }
     int GetEndColumn() { return mRangeStartCol < mRangeEndCol ? mRangeEndCol : mRangeStartCol; }
@@ -196,6 +199,7 @@ public:
     }
 
     void ClearSelection();
+    void HorizontalScrolled();
 
     static EffectLayer* FindOpenLayer(Element* elem, int startTimeMS, int endTimeMS);
 
@@ -220,7 +224,8 @@ public:
 
 protected:
     bool m_wheel_down = false;
-    int m_previous_mouse_x = 0;
+    int mPanGrabTimeMS = 0;
+    int mPanGrabRow = 0;
 
 private:
     Effect* GetEffectAtRowAndTime(int row, int ms,int &index, HitLocation &selectionType, int y = -1);
@@ -256,6 +261,8 @@ private:
     void DrawTimingEffects(int row);
     void DrawEffects(xlGraphicsContext *ctx);
     void DrawSongStructureOverlays(xlGraphicsContext *ctx);
+    void DrawCollabOverlay(xlGraphicsContext *ctx);
+    void DrawAgentPresence(xlGraphicsContext *ctx);
     void DrawPlayMarker(xlGraphicsContext *ctx) const;
     bool AdjustDropLocations(int x, EffectLayer* el);
     void Resize(int position, bool offset, bool control);
@@ -264,6 +271,7 @@ private:
     void UpdateZoomPosition(int time) const;
     void EstablishSelectionRectangle();
     void UpdateSelectionRectangle();
+    void RestoreAdditiveDragBaseSelection();
     void UpdateSelectedEffects();
     void SetFirstEffectSelected();
     void CheckForPartialCell(int x_pos);
@@ -272,6 +280,7 @@ private:
 
     std::set<EffectLayer *> GetLayersWithSelectedEffects() const;
     bool MultipleEffectsSelected() const;
+    bool GetSelectedEffectsTimeRange(int& startMS, int& endMS) const;
     std::list<Effect*> GetSelectedEffects() const;
     bool PapagayoEffectsSelected() const;
     bool AtLeastOneEffectSelected() const;
@@ -286,6 +295,10 @@ private:
     void GetRangeOfMovementForSelectedEffects(int &toLeft, int &toRight) const;
     void MoveAllSelectedEffects(int deltaMS, bool offset) const;
     void ResetEffectMoveDragState();
+    // Edge drags and nudges change effects live; the executor records the
+    // net result as one step when the gesture ends.
+    void BeginLivePreview();
+    void EndLivePreview();
     int SnapCursorToTimingMark(int timeMS, int x) const;
     void UpdateEffectMoveDragState(int x, int y, bool snapToTiming, bool altDown, bool shiftDown);
     void OnScrollTimer(wxTimerEvent& event);
@@ -293,6 +306,7 @@ private:
     void DrawEffectMoveDragOverlay(xlGraphicsContext* ctx);
     void StretchAllSelectedEffects(int deltaMS, bool offset) const;
     int GetRow(int y) const;
+    int GetDragStartTimeMS() const;
     void OnGridPopup(wxCommandEvent& event);
     Effect* FillRandomEffects();
     bool OneCellSelected();
@@ -364,13 +378,16 @@ private:
     double mStartFadeInSec;
     double mStartFadeOutSec;
     bool mResizing;
+    bool mLivePreview = false;
     bool mDragging;
     bool mDragThresholdExceeded;
     bool mMouseOperationsCancelled;
     bool mDragAddToSelection = false;
-    std::vector<Effect*> mAdditiveDragBaseSelection;
+    std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
+    unsigned int mAdditiveDragBaseChangeCount = 0;
     int mDragStartRow;
     int mDragStartX;
+    int mDragStartTimeMS = 0; // lasso anchor in time so it survives horizontal scroll/zoom
     int mDragStartY;
     int mDragEndX;
     int mDragEndY;
@@ -458,6 +475,7 @@ private:
     static const long ID_GRID_MNU_PRESETS;
     static const long ID_GRID_MNU_BREAKDOWN_PHRASE;
     static const long ID_GRID_MNU_BREAKDOWN_PHRASES;
+    static const long ID_GRID_MNU_AI_IMAGE_PHRASE;
     static const long ID_GRID_MNU_AUTOLABEL;
     static const long ID_GRID_MNU_HALVETIMINGS;
     static const long ID_GRID_MNU_BREAKDOWN_WORD;

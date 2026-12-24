@@ -20,6 +20,8 @@
 #include "ControllerSerial.h"
 #include "DDPOutput.h"
 #include "../models/Model.h"
+#include "../utils/LayoutObjectId.h"
+#include "../utils/ip_utils.h"
 
 #include <numeric>
 
@@ -84,17 +86,6 @@ const std::vector<ControllerNameVendorMap> __controllerNameMap =
 #pragma region Constructors and Destructors
 Controller::Controller(OutputManager* om, pugi::xml_node node, const std::string& showDir) : _outputManager(om)
 {
-    std::string activeState = node.attribute("ActiveState").as_string("");
-    if (activeState.empty()) {
-        if (std::string_view(node.attribute("Active").as_string("1")) == "0") {
-            SetActive("Inactive");
-        } else {
-            SetActive("Active");
-        }
-    } else {
-        SetActive(activeState);
-    }
-
     for (pugi::xml_node n = node.first_child(); n; n = n.next_sibling()) {
         if (std::string_view(n.name()) == "network") {
             _outputs.push_back(Output::Create(this, n, showDir));
@@ -107,7 +98,20 @@ Controller::Controller(OutputManager* om, pugi::xml_node node, const std::string
         }
     }
 
+    // after the outputs exist, so SetActive cascades the state onto them
+    std::string activeState = node.attribute("ActiveState").as_string("");
+    if (activeState.empty()) {
+        if (std::string_view(node.attribute("Active").as_string("1")) == "0") {
+            SetActive("Inactive");
+        } else {
+            SetActive("Active");
+        }
+    } else {
+        SetActive(activeState);
+    }
+
     _id = node.attribute("Id").as_int(64001);
+    _objectId = LayoutObjectId::Read(node);
     std::string defaultName = om->UniqueName(std::string(node.name()) + "_");
     _name = Trim(node.attribute("Name").as_string(defaultName.c_str()));
     _description = Trim(node.attribute("Description").as_string(""));
@@ -140,6 +144,8 @@ Controller::Controller(OutputManager* om, const Controller& from) :
 {
     _dirty = true;
     _id = from._id;
+    // _objectId is deliberately not copied: a copy is a new record, and
+    // OutputManager::AddController gives it an id.
     _name = from._name;
     _description = from._description;
     SetVendor(from.GetVendor());
@@ -170,6 +176,9 @@ pugi::xml_node Controller::Save(pugi::xml_node parent) {
 
     pugi::xml_node node = parent.append_child("Controller");
     node.append_attribute("Id") = _id;
+    if (!_objectId.empty()) {
+        node.append_attribute(LayoutObjectId::ATTRIBUTE) = _objectId;
+    }
     node.append_attribute("Name") = _name;
     node.append_attribute("Description") = _description;
     node.append_attribute("Type") = GetType();
@@ -339,6 +348,24 @@ static bool ShowsFullControlDefaults(const Controller* c) {
     return c->SupportsFullxLightsControl() && c->IsFullxLightsControl();
 }
 
+std::string Controller::GetWebURL(bool viaProxy) const {
+    std::string const ip = GetIP();
+    if (ip.empty()) {
+        return "";
+    }
+    // ports are recorded by the address a device was heard at
+    int port = ip_utils::GetWebPort(ip);
+    if (port == 80) {
+        port = ip_utils::GetWebPort(GetResolvedIP());
+    }
+    std::string const host = ip_utils::WebHost(ip, port);
+    std::string const proxy = viaProxy ? GetFPPProxy() : std::string();
+    if (!proxy.empty() && proxy != ip) {
+        return "http://" + ip_utils::WebHost(proxy) + "/proxy/" + host + "/";
+    }
+    return "http://" + host + "/";
+}
+
 std::string Controller::GetColumn13Label() const {
     if (!ShowsFullControlDefaults(this) || !SupportsDefaultBrightness()) return "";
     return std::to_string(GetDefaultBrightnessUnderFullControl());
@@ -438,7 +465,7 @@ void Controller::SearchForNewVendor( std::string const& vendor, std::string cons
 #pragma region Getters and Setters
 Output* Controller::GetOutput(int outputNumber) const {
 
-    if (outputNumber < 0 || (size_t)outputNumber > _outputs.size()) return nullptr;
+    if (outputNumber < 0 || (size_t)outputNumber >= _outputs.size()) return nullptr;
 
     auto it = _outputs.begin();
     std::advance(it, outputNumber);
@@ -485,8 +512,11 @@ int32_t Controller::GetChannels() const {
     return std::accumulate(begin(_outputs), end(_outputs), 0, [](uint32_t accumulator, Output* const o) { return accumulator + o->GetChannels(); });
 }
 
+// start and end are 1-based and inclusive, like GetStartChannel()/GetEndChannel().
+// True when [start, end] overlaps any channel on this controller.
 bool Controller::ContainsChannels(uint32_t start, uint32_t end) const {
-    return end >= (uint32_t)GetStartChannel() && start < (uint32_t)GetEndChannel();
+    if (_outputs.empty()) return false;
+    return end >= (uint32_t)GetStartChannel() && start <= (uint32_t)GetEndChannel();
 }
 
 bool Controller::IsDirty() const {
@@ -506,8 +536,19 @@ void Controller::ClearDirty() {
     }
 }
 
+void Controller::SetName(const std::string& name) {
+    if (_name == name) {
+        return;
+    }
+    if (_outputManager != nullptr && _outputManager->HoldsController(this)) {
+        _outputManager->GetRenameLog().Record(_name, name, _objectId);
+    }
+    _name = name;
+    _dirty = true;
+}
+
 void Controller::EnsureUniqueId() {
-    if (_outputManager != nullptr) _id = _outputManager->UniqueId();
+    if (_outputManager != nullptr) SetId(_outputManager->UniqueId());
 }
 
 void Controller::EnsureUniqueName() {

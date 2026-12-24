@@ -131,6 +131,9 @@ struct LayoutEditorView: View {
     @State private var activeLayoutGroup: String = "Default"
     @State private var modelNames: [String] = []
     @State private var displayState: [String: Any] = [:]
+    /// The show's 2D/3D setting last adopted into `settings.is3D`, so a
+    /// layout change that leaves it alone doesn't undo the user's toggle.
+    @State private var adoptedMode3D: Bool? = nil
     @State private var settings = PreviewSettings(is3DDefault: true,
                                                   showViewObjectsDefault: true)
     @State private var controlsVisible: Bool = false
@@ -144,6 +147,12 @@ struct LayoutEditorView: View {
     /// after every set + save.
     @State private var hasUnsavedChanges: Bool = false
     @State private var saveErrorMessage: String? = nil
+    // A save found xlights_rgbeffects.xml / xlights_networks.xml changed
+    // by someone else since the show was loaded.
+    @State private var layoutSaveConflict: ShowFileSaveConflict? = nil
+    @State private var layoutMergeSheet = false
+    @State private var layoutMergeReport: String? = nil
+    @State private var layoutSaveCopyNotice: String? = nil
     /// J-2 — mirrors `document.canUndoLayoutChange`. Updated after
     /// every edit + undo so the toolbar button can grey itself out.
     @State private var canUndo: Bool = false
@@ -339,6 +348,9 @@ struct LayoutEditorView: View {
 
     /// Deprecation nag shown when a controller's protocol is set to ZCPP.
     @State private var zcppDeprecatedWarning: String? = nil
+    /// Controller awaiting confirmation before Keep Channel Numbers is
+    /// turned off (FPP only).
+    @State private var pendingKeepChannelNumbersController: String? = nil
 
     /// J-7 (group CRUD) — sheet visibility flags + targets.
     @State private var newGroupSheetVisible: Bool = false
@@ -887,7 +899,7 @@ struct LayoutEditorView: View {
         // cover on iPad so the canvas gets the whole window (the
         // detent-clamped sheet was way too small for placing
         // pixels on dense grids).
-        .fullScreenCover(item: $customModelEditorPayload) { payload in
+        .fullScreenCover(item: $customModelEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             CustomModelEditorSheet(payload: payload,
                                    commit: { w, h, d, locs in
                                        commitCustomModelGrid(
@@ -989,6 +1001,17 @@ struct LayoutEditorView: View {
         } message: {
             Text(saveErrorMessage ?? "")
         }
+        .showFileConflictAlert($layoutSaveConflict,
+                               notice: $layoutSaveCopyNotice,
+                               onOverwrite: { _ in overwriteLayoutAfterConflict() },
+                               onSaveCopy: { saveLayoutCopiesAfterConflict($0) },
+                               onMerge: { _ in mergeLayoutAfterConflict() })
+        .modifier(ShowFileMergeFlow(document: viewModel.document,
+                                    showSheet: $layoutMergeSheet,
+                                    report: $layoutMergeReport,
+                                    onFinished: { afterLayoutMerge() }))
+        // Someone else's saved changes reached the open show.
+        .onChange(of: viewModel.showFilesReloadToken) { _, _ in afterLayoutMerge() }
         // IE-15 — Models report (.xlsx) export wiring is bundled
         // into a ViewModifier so the outer body's chain stays within
         // Swift's type-checker budget (same approach as the other
@@ -1012,7 +1035,12 @@ struct LayoutEditorView: View {
             message: $pendingControllerActionAlert))
         .modifier(ControllerWarningAlertsModifier(
             autoSizeUniverse: $autoSizeUniverseWarning,
-            zcppDeprecated: $zcppDeprecatedWarning))
+            zcppDeprecated: $zcppDeprecatedWarning,
+            keepChannelNumbersController: $pendingKeepChannelNumbersController,
+            onConfirmKeepChannelNumbers: { name in
+                commitControllerProperty(name: name, key: "KeepChannelNumbers",
+                                         value: NSNumber(value: false), confirmed: true)
+            }))
         .modifier(BasePromotionAlertModifier(
             pending: $pendingBasePromotion,
             onConfirm: { req in runBasePromotion(req) }))
@@ -1025,6 +1053,9 @@ struct LayoutEditorView: View {
         .modifier(ControllerDiscoveryModifier(
             running: $controllerDiscoveryRunning,
             result: $controllerDiscoveryResult))
+        .modifier(NewControllersConfirmModifier(
+            names: pendingNewControllers?.names,
+            onResolve: { add in resolveNewControllers(add: add) }))
         .modifier(ControllerUploadModifier(
             pendingConfirmName: $pendingUploadConfirmName,
             running: $uploadRunning,
@@ -1170,9 +1201,10 @@ struct LayoutEditorView: View {
     private var rosterList: some View {
         switch sidebarTab {
         case .models:
+            let shownNames = filteredModelNames
             List(selection: modelListBinding) {
                 Section {
-                    ForEach(filteredModelNames, id: \.self) { name in
+                    ForEach(shownNames, id: \.self) { name in
                         let s = modelSummaries[name] ?? [:]
                         let displayAs  = (s["displayAs"] as? String) ?? ""
                         let scString   = (s["startChannelString"] as? String) ?? ""
@@ -1191,7 +1223,7 @@ struct LayoutEditorView: View {
                             }
                     }
                 } header: {
-                    modelsSectionHeader
+                    modelsSectionHeader(shownCount: shownNames.count)
                 }
             }
             .listStyle(.sidebar)
@@ -1200,7 +1232,7 @@ struct LayoutEditorView: View {
                     ContentUnavailableView("No models",
                                             systemImage: "cube",
                                             description: Text("This layout group has no models. Tap + on the canvas to add one."))
-                } else if filteredModelNames.isEmpty {
+                } else if shownNames.isEmpty {
                     ContentUnavailableView.search(text: modelFilter)
                 }
             }
@@ -1251,6 +1283,7 @@ struct LayoutEditorView: View {
                                     Label("Delete", systemImage: "trash")
                                 }
                                 .tint(.red)
+                                .disabled(viewModel.isLayoutLocked)
                             }
                     }
                 } header: {
@@ -1263,6 +1296,7 @@ struct LayoutEditorView: View {
                             Image(systemName: "plus.circle.fill")
                         }
                         .buttonStyle(.plain)
+                        .disabled(viewModel.isLayoutLocked)
                         .accessibilityLabel("New group")
                     }
                 }
@@ -1279,6 +1313,7 @@ struct LayoutEditorView: View {
                             newGroupSheetVisible = true
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(viewModel.isLayoutLocked)
                     }
                 } else if filteredGroupNames.isEmpty {
                     ContentUnavailableView.search(text: groupFilter)
@@ -1337,6 +1372,7 @@ struct LayoutEditorView: View {
                             Image(systemName: "plus.circle.fill")
                         }
                         .buttonStyle(.plain)
+                        .disabled(!canAddViewObject)
                         .accessibilityLabel("New view object")
                     }
                 }
@@ -1358,6 +1394,7 @@ struct LayoutEditorView: View {
                             addViewObjectSheetVisible = true
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(!canAddViewObject)
                     }
                 } else if filteredObjectNames.isEmpty {
                     ContentUnavailableView.search(text: objectFilter)
@@ -1368,11 +1405,15 @@ struct LayoutEditorView: View {
         }
     }
 
+    /// Desktop's `LayoutPanel::UpdateAddObjectButton()`: view objects
+    /// live only in the Default preview, which is the 3D one.
+    private var canAddViewObject: Bool { settings.is3D && activeLayoutGroup == "Default" && !viewModel.isLayoutLocked }
+
     /// Desktop's `ControllerListPanel::NetworkChangesAllowed()` — no
     /// controller add/delete/reorder/edit/upload while the show is
     /// driving lights. The show-folder half of desktop's predicate is
     /// implied here: the Layout Editor can't open without one.
-    private var networkChangesAllowed: Bool { !viewModel.isOutputting }
+    private var networkChangesAllowed: Bool { !viewModel.isOutputting && !viewModel.isLayoutLocked }
 
     @ViewBuilder
     private var controllersList: some View {
@@ -1582,6 +1623,10 @@ struct LayoutEditorView: View {
     /// the wait.
     private func startControllerUpload(name: String) {
         guard !uploadRunning else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         // Theme-07 — pre-upload FPP-proxy validation. Desktop calls
         // FPP::ValidateProxy before every upload and warns on failure;
         // the user may still continue. We do the (potentially slow)
@@ -1605,6 +1650,10 @@ struct LayoutEditorView: View {
 
     private func runControllerUpload(name: String) {
         guard !uploadRunning else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         uploadRunning = true
         let doc = viewModel.document
         // Read the caps once on the main thread; the detached task
@@ -1683,6 +1732,10 @@ struct LayoutEditorView: View {
     /// callback. Closed-firmware controllers are skipped by the bridge.
     private func startBulkUpload() {
         guard bulkUploadState == nil else { return }
+        if let refusal = viewModel.collabUploadRefusal {
+            uploadResult = refusal
+            return
+        }
         let names = openSourceUploadableControllerNames()
         guard !names.isEmpty else {
             uploadResult = "No open-source-firmware controllers support upload. Closed-firmware vendor uploads are not available on iPad."
@@ -1786,9 +1839,8 @@ struct LayoutEditorView: View {
         let doc = viewModel.document
         Task.detached {
             let raw = doc.runControllerDiscovery() as NSDictionary
-            let added   = (raw["added"]   as? NSNumber)?.intValue ?? 0
             let already = (raw["already"] as? NSNumber)?.intValue ?? 0
-            let names   = (raw["addedNames"] as? [String]) ?? []
+            let pending = (raw["pendingNames"] as? [String]) ?? []
             // Coerce keys to String — ObjC NSDictionary bridges
             // to `[AnyHashable: Any]`, the descriptor renderer
             // needs string keys.
@@ -1803,34 +1855,54 @@ struct LayoutEditorView: View {
             }
             await MainActor.run {
                 controllerDiscoveryRunning = false
-                refreshModelList()
-                hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
-                if added == 0 && already == 0 && mismatches.isEmpty {
-                    controllerDiscoveryResult = "No controllers found. Make sure the iPad is on the same Wi-Fi network as your controllers, then try again."
-                } else if added == 0 && mismatches.isEmpty {
-                    controllerDiscoveryResult = "Discovery complete — all \(already) responding controllers are already in your show."
+                if pending.isEmpty {
+                    finishControllerDiscovery(added: [], already: already, mismatches: mismatches)
                 } else {
-                    // If there are conflicts to resolve, present
-                    // the resolution sheet FIRST. The auto-add
-                    // summary is folded into a follow-up alert
-                    // after the user finishes resolving.
-                    if !mismatches.isEmpty {
-                        pendingDiscoveryMismatches = mismatches
-                    } else {
-                        controllerDiscoveryResult =
-                            "Added \(added) controller\(added == 1 ? "" : "s")." +
-                            ((already > 0) ? " \(already) other\(already == 1 ? " was" : "s were") already in the show." : "") +
-                            (names.isEmpty ? "" : "\n\n• " + names.joined(separator: "\n• "))
-                        if let first = names.first {
-                            viewModel.layoutEditorSelectedController = first
-                        }
-                    }
-                    // Stash the auto-add summary so we can append
-                    // it to the mismatch-resolution completion
-                    // alert later.
-                    discoveryAutoAddSummary = (added, already, names)
+                    pendingNewControllers = (pending, already, mismatches)
                 }
             }
+        }
+    }
+
+    @State private var pendingNewControllers: (names: [String], already: Int, mismatches: [[String: Any]])? = nil
+
+    private func resolveNewControllers(add: Bool) {
+        guard let p = pendingNewControllers else { return }
+        pendingNewControllers = nil
+        let names = viewModel.document.resolvePendingDiscoveredControllers(add: add)
+        finishControllerDiscovery(added: names, declined: add ? 0 : p.names.count,
+                                  already: p.already, mismatches: p.mismatches)
+    }
+
+    private func finishControllerDiscovery(added names: [String], declined: Int = 0, already: Int, mismatches: [[String: Any]]) {
+        let added = names.count
+        refreshModelList()
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        if added == 0 && declined == 0 && already == 0 && mismatches.isEmpty {
+            controllerDiscoveryResult = "No controllers found. Make sure the iPad is on the same Wi-Fi network as your controllers, then try again."
+        } else if added == 0 && mismatches.isEmpty {
+            controllerDiscoveryResult = (declined > 0 ? "Didn't add \(declined) new controller\(declined == 1 ? "" : "s")." : "Discovery complete —") +
+                (already > 0 ? " \(already) responding controller\(already == 1 ? " is" : "s are") already in your show." : "")
+        } else {
+            // If there are conflicts to resolve, present
+            // the resolution sheet FIRST. The auto-add
+            // summary is folded into a follow-up alert
+            // after the user finishes resolving.
+            if !mismatches.isEmpty {
+                pendingDiscoveryMismatches = mismatches
+            } else {
+                controllerDiscoveryResult =
+                    "Added \(added) controller\(added == 1 ? "" : "s")." +
+                    ((already > 0) ? " \(already) other\(already == 1 ? " was" : "s were") already in the show." : "") +
+                    (names.isEmpty ? "" : "\n\n• " + names.joined(separator: "\n• "))
+                if let first = names.first {
+                    viewModel.layoutEditorSelectedController = first
+                }
+            }
+            // Stash the auto-add summary so we can append
+            // it to the mismatch-resolution completion
+            // alert later.
+            discoveryAutoAddSummary = (added, already, names)
         }
     }
 
@@ -1864,7 +1936,7 @@ struct LayoutEditorView: View {
         var parts: [String] = []
         let summary = discoveryAutoAddSummary
         if summary.added > 0 {
-            parts.append("Auto-added \(summary.added) controller\(summary.added == 1 ? "" : "s").")
+            parts.append("Added \(summary.added) new controller\(summary.added == 1 ? "" : "s").")
         }
         if summary.already > 0 {
             parts.append("\(summary.already) other\(summary.already == 1 ? " was" : "s were") already in the show.")
@@ -1962,7 +2034,7 @@ struct LayoutEditorView: View {
     /// Models tab today, where ordering by start/end channel /
     /// type is the most useful.
     @ViewBuilder
-    private var modelsSectionHeader: some View {
+    private func modelsSectionHeader(shownCount: Int) -> some View {
         HStack(spacing: 6) {
             Menu {
                 if layoutGroups.count > 1 {
@@ -2040,7 +2112,7 @@ struct LayoutEditorView: View {
             .buttonStyle(.borderless)
             .disabled(!viewModel.isShowFolderLoaded)
             .accessibilityLabel("Export models report")
-            Text("(\(filteredModelNames.count)\(modelNames.count != filteredModelNames.count ? " of \(modelNames.count)" : ""))")
+            Text("(\(shownCount)\(modelNames.count != shownCount ? " of \(modelNames.count)" : ""))")
                 .foregroundStyle(.secondary)
         }
     }
@@ -2316,6 +2388,17 @@ struct LayoutEditorView: View {
         if displayAs == "Channel Block"     { return "rectangle.split.3x1" }
         if displayAs == "Cube"              { return "cube" }
         if displayAs == "Custom"            { return "square.grid.3x3" }
+        if displayAs == "DmxFountain"       { return "drop.fill" }
+        if displayAs == "DmxColdSpark"      { return "sparkles" }
+        if displayAs == "DmxFlame"          { return "flame.fill" }
+        if displayAs == "DmxCO2"            { return "carbon.dioxide.cloud.fill" }
+        if displayAs == "DmxSmoke"          { return "smoke.fill" }
+        if displayAs == "DmxSnow"           { return "snowflake" }
+        if displayAs == "DmxBubble"         { return "bubbles.and.sparkles" }
+        if displayAs == "DmxLightBar"       { return "light.strip.2" }
+        if displayAs == "DmxBlinder"        { return "square.grid.2x2.fill" }
+        if displayAs == "DmxStrobeBar"      { return "bolt.fill" }
+        if displayAs == "DmxMovingBar"      { return "light.beacon.max.fill" }
         if displayAs.contains("Dmx") || displayAs.contains("DMX") {
             return "lightbulb.led"
         }
@@ -2434,6 +2517,17 @@ struct LayoutEditorView: View {
                         .font(.caption2)
                         .foregroundStyle(.blue)
                         .help("Linked to base show folder — most edits are disabled until Unlink from Base Show Folder.")
+                }
+                // Others in a live collaboration session who have it
+                // selected, or open in a modal editor.
+                if let mark = viewModel.collab.layoutMarks[name] {
+                    Spacer(minLength: 4)
+                    if !mark.outlines.isEmpty {
+                        CollabLayoutSelectionDots(colors: mark.outlines)
+                    }
+                    if mark.isLocked {
+                        CollabLayoutLockBadge(mark: mark)
+                    }
                 }
             }
             if let s = secondary, !s.isEmpty {
@@ -2568,7 +2662,8 @@ struct LayoutEditorView: View {
         // simultaneousGesture so single-tap selection still fires alongside the double-tap.
         .simultaneousGesture(
             TapGesture(count: 2).onEnded {
-                guard !ip.isEmpty, let url = URL(string: "http://\(ip)/") else { return }
+                let web = (row["url"] as? String) ?? ""
+                guard !web.isEmpty, let url = URL(string: web) else { return }
                 UIApplication.shared.open(url)
             }
         )
@@ -2591,7 +2686,7 @@ struct LayoutEditorView: View {
 
         if !ip.isEmpty {
             Button {
-                if let url = URL(string: "http://\(ip)/") {
+                if let url = URL(string: (row["url"] as? String) ?? "") {
                     UIApplication.shared.open(url)
                 }
             } label: {
@@ -2657,13 +2752,30 @@ struct LayoutEditorView: View {
     /// current tab's selection. Empty-state hint when nothing is
     /// picked. Each tab's selection is independent — switching tabs
     /// shows the *other* tab's selection's properties.
+    /// The object whose properties the pane shows, when someone else in a
+    /// live collaboration session has it open in a modal editor.
+    private var propertyPaneReadOnlyReason: String? {
+        switch sidebarTab {
+        case .models: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedModel)
+        case .groups: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedGroup)
+        case .objects: return viewModel.collabLayoutReadOnlyReason(viewModel.layoutEditorSelectedObject)
+        case .controllers: return nil
+        }
+    }
+
     @ViewBuilder
     private var propertyPane: some View {
         VStack(alignment: .leading, spacing: 0) {
             propertyPaneHeader
             Divider()
+            if let why = propertyPaneReadOnlyReason {
+                CollabLayoutReadOnlyBanner(text: why)
+            }
             ScrollView {
+                // The controllers pane handles the lock through
+                // networkChangesAllowed so ping / open-web-UI still work.
                 propertyPaneBody
+                    .disabled((viewModel.isLayoutLocked && sidebarTab != .controllers) || propertyPaneReadOnlyReason != nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -2683,6 +2795,13 @@ struct LayoutEditorView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer()
+            if viewModel.isLayoutLocked {
+                Label(viewModel.layoutLockReason, systemImage: "lock.fill")
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .help(viewModel.layoutLockReason)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -2895,7 +3014,6 @@ struct LayoutEditorView: View {
                     LayoutEditorObjectPropertiesView(
                         objectName: name,
                         summary: summary,
-                        layoutGroups: layoutGroups,
                         token: summaryToken,
                         commit: { key, value in
                             commitObjectProperty(objectName: name, key: key, value: value)
@@ -2925,7 +3043,8 @@ struct LayoutEditorView: View {
                let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]? {
                 let osf = ((detail["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
                 let ip = (detail["ip"] as? String) ?? ""
-                let httpURL: URL? = ip.isEmpty ? nil : URL(string: "http://\(ip)/")
+                let web = (detail["url"] as? String) ?? ""
+                let httpURL: URL? = ip.isEmpty || web.isEmpty ? nil : URL(string: web)
                 let proxy = (detail["proxy"] as? String) ?? ""
                 let proxyURL: URL? = proxy.isEmpty ? nil : URL(string: "http://\(proxy)/")
                 let rawDescriptors = viewModel.document.controllerProperties(forName: name)
@@ -2982,7 +3101,14 @@ struct LayoutEditorView: View {
     /// validates (unique name, type matches) and returns NO on
     /// rejection; on success it marks the show dirty so the Save
     /// button re-enables.
-    private func commitControllerProperty(name: String, key: String, value: Any) {
+    private func commitControllerProperty(name: String, key: String, value: Any,
+                                          confirmed: Bool = false) {
+        if !confirmed, key == "KeepChannelNumbers", let v = value as? Bool, !v,
+           let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]?,
+           (detail["vendor"] as? String) == "FPP" {
+            pendingKeepChannelNumbersController = name
+            return
+        }
         let ok = viewModel.document.setControllerProperty(key,
                                                             onController: name,
                                                             value: value)
@@ -3298,7 +3424,7 @@ struct LayoutEditorView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(!canUndo)
+                    .disabled(!canUndo || viewModel.isLayoutLocked)
 
                     Button {
                         showingSaveConfirm = true
@@ -3316,7 +3442,22 @@ struct LayoutEditorView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .disabled(!hasUnsavedChanges)
+                    .disabled(!hasUnsavedChanges || viewModel.isLayoutLocked || !viewModel.layoutSaveRefusal.isEmpty)
+
+                    if viewModel.isLayoutLocked {
+                        Label(viewModel.layoutLockReason, systemImage: "lock.fill")
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: Capsule())
+                    } else if !viewModel.layoutSaveRefusal.isEmpty {
+                        Label("The session host saves the layout", systemImage: "person.2")
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.regularMaterial, in: Capsule())
+                            .help(viewModel.layoutSaveRefusal)
+                    }
 
                     Spacer()
                 }
@@ -3334,7 +3475,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded || availableModelTypes.isEmpty)
+                .disabled(!viewModel.isShowFolderLoaded || availableModelTypes.isEmpty || viewModel.isLayoutLocked)
 
                 // J-4 (import) — Import .xmodel. Opens the iPadOS
                 // file picker (iCloud Drive, Files, AirDrop receive
@@ -3349,7 +3490,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded)
+                .disabled(!viewModel.isShowFolderLoaded || viewModel.isLayoutLocked)
 
                 // Cross-show import — pull models, groups and
                 // viewpoints out of another show's rgbeffects file
@@ -3362,7 +3503,7 @@ struct LayoutEditorView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!viewModel.isShowFolderLoaded)
+                .disabled(!viewModel.isShowFolderLoaded || viewModel.isLayoutLocked)
 
                 // J-4 (download) — Download from vendor catalog.
                 // Sheet fetches xlights.org's vendor list +
@@ -3543,14 +3684,14 @@ struct LayoutEditorView: View {
             // since the inline bar's per-model actions don't make
             // sense across a set).
             if viewModel.layoutEditorSelection.count < 2,
+               !viewModel.isLayoutLocked,
                let selected = viewModel.layoutEditorSelectedModel,
                !selected.isEmpty {
                 InlineModelActionBar(modelName: selected,
                                       summaryToken: summaryToken,
-                                      onPropertyChange: {
-                                          summaryToken &+= 1
-                                          hasUnsavedChanges =
-                                              viewModel.document.hasUnsavedLayoutChanges()
+                                      onSetLocked: { locked in
+                                          commitProperty(modelName: selected, key: "locked",
+                                                         value: NSNumber(value: locked))
                                       },
                                       onRequestDelete: {
                                           pendingDeleteModelName = selected
@@ -3572,7 +3713,7 @@ struct LayoutEditorView: View {
             // Distribute ▾, Match Size ▾, and a Clear action.
             // Top-centered like the creation banner so it doesn't
             // fight the bottom tool toolbar.
-            if viewModel.layoutEditorSelection.count >= 2 {
+            if viewModel.layoutEditorSelection.count >= 2, !viewModel.isLayoutLocked {
                 VStack {
                     MultiSelectActionBar(
                         selection: viewModel.layoutEditorSelection,
@@ -3695,6 +3836,7 @@ struct LayoutEditorView: View {
         activeLayoutGroup = viewModel.document.activeLayoutGroup()
         if viewModel.isShowFolderLoaded {
             settings.is3D = viewModel.document.layoutMode3D()
+            adoptedMode3D = settings.is3D
         }
         displayState = viewModel.document.layoutDisplayState()
         availableModelTypes = viewModel.document.availableModelTypesForCreation()
@@ -3725,6 +3867,17 @@ struct LayoutEditorView: View {
         // LAY-1 — DMX / moving-head family.
         case "DmxFloodArea":    return "DMX Flood Area"
         case "DmxFloodlight":   return "DMX Floodlight"
+        case "DmxFountain":     return "DMX Fountain"
+        case "DmxColdSpark":    return "DMX Cold Spark"
+        case "DmxFlame":        return "DMX Flame"
+        case "DmxCO2":          return "DMX CO2 Jet"
+        case "DmxSmoke":        return "DMX Smoke Machine"
+        case "DmxSnow":         return "DMX Snow Machine"
+        case "DmxBubble":       return "DMX Bubble Machine"
+        case "DmxLightBar":     return "DMX LED Bar"
+        case "DmxBlinder":      return "DMX Blinder"
+        case "DmxStrobeBar":    return "DMX Strobe Bar"
+        case "DmxMovingBar":    return "DMX Moving Bar"
         case "DmxGeneral":      return "DMX General"
         case "DmxMovingHead":   return "DMX Moving Head"
         case "DmxMovingHeadAdv":return "DMX Moving Head Adv"
@@ -4054,6 +4207,7 @@ struct LayoutEditorView: View {
     /// the current 3D grid + dims + bg-image fields from the
     /// bridge into a payload, then surfaces the sheet.
     private func openCustomModelEditor(modelName: String) {
+        guard viewModel.beginCollabLayoutLock(on: modelName, what: "custom model") else { return }
         let raw = viewModel.document.customModelData(forModel: modelName) as NSDictionary
         let width  = (raw["width"]  as? NSNumber)?.intValue ?? 1
         let height = (raw["height"] as? NSNumber)?.intValue ?? 1
@@ -4175,9 +4329,8 @@ struct LayoutEditorView: View {
     }
 
     /// J-18 pass 3 — wholesale-replace strand or node names.
-    /// Empty trailing slots are kept so positional indexing is
-    /// preserved on the bridge side (comma-join puts blanks
-    /// between commas).
+    /// A name's position is its index, so blanks between names are
+    /// stored; blanks after the last name are not.
     private func commitIndexedNames(modelName: String,
                                      kind: ModelDataKind,
                                      names: [String]) {
@@ -4287,7 +4440,11 @@ struct LayoutEditorView: View {
     }
 
     private func performUndo() {
-        guard viewModel.document.undoLastLayoutChange() else { return }
+        guard viewModel.document.undoLastLayoutChange() else {
+            canUndo = viewModel.document.canUndoLayoutChange()
+            if let why = viewModel.document.layoutUndoMessage() { layoutHousekeepingMessage = why }
+            return
+        }
         summaryToken &+= 1
         hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         canUndo = viewModel.document.canUndoLayoutChange()
@@ -4607,9 +4764,10 @@ struct LayoutEditorView: View {
     /// core `Model::SwapStartEnd()` does the geometry, the bridge
     /// guards lock/from-base. Pushes one undo snapshot.
     private func performSwapStartEnd(of name: String) {
-        guard !name.isEmpty else { return }
+        let state = viewModel.document.layoutActionBarState(forModel: name)
+        guard state.contains(.canSwapStartEnd), !state.contains(.locked),
+              let bridge = XLightsBridgeBox.bridgeForLayoutEditor() else { return }
         viewModel.document.pushLayoutUndoSnapshot(forModel: name)
-        guard let bridge = XLightsBridgeBox.bridgeForLayoutEditor() else { return }
         let swapped = bridge.swapStartEnd(forModels: [name], for: viewModel.document)
         if swapped {
             summaryToken &+= 1
@@ -4751,6 +4909,10 @@ struct LayoutEditorView: View {
         let name = newSetName.trimmingCharacters(in: .whitespacesAndNewlines)
         let members = Array(viewModel.layoutEditorSelection)
         guard members.count >= 2 else { return }
+        if viewModel.document.modelsMixBaseAndLocal(members) {
+            saveErrorMessage = Self.mixedBaseSetMessage
+            return
+        }
         guard viewModel.document.createModelSet(withModels: members, named: name) != nil else {
             saveErrorMessage = "Couldn't create the Set — it needs at least two models, and groups or submodels can't be members."
             return
@@ -4758,7 +4920,16 @@ struct LayoutEditorView: View {
         afterModelSetChange()
     }
 
+    private static let mixedBaseSetMessage =
+        "Models from the base show folder can't be in a Set with this show's own models — the base folder can move its models without moving the rest of the Set."
+
     private func addSelectionToSet(_ setName: String) {
+        let existing = viewModel.document.modelSets()
+            .first { ($0["name"] as? String) == setName }?["models"] as? [String] ?? []
+        if viewModel.document.modelsMixBaseAndLocal(existing + Array(viewModel.layoutEditorSelection)) {
+            saveErrorMessage = Self.mixedBaseSetMessage
+            return
+        }
         for name in viewModel.layoutEditorSelection {
             _ = viewModel.document.addModel(name, toModelSet: setName)
         }
@@ -4807,12 +4978,71 @@ struct LayoutEditorView: View {
     }
 
     private func saveLayoutChanges() {
+        if !viewModel.layoutSaveRefusal.isEmpty {
+            saveErrorMessage = viewModel.layoutSaveRefusal
+            return
+        }
+        let changed = viewModel.document.layoutFilesChangedOnDisk()
+        if !changed.isEmpty {
+            layoutSaveConflict = ShowFileSaveConflict(kind: .layout, fileNames: changed)
+            return
+        }
         let ok = viewModel.document.saveLayoutChanges()
         if ok {
             hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
         } else {
             saveErrorMessage = "Couldn't write xlights_rgbeffects.xml. Check the Tools → Package Logs output for details."
         }
+    }
+
+    private func mergeLayoutAfterConflict() {
+        switch ShowFileMergeStart.start(document: viewModel.document, presets: false) {
+        case .needsDecisions:
+            layoutMergeSheet = true
+        case .committed(let report):
+            afterLayoutMerge()
+            if !report.isEmpty { layoutMergeReport = report }
+        case .failed(let message):
+            saveErrorMessage = message
+            hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        }
+    }
+
+    /// The merged files are saved and the open show was brought up to them.
+    private func afterLayoutMerge() {
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+        canUndo = viewModel.document.canUndoLayoutChange()
+        summaryToken &+= 1
+        refreshModelList()
+        // The change may have brought backgrounds, layout groups or a new
+        // 2D/3D setting (a collaboration session, automation).
+        layoutGroups = viewModel.document.layoutGroups()
+        activeLayoutGroup = viewModel.document.activeLayoutGroup()
+        displayState = viewModel.document.layoutDisplayState()
+        if viewModel.isShowFolderLoaded {
+            let mode3D = viewModel.document.layoutMode3D()
+            if mode3D != adoptedMode3D {
+                adoptedMode3D = mode3D
+                settings.is3D = mode3D
+            }
+        }
+    }
+
+    private func overwriteLayoutAfterConflict() {
+        if !viewModel.document.saveLayoutChangesOverwritingExternalChanges() {
+            saveErrorMessage = "Couldn't write the layout files. Check the Tools → Package Logs output for details."
+        }
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
+    }
+
+    private func saveLayoutCopiesAfterConflict(_ conflict: ShowFileSaveConflict) {
+        let copies = viewModel.document.saveLayoutChangesAsCopies()
+        if copies.isEmpty {
+            saveErrorMessage = "Couldn't save a copy of \(conflict.fileNames.joined(separator: " and ")). Check the Tools → Package Logs output for details."
+        } else {
+            layoutSaveCopyNotice = ShowFileSaveConflict.copyNotice(copies: copies, originals: conflict.fileNames)
+        }
+        hasUnsavedChanges = viewModel.document.hasUnsavedLayoutChanges()
     }
 
     /// J-2 — roll back every staged in-memory layout edit by
@@ -4903,6 +5133,13 @@ private struct LayoutEditorPropertiesView: View {
     let onLoadDimming: () -> [String: [String: String]]
     let onCommitDimming: (_ entries: [String: [String: String]]) -> Void
     let onOpenCustomModelEditor: () -> Void
+    @Environment(SequencerViewModel.self) private var viewModel
+
+    /// A modal editor of this model opens only once a live collaboration
+    /// session grants it; the sheet's dismissal releases it.
+    private func openLocked(_ what: String, _ open: () -> Void) {
+        if viewModel.beginCollabLayoutLock(on: modelName, what: what) { open() }
+    }
 
     @State private var expandedTypeProps: Bool = true
     @State private var expandedController: Bool = false
@@ -4936,6 +5173,10 @@ private struct LayoutEditorPropertiesView: View {
     // as the layer-sizes editor.
     @State private var dmxPresetEditorPayload: DmxPresetListPayload? = nil
     @State private var dmxWheelColorEditorPayload: DmxWheelColorListPayload? = nil
+    @State private var dmxShutterRangeEditorPayload: DmxShutterRangeListPayload? = nil
+    @State private var dmxGoboWheelEditorPayload: DmxGoboWheelPayload? = nil
+    @State private var dmxPrismEditorPayload: DmxPrismPayload? = nil
+    @State private var dmxColorScrollEditorPayload: DmxColorScrollPayload? = nil
     @State private var dmxPositionZoneEditorPayload: DmxPositionZoneListPayload? = nil
     // J-20 — Start Channel structured editor. Initial value /
     // commit key are captured at open time so the sheet doesn't
@@ -5010,6 +5251,14 @@ private struct LayoutEditorPropertiesView: View {
                     row("Low Def Factor") { lowDefFactorField }
                 }
                 row("Shadow Model For") { shadowModelPicker }
+                row("Motion Parent") {
+                    stringMenuPicker(key: "motionParent", optionsKey: "motionParentOptions")
+                }
+                if !(((summary["motionParent"] as? String) ?? "").isEmpty) {
+                    row("Motion Part") {
+                        stringMenuPicker(key: "motionParentPart", optionsKey: "motionParentPartOptions")
+                    }
+                }
                 let hasMulti = (summary["hasMultipleStrings"] as? Bool) ?? false
                 let hasIndiv = (summary["hasIndividualStartChannels"] as? Bool) ?? false
                 if hasMulti {
@@ -5103,7 +5352,7 @@ private struct LayoutEditorPropertiesView: View {
                             // its own attribute map (type / gamma
                             // / offset / etc.).
                             Button {
-                                dimmingEditorVisible = true
+                                openLocked("dimming curve") { dimmingEditorVisible = true }
                             } label: {
                                 Image(systemName: "pencil")
                                     .font(.caption2)
@@ -5127,7 +5376,7 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .opacity(isDisabled("dimmingCurve") ? 0.45 : 1.0)
             }
-            .sheet(isPresented: $dimmingEditorVisible) {
+            .sheet(isPresented: $dimmingEditorVisible, onDismiss: { viewModel.endCollabLayoutLock() }) {
                 FaceStateEditorSheet(
                     payload: FaceStatePayload(
                         kind: .dimming,
@@ -5245,28 +5494,54 @@ private struct LayoutEditorPropertiesView: View {
             }
         }
         .font(.caption.monospacedDigit())
-        .sheet(item: $layerSizesEditorPayload) { payload in
+        .sheet(item: $layerSizesEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             LayerSizesEditorSheet(initial: payload.sizes,
                                   commit: { sizes in
                                       typeCommit("LayerSizes",
                                                   sizes.map { NSNumber(value: $0) } as NSArray)
                                   })
         }
-        .sheet(item: $dmxPresetEditorPayload) { payload in
+        .sheet(item: $dmxPresetEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxPresetListEditorSheet(initial: payload.entries,
                                       commit: { newEntries in
                                           typeCommit("DmxPresetList",
                                                       newEntries as NSArray)
                                       })
         }
-        .sheet(item: $dmxWheelColorEditorPayload) { payload in
+        .sheet(item: $dmxShutterRangeEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxShutterRangeListEditorSheet(initial: payload.entries,
+                                            typeNames: payload.typeNames,
+                                            commit: { newEntries in
+                                                typeCommit("DmxShutterRangeList",
+                                                            newEntries as NSArray)
+                                            })
+        }
+        .sheet(item: $dmxGoboWheelEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxGoboWheelEditorSheet(payload: payload,
+                                    commit: { wheel in
+                                        typeCommit(payload.key, wheel as NSDictionary)
+                                    })
+        }
+        .sheet(item: $dmxPrismEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxPrismEditorSheet(payload: payload,
+                                commit: { prism in
+                                    typeCommit("DmxPrismWheel", prism as NSDictionary)
+                                })
+        }
+        .sheet(item: $dmxColorScrollEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
+            DmxColorScrollEditorSheet(payload: payload,
+                                      commit: { ranges in
+                                          typeCommit("DmxColorWheelScrollList", ranges as NSArray)
+                                      })
+        }
+        .sheet(item: $dmxWheelColorEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxWheelColorListEditorSheet(initial: payload.entries,
                                           commit: { newEntries in
                                               typeCommit("DmxWheelColorList",
                                                           newEntries as NSArray)
                                           })
         }
-        .sheet(item: $dmxPositionZoneEditorPayload) { payload in
+        .sheet(item: $dmxPositionZoneEditorPayload, onDismiss: { viewModel.endCollabLayoutLock() }) { payload in
             DmxPositionZoneListEditorSheet(initial: payload.entries,
                                             commit: { newEntries in
                                                 typeCommit("DmxPositionZoneList",
@@ -5284,7 +5559,7 @@ private struct LayoutEditorPropertiesView: View {
                     commit(pendingStartChannelKey, newValue as NSString)
                 })
         }
-        .sheet(item: $modelDataViewer) { kind in
+        .sheet(item: $modelDataViewer, onDismiss: { viewModel.endCollabLayoutLock() }) { kind in
             if kind == .aliases {
                 AliasEditorSheet(modelName: modelName,
                                  initial: entries(for: kind),
@@ -5299,7 +5574,7 @@ private struct LayoutEditorPropertiesView: View {
                     placeholderFor: { idx in
                         kind == .strands ? "Strand \(idx + 1)" : "Node \(idx + 1)"
                     },
-                    initial: entries(for: kind),
+                    loadInitial: { entries(for: kind) },
                     commit: { names in
                         onCommitIndexedNames(kind, names)
                     },
@@ -6035,6 +6310,34 @@ private struct LayoutEditorPropertiesView: View {
         .controlSize(.mini)
     }
 
+    /// Menu over a list of strings from the summary; "" reads as "(none)".
+    /// Used for Motion Parent and its part.
+    private func stringMenuPicker(key: String, optionsKey: String) -> some View {
+        let opts = (summary[optionsKey] as? [String]) ?? [""]
+        let current = summary[key] as? String ?? ""
+        return Menu {
+            ForEach(opts, id: \.self) { name in
+                Button {
+                    commit(key, name as NSString)
+                } label: {
+                    HStack {
+                        Text(name.isEmpty ? "(none)" : name)
+                        if name == current {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Text(current.isEmpty ? "(none)" : current)
+                .truncationMode(.middle)
+                .frame(maxWidth: 180, alignment: .trailing)
+        }
+        .menuStyle(.button)
+        .controlSize(.mini)
+    }
+
     /// J-19 — String color for single-color string types. Uses a
     /// SwiftUI ColorPicker that round-trips through the bridge's
     /// hex setter.
@@ -6292,7 +6595,11 @@ private struct LayoutEditorPropertiesView: View {
 
     @ViewBuilder
     private func modelDataRow(kind: ModelDataKind) -> some View {
-        let list = entries(for: kind)
+        let count = switch kind {
+        case .nodes:   (extras["nodeNameCount"]   as? NSNumber)?.intValue ?? 0
+        case .strands: (extras["strandNameCount"] as? NSNumber)?.intValue ?? 0
+        default:       entries(for: kind).count
+        }
         // Editable categories show a pencil even when empty so the
         // user can add the first entry. Read-only categories only
         // expose the bullet icon when there's something to view.
@@ -6300,11 +6607,15 @@ private struct LayoutEditorPropertiesView: View {
         let disabled = isDisabled(kind)
         row(kind.title) {
             HStack(spacing: 6) {
-                Text(list.isEmpty ? "—" : "\(list.count)")
+                Text(count == 0 ? "—" : "\(count)")
                     .foregroundStyle(.secondary)
-                if !disabled && (editable || !list.isEmpty) {
+                if !disabled && (editable || count > 0) {
                     Button {
-                        modelDataViewer = kind
+                        if editable {
+                            openLocked(kind.lockDescription) { modelDataViewer = kind }
+                        } else {
+                            modelDataViewer = kind
+                        }
                     } label: {
                         Image(systemName: editable ? "pencil" : "list.bullet")
                             .font(.caption2)
@@ -6339,7 +6650,7 @@ private struct LayoutEditorPropertiesView: View {
         case .states:    return (extras["stateNames"]    as? [String]) ?? []
         case .aliases:   return (extras["aliasNames"]    as? [String]) ?? []
         case .strands:   return (extras["strandNames"]   as? [String]) ?? []
-        case .nodes:     return (extras["nodeNames"]     as? [String]) ?? []
+        case .nodes:     return document.nodeNames(forModel: modelName)
         case .groups:    return (extras["inModelGroups"] as? [String]) ?? []
         }
     }
@@ -6579,8 +6890,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxPresetEditorPayload = DmxPresetListPayload(
-                        entries: entries)
+                    openLocked("DMX presets") {
+                        dmxPresetEditorPayload = DmxPresetListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6588,6 +6900,90 @@ private struct LayoutEditorPropertiesView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Edit presets")
+            }
+        case "shutterRangeList":
+            // Closed / open / strobe slices of the shutter channel.
+            let entries = (d["value"] as? NSArray) ?? []
+            let typeNames = (d["options"] as? [String]) ?? []
+            HStack(spacing: 6) {
+                Text(entries.count == 0 ? "Threshold only" : "\(entries.count) range\(entries.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX shutter ranges") {
+                        dmxShutterRangeEditorPayload = DmxShutterRangeListPayload(entries: entries,
+                                                                                  typeNames: typeNames)
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit shutter ranges")
+            }
+        case "goboWheel":
+            // Gobo wheel slots, shake and rotation ranges, edited in one sheet.
+            let wheel = (d["value"] as? NSDictionary) ?? [:]
+            let slots = (wheel["slots"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text("\(slots.count) slot\(slots.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX gobo wheel") {
+                        dmxGoboWheelEditorPayload = DmxGoboWheelPayload(
+                            key: key, wheel: wheel,
+                            builtins: (d["options"] as? [String]) ?? [],
+                            rotationTypes: (d["rotationTypes"] as? [String]) ?? [])
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit gobo wheel")
+            }
+        case "prismWheel":
+            // Prism slots (facet counts) and rotation ranges, edited in one sheet.
+            let prism = (d["value"] as? NSDictionary) ?? [:]
+            let slots = (prism["slots"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text("\(slots.count) slot\(slots.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX prism") {
+                        dmxPrismEditorPayload = DmxPrismPayload(
+                            prism: prism, rotationTypes: (d["rotationTypes"] as? [String]) ?? [])
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit prism")
+            }
+        case "colorScrollList":
+            // Colour wheel scroll ranges (wheel turns a minute).
+            let entries = (d["value"] as? NSArray) ?? []
+            HStack(spacing: 6) {
+                Text(entries.count == 0 ? "None" : "\(entries.count) range\(entries.count == 1 ? "" : "s")")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                Button {
+                    openLocked("DMX colour wheel scroll") {
+                        dmxColorScrollEditorPayload = DmxColorScrollPayload(entries: entries)
+                    }
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Edit colour wheel scroll ranges")
             }
         case "wheelColorList":
             // J-30 — DmxColorAbilityWheel custom-colour list.
@@ -6597,8 +6993,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxWheelColorEditorPayload = DmxWheelColorListPayload(
-                        entries: entries)
+                    openLocked("DMX wheel colours") {
+                        dmxWheelColorEditorPayload = DmxWheelColorListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6615,8 +7012,9 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    dmxPositionZoneEditorPayload = DmxPositionZoneListPayload(
-                        entries: entries)
+                    openLocked("DMX position zones") {
+                        dmxPositionZoneEditorPayload = DmxPositionZoneListPayload(entries: entries)
+                    }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6639,7 +7037,7 @@ private struct LayoutEditorPropertiesView: View {
                     .truncationMode(.middle)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    layerSizesEditorPayload = LayerSizesPayload(sizes: sizes)
+                    openLocked("layer sizes") { layerSizesEditorPayload = LayerSizesPayload(sizes: sizes) }
                 } label: {
                     Image(systemName: "pencil")
                         .font(.caption2)
@@ -6718,6 +7116,19 @@ private enum ModelDataKind: String, Identifiable {
             return true
         default:
             return false
+        }
+    }
+
+    /// For "Sam is editing Arch 1's submodels".
+    var lockDescription: String {
+        switch self {
+        case .submodels: return "submodels"
+        case .faces:     return "faces"
+        case .states:    return "states"
+        case .aliases:   return "aliases"
+        case .strands:   return "strand names"
+        case .nodes:     return "node names"
+        case .groups:    return "groups"
         }
     }
 }
@@ -6905,7 +7316,7 @@ private struct IndexedNamesEditorSheet: View {
     let modelName: String
     let title: String
     let placeholderFor: (Int) -> String
-    let initial: [String]
+    let loadInitial: () -> [String]
     let commit: (_ names: [String]) -> Void
     /// LAY-29: when non-nil, a "Generate" toolbar button appears that
     /// replaces the editable rows with auto-generated names (DMX models).
@@ -6966,7 +7377,7 @@ private struct IndexedNamesEditorSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            names = initial
+            names = loadInitial()
         }
     }
 }
@@ -7150,6 +7561,24 @@ private struct SubModelListSheet: View {
         }
     }
 
+    /// The submodels the model's type offers for its own parts (desktop
+    /// Import > Add Default SubModels). Ones it already has a submodel of
+    /// that name for are left alone, not renamed.
+    private func addDefaultSubModels() {
+        let existing = Set(entries.map { $0.name })
+        let raw = ((viewModel.document.defaultSubmodelDetails(forModel: modelName) as? [[String: Any]]) ?? [])
+            .filter { !existing.contains(($0["name"] as? String) ?? "") }
+        if raw.isEmpty {
+            importErrorMessage = "This model already has its default submodels."
+            return
+        }
+        mergeImported(raw)
+    }
+
+    private var offersDefaultSubModels: Bool {
+        !viewModel.document.defaultSubmodelDetails(forModel: modelName).isEmpty
+    }
+
     private func importFromFile(_ url: URL) {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
@@ -7215,6 +7644,13 @@ private struct SubModelListSheet: View {
                             importFileVisible = true
                         } label: {
                             Label("From Layout…", systemImage: "rectangle.3.group")
+                        }
+                        if offersDefaultSubModels {
+                            Button {
+                                addDefaultSubModels()
+                            } label: {
+                                Label("Add Default SubModels", systemImage: "square.grid.3x1.below.line.grid.1x2")
+                            }
                         }
                     } label: {
                         Label("Import SubModels…", systemImage: "square.and.arrow.down")
@@ -7958,15 +8394,17 @@ private struct SubModelDetailEditor: View {
             }
             .buttonStyle(.bordered)
 
-            HStack(spacing: 12) {
-                Button {
-                    showSymmetrizeSheet = true
-                } label: {
-                    Label("Symmetrize", systemImage: "circle.hexagonpath")
+            if document.canSymmetrize(model: parentModelName) {
+                HStack(spacing: 12) {
+                    Button {
+                        showSymmetrizeSheet = true
+                    } label: {
+                        Label("Symmetrize", systemImage: "circle.hexagonpath")
+                    }
+                    .disabled(entry.strands.isEmpty)
                 }
-                .disabled(entry.strands.isEmpty)
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
         }
     }
 
@@ -10363,7 +10801,7 @@ private struct DmxPresetListEditorSheet: View {
                                 LayoutEditorIntSpin(
                                     id: "preset.ch.\(row.id)",
                                     initial: row.channel,
-                                    range: 0...255,
+                                    range: 0...512,
                                     commit: { row.channel = $0 })
                             }
                             VStack(alignment: .leading, spacing: 1) {
@@ -10496,6 +10934,566 @@ private struct DmxWheelColorListEditorSheet: View {
                              "dmxValue": NSNumber(value: $0.dmxValue)]
                         }
                         commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// DMX shutter range editor: what each slice of the shutter channel does.
+private struct DmxShutterRangeListPayload: Identifiable {
+    let id = UUID()
+    let entries: NSArray
+    let typeNames: [String]
+}
+
+private struct DmxShutterRangeListEntry: Identifiable {
+    let id = UUID()
+    var type: Int
+    var dmxMin: Int
+    var dmxMax: Int
+    var rateFrom: Double
+    var rateTo: Double
+
+    // Closed (0) and Open (1) have no rate; the strobe and pulse types do.
+    var hasRate: Bool { type >= 2 }
+}
+
+private struct DmxShutterRangeListEditorSheet: View {
+    let initial: NSArray
+    let typeNames: [String]
+    let commit: (_ entries: [[String: Any]]) -> Void
+
+    @State private var rows: [DmxShutterRangeListEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(initial: NSArray, typeNames: [String], commit: @escaping (_ entries: [[String: Any]]) -> Void) {
+        self.initial = initial
+        self.typeNames = typeNames
+        self.commit = commit
+        var seeded: [DmxShutterRangeListEntry] = []
+        for obj in initial {
+            guard let d = obj as? NSDictionary else { continue }
+            seeded.append(DmxShutterRangeListEntry(
+                type: (d["type"] as? NSNumber)?.intValue ?? 1,
+                dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                rateFrom: (d["from"] as? NSNumber)?.doubleValue ?? 1,
+                rateTo: (d["to"] as? NSNumber)?.doubleValue ?? 20))
+        }
+        self._rows = State(initialValue: seeded)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text("Describe the shutter channel slice by slice so the preview can strobe and the Moving Head effect can set a strobe rate. Rates are in Hz, from the slice's DMX Min to its DMX Max. With no ranges the Open Threshold decides open or closed. Max 16 ranges.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)) {
+                    ForEach($rows) { $row in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $row.type) {
+                                ForEach(Array(typeNames.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Min").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.min.\(row.id)", initial: row.dmxMin,
+                                                        range: 0...255, commit: { row.dmxMin = $0 })
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("DMX Max").font(.caption2).foregroundStyle(.secondary)
+                                    LayoutEditorIntSpin(id: "shutter.max.\(row.id)", initial: row.dmxMax,
+                                                        range: 0...255, commit: { row.dmxMax = $0 })
+                                }
+                            }
+                            if row.hasRate {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Min").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.from.\(row.id)", initial: row.rateFrom,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateFrom = $0 })
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text("Hz at Max").font(.caption2).foregroundStyle(.secondary)
+                                        LayoutEditorDoubleSpin(id: "shutter.to.\(row.id)", initial: row.rateTo,
+                                                               range: 0...100, step: 0.5, precision: 2,
+                                                               commit: { row.rateTo = $0 })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .onDelete { idx in rows.remove(atOffsets: idx) }
+                }
+                if rows.count < 16 {
+                    Button {
+                        let start = min(255, (rows.last?.dmxMax ?? -1) + 1)
+                        rows.append(DmxShutterRangeListEntry(type: 1, dmxMin: start, dmxMax: 255,
+                                                             rateFrom: 1, rateTo: 20))
+                    } label: {
+                        Label("Add Range", systemImage: "plus.circle")
+                    }
+                }
+            }
+            .navigationTitle("Shutter Ranges")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let out: [[String: Any]] = rows.map {
+                            ["type": NSNumber(value: $0.type),
+                             "min":  NSNumber(value: $0.dmxMin),
+                             "max":  NSNumber(value: $0.dmxMax),
+                             "from": NSNumber(value: $0.rateFrom),
+                             "to":   NSNumber(value: $0.rateTo)]
+                        }
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// A gobo wheel: its slots (name, image, DMX range), the slices that shake
+/// a slot, and the rotation channel's slices. Committed as one dictionary.
+private struct DmxGoboWheelPayload: Identifiable {
+    let id = UUID()
+    let key: String
+    let wheel: NSDictionary
+    let builtins: [String]
+    let rotationTypes: [String]
+}
+
+private struct DmxGoboSlotEntry: Identifiable {
+    let id = UUID()
+    var name: String
+    var image: String   // "builtin:<Name>" or an image file path
+    var dmxMin: Int
+    var dmxMax: Int
+}
+
+private struct DmxGoboRangeEntry: Identifiable {
+    let id = UUID()
+    var kind: Int       // shake: the slot; rotation: Index / Spin / Stop
+    var dmxMin: Int
+    var dmxMax: Int
+    var from: Double
+    var to: Double
+}
+
+private struct DmxGoboWheelEditorSheet: View {
+    let payload: DmxGoboWheelPayload
+    let commit: (_ wheel: [String: Any]) -> Void
+
+    @State private var slots: [DmxGoboSlotEntry]
+    @State private var shakes: [DmxGoboRangeEntry]
+    @State private var rotations: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    private static let builtinPrefix = "builtin:"
+    // a slot whose image is a file shows as this choice
+    private static let fileChoice = "Image File"
+
+    init(payload: DmxGoboWheelPayload, commit: @escaping (_ wheel: [String: Any]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        func ranges(_ key: String, _ kindKey: String) -> [DmxGoboRangeEntry] {
+            ((payload.wheel[key] as? NSArray) ?? []).compactMap { obj in
+                guard let d = obj as? NSDictionary else { return nil }
+                return DmxGoboRangeEntry(kind: (d[kindKey] as? NSNumber)?.intValue ?? 0,
+                                         dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                         dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                         from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                         to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+            }
+        }
+        let seeded: [DmxGoboSlotEntry] = ((payload.wheel["slots"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboSlotEntry(name: d["name"] as? String ?? "",
+                                    image: d["image"] as? String ?? "",
+                                    dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                    dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255)
+        }
+        self._slots = State(initialValue: seeded)
+        self._shakes = State(initialValue: ranges("shakes", "slot"))
+        self._rotations = State(initialValue: ranges("rotations", "type"))
+    }
+
+    private func imageChoice(_ image: String) -> String {
+        if image.isEmpty { return payload.builtins.first ?? "Open" }
+        if image.hasPrefix(Self.builtinPrefix) { return String(image.dropFirst(Self.builtinPrefix.count)) }
+        return Self.fileChoice
+    }
+
+    private func dmxPair(_ id: String, _ lo: Binding<Int>, _ hi: Binding<Int>) -> some View {
+        DmxMinMaxRow(id: id, lo: lo, hi: hi)
+    }
+
+    private func physPair(_ id: String, _ loLabel: String, _ hiLabel: String, _ lo: Binding<Double>, _ hi: Binding<Double>,
+                          _ range: ClosedRange<Double>) -> some View {
+        DmxFromToRow(id: id, loLabel: loLabel, hiLabel: hiLabel, lo: lo, hi: hi, range: range)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(header: Text("Slots"),
+                        footer: Text("Each slot is the DMX values that select it and the gobo it holds. Pick a builtin gobo here, or an image file from the slot's Image File row in the model's properties (bright parts let light through). The Moving Head effect picks slots by name.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($slots) { $slot in
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Name", text: $slot.name)
+                            Picker("Gobo", selection: Binding(
+                                get: { imageChoice(slot.image) },
+                                set: { choice in
+                                    if choice != Self.fileChoice { slot.image = Self.builtinPrefix + choice }
+                                })) {
+                                ForEach(payload.builtins, id: \.self) { Text($0).tag($0) }
+                                if imageChoice(slot.image) == Self.fileChoice {
+                                    Text((slot.image as NSString).lastPathComponent).tag(Self.fileChoice)
+                                }
+                            }
+                            dmxPair("gobo.slot.\(slot.id)", $slot.dmxMin, $slot.dmxMax)
+                        }
+                    }
+                    .onDelete { slots.remove(atOffsets: $0) }
+                    if slots.count < 32 {
+                        Button {
+                            let start = min(255, (slots.last?.dmxMax ?? -1) + 1)
+                            let n = slots.count
+                            let builtin = payload.builtins.isEmpty ? "Open" : payload.builtins[n % payload.builtins.count]
+                            slots.append(DmxGoboSlotEntry(name: n == 0 ? "Open" : "Gobo \(n)",
+                                                          image: Self.builtinPrefix + builtin,
+                                                          dmxMin: start, dmxMax: min(255, start + 9)))
+                        } label: { Label("Add Slot", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Shake Ranges"),
+                        footer: Text("Slices of the gobo channel that shake a slot, in Hz from the slice's DMX Min to its DMX Max.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($shakes) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Slot", selection: $r.kind) {
+                                ForEach(Array(slots.enumerated()), id: \.offset) { idx, s in
+                                    Text(s.name.isEmpty ? "Slot \(idx + 1)" : s.name).tag(idx)
+                                }
+                            }
+                            dmxPair("gobo.shake.\(r.id)", $r.dmxMin, $r.dmxMax)
+                            physPair("gobo.shake.\(r.id)", "Hz at Min", "Hz at Max", $r.from, $r.to, 0...50)
+                        }
+                    }
+                    .onDelete { shakes.remove(atOffsets: $0) }
+                    if shakes.count < 16 && !slots.isEmpty {
+                        Button {
+                            let start = min(255, (shakes.last?.dmxMax ?? -1) + 1)
+                            shakes.append(DmxGoboRangeEntry(kind: min(shakes.count, slots.count - 1), dmxMin: start, dmxMax: 255, from: 1, to: 10))
+                        } label: { Label("Add Shake Range", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Rotation Ranges"),
+                        footer: Text("Slices of the rotation channel: Index turns the gobo to an angle (degrees), Spin turns it continuously (rpm; negative is counter-clockwise), Stop holds it.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($rotations) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $r.kind) {
+                                ForEach(Array(payload.rotationTypes.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            dmxPair("gobo.rot.\(r.id)", $r.dmxMin, $r.dmxMax)
+                            if r.kind == 0 {
+                                physPair("gobo.rot.\(r.id)", "Degrees at Min", "Degrees at Max", $r.from, $r.to, -720...720)
+                            } else if r.kind == 1 {
+                                physPair("gobo.rot.\(r.id)", "RPM at Min", "RPM at Max", $r.from, $r.to, -300...300)
+                            }
+                        }
+                    }
+                    .onDelete { rotations.remove(atOffsets: $0) }
+                    if rotations.count < 16 {
+                        Button {
+                            let start = min(255, (rotations.last?.dmxMax ?? -1) + 1)
+                            let first = rotations.isEmpty
+                            rotations.append(DmxGoboRangeEntry(kind: first ? 0 : 1, dmxMin: start, dmxMax: 255,
+                                                               from: first ? 0 : 1, to: first ? 360 : 60))
+                        } label: { Label("Add Rotation Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Gobo Wheel")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        func rangeDicts(_ rows: [DmxGoboRangeEntry], _ kindKey: String) -> [[String: Any]] {
+                            rows.map { [kindKey: NSNumber(value: $0.kind), "min": NSNumber(value: $0.dmxMin),
+                                        "max": NSNumber(value: $0.dmxMax), "from": NSNumber(value: $0.from),
+                                        "to": NSNumber(value: $0.to)] }
+                        }
+                        let out: [String: Any] = [
+                            "slots": slots.map { ["name": $0.name, "image": $0.image,
+                                                  "min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax)] },
+                            "shakes": rangeDicts(shakes, "slot"),
+                            "rotations": rangeDicts(rotations, "type"),
+                        ]
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// DMX Min / DMX Max spinners for one slice of a channel.
+private struct DmxMinMaxRow: View {
+    let id: String
+    @Binding var lo: Int
+    @Binding var hi: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("DMX Min").font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorIntSpin(id: "\(id).min", initial: lo, range: 0...255, commit: { lo = $0 })
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text("DMX Max").font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorIntSpin(id: "\(id).max", initial: hi, range: 0...255, commit: { hi = $0 })
+            }
+        }
+    }
+}
+
+/// The physical value at either end of a slice (Hz, degrees, rpm).
+private struct DmxFromToRow: View {
+    let id: String
+    let loLabel: String
+    let hiLabel: String
+    @Binding var lo: Double
+    @Binding var hi: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(loLabel).font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorDoubleSpin(id: "\(id).from", initial: lo, range: range, step: 1, precision: 1,
+                                       commit: { lo = $0 })
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(hiLabel).font(.caption2).foregroundStyle(.secondary)
+                LayoutEditorDoubleSpin(id: "\(id).to", initial: hi, range: range, step: 1, precision: 1,
+                                       commit: { hi = $0 })
+            }
+        }
+    }
+}
+
+private struct DmxPrismPayload: Identifiable {
+    let id = UUID()
+    let prism: NSDictionary
+    let rotationTypes: [String]
+}
+
+private struct DmxPrismSlotEntry: Identifiable {
+    let id = UUID()
+    var name: String
+    var facets: Int     // 0 = no prism
+    var linear: Bool
+    var dmxMin: Int
+    var dmxMax: Int
+}
+
+/// Prism slots (how many beams each makes, in a ring or a row) and the
+/// rotation channel's ranges.
+private struct DmxPrismEditorSheet: View {
+    let payload: DmxPrismPayload
+    let commit: (_ prism: [String: Any]) -> Void
+
+    @State private var slots: [DmxPrismSlotEntry]
+    @State private var rotations: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(payload: DmxPrismPayload, commit: @escaping (_ prism: [String: Any]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        let seededSlots: [DmxPrismSlotEntry] = ((payload.prism["slots"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxPrismSlotEntry(name: d["name"] as? String ?? "",
+                                     facets: (d["facets"] as? NSNumber)?.intValue ?? 0,
+                                     linear: (d["linear"] as? NSNumber)?.boolValue ?? false,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255)
+        }
+        let seededRotations: [DmxGoboRangeEntry] = ((payload.prism["rotations"] as? NSArray) ?? []).compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboRangeEntry(kind: (d["type"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                     from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                     to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        self._slots = State(initialValue: seededSlots)
+        self._rotations = State(initialValue: seededRotations)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(header: Text("Slots"),
+                        footer: Text("Each slot is the DMX values that select it and how many beams the prism splits the light into (0 for no prism), in a ring or, for a linear prism, a row. The Moving Head effect picks slots by name; \"Off\" finds the slot with no prism.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($slots) { $slot in
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextField("Name", text: $slot.name)
+                            HStack {
+                                Text("Facets").font(.caption2).foregroundStyle(.secondary)
+                                LayoutEditorIntSpin(id: "prism.slot.\(slot.id).facets", initial: slot.facets, range: 0...16,
+                                                    commit: { slot.facets = $0 })
+                                Toggle("Linear", isOn: $slot.linear)
+                            }
+                            DmxMinMaxRow(id: "prism.slot.\(slot.id)", lo: $slot.dmxMin, hi: $slot.dmxMax)
+                        }
+                    }
+                    .onDelete { slots.remove(atOffsets: $0) }
+                    if slots.count < 16 {
+                        Button {
+                            let start = min(255, (slots.last?.dmxMax ?? -1) + 1)
+                            let n = slots.count
+                            let facets = n == 0 ? 0 : 2 + n
+                            slots.append(DmxPrismSlotEntry(name: n == 0 ? "Off" : "\(facets) Facet", facets: facets, linear: false,
+                                                           dmxMin: start, dmxMax: min(255, start + 9)))
+                        } label: { Label("Add Slot", systemImage: "plus.circle") }
+                    }
+                }
+                Section(header: Text("Rotation Ranges"),
+                        footer: Text("Slices of the prism rotation channel: Index turns the prism to an angle (degrees), Spin turns it continuously (rpm; negative is counter-clockwise), Stop holds it.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($rotations) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Type", selection: $r.kind) {
+                                ForEach(Array(payload.rotationTypes.enumerated()), id: \.offset) { idx, name in
+                                    Text(name).tag(idx)
+                                }
+                            }
+                            DmxMinMaxRow(id: "prism.rot.\(r.id)", lo: $r.dmxMin, hi: $r.dmxMax)
+                            if r.kind == 0 {
+                                DmxFromToRow(id: "prism.rot.\(r.id)", loLabel: "Degrees at Min", hiLabel: "Degrees at Max",
+                                             lo: $r.from, hi: $r.to, range: -720...720)
+                            } else if r.kind == 1 {
+                                DmxFromToRow(id: "prism.rot.\(r.id)", loLabel: "RPM at Min", hiLabel: "RPM at Max",
+                                             lo: $r.from, hi: $r.to, range: -300...300)
+                            }
+                        }
+                    }
+                    .onDelete { rotations.remove(atOffsets: $0) }
+                    if rotations.count < 16 {
+                        Button {
+                            let start = min(255, (rotations.last?.dmxMax ?? -1) + 1)
+                            let first = rotations.isEmpty
+                            rotations.append(DmxGoboRangeEntry(kind: first ? 0 : 1, dmxMin: start, dmxMax: 255,
+                                                               from: first ? 0 : 1, to: first ? 360 : 60))
+                        } label: { Label("Add Rotation Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Prism")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let out: [String: Any] = [
+                            "slots": slots.map { ["name": $0.name, "facets": NSNumber(value: $0.facets),
+                                                  "linear": NSNumber(value: $0.linear),
+                                                  "min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax)] },
+                            "rotations": rotations.map { ["type": NSNumber(value: $0.kind), "min": NSNumber(value: $0.dmxMin),
+                                                          "max": NSNumber(value: $0.dmxMax), "from": NSNumber(value: $0.from),
+                                                          "to": NSNumber(value: $0.to)] },
+                        ]
+                        commit(out)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct DmxColorScrollPayload: Identifiable {
+    let id = UUID()
+    let entries: NSArray
+}
+
+/// Colour wheel scroll ranges: slices of the wheel channel that spin the wheel.
+private struct DmxColorScrollEditorSheet: View {
+    let payload: DmxColorScrollPayload
+    let commit: (_ ranges: [[String: Any]]) -> Void
+
+    @State private var ranges: [DmxGoboRangeEntry]
+    @Environment(\.dismiss) private var dismiss
+
+    init(payload: DmxColorScrollPayload, commit: @escaping (_ ranges: [[String: Any]]) -> Void) {
+        self.payload = payload
+        self.commit = commit
+        let seeded: [DmxGoboRangeEntry] = payload.entries.compactMap { obj in
+            guard let d = obj as? NSDictionary else { return nil }
+            return DmxGoboRangeEntry(kind: 0,
+                                     dmxMin: (d["min"] as? NSNumber)?.intValue ?? 0,
+                                     dmxMax: (d["max"] as? NSNumber)?.intValue ?? 255,
+                                     from: (d["from"] as? NSNumber)?.doubleValue ?? 0,
+                                     to: (d["to"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        self._ranges = State(initialValue: seeded)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(footer: Text("Slices of the colour wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
+                            .font(.caption2).foregroundStyle(.secondary)) {
+                    ForEach($ranges) { $r in
+                        VStack(alignment: .leading, spacing: 6) {
+                            DmxMinMaxRow(id: "scroll.\(r.id)", lo: $r.dmxMin, hi: $r.dmxMax)
+                            DmxFromToRow(id: "scroll.\(r.id)", loLabel: "RPM at Min", hiLabel: "RPM at Max",
+                                         lo: $r.from, hi: $r.to, range: -300...300)
+                        }
+                    }
+                    .onDelete { ranges.remove(atOffsets: $0) }
+                    if ranges.count < 8 {
+                        Button {
+                            let start = ranges.isEmpty ? 128 : min(255, (ranges.last?.dmxMax ?? 127) + 1)
+                            ranges.append(DmxGoboRangeEntry(kind: 0, dmxMin: start, dmxMax: 255, from: 1, to: 30))
+                        } label: { Label("Add Scroll Range", systemImage: "plus.circle") }
+                    }
+                }
+            }
+            .navigationTitle("Color Wheel Scroll")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        commit(ranges.map { ["min": NSNumber(value: $0.dmxMin), "max": NSNumber(value: $0.dmxMax),
+                                             "from": NSNumber(value: $0.from), "to": NSNumber(value: $0.to)] })
                         dismiss()
                     }
                 }
@@ -11023,11 +12021,14 @@ private struct ControllerActionAlertModifier: ViewModifier {
 }
 
 /// Controller-property warning alerts: #4123's AutoSize uncommon-universe
-/// warning and the ZCPP deprecation nag. Bundled into one modifier so the
-/// outer body's chain stays within Swift's type-checker budget.
+/// warning, the ZCPP deprecation nag and the FPP Keep Channel Numbers
+/// confirmation. Bundled into one modifier so the outer body's chain stays
+/// within Swift's type-checker budget.
 private struct ControllerWarningAlertsModifier: ViewModifier {
     @Binding var autoSizeUniverse: String?
     @Binding var zcppDeprecated: String?
+    @Binding var keepChannelNumbersController: String?
+    let onConfirmKeepChannelNumbers: (String) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -11046,6 +12047,18 @@ private struct ControllerWarningAlertsModifier: ViewModifier {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text(zcppDeprecated ?? "")
+            }
+            .alert("Keep Channel Numbers",
+                   isPresented: Binding(
+                        get: { keepChannelNumbersController != nil },
+                        set: { if !$0 { keepChannelNumbersController = nil } }),
+                   presenting: keepChannelNumbersController) { name in
+                Button("Turn Off", role: .destructive) { onConfirmKeepChannelNumbers(name) }
+                Button("Cancel", role: .cancel) { }
+            } message: { _ in
+                Text("Turning off Keep Channel Numbers is known to cause problems with many FPP setups and is not recommended.\n\n"
+                     + "For example, sequences uploaded to this controller with FPP Connect will not play correctly.\n\n"
+                     + "Are you sure you want to turn off Keep Channel Numbers?")
             }
     }
 }
@@ -11431,6 +12444,26 @@ private struct DiscoveryMismatchResolveSheet: View {
         Binding(
             get: { actions[id] ?? defaultValue },
             set: { actions[id] = $0 })
+    }
+}
+
+private struct NewControllersConfirmModifier: ViewModifier {
+    let names: [String]?
+    let onResolve: (_ add: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Add New Controllers",
+                      isPresented: Binding(get: { names != nil },
+                                           set: { if !$0 && names != nil { onResolve(false) } })) {
+            Button("Add") { onResolve(true) }
+            Button("Don't Add", role: .cancel) { onResolve(false) }
+        } message: {
+            let list = names ?? []
+            Text("Discovery found \(list.count) controller\(list.count == 1 ? "" : "s") that aren't in your controller list:\n\n• " +
+                 list.prefix(20).joined(separator: "\n• ") +
+                 (list.count > 20 ? "\n…and \(list.count - 20) more" : "") +
+                 "\n\nAre you sure you want to add them?")
+        }
     }
 }
 
@@ -12887,7 +13920,6 @@ private struct LayoutEditorObjectPropertiesView: View {
     @Environment(SequencerViewModel.self) var viewModel
     let objectName: String
     let summary: [String: Any]
-    let layoutGroups: [String]
     let token: Int
     let commit: (_ key: String, _ value: Any) -> Void
     let onPickFile: (_ key: String, _ accepting: [UTType]) -> Void
@@ -12941,7 +13973,10 @@ private struct LayoutEditorObjectPropertiesView: View {
                         .labelsHidden()
                         .controlSize(.mini)
                 }
-                row("Layout group") { layoutGroupPicker }
+                row("Layout group") {
+                    Text(summary["layoutGroup"] as? String ?? "Default")
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if !((summary["twoPoint"] as? Bool) ?? false) {
@@ -13285,29 +14320,6 @@ private struct LayoutEditorObjectPropertiesView: View {
         )
     }
 
-    private var layoutGroupPicker: some View {
-        Menu {
-            ForEach(layoutGroups, id: \.self) { name in
-                Button {
-                    commit("layoutGroup", name as NSString)
-                } label: {
-                    HStack {
-                        Text(name)
-                        if name == (summary["layoutGroup"] as? String) {
-                            Spacer()
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            Text(summary["layoutGroup"] as? String ?? "Default")
-                .truncationMode(.middle)
-        }
-        .menuStyle(.button)
-        .controlSize(.mini)
-    }
-
     private func doubleVal(_ key: String) -> Double {
         (summary[key] as? NSNumber)?.doubleValue ?? 0.0
     }
@@ -13350,6 +14362,7 @@ private struct LayoutEditorDoubleField: View {
             .keyboardType(.numbersAndPunctuation)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
+            .modifier(CollabLayoutFieldFocus(focused: focused))
             .id(id)
             .onAppear { draft = format(initial) }
             .onChange(of: id) { _, _ in
@@ -13411,6 +14424,7 @@ private struct LayoutEditorIntSpin: View {
                 // without being clipped.
                 .frame(maxWidth: 95)
                 .focused($focused)
+                .modifier(CollabLayoutFieldFocus(focused: focused))
                 .id(id)
                 .onAppear { draft = "\(initial)" }
                 .onChange(of: id) { _, _ in
@@ -13478,6 +14492,7 @@ private struct LayoutEditorDoubleSpin: View {
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 80)
                 .focused($focused)
+                .modifier(CollabLayoutFieldFocus(focused: focused))
                 .id(id)
                 .onAppear { draft = format(initial) }
                 .onChange(of: id) { _, _ in
@@ -13544,6 +14559,7 @@ private struct LayoutEditorStringField: View {
             .multilineTextAlignment(.trailing)
             .textFieldStyle(.roundedBorder)
             .focused($focused)
+            .modifier(CollabLayoutFieldFocus(focused: focused))
             .id(id)
             .onAppear { draft = initial }
             .onChange(of: id) { _, _ in
@@ -14301,7 +15317,7 @@ private struct InlineModelActionBar: View {
     @Environment(SequencerViewModel.self) var viewModel
     let modelName: String
     let summaryToken: Int
-    let onPropertyChange: () -> Void
+    let onSetLocked: (_ locked: Bool) -> Void
     let onRequestDelete: () -> Void
     let onRequestDuplicate: () -> Void
     let onRequestReplace: () -> Void
@@ -14320,21 +15336,10 @@ private struct InlineModelActionBar: View {
         }
     }
 
-    private var locked: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        return (summary["locked"] as? NSNumber)?.boolValue ?? false
-    }
-
-    // Only Single Line / Poly Line models support Swap Start/End
-    // (matches core Model::SupportsSwapStartEnd()).
-    private var supportsSwapStartEnd: Bool {
-        guard let summary = viewModel.document.modelLayoutSummary(modelName) else {
-            return false
-        }
-        let displayAs = (summary["displayAs"] as? String) ?? ""
-        return displayAs == "Single Line" || displayAs == "Poly Line"
+    // Read every tick, not cached: automation and collaboration can change
+    // the lock without bumping `summaryToken`.
+    private var state: XLLayoutActionBarState {
+        viewModel.document.layoutActionBarState(forModel: modelName)
     }
 
     @ViewBuilder
@@ -14343,13 +15348,11 @@ private struct InlineModelActionBar: View {
                                        .screenAnchorPoint(forModel: modelName,
                                                           for: viewModel.document) {
             let anchor = value.cgPointValue
+            let state = self.state
+            let locked = state.contains(.locked)
             HStack(spacing: 6) {
                 Button {
-                    let newLocked = !locked
-                    _ = viewModel.document.setLayoutModelProperty(
-                        modelName, key: "locked",
-                        value: NSNumber(value: newLocked))
-                    onPropertyChange()
+                    onSetLocked(!self.state.contains(.locked))
                 } label: {
                     Label(locked ? "Locked" : "Unlocked",
                           systemImage: locked ? "lock.fill" : "lock.open")
@@ -14390,7 +15393,7 @@ private struct InlineModelActionBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.blue)
 
-                if supportsSwapStartEnd && !locked {
+                if state.contains(.canSwapStartEnd) && !locked {
                     Button {
                         onSwapStartEnd()
                     } label: {
@@ -14589,6 +15592,14 @@ private struct LayoutEditorToolToolbar: View {
             }
             .toggleStyle(.button)
             .controlSize(.small)
+
+            Toggle(isOn: $settings.snapToModels) {
+                Label("Align", systemImage: "align.horizontal.center")
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption2)
+            }
+            .toggleStyle(.button)
+            .controlSize(.small)
         }
     }
 
@@ -14693,6 +15704,34 @@ private struct LayoutEditorCanvasControls: View {
                 }
                 .toggleStyle(.button)
                 .controlSize(.small)
+
+                Toggle(isOn: $settings.snapToModels) {
+                    Text("Align").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+            }
+
+            if settings.is3D {
+                Toggle(isOn: $settings.showViewCube) {
+                    Text("Cube").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+
+                Toggle(isOn: $settings.orthographic) {
+                    Text("Ortho").font(.caption2)
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+
+                if settings.orthographic {
+                    Toggle(isOn: $settings.showAlignGrid) {
+                        Text("Grid").font(.caption2)
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                }
             }
 
             // First-pixel highlight applies in 2D and 3D — keep
@@ -14909,17 +15948,50 @@ struct LayoutEditorWindowRoot: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @State private var suppressed: Bool = false
+    @State private var incomingReviewSheet = false
+    @State private var incomingReviewReport: String?
 
     var body: some View {
         Group {
             if suppressed {
                 Color.black
             } else {
-                LayoutEditorView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    // Someone else sharing the show folder is editing the
+                    // layout or controllers (their presence file).
+                    if let hint = viewModel.presenceHint {
+                        PresenceHintBanner(message: hint)
+                    }
+                    // Someone else's saved changes, brought in or waiting
+                    // for a decision.
+                    if let update = viewModel.showFileUpdate {
+                        ShowFileUpdateBanner(update: update,
+                                             onReview: {
+                                                 if viewModel.reviewIncomingShowChanges() {
+                                                     incomingReviewSheet = true
+                                                 }
+                                             },
+                                             onDismiss: { viewModel.showFileUpdate = nil })
+                    }
+                    if let notice = viewModel.collab.layoutNotice {
+                        CollabLayoutNoticeBanner(notice: notice,
+                                                 onDismiss: { viewModel.collab.layoutNotice = nil })
+                    }
+                    if let msg = viewModel.layoutImportNotice {
+                        FseqSkippedBanner(message: msg) {
+                            viewModel.layoutImportNotice = nil
+                        }
+                    }
+                    LayoutEditorView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .frame(minWidth: 480, minHeight: 360)
+        .modifier(ShowFileMergeFlow(document: viewModel.document,
+                                    showSheet: $incomingReviewSheet,
+                                    report: $incomingReviewReport,
+                                    onFinished: { viewModel.finishIncomingShowChangesReview() }))
         .navigationTitle("Edit Layout")
         .onAppear {
             if viewModel.pendingDetachTokens.remove("layout-editor") != nil {

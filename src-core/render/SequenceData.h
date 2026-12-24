@@ -10,7 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 #include <cstring>
 #include <list>
 #include <memory>
@@ -101,7 +103,14 @@ public:
     SequenceData(const SequenceData&) = delete;  //make sure we cannot "copy" these
     SequenceData &operator=(const SequenceData& rgb) = delete;
 
+    uint64_t _storageNeeded = 0;
+    uint64_t _storageAvailable = 0;
+    std::atomic<uint64_t> _version{ 0 };
+
     void Cleanup();
+    // On success `reserve` is left holding the lock that keeps another init() from
+    // passing its own check until this one's files exist.
+    bool StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve);
     unsigned char *checkBlockPtr(unsigned char *block, size_t sizeRemaining);
     static unsigned char *AllocBlock(size_t requested, size_t &szAllocated, BlockType &bt, bool fileBacked = false);
     static bool ShouldUseFileBacked(size_t totalSize);
@@ -109,7 +118,35 @@ public:
     SequenceData();
     virtual ~SequenceData();
     
-    void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true);
+    // Leaves the object empty (no frames, no channels) when the memory cannot be had,
+    // or on iPad when the temporary files could outgrow the free storage. The space of
+    // files just closed can take a moment to come back: waitForStorage checks again for
+    // just under a second before giving up, so not for the main thread.
+    void init(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool roundto4 = true, bool waitForStorage = false);
+    // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
+    static void SetBlockSizeLimitForTesting(size_t limit);
+    static void SetFileBackedForTesting(bool force);
+    // Free storage init() is told there is, checked on every platform; -1 = ask the system.
+    static void SetFreeStorageForTesting(int64_t bytes);
+    // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
+    // map before the next one fails; -1 = never.
+    static void FailTempFilesForTesting(int opensBeforeFailure, int mapsBeforeFailure);
+    // Zeroes every frame by swapping each file-backed block for a new sparse file at
+    // the same address, so nothing is written and frame pointers stay valid. Returns
+    // false, with the contents unspecified, when the caller has to clear the frames
+    // itself (blocks that are not file-backed, or no temporary file to be had).
+    // Aborts the process rather than leave a block's address range unmapped.
+    bool ZeroFileBackedBlocks();
+    // Successful ZeroFileBackedBlocks calls, process-wide.
+    static std::atomic<uint64_t> fileBackedSwaps;
+    // What the last init() needed and found when storage was too short; otherwise 0.
+    [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
+    [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }
+    // Differs from every earlier value, of any SequenceData, once the contents have
+    // changed: init() and a finished render batch call MarkChanged(), and so must
+    // anything else that fills in the frames. For what is worked out from many frames.
+    [[nodiscard]] uint64_t Version() const { return _version.load(); }
+    void MarkChanged();
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

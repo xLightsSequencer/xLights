@@ -11,11 +11,11 @@
 #include "SubModel.h"
 #include "ModelManager.h"
 #include "ModelGroup.h"
+#include "DMX/DmxChannelNode.h"
 
 #include <log.h>
 
 static const std::string DEFAULT("Default");
-static const std::string STACKED_STRANDS("Stacked Strands");
 
 const std::vector<std::string> SubModel::BUFFER_STYLES{ DEFAULT, KEEP_XY, STACKED_STRANDS };
 
@@ -93,6 +93,17 @@ SubModel::SubModel(Model *newParent, const SubModel* source) :
     aliases = source->GetAliases();
 }
 
+const std::string SubModel::RAW_CHANNELS_BUFFER_STYLE = "DMX Channels";
+
+static bool IsCalibrated(const NodeBaseClassPtr& n) {
+    const auto* ch = dynamic_cast<const DmxChannelNode*>(n.get());
+    return ch != nullptr && DmxChannelNode::IsHeightKind(ch->GetKind());
+}
+
+const std::string& SubModel::GetDmxEffectBufferStyle() const {
+    return std::any_of(Nodes.begin(), Nodes.end(), IsCalibrated) ? RAW_CHANNELS_BUFFER_STYLE : Model::GetDmxEffectBufferStyle();
+}
+
 bool SubModel::IsXYBufferStyle() { return _bufferStyle == KEEP_XY; }
 
 
@@ -126,6 +137,10 @@ const std::string SubModel::AdjustBufferStyle(const std::string &style) const {
 }
 
 void SubModel::GetBufferSize(const std::string &type, const std::string &camera, const std::string &transform, int &BufferWi, int &BufferHi, int stagger) const {
+    if (type == RAW_CHANNELS_BUFFER_STYLE) {
+        Model::GetBufferSize(DEFAULT, camera, transform, BufferWi, BufferHi, stagger);
+        return;
+    }
     std::string ntype = type;
     if (_isRanges && (type == VERT_PER_STRAND || type == HORIZ_PER_STRAND)) {
         if (_vert && (type == HORIZ_PER_STRAND)) {
@@ -135,7 +150,7 @@ void SubModel::GetBufferSize(const std::string &type, const std::string &camera,
             Model::GetBufferSize("Default", camera, "Rotate CC 90", BufferWi, BufferHi, stagger);
             AdjustForTransform(transform, BufferWi, BufferHi);
         } else {
-            Model::GetBufferSize(type, camera, transform, BufferWi, BufferHi, stagger);
+            Model::GetBufferSize("Default", camera, transform, BufferWi, BufferHi, stagger);
         }
     } else if (_isRanges && (type == HORIZ_PER_MODELSTRAND || type == VERT_PER_MODELSTRAND || type == PERMODEL_HORIZ_PER_STRAND || type == PERMODEL_VERT_PER_STRAND)) {
         if (!_vert && (type == HORIZ_PER_MODELSTRAND || type == PERMODEL_HORIZ_PER_STRAND)) {
@@ -145,7 +160,7 @@ void SubModel::GetBufferSize(const std::string &type, const std::string &camera,
             Model::GetBufferSize("Default", camera, "Rotate CC 90", BufferWi, BufferHi, stagger);
             AdjustForTransform(transform, BufferWi, BufferHi);
         } else {
-            Model::GetBufferSize(type, camera, transform, BufferWi, BufferHi, stagger);
+            Model::GetBufferSize("Default", camera, transform, BufferWi, BufferHi, stagger);
         }
     } else if (type == LEGACY_SINGLE_LINE) {
         std::vector<int> vsizes;
@@ -183,6 +198,15 @@ void SubModel::InitRenderBufferNodes(const std::string &type, const std::string 
                                      std::vector<NodeBaseClassPtr> &newNodes, int &BufferWi, int &BufferHi, int stagger, bool deep) const {
     std::string ntype = type;
     int firstNode = newNodes.size();
+    if (type == RAW_CHANNELS_BUFFER_STYLE) {
+        Model::InitRenderBufferNodes(DEFAULT, camera, transform, newNodes, BufferWi, BufferHi, stagger, deep);
+        for (size_t n = firstNode; n < newNodes.size(); ++n) {
+            if (IsCalibrated(newNodes[n])) {
+                newNodes[n] = NodeBaseClassPtr(new DmxChannelNode(*newNodes[n], DmxChannelNode::Kind::Level));
+            }
+        }
+        return;
+    }
     if (_isRanges && (type == VERT_PER_STRAND || type == HORIZ_PER_STRAND)) {
         // these can be optimized as the default for "isRanges" is per strand.  We can use "default" or a simple rotate
         // to avoid re-calculating everything
@@ -245,16 +269,16 @@ void SubModel::InitRenderBufferNodes(const std::string &type, const std::string 
                 int curY = c.bufY;
                 int pos = 0;
                 if (_vert) {
-                    while (curX > 0 && curY > vsizes[curX]) {
-                        pos += vsizes[curX] + 1;
-                        curY -= (vsizes[curX] + 1);
+                    while (curX > 0 && curY > hsizes[curX]) {
+                        pos += hsizes[curX] + 1;
+                        curY -= (hsizes[curX] + 1);
                         --curX;
                     }
                     pos += curY;
                 } else {
-                    while (curY > 0 && curX > hsizes[curY]) {
-                        pos += hsizes[curY] + 1;
-                        curX -= (hsizes[curY] + 1);
+                    while (curY > 0 && curX > vsizes[curY]) {
+                        pos += vsizes[curY] + 1;
+                        curX -= (vsizes[curY] + 1);
                         --curY;
                     }
                     pos += curX;
@@ -343,7 +367,7 @@ void SubModel::CalcRangeXYBufferSize()
     for (auto const& idx : _nodeIdx) {
         // ignore nodes indexes if they are out of range
         if (idx < (int)parent->Nodes.size()) {
-            NodeBaseClass* node = parent->Nodes[idx]->clone();
+            NodeBaseClass* node = parent->CreateSubModelNode(idx);
             _startChannel = (std::min)(_startChannel, node->ActChan);
             _nodeIndexMap[idx] = static_cast<int>(Nodes.size());
             Nodes.push_back(NodeBaseClassPtr(node));
@@ -361,6 +385,9 @@ void SubModel::CalcRangeXYBufferSize()
         int y_size = int(std::ceil(maxy - miny)) + 1;
         SetBufferSize(y_size, x_size);
     }
+
+    //ModelStartChannel is 1 based
+    this->ModelStartChannel = std::to_string(_startChannel + 1);
 }
 
 auto getRange = [](std::string const& a) {
@@ -391,6 +418,11 @@ void SubModel::initRangeXY(std::string const& nodes) {
             }
             start--;
             end--;
+            if (start < 0) {
+                _nodesAllValid = false;
+                start = 0;
+            }
+            end = std::min(end, (int)parent->GetNodeCount() - 1);
             for (int i = start; i <= end; i++) {
                 _nodeIdx.insert(i);
                 _nodeIndexes.push_back(i);
@@ -398,9 +430,23 @@ void SubModel::initRangeXY(std::string const& nodes) {
         }
     }
     _nodeIndexes.push_back(-1);
+}
 
-    //ModelStartChannel is 1 based
-    this->ModelStartChannel = std::to_string(_startChannel + 1);
+bool SubModel::HasDefaultLayout(const DefaultSubModel& d) const
+{
+    return _isRanges && !_vert && _bufferStyle == d.bufferStyle && _ranges == d.lines;
+}
+
+void SubModel::SetRangeLines(const std::vector<std::string>& lines)
+{
+    _ranges = lines;
+    _propertyGridDisplay.clear();
+    for (const auto& l : lines) {
+        if (!_propertyGridDisplay.empty()) {
+            _propertyGridDisplay += ",";
+        }
+        _propertyGridDisplay += l;
+    }
 }
 
 void SubModel::AddDefaultBuffer( std::string const& nodes )
@@ -433,7 +479,7 @@ void SubModel::initDefaultBuffer(const std::string &nodes) {
                     _nodeIndexes.push_back(nn);
                     NodeBaseClass* node;
                     if (_nodeIndexMap.find(nn) == _nodeIndexMap.end()) {
-                        node = parent->Nodes[nn]->clone();
+                        node = parent->CreateSubModelNode(nn);
                         _startChannel = (std::min)(_startChannel, node->ActChan);
                         _nodeIndexMap[nn] = static_cast<int>(Nodes.size());
                         Nodes.push_back(NodeBaseClassPtr(node));
@@ -552,7 +598,7 @@ void SubModel::initSubbufferRange(std::string const& range) {
     
     for (int m = 0; m < nn; m++) {
         if (parent->IsNodeInBufferRange(m, x1, y1, x2, y2)) {
-            NodeBaseClass* node = parent->Nodes[m]->clone();
+            NodeBaseClass* node = parent->CreateSubModelNode(m);
             _startChannel = (std::min)(_startChannel, node->ActChan);
             _nodeIndexMap[m] = static_cast<int>(Nodes.size());
             Nodes.push_back(NodeBaseClassPtr(node));

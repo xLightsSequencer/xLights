@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <string>
 #include <glm/glm.hpp>
 
@@ -37,8 +38,10 @@ public:
 
     bool IsTranslate() const;
     bool IsRotate() const;
-    void FillMotionMatrix(float servo_pos, glm::mat4& motion_matrix);
+    void FillMotionMatrix(float servo_pos, glm::mat4& motion_matrix) const;
     float GetPosition(int channel_value);
+    // Same as GetPosition, but doesn't record the value used for "0 = hold".
+    float GetPositionConst(int channel_value) const;
     bool Is16Bit() const { return _16bit; }
     bool Is2D() const { return is_2d; }
     
@@ -70,10 +73,55 @@ public:
     float GetScaledPivotOffsetZ() const { return pivot_offset_z * offset_scale; }
     
     void GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const;
-    
+
+    // Proportional: a servo, positioned by its channel value between the
+    // limits. Pneumatic: a cylinder on a valve, all the way out while the
+    // channel is at or above half and all the way back (spring return)
+    // below it. Pneumatic Double: separate extend and retract valves; with
+    // neither (or both) open the cylinder stays where it is.
+    enum class Drive { Proportional = 0, Pneumatic = 1, PneumaticDouble = 2 };
+    static Drive DriveFromString(const std::string& s);
+    static const std::string& DriveToString(Drive d);
+    Drive GetDrive() const { return drive; }
+    void SetDrive(Drive d) { drive = d; }
+    bool IsPneumatic() const { return drive != Drive::Proportional; }
+    // 1-based channel of a double-acting cylinder's retract valve; 0 for none.
+    int GetRetractChannel() const { return retract_channel; }
+    void SetRetractChannel(int ch) { retract_channel = ch < 0 ? 0 : ch; }
+    // Proportional: time to move across the whole range between the limits
+    // (ms, 0 = instant). Pneumatic: time for a full stroke out and back.
+    int GetTravelMs() const { return travel_ms; }
+    int GetExtendMs() const { return extend_ms; }
+    int GetRetractMs() const { return retract_ms; }
+    void SetTravelMs(int ms);
+    void SetExtendMs(int ms);
+    void SetRetractMs(int ms);
+    // Full-range moves per ms toward the extended (max) and retracted (min)
+    // ends; 0 = instant.
+    float GetRiseRate() const;
+    float GetFallRate() const;
+    // Cylinders that share a compressor name the same air supply, and Check
+    // Sequence warns when more than `air_max` of them are moving at once
+    // (0 = not checked).
+    const std::string& GetAirSupply() const { return air_supply; }
+    void SetAirSupply(const std::string& s) { air_supply = s; }
+    int GetAirMax() const { return air_max; }
+    void SetAirMax(int n) { air_max = n < 0 ? 0 : n; }
+    // Where the channel data asks the servo or cylinder to be, as a
+    // fraction of the way from the min limit (0) to the max limit (1).
+    // `value(ch)` reads 1-based channel `ch` of the model (0..255). A value
+    // that means "stay where you are" (0 on a proportional servo, no valve
+    // open on a double-acting cylinder) returns `previous`.
+    float TargetFraction(const std::function<int(int ch)>& value, float previous) const;
+    // The servo position (what FillMotionMatrix takes) at fraction `f`.
+    float PositionForFraction(float f) const;
+
 protected:
     
 private:
+    int ClampChannelValue(int channel_value) const;
+    float PositionForValue(int channel_value) const;
+
     enum SERVO_STYLE {
         SERVO_STYLE_TRANSLATEX,
         SERVO_STYLE_TRANSLATEY,
@@ -106,5 +154,13 @@ private:
     bool controller_reverse {false};
     std::string controller_zero {"Hold"};
     std::string controller_dataType {"Scaled"};
+
+    Drive drive {Drive::Proportional};
+    int retract_channel {0};
+    int travel_ms {0};
+    int extend_ms {300};
+    int retract_ms {300};
+    std::string air_supply;
+    int air_max {0};
 };
 

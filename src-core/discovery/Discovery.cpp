@@ -32,6 +32,7 @@
 
 #include "utils/CurlManager.h"
 
+#include "outputs/OutputManager.h"
 #include "utils/ip_utils.h"
 
 #if __has_include(<dns_sd.h>)
@@ -172,7 +173,10 @@ public:
 #elif defined(XL_USE_WINDNS)
     std::shared_ptr<WinMDNSState> state;
     std::shared_ptr<WinMDNSState>* browseCtx = nullptr;
-    std::wstring browseQuery; // backing storage for DNS_SERVICE_BROWSE_REQUEST::QueryName
+    std::wstring browseQuery; // backing storage for browseRequest.QueryName
+    // DnsServiceBrowse keeps using the request until the browse is cancelled, so it
+    // can't be a stack local in the constructor.
+    DNS_SERVICE_BROWSE_REQUEST browseRequest{};
     DNS_SERVICE_CANCEL browseCancel{};
     bool browsing = false;
 #endif
@@ -271,9 +275,12 @@ struct WinMDNSState {
 };
 
 namespace {
+// DnsServiceResolve keeps using the request after returning DNS_REQUEST_PENDING,
+// so it lives here, owned until the completion callback, not on the caller's stack.
 struct WinResolveCtx {
     std::shared_ptr<WinMDNSState> state;
-    std::wstring name; // backing storage for DNS_SERVICE_RESOLVE_REQUEST::QueryName
+    std::wstring name; // backing storage for req.QueryName
+    DNS_SERVICE_RESOLVE_REQUEST req{};
     DNS_SERVICE_CANCEL cancel{};
 };
 
@@ -319,12 +326,11 @@ void WinBrowseCallback(DWORD status, PVOID context, PDNS_RECORD records) {
             auto* ctx = new WinResolveCtx();
             ctx->state = state;
             ctx->name = instance;
-            DNS_SERVICE_RESOLVE_REQUEST req{};
-            req.Version = DNS_QUERY_REQUEST_VERSION1;
-            req.QueryName = const_cast<PWSTR>(ctx->name.c_str());
-            req.pResolveCompletionCallback = WinResolveCallback;
-            req.pQueryContext = ctx;
-            DNS_STATUS s = GetWinDnsApi().resolve(&req, &ctx->cancel);
+            ctx->req.Version = DNS_QUERY_REQUEST_VERSION1;
+            ctx->req.QueryName = const_cast<PWSTR>(ctx->name.c_str());
+            ctx->req.pResolveCompletionCallback = WinResolveCallback;
+            ctx->req.pQueryContext = ctx;
+            DNS_STATUS s = GetWinDnsApi().resolve(&ctx->req, &ctx->cancel);
             if (s != DNS_REQUEST_PENDING && s != ERROR_SUCCESS) {
                 delete ctx; // completion callback will not fire
             }
@@ -358,12 +364,11 @@ BonjourData::BonjourData(const std::string &n, std::function<void(const std::str
         browseQuery += L".local";
     }
     browseCtx = new std::shared_ptr<WinMDNSState>(state);
-    DNS_SERVICE_BROWSE_REQUEST req{};
-    req.Version = DNS_QUERY_REQUEST_VERSION1;
-    req.pBrowseCallback = WinBrowseCallback;
-    req.pQueryContext = browseCtx;
-    req.QueryName = const_cast<PWSTR>(browseQuery.c_str());
-    DNS_STATUS s = api.browse(&req, &browseCancel);
+    browseRequest.Version = DNS_QUERY_REQUEST_VERSION1;
+    browseRequest.pBrowseCallback = WinBrowseCallback;
+    browseRequest.pQueryContext = browseCtx;
+    browseRequest.QueryName = const_cast<PWSTR>(browseQuery.c_str());
+    DNS_STATUS s = api.browse(&browseRequest, &browseCancel);
     browsing = (s == DNS_REQUEST_PENDING || s == ERROR_SUCCESS);
     if (!browsing) {
         delete browseCtx;
@@ -384,8 +389,9 @@ BonjourData::~BonjourData() {
             state->active = false; // make any late resolve callbacks no-ops
         }
         if (browsing) {
-            // After this returns the browse callback is no longer invoked, so it's
-            // safe to release the context holding our shared_ptr to the state.
+            // The final ERROR_CANCELLED callback is delivered before this returns and
+            // none follow, so after it the context holding our shared_ptr to the state,
+            // the request and the cancel handle can all be released.
             GetWinDnsApi().browseCancel(&browseCancel);
         }
     }
@@ -456,7 +462,7 @@ Discovery::~Discovery() {
 
 void Discovery::Close(bool wait) {
     if (wait) {
-        while (CurlManager::INSTANCE.processCurls()) {
+        while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
             _delegate->YieldToUI();
         }
     }
@@ -482,7 +488,7 @@ Discovery::CurlData::~CurlData() {
 
 void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
     auto logger = spdlog::get("curl");
-    std::string furl = "http://" + host + url;
+    std::string furl = "http://" + ip_utils::WebHost(host) + url;
     Discovery::CurlData *data = https[host];
     if (data == nullptr) {
         https[host] = new Discovery::CurlData();
@@ -513,7 +519,7 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
 
         logger->info("    Discovery CURL Callback - URL: {}  Host: {}  RC: {}    Size: {}", furl.c_str(), hostDesc.c_str(), rc, cpd ? cpd->resp.size() : -1);
         if (rc == 401) {
-            if (HandleAuth(host, c, authStatus) || authStatus != data->authStatus) {
+            if (HandleAuth(host, c, authStatus) || (authStatus != data->authStatus && data->authStatus != 3)) {
                 data->urls.erase(furl);
                 AddCurl(host, url, [callback, furl](int rc, const std::string &buffer, const std::string &errorBuffer) {
                     return callback(rc, buffer, errorBuffer);
@@ -531,6 +537,9 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
 bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStatus) {
     // we need to authenticate and redo
     Discovery::CurlData *data = https[host];
+    if (data->authStatus == 3) {
+        return false;
+    }
     if (origAuthStatus != 0) {
         // still 401 so password must not be correct, remove it and re-prompt
         data->authStatus = 0;
@@ -546,24 +555,36 @@ bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStat
             if (_delegate->GetStoredPassword(host, username, password)) {
                 if (!password.empty()) {
                     data->authStatus = 2;
-                    CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                    CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                     //redo
                     handled = true;
                 }
             }
         }
-        if (!handled) {
+        if (!handled && host == "localhost") {
+            // localhost is always probed in case FPP runs on this machine; other local
+            // web servers (e.g. AdGuard Home) answer 401 and must not trigger a prompt
+            spdlog::get("curl")->info("    Discovery - localhost requires authentication, skipping");
+            data->authStatus = 3;
+        } else if (!handled) {
             std::string username = "admin";
             std::string password;
             bool savePassword = false;
-            if (_delegate->PromptForPassword(ip, username, password, savePassword)) {
+            // the modal prompt must not eat into the discovery time budget
+            uint64_t promptStart = GetCurrentTimeMillis();
+            bool ok = _delegate->PromptForPassword(ip, username, password, savePassword);
+            uint64_t now = GetCurrentTimeMillis();
+            discoveryFinishTime += now - promptStart;
+            if (ok) {
                 if (savePassword) {
                     _delegate->StorePassword(ip, username, password);
                 }
-                CurlManager::INSTANCE.setHostUsernamePassword(host, username, password);
+                CurlManager::INSTANCE.setHostUsernamePassword(ip_utils::WebHost(host), username, password);
                 handled = true;
-                discoveryFinishTime = GetCurrentTimeMillis() + 10000L;
+                discoveryFinishTime = std::max(discoveryFinishTime, now + 10000L);
                 data->authStatus = 1;
+            } else {
+                data->authStatus = 3;
             }
         }
         CurlManager::INSTANCE.setProcessCallbacks(true);
@@ -700,6 +721,62 @@ DiscoveredData *Discovery::FindByUUID(const std::string &uuid, const std::string
     return nullptr;
 }
 
+
+std::string Discovery::UsableUUID(const std::string &uuid) {
+    std::string u = Trim(uuid);
+    if (Lower(u) == "unknown") {
+        return "";
+    }
+    return u;
+}
+
+ControllerEthernet *Discovery::MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged) {
+    if (discovered == nullptr || discovered->controller == nullptr || _outputManager == nullptr) {
+        return nullptr;
+    }
+    const std::string uuid = UsableUUID(discovered->uuid);
+    if (uuid.empty()) {
+        return nullptr;
+    }
+    ControllerEthernet *found = discovered->controller;
+    found->SetUUID(uuid);
+
+    // A device answering on several addresses (wifi and wired) cannot say which
+    // one the configured controller should use.
+    for (auto r : results) {
+        if (r != discovered && r->controller != nullptr && r->ip != discovered->ip && UsableUUID(r->uuid) == uuid) {
+            return nullptr;
+        }
+    }
+
+    auto atIp = _outputManager->GetControllers(found->GetIP());
+    atIp.remove(found);
+    if (!atIp.empty()) {
+        if (atIp.size() == 1 && atIp.front()->GetUUID().empty()) {
+            atIp.front()->SetUUID(uuid);
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return nullptr;
+    }
+
+    for (auto c : _outputManager->GetControllers()) {
+        auto eth = dynamic_cast<ControllerEthernet*>(c);
+        if (eth == nullptr || eth == found || eth->GetUUID() != uuid) {
+            continue;
+        }
+        if (!ip_utils::IsValidHostname(eth->GetIP()) && eth->GetIP() != found->GetIP()) {
+            spdlog::info("Discovery: {} ({}) moved from {} to {}", eth->GetName(), uuid, eth->GetIP(), found->GetIP());
+            eth->SetIP(found->GetIP());
+            if (configuredChanged != nullptr) {
+                *configuredChanged = true;
+            }
+        }
+        return eth;
+    }
+    return nullptr;
+}
 
 DiscoveredData* Discovery::DetectControllerType(const std::string &ip, const std::string &proxy, const std::string &htmlBuffer) {
 #ifndef EXCLUDENETWORKUI
@@ -856,19 +933,20 @@ void Discovery::Discover() {
     auto endBroadcastTime = curMs + 1000l;
     discoveryFinishTime = curMs + 5000L; // Start with 5 seconds max
     bool running = CurlManager::INSTANCE.processCurls();
-    uint8_t buffer[1500];
+    // one spare byte so every datagram is NUL terminated: the callbacks read it as a C string
+    uint8_t buffer[1501];
     finished = false;
     uint32_t instanceCount = 0;
     while ((running || (curMs < endBroadcastTime))
            && (curMs < discoveryFinishTime)){
-        memset(buffer, 0x00, sizeof(buffer));
         int readSize = 0;
         //first check to see if any of the socket have received data
         for (const auto& dg : datagrams) {
             for (auto* sock : dg->sockets) {
                 while (sock->WaitForData(0)) {
                     std::string fromIP;
-                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer), &fromIP);
+                    memset(buffer, 0x00, sizeof(buffer));
+                    readSize = sock->ReceiveFrom(buffer, sizeof(buffer) - 1, &fromIP);
                     if (readSize <= 0) break;
                     for (auto &cb : dg->callbacks) {
                         cb(buffer, readSize, fromIP);

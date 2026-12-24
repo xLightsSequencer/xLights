@@ -33,9 +33,21 @@ class DmxColorAbilityCMY;
 class DmxColorAbilityRGB;
 class DmxColorAbilityWheel;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxImage;
 class DmxFloodArea;
 class DmxFloodlight;
+class DmxFountain;
+class DmxColdSpark;
+class DmxFlame;
+class DmxCO2;
+class DmxSmoke;
+class DmxSnow;
+class DmxBubble;
+class DmxLightBar;
+class DmxEmitter;
 class DmxGeneral;
 class DmxMotor;
 class DmxPresetAbility;
@@ -43,6 +55,10 @@ class DmxShutterAbility;
 class Mesh;
 class ModelGroup;
 class Servo;
+
+namespace XModelFiles {
+class Packer;
+}
 
 class BaseSerializingVisitor : public BaseObjectVisitor {
 public:
@@ -105,6 +121,14 @@ public:
     void Visit(const WreathModel& model) override;
     void Visit(const DmxFloodArea& model) override;
     void Visit(const DmxFloodlight& model) override;
+    void Visit(const DmxFountain& model) override;
+    void Visit(const DmxColdSpark& model) override;
+    void Visit(const DmxFlame& model) override;
+    void Visit(const DmxCO2& model) override;
+    void Visit(const DmxSmoke& model) override;
+    void Visit(const DmxSnow& model) override;
+    void Visit(const DmxBubble& model) override;
+    void Visit(const DmxLightBar& model) override;
     void Visit(const DmxGeneral& model) override;
     void Visit(const DmxMovingHeadAdv& model) override;
     void Visit(const DmxMovingHead& model) override;
@@ -135,11 +159,18 @@ public:
     // Attribute-collecting helper — public so callers can add super-string colours
     void AddSuperStrings(const Model& model, AttrCollector& attrs);
 
+    // While exporting, file references are packed into the document instead
+    // of written as paths (see XModelFiles). The packer outlives the visitor.
+    void SetFilePacker(XModelFiles::Packer* p) { packer = p; }
+    // Writes the files packed since the last call, inside the open element.
+    void WriteEmbeddedFiles();
+
 protected:
     explicit BaseSerializingVisitor(bool exporting = false) : forExport(exporting) {}
     ~BaseSerializingVisitor() override = default;
 
     bool forExport;
+    XModelFiles::Packer* packer = nullptr;
 
     // File references are stored relative to the show/media folder that contains
     // them, except when exporting, where the document must stand alone.
@@ -154,6 +185,7 @@ protected:
     // Attribute-collecting helpers
     // ---------------------------------------------------------------------------
     void AddBaseObjectAttributes(const BaseObject& base, AttrCollector& attrs);
+    void AddObjectId(const std::string& id, AttrCollector& attrs) const;
     void AddCommonModelAttributes(const Model& model, AttrCollector& attrs);
 
     void AddModelScreenLocationAttributes(const BaseObject& base, AttrCollector& attrs);
@@ -171,7 +203,11 @@ protected:
     void AddPresetAbilityAttributes(const DmxPresetAbility* presets, AttrCollector& attrs);
     void AddShutterAbilityAttributes(const DmxShutterAbility* shutter, AttrCollector& attrs);
     void AddDimmerAbilityAttributes(const DmxDimmerAbility* dimmer, AttrCollector& attrs);
+    void AddOpticsAbilityAttributes(const DmxOpticsAbility* optics, AttrCollector& attrs);
+    void AddGoboAbilityAttributes(const DmxGoboAbility* gobo, AttrCollector& attrs);
+    void AddPrismAbilityAttributes(const DmxPrismAbility* prism, AttrCollector& attrs);
     void AddDmxModelAttributes(const DmxModel& dmx_model, AttrCollector& attrs);
+    void AddDmxEmitterAttributes(const DmxEmitter& model, AttrCollector& attrs);
     // Note: AddDmxMovingHeadCommAttributes collects ONLY parent-level attributes.
     // Motor child elements must be written separately in the Visit method.
     void AddDmxMovingHeadCommAttributes(const DmxMovingHeadComm& model, AttrCollector& attrs);

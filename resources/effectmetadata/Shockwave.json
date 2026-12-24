@@ -1,5 +1,6 @@
 {
     "effectName": "Shockwave",
+    "summary": "An expanding ring that grows outward from a centre point, changing size and thickness as it goes, in the palette colours.",
     "properties": [
         {
             "id": "Shockwave_CenterX",

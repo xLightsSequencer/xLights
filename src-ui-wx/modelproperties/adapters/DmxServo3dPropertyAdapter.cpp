@@ -13,6 +13,7 @@
 #include <wx/propgrid/editors.h>
 #include <wx/msgdlg.h>
 
+#include "app-shell/Collaboration.h"
 #include "DmxServo3dPropertyAdapter.h"
 #include "../helpers/DmxAbilityPropertyHelpers.h"
 #include "../helpers/DmxComponentPropertyHelpers.h"
@@ -35,6 +36,10 @@ public:
     virtual bool DoShowDialog(wxPropertyGrid* propGrid,
                               wxPGProperty* WXUNUSED(property)) override
     {
+        CollabLayoutEditLock collabLock(m_model, "DMX setup", propGrid);
+        if (!collabLock.Granted()) {
+            return false;
+        }
         ServoConfigDialog dlg(propGrid);
 
         dlg.CheckBox_16bits->SetValue(m_model->Is16Bit());
@@ -70,6 +75,7 @@ public:
             }
             if (changed) {
                 m_model->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo3d::ServoConfigDialogAdapter");
+                m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_PROPERTYGRID, "DmxServo3d::ServoConfigDialogAdapter");
@@ -143,7 +149,7 @@ void DmxServo3dPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
 
     for (int i = 0; i < num_servos; ++i) {
         ControllerCaps* caps = _servo3d.GetControllerCaps();
-        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM());
+        DmxComponentPropertyHelpers::AddServoProperties(grid, *_servo3d.GetServo(i), _servo3d.IsPWMProtocol() && caps != nullptr && caps->SupportsPWM(), true);
     }
 
     for (int i = 0; i < _servo3d.GetNumStatic(); ++i) {

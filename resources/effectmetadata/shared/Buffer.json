@@ -1,5 +1,10 @@
 {
     "effectName": "Buffer",
+    "summary": "How every effect is laid onto the model: render style (how the model's pixels map to the effect's grid), transformation, blur, persistence, a sub-buffer, and roto-zoom (rotate, zoom and pivot).",
+    "clientNotes": [
+        "Render styles depend on the model (pass 'row' to list them); B_CHOICE_PerPreviewCamera matters only for the 'Per Preview' styles, B_SPINCTRL_BufferStagger only for a group's stacked styles.",
+        "Z Rotation (B_SLIDER_Rotation) is a percentage of a full turn (0-100); X and Y Rotation are degrees (0-360)."
+    ],
     "prefix": "B_",
     "properties": [
         {
@@ -9,7 +14,8 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "UI-only 'Reset panel when changing effects' checkbox, NOT serialized. Persisted to wxConfig under xLightsResetBufferPanel by the subclass."
+            "description": "UI-only 'Reset panel when changing effects' checkbox, NOT serialized. Persisted to wxConfig under xLightsResetBufferPanel by the subclass.",
+            "serializedSettings": []
         },
         {
             "id": "BufferStyle",
@@ -21,6 +27,7 @@
                 "Per Preview",
                 "As Pixel"
             ],
+            "dynamicOptions": "bufferStyles",
             "default": "Default",
             "expandToFill": true,
             "suppressIfDefault": true,
@@ -100,7 +107,17 @@
             "fullWidth": true,
             "growable": true,
             "default": "",
-            "description": "Interactive sub-buffer rectangle picker (SubBufferPanel widget). Serialized as B_CUSTOM_SubBuffer. Built by the subclass because the widget instance is reused for live preview. 'growable: true' makes its tab-page row stretch to fill remaining vertical space, matching the legacy BufferPanel layout where the preview absorbed all available height."
+            "description": "Interactive sub-buffer rectangle picker (SubBufferPanel widget). Serialized as B_CUSTOM_SubBuffer. Built by the subclass because the widget instance is reused for live preview. 'growable: true' makes its tab-page row stretch to fill remaining vertical space, matching the legacy BufferPanel layout where the preview absorbed all available height.",
+            "serializedSettings": [
+                {
+                    "key": "B_CUSTOM_SubBuffer",
+                    "label": "Sub-buffer",
+                    "type": "string",
+                    "control": "subbuffer",
+                    "default": "",
+                    "description": "Render into part of the model only. Fields joined by a lowercase 'x': left x bottom x right x top [x centre-x-offset x centre-y-offset], each a percentage of the buffer (left/bottom -100..99, right/top 1..200, offsets -100..100), e.g. \"0x0x50x100\" = left half, \"25x25x75x75\" = middle. Empty = the whole buffer. A field may instead be a value curve string to animate it."
+                }
+            ]
         },
         {
             "id": "RotoZoomPreset",
@@ -109,7 +126,8 @@
             "controlType": "custom",
             "fullWidth": true,
             "default": "",
-            "description": "Roto-Zoom preset dropdown: blank (idle), 'None - Reset', '1 Rev CW', '1 Rev CCW', 'Explode', 'Collapse', 'Explode + Spin CW', 'Shake', 'Spin CW Accelerate'. Blank is the resting state so the user can actively select 'None - Reset' to trigger a reset. NOT serialized — applies preset values to other sliders and resets selection to blank. UI-only."
+            "description": "Roto-Zoom preset dropdown: blank (idle), 'None - Reset', '1 Rev CW', '1 Rev CCW', 'Explode', 'Collapse', 'Explode + Spin CW', 'Shake', 'Spin CW Accelerate'. Blank is the resting state so the user can actively select 'None - Reset' to trigger a reset. NOT serialized — applies preset values to other sliders and resets selection to blank. UI-only.",
+            "serializedSettings": []
         },
         {
             "id": "Rotation",
@@ -303,6 +321,6 @@
         "Z Rotation is 0-100 (percentage of turn) while X/Y Rotation are 0-360 degrees — this asymmetry is intentional and preserved from the legacy panel.",
         "SLIDER_Zoom and SLIDER_Rotations are stored with divisor 10: the UI shows 1.0x / 0.0 rotations while the int value is 10 / 0.",
         "The Roto-Zoom preset dropdown is NOT serialized — selecting an entry writes preset values into the other Roto-Zoom sliders and VCs, then resets itself to blank. Handled as a subclass custom.",
-        "SubBufferPanel is a live-preview rectangle editor; serialized as B_CUSTOM_SubBuffer with a compact 'x1 y1 x2 y2' string."
+        "SubBufferPanel is a live-preview rectangle editor; serialized as B_CUSTOM_SubBuffer: up to six fields joined by a lowercase 'x' (left x bottom x right x top x centre-x offset x centre-y offset, percentages; e.g. '0x0x50x100'), any of which may be a value curve string (SubBufferSpec::Parse in PixelBuffer.cpp)."
     ]
 }

@@ -904,6 +904,11 @@ xlGraphicsContext* xlVulkanGraphicsContext::Scale(float w, float h, float z) {
     frameDataChanged = true;
     return this;
 }
+xlGraphicsContext* xlVulkanGraphicsContext::SetProjection(const glm::mat4& m) {
+    frameData.MVP = m;
+    frameDataChanged = true;
+    return this;
+}
 xlGraphicsContext* xlVulkanGraphicsContext::SetCamera(const glm::mat4& m) {
     frameData.MVP = frameData.MVP * m;
     viewMatrix = viewMatrix * m;
@@ -1068,6 +1073,28 @@ xlGraphicsContext* xlVulkanGraphicsContext::drawTriangles(xlVertexColorAccumulat
     }
     return drawPrimitive(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, vac, start, count);
 }
+xlGraphicsContext* xlVulkanGraphicsContext::drawAdditiveTriangles(xlVertexColorAccumulator* vac, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0) {
+        return this;
+    }
+    if (frameData.renderType != VkRenderTypeNormal) {
+        frameData.renderType = VkRenderTypeNormal;
+        frameDataChanged = true;
+    }
+    const bool wasBlending = blending;
+    blending = true;
+    const bool ok = setPipeline(VulkanPipelineCache::ShaderSet::MultiColorAdditive, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, false);
+    blending = wasBlending;
+    if (!ok || !((xlVulkanVertexColorAccumulator*)vac)->bind(this, cmd)) {
+        return this;
+    }
+    pushFrameData();
+    int ct = drawCount(vac->getCount(), start, count);
+    if (ct > 0) {
+        vkCmdDraw(cmd, ct, 1, start, 0);
+    }
+    return this;
+}
 xlGraphicsContext* xlVulkanGraphicsContext::drawTriangleStrip(xlVertexColorAccumulator* vac, int start, int count) {
     if (frameData.renderType != VkRenderTypeNormal) {
         frameData.renderType = VkRenderTypeNormal;
@@ -1217,6 +1244,43 @@ xlGraphicsContext* xlVulkanGraphicsContext::drawTexture(xlVertexTextureAccumulat
     pushFrameData();
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, cache->getPipelineLayout(), 0, 1, &txt->descriptorSet, 0, nullptr);
     vkCmdDraw(cmd, vac->getCount(), 1, 0, 0);
+    return this;
+}
+
+bool xlVulkanGraphicsContext::supportsProcedural(xlProceduralKind kind) const {
+    return kind == xlProceduralKind::Flame || kind == xlProceduralKind::Fireball || kind == xlProceduralKind::Vapor;
+}
+
+xlGraphicsContext* xlVulkanGraphicsContext::drawProcedural(xlProceduralKind kind, xlVertexTextureAccumulator* vac, const xlProceduralParams& params, int start, int count) {
+    if (vac == nullptr || vac->getCount() == 0 || !supportsProcedural(kind)) {
+        return this;
+    }
+    int c = count < 0 ? (int)vac->getCount() - start : count;
+    if (c <= 0) {
+        return this;
+    }
+    const auto set = kind == xlProceduralKind::Fireball ? VulkanPipelineCache::ShaderSet::Fireball
+                     : kind == xlProceduralKind::Vapor  ? VulkanPipelineCache::ShaderSet::Vapor
+                                                         : VulkanPipelineCache::ShaderSet::Flame;
+    if (!setPipeline(set, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)) {
+        return this;
+    }
+    if (!((xlVulkanVertexTextureAccumulator*)vac)->bind(this, cmd)) {
+        return this;
+    }
+    // flame.frag reads its parameters from the shared push-constant block's
+    // per-draw fields; put the point settings back afterwards.
+    const VulkanFrameData saved = frameData;
+    frameData.fragmentColor = { params.tint.red / 255.0f, params.tint.green / 255.0f, params.tint.blue / 255.0f, params.tint.alpha / 255.0f };
+    frameData.brightness = params.intensity;
+    frameData.pointSize = params.time;
+    frameData.pointSmoothMin = params.seed;
+    frameData.pointSmoothMax = params.aspect;
+    frameDataChanged = true;
+    pushFrameData();
+    vkCmdDraw(cmd, c, 1, start, 0);
+    frameData = saved;
+    frameDataChanged = true;
     return this;
 }
 

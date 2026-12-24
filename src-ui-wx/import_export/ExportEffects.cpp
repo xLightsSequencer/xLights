@@ -32,7 +32,7 @@
 
 // --- Extracted from xLightsMain.cpp ---
 
-void xLightsFrame::ExportModels(wxString const& filename)
+bool xLightsFrame::ExportModels(wxString const& filename, std::string* error)
 {
     // make sure everything is up to date
     if (Notebook1->GetSelection() != LAYOUTTAB) {
@@ -41,17 +41,31 @@ void xLightsFrame::ExportModels(wxString const& filename)
     RecalcModels();
 
     if (!::ExportModels(filename.ToStdString(), AllModels, _outputManager)) {
-        DisplayError("Unable to create Spreadsheet. Usually a permissions error.");
+        const std::string msg = "Unable to create Spreadsheet " + filename.ToStdString() + ". Usually a permissions error.";
+        spdlog::error("{}", msg);
+        if (error != nullptr) {
+            *error = msg;
+        } else {
+            DisplayError(msg);
+        }
+        return false;
     }
+    return true;
 }
 
 
-void xLightsFrame::ExportEffects(wxString const& filename)
+void xLightsFrame::ExportEffects(wxString const& filename, std::string* error)
 {
     wxFile f(filename);
 
     if (!f.Create(filename, true) || !f.IsOpened()) {
-        DisplayError(wxString::Format("Unable to create file %s. Error %d\n", filename, f.GetLastError()).ToStdString(), this);
+        const std::string msg = wxString::Format("Unable to create file %s. Error %d\n", filename, f.GetLastError()).ToStdString();
+        spdlog::error("{}", msg);
+        if (error != nullptr) {
+            *error = msg;
+            return;
+        }
+        DisplayError(msg, this);
         return;
     }
 

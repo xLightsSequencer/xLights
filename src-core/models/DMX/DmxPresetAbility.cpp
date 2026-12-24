@@ -16,7 +16,7 @@
 #include "../Node.h"
 #include "Color.h"
 
-void DmxPresetAbility::AddPreset(uint8_t chan, uint8_t val, const std::string& desc)
+void DmxPresetAbility::AddPreset(uint16_t chan, uint8_t val, const std::string& desc)
 {
     _presets.emplace_back(chan, val, desc);
 }
@@ -63,7 +63,7 @@ void DmxPresetAbility::SetNodeNames(std::vector<std::string>& names) const
 {
     for (auto const& pre : _presets) {
 
-        if (0 != pre.DMXChannel && pre.DMXChannel < names.size() && !pre.Description.empty()) {
+        if (0 != pre.DMXChannel && pre.DMXChannel <= names.size() && !pre.Description.empty()) {
             names[pre.DMXChannel - 1] = pre.Description;
         }
     }

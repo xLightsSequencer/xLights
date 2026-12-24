@@ -40,6 +40,8 @@ enum class AUDIOSAMPLETYPE {
     STEM_OTHER,   // A8: everything-else stem from HTDemucs
     STEM_VOCALS,  // A8: ML-isolated vocals from HTDemucs (full separation,
                   //     not to be confused with the M/S trick above)
+    STEM_GUITAR,  // 6-stem model (htdemucs_6s) only
+    STEM_PIANO,   // 6-stem model (htdemucs_6s) only
     ANY
 };
 
@@ -69,7 +71,9 @@ public:
     std::vector<float> notes;
 };
 
-class AudioManager {
+// Shared so that work on another thread can keep the track alive (shared_from_this) while the
+// sequence closes or replaces it.
+class AudioManager : public std::enable_shared_from_this<AudioManager> {
     std::shared_timed_mutex _mutex;
     std::shared_timed_mutex _mutexAudioLoad;
     long _loadedData = 0;
@@ -86,7 +90,9 @@ class AudioManager {
     int _extra = 0;
     std::string _resultMessage;
     int _state = 0;
-    float* _data[2]; // audio data
+    float* _data[2]; // the track as decoded; never written to after loading
+    // What SwitchTo selected, for the readers that follow the selection. Null while that is RAW.
+    float* _selected[2] = { nullptr, nullptr };
     uint8_t* _pcmdata = nullptr;
     long _pcmdatasize = 0;
     std::string _title;
@@ -117,12 +123,15 @@ class AudioManager {
     float _classifyGateTimeStep = 1.0f;
     // A8: cached output of the HTDemucs stem separator. Set via
     // `SetStemData` and consumed by
-    // `EnsureFilteredAudioData(STEM_*)`. All eight vectors must be
-    // the same length (the track's sample count).
+    // `EnsureFilteredAudioData(STEM_*)`. All non-empty vectors must be
+    // the same length (the track's sample count). Guitar/piano are
+    // empty unless the 6-stem model produced them.
     std::vector<float> _stemDrumsL, _stemDrumsR;
     std::vector<float> _stemBassL, _stemBassR;
     std::vector<float> _stemOtherL, _stemOtherR;
     std::vector<float> _stemVocalsL, _stemVocalsR;
+    std::vector<float> _stemGuitarL, _stemGuitarR;
+    std::vector<float> _stemPianoL, _stemPianoR;
     mutable int _sdlid = 0;
     bool _ok = false;
     std::string _hash;
@@ -139,6 +148,15 @@ class AudioManager {
     void SetLoadedData(long pos);
 
     void NormaliseFilteredAudioData(FilteredAudioData* fad);
+    void FreeFilteredAudioData(FilteredAudioData* fad);
+    void FreeSelected();
+    void EvictFiltered(const std::function<bool(AUDIOSAMPLETYPE)>& evict);
+    static int UsableHighNote(int lowNote, int highNote);
+    FilteredAudioData* FindRaw() const;
+    FilteredAudioData* FindFiltered(AUDIOSAMPLETYPE type, int lowNote, int highNote) const;
+    float* SelectedData(int channel) const {
+        return _selected[channel] ? _selected[channel] : _data[channel];
+    }
 
 public:
     static double MidiToFrequency(int midi);
@@ -218,6 +236,8 @@ public:
     float GetRawLeftData(long offset);
     void SwitchTo(AUDIOSAMPLETYPE type, int lowNote = 0, int highNote = 127);
     void GetLeftDataMinMax(long start, long end, float& minimum, float& maximum, AUDIOSAMPLETYPE type = AUDIOSAMPLETYPE::ANY, int lowNote = -1, int highNote = -1, float* rms = nullptr);
+    // Valid only until the next SwitchTo or SetStepBlock, which can free the buffer. The raw
+    // pointers below stay valid for as long as the AudioManager does.
     float* GetFilteredRightDataPtr(long offset);
     float* GetFilteredLeftDataPtr(long offset);
     float* GetRawRightDataPtr(long offset);
@@ -237,20 +257,32 @@ public:
         return _polyphonicTranscriptionDone;
     };
 
+    // An entry other than RAW is freed when something replaces it: another CUSTOM range,
+    // SetStemData or SetClassifyGate. Where another thread can do that, hold LockFilteredAudio
+    // from before the lookup until done with the samples.
     FilteredAudioData* GetFilteredAudioData(AUDIOSAMPLETYPE type, int lowNote, int highNote);
+    [[nodiscard]] std::unique_lock<std::recursive_mutex> LockFilteredAudio() const {
+        return std::unique_lock<std::recursive_mutex>(_filteredMutex);
+    }
 
     // A8: drop in the output of `StemSeparator::SeparateStems` so
     // the filter cache can serve it through `AUDIOSAMPLETYPE::
-    // STEM_{DRUMS,BASS,OTHER,VOCALS}`. Each vector holds a full-track
-    // mono signal; stereo is reconstructed from the L/R pairs. Any
-    // stale STEM_* cache entries are evicted so subsequent
+    // STEM_{DRUMS,BASS,OTHER,VOCALS,GUITAR,PIANO}`. Each vector holds a
+    // full-track mono signal; stereo is reconstructed from the L/R pairs.
+    // Any stale STEM_* cache entries are evicted so subsequent
     // `EnsureFilteredAudioData(STEM_X)` rebuilds from the new data.
-    // Pass empty vectors (or all-zero-length) to clear.
-    void SetStemData(const std::vector<float>& drumsL, const std::vector<float>& drumsR,
-                      const std::vector<float>& bassL, const std::vector<float>& bassR,
-                      const std::vector<float>& otherL, const std::vector<float>& otherR,
-                      const std::vector<float>& vocalsL, const std::vector<float>& vocalsR);
+    // Pass empty vectors (or all-zero-length) to clear. Guitar/piano
+    // stay empty for 4-stem separations.
+    // Takes the vectors by value: a full song's stems are hundreds of MB, so
+    // callers std::move them in rather than holding a second copy.
+    void SetStemData(std::vector<float> drumsL, std::vector<float> drumsR,
+                      std::vector<float> bassL, std::vector<float> bassR,
+                      std::vector<float> otherL, std::vector<float> otherR,
+                      std::vector<float> vocalsL, std::vector<float> vocalsR,
+                      std::vector<float> guitarL = {}, std::vector<float> guitarR = {},
+                      std::vector<float> pianoL = {}, std::vector<float> pianoR = {});
     bool HasStemData() const { return !_stemDrumsL.empty(); }
+    bool HasSixStemData() const { return !_stemGuitarL.empty(); }
 
     // Write the currently selected audio (whatever AUDIOSAMPLETYPE
     // the most recent SwitchTo landed on — RAW, STEM_VOCALS, a
@@ -285,7 +317,7 @@ public:
     // Lazy variant of `GetFilteredAudioData` — if the cache doesn't
     // already hold an entry matching `type`/`lowNote`/`highNote` it
     // builds one (same factory logic as `SwitchTo`) and returns it.
-    // Unlike `SwitchTo`, this does NOT overwrite `_pcmdata`/`_data`
+    // Unlike `SwitchTo`, this does NOT change `_pcmdata`/`_selected`
     // — it leaves playback untouched. Safe to call from the iPad
     // waveform bridge where we want filtered samples for display
     // only. Returns nullptr if the track isn't loaded yet.

@@ -54,7 +54,7 @@ enum MOTION_LINK {
 };
 
 DmxServo3d::DmxServo3d(const ModelManager &manager)
-    : DmxModel(manager)
+    : DmxServoBase(manager)
 {
     DisplayAs = DisplayAsType::DmxServo3d;
     for (int i = 0; i < SUPPORTED_SERVOS; ++i) {
@@ -231,6 +231,7 @@ void DmxServo3d::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext*
         return;
 
     screenLocation.PrepareToDraw(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     screenLocation.UpdateBoundingBox(Nodes);
     if (boundingBox) {
         boundingBox[0] = -0.5;
@@ -347,49 +348,62 @@ std::list<std::string> DmxServo3d::CheckModelSettings()
         if (it->GetChannel() > nodeCount) {
             res.push_back(fmt::format("    ERR: Model {} servo {} is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetChannel(), nodeCount));
         }
+        if (it->GetDrive() == Servo::Drive::PneumaticDouble) {
+            if (it->GetRetractChannel() <= 0) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} is a double-acting cylinder but has no retract channel.", GetName(), i));
+            } else if (it->GetRetractChannel() > nodeCount) {
+                res.push_back(fmt::format("    ERR: Model {} servo {} retract valve is assigned to channel {} but the model only has {} channels.", GetName(), i, it->GetRetractChannel(), nodeCount));
+            }
+        }
         i++;
     }
 
+    res.splice(res.end(), CheckServoSubModels());
     res.splice(res.end(), Model::CheckModelSettings());
     return res;
 }
 
-void DmxServo3d::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active)
+std::vector<const Mesh*> DmxServo3d::GetMeshes() const
 {
-    // crash protection
+    std::vector<const Mesh*> res;
+    for (int i = 0; i < num_static && i < (int)static_meshs.size(); ++i) {
+        if (static_meshs[i]) {
+            res.push_back(static_meshs[i].get());
+        }
+    }
+    for (int i = 0; i < num_motion && i < (int)motion_meshs.size(); ++i) {
+        if (motion_meshs[i]) {
+            res.push_back(motion_meshs[i].get());
+        }
+    }
+    return res;
+}
+
+bool DmxServo3d::HasValidServoSetup() const
+{
     int min_channels = num_servos * (_16bit ? 2 : 1);
     if (min_channels > (int)Nodes.size()) {
-        DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
-        return;
+        return false;
     }
     for (const auto& it : servos) {
         if (it->GetChannel() > (int)Nodes.size()) {
-            DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
-            return;
+            return false;
         }
     }
+    return true;
+}
 
-    float servo_pos[SUPPORTED_SERVOS] = { 0.0f };
+void DmxServo3d::ComputeMotionMatrices(const float* servo_pos, glm::mat4* own, glm::mat4* carried) const
+{
     glm::mat4 Identity = glm::mat4(1.0f);
     glm::mat4 servo_matrix[SUPPORTED_SERVOS];
-    glm::mat4 motion_matrix[SUPPORTED_SERVOS];
 
-    // Draw Static Meshs
-    for (int i = 0; i < num_static; ++i) {
-        static_meshs[i]->Draw(this, preview, sprogram, tprogram, Identity, Identity, i < num_motion ? !motion_meshs[i]->GetExists(this, ctx) : false, 0, 0, 0, false, false);
+    for (int i = 0; i < SUPPORTED_SERVOS; ++i) {
+        own[i] = Identity;
+        carried[i] = Identity;
     }
-
-    // Get servo positions and fill motion matrices
     for (int i = 0; i < (int)servos.size(); ++i) {
-        if (servos[i]->GetChannel() > 0 && active) {
-            servo_pos[i] = servos[i]->GetPosition(GetChannelValue(servos[i]->GetChannel() - 1, servos[i]->Is16Bit()));
-            if (servos[i]->IsTranslate()) {
-                glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
-                servo_pos[i] /= scale.x;
-            }
-        }
         servo_matrix[i] = Identity;
-        motion_matrix[i] = Identity;
         servos[i]->FillMotionMatrix(servo_pos[i], servo_matrix[i]);
     }
 
@@ -397,18 +411,19 @@ void DmxServo3d::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGra
     // mesh only while it hasn't been redirected elsewhere by Servo Linkage.
     // Own servo first, then any redirected onto it -- matrix multiplication
     // is not commutative and rotate-style servos depend on this order.
-    auto applyMeshServos = [&](glm::mat4& matrix, int meshIdx) {
-        if (servo_links[meshIdx] == -1) {
-            matrix = matrix * servo_matrix[meshIdx];
+    for (int i = 0; i < (int)servos.size(); ++i) {
+        if (servo_links[i] == -1) {
+            own[i] = own[i] * servo_matrix[i];
         }
         for (int j = 0; j < (int)servos.size(); ++j) {
-            if (j != meshIdx && servo_links[j] == meshIdx) {
-                matrix = matrix * servo_matrix[j];
+            if (j != i && servo_links[j] == i) {
+                own[i] = own[i] * servo_matrix[j];
             }
         }
-    };
+    }
 
-    // Determine motion mesh linkages
+    // Mesh linkages: a mesh is carried by the motion of each mesh above it,
+    // the top of the chain outermost.
     for (int i = 0; i < num_motion; ++i) {
         int link = mesh_links[i];
         int nesting = num_motion;
@@ -421,24 +436,98 @@ void DmxServo3d::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGra
                 link = mesh_links[link];
                 nesting--; // prevents circular loops from hanging things up
             }
-            // multiply motion matrix based on list in reverse order
             while (!link_list.empty()) {
                 link = link_list.back();
                 link_list.pop_back();
-                applyMeshServos(motion_matrix[i], link);
+                carried[i] = carried[i] * MeshMotion(link, own[link]);
             }
         }
     }
+}
 
-    // add motion based on servo mapping
-    for (int i = 0; i < (int)servos.size(); ++i) {
-        applyMeshServos(motion_matrix[i], i);
+glm::mat4 DmxServo3d::MeshMotion(int mesh, const glm::mat4& own) const
+{
+    if (mesh < 0 || mesh >= (int)motion_meshs.size()) {
+        return glm::mat4(1.0f);
     }
+    // Mesh::Draw applies the motion after the mesh offset and before its own
+    // rotation/scale, around the servo pivot when rotating.
+    glm::mat4 Identity(1.0f);
+    const Mesh* m = motion_meshs[mesh].get();
+    glm::mat4 motion = own;
+    if (mesh < (int)servos.size() && servos[mesh]->IsRotate()) {
+        glm::vec3 pivot(servos[mesh]->GetPivotOffsetX(), servos[mesh]->GetPivotOffsetY(), servos[mesh]->GetPivotOffsetZ());
+        motion = glm::translate(Identity, pivot) * motion * glm::translate(Identity, -pivot);
+    }
+    glm::vec3 offset(m->GetOffsetX(), m->GetOffsetY(), m->GetOffsetZ());
+    return glm::translate(Identity, offset) * motion * glm::translate(Identity, -offset);
+}
+
+std::vector<std::string> DmxServo3d::GetMotionParts() const
+{
+    std::vector<std::string> parts;
+    for (int i = 0; i < num_motion && i < (int)servos.size() && i < (int)motion_meshs.size(); ++i) {
+        parts.push_back("Mesh " + std::to_string(i + 1));
+    }
+    return parts;
+}
+
+bool DmxServo3d::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
+{
+    if (index < 0 || index >= num_motion || index >= (int)servos.size() || index >= (int)motion_meshs.size() || !HasValidServoSetup()) {
+        return false;
+    }
+    float servo_pos[SUPPORTED_SERVOS] = { 0.0f };
+    for (int i = 0; i < (int)servos.size(); ++i) {
+        if (servos[i]->GetChannel() > 0) {
+            servo_pos[i] = LastPosition(preview, i, *servos[i]);
+            if (servos[i]->IsTranslate()) {
+                glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
+                servo_pos[i] /= scale.x;
+            }
+        }
+    }
+    glm::mat4 own[SUPPORTED_SERVOS];
+    glm::mat4 carried[SUPPORTED_SERVOS];
+    ComputeMotionMatrices(servo_pos, own, carried);
+    motion = carried[index] * MeshMotion(index, own[index]);
+    return true;
+}
+
+void DmxServo3d::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xlGraphicsProgram* sprogram, xlGraphicsProgram* tprogram, bool active)
+{
+    // crash protection
+    if (!HasValidServoSetup()) {
+        DmxModel::DrawInvalid(sprogram, &(GetModelScreenLocation()), false, false);
+        return;
+    }
+
+    float servo_pos[SUPPORTED_SERVOS] = { 0.0f };
+    glm::mat4 Identity = glm::mat4(1.0f);
+    glm::mat4 own[SUPPORTED_SERVOS];
+    glm::mat4 carried[SUPPORTED_SERVOS];
+
+    // Draw Static Meshs
+    for (int i = 0; i < num_static; ++i) {
+        static_meshs[i]->Draw(this, preview, sprogram, tprogram, Identity, Identity, i < num_motion ? !motion_meshs[i]->GetExists(this, ctx) : false, 0, 0, 0, false, false);
+    }
+
+    // Get servo positions and fill motion matrices
+    for (int i = 0; i < (int)servos.size(); ++i) {
+        if (servos[i]->GetChannel() > 0 && active) {
+            servo_pos[i] = PreviewPosition(preview, i, *servos[i]);
+            if (servos[i]->IsTranslate()) {
+                glm::vec3 scale = GetBaseObjectScreenLocation().GetScaleMatrix();
+                servo_pos[i] /= scale.x;
+            }
+        }
+    }
+    ComputeMotionMatrices(servo_pos, own, carried);
 
     // Draw Motion Meshs
     for (int i = 0; i < num_motion; ++i) {
-        motion_meshs[i]->Draw(this, preview, sprogram, tprogram, Identity, motion_matrix[i], i < num_static ? !static_meshs[i]->GetExists(this, ctx) : false,
-                              servos[i]->GetPivotOffsetX(), servos[i]->GetPivotOffsetY(), servos[i]->GetPivotOffsetZ(), servos[i]->IsRotate() && show_pivot, !active);
+        motion_meshs[i]->Draw(this, preview, sprogram, tprogram, carried[i], own[i], i < num_static ? !static_meshs[i]->GetExists(this, ctx) : false,
+                              servos[i]->GetPivotOffsetX(), servos[i]->GetPivotOffsetY(), servos[i]->GetPivotOffsetZ(), servos[i]->IsRotate(), !active && show_pivot);
     }
 }
 
@@ -447,4 +536,12 @@ void DmxServo3d::GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const {
     for (auto &s : servos) {
         s->GetPWMOutputs(channels);
     }
+}
+
+std::vector<const Servo*> DmxServo3d::GetServoList() const {
+    std::vector<const Servo*> list;
+    for (int i = 0; i < num_servos && i < (int)servos.size(); ++i) {
+        list.push_back(servos[i].get());
+    }
+    return list;
 }

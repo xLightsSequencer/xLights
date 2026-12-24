@@ -32,6 +32,19 @@ public:
     uint32_t ms = 0;
     float pan_angle = 0.0f;
     float tilt_angle = 0.0f;
+    // the preview's frame interval, learned from successive draws; strobes use it
+    uint32_t frame_ms = 50;
+    // each gobo wheel's spin, carried between frames
+    float gobo_angle[2] = { 0.0f, 0.0f };
+    float prism_angle = 0.0f;
+    // the colour wheel's position in slots, for scrolling wheels
+    float color_wheel_pos = 0.0f;
+
+    void NoteFrame(uint32_t time_delta) {
+        if (time_delta > 0 && time_delta <= 200) {
+            frame_ms = time_delta;
+        }
+    }
 };
 
 class DmxMovingHeadComm : public DmxModel {
@@ -107,7 +120,23 @@ class DmxMovingHeadComm : public DmxModel {
             return DMX_MOVING_HEAD_1;
         }
 
+        // Pan/tilt slew, a scrolling colour wheel and spinning gobos carry on
+        // from frame to frame in each preview.
+        [[nodiscard]] int64_t GetPreviewMemoryMs() const override;
+        void AdvancePreviewState(IModelPreview* preview) override;
+
     protected:
+        // This frame's pan and tilt (degrees) from the channels, before the
+        // motors' slew limits, in the model type's own convention.
+        virtual void TargetPanTilt(float& pan, float& tilt) const = 0;
+        // `pan` and `tilt` held to what the motors can reach from `st`'s
+        // last angles in `time_delta` ms.
+        void SlewPanTilt(const PanTiltState& st, uint32_t time_delta, float& pan, float& tilt) const;
+        // The ms since `st`'s last frame, 0 for the first frame, a repeat or
+        // a jump (backwards, or more than half a second ahead).
+        static uint32_t FrameDelta(const PanTiltState& st, uint32_t ms);
+
         int fixture_val{ 0 };
         std::string dmx_fixture = "MH1";
+        std::map<std::string, PanTiltState> panTiltStates;
 };

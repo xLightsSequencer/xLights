@@ -31,8 +31,10 @@
 #include "render/SequenceElements.h"
 #include "outputs/OutputManager.h"
 #include "render/EffectLayer.h"
+#include "render/SequenceMutationGuard.h"
 #include "xLightsMain.h"
 #include "render/FSEQFile.h"
+#include "render/FSEQFileIO.h"
 #include "sequencer/CopyFormat1.h"
 #include "media/VideoWriter.h"
 #include "render/ModelVideoExporter.h"
@@ -47,6 +49,14 @@
 
 void xLightsFrame::ConversionError(const wxString& msg)
 {
+    _conversionFailed = true;
+    spdlog::error("Conversion error: {}", msg.ToStdString());
+    if (_conversionErrorSink != nullptr) {
+        if (_conversionErrorSink->empty()) {
+            *_conversionErrorSink = msg.ToStdString();
+        }
+        return;
+    }
     DisplayError(msg.ToStdString());
 }
 
@@ -423,7 +433,7 @@ void xLightsFrame::WriteLcbFile(const wxString& filename, long numChans, unsigne
 {
     int interval = _seqData.FrameTime() / 10; // in centiseconds
     if ((unsigned int)(interval * 10) != _seqData.FrameTime()) {
-        DisplayError("Cannot export to LOR unless the sequence timing is evenly divisible by 10ms");
+        ConversionError("Cannot export to LOR unless the sequence timing is evenly divisible by 10ms");
         return;
     }
 
@@ -620,11 +630,14 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
             file->addFrame(x - startFrame, &(*dataBuf)[x][0]);
         }
         file->finalize();
+        if (file->writeFailed()) {
+            ConversionError("Unable to write " + filename + ".");
+        }
         delete file;
     } else {
         static const int V1ESEQ_STEP_TIME = 50; // 50ms step time
         if (dataBuf->FrameTime() != V1ESEQ_STEP_TIME) {
-            DisplayError("Cannot export to ESEQ unless the sequence timing is 50ms, Use newer Compressed Format instead");
+            ConversionError("Cannot export to ESEQ unless the sequence timing is 50ms, Use newer Compressed Format instead");
             return;
         }
         wxUint32 stepSize = roundTo4(numChans);
@@ -721,9 +734,9 @@ std::vector<std::shared_ptr<xlImage>> xLightsFrame::RenderEffectToFrames(
 }
 
 
-void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans, unsigned int startFrame, unsigned int endFrame,
+bool xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans, unsigned int startFrame, unsigned int endFrame,
                                        SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, bool compressed, bool highQuality, bool forceProRes,
-                                       int exportWidth, int exportHeight)
+                                       int exportWidth, int exportHeight, bool& canceled)
 {
     // The encode itself is wx-free core (src-core/render/ModelVideoExporter).
     // Run it on a worker thread and drive a wxProgressDialog on the main thread
@@ -735,13 +748,23 @@ void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
     std::atomic<int> pct{ 0 };
     std::atomic<bool> cancel{ false };
     std::atomic<bool> done{ false };
+    // The encoder stops quietly when told to cancel and still reports success, and a
+    // cancel that lands after its last check stops nothing: only this says which happened.
+    std::atomic<bool> stopped{ false };
+    bool written = false;
 
     std::thread worker([&]() {
-        ModelVideoExporter::WriteModelVideo(fn, dataBuf, startFrame, endFrame, model, startAddr,
+        written = ModelVideoExporter::WriteModelVideo(fn, dataBuf, startFrame, endFrame, model, startAddr,
                                             compressed, highQuality, forceProRes,
                                             exportWidth, exportHeight,
                                             [&pct](int p) { pct.store(p); },
-                                            [&cancel]() { return cancel.load(); });
+                                            [&cancel, &stopped]() {
+                                                if (!cancel.load()) {
+                                                    return false;
+                                                }
+                                                stopped.store(true);
+                                                return true;
+                                            });
         done.store(true);
     });
 
@@ -756,6 +779,8 @@ void xLightsFrame::WriteVideoModelFile(const wxString& filenames, long numChans,
         }
     }
     worker.join();
+    canceled = stopped.load();
+    return written && !canceled;
 }
 
 std::string xLightsFrame::GetPresetIconFilename(const std::string& preset) const
@@ -814,6 +839,8 @@ void xLightsFrame::EnsurePresetModel()
     matrixModel->SetName(PRESET_MODEL_NAME);
     matrixModel->SetStartChannel("1");
     matrixModel->Setup();
+    // The preset scratch sequence is never edited by the user.
+    SeqMutationGuard::Scope scratchSequence;
     _presetSequenceElements.AddElement(_presetModel->GetName(), "Model", true, false, false, false, false);
 }
 
@@ -821,6 +848,8 @@ void xLightsFrame::LoadPresetEffects(const CopyFormat1& pd)
 {
     Element* elem = _presetSequenceElements.GetElement(_presetModel->GetName());
     wxASSERT(elem != nullptr);
+    // The preset scratch sequence is never edited by the user.
+    SeqMutationGuard::Scope scratchSequence;
 
     for (const auto& it : elem->GetEffectLayers()) {
         it->DeleteAllEffects();
@@ -906,13 +935,13 @@ void xLightsFrame::WriteGIFForPreset(const std::string& preset, EffectPresetMana
     }
 }
 
-void xLightsFrame::WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
+bool xLightsFrame::WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
                                      SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const
 {
     // The actual encoding lives in the wx-free core (ModelGifExporter) so the
     // iPad app shares it; it reuses ModelVideoExporter's frame builder and the
     // vendored gif-h encoder instead of wxQuantize + wxGIFHandler.
-    ModelGifExporter::WriteModelGif(filename.ToStdString(), dataBuf, startFrame, endFrame, model, startAddr, frameTime);
+    return ModelGifExporter::WriteModelGif(filename.ToStdString(), dataBuf, startFrame, endFrame, model, startAddr, frameTime);
 }
 
 void xLightsFrame::WriteMinleonNECModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
@@ -1041,19 +1070,6 @@ void xLightsFrame::ReadXlightsFile(const wxString& FileName, wxString* mediaFile
     f.Close();
 }
 
-static void addRanges(Model* m, std::map<uint32_t, uint32_t>& ranges)
-{
-    ModelGroup* grp = dynamic_cast<ModelGroup*>(m);
-    if (grp != nullptr) {
-        for (auto m2 : grp->Models()) {
-            addRanges(m2, ranges);
-        }
-    } else {
-        uint32_t cur = ranges[m->GetFirstChannel()];
-        ranges[m->GetFirstChannel()] = std::max(m->GetChanCount(), cur);
-    }
-}
-
 void xLightsFrame::WriteFalconPiFile(const wxString& filename, bool allowSparse)
 {
     
@@ -1070,48 +1086,7 @@ void xLightsFrame::WriteFalconPiFile(const wxString& filename, bool allowSparse)
                                    filename);
     write_params.elements = &_sequenceElements;
     if (allowSparse) {
-        std::map<uint32_t, uint32_t> ranges;
-        int numElements = _sequenceElements.GetElementCount();
-        for (int i = 0; i < numElements; ++i) {
-            Element* element = _sequenceElements.GetElement(i);
-            if (element == nullptr)
-                spdlog::critical("Element {} returns as null.", i);
-            if (element->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-                std::string modelName = element->GetModelName();
-                Model* m = this->GetModel(modelName);
-                if (m == nullptr) {
-                    spdlog::critical("Model {} returns as null.", modelName);
-                } else {
-                    addRanges(m, ranges);
-                }
-            }
-        }
-
-        uint32_t gapEliminate = 0; // set if we want to eliminate gaps
-        std::pair<uint32_t, uint32_t> cur(INT_MAX, INT_MAX);
-        for (auto& a : ranges) {
-            if (cur.first == INT_MAX) {
-                cur.first = a.first;
-                cur.second = a.second;
-            } else {
-                if (a.first <= (cur.first + cur.second + gapEliminate)) {
-                    // overlap or within 1025 channels of an overlap, need to combine
-                    // if the two ranges are "close" (wthin 1025 channels) we'll combine
-                    // as the overhead of doing ranges wouldn't benefit with a small gap
-                    uint32_t max = cur.first + cur.second - 1;
-                    uint32_t amax = a.first + a.second - 1;
-                    max = std::max(max, amax);
-                    cur.second = max - cur.first + 1;
-                } else {
-                    write_params.ranges.push_back(cur);
-                    cur.first = a.first;
-                    cur.second = a.second;
-                }
-            }
-        }
-        if (cur.first != INT_MAX) {
-            write_params.ranges.push_back(cur);
-        }
+        write_params.ranges = FSEQFileIO::ComputeSparseRanges(_sequenceElements, *this);
     }
 
     FileConverter::WriteFalconPiFile(write_params);

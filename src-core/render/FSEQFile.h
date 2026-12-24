@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdio.h>
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -100,6 +101,10 @@ public:
     virtual void addFrame(uint32_t frame,
                           const uint8_t *data) = 0;
     virtual void finalize();
+    // A v2 file that can't add a frame or finish (out of memory while
+    // compressing, say) logs the error instead of throwing and is left
+    // incomplete; this reports that once finalize() has returned.
+    bool writeFailed() const { return m_writeFailed; }
 
     virtual void dumpInfo(bool indent = false);
 
@@ -143,6 +148,7 @@ protected:
     int           m_seqVersionMajor;
     int           m_seqVersionMinor;
     ReadPattern   m_readPattern = ReadPattern::Streaming;
+    std::atomic<bool> m_writeFailed{ false };
 
     std::vector<VariableHeader> m_variableHeaders;
 
@@ -218,6 +224,11 @@ public:
             m_allowExtendedBlocks = true;
         }
     }
+
+    // The fixed header holds at most 255 sparse ranges.  From minor version 3 a longer
+    // table also goes in an 'SR' extended data block; below that, the ranges are
+    // merged across their smallest gaps until they fit.
+    static void fitSparseRangesToHeader(std::vector<std::pair<uint32_t, uint32_t>>& ranges);
 
     [[nodiscard]] std::string CompressionTypeString() const {
         return CompressionTypeStrings[(int)m_compressionType];

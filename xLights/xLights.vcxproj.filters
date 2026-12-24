@@ -5,6 +5,7 @@
     <ClCompile Include="..\src-ui-wx\import_export\ImportEffects.cpp" />
     <ClCompile Include="..\src-core\import_export\TimingImport.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BatchRenderDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\sequencer\BatchRenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\BulkEditControls.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BulkEditSliderDialog.cpp" />
     <ClCompile Include="..\src-core\utils\CachedFileDownloader.cpp" />
@@ -14,6 +15,7 @@
     <ClCompile Include="..\src-core\utils\AnimatedImage.cpp" />
     <ClCompile Include="..\src-core\render\FontManager.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\GenerateLyricsDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\sequencer\MovingHeadSongDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewExportOptionsDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\LayoutPrintPreviewDialog.cpp" />
@@ -33,6 +35,7 @@
     <ClCompile Include="..\src-core\media\FFmpegAudioDecoder.cpp" />
     <ClCompile Include="..\src-core\media\SDLAudioOutput.cpp" />
     <ClCompile Include="..\src-core\import_export\AutoMapper.cpp" />
+    <ClCompile Include="..\src-core\import_export\XsqImport.cpp" />
     <ClCompile Include="..\src-core\import_export\EffectMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\MapHintsIO.cpp" />
     <ClCompile Include="..\src-core\import_export\SuperStarImporter.cpp" />
@@ -70,6 +73,11 @@
     <ClCompile Include="..\src-ui-wx\klightmapper\KLightMapperBridge_win.cpp" />
     <ClCompile Include="..\src-core\utils\AppCallbacks.cpp" />
     <ClCompile Include="..\src-core\utils\JobPool.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutObjectId.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRecords.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRenameHints.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRenameLog.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutLock.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\KeyBindings.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\LayoutGroup.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\LayoutPanel.cpp" />
@@ -109,10 +117,14 @@
     <ClCompile Include="..\src-core\render\RenderBuffer.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\OffscreenPreview.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\RenderCommandEvent.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\RenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\media\ResizeImageDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\SaveChangesDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\ShowFileMergeDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\SelectPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\SelectTimingsDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\SelectModelDialog.cpp" />
@@ -123,6 +135,9 @@
     <ClCompile Include="..\src-ui-wx\sequencer\SequenceFacesPanel.cpp" />
     <ClCompile Include="..\src-core\render\SequenceData.cpp" />
     <ClCompile Include="..\src-core\render\SequenceViewManager.cpp" />
+    <ClCompile Include="..\src-core\render\RemoteRenderScheduler.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\model\SevenSegmentDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\SplashDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\model\StartChannelDialog.cpp" />
@@ -132,6 +147,8 @@
     <ClCompile Include="..\src-ui-wx\app-shell\TabConvert.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabPreview.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabSequence.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\Collaboration.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\ShowFileWatch.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\DiscoveryHelpers.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabSetup.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BlendingPanel.cpp" />
@@ -189,12 +206,19 @@
     <ClCompile Include="..\src-ui-wx\shared\utils\xlLockButton.cpp" />
     <ClCompile Include="..\src-ui-wx\model\ViewpointDialog.cpp" />
     <ClCompile Include="..\src-core\render\ViewpointMgr.cpp" />
+    <ClCompile Include="..\src-core\render\ViewCube.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\LyricUserDictDialog.cpp" />
     <ClCompile Include="..\src-core\render\RenderCache.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\Parallel.cpp" />
     <ClCompile Include="..\src-core\utils\RangeWorkPool.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundRelease.cpp" />
     <ClCompile Include="..\src-core\models\ObjectManager.cpp" />
     <ClCompile Include="..\src-core\models\ViewObjectManager.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ViewObjectPanel.cpp" />
@@ -346,9 +370,6 @@
       <Filter>Models</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\SingleLineModel.cpp">
-      <Filter>Models</Filter>
-    </ClCompile>
-    <ClCompile Include="..\src-core\models\MeshObject.cpp">
       <Filter>Models</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\model\ImportPreviewsModelsDialog.cpp" />
@@ -508,6 +529,12 @@
     <ClCompile Include="..\src-core\effects\ServoEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\effects\SFXEffect.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\effects\SfxPattern.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\effects\PlasmaEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
@@ -605,6 +632,15 @@
     <ClCompile Include="..\src-ui-wx\shared\utils\DragColoursBitmapButton.cpp" />
     <ClCompile Include="..\src-core\utils\ShowGuid.cpp" />
     <ClCompile Include="..\src-core\utils\MCUControlSurface.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowAutosave.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileGuard.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileMerge.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowSaveMerge.cpp" />
+    <ClCompile Include="..\src-core\render\ShowMergeApply.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowConflictedCopies.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowPresence.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileWatcher.cpp" />
+    <ClCompile Include="..\src-core\render\ShowFileLiveMerge.cpp" />
     <ClCompile Include="..\src-core\utils\ShowRedactor.cpp" />
     <ClCompile Include="..\src-core\utils\TraceLog.cpp" />
     <ClCompile Include="..\src-core\utils\xlCrashCapture.cpp" />
@@ -637,6 +673,24 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxColorAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxPrismAbility.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp">
@@ -688,6 +742,9 @@
       <Filter>Preferences</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\preferences\EffectsGridSettingsPanel.cpp">
+      <Filter>Preferences</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\preferences\PreferencesLayout.cpp">
       <Filter>Preferences</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.cpp">
@@ -749,6 +806,39 @@
     <ClCompile Include="..\src-core\models\DMX\DmxGeneral.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxFountain.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\ServoMotion.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxColdSpark.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxFlame.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxCO2.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxSmoke.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxSnow.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxLightBar.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxBubble.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
     <ClCompile Include="..\src-core\outputs\KinetOutput.cpp">
       <Filter>Outputs</Filter>
@@ -757,6 +847,9 @@
       <Filter>sequencer</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\Effect.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\EffectEditCoalescer.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\EffectSymbol.cpp">
@@ -790,6 +883,174 @@
     <ClCompile Include="..\src-core\render\SequenceElements.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabCommandInfo.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabController.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabDocHash.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabFiles.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabGroup.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabLayout.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabManifest.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabMessages.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabNet.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabRoles.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabNetPortable.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabSession.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabTlsClient.c">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabTlsCrypto.c">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabTlsServer.c">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabTransport.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\collab\CollabUidTable.cpp">
+      <Filter>collab</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SequenceCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SequenceElementCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\CommandExecutor.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SequenceEditCapture.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SequenceBulkEdits.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomation.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationTiming.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationBatch.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayers.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationCaller.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\ExportTimeRange.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationService.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\LayoutRaster.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationRender.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationSongStructure.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationCheck.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationRows.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationCopy.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationMisc.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationModelMeta.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutControllers.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationConsentCommands.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -797,6 +1058,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SequenceMedia.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SequenceMediaCommands.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SequenceFaces.cpp">
@@ -866,14 +1130,19 @@
     <ClCompile Include="..\src-core\graphics\xlGraphicsCapability.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
-    <ClCompile Include="..\src-core\graphics\xlFontInfo.cpp" />
-    <ClCompile Include="..\src-ui-wx\automation\ScriptsDialog.cpp" />
+    <ClCompile Include="..\src-core\graphics\xlFontInfo.cpp">
       <Filter>graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\ScriptsDialog.cpp">
+      <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\GLBackend.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\GLContextManager.cpp">
+      <Filter>graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\graphics\xlOffscreenSurface.cpp">
       <Filter>graphics</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\xlMesh.cpp">
@@ -886,6 +1155,12 @@
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\xLightsMCPServer.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp">
+      <Filter>automation</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp">
       <Filter>automation</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\automation\LuaRunner.cpp">
@@ -983,6 +1258,9 @@
     <ClCompile Include="..\src-ui-wx\controllerproperties\OutputPropertyAdapters.cpp">
       <Filter>controllerproperties</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\BulkEditModelPropertiesDialog.cpp">
+      <Filter>modelproperties</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\ModelPropertyAdapter.cpp">
       <Filter>modelproperties</Filter>
     </ClCompile>
@@ -1064,6 +1342,33 @@
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxGeneralPropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.cpp">
+      <Filter>modelproperties\adapters</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.cpp">
       <Filter>modelproperties\adapters</Filter>
     </ClCompile>
@@ -1137,6 +1442,9 @@
     <ClCompile Include="..\src-core\effects\MovingHeadEffect.cpp">
       <Filter>Effects</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\effects\MovingHeadSongGenerator.cpp">
+      <Filter>Effects</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\MovingHeads\MhChannel.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
@@ -1159,6 +1467,9 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadAdv.cpp">
+      <Filter>Models\DMX</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadComm.cpp">
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
@@ -1287,6 +1598,12 @@
       <Filter>XmlSerializer</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\XmlSerializer\XmlDeserializingObjectFactory.cpp">
+      <Filter>XmlSerializer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\XmlSerializer\LayoutRecordPatch.cpp">
+      <Filter>XmlSerializer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\XmlSerializer\XModelFiles.cpp">
       <Filter>XmlSerializer</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\XmlSerializer\XmlSerializeFunctions.cpp">
@@ -1519,12 +1836,17 @@
     <ClCompile Include="..\src-core\discovery\Discovery.cpp" />
     <ClCompile Include="..\src-core\utils\FileUtils.cpp" />
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
+    <ClCompile Include="..\src-core\utils\NodeLabelLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
+    <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\VulkanPipelineCache.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanGraphicsContext.cpp">
+      <Filter>graphics\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanOffscreenSurface.cpp">
       <Filter>graphics\vulkan</Filter>
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanCanvas.cpp">
@@ -1571,9 +1893,55 @@
     <ClCompile Include="..\src-ui-wx\shared\utils\TreeListColumnVisibility.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\utils\wxUtilities.cpp" />
     <ClCompile Include="..\src-core\media\StemSeparator.cpp" />
+    <ClCompile Include="..\src-core\effects\vulkan\VulkanGraphicsUtilities.cpp">
+      <Filter>Effects\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\effects\vulkan\VulkanShaderEffect.cpp">
+      <Filter>Effects\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\effects\vulkan\VulkanShaderTranslate.cpp">
+      <Filter>Effects\vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\D2DTextDrawingContext.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\FreeTypeTextDrawingContext.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-ui-wx\shared\utils\xlDisplayInfo.cpp">
+      <Filter>utils</Filter>
+    </ClCompile>
+    <ClInclude Include="..\src-core\effects\vulkan\VulkanGraphicsUtilities.h">
+      <Filter>Effects\vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\vulkan\VulkanShaderEffect.h">
+      <Filter>Effects\vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\vulkan\VulkanShaderTranslate.h">
+      <Filter>Effects\vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\SubModelOps.h">
+      <Filter>Models</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\D2DTextDrawingContext.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\FSEQFileIO.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\FreeTypeTextDrawingContext.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\HeadlessRenderContext.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\shared\utils\xlDisplayInfo.h">
+      <Filter>utils</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src-ui-wx\sequencer\BatchRenderDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\BatchRenderProgressDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\BulkEditControls.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\BulkEditSliderDialog.h" />
     <ClInclude Include="..\src-core\utils\CachedFileDownloader.h" />
@@ -1581,6 +1949,7 @@
     <ClInclude Include="..\src-ui-wx\sequencer\EffectTimingDialog.h" />
     <ClInclude Include="..\src-core\render\FontManager.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\GenerateLyricsDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\MovingHeadSongDialog.h" />
     <ClInclude Include="..\src-ui-wx\layout\HousePreviewExportOptionsDialog.h" />
     <ClInclude Include="..\src-ui-wx\layout\HousePreviewPanel.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutPrintPreviewDialog.h" />
@@ -1606,6 +1975,7 @@
     <ClInclude Include="..\src-core\media\xLightsVamp.h" />
     <ClInclude Include="..\src-core\effects\BufferStyles.h" />
     <ClInclude Include="..\src-core\import_export\AutoMapper.h" />
+    <ClInclude Include="..\src-core\import_export\XsqImport.h" />
     <ClInclude Include="..\src-core\import_export\BasicImportMappingNode.h" />
     <ClInclude Include="..\src-core\import_export\EffectMapper.h" />
     <ClInclude Include="..\src-core\import_export\ImportMappingNode.h" />
@@ -1645,6 +2015,12 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
+    <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRenameHints.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRenameLog.h" />
+    <ClInclude Include="..\src-core\utils\LayoutDirt.h" />
+    <ClInclude Include="..\src-core\utils\LayoutLock.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\KeyBindings.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutGroup.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutPanel.h" />
@@ -1681,10 +2057,14 @@
     <ClInclude Include="..\src-core\render\RenderBuffer.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\OffscreenPreview.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\RenderCommandEvent.h" />
     <ClInclude Include="..\src-ui-wx\diagnostics\RenderProgressDialog.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\SaveChangesDialog.h" />
+    <ClInclude Include="..\src-ui-wx\app-shell\ShowFileMergeDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\SelectPanel.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\SelectTimingsDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\SelectModelDialog.h" />
@@ -1716,6 +2096,7 @@
     <ClInclude Include="..\src-core\media\FFmpegVideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoFrame.h" />
     <ClInclude Include="..\src-core\media\VideoDecodeSizeRegistry.h" />
+    <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
     <ClInclude Include="..\src-core\media\VideoWriter.h" />
@@ -1761,12 +2142,22 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\xlLockButton.h" />
     <ClInclude Include="..\src-ui-wx\model\ViewpointDialog.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
+    <ClInclude Include="..\src-core\render\CameraNavigation.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\ViewCube.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\LayoutAlign.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\utils\Parallel.h" />
     <ClInclude Include="..\src-core\utils\RangeWorkPool.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundRelease.h" />
     <ClInclude Include="..\src-core\models\ObjectManager.h" />
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
@@ -1915,9 +2306,6 @@
       <Filter>Models</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\SingleLineModel.h">
-      <Filter>Models</Filter>
-    </ClInclude>
-    <ClInclude Include="..\src-core\models\MeshObject.h">
       <Filter>Models</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\model\ImportPreviewsModelsDialog.h" />
@@ -2089,6 +2477,15 @@
     <ClInclude Include="..\src-core\effects\ServoEffect.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\effects\SFXEffect.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\effects\SfxPattern.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\SfxHead.h">
+      <Filter>Models</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\effects\PlasmaEffect.h">
       <Filter>Effects</Filter>
     </ClInclude>
@@ -2186,6 +2583,15 @@
     <ClInclude Include="..\src-core\utils\SpecialOptions.h" />
     <ClInclude Include="..\src-core\utils\ShowGuid.h" />
     <ClInclude Include="..\src-core\utils\MCUControlSurface.h" />
+    <ClInclude Include="..\src-core\utils\ShowAutosave.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileGuard.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileMerge.h" />
+    <ClInclude Include="..\src-core\utils\ShowSaveMerge.h" />
+    <ClInclude Include="..\src-core\render\ShowMergeApply.h" />
+    <ClInclude Include="..\src-core\utils\ShowConflictedCopies.h" />
+    <ClInclude Include="..\src-core\utils\ShowPresence.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileWatcher.h" />
+    <ClInclude Include="..\src-core\render\ShowFileLiveMerge.h" />
     <ClInclude Include="..\src-core\utils\ShowRedactor.h" />
     <ClInclude Include="..\src-core\utils\TraceLog.h" />
     <ClInclude Include="..\src-core\utils\xlCrashCapture.h" />
@@ -2219,6 +2625,24 @@
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxColorAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxPrismAbility.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h">
@@ -2267,6 +2691,9 @@
       <Filter>Preferences</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\preferences\EffectsGridSettingsPanel.h">
+      <Filter>Preferences</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\preferences\PreferencesLayout.h">
       <Filter>Preferences</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.h">
@@ -2325,6 +2752,42 @@
     <ClInclude Include="..\src-core\models\DMX\DmxGeneral.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxFountain.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\ServoMotion.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxColdSpark.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxFlame.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxCO2.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxSmoke.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxSnow.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxLightBar.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelNode.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\models\DMX\DmxBubble.h">
+      <Filter>Models\DMX</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
     <ClInclude Include="..\src-core\outputs\KinetOutput.h">
       <Filter>Outputs</Filter>
@@ -2333,6 +2796,9 @@
       <Filter>sequencer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\Effect.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\EffectEditCoalescer.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\EffectSymbol.h">
@@ -2350,6 +2816,11 @@
     <ClInclude Include="..\src-core\render\EffectLayer.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-ui-wx\sequencer\CollabOverlay.h">
+      <Filter>sequencer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\layout\CollabLayoutOverlay.h" />
+    <ClInclude Include="..\src-ui-wx\app-shell\Collaboration.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\EffectsGrid.h">
       <Filter>sequencer</Filter>
     </ClInclude>
@@ -2369,6 +2840,108 @@
     <ClInclude Include="..\src-core\render\SequenceElements.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabCommandInfo.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabController.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabDocHash.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabFiles.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabGroup.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabGroupWire.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabLayout.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabManifest.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabMessages.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabNet.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabNetWire.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabRoles.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabTlsConfig.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabSession.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabTransport.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\collab\CollabUidTable.h">
+      <Filter>collab</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceCommands.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceElementCommands.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceIds.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceMutationGuard.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\CommandExecutor.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceEditCapture.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceBulkEdits.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomation.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationInternal.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationCaller.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\ExportTimeRange.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationHttp.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationReply.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationService.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\LayoutRaster.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SeqAutomationConsent.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SongStructureManager.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2376,6 +2949,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\SequenceMedia.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\SequenceMediaCommands.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\SequenceFaces.h">
@@ -2438,8 +3014,15 @@
     <ClInclude Include="..\src-core\graphics\xlGraphicsCapability.h">
       <Filter>graphics</Filter>
     </ClInclude>
-    <ClInclude Include="..\src-core\graphics\xlFontInfo.h" />
-    <ClInclude Include="..\src-ui-wx\automation\ScriptsDialog.h" />
+    <ClInclude Include="..\src-core\graphics\xlOffscreenSurface.h">
+      <Filter>graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\graphics\xlFontInfo.h">
+      <Filter>graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\ScriptsDialog.h">
+      <Filter>automation</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\graphics\tiny_obj_loader.h">
       <Filter>graphics</Filter>
     </ClInclude>
@@ -2450,6 +3033,15 @@
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h">
+      <Filter>automation</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\automation\AutomationRequestCaller.h">
       <Filter>automation</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\automation\LuaRunner.h">
@@ -2572,6 +3164,9 @@
     <ClInclude Include="..\src-ui-wx\controllerproperties\OutputPropertyAdapters.h">
       <Filter>controllerproperties</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\BulkEditModelPropertiesDialog.h">
+      <Filter>modelproperties</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\ModelPropertyAdapter.h">
       <Filter>modelproperties</Filter>
     </ClInclude>
@@ -2609,6 +3204,33 @@
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxGeneralPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.h">
+      <Filter>modelproperties\adapters</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.h">
@@ -2720,6 +3342,9 @@
     <ClInclude Include="..\src-core\effects\MovingHeadEffect.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\effects\MovingHeadSongGenerator.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\models\DMX\DmxMovingHeadAdv.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>
@@ -2789,6 +3414,9 @@
     <ClInclude Include="..\src-core\ai\IServiceSettingsStore.h">
       <Filter>ai</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\ai\ModelListCache.h">
+      <Filter>ai</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\ai\ServiceProperty.h">
       <Filter>ai</Filter>
     </ClInclude>
@@ -2811,6 +3439,12 @@
       <Filter>XmlSerializer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\XmlSerializer\XmlNodeKeys.h">
+      <Filter>XmlSerializer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\XmlSerializer\LayoutRecordPatch.h">
+      <Filter>XmlSerializer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\XmlSerializer\XModelFiles.h">
       <Filter>XmlSerializer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\XmlSerializer\XmlSerializeFunctions.h">
@@ -3066,6 +3700,9 @@
     <ClInclude Include="..\src-core\effects\EffectManager.h">
       <Filter>Effects</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\effects\EffectMetadataKeys.h">
+      <Filter>Effects</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\utils\VectorMath.h">
       <Filter>utils</Filter>
     </ClInclude>
@@ -3111,6 +3748,9 @@
     <ClInclude Include="..\src-core\render\RenderProgressInfo.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\RemoteRenderScheduler.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\UICallbacks.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -3128,8 +3768,6 @@
     </ClInclude>
     <ClInclude Include="..\src-core\outputs\SocketAbstraction.h">
       <Filter>Outputs</Filter>
-    </ClInclude>
-      <Filter>graphics</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\graphics\GLBackend.h">
       <Filter>graphics</Filter>
@@ -3165,8 +3803,11 @@
     </ClInclude>
     <ClInclude Include="..\src-core\utils\FileUtils.h" />
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
+    <ClInclude Include="..\src-core\utils\NodeLabelLayout.h" />
     <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\IVulkanCanvas.h">
       <Filter>graphics\vulkan</Filter>
     </ClInclude>
@@ -3218,7 +3859,6 @@
     <ClInclude Include="..\dependencies\vamp-hostsdk\Window.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\MediaPickerCtrl.h" />
     <ClInclude Include="..\src-ui-wx\graphics\wxTextDrawingContext.h" />
-    <ClInclude Include="..\src-core\effects\ispc\CirclesFunctions.ispc.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\PositionZoneDialog.h">
       <Filter>modelproperties\adapters</Filter>
     </ClInclude>
@@ -3256,6 +3896,9 @@
     </Filter>
     <Filter Include="sequencer">
       <UniqueIdentifier>{3f511f30-f755-4c36-bc33-eaba751cc83e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="collab">
+      <UniqueIdentifier>{c0ab5e55-1d2e-4f3a-9b7c-5e2d1a6f4c80}</UniqueIdentifier>
     </Filter>
     <Filter Include="render">
       <UniqueIdentifier>{a1b2c3d4-e5f6-7890-abcd-ef1234567890}</UniqueIdentifier>
@@ -3373,9 +4016,6 @@
       <Filter>Effects\ispc</Filter>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\FanFunctions.ispc">
-      <Filter>Effects\ispc</Filter>
-    </CustomBuild>
-    <CustomBuild Include="..\src-core\effects\ispc\KaleidoscopeFunctions.ispc">
       <Filter>Effects\ispc</Filter>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\ShockwaveFunctions.ispc">

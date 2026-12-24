@@ -12,6 +12,8 @@
 #include <wx/textdlg.h>
 #include <wx/numdlg.h>
 #include <wx/choicdlg.h>
+#include <wx/menu.h>
+#include <wx/radiobut.h>
 
 #include "shared/controls/BulkEditControls.h"
 #include "effectpanels/EffectPanelUtils.h"
@@ -27,7 +29,9 @@
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 #include "render/SequenceMedia.h"
+#include "render/Effect.h"
 #include "render/SequenceElements.h"
+#include "render/SequenceMediaCommands.h"
 
 #include <filesystem>
 
@@ -224,30 +228,31 @@ void BulkEditFilePickerCtrl::OnFilePickerCtrl_FileChanged(wxFileDirPickerEvent& 
                             auto& elements = xl->GetSequenceElements();
                             auto& media = elements.GetSequenceMedia();
 
-                            // Load the file into the cache, then embed it.
                             // Use a clean embedded name so the cache key matches
                             // what gets stored in effect settings.
                             std::string fname = std::filesystem::path(filepath).filename().string();
+                            // Pointing the effect at the embedded file is part
+                            // of the same undo step as embedding it.
+                            auto embed = [&](const std::string& key, MediaType type) {
+                                if (SeqMediaEdits::EmbedFile(elements, key, type, filepath)) {
+                                    xl->JoinNextPanelEditToLastStep();
+                                }
+                            };
                             if (ext == ".fs") {
-                                media.GetShader(filepath);
-                                media.EmbedMedia(filepath);
+                                embed(filepath, MediaType::Shader);
                                 SetFileName(wxFileName(filepath));
                             } else if (ext == ".svg") {
-                                media.GetSVG(filepath);
-                                media.EmbedMedia(filepath);
+                                embed(filepath, MediaType::SVG);
                                 SetFileName(wxFileName(filepath));
                             } else if (ext == ".txt") {
-                                media.GetTextFile(filepath);
-                                media.EmbedMedia(filepath);
+                                embed(filepath, MediaType::TextFile);
                                 SetFileName(wxFileName(filepath));
                             } else {
-                                // Image: use the existing rename+embed pattern
-                                media.GetImage(filepath);
                                 std::string embeddedName = "Images/" + fname;
-                                if (!media.RenameImage(filepath, embeddedName)) {
+                                if (media.HasMedia(embeddedName)) {
                                     embeddedName = filepath;
                                 }
-                                media.EmbedImage(embeddedName);
+                                embed(embeddedName, MediaType::Image);
                                 SetFileName(wxFileName(embeddedName));
                             }
                         }
@@ -547,6 +552,21 @@ void BulkEditSlider::BulkEdit()
 }
 
 #pragma region Do the bulk edit
+static wxString FormatSliderValueForText(BESLIDERTYPE type, int sliderValue)
+{
+    switch (type) {
+    case BESLIDERTYPE::BE_FLOAT1:
+        return wxString::Format("%.1f", (float)sliderValue / 10.0);
+    case BESLIDERTYPE::BE_FLOAT2:
+        return wxString::Format("%.2f", (float)sliderValue / 100.0);
+    case BESLIDERTYPE::BE_FLOAT360:
+        return wxString::Format("%.2f", (float)sliderValue / 360.0);
+    case BESLIDERTYPE::BE_INT:
+    default:
+        return wxString::Format("%d", sliderValue);
+    }
+}
+
 void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
 {
     if (event.GetId() == ID_SLIDER_BULKEDIT)
@@ -575,6 +595,13 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             if (t != nullptr)
             {
                 t->SetValue(dlg.TextCtrl_BulkEdit->GetValue());
+                // Store the text the panel itself would write (formatted from the clamped
+                // slider), not the raw typed text: "1.5" must save as "1.50" or effects that
+                // look identical end up with different settings strings.
+                wxString canonical = FormatSliderValueForText(_type, GetValue());
+                if (t->GetValue() != canonical) {
+                    t->ChangeValue(canonical);
+                }
             }
             else
             {
@@ -591,7 +618,7 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
                     wxASSERT(false);
                 }
 
-                vcid = vcb->GetValue()->GetId();
+                vcid = vcb->GetName().ToStdString();
                 dlg.BitmapButton_VC->GetValue()->SetId(vcid);
                 vcid = FixIdForPanel(GetPanelName(GetParent()), vcid);
 
@@ -638,6 +665,7 @@ void BulkEditSlider::OnSliderPopup(wxCommandEvent &event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, dlg.BitmapButton_VC->GetValue(), vcid);
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -967,6 +995,7 @@ void BulkEditSpinCtrl::OnSpinCtrlPopup(wxCommandEvent& event)
             {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1010,6 +1039,7 @@ void BulkEditComboBox::OnComboBoxPopup(wxCommandEvent& event)
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1076,19 +1106,20 @@ void BulkEditChoice::OnChoicePopup(wxCommandEvent& event)
         {
             SetSelection(dlg.GetSelection());
 
-            std::string id = GetName().ToStdString();
+            std::string rawId = GetName().ToStdString();
             std::string value = GetString(dlg.GetSelection());
-            id = FixIdForPanel(GetPanelName(GetParent()), id);
+            std::string id = FixIdForPanel(GetPanelName(GetParent()), rawId);
 
-            if (GetPanelName(GetParent()) == "Effect") {
+            xlEffectPanel* owningPanel = GetOwningEffectPanel(GetParent());
+            if (owningPanel != nullptr && owningPanel->BulkEditApplySetting(rawId, value, nullptr, "")) {
+                // panel took care of applying this to the other selected effects
+            } else if (GetPanelName(GetParent()) == "Effect") {
                 std::string effect = ((EffectsPanel*)GetPanel(GetParent()))->EffectChoicebook->GetChoiceCtrl()->GetStringSelection().ToStdString();
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
             } else {
                 xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
-                if (GetPanelName(GetParent()) == "Buffer") {
-                    xLightsApp::GetFrame()->ValidatePanels();
-                }
             }
+            xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
         }
     }
 }
@@ -1111,11 +1142,16 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
 
     SetValue(checked);
 
-    std::string id = GetName().ToStdString();
+    std::string rawId = GetName().ToStdString();
     std::string value = checked ? "1" : "0";
-    id = FixIdForPanel(GetPanelName(GetParent()), id);
+    std::string id = FixIdForPanel(GetPanelName(GetParent()), rawId);
 
-    if (GetPanelName(GetParent()) == "Effect")
+    xlEffectPanel* owningPanel = GetOwningEffectPanel(GetParent());
+    if (owningPanel != nullptr && owningPanel->BulkEditApplySetting(rawId, value, nullptr, ""))
+    {
+        // panel took care of applying this to the other selected effects
+    }
+    else if (GetPanelName(GetParent()) == "Effect")
     {
         std::string effect = static_cast<EffectsPanel*>(GetPanel(GetParent()))->EffectChoicebook->GetChoiceCtrl()->GetStringSelection().ToStdString();
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected(effect, id, value, nullptr, "");
@@ -1124,6 +1160,7 @@ void BulkEditCheckBox::OnCheckBoxPopup(wxCommandEvent& event)
     {
         xLightsApp::GetFrame()->GetMainSequencer()->ApplyEffectSettingToSelected("", id, value, nullptr, "");
     }
+    xLightsApp::GetFrame()->RefreshPanelsAfterBulkEdit();
 }
 #pragma endregion
 
@@ -1345,6 +1382,57 @@ void BulkEditTextCtrl::TextUpdate(bool force)
 
 #pragma region Bulk edit helper functions
 // Convert a control ID into the appropriate setting id
+void BulkEditSetExclusiveSetting(const std::string& effectName, const std::string& key, const std::string& value, const std::string& clearKey)
+{
+    xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected(effectName, [key, value, clearKey](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        bool changed = false;
+        if (!settings.Contains(key) || settings.Get(key, "") != value) {
+            settings[key] = value;
+            changed = true;
+        }
+        if (settings.Contains(clearKey)) {
+            settings.erase(clearKey);
+            changed = true;
+        }
+        if (changed) {
+            e->IncrementChangeCount();
+        }
+        return changed;
+    });
+}
+
+void BulkEditApplyToSettings(const std::string& effectName, const std::function<void(SettingsMap&)>& edit)
+{
+    xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected(effectName, [&edit](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        const std::string before = settings.AsString();
+        edit(settings);
+        if (settings.AsString() == before) return false;
+        e->IncrementChangeCount();
+        return true;
+    });
+}
+
+void ShowExclusiveSourceBulkEditMenu(wxWindow* panel, wxRadioButton* radio, wxChoice* choice, const std::string& effectName,
+                                     const std::string& key, const std::string& clearKey, const std::function<void()>& onSwitched)
+{
+    if (panel == nullptr || radio == nullptr || choice == nullptr) return;
+    if (!IsBulkEditAvailable(panel, false)) return;
+
+    std::string value = choice->GetStringSelection().ToStdString();
+    wxMenu mnu;
+    wxMenuItem* item = mnu.Append(wxID_ANY, "Bulk Edit");
+    // An empty dropdown (e.g. no usable timing tracks) leaves nothing to switch to.
+    item->Enable(!value.empty());
+    mnu.Bind(wxEVT_MENU, [radio, effectName, key, value, clearKey, onSwitched](wxCommandEvent&) {
+        radio->SetValue(true);
+        if (onSwitched) onSwitched();
+        BulkEditSetExclusiveSetting(effectName, key, value, clearKey);
+    }, item->GetId());
+    radio->PopupMenu(&mnu);
+}
+
 std::string FixIdForPanel(std::string panel, std::string id)
 {
     wxString i = id;

@@ -5,17 +5,72 @@ import AudioToolbox
 // XLSequenceDocument is the Objective-C bridge over the C++ render
 // context. It's main-actor-owned for normal mutation but several
 // flows deliberately hand it to background work (`renderAll` runs
-// on a Thread{}, `openPackagedSequence` and `abortRenderAndWait`
+// on a serial setup queue, `openPackagedSequence` and `abortRenderAndWait`
 // dispatch off main, the stem-separation pipeline does CoreML on a
 // utility queue). The bridge serialises that access internally —
 // this conformance is the type-system promise that mirrors the
 // runtime contract so Swift 6 stops flagging the captures.
 extension XLSequenceDocument: @retroactive @unchecked Sendable {}
 
+/// One full render's setup on `renderSetupQueue`. The main actor cancels it;
+/// the setup queue reads it, so its state is behind a lock.
+private final class RenderSetupToken: @unchecked Sendable {
+    private enum Phase { case queued, settingUp, finished }
+    private let lock = NSLock()
+    private var phase = Phase.queued
+    private var cancelled = false
+
+    func cancel() { lock.withLock { cancelled = true } }
+
+    /// Not started yet: a request made now would see everything this setup sees.
+    var isQueued: Bool { lock.withLock { phase == .queued && !cancelled } }
+    /// Queued or still being set up.
+    var isPending: Bool { lock.withLock { phase != .finished && !cancelled } }
+
+    /// On the setup queue, before `renderAll()`. False if it was cancelled first.
+    func begin() -> Bool {
+        lock.withLock {
+            phase = .settingUp
+            return !cancelled
+        }
+    }
+
+    /// On the setup queue, after `renderAll()`. True if it was cancelled
+    /// meanwhile; the canceller's abort may have run before the pass existed.
+    func finish() -> Bool {
+        lock.withLock {
+            phase = .finished
+            return cancelled
+        }
+    }
+}
+
 @Observable @MainActor
 class SequencerViewModel {
     var document = XLSequenceDocument()
-    @ObservationIgnored let undoManager = UndoManager()
+    /// Live collaboration (Collaboration.swift).
+    var collab = CollabState()
+    var automation = AutomationState()
+    @ObservationIgnored var collabVisibleRange: (Int, Int) = (-1, -1)
+    @ObservationIgnored var collabPresencePending = false
+    @ObservationIgnored var collabLayoutSelectionPending = false
+    @ObservationIgnored let undoActivity = UndoActivity()
+    var undoManager: UndoManager { undoActivity.manager }
+    /// Inspector edits of one setting on one effect that follow each
+    /// other closely (a slider drag, typing a value) share one undo
+    /// step: the first edit registers an undo that restores the value
+    /// from before the burst; later edits register nothing. A burst ends
+    /// after `settingEditBurstWindow` without an edit, on any other undo
+    /// activity, or when a different effect or key is edited.
+    private struct SettingEditBurst {
+        let rowIndex: Int
+        let effectIndex: Int
+        let key: String
+        var lastEdit: Date
+        let undoSerial: Int
+    }
+    @ObservationIgnored private var settingEditBurst: SettingEditBurst?
+    static let settingEditBurstWindow: TimeInterval = 1.0
     var showFolderPath: String?
     var mediaFolderPaths: [String] = []
     var sequenceName: String?
@@ -25,7 +80,9 @@ class SequencerViewModel {
     /// off the main queue. UI shells can show a progress overlay
     /// on this; extraction of a multi-MB package with embedded
     /// media takes long enough (seconds) to warrant a spinner.
-    var isExtractingPackage = false
+    var isExtractingPackage = false {
+        didSet { if oldValue && !isExtractingPackage { runPendingLoadIfIdle() } }
+    }
     /// For iOS packages opened from iCloud Drive / external Files
     /// providers: the original URL the user tapped. We copy the
     /// package into the app sandbox before extract (path-based ops
@@ -79,7 +136,9 @@ class SequencerViewModel {
 
     // Audio state
     var hasAudio = false
-    var isPlaying = false
+    var isPlaying = false {
+        didSet { if oldValue != isPlaying { KeepAwake.set(.playing, isPlaying) } }
+    }
     var isPaused = false
     var playPositionMS: Int = 0
     var volume: Int = 100
@@ -94,6 +153,9 @@ class SequencerViewModel {
     /// B40: timestamp (CFAbsoluteTime) of the last audio scrub burst
     /// fired from `scrubSeekTo`. Used to throttle bursts to ~50ms.
     @ObservationIgnored var lastScrubAudioBurstAt: TimeInterval = 0
+    /// A scrub burst was the last thing the audio played, so it is stopped
+    /// somewhere near the playhead instead of on it.
+    @ObservationIgnored private var audioScrubbed = false
 
     /// Phase A re-prompt UX. When `obtainAccess(toPath:)` fails for a
     /// persisted bookmark (show folder, media folder, sequence file),
@@ -118,7 +180,25 @@ class SequencerViewModel {
     /// `LoadViewObjects`. We serialize at the VM layer: a second request
     /// while a load is in flight is coalesced into `pendingLoadRequest`
     /// (latest wins) and fired when the current load terminates.
-    @ObservationIgnored private var loadInFlight = false
+    private(set) var loadInFlight = false
+    /// Until the launch restore has started, a configured folder counts as loading.
+    private var didTryRestore = false
+    /// A load stopped to ask the user to re-grant access to its folders; it
+    /// resumes once the re-prompt queue drains.
+    private var awaitingShowFolderAccess = false
+    var isLoadingFirstShowFolder: Bool {
+        loadInFlight || awaitingShowFolderAccess || (!didTryRestore && FolderConfig.showFolder != nil)
+    }
+    /// The phase and 0-100 progress of the running show-folder load.
+    private(set) var showLoadStatus = "Loading show folder…"
+    private(set) var showLoadPercent = 5
+
+    private func setShowLoadProgress(_ status: String, _ percent: Int) {
+        // Updates hop to the main actor one task each; never step back.
+        guard percent >= showLoadPercent else { return }
+        showLoadStatus = status
+        showLoadPercent = min(percent, 100)
+    }
 
     /// Non-nil while a show folder is loaded *temporarily* — i.e. via
     /// "Switch Temporarily", which loads a folder without persisting it
@@ -138,7 +218,38 @@ class SequencerViewModel {
     /// task in flight. Blocks re-entrant opens (e.g. a stray double-tap or
     /// a URL-handler racing the row tap) until the current open finishes
     /// and `applyOpenResult` has applied state on the main actor.
-    @ObservationIgnored private var openInFlight = false
+    private(set) var openInFlight = false {
+        didSet { if oldValue && !openInFlight { runPendingLoadIfIdle() } }
+    }
+
+    /// A load, open, create, close or package extract is using the document.
+    var isBusyLoading: Bool {
+        loadInFlight || openInFlight || isExtractingPackage || loadingMessage != nil
+    }
+
+    /// What `LoadingOverlay` shows over the main screen. Loads and opens run
+    /// off the main actor, so without it nothing changes after a tap.
+    var loadingMessage: String? {
+        if let path = openingPath ?? preparingPath {
+            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            return "Opening \u{201C}\(name)\u{201D}…"
+        }
+        if isExtractingPackage { return "Opening package…" }
+        if isClosingSequence { return "Closing sequence…" }
+        // The first load has its own message, in ShowFolderSetupView.
+        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return showLoadStatus }
+        return nil
+    }
+    /// The sequence being checked or downloaded before it is opened.
+    private(set) var preparingPath: String?
+    /// The sequence `performOpenSequence` is opening.
+    private var openingPath: String?
+    private var isClosingSequence = false
+
+    func prepareToOpen(_ path: String) { preparingPath = path }
+    func endPreparing(_ path: String) {
+        if preparingPath == path { preparingPath = nil }
+    }
 
     /// Post-load "missing model" reconciliation prompt. Populated by
     /// `performOpenSequence` after a successful open whenever the
@@ -148,6 +259,10 @@ class SequencerViewModel {
     /// outstanding prompt; flip back to nil after the user commits or
     /// cancels so the sheet dismisses.
     var missingModelPrompt: MissingModelPrompt?
+    /// Rows the open renamed from the layout's rename hints when nothing
+    /// else needs asking ("Old → New" lines); nil when there is nothing
+    /// to tell.
+    var renamedModelsNotice: String?
 
     /// B97: Find / Replace state. Search is over timing-mark labels
     /// only (matches desktop's intentional restriction in
@@ -173,6 +288,9 @@ class SequencerViewModel {
         let endMS: Int
         let visibleRow: Int
         let effectIndex: Int
+        let modelName: String
+        let effectName: String
+        let layerIndex: Int
     }
     var sourceEffectMatches: [SourceEffectMatch] = []
     var sourceEffectsPresented: Bool = false
@@ -233,6 +351,9 @@ class SequencerViewModel {
     var songActiveViewIndex: Int = -1
     /// Bumped whenever the region set changes so the Metal ruler redraws.
     var songStructureRevision: Int = 0
+    /// Bumped when an undo/redo changes the sequence face definitions so
+    /// an open Faces editor reloads.
+    var sequenceFacesRevision: Int = 0
     // True while a selection-scoped preview loop is advancing
     // `playPositionMS`. Observed by the preview panes so they keep their
     // MTKView display link running during scrub (not just real playback).
@@ -286,18 +407,15 @@ class SequencerViewModel {
     /// is active re-samples the waveform through the new band.
     var customBandLowNote: Int = 48 {
         didSet {
-            if customBandLowNote != oldValue, waveformFilter == .custom {
-                reloadWaveformCurrent()
-            }
+            if customBandLowNote != oldValue { scheduleCustomBandReload() }
         }
     }
     var customBandHighNote: Int = 72 {
         didSet {
-            if customBandHighNote != oldValue, waveformFilter == .custom {
-                reloadWaveformCurrent()
-            }
+            if customBandHighNote != oldValue { scheduleCustomBandReload() }
         }
     }
+    @ObservationIgnored private var customBandReloadTask: Task<Void, Never>?
     // Peak count used to build the current `waveformPeaks`. Compared against
     // the target-for-current-zoom to decide whether to re-sample.
     @ObservationIgnored private var waveformSampleCount: Int = 0
@@ -363,9 +481,28 @@ class SequencerViewModel {
     // Controller output
     var isOutputting = false
 
+    /// Collaboration-session layout lock (mirrors `document.isLayoutLocked()`).
+    /// While set, the layout editor, controller setup and sequence settings
+    /// are read-only and show `layoutLockReason`.
+    var isLayoutLocked = false
+    var layoutLockReason = ""
+    /// Sequence settings stay frozen for a whole collaboration session
+    /// (live layout or not); the reason, empty when they can be edited.
+    var sequenceSettingsFrozenReason = ""
+    var isSequenceSettingsFrozen: Bool { isLayoutLocked || !sequenceSettingsFrozenReason.isEmpty }
+    /// Why this device can't write the layout files (a client in a live
+    /// layout session), empty when it can.
+    var layoutSaveRefusal = ""
+    @ObservationIgnored private var layoutLockObserver: NSObjectProtocol?
+    @ObservationIgnored private var sequenceSettingsObserver: NSObjectProtocol?
+
     // Rendering (background)
-    var isRendering = false
-    var isRenderDone = false
+    var isRendering = false {
+        didSet { if oldValue != isRendering { KeepAwake.set(.rendering, isRendering) } }
+    }
+    var isRenderDone = false {
+        didSet { if !isRenderDone { KeepAwake.set(.rendered, false) } }
+    }
     /// Overall render-all progress fraction (0...1) while
     /// `isRendering`. Driven from the poll in `beginFreshRender` off
     /// the bridge's `renderProgressFraction`. Surfaced as a small
@@ -379,9 +516,23 @@ class SequencerViewModel {
     /// the render finishes instead of the user having to scroll or
     /// zoom to force a redraw.
     var renderedBackgroundsRevision: Int = 0
+    /// Bumped once a second while a full render runs, so the previews show
+    /// the frames as they fill in.
+    private(set) var renderingPreviewRevision: Int = 0
+    /// The latest full render's setup. Replaced when another full render is
+    /// requested and cancelled when the render is cancelled, so a pass that
+    /// was still being set up doesn't start polling (or rendering) afterwards.
+    @ObservationIgnored private var renderSetupToken: RenderSetupToken?
+    /// Serial, so a render requested while another is still being set up waits
+    /// for it and replaces it, instead of being refused by the model gate.
+    private static let renderSetupQueue = DispatchQueue(label: "org.xlights.render-setup", qos: .userInitiated)
     /// Coalesces multiple render kickoffs into one poll. Set while
     /// `trackRenderCompletion()` has an asyncAfter chain in flight.
-    @ObservationIgnored private var renderPollInFlight: Bool = false
+    @ObservationIgnored private var renderPollInFlight: Bool = false {
+        didSet {
+            if oldValue != renderPollInFlight { KeepAwake.set(.partialRender, renderPollInFlight) }
+        }
+    }
     /// Desktop `TOGGLE_RENDER` keybind + `_suspendRender`: when true,
     /// per-edit background re-renders are deferred. Edit-driven range
     /// renders accumulate into `suspendedDirtyRange` instead of
@@ -402,7 +553,9 @@ class SequencerViewModel {
     var previewModelName: String? = nil
 
     // Selection & editing
-    var selectedEffect: EffectSelection?
+    var selectedEffect: EffectSelection? {
+        didSet { scheduleCollabPresence() }
+    }
     /// Full set of selected effects. Always mirrors `selectedEffect`:
     /// single-select sets it to `[primary]`, multi-select via marquee
     /// fills it with N, clear empties it. When multi-selected, the
@@ -410,11 +563,15 @@ class SequencerViewModel {
     /// the grid highlights every member. Bulk ops (delete, lock,
     /// disable) iterate this set; single-effect ops fall back to
     /// selectedEffect.
-    var selectedEffects: Set<EffectSelection> = []
+    var selectedEffects: Set<EffectSelection> = [] {
+        didSet { scheduleCollabPresence() }
+    }
     var selectedEffectSettings: [String: String] = [:]     // legacy: raw key/value map
     var availableEffects: [String] = []
     var selectedPaletteEffect: String?
-    var showInspector = false
+    var showInspector = false {
+        didSet { scheduleCollabPresence() }
+    }
 
     // Command palette (⌘⇧K) — fuzzy command/effect launcher. The
     // sheet is presented by `SequencerView`; flipping this flag from
@@ -438,13 +595,17 @@ class SequencerViewModel {
     // property panel, drag origin). The full selection set lives in
     // `layoutEditorSelection`; the primary is conventionally
     // `selection.first` of insertion order (the last model added).
-    var layoutEditorSelectedModel: String? = nil
+    var layoutEditorSelectedModel: String? = nil {
+        didSet { if oldValue != layoutEditorSelectedModel { scheduleCollabLayoutSelection() } }
+    }
     /// Phase J-4 (multi-select) — full selection set. Empty when
     /// nothing's selected. Contains exactly `layoutEditorSelectedModel`
     /// for single-select; multiple entries when the user has
     /// activated edit mode and tapped / marqueed multiple models.
     /// Align / distribute / multi-delete operate on this set.
-    var layoutEditorSelection: Set<String> = []
+    var layoutEditorSelection: Set<String> = [] {
+        didSet { if oldValue != layoutEditorSelection { scheduleCollabLayoutSelection() } }
+    }
     /// Phase J-4 (multi-select) — when true, taps on the canvas
     /// toggle a model's membership in the selection set instead of
     /// replacing the selection. Driven by a "Select" toggle in the
@@ -457,8 +618,12 @@ class SequencerViewModel {
     /// so flipping tabs doesn't lose the model pick. The canvas
     /// reads these via PreviewPaneView and tints / draws handles
     /// accordingly.
-    var layoutEditorSelectedGroup: String? = nil
-    var layoutEditorSelectedObject: String? = nil
+    var layoutEditorSelectedGroup: String? = nil {
+        didSet { if oldValue != layoutEditorSelectedGroup { scheduleCollabLayoutSelection() } }
+    }
+    var layoutEditorSelectedObject: String? = nil {
+        didSet { if oldValue != layoutEditorSelectedObject { scheduleCollabLayoutSelection() } }
+    }
     /// J-31 — Controllers tab selection. Drives the canvas tint
     /// (via `XLMetalBridge.setSelectedController:`) so every
     /// model assigned to this controller renders in the group-
@@ -1018,6 +1183,42 @@ class SequencerViewModel {
     /// True when available memory is below the low-memory threshold.
     /// Drives the low-memory banner in the UI.
     var memoryWarning = false
+    /// Low memory, or the app going to the background, hit a full render.
+    /// Cleared if that render finishes anyway.
+    @ObservationIgnored private var renderInterrupted = false {
+        didSet {
+            if oldValue != renderInterrupted { KeepAwake.set(.renderInterrupted, renderInterrupted) }
+        }
+    }
+    /// The interruption was low memory, which counts toward `maxRenderRestarts`;
+    /// going to the background doesn't.
+    @ObservationIgnored private var interruptedByMemory = false
+    /// Low memory stopped the current full render. It only counts as an
+    /// interruption if the render then ends aborted.
+    @ObservationIgnored private var memoryHitRender = false
+    /// Restarts gave up; a waiting fseq is kept for the user's Render All.
+    @ObservationIgnored private var renderGaveUp = false
+    /// Memory restarts since a full render last finished, so a show that
+    /// doesn't fit isn't retried forever.
+    @ObservationIgnored private var renderRestarts = 0
+    private static let maxRenderRestarts = 3
+    /// How long this sequence's last finished full render took; nil until one
+    /// has. Loading its fseq doesn't count, so a re-render could be long.
+    @ObservationIgnored private var fullRenderSeconds: TimeInterval?
+    @ObservationIgnored private var fullRenderStart: TimeInterval = 0
+    /// Renders quicker than this are not worth keeping the iPad awake for.
+    private static let quickRenderSeconds: TimeInterval = 30
+    @ObservationIgnored private var exportsRunning = 0 {
+        didSet { KeepAwake.set(.exporting, exportsRunning > 0) }
+    }
+    /// The banner saying the sequence doesn't fit the free storage, to take
+    /// down once it renders.
+    @ObservationIgnored private var storageBannerMessage: String?
+    /// The duration that the render started by storageNeedChanged() is for,
+    /// until it finishes.
+    @ObservationIgnored private var storageRenderMS: Int?
+    private static let renderGaveUpMessage =
+        "The render keeps being interrupted, most likely by low memory, so some props may stay dark. Close other apps, then tap Render All."
 
     /// Non-nil when the most recent save skipped the fseq companion
     /// because the in-flight render had been aborted (typically by
@@ -1025,8 +1226,16 @@ class SequencerViewModel {
     /// `HandleMemoryWarning`). Drives a tap-to-dismiss banner the
     /// user can clear once they re-render and re-save.
     var warningBannerMessage: String?
+
+    /// Names an .xmodel import had to change (characters a name
+    /// can't have). Shown as a tap-to-dismiss banner in the Layout
+    /// Editor window, which doesn't show `warningBannerMessage`.
+    var layoutImportNotice: String?
     private static let memoryWarningThresholdMB: Int64 = 256
     private static let memoryRecoveredThresholdMB: Int64 = 384  // hysteresis
+    /// Where the fseq goes that a save skipped because the frames were
+    /// incomplete. Written when the full render finishes.
+    @ObservationIgnored private var pendingFseqPath: String?
     private var memoryPressureSource: DispatchSourceMemoryPressure?
     private var memoryPollTimer: Timer?
     private var memoryWarningObserver: NSObjectProtocol?
@@ -1059,6 +1268,9 @@ class SequencerViewModel {
     }()
     private var playbackStartTime: CFAbsoluteTime = 0  // wall clock when play started
     private var playbackStartMS: Int = 0                // sequence position when play started
+    /// The wall clock moves the play head instead of the audio: there is no
+    /// audio, or the play head was put past the end of it.
+    @ObservationIgnored private var clockDrivesPlayhead = false
     // One-shot end-of-range stop for a non-looping jukebox button:
     // the playback timer stops (and blanks outputs) when the head
     // reaches this. Cleared by play()/stop() so it never outlives
@@ -1185,12 +1397,16 @@ class SequencerViewModel {
     /// load runs, then we hop back to apply state. The method returns
     /// immediately; observers should watch `isShowFolderLoaded`.
     func loadShowFolder(path: String, mediaFolders: [String]) {
-        if loadInFlight {
-            print("loadShowFolder: deferring concurrent request for \(path) until current load completes")
+        // An open, close or package extract also rebuilds what a load does
+        // (the context's models, the open sequence), so wait for those too.
+        if loadInFlight || openInFlight || isExtractingPackage {
+            print("loadShowFolder: deferring request for \(path) until the current load or open completes")
             pendingLoadRequest = (path, mediaFolders)
             return
         }
         loadInFlight = true
+        showLoadStatus = "Loading show folder…"
+        showLoadPercent = 5
         // Belt and braces alongside iPadRenderContext's ModelMutationScope: the
         // detached load rebuilds every Model the open sequence references, so a
         // render-dependency sweep against the old ones is wrong on its own
@@ -1210,7 +1426,13 @@ class SequencerViewModel {
             }
 
             if stale.isEmpty {
-                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders)
+                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders) { status, percent in
+                    Task { @MainActor in self?.setShowLoadProgress(status, Int(percent)) }
+                }
+                if loaded {
+                    // Every bulb lights here: the loading card goes away as soon as this phase ends.
+                    await self?.setShowLoadProgress("Finding sequences…", 100)
+                }
                 let scanned: [SequenceEntry] = loaded ? SequenceScanner.scan(showFolder: path) : []
                 await self?.applyLoadResult(loaded: loaded, sequenceFiles: scanned, path: path)
                 return
@@ -1226,6 +1448,7 @@ class SequencerViewModel {
     /// actor boundary.
     private func applyLoadResult(loaded: Bool, sequenceFiles: [SequenceEntry], path: String) async {
         self.isShowFolderLoaded = loaded
+        refreshLayoutLock()
         self.sequenceFiles = sequenceFiles
         if loaded {
             // The show load runs detached so it is off the first-frame path,
@@ -1244,15 +1467,21 @@ class SequencerViewModel {
                 temporaryShowFolderActive = false
             }
             await maybeAutoUpdateFromBaseShowFolder()
-            // A layout autosave newer than the show file means a
-            // previous session ended with unsaved layout edits. Offer
-            // it back, as desktop does at load (TabSequence.cpp:204-251).
+            // A layout autosave this device wrote that differs from the
+            // show file means a previous session ended with unsaved
+            // layout edits. Offer it back, as desktop does at load.
             // Checked after the load because the check needs the show
             // directory; accepting reloads with the recovered file.
-            pendingLayoutAutosaveRecovery = document.hasNewerLayoutAutosave()
+            let layoutOffer = document.checkLayoutAutosave()
+            pendingLayoutAutosave = layoutOffer.kind == .noOffer ? nil : layoutOffer
+            // Conflicted copies a sync client left of the show files. Not
+            // while the autosave question is up; the next load offers them.
+            conflictedCopyOffers = pendingLayoutAutosave == nil ? ConflictedCopyOffer.load(document) : []
+            showConflictedCopies = !conflictedCopyOffers.isEmpty
             // Layout edits can happen with no sequence open, so the
             // autosave timer starts with the show folder, not the .xsq.
             startAutosaveTimer()
+            startPresenceTimer()
             // Desktop's backup-on-launch (TabSetup.cpp DoBackup(false, true)),
             // opt-in here. Fire-and-forget off the main actor; the _OnStart
             // suffix marks the run just as desktop does.
@@ -1269,8 +1498,13 @@ class SequencerViewModel {
     }
 
     private func maybeAutoUpdateFromBaseShowFolder() async {
+        // In a collaboration session the layout is the session's, not the
+        // base folder's.
         guard document.autoUpdateFromBaseShowDirectory(),
-              document.baseShowDirectory() != nil else { return }
+              document.baseShowDirectory() != nil,
+              !document.isLayoutLocked(),
+              !collab.inSession else { return }
+        setShowLoadProgress("Updating from base show folder…", 100)
         // updateFromBaseShowDirectory does heavy synchronous C++ work —
         // OutputManager/ModelManager/ViewObjectManager::MergeFromBase plus
         // security-scoped access on the base folder and every referenced mesh
@@ -1313,10 +1547,16 @@ class SequencerViewModel {
         if isSequenceLoaded {
             startDirtyPolling()
         }
-        if let pending = pendingLoadRequest {
-            pendingLoadRequest = nil
-            loadShowFolder(path: pending.path, mediaFolders: pending.mediaFolders)
-        }
+        runPendingLoadIfIdle()
+    }
+
+    /// Fire the coalesced `pendingLoadRequest` once no load, open or package
+    /// extract holds the document.
+    private func runPendingLoadIfIdle() {
+        guard !loadInFlight, !openInFlight, !isExtractingPackage,
+              let pending = pendingLoadRequest else { return }
+        pendingLoadRequest = nil
+        loadShowFolder(path: pending.path, mediaFolders: pending.mediaFolders)
     }
 
     /// MainActor-side handler for the stale-bookmark branch: surfaces the
@@ -1331,6 +1571,7 @@ class SequencerViewModel {
         for entry in stale {
             enqueueAccessReprompt(label: entry.label, originalPath: entry.path, pickPath: entry.path)
         }
+        awaitingShowFolderAccess = true
         afterAccessQueueEmpty = { [weak self] in
             guard let self else { return }
             // After the re-grant pass: if the show folder is still not
@@ -1365,6 +1606,7 @@ class SequencerViewModel {
     /// with `.onChange` to react to completion.
     @discardableResult
     func restorePersistedShowFolder() -> Bool {
+        defer { didTryRestore = true }
         guard let path = FolderConfig.showFolder else { return false }
         let mediaFolders = FolderConfig.mediaFolders
         loadShowFolder(path: path, mediaFolders: mediaFolders)
@@ -1386,6 +1628,9 @@ class SequencerViewModel {
             accessRepromptQueue.removeFirst()
             accessReprompt = next
         } else {
+            // Cleared here rather than in the load's callback, which a
+            // sequence-file re-prompt can replace.
+            awaitingShowFolderAccess = false
             let cb = afterAccessQueueEmpty
             afterAccessQueueEmpty = nil
             cb?()
@@ -1423,6 +1668,13 @@ class SequencerViewModel {
 
     // MARK: - Sequence
 
+    enum NewSequenceOutcome {
+        case created
+        /// Another load, open or close holds the document; nothing was written.
+        case busy
+        case failed
+    }
+
     /// Create a fresh sequence on disk and load it as the active
     /// document (E-2). Matches the desktop New wizard's output —
     /// `type` is one of "Media" / "Animation" / "Effect";
@@ -1432,10 +1684,10 @@ class SequencerViewModel {
                       mediaPath: String,
                       durationMS: Int,
                       frameMS: Int,
-                      savePath: String) async -> Bool {
-        if openInFlight {
-            print("newSequence: ignoring concurrent create of \(savePath)")
-            return false
+                      savePath: String) async -> NewSequenceOutcome {
+        if isBusyLoading {
+            print("newSequence: ignoring create of \(savePath) while the document is busy")
+            return .busy
         }
         openInFlight = true
         defer { openInFlight = false }
@@ -1472,10 +1724,12 @@ class SequencerViewModel {
             scheduleBrokenMediaScan()
             RecentSequences.record(path: savePath, forShowFolder: showFolderPath)
         }
-        return ok
+        return ok ? .created : .failed
     }
 
-    func openSequence(path: String, forceRender: Bool = false) {
+    /// `checkPresence: false` for reopening the sequence that was just
+    /// open here (revert, restore), which should not ask again.
+    func openSequence(path: String, forceRender: Bool = false, checkPresence: Bool = true) {
         // Phase A re-prompt UX: pre-check the sequence file's
         // security-scoped bookmark from Swift. Stale bookmark =>
         // queue a re-pick of the parent folder (iOS grants child
@@ -1487,8 +1741,10 @@ class SequencerViewModel {
         // the 0x8BADF00D main-thread watchdog, so run the pre-check off the
         // main actor and branch back on main. Mirrors performOpenSequence's
         // detach.
+        prepareToOpen(path)
         Task { [weak self] in
             guard let self else { return }
+            defer { self.endPreparing(path) }
             let granted = await Task.detached {
                 XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
             }.value
@@ -1499,7 +1755,9 @@ class SequencerViewModel {
                                             pickPath: parent)
                 self.afterAccessQueueEmpty = { [weak self] in
                     guard let self else { return }
+                    self.prepareToOpen(path)
                     Task {
+                        defer { self.endPreparing(path) }
                         let ok = await Task.detached {
                             XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
                         }.value
@@ -1510,16 +1768,34 @@ class SequencerViewModel {
                 self.runNextAccessReprompt()
                 return
             }
+            // Someone else sharing the show folder has it open: ask first.
+            // Batch render (forceRender) never prompts.
+            if checkPresence && !forceRender, let show = self.showFolderPath, !show.isEmpty {
+                let warning = await Task.detached {
+                    XLSequenceDocument.presenceSequenceOpenWarning(showFolder: show, sequencePath: path)
+                }.value
+                if let warning {
+                    self.pendingPresenceOpen = PresenceOpenWarning(path: path, message: warning)
+                    return
+                }
+            }
             self.performOpenSequence(path: path, forceRender: forceRender)
         }
     }
 
-    private func performOpenSequence(path: String, forceRender: Bool) {
+    /// The user chose to open a sequence someone else has open.
+    func openDespitePresence(_ warning: PresenceOpenWarning, readOnly: Bool) {
+        pendingPresenceOpen = nil
+        performOpenSequence(path: warning.path, forceRender: false, forceReadOnly: readOnly)
+    }
+
+    private func performOpenSequence(path: String, forceRender: Bool, forceReadOnly: Bool = false) {
         if openInFlight {
             print("performOpenSequence: ignoring concurrent open of \(path)")
             return
         }
         openInFlight = true
+        openingPath = path
 
         // The bridge's openSequence closes the current sequence first, on the
         // detached thread below — which destroys the Elements and reallocates
@@ -1536,7 +1812,10 @@ class SequencerViewModel {
         stopDirtyPolling()
         stopAutosaveTimer()
         cancelBackgroundRender()
+        isRenderDone = false
         isSequenceLoaded = false
+        dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
         setRows([])
 
         // Heavy: full .xsq XML parse + audio decode in the bridge.
@@ -1551,8 +1830,21 @@ class SequencerViewModel {
             // on bookmark resolution (and can wait on an iCloud materialisation),
             // which tripped the 0x8BADF00D watchdog once applyOpenResult had
             // hopped back to the main actor.
-            let readOnly = opened ? SequencerViewModel.detectReadOnly(path: path) : false
-            await self?.applyOpenResult(opened: opened, path: path, readOnly: readOnly, forceRender: forceRender)
+            let readOnly = opened ? (forceReadOnly || SequencerViewModel.detectReadOnly(path: path)) : false
+            // FSEQ short-circuit: if the user has the feature on and a
+            // matching .fseq exists, skip the render and load frame data
+            // straight from disk. On any mismatch (stale, wrong shape,
+            // missing) we fall through to the normal background render.
+            // `forceRender` (used by Batch Render) bypasses the
+            // short-circuit so we always re-render against the current
+            // layout regardless of any cached fseq. Done here, not on the
+            // main actor: reading every frame of a large fseq tripped the
+            // 0x8BADF00D watchdog.
+            var fseqLoaded = false
+            if opened, !forceRender, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
+                fseqLoaded = document.tryLoadFseq(fseqPath: fseqPath, xsqPath: path)
+            }
+            await self?.applyOpenResult(opened: opened, path: path, readOnly: readOnly, fseqLoaded: fseqLoaded)
         }
     }
 
@@ -1571,8 +1863,11 @@ class SequencerViewModel {
         return !FileManager.default.isWritableFile(atPath: path)
     }
 
-    private func applyOpenResult(opened: Bool, path: String, readOnly: Bool, forceRender: Bool) {
-        defer { openInFlight = false }
+    private func applyOpenResult(opened: Bool, path: String, readOnly: Bool, fseqLoaded: Bool) {
+        defer {
+            openInFlight = false
+            openingPath = nil
+        }
         guard opened else { return }
 
         isSequenceLoaded = true
@@ -1594,16 +1889,7 @@ class SequencerViewModel {
         // a higher-resolution waveform once it knows the zoom level
         // via `refreshWaveformForZoom`.
         loadWaveform(startMS: 0, endMS: sequenceDurationMS)
-        // FSEQ short-circuit: if the user has the feature on and a
-        // matching .fseq exists, skip the render and load frame data
-        // straight from disk. On any mismatch (stale, wrong shape,
-        // missing) we fall through to the normal background render.
-        // `forceRender` (used by Batch Render) bypasses the
-        // short-circuit so we always re-render against the current
-        // layout regardless of any cached fseq.
-        if !forceRender,
-           let fseqPath = FolderConfig.fseqPath(forXsq: path),
-           document.tryLoadFseq(fseqPath: fseqPath, xsqPath: path) {
+        if fseqLoaded {
             isRendering = false
             isRenderDone = true
         } else {
@@ -1635,8 +1921,15 @@ class SequencerViewModel {
     /// "oldname:" alias are already filtered out by the bridge.
     private func checkMissingModelsAfterOpen() {
         let missing = document.missingModelNamesWithEffects() as [String]
-        if missing.isEmpty { return }
-        missingModelPrompt = MissingModelPrompt(originalNames: missing)
+        let autoMapped = document.autoMappedModelRenames() as [String]
+        if missing.isEmpty {
+            if !autoMapped.isEmpty {
+                renamedModelsNotice = "Some models in this sequence were renamed in the layout since it was saved. Their rows were renamed to match:\n\n"
+                    + autoMapped.joined(separator: "\n") + "\n\nSave the sequence to keep the new names."
+            }
+            return
+        }
+        missingModelPrompt = MissingModelPrompt(originalNames: missing, autoMapped: autoMapped)
     }
 
     /// Apply each user decision from `MissingModelAliasSheet`. Renames
@@ -1703,7 +1996,16 @@ class SequencerViewModel {
     /// access is denied without special entitlements. Pass nil when
     /// the package already lives inside the sandbox.
     func openPackagedSequence(sandboxPath: String, originalURL: URL?) {
-        guard !isExtractingPackage else { return }
+        guard !isExtractingPackage, !openInFlight else {
+            print("openPackagedSequence: ignoring \(sandboxPath) while the document is busy")
+            // An incoming copy made for this open is ours to remove; a
+            // package already in the sandbox (originalURL nil) is not.
+            if originalURL != nil {
+                try? FileManager.default.removeItem(
+                    at: URL(fileURLWithPath: sandboxPath).deletingLastPathComponent())
+            }
+            return
+        }
         isExtractingPackage = true
 
         // Remember the book-ending info so `saveSequence` can copy
@@ -1719,7 +2021,10 @@ class SequencerViewModel {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
+                self.isRenderDone = false
                 if !ok { return }
+                self.dropPendingFseq(Self.fseqClosedMessage)
+                self.resetRenderInterruption()
 
                 // Same post-open wire-up as `openSequence` —
                 // identical semantics once the bridge has the
@@ -1856,20 +2161,47 @@ class SequencerViewModel {
         return dest
     }
 
-    func saveSequence() -> Bool {
+    /// `interactive: false` is for saves nobody asked for (the scene
+    /// closing). Those never overwrite a sequence someone else changed:
+    /// the edits go to the autosave backup and the next explicit save
+    /// asks. An interactive save raises `saveConflict` instead.
+    func saveSequence(interactive: Bool = true) -> Bool {
         guard isSequenceLoaded else { return false }
         // Read-only sequences can't be written back; the user must
         // Save As to a writable location. Mirrors desktop's
         // readOnlyMode gate on the Save path.
         if isReadOnly { return false }
+        // A collaboration client's copy came from the host, who saves the
+        // sequence; the client can only save a copy.
+        if collab.blocksPlainSave {
+            if interactive { saveAsRequestToken &+= 1 }
+            return false
+        }
+        if let changed = document.changedSequenceFileName() {
+            if interactive {
+                saveConflict = ShowFileSaveConflict(kind: .sequence, fileNames: [changed])
+            } else {
+                print("saveSequence: \(changed) was changed by someone else; automatic save wrote the autosave backup instead")
+                _ = document.writeAutosaveBackup()
+            }
+            return false
+        }
+        return writeSequence(overwritingExternalChanges: false)
+    }
+
+    private func writeSequence(overwritingExternalChanges: Bool) -> Bool {
+        guard isSequenceLoaded else { return false }
         // Playback + scrub mutate state the writer reads; pause
         // before writing so the XML snapshot is stable.
         if isPlaying { pause() }
         if isScrubbing { stopScrub() }
         let path = document.currentSequencePath()
-        let ok = coordinatedWrite(at: path) {
-            document.saveSequence()
-        }
+        // The core does the write as one NSFileCoordinator-coordinated
+        // replace (ShowFileGuard). Don't wrap it in another coordination of
+        // the same file: a nested coordinated write on one thread hangs.
+        let ok = overwritingExternalChanges
+            ? document.saveSequenceOverwritingExternalChanges()
+            : document.saveSequence()
         if ok {
             // For Files-provider `.xsqz` opens: the bridge just
             // repacked the sandbox copy. Copy it back to the
@@ -1892,6 +2224,7 @@ class SequencerViewModel {
                 }
             }
             isDirty = false
+            XLSequenceDocument.removeSequenceAutosaveIfMine(forPath: path)
             // Lightweight Backup-On-Save: snapshot the just-saved .xsq
             // into an in-show Backup/ dir. Default OFF (absent key).
             if UserDefaults.standard.bool(forKey: "backupOnSave") {
@@ -1908,26 +2241,41 @@ class SequencerViewModel {
             let renderOnSave = UserDefaults.standard.object(forKey: "renderOnSave") == nil
                 || UserDefaults.standard.bool(forKey: "renderOnSave")
             if renderOnSave, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
-                if document.wasRenderAborted() {
-                    // The most recent render was aborted before
-                    // completion (almost always memory pressure —
-                    // see iPadRenderContext::HandleMemoryWarning).
-                    // SequenceData is partly stale, so a fseq written
-                    // from it would play back wrong. Skip the fseq
-                    // write; surface a banner so the user knows to
-                    // re-render and re-save once memory recovers.
-                    print("saveSequence: skipping fseq write — render was aborted before completing")
-                    warningBannerMessage =
-                        "FSEQ not written — the render was interrupted (likely low memory). Re-render and save again to regenerate it."
+                if isRendering || renderInterrupted || !document.isRenderDone() {
+                    // The frames are still being filled in. An fseq written now
+                    // would be newer than the .xsq and load dark next time.
+                    print("saveSequence: skipping fseq write — still rendering")
+                    pendingFseqPath = fseqPath
+                    warningBannerMessage = Self.fseqPendingMessage
+                    if !isRendering { trackRenderCompletion() }
+                } else if document.wasRenderAborted() {
+                    // No full render has finished since the sequence was
+                    // opened, its frames were reallocated, or the last
+                    // Render All started: it was cancelled (memory
+                    // pressure, another render, going to the background)
+                    // or never ran. SequenceData is partly blank, so a
+                    // fseq written from it would play back wrong. Skip the
+                    // fseq write; the banner says to Render All and save.
+                    print("saveSequence: skipping fseq write — the full render did not finish")
+                    if document.renderStorageProblem != nil {
+                        // Written by the Render All that follows once there
+                        // is room; nothing is left to save by then.
+                        pendingFseqPath = fseqPath
+                        showStorageProblem()
+                    } else {
+                        warningBannerMessage = Self.fseqAbortedMessage
+                    }
                 } else {
                     _ = XLSequenceDocument.obtainAccess(toPath: fseqPath,
                                                         enforceWritable: true)
                     if !document.writeFseq(toPath: fseqPath) {
                         print("saveSequence: fseq write to \(fseqPath) failed; .xsq save still succeeded.")
+                        warningBannerMessage = Self.fseqWriteFailedMessage
                     } else {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
                         warningBannerMessage = nil
+                        KeepAwake.set(.rendered, false)
                     }
                 }
             }
@@ -2050,9 +2398,7 @@ class SequencerViewModel {
         if isPlaying { pause() }
         if isScrubbing { stopScrub() }
         XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: true)
-        let ok = coordinatedWrite(at: path) {
-            document.saveSequence(as: path)
-        }
+        let ok = document.saveSequence(as: path)
         if ok {
             isDirty = false
             // Save-As writes to a freshly-picked, writable location —
@@ -2066,37 +2412,11 @@ class SequencerViewModel {
             // path; refresh the display name so the toolbar picks
             // up the new sequence name.
             sequenceName = document.sequenceName()
+            // A collaboration client's copy now lives where the user put
+            // it; once the session is over it saves like any sequence.
+            if !collab.inSession { collab.clientDocument = false }
         }
         return ok
-    }
-
-    /// G-1: wrap the bridge's actual file-write call in
-    /// `NSFileCoordinator.coordinate(writingItemAt:options:error:byAccessor:)`
-    /// so concurrent Files-app / iCloud-daemon activity can't
-    /// corrupt the `.xsq`. Coordinator blocks other file presenters
-    /// (Files.app, `UIDocumentBrowserViewController`, iCloud sync)
-    /// for the duration of the write. If `path` is empty (new
-    /// unsaved sequence) we skip the coordinator — there's nothing
-    /// to coordinate against.
-    private func coordinatedWrite(at path: String,
-                                   _ body: () -> Bool) -> Bool {
-        guard !path.isEmpty else {
-            return body()
-        }
-        let url = URL(fileURLWithPath: path)
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        var coordinatorError: NSError?
-        var writeResult = false
-        coordinator.coordinate(writingItemAt: url,
-                                options: .forReplacing,
-                                error: &coordinatorError) { _ in
-            writeResult = body()
-        }
-        if let err = coordinatorError {
-            print("NSFileCoordinator write failed: \(err)")
-            return false
-        }
-        return writeResult
     }
 
     /// Present-time dirty-state check from SwiftUI views that
@@ -2134,7 +2454,11 @@ class SequencerViewModel {
                 // equivalent — skipped while a full render is in flight
                 // so the two don't fight over the same rows.
                 if !self.isRendering {
-                    _ = self.document.renderDependentModels()
+                    // The count leaves out collab renders the sweep started
+                    // (RemoteRendersIdle), so also track any render still running.
+                    if self.document.renderDependentModels() > 0 || !self.document.isRenderDone() {
+                        self.trackRenderCompletion()
+                    }
                 }
             }
         }
@@ -2168,6 +2492,55 @@ class SequencerViewModel {
         }
     }
 
+    // MARK: - Presence (shared show folders)
+
+    /// "Sam on Office-PC is editing the layout" while someone else
+    /// sharing the show folder has unsaved layout or controller edits.
+    var presenceHint: String? = nil
+    /// Set when the sequence being opened is open somewhere else.
+    var pendingPresenceOpen: PresenceOpenWarning? = nil
+    @ObservationIgnored private var presenceTimer: Timer?
+
+    /// Changes someone else saved to the shared show files (ShowFileWatch.swift).
+    var showFileUpdate: ShowFileUpdate? = nil
+    /// Bumped when their changes were brought into the open show.
+    var showFilesReloadToken = 0
+    @ObservationIgnored var showFileUpdateHideAt: Date?
+    @ObservationIgnored var showFileWatchTimer: Timer?
+    @ObservationIgnored var reviewingIncomingShowChanges = false
+
+    func startPresenceTimer() {
+        startShowFileWatch()
+        if presenceTimer == nil {
+            presenceTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tickPresence() }
+            }
+        }
+        tickPresence()
+    }
+
+    /// Publishes what this device is doing (the core only rewrites the
+    /// file when that changed or the heartbeat is due) and refreshes
+    /// the hint. File I/O runs off the main actor: the show folder may
+    /// be in iCloud.
+    func tickPresence() {
+        // Mid-load or mid-open the document is being rebuilt on another thread.
+        guard isShowFolderLoaded, let show = showFolderPath, !show.isEmpty, !loadInFlight, !openInFlight else { return }
+        let sequence = isSequenceLoaded ? document.currentSequencePath() : ""
+        let layout = layoutEditorOpen || document.hasUnsavedLayoutChanges()
+        let controllers = document.hasUnsavedControllerChanges()
+        Task.detached { [weak self] in
+            XLSequenceDocument.updatePresence(showFolder: show, sequencePath: sequence,
+                                              editingLayout: layout, editingControllers: controllers)
+            let hint = XLSequenceDocument.presenceEditingHint(showFolder: show)
+            await self?.applyPresenceHint(hint)
+        }
+    }
+
+    private func applyPresenceHint(_ hint: String?) {
+        if presenceHint != hint { presenceHint = hint }
+    }
+
     func stopAutosaveTimer() {
         autosaveTimer?.invalidate()
         autosaveTimer = nil
@@ -2178,37 +2551,60 @@ class SequencerViewModel {
         // Read-only source folder — the sibling .xbkp write would just
         // fail; skip it. The user recovers via Save As.
         if isReadOnly { return }
+        if collab.clientDocument { return }
         if isPlaying || isScrubbing { return }
         // Only write when there's something dirty to protect —
         // matches desktop's "skip autosave when no changes since
         // last save" branch.
         if !document.isSequenceDirty() { return }
-        // G-1: coordinate the .xbkp write too; same concurrency
-        // risk as the main sequence path.
-        _ = coordinatedWrite(at: autosaveBackupPath) {
-            document.writeAutosaveBackup()
-        }
+        // Coordinated inside the core, like the main sequence save.
+        _ = document.writeAutosaveBackup()
     }
 
     /// Set at show-folder load when a layout autosave outlived the
     /// session that wrote it. The UI shell presents the recovery
-    /// choice; both answers clear it.
-    var pendingLayoutAutosaveRecovery = false
+    /// choice; every answer clears it.
+    var pendingLayoutAutosave: XLAutosaveOffer? = nil
+    /// Why an autosave the user asked for could not be restored or
+    /// saved as a copy. It is still on disk.
+    var autosaveRecoveryError: String?
+    /// Conflicted copies of the show files found at load, and whether
+    /// their sheet is up.
+    var conflictedCopyOffers: [ConflictedCopyOffer] = []
+    var showConflictedCopies = false
 
-    /// Adopt the recovered layout: the bridge backs up the current show
-    /// file, copies the autosave over it, then we reload so the
-    /// in-memory managers come from the recovered file rather than the
-    /// one we just replaced.
-    func acceptLayoutAutosave() {
-        pendingLayoutAutosaveRecovery = false
-        guard document.restoreLayoutAutosave() else { return }
+    /// Adopt the recovered layout: the bridge writes the autosave over
+    /// the show file (keeping the current one as a copy first when
+    /// someone else changed it), then we reload so the in-memory
+    /// managers come from the recovered file rather than the one we
+    /// just replaced.
+    func acceptLayoutAutosave(keepingCurrent: Bool) {
+        pendingLayoutAutosave = nil
+        guard document.restoreLayoutAutosave(keepingCurrent: keepingCurrent) else {
+            autosaveRecoveryError = "The autosaved layout could not be restored. xlights_rgbeffects.xml was not replaced, and the autosave was kept."
+            return
+        }
+        if keepingCurrent {
+            saveCopyNotice = "The autosaved layout was restored. The version it replaced was kept as a copy beside xlights_rgbeffects.xml."
+        }
         guard let path = showFolderPath, !path.isEmpty else { return }
         loadShowFolder(path: path, mediaFolders: mediaFolderPaths)
     }
 
+    /// Keep the other person's show file and write the autosave
+    /// beside it as a copy.
+    func saveLayoutAutosaveAsCopy() {
+        pendingLayoutAutosave = nil
+        if let copy = document.saveLayoutAutosaveAsCopy() {
+            saveCopyNotice = "Your autosaved layout was saved as \((copy as NSString).lastPathComponent). xlights_rgbeffects.xml was left as it is."
+        } else {
+            autosaveRecoveryError = "The autosaved layout could not be saved as a copy. The autosave was kept."
+        }
+    }
+
     func declineLayoutAutosave() {
-        pendingLayoutAutosaveRecovery = false
-        document.discardLayoutAutosave()
+        pendingLayoutAutosave = nil
+        document.declineLayoutAutosave()
     }
 
     /// Layout autosave. Separate from the sequence autosave above
@@ -2228,77 +2624,71 @@ class SequencerViewModel {
         return (p as NSString).deletingPathExtension + ".xbkp"
     }
 
-    /// True when an autosave backup sits next to the current
-    /// sequence AND is newer than the `.xsq` by more than a few
-    /// seconds. Used by the open-time recovery sheet to decide
-    /// whether the user needs to be offered the backup.
-    func hasRecoverableBackup() -> (has: Bool, when: Date?) {
+    /// The autosave beside the current sequence that should be
+    /// offered back: this device's when it differs from the `.xsq`,
+    /// or an older version's that is newer than it. Nil otherwise.
+    func recoverableBackup() -> XLAutosaveOffer? {
         let xsqPath = document.currentSequencePath()
-        if xsqPath.isEmpty { return (false, nil) }
-        let bkpPath = (xsqPath as NSString).deletingPathExtension + ".xbkp"
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: bkpPath) else { return (false, nil) }
-        guard let bkpAttrs = try? fm.attributesOfItem(atPath: bkpPath),
-              let bkpDate = bkpAttrs[.modificationDate] as? Date
-        else { return (false, nil) }
-        if fm.fileExists(atPath: xsqPath) {
-            if let xsqAttrs = try? fm.attributesOfItem(atPath: xsqPath),
-               let xsqDate = xsqAttrs[.modificationDate] as? Date,
-               bkpDate <= xsqDate.addingTimeInterval(2) {
-                return (false, nil)
-            }
-        }
-        return (true, bkpDate)
+        if xsqPath.isEmpty { return nil }
+        let offer = XLSequenceDocument.checkSequenceAutosave(forPath: xsqPath)
+        return offer.kind == .noOffer ? nil : offer
     }
 
-    /// Replace the canonical `.xsq` with the `.xbkp` contents by
-    /// swapping filenames on disk, then reloading. Desktop's
-    /// recovery flow renames `foo.xbkp` → `foo.xsq` to claim the
-    /// backup; we do the same through FileManager.
-    func applyAutosaveBackup() async -> Bool {
+    /// Write the autosave over the `.xsq` (atomically, recorded so the
+    /// next save's conflict check is right), then reopen. Desktop
+    /// takes a forced show-folder backup first; so do we. With
+    /// `keepingCurrent` the `.xsq` it replaces is also kept as a copy
+    /// beside it -- used when someone else saved it since.
+    func applyAutosaveBackup(keepingCurrent: Bool) async {
         let xsqPath = document.currentSequencePath()
-        if xsqPath.isEmpty { return false }
-        let bkpPath = (xsqPath as NSString).deletingPathExtension + ".xbkp"
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: bkpPath) else { return false }
-        // Desktop takes a full forced show-folder backup before promoting
-        // the autosave (SeqFileUtilities.cpp `DoBackup(false, false, true)`)
-        // so recovery can never destroy the only good copy.
+        if xsqPath.isEmpty { return }
+        // Busy from here on; the openSequence below ends it.
+        prepareToOpen(xsqPath)
         if let show = showFolderPath, !show.isEmpty {
             _ = XLSequenceDocument.obtainAccess(toPath: show, enforceWritable: true)
             _ = await Task.detached {
                 try? ShowFolderBackup.createBackup(showFolder: show, forceAllFiles: true)
             }.value
         }
-        // Move xsq aside (just in case) and promote the backup.
-        let archived = xsqPath + ".pre-xbkp-recovery"
-        _ = try? fm.removeItem(atPath: archived)
-        try? fm.moveItem(atPath: xsqPath, toPath: archived)
-        do {
-            try fm.moveItem(atPath: bkpPath, toPath: xsqPath)
-        } catch {
-            // Rollback: put the original back.
-            try? fm.moveItem(atPath: archived, toPath: xsqPath)
-            return false
-        }
-        try? fm.removeItem(atPath: archived)
-        // Re-open so in-memory state matches the promoted file.
         await closeSequence()
-        openSequence(path: xsqPath)
-        return true
+        _ = XLSequenceDocument.obtainAccess(toPath: xsqPath, enforceWritable: true)
+        let ok = XLSequenceDocument.restoreSequenceAutosave(forPath: xsqPath, keepingCurrent: keepingCurrent)
+        if !ok {
+            autosaveRecoveryError = "The autosave could not be restored. \((xsqPath as NSString).lastPathComponent) was not replaced, and the autosave was kept."
+        } else if keepingCurrent {
+            saveCopyNotice = "The autosave was restored. The version it replaced was kept as a copy beside \((xsqPath as NSString).lastPathComponent)."
+        }
+        // Re-open so in-memory state matches the file on disk.
+        openSequence(path: xsqPath, checkPresence: false)
     }
 
-    /// Touch the `.xbkp`'s mtime so it's older than the `.xsq`
-    /// (or nearly equal), suppressing the recovery offer next
-    /// time the sequence opens. Called from the "Discard
-    /// Recovery" button and from the close-with-save path.
+    /// Keep the `.xsq` someone else saved and write the autosave
+    /// beside it as a copy.
+    func saveAutosaveBackupAsCopy() {
+        let xsqPath = document.currentSequencePath()
+        if xsqPath.isEmpty { return }
+        if let copy = XLSequenceDocument.saveSequenceAutosaveAsCopy(forPath: xsqPath) {
+            saveCopyNotice = "Your autosaved changes were saved as \((copy as NSString).lastPathComponent). \((xsqPath as NSString).lastPathComponent) was left as it is."
+        } else {
+            autosaveRecoveryError = "The autosaved changes could not be saved as a copy. The autosave was kept."
+        }
+    }
+
+    /// Keep the autosave on disk but stop offering it.
+    func declineAutosaveBackup() {
+        let xsqPath = document.currentSequencePath()
+        if xsqPath.isEmpty { return }
+        XLSequenceDocument.declineSequenceAutosave(forPath: xsqPath)
+    }
+
+    /// Drop this device's autosave of the current sequence so it is
+    /// not offered on the next open. Someone else's autosave of the
+    /// same sequence is left alone. Called when edits are discarded
+    /// or the sequence is restored from a backup.
     func suppressAutosaveBackup() {
         let xsqPath = document.currentSequencePath()
         if xsqPath.isEmpty { return }
-        let bkpPath = (xsqPath as NSString).deletingPathExtension + ".xbkp"
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: bkpPath) else { return }
-        try? fm.removeItem(atPath: bkpPath)
+        XLSequenceDocument.removeSequenceAutosaveIfMine(forPath: xsqPath)
     }
 
     /// A single timestamped snapshot in `<show>/Backup/` for the
@@ -2373,10 +2763,10 @@ class SequencerViewModel {
         } catch {
             print("restoreBackup: copy \(snapshot.path) -> \(target) failed: \(error)")
             // Reopen whatever survived so the user isn't left empty-handed.
-            openSequence(path: target)
+            openSequence(path: target, checkPresence: false)
             return false
         }
-        openSequence(path: target)
+        openSequence(path: target, checkPresence: false)
         return true
     }
 
@@ -2410,10 +2800,11 @@ class SequencerViewModel {
             if isDirty { _ = saveSequence() }
             await closeSequence()
         }
-        // The layout autosave timer writes `xlights_rgbeffects.xbkp`
+        // The layout autosave timer writes this device's layout autosave
         // from in-memory state; letting it fire across the restore
         // would leave a "recover unsaved changes" offer holding the
-        // pre-restore layout. Stop it, and drop any existing autosave.
+        // pre-restore layout. Stop it; the autosaves already on disk are
+        // retired after the copy.
         stopAutosaveTimer()
         let runPath = run.path
 
@@ -2433,18 +2824,18 @@ class SequencerViewModel {
             return ["Restore cancelled: the pre-restore safety backup did not complete."] + safetyErrors
         }
 
-        let errors = await Task.detached { () -> [String] in
+        let result = await Task.detached { () -> (errors: [String], restored: [String]) in
             ShowFolderBackup.restore(files: files, fromRun: runPath, toShowFolder: show)
         }.value
-        // The restored show file is now the newest state on disk; any
-        // layout autosave predates it and must not be offered.
-        document.discardLayoutAutosave()
-        pendingLayoutAutosaveRecovery = false
+        // An autosave made before the restore must not be offered over
+        // the files it just put back.
+        document.retireAutosaves(ofRestoredFiles: result.restored)
+        pendingLayoutAutosave = nil
         startAutosaveTimer()
         // Reload so OutputManager/ModelManager/presets pick up the
         // restored files (desktop's SetDir(showDirectory, true)).
         loadShowFolder(path: show, mediaFolders: mediaFolderPaths)
-        return errors
+        return result.errors
     }
 
     /// Discard all in-memory edits and reload the sequence from the
@@ -2457,7 +2848,7 @@ class SequencerViewModel {
         guard !path.isEmpty else { return }
         suppressAutosaveBackup()
         await closeSequence()
-        openSequence(path: path)
+        openSequence(path: path, checkPresence: false)
     }
 
     /// Called when the app scene moves to `.background` — iOS may kill
@@ -2481,8 +2872,23 @@ class SequencerViewModel {
             isOutputting = false
         }
         guard isSequenceLoaded else { return }
+        if isRendering, renderPollTimer != nil, renderSetupToken?.isPending != true, document.isRenderDone() {
+            // It finished since the poll last looked: keep the result.
+            renderPollTimer?.invalidate()
+            finishFullRender(aborted: document.wasRenderAborted())
+        }
+        if isRendering && (renderSetupToken?.isPending == true || !document.isRenderDone()) {
+            renderInterrupted = true
+        }
         cancelBackgroundRender()
-        _ = document.abortRenderAndWait(3.0)
+        if !document.abortRenderAndWait(3.0) {
+            // Still unwinding: keep the dirty poll's renders off its rows
+            // until it has.
+            isRendering = true
+            pollFullRender()
+        }
+        renderedBackgroundsRevision &+= 1
+        if !renderInterrupted { dropPendingFseq(Self.fseqBackgroundMessage) }
     }
 
     /// Called on `.inactive` (multitasking switcher, incoming call,
@@ -2506,7 +2912,17 @@ class SequencerViewModel {
             return
         }
         openInFlight = true
-        defer { openInFlight = false }
+        isClosingSequence = true
+        defer {
+            openInFlight = false
+            isClosingSequence = false
+        }
+
+        // The document a session edits is going away.
+        automationSequenceClosed()
+        if collab.inSession {
+            if collab.role == .host { endCollabSession() } else { leaveCollabSession() }
+        }
 
         if isOutputting { toggleOutput() }
         stopPlayback()
@@ -2542,6 +2958,8 @@ class SequencerViewModel {
         // SequencerView out for SequencePickerView, so nothing in the view tree
         // can reach the document while it is being torn down.
         isSequenceLoaded = false
+        dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
         isDirty = false
         isRenderDone = false
         isRendering = false
@@ -2584,6 +3002,30 @@ class SequencerViewModel {
                 try? FileManager.default.removeItem(at: sandbox)
             }
         }.value
+
+        collab.clientDocument = false
+        collab.overlay = CollabOverlay()
+        if collab.restoreShowFolderOnClose {
+            // The join switched to a copy of the host's show.
+            collab.restoreShowFolderOnClose = false
+            if let own = FolderConfig.showFolder {
+                loadShowFolder(path: own, mediaFolders: FolderConfig.mediaFolders)
+            }
+        }
+
+        // Others sharing the show folder shouldn't see the sequence as open
+        // here until the next heartbeat (or for 5 minutes once the show is gone).
+        let show = isShowFolderLoaded ? (showFolderPath ?? "") : ""
+        let layout = !show.isEmpty && (layoutEditorOpen || document.hasUnsavedLayoutChanges())
+        let controllers = !show.isEmpty && document.hasUnsavedControllerChanges()
+        Task.detached {
+            if show.isEmpty {
+                XLSequenceDocument.clearPresence()
+            } else {
+                XLSequenceDocument.updatePresence(showFolder: show, sequencePath: "",
+                                                  editingLayout: layout, editingControllers: controllers)
+            }
+        }
     }
 
     // MARK: - Memory Pressure
@@ -2600,11 +3042,14 @@ class SequencerViewModel {
         source.setEventHandler { [weak self, weak source] in
             guard let self, let source else { return }
             let event = source.data
+            var stopped = false
             if event.contains(.critical) {
+                stopped = true
                 self.document.handleMemoryCritical()
             } else if event.contains(.warning) {
-                self.document.handleMemoryWarning()
+                stopped = self.document.handleMemoryWarning()
             }
+            if stopped && self.isRendering { self.memoryHitRender = true }
             // Tier 1 memory mitigation — XLGridMetalBridge and any
             // other Swift-side observers subscribe to this
             // notification to drop their caches. Posted after the
@@ -2624,7 +3069,9 @@ class SequencerViewModel {
         ) { [weak self] _ in
             // queue: .main pins the observer block to the main thread.
             MainActor.assumeIsolated {
-                self?.document.handleMemoryWarning()
+                if self?.document.handleMemoryWarning() == true && self?.isRendering == true {
+                    self?.memoryHitRender = true
+                }
                 NotificationCenter.default.post(
                     name: NSNotification.Name("XLMemoryWarning"), object: nil)
                 self?.memoryWarning = true
@@ -2643,8 +3090,66 @@ class SequencerViewModel {
                 } else if mb < Self.memoryWarningThresholdMB {
                     self.memoryWarning = true
                 }
+                self.resumeInterruptedRender()
             }
         }
+    }
+
+    /// Keeps `isLayoutLocked` in step with the document. Call once at app startup.
+    func startLayoutLockMonitoring() {
+        refreshLayoutLock()
+        if sequenceSettingsObserver == nil {
+            sequenceSettingsObserver = NotificationCenter.default.addObserver(
+                forName: .XLSequenceSettingsChanged,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.sequenceSettingsChangedByCommand()
+                }
+            }
+        }
+        guard layoutLockObserver == nil else { return }
+        layoutLockObserver = NotificationCenter.default.addObserver(
+            forName: .XLLayoutLockChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refreshLayoutLock()
+            }
+        }
+    }
+
+    /// A command (automation, undo/redo, a collaborator) changed the
+    /// duration or the alternate audio tracks; a splice also moves tags and
+    /// song-structure regions.
+    func sequenceSettingsChangedByCommand() {
+        guard isSequenceLoaded else { return }
+        sequenceDurationMS = Int(document.sequenceDurationMS())
+        refreshTimelineExtent()
+        hasAudio = document.hasAudio()
+        reloadAltTracks()
+        reloadTagPositions()
+        reloadSongStructure()
+        loadWaveform(startMS: 0, endMS: sequenceDurationMS)
+        storageNeedChanged()
+    }
+
+    func refreshLayoutLock() {
+        isLayoutLocked = document.isLayoutLocked()
+        if isLayoutLocked {
+            // Disarm model placement: every tap would be refused. A
+            // polyline being extended is already in the layout and stays.
+            layoutPendingNewModelType = nil
+            layoutPolylineInProgress = nil
+            layoutPendingImportPath = nil
+            layoutPendingImportTargetGroup = nil
+            layoutPendingImportGdtfMode = nil
+        }
+        layoutLockReason = document.layoutLockReason()
+        sequenceSettingsFrozenReason = document.sequenceSettingsRefusal()
+        layoutSaveRefusal = document.layoutSaveRefusal()
     }
 
     func stopMemoryMonitoring() {
@@ -2663,7 +3168,13 @@ class SequencerViewModel {
     func play() {
         stopScrub()
         playbackStopAtMS = nil
-        if hasAudio {
+        // The audio isn't parked at the play head after either of these.
+        if audioScrubbed || clockDrivesPlayhead { seekTo(ms: playPositionMS) }
+        clockDrivesPlayhead = isPastAudio(playPositionMS)
+        // Remote edits still waiting to render start before the first frame
+        // plays (every play path comes through here).
+        document.remoteRendersPlaybackStarted(fromMS: -1, toMS: -1)
+        if !clockDrivesPlayhead {
             // Apply current rate before starting — AVAudioEngine
             // reads the time-pitch unit's rate at Play time and
             // applies it to the about-to-start playback.
@@ -2703,23 +3214,48 @@ class SequencerViewModel {
         if isPlaying {
             pause()
         } else {
-            if isPaused {
-                play()
-            } else {
-                if hasAudio {
-                    document.audioSeek(toMS: Int(playPositionMS))
-                }
-                play()
-            }
+            if !isPaused { seekTo(ms: playPositionMS) }
+            play()
         }
     }
 
     func seekTo(ms: Int) {
+        // The selected effect's preview loop would pull the play head back.
+        stopScrub()
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
-        if hasAudio {
-            document.audioSeek(toMS: Int(clamped))
+        placeAudio(atMS: clamped)
+    }
+
+    private func isPastAudio(_ ms: Int) -> Bool {
+        !hasAudio || ms >= document.audioLengthMS()
+    }
+
+    /// Move whatever drives the play head to `ms`. The audio ignores a seek
+    /// past its end, so there it is paused and the wall clock takes over.
+    private func placeAudio(atMS ms: Int) {
+        endAudioScrub()
+        let wasOnClock = clockDrivesPlayhead
+        clockDrivesPlayhead = isPastAudio(ms)
+        if clockDrivesPlayhead {
+            if isPlaying, hasAudio, !wasOnClock { document.audioPause() }
+            playbackStartTime = CFAbsoluteTimeGetCurrent()
+            playbackStartMS = ms
+        } else {
+            document.audioSeek(toMS: ms)
+            if isPlaying, wasOnClock {
+                document.setAudioPlaybackRate(playSpeed)
+                document.audioPlay()
+            }
         }
+    }
+
+    /// Pause the track a scrub burst left marked as playing. A seek or a
+    /// filter switch on a track in that state plays on from there.
+    private func endAudioScrub() {
+        guard audioScrubbed else { return }
+        audioScrubbed = false
+        if !isPlaying { document.audioPause() }
     }
 
     /// B40: variant of `seekTo` for ruler drag-to-scrub. Plays a tiny
@@ -2729,6 +3265,7 @@ class SequencerViewModel {
     /// matches the throttle so back-to-back calls cover the swept range
     /// continuously without piling up.
     func scrubSeekTo(ms: Int) {
+        stopScrub()
         let clamped = max(0, min(ms, sequenceDurationMS))
         playPositionMS = clamped
         guard hasAudio, !isPlaying else { return }
@@ -2736,11 +3273,8 @@ class SequencerViewModel {
         if now - lastScrubAudioBurstAt >= 0.050 {
             document.audioPlaySegment(fromMS: Int(clamped), lengthMS: 50)
             lastScrubAudioBurstAt = now
+            audioScrubbed = true
         }
-        // Even when we throttle the audible burst, keep the seek
-        // honest so the next bullet (or the final commit on drag-end)
-        // resumes from the right spot.
-        document.audioSeek(toMS: Int(clamped))
     }
 
     func stopPlayback() {
@@ -2998,24 +3532,29 @@ class SequencerViewModel {
     /// B34 — set tag `idx` (0..9) to `atMS`. Passing -1 clears the
     /// tag (but callers should use `clearTag(_:)` for readability).
     /// Marks the sequence dirty via the bridge write.
+    /// Each tag edit is one undoable step.
     func setTag(_ idx: Int, atMS: Int) {
         guard idx >= 0 && idx < 10 else { return }
-        document.setTagPosition(at: Int32(idx), positionMS: Int32(atMS))
+        performCoreUndoableEdit(atMS < 0 ? "Clear Tag" : "Set Tag", refresh: Self.refreshTags) {
+            document.setTagPosition(at: Int32(idx), positionMS: Int32(atMS))
+        }
         reloadTagPositions()
     }
 
     /// B34 — clear tag `idx` (sets position to -1).
     func clearTag(_ idx: Int) {
-        guard idx >= 0 && idx < 10 else { return }
-        document.setTagPosition(at: Int32(idx), positionMS: -1)
-        reloadTagPositions()
+        setTag(idx, atMS: -1)
     }
 
     /// B35 — clear all tags at once (desktop "Delete All").
     func clearAllTags() {
-        document.clearAllTags()
+        performCoreUndoableEdit("Delete All Tags", refresh: Self.refreshTags) {
+            document.clearAllTags()
+        }
         reloadTagPositions()
     }
+
+    private static let refreshTags: (SequencerViewModel) -> Void = { $0.reloadTagPositions() }
 
     // MARK: - #6268 Song Structure Regions
 
@@ -3139,18 +3678,60 @@ class SequencerViewModel {
         }
     }
 
-    func addSongBoundary(atMS ms: Int) {
-        document.addSongStructureBoundary(atMS: Int32(ms))
+    /// Song-structure edits are one undoable step each; undo/redo
+    /// reload the regions and view list.
+    private static let refreshSongStructure: (SequencerViewModel) -> Void = { $0.reloadSongStructure() }
+
+    @discardableResult
+    private func editSongStructure<T>(_ actionName: String, _ edit: () -> T) -> T {
+        let result = performCoreUndoableEdit(actionName, refresh: Self.refreshSongStructure, edit)
         reloadSongStructure()
+        return result
+    }
+
+    func addSongBoundary(atMS ms: Int) {
+        editSongStructure("Add Song Boundary") {
+            document.addSongStructureBoundary(atMS: Int32(ms))
+        }
     }
 
     func deleteSongBoundary(nearMS ms: Int) {
-        document.deleteSongStructureBoundary(nearMS: Int32(ms))
-        reloadSongStructure()
+        editSongStructure("Delete Song Boundary") {
+            document.deleteSongStructureBoundary(nearMS: Int32(ms))
+        }
     }
 
     func moveSongBoundary(fromMS oldMS: Int, toMS newMS: Int) {
-        document.moveSongStructureBoundary(fromMS: Int32(oldMS), toMS: Int32(newMS))
+        editSongStructure("Move Song Boundary") {
+            document.moveSongStructureBoundary(fromMS: Int32(oldMS), toMS: Int32(newMS))
+        }
+    }
+
+    /// Boundary drag (desktop TimeLine): the boundary moves live while
+    /// the finger moves and the whole gesture is one undo step.
+    /// `begin` returns the grabbed boundary's time or nil when none is
+    /// within `toleranceMS`; `update` returns where it landed. The
+    /// regions published to the views are only reloaded at the end, so
+    /// the drag source keeps its own live copy meanwhile.
+    func beginSongBoundaryDrag(nearMS ms: Int, toleranceMS: Int) -> Int? {
+        let t = Int(document.beginSongStructureBoundaryDrag(nearMS: Int32(ms),
+                                                            toleranceMS: Int32(toleranceMS)))
+        return t >= 0 ? t : nil
+    }
+
+    func updateSongBoundaryDrag(toMS ms: Int) -> Int? {
+        let t = Int(document.updateSongStructureBoundaryDrag(toMS: Int32(ms)))
+        return t >= 0 ? t : nil
+    }
+
+    func endSongBoundaryDrag() {
+        editSongStructure("Move Song Boundary") {
+            document.endSongStructureBoundaryDrag()
+        }
+    }
+
+    func cancelSongBoundaryDrag() {
+        document.cancelSongStructureBoundaryDrag()
         reloadSongStructure()
     }
 
@@ -3159,13 +3740,25 @@ class SequencerViewModel {
     }
 
     func setSongRegionName(id: Int, name: String) {
-        document.setSongStructureRegionName(forID: Int32(id), name: name)
-        reloadSongStructure()
+        editSongStructure("Rename Song Region") {
+            document.setSongStructureRegionName(forID: Int32(id), name: name)
+        }
     }
 
     func setSongRegionColor(id: Int, colorARGB: UInt32) {
-        document.setSongStructureRegionColor(forID: Int32(id), colorARGB: colorARGB)
-        reloadSongStructure()
+        editSongStructure("Recolor Song Region") {
+            document.setSongStructureRegionColor(forID: Int32(id), colorARGB: colorARGB)
+        }
+    }
+
+    /// The region editor's Done: name and color as one undo step.
+    func editSongRegion(id: Int, name: String, colorARGB: UInt32) {
+        editSongStructure("Edit Song Region") {
+            document.beginCommandBatch("Edit Song Region")
+            document.setSongStructureRegionName(forID: Int32(id), name: name)
+            document.setSongStructureRegionColor(forID: Int32(id), colorARGB: colorARGB)
+            document.endCommandBatch()
+        }
     }
 
     func setActiveSongView(index: Int) {
@@ -3175,7 +3768,9 @@ class SequencerViewModel {
 
     @discardableResult
     func addSongView(name: String) -> Int {
-        let idx = Int(document.addSongStructureView(name: name))
+        let idx = editSongStructure("Add Song View") {
+            Int(document.addSongStructureView(name: name))
+        }
         document.setSongStructureActiveView(index: idx)
         reloadSongStructure()
         return idx
@@ -3183,29 +3778,44 @@ class SequencerViewModel {
 
     @discardableResult
     func duplicateSongView(at index: Int, name: String) -> Int {
-        let idx = Int(document.duplicateSongStructureView(at: index, name: name))
+        let idx = editSongStructure("Duplicate Song View") {
+            Int(document.duplicateSongStructureView(at: index, name: name))
+        }
         document.setSongStructureActiveView(index: idx)
         reloadSongStructure()
         return idx
     }
 
     func renameSongView(at index: Int, name: String) {
-        document.renameSongStructureView(at: index, name: name)
-        reloadSongStructure()
+        editSongStructure("Rename Song View") {
+            document.renameSongStructureView(at: index, name: name)
+        }
     }
 
     func deleteSongView(at index: Int) {
-        document.deleteSongStructureView(at: index)
-        reloadSongStructure()
+        editSongStructure("Delete Song View") {
+            document.deleteSongStructureView(at: index)
+        }
     }
 
     /// Build regions from the timing marks on `rowIndex` (desktop
     /// "Create Song Regions from Timing Track"). Returns regions created.
     @discardableResult
     func createSongRegionsFromTimingRow(_ rowIndex: Int) -> Int {
-        let n = Int(document.createSongRegionsFromTimingRow(Int32(rowIndex)))
-        reloadSongStructure()
-        return n
+        editSongStructure("Create Song Regions") {
+            Int(document.createSongRegionsFromTimingRow(Int32(rowIndex)))
+        }
+    }
+
+    /// Sequence-face edits (Sequence Settings > Faces): one undo step
+    /// each. Undo and redo re-render the Faces effects that use `names`
+    /// and bump `sequenceFacesRevision`.
+    @discardableResult
+    func editSequenceFaces<T>(_ actionName: String, touching names: [String], _ edit: () -> T) -> T {
+        performCoreUndoableEdit(actionName, refresh: { vm in
+            vm.sequenceFacesRevision &+= 1
+            vm.document.reRenderSequenceFaceEffects(names)
+        }, edit)
     }
 
     /// B34 — jump the play head to tag `idx` (no-op if unset).
@@ -3261,9 +3871,9 @@ class SequencerViewModel {
         // Always push to the audio engine — it's a no-op when no
         // sequence is loaded and harmless to set ahead of a play().
         document.setAudioPlaybackRate(clamped)
-        // Rebase no-audio timer anchor so the tick keeps advancing
+        // Rebase the wall-clock anchor so the tick keeps advancing
         // from the current position at the new rate.
-        if isPlaying && !hasAudio {
+        if isPlaying && clockDrivesPlayhead {
             playbackStartTime = CFAbsoluteTimeGetCurrent()
             playbackStartMS = playPositionMS
         }
@@ -3272,13 +3882,16 @@ class SequencerViewModel {
     // MARK: - Playback Timer
 
     private func startPlaybackTimer() {
-        stopPlaybackTimer()
+        // Not stopPlaybackTimer(): that would tell the remote-render
+        // scheduler playback stopped just after play() said it started.
+        playbackTimer?.invalidate()
+        playbackTimer = nil
         let interval = Double(frameIntervalMS) / 1000.0
         playbackTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
 
-                if self.hasAudio {
+                if self.hasAudio && !self.clockDrivesPlayhead {
                     // Audio-driven: poll audio position
                     let pos = self.document.audioTellMS()
                     self.playPositionMS = Int(pos)
@@ -3309,19 +3922,16 @@ class SequencerViewModel {
                         return
                     }
                     // B33 play-loop: wrap back to loopStart when the
-                    // head crosses loopEnd. Audio seek is used to keep
-                    // the audio stream in sync; playback continues
-                    // without re-issuing `audioPlay`.
+                    // head crosses loopEnd.
                     if self.loopPlayEnabled, self.hasLoopRegion,
                        self.playPositionMS >= self.loopEndMS {
-                        self.playPositionMS = self.loopStartMS
-                        self.document.audioSeek(toMS: self.loopStartMS)
+                        self.seekTo(ms: self.loopStartMS)
                     }
                 } else {
                     // Timer-driven: use wall clock elapsed since play
                     // started, scaled by the current playback speed
-                    // (animation sequences without audio can't ride the
-                    // audio engine's time-pitch unit).
+                    // (no audio, or past its end, so there is no
+                    // audio engine time-pitch unit to ride).
                     let wallElapsed = CFAbsoluteTimeGetCurrent() - self.playbackStartTime
                     let elapsedMS = Int(wallElapsed * 1000.0 * Double(self.playSpeed))
                     let pos = self.playbackStartMS + elapsedMS
@@ -3344,14 +3954,11 @@ class SequencerViewModel {
                         self.document.blankOutputs()
                         return
                     }
-                    // B33 play-loop (no-audio path): reset the wall-clock
-                    // anchor so the next tick starts measuring from the
-                    // loop's start.
+                    // B33 play-loop: the audio takes over again when the
+                    // loop starts inside it.
                     if self.loopPlayEnabled, self.hasLoopRegion,
                        self.playPositionMS >= self.loopEndMS {
-                        self.playPositionMS = self.loopStartMS
-                        self.playbackStartMS = self.loopStartMS
-                        self.playbackStartTime = CFAbsoluteTimeGetCurrent()
+                        self.seekTo(ms: self.loopStartMS)
                     }
                 }
 
@@ -3363,6 +3970,7 @@ class SequencerViewModel {
     private func stopPlaybackTimer() {
         playbackTimer?.invalidate()
         playbackTimer = nil
+        document.remoteRendersPlaybackStopped()
     }
 
     // MARK: - Selection-scoped Preview Scrub
@@ -3409,62 +4017,250 @@ class SequencerViewModel {
         document.purgeDownloadCache()
     }
 
-    func startBackgroundRender() {
-        guard isSequenceLoaded else { return }
+    private static let fseqPendingMessage =
+        "The sequence is saved. Its FSEQ is written when the render finishes."
+    private static let fseqInterruptedMessage =
+        "The sequence is saved, but the render was interrupted. It starts again when memory allows, or tap Render All. The FSEQ is written when it finishes."
+    private static let fseqAbortedMessage =
+        "FSEQ not written — the full render didn't finish. Render All and save again to write it."
+    private static let fseqSkippedMessage =
+        "FSEQ not written — the render couldn't start. Render All and save again to write it."
+    private static let fseqWriteFailedMessage =
+        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available, then save again."
 
-        // Already rendering → abort cleanly before spinning up a
-        // fresh worker. Skipping this would reallocate `SequenceData.
-        // _frames` via `SequenceData::init()` while the current
-        // render's worker threads are still dereferencing it via
-        // `operator[](frame)`, which libc++ catches as an OOB access
-        // assertion. Abort runs off-main so the UI stays responsive
-        // (spinner keeps spinning) while we wait for workers to
-        // unwind; once they're done we chain into the fresh render.
-        if isRendering {
-            cancelBackgroundRender()
-            let doc = document
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                _ = doc.abortRenderAndWait(3.0)
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.beginFreshRender()
-                }
+    private static let fseqClosedMessage =
+        "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
+    private static let fseqBackgroundMessage =
+        "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
+
+    private func dropPendingFseq(_ message: String) {
+        guard pendingFseqPath != nil else { return }
+        pendingFseqPath = nil
+        warningBannerMessage = message
+    }
+
+    /// Write the fseq a save had to skip, now that the render is complete.
+    private func writePendingFseq() {
+        guard let fseqPath = pendingFseqPath else { return }
+        if renderInterrupted || renderGaveUp {
+            // The render that starts again (or the user's Render All) writes
+            // it. Only the save's own banner is replaced, so a dismissed one
+            // doesn't come back on every edit.
+            if renderInterrupted && warningBannerMessage == Self.fseqPendingMessage {
+                warningBannerMessage = Self.fseqInterruptedMessage
             }
             return
         }
+        // Out of storage: it stays queued for the Render All that then fits.
+        if document.wasRenderAborted() && showStorageProblem() { return }
+        pendingFseqPath = nil
+        if document.wasRenderAborted() {
+            warningBannerMessage = Self.fseqAbortedMessage
+            return
+        }
+        if warningBannerMessage == Self.fseqPendingMessage
+            || warningBannerMessage == Self.fseqInterruptedMessage { warningBannerMessage = nil }
+        // With edits since that save the frames no longer match the .xsq; the
+        // next save writes it.
+        guard isSequenceLoaded, !document.isSequenceDirty(),
+              FolderConfig.fseqPath(forXsq: document.currentSequencePath()) == fseqPath else { return }
+        _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
+        if !document.writeFseq(toPath: fseqPath) {
+            print("writePendingFseq: fseq write to \(fseqPath) failed")
+            warningBannerMessage = Self.fseqWriteFailedMessage
+        } else {
+            KeepAwake.set(.rendered, false)
+        }
+    }
 
+    /// Render again from the start after an interruption. Waits while the frames
+    /// are in use, since a full render blanks them first.
+    private func resumeInterruptedRender() {
+        guard renderInterrupted, isSequenceLoaded, !isRendering, !memoryWarning,
+              !renderSuspended, !isBusyLoading, !layoutEditorOpen,
+              !isPlaying, !isScrubbing, !isOutputting, !document.isExportInProgress(),
+              UIApplication.shared.applicationState == .active else { return }
+        if interruptedByMemory {
+            guard renderRestarts < Self.maxRenderRestarts else {
+                // A waiting fseq stays queued for that Render All.
+                renderInterrupted = false
+                interruptedByMemory = false
+                renderGaveUp = true
+                warningBannerMessage = Self.renderGaveUpMessage
+                return
+            }
+            renderRestarts += 1
+        }
         beginFreshRender()
+    }
+
+    /// The document changed (opened, closed, replaced): an interruption of the
+    /// previous one's render says nothing about this one.
+    func resetRenderInterruption() {
+        renderInterrupted = false
+        interruptedByMemory = false
+        memoryHitRender = false
+        renderGaveUp = false
+        renderRestarts = 0
+        fullRenderSeconds = nil
+        dropStorageBanner()
+        storageRenderMS = nil
+    }
+
+    /// The frames in memory are not in an fseq: stay awake so they aren't lost,
+    /// unless rendering them again is quick.
+    private func keepAwakeForUnsavedRender() {
+        if let seconds = fullRenderSeconds, seconds < Self.quickRenderSeconds { return }
+        KeepAwake.set(.rendered, true)
+    }
+
+    /// Say so when the sequence doesn't fit the free storage, so can't render.
+    @discardableResult
+    func showStorageProblem() -> Bool {
+        guard var problem = document.renderStorageProblem else {
+            dropStorageBanner()
+            return false
+        }
+        storageRenderMS = nil
+        if pendingFseqPath != nil { problem += " The FSEQ is written when the render finishes." }
+        warningBannerMessage = problem
+        storageBannerMessage = problem
+        return true
+    }
+
+    private func dropStorageBanner() {
+        if storageBannerMessage != nil && warningBannerMessage == storageBannerMessage {
+            warningBannerMessage = nil
+        }
+        storageBannerMessage = nil
+    }
+
+    /// The duration changed, so the sequence may fit the free storage now, or no
+    /// longer. The render that was refused starts once it fits, and starts again
+    /// if another change stops it. The change itself looked at the storage only
+    /// once, so a refusal is left to the render setup, which can wait for space
+    /// to come back and shows the banner if it doesn't.
+    func storageNeedChanged() {
+        // Resized frames are blank, so there is no render left to keep.
+        if document.wasRenderAborted() { KeepAwake.set(.rendered, false) }
+        let refused = document.renderStorageNeeded() > 0
+        if refused && renderSuspended {
+            showStorageProblem()
+            return
+        }
+        let wasRefused = storageBannerMessage != nil
+        if !refused { dropStorageBanner() }
+        guard refused || wasRefused
+            || (storageRenderMS != nil && storageRenderMS != Int(sequenceDurationMS)) else { return }
+        if renderSuspended {
+            noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: Int(sequenceDurationMS))
+        } else {
+            storageRenderMS = Int(sequenceDurationMS)
+            startBackgroundRender()
+        }
+    }
+
+    func startBackgroundRender() {
+        guard isSequenceLoaded else { return }
+        renderRestarts = 0
+        // A setup that hasn't started yet will see everything this request
+        // would, so let it stand rather than queue a second full setup.
+        if let token = renderSetupToken, token.isQueued { return }
+        // Already rendering → RenderAll aborts the running pass and waits for
+        // its workers before it reallocates anything (on the setup queue, so
+        // the spinner keeps spinning meanwhile). The per-model progress sheet
+        // has to come down first: its timer walks the jobs that abort destroys.
+        if isRendering { showingRenderProgress = false }
+        beginFreshRender()
+    }
+
+    /// Render All from the toolbar, a menu or the command palette. While the
+    /// last one is still being set up a repeat would only queue another full
+    /// setup behind it, so it's ignored.
+    func requestRenderAll() {
+        if let token = renderSetupToken, token.isPending { return }
+        startBackgroundRender()
     }
 
     private func beginFreshRender() {
         isRendering = true
+        fullRenderStart = ProcessInfo.processInfo.systemUptime
+        let hadUnsavedRender = KeepAwake.isOn(.rendered)
         isRenderDone = false
         renderProgress = 0
+        let wasInterrupted = renderInterrupted
+        let wasByMemory = interruptedByMemory
+        renderInterrupted = false
+        interruptedByMemory = false
+        memoryHitRender = false
+        renderGaveUp = false
+        renderPollTimer?.invalidate()
+        renderPollTimer = nil
+        renderSetupToken?.cancel()
+        let token = RenderSetupToken()
+        renderSetupToken = token
         let doc = document
-        let thread = Thread { [weak self] in
-            if doc.renderAll() { return }
-            // No pass was registered (models being rebuilt, previous render
-            // still draining, or no valid sequence data). `isRenderDone()`
-            // reads true immediately, so the poll below would flip the UI to
-            // "rendered" with nothing rendered — clear the state instead.
-            print("SequencerViewModel: render pass skipped; nothing was rendered")
+        Self.renderSetupQueue.async { [weak self] in
+            // Replaced or cancelled while it waited: whoever did that owns the
+            // render state now.
+            guard token.begin() else { return }
+            // Here and not before queuing: an earlier setup still running on
+            // this queue would hold the models. The main thread never waits
+            // for this queue. The previous render stops first, as preparing can
+            // resize a group it is using.
+            let prepared = doc.abortRenderAndWait(5.0) && DispatchQueue.main.sync { doc.prepareGroupsForRender() }
+            let started = prepared && doc.renderAll()
+            if token.finish() {
+                // Cancelled while it was being set up. The canceller's abort
+                // can have run before this pass existed, so stop it here.
+                if started { _ = doc.abortRenderAndWait(3.0) }
+                return
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.renderPollTimer?.invalidate()
-                    self.renderPollTimer = nil
+                    guard let self, self.renderSetupToken === token else { return }
+                    if started {
+                        // Until the pass is registered `isRenderDone()` reads
+                        // true, so only start polling now. Setup can take
+                        // seconds on a large show.
+                        self.pollFullRender()
+                        return
+                    }
+                    // No pass was registered (models being rebuilt, previous
+                    // render still draining, or no valid sequence data).
+                    // `isRenderDone()` reads true immediately, so polling would
+                    // flip the UI to "rendered" with nothing rendered — clear
+                    // the state instead.
+                    print("SequencerViewModel: render pass skipped; nothing was rendered")
                     self.isRendering = false
                     self.isRenderDone = false
+                    // The last render's frames may still be there, unsaved.
+                    if hadUnsavedRender && !doc.wasRenderAborted() { KeepAwake.set(.rendered, true) }
                     self.renderProgress = 0
+                    if self.showStorageProblem() {
+                        // Trying again by itself wouldn't help. A waiting fseq
+                        // stays queued for the Render All that then fits.
+                        self.memoryHitRender = false
+                        return
+                    }
+                    if (wasInterrupted || self.renderInterrupted || self.memoryHitRender) && self.isSequenceLoaded {
+                        self.renderInterrupted = true
+                        self.interruptedByMemory = self.interruptedByMemory || wasByMemory || self.memoryHitRender
+                        self.memoryHitRender = false
+                    } else {
+                        self.dropPendingFseq(Self.fseqSkippedMessage)
+                    }
                 }
             }
         }
-        thread.qualityOfService = .userInitiated
-        thread.start()
+    }
 
-        // Poll for completion + progress fraction
+    /// Poll for completion + progress fraction
+    private func pollFullRender() {
+        let doc = document
         renderPollTimer?.invalidate()
-        renderPollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+        var polls = 0
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] timer in
             // Timer isn't Sendable, so we can't reference `timer` from
             // inside the assumeIsolated body — invalidate it out here
             // before crossing into main-actor land.
@@ -3472,25 +4268,67 @@ class SequencerViewModel {
             let fraction = Double(doc.renderProgressFraction())
             if done { timer.invalidate() }
             MainActor.assumeIsolated {
+                guard let self else { return }
                 if done {
-                    self?.renderPollTimer = nil
-                    self?.isRendering = false
-                    self?.isRenderDone = true
-                    self?.renderProgress = 1
+                    // A memory warning (or a cancel whose abort timed out)
+                    // stops the pass early; that isn't a finished render.
+                    let aborted = doc.wasRenderAborted()
+                    self.finishFullRender(aborted: aborted)
                     // Desktop "Bell on Render Completion" pref (default OFF).
-                    if UserDefaults.standard.bool(forKey: "bellOnRenderComplete") {
+                    if !aborted && UserDefaults.standard.bool(forKey: "bellOnRenderComplete") {
                         AudioServicesPlaySystemSound(1057)
                     }
                 } else {
-                    self?.renderProgress = fraction
+                    self.renderProgress = fraction
+                    polls += 1
+                    if polls % 4 == 0 { self.renderingPreviewRevision &+= 1 }
                 }
             }
         }
+        // .common, so progress and the previews keep updating while the grid
+        // is being scrolled or pinched (a scheduledTimer pauses in .tracking).
+        RunLoop.main.add(timer, forMode: .common)
+        renderPollTimer = timer
     }
 
+    /// The full render's pass is done: take its result.
+    private func finishFullRender(aborted: Bool) {
+        renderPollTimer = nil
+        isRendering = false
+        renderedBackgroundsRevision &+= 1
+        isRenderDone = !aborted
+        if aborted {
+            // Low memory stopped it: start again once memory recovers.
+            if memoryHitRender && isSequenceLoaded {
+                renderInterrupted = true
+                interruptedByMemory = true
+            }
+        } else {
+            fullRenderSeconds = ProcessInfo.processInfo.systemUptime - fullRenderStart
+            keepAwakeForUnsavedRender()
+            renderInterrupted = false
+            interruptedByMemory = false
+            renderRestarts = 0
+            if warningBannerMessage == Self.renderGaveUpMessage {
+                warningBannerMessage = nil
+            }
+            dropStorageBanner()
+            storageRenderMS = nil
+        }
+        memoryHitRender = false
+        renderProgress = aborted ? 0 : 1
+        writePendingFseq()
+    }
+
+    /// Stop following the full render and drop its state. The caller aborts
+    /// the render itself (or closes the sequence, which does).
     private func cancelBackgroundRender() {
+        renderSetupToken?.cancel()
+        renderSetupToken = nil
         renderPollTimer?.invalidate()
         renderPollTimer = nil
+        isRendering = false
+        renderProgress = 0
         // The per-model progress sheet polls the batch list on its own
         // 0.25s main-loop timer. Anything that goes on to abort/drain
         // the batch has to take the sheet down first, or that timer
@@ -3523,6 +4361,14 @@ class SequencerViewModel {
             if self.document.isRenderDone() {
                 self.renderPollInFlight = false
                 self.renderedBackgroundsRevision &+= 1
+                if !self.isRendering {
+                    self.writePendingFseq()
+                    // An edit's frames are newer than the fseq.
+                    if self.isSequenceLoaded, self.document.isSequenceDirty(),
+                       !self.document.wasRenderAborted() {
+                        self.keepAwakeForUnsavedRender()
+                    }
+                }
             } else {
                 self.scheduleRenderPoll()
             }
@@ -3553,6 +4399,73 @@ class SequencerViewModel {
                               endMS: Int32(endMS),
                               clear: clear)
         trackRenderCompletion()
+    }
+
+    /// Re-render what a collaboration change touched: the one place remote
+    /// changes reach the renderer, following the core's plan
+    /// (Collab::PlanRender, the desktop's rule too). Rows go through the
+    /// core's visible-range-first scheduler (rendered now when on screen or
+    /// while playing, otherwise when scrolled to, at playback, when idle, or
+    /// before an fseq write); a layout change renders the models it changed;
+    /// media changes and arriving files render everything, since effects on
+    /// any row may use them. All defer while background render is
+    /// suspended, like a local edit.
+    func markCollabChangeForRender(_ change: XLCollabChange) {
+        guard isSequenceLoaded else { return }
+        let start = change.startMS < 0 ? 0 : change.startMS
+        let end = change.endMS < 0 ? sequenceDurationMS : change.endMS
+        switch change.renderKind {
+        case .nothing:
+            return
+        case .rows:
+            if renderSuspended {
+                noteSuspendedDirty(rowIndex: -1, startMS: start, endMS: end)
+                return
+            }
+            document.markRemoteChange(rows: change.rows,
+                                      fromMS: Int32(change.startMS),
+                                      toMS: Int32(change.endMS))
+            trackRenderCompletion()
+        case .models:
+            if renderSuspended {
+                noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: sequenceDurationMS)
+                return
+            }
+            for name in change.modelNames {
+                collab.session?.renderModel(named: name, startMS: -1, endMS: -1)
+            }
+            trackRenderCompletion()
+        case .everything:
+            if renderSuspended {
+                noteSuspendedDirty(rowIndex: -1, startMS: 0, endMS: sequenceDurationMS)
+                return
+            }
+            startBackgroundRender()
+        @unknown default:
+            return
+        }
+    }
+
+    /// A joined sequence is about to replace the open one (called
+    /// synchronously by the bridge): stop everything that reads it, as
+    /// opening a sequence does.
+    func quiesceForCollabSequenceReplace() {
+        if isOutputting { _ = toggleOutput() }
+        stopPlayback()
+        stopDirtyPolling()
+        stopAutosaveTimer()
+        cancelBackgroundRender()
+        isRenderDone = false
+        clearSelection()
+        isSequenceLoaded = false
+        dropPendingFseq(Self.fseqClosedMessage)
+        resetRenderInterruption()
+        setRows([])
+    }
+
+    func startCollabDirtyPolling() {
+        startDirtyPolling()
+        scheduleBrokenMediaScan()
     }
 
     /// Accumulate a deferred re-render while `renderSuspended`. Multiple
@@ -3631,6 +4544,9 @@ class SequencerViewModel {
             document.stopOutput()
             isOutputting = false
             return nil
+        }
+        if let refusal = collabOutputRefusal {
+            return refusal
         }
         if document.outputCount() == 0 {
             return "No controllers are configured for this show. Set up controllers in desktop xLights and copy the show folder to the iPad."
@@ -3781,13 +4697,14 @@ class SequencerViewModel {
     /// Replace the full selection set (marquee result). If `newSet` is
     /// empty, acts like `clearSelection`. If size 1, promotes that
     /// effect to the single-select path so inspector + scrub + drag
-    /// handles all work normally. For N > 1 (G41): picks the top-left
-    /// effect as the anchor (smallest row, then smallest effectIndex)
-    /// and drives the inspector from that one. Individual property
+    /// handles all work normally. For N > 1 (G41): `preferredAnchor`
+    /// when it is in `newSet`, or else the top-left effect (smallest
+    /// row, then smallest effectIndex), drives the inspector. Individual property
     /// controls read the anchor's values; the header chrome counts the
     /// full set so bulk operations (G11/G14) can target every member.
     /// Scrub is suppressed — the scrub loop is single-effect only.
-    func setMultiSelection(_ newSet: Set<EffectSelection>) {
+    func setMultiSelection(_ newSet: Set<EffectSelection>,
+                           preferredAnchor: EffectSelection? = nil) {
         if newSet.isEmpty {
             clearSelection()
             return
@@ -3798,11 +4715,11 @@ class SequencerViewModel {
         }
         stopScrub()
 
-        // Anchor = top-left: smallest rowIndex, then smallest
+        // Default anchor = top-left: smallest rowIndex, then smallest
         // effectIndex. Matches desktop's "first selected" in the
         // common marquee case. Falls back to the raw first on ties
         // (won't happen — (row,idx) tuples are unique).
-        let anchor = newSet.min(by: { a, b in
+        let anchor = preferredAnchor.flatMap({ newSet.contains($0) ? $0 : nil }) ?? newSet.min(by: { a, b in
             if a.rowIndex != b.rowIndex { return a.rowIndex < b.rowIndex }
             return a.effectIndex < b.effectIndex
         })!
@@ -3863,10 +4780,13 @@ class SequencerViewModel {
     /// range overlaps the anchor→target time span, joins the set.
     func extendSelectEffect(rowIndex: Int, effectIndex: Int) {
         guard let target = effectSelection(rowIndex: rowIndex, effectIndex: effectIndex) else { return }
-        guard let anchor = selectedEffect else {
+        guard let saved = selectedEffect else {
             selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
             return
         }
+        // Re-read it so the set doesn't also get the saved copy when its
+        // times are out of date (EffectSelection hashes on them too).
+        let anchor = effectSelection(rowIndex: saved.rowIndex, effectIndex: saved.effectIndex) ?? saved
         let rowLo = min(anchor.rowIndex, target.rowIndex)
         let rowHi = max(anchor.rowIndex, target.rowIndex)
         let timeLo = min(anchor.startTimeMS, target.startTimeMS)
@@ -3888,10 +4808,7 @@ class SequencerViewModel {
         // Keep the anchor as the inspector anchor rather than letting
         // `setMultiSelection` pick top-left, so repeated shift-taps
         // extend from the same origin (desktop behaviour).
-        setMultiSelection(set)
-        if let a = effectSelection(rowIndex: anchor.rowIndex, effectIndex: anchor.effectIndex) {
-            selectedEffect = a
-        }
+        setMultiSelection(set, preferredAnchor: anchor)
     }
 
     // MARK: - Metadata Loading
@@ -3958,10 +4875,17 @@ class SequencerViewModel {
         switch source {
         case "states":
             return document.states(forRow: row, at: idx)
+        case "bufferStyles":
+            return document.bufferStyles(forRow: row, at: idx)
         case "faces":
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "goboSlots1", "goboSlots2":
+            // the Moving Head Beam tab's gobo choice: slot names of that wheel
+            return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
+        case "prismSlots":
+            return document.prismSlotNames(forRow: row)
         case "effect":
             return document.effectSettingOptions(forRow: row,
                                                   at: idx,
@@ -4041,13 +4965,29 @@ class SequencerViewModel {
             inspectorRevision &+= 1
             let rowIndex = sel.rowIndex
             let effectIndex = sel.effectIndex
-            undoManager.registerUndo(withTarget: self) { vm in
-                vm.setSettingValueAt(rowIndex: rowIndex,
-                                     effectIndex: effectIndex,
-                                     key: key,
-                                     value: prev)
+            let now = Date()
+            if let burst = settingEditBurst,
+               burst.rowIndex == rowIndex, burst.effectIndex == effectIndex,
+               burst.key == key, burst.undoSerial == undoActivity.serial,
+               undoManager.canUndo,
+               now.timeIntervalSince(burst.lastEdit) < Self.settingEditBurstWindow {
+                // The undo registered at the start of the burst already
+                // puts back the value from before it.
+                settingEditBurst?.lastEdit = now
+            } else {
+                undoManager.registerUndo(withTarget: self) { vm in
+                    vm.setSettingValueAt(rowIndex: rowIndex,
+                                         effectIndex: effectIndex,
+                                         key: key,
+                                         value: prev)
+                }
+                undoManager.setActionName("Edit \(key)")
+                settingEditBurst = SettingEditBurst(rowIndex: rowIndex,
+                                                    effectIndex: effectIndex,
+                                                    key: key,
+                                                    lastEdit: now,
+                                                    undoSerial: undoActivity.serial)
             }
-            undoManager.setActionName("Edit \(key)")
         }
     }
 
@@ -4073,6 +5013,27 @@ class SequencerViewModel {
             _ = document.syncMovingHeadShutter(forRow: Int32(rowIndex),
                                                 atIndex: Int32(effectIndex))
         }
+        if Self.isMovingHeadBeamKey(key) {
+            _ = document.syncMovingHeadBeam(forRow: Int32(rowIndex),
+                                             atIndex: Int32(effectIndex))
+        }
+    }
+
+    /// Beam-tab keys: each feature's enable checkbox, slider and value curve.
+    private static func isMovingHeadBeamKey(_ key: String) -> Bool {
+        for slot in ["Gobo1", "Gobo2", "Prism"]
+            where key == "E_CHECKBOX_MH\(slot)Enable" || key == "E_TEXTCTRL_MH\(slot)" {
+            return true
+        }
+        for name in ["Zoom", "Iris", "Focus", "Frost", "Strobe",
+                     "Gobo1Rotate", "Gobo1Shake", "Gobo2Rotate", "Gobo2Shake",
+                     "PrismRotate", "ColorScroll"] {
+            if key == "E_CHECKBOX_MH\(name)Enable" || key == "E_SLIDER_MH\(name)"
+                || key == "E_VALUECURVE_MH\(name)" {
+                return true
+            }
+        }
+        return false
     }
 
     /// Snapshot the eight `MH<n>_Settings` strings and register an undo
@@ -4251,6 +5212,15 @@ class SequencerViewModel {
     /// all like this"). Keys apply through the same
     /// `bulkKeyAppliesTo` filter so E_ keys don't leak across effect
     /// types. One compound undo step.
+    /// Mutually exclusive source keys (each listed both ways): the desktop panels and
+    /// the custom source rows store only one of each pair.
+    static let exclusiveSourceKeyPairs: [(String, String)] = [
+        ("E_CHOICE_State_State", "E_CHOICE_State_TimingTrack"),
+        ("E_CHOICE_State_TimingTrack", "E_CHOICE_State_State"),
+        ("E_CHOICE_Faces_Phoneme", "E_CHOICE_Faces_TimingTrack"),
+        ("E_CHOICE_Faces_TimingTrack", "E_CHOICE_Faces_Phoneme"),
+    ]
+
     func updateAllLikeAnchor() {
         guard let anchor = selectedEffect,
               selectedEffects.count > 1 else { return }
@@ -4294,6 +5264,25 @@ class SequencerViewModel {
                     prevValues.append(Prev(rowIndex: sel.rowIndex,
                                             effectIndex: sel.effectIndex,
                                             key: key, value: prev))
+                    anyChange = true
+                }
+            }
+            // State / Faces store exactly one of a pair of source keys. Copying the
+            // anchor's key onto a target in the other mode would leave both, and the
+            // non-timing key wins at render time while the panel shows the timing one.
+            for (key, partner) in Self.exclusiveSourceKeyPairs {
+                guard let anchorValue = settings[key], !anchorValue.isEmpty,
+                      (settings[partner] ?? "").isEmpty,
+                      bulkKeyAppliesTo(partner, target: sel, anchorName: anchor.name) else { continue }
+                let prev = document.effectSettingValue(forKey: partner,
+                                                        inRow: Int32(sel.rowIndex),
+                                                        at: Int32(sel.effectIndex))
+                if document.removeEffectSetting(forKey: partner,
+                                                 inRow: Int32(sel.rowIndex),
+                                                 at: Int32(sel.effectIndex)) {
+                    prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                            effectIndex: sel.effectIndex,
+                                            key: partner, value: prev))
                     anyChange = true
                 }
             }
@@ -4392,13 +5381,22 @@ class SequencerViewModel {
                                                     inRow: Int32(r),
                                                     at: Int32(i))
             if curr == v { continue }
-            if document.setEffectSettingValue(v, forKey: k,
-                                               inRow: Int32(r), at: Int32(i)) {
+            // Redo of a source-key removal: remove again rather than storing "k=".
+            let isExclusiveRemoval = v.isEmpty && Self.exclusiveSourceKeyPairs.contains { $0.0 == k }
+            let applied = isExclusiveRemoval
+                ? document.removeEffectSetting(forKey: k, inRow: Int32(r), at: Int32(i))
+                : document.setEffectSettingValue(v, forKey: k,
+                                                 inRow: Int32(r), at: Int32(i))
+            if applied {
                 forwardValues.append(Curr(rowIndex: r, effectIndex: i,
                                            key: k, value: curr))
                 if selectedEffect?.rowIndex == r
                     && selectedEffect?.effectIndex == i {
-                    selectedEffectSettings[k] = v
+                    if isExclusiveRemoval {
+                        selectedEffectSettings.removeValue(forKey: k)
+                    } else {
+                        selectedEffectSettings[k] = v
+                    }
                 }
                 renderEffectAndTrack(rowIndex: r, effectIndex: i)
             }
@@ -4571,32 +5569,15 @@ class SequencerViewModel {
     /// timing track). `srcRowIndex` / `destBeforeRowIndex` are visible
     /// row indices; the source element lands immediately before the
     /// destination element (`destBeforeRowIndex == rows.count` drops at
-    /// the end). Undo is recorded by snapshotting the source element's
-    /// name + its original successor and restoring that exact order, so
-    /// the move survives row reloads.
+    /// the end). In the master view the move is one core undo step; in
+    /// other views the order is per-user, like desktop, and not undoable.
     func moveTopLevelRow(from srcRowIndex: Int, toBefore destBeforeRowIndex: Int) {
         guard srcRowIndex >= 0, srcRowIndex < rows.count else { return }
-        let srcName = document.rowModelName(at: Int32(srcRowIndex))
-        guard !srcName.isEmpty else { return }
-        let origSuccessor = document.topLevelElementName(after: srcName) ?? ""
-
-        guard document.moveTopLevelRow(from: Int32(srcRowIndex),
-                                       toBefore: Int32(destBeforeRowIndex)) else { return }
-        reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.restoreTopLevelOrder(moving: srcName, beforeName: origSuccessor)
+        let moved = performCoreUndoableEdit("Move Row") {
+            document.moveTopLevelRow(from: Int32(srcRowIndex),
+                                     toBefore: Int32(destBeforeRowIndex))
         }
-        undoManager.setActionName("Move Row")
-    }
-
-    private func restoreTopLevelOrder(moving name: String, beforeName: String) {
-        let curSuccessor = document.topLevelElementName(after: name) ?? ""
-        guard document.moveTopLevelElement(named: name, beforeNamed: beforeName) else { return }
-        reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            vm.restoreTopLevelOrder(moving: name, beforeName: curSuccessor)
-        }
-        undoManager.setActionName("Move Row")
+        if moved { reloadRows() }
     }
 
     /// B55: convert effects on the row's element from "Per Preview" /
@@ -4740,8 +5721,66 @@ class SequencerViewModel {
     /// Persist the in-memory preset tree to disk, then refresh the
     /// snapshot. Called by every mutating preset op.
     private func commitPresets() {
-        _ = document.savePresets()
+        if let changed = document.changedPresetsFileName() {
+            saveConflict = ShowFileSaveConflict(kind: .presets, fileNames: [changed])
+        } else {
+            _ = document.savePresets()
+        }
         reloadPresets()
+    }
+
+    // MARK: - Files changed by someone else
+
+    /// Set when a save found its file rewritten by someone else since
+    /// it was opened; ContentView asks Overwrite / Save a Copy / Cancel.
+    /// Layout saves are asked about in the layout editor's own window.
+    var saveConflict: ShowFileSaveConflict?
+    /// Where "Save a Copy" put this session's version.
+    var saveCopyNotice: String?
+    /// The presets merge's conflict list, and its save report.
+    var showFileMergeSheet = false
+    var showFileMergeReport: String?
+
+    func mergeAfterConflict(_ conflict: ShowFileSaveConflict) {
+        guard conflict.kind == .presets else { return }
+        switch ShowFileMergeStart.start(document: document, presets: true) {
+        case .needsDecisions:
+            showFileMergeSheet = true
+        case .committed(let report):
+            reloadPresets()
+            if !report.isEmpty { showFileMergeReport = report }
+        case .failed(let message):
+            warningBannerMessage = message
+        }
+    }
+
+    func overwriteAfterConflict(_ conflict: ShowFileSaveConflict) {
+        switch conflict.kind {
+        case .sequence:
+            _ = writeSequence(overwritingExternalChanges: true)
+        case .presets:
+            _ = document.savePresetsOverwritingExternalChanges()
+            reloadPresets()
+        case .layout:
+            break
+        }
+    }
+
+    func saveCopyAfterConflict(_ conflict: ShowFileSaveConflict) {
+        var copy: String?
+        switch conflict.kind {
+        case .sequence:
+            copy = document.saveSequenceCopy()
+        case .presets:
+            copy = document.savePresetsCopy()
+        case .layout:
+            return
+        }
+        if let copy {
+            saveCopyNotice = ShowFileSaveConflict.copyNotice(copies: [copy], originals: conflict.fileNames)
+        } else {
+            warningBannerMessage = "Couldn't save a copy of \(conflict.fileNames.joined(separator: " and ")). Check the Tools → Package Logs output for details."
+        }
     }
 
     /// Capture the current selection (single or multi) as a named
@@ -5288,29 +6327,19 @@ class SequencerViewModel {
                     return
                 }
 
-                let trackName = doc.addLyricTimingTrack(
-                    named: name,
-                    words: words,
-                    startMS: starts.map { NSNumber(value: $0) },
-                    endMS: ends.map { NSNumber(value: $0) })
+                let trackName = self.performCoreUndoableEdit("Generate AI Lyrics") {
+                    doc.addLyricTimingTrack(
+                        named: name,
+                        words: words,
+                        startMS: starts.map { NSNumber(value: $0) },
+                        endMS: ends.map { NSNumber(value: $0) })
+                }
                 if trackName.isEmpty {
                     completion("Couldn't create the lyric timing track.")
                     return
                 }
 
                 self.reloadRows()
-                self.undoManager.registerUndo(withTarget: self) { vm in
-                    // Find and delete the freshly-added track on undo.
-                    let tIdx = (vm.document.timingRowIndices() as [NSNumber]).map { $0.intValue }
-                    for i in tIdx {
-                        if i < vm.rows.count, vm.rows[i].timing?.elementName == trackName {
-                            _ = vm.document.deleteTimingTrack(at: Int32(i))
-                            vm.reloadRows()
-                            return
-                        }
-                    }
-                }
-                self.undoManager.setActionName("Generate AI Lyrics")
                 completion(nil)
             }
         }
@@ -5325,12 +6354,11 @@ class SequencerViewModel {
     func addFixedIntervalTimingTrack(name: String, intervalMS: Int) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let actual = document.addFixedIntervalTimingTrack(named: trimmed,
-                                                            intervalMS: Int32(intervalMS))
+        let actual = performCoreUndoableEdit(intervalMS > 0 ? "Add Fixed Timing Track" : "Add Timing Track") {
+            document.addFixedIntervalTimingTrack(named: trimmed, intervalMS: Int32(intervalMS))
+        }
         guard !actual.isEmpty else { return nil }
         reloadRows()
-        registerUndoForAddedTimingTrack(name: actual,
-                                         actionName: intervalMS > 0 ? "Add Fixed Timing Track" : "Add Timing Track")
         return actual
     }
 
@@ -5347,14 +6375,15 @@ class SequencerViewModel {
                                   randomize: Bool = false) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, intervalMS > 0 else { return nil }
-        let actual = document.addMetronomeTimingTrack(named: trimmed,
-                                                        intervalMS: Int32(intervalMS),
-                                                        tags: tags,
-                                                        minIntervalMS: Int32(minIntervalMS),
-                                                        randomize: randomize)
+        let actual = performCoreUndoableEdit("Add Metronome") {
+            document.addMetronomeTimingTrack(named: trimmed,
+                                             intervalMS: Int32(intervalMS),
+                                             tags: tags,
+                                             minIntervalMS: Int32(minIntervalMS),
+                                             randomize: randomize)
+        }
         guard !actual.isEmpty else { return nil }
         reloadRows()
-        registerUndoForAddedTimingTrack(name: actual, actionName: "Add Metronome")
         return actual
     }
 
@@ -5365,30 +6394,12 @@ class SequencerViewModel {
     func addFPPTimingTrack(name: String, subType: String) -> String? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let actual = document.addFPPTimingTrack(named: trimmed, subType: subType)
+        let actual = performCoreUndoableEdit("Add FPP Timing") {
+            document.addFPPTimingTrack(named: trimmed, subType: subType)
+        }
         guard !actual.isEmpty else { return nil }
         reloadRows()
-        registerUndoForAddedTimingTrack(name: actual, actionName: "Add FPP Timing")
         return actual
-    }
-
-    /// Shared undo registration for the "added a timing track named
-    /// X" pattern. The undo action looks the track up by name and
-    /// deletes it. Names are uniquified by the bridge on creation
-    /// so this reverses reliably even with multiple tracks of the
-    /// same base name.
-    private func registerUndoForAddedTimingTrack(name: String, actionName: String) {
-        undoManager.registerUndo(withTarget: self) { vm in
-            let tIdx = (vm.document.timingRowIndices() as [NSNumber]).map { $0.intValue }
-            for i in tIdx {
-                if i < vm.rows.count, vm.rows[i].timing?.elementName == name {
-                    _ = vm.document.deleteTimingTrack(at: Int32(i))
-                    vm.reloadRows()
-                    return
-                }
-            }
-        }
-        undoManager.setActionName(actionName)
     }
 
     /// Import Notes: build a note-labelled timing track from a MIDI /
@@ -5405,15 +6416,16 @@ class SequencerViewModel {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         _ = XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
-        let actual = document.importNotes(fromPath: path,
-                                          format: format,
-                                          name: trimmed,
-                                          track: track,
-                                          speedAdjustPct: Int32(speedAdjustPct),
-                                          startAdjustMS: Int32(startAdjustMS))
+        let actual = performCoreUndoableEdit("Import Notes") {
+            document.importNotes(fromPath: path,
+                                 format: format,
+                                 name: trimmed,
+                                 track: track,
+                                 speedAdjustPct: Int32(speedAdjustPct),
+                                 startAdjustMS: Int32(startAdjustMS))
+        }
         guard !actual.isEmpty else { return nil }
         reloadRows()
-        registerUndoForAddedTimingTrack(name: actual, actionName: "Import Notes")
         return actual
     }
 
@@ -5430,24 +6442,8 @@ class SequencerViewModel {
     func addTimingTrack(name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if !document.addTimingTrackNamed(trimmed) { return false }
+        if !performCoreUndoableEdit("Add Timing Track", { document.addTimingTrackNamed(trimmed) }) { return false }
         reloadRows()
-        undoManager.registerUndo(withTarget: self) { vm in
-            // On undo, find the most-recently-added timing track by
-            // its name and delete it. Names are uniquified by the
-            // bridge on creation, so this reverses reliably.
-            let idxSet: Set<Int> = Set(
-                (vm.document.timingRowIndices() as [NSNumber]).map { $0.intValue }
-            )
-            for i in idxSet {
-                if i < vm.rows.count, vm.rows[i].timing?.elementName == trimmed {
-                    _ = vm.document.deleteTimingTrack(at: Int32(i))
-                    vm.reloadRows()
-                    return
-                }
-            }
-        }
-        undoManager.setActionName("Add Timing Track")
         return true
     }
 
@@ -5918,8 +6914,9 @@ class SequencerViewModel {
             }
         }
         if plannedMarks.isEmpty { return false }
-        // Add the new timing track.
-        if !document.addTimingTrackNamed(newName) { return false }
+        // Add the new timing track: one undo step, which also takes
+        // the marks added to the new track below.
+        if !performCoreUndoableEdit("Subdivide Timing Track", { document.addTimingTrackNamed(newName) }) { return false }
         reloadRows()
         // Find the just-added row by name (bridge uniquifies on
         // collision but the addTimingTrack call would have failed
@@ -5928,9 +6925,10 @@ class SequencerViewModel {
             $0.timing?.elementName == newName
         }) else { return false }
         for (s, e) in plannedMarks {
-            _ = addTimingMark(rowIndex: newRowIdx,
-                               startMS: s, endMS: e, label: "")
+            _ = document.addTimingMark(atRow: Int32(newRowIdx),
+                                       startMS: Int32(s), endMS: Int32(e), label: "")
         }
+        reloadRows()
         return true
     }
 
@@ -5976,23 +6974,32 @@ class SequencerViewModel {
     func importLyrics(rowIndex: Int, lyrics: String,
                        startMS: Int = 0, endMS: Int = 0) -> Int {
         let lines = lyrics.components(separatedBy: .newlines)
+        document.beginEditCapture("Import Lyrics")
         let added = Int(document.importLyrics(atRow: Int32(rowIndex),
                                                 phrases: lines,
                                                 startMS: Int32(startMS),
                                                 endMS: Int32(endMS)))
+        if document.endEditCapture() { registerCoreUndo("Import Lyrics") }
         if added > 0 { reloadRows() }
         return added
     }
 
     // MARK: - xtiming I/O (B74 / B75)
 
+    /// Runs one bridge timing importer as one undoable step and reloads
+    /// the rows when it added anything. Returns the tracks added.
+    private func importTiming(_ run: () -> Int32) -> Int {
+        let added = Int(performCoreUndoableEdit("Import Timing", run))
+        if added > 0 { reloadRows() }
+        return added
+    }
+
     /// B74: import an `.xtiming` file. Returns the number of tracks
     /// added (0 on parse failure). Caller must ensure security-scoped
     /// access to `path` before calling.
     @discardableResult
     func importXTiming(path: String) -> Int {
-        let added = Int(document.importXTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importXTiming(fromPath: path) }
         return added
     }
 
@@ -6000,16 +7007,14 @@ class SequencerViewModel {
     /// semantics as `importXTiming(path:)`.
     @discardableResult
     func importLorTiming(path: String) -> Int {
-        let added = Int(document.importLorTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importLorTiming(fromPath: path) }
         return added
     }
 
     /// Papagayo `.pgo` lyric-sync import — Phase E follow-up.
     @discardableResult
     func importPapagayoTiming(path: String) -> Int {
-        let added = Int(document.importPapagayoTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importPapagayoTiming(fromPath: path) }
         return added
     }
 
@@ -6019,43 +7024,37 @@ class SequencerViewModel {
     /// Papagayo importers above.
     @discardableResult
     func importSRTTiming(path: String) -> Int {
-        let added = Int(document.importSRTTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importSRTTiming(fromPath: path) }
         return added
     }
 
     @discardableResult
     func importAudacityTiming(path: String) -> Int {
-        let added = Int(document.importAudacityTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importAudacityTiming(fromPath: path) }
         return added
     }
 
     @discardableResult
     func importElevenLabsTiming(path: String) -> Int {
-        let added = Int(document.importElevenLabsTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importElevenLabsTiming(fromPath: path) }
         return added
     }
 
     @discardableResult
     func importVixen3Timing(path: String) -> Int {
-        let added = Int(document.importVixen3Timing(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importVixen3Timing(fromPath: path) }
         return added
     }
 
     @discardableResult
     func importLSPTiming(path: String) -> Int {
-        let added = Int(document.importLSPTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importLSPTiming(fromPath: path) }
         return added
     }
 
     @discardableResult
     func importXLightsSequenceTiming(path: String) -> Int {
-        let added = Int(document.importXLightsSequenceTiming(fromPath: path))
-        if added > 0 { reloadRows() }
+        let added = importTiming { document.importXLightsSequenceTiming(fromPath: path) }
         return added
     }
 
@@ -6068,9 +7067,10 @@ class SequencerViewModel {
 
     @discardableResult
     func importVixen3Timing(path: String, selectedIndices: [Int]) -> Int {
-        let added = Int(document.importVixen3Timing(fromPath: path,
-                                                    selectedIndices: selectedIndices.map { NSNumber(value: $0) }))
-        if added > 0 { reloadRows() }
+        let added = importTiming {
+            document.importVixen3Timing(fromPath: path,
+                                        selectedIndices: selectedIndices.map { NSNumber(value: $0) })
+        }
         return added
     }
 
@@ -6082,9 +7082,10 @@ class SequencerViewModel {
 
     @discardableResult
     func importXLightsSequenceTiming(path: String, selectedIndices: [Int]) -> Int {
-        let added = Int(document.importXLightsSequenceTiming(fromPath: path,
-                                                             selectedIndices: selectedIndices.map { NSNumber(value: $0) }))
-        if added > 0 { reloadRows() }
+        let added = importTiming {
+            document.importXLightsSequenceTiming(fromPath: path,
+                                                 selectedIndices: selectedIndices.map { NSNumber(value: $0) })
+        }
         return added
     }
 
@@ -6115,6 +7116,18 @@ class SequencerViewModel {
             endMS: Int32(endMS ?? -1))
     }
 
+    /// Export the model or group at `rowIndex` as a full `.fseq` sparse to
+    /// just its channels. Window semantics match `exportModelAsFSEQ`.
+    @discardableResult
+    func exportModelAsSparseFSEQ(rowIndex: Int, path: String,
+                                 startMS: Int? = nil, endMS: Int? = nil) -> Bool {
+        return document.exportModelAsSparseFSEQ(
+            atRow: Int32(rowIndex),
+            toPath: path,
+            startMS: Int32(startMS ?? -1),
+            endMS: Int32(endMS ?? -1))
+    }
+
     /// Export the model at `rowIndex` as a video file. The codec is chosen by
     /// the flags (see `XLSequenceDocument.exportModelAsVideo`): plain compressed
     /// H.264 .mp4, `highQuality` HEVC .mp4, `forceProRes` ProRes 4444 .mov, or
@@ -6127,6 +7140,7 @@ class SequencerViewModel {
                             startMS: Int? = nil, endMS: Int? = nil,
                             exportWidth: Int = 0, exportHeight: Int = 0,
                             completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         if exportWidth > 0 && exportHeight > 0 {
             document.exportModelAsVideo(
                 atRow: Int32(rowIndex),
@@ -6138,7 +7152,7 @@ class SequencerViewModel {
                 endMS: Int32(endMS ?? -1),
                 exportWidth: Int32(exportWidth),
                 exportHeight: Int32(exportHeight),
-                completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
         } else {
             document.exportModelAsVideo(
                 atRow: Int32(rowIndex),
@@ -6148,7 +7162,7 @@ class SequencerViewModel {
                 forceProRes: forceProRes,
                 startMS: Int32(startMS ?? -1),
                 endMS: Int32(endMS ?? -1),
-                completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
         }
     }
 
@@ -6158,12 +7172,13 @@ class SequencerViewModel {
     func exportModelAsGif(rowIndex: Int, path: String,
                           startMS: Int? = nil, endMS: Int? = nil,
                           completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         document.exportModelAsGIF(
             atRow: Int32(rowIndex),
             toPath: path,
             startMS: Int32(startMS ?? -1),
             endMS: Int32(endMS ?? -1),
-            completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+            completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
     }
 
     /// Layout preview canvas size (rgbeffects previewWidth × previewHeight) —
@@ -6178,12 +7193,13 @@ class SequencerViewModel {
     func exportHousePreview(path: String, width: Int, height: Int, highQuality: Bool,
                             progress: @escaping (Double) -> Void,
                             completion: @escaping @Sendable @MainActor (Bool) -> Void) {
+        exportsRunning += 1
         document.exportHousePreviewVideo(toPath: path,
                                          width: Int32(width), height: Int32(height),
                                          highQuality: highQuality,
                                          startMS: -1, endMS: -1,
                                          progress: progress,
-                                         completion: { ok in MainActor.assumeIsolated { completion(ok) } })
+                                         completion: { ok in MainActor.assumeIsolated { self.exportsRunning -= 1; completion(ok) } })
     }
 
     /// B76: convert a fixed-interval timing track to variable
@@ -6192,11 +7208,36 @@ class SequencerViewModel {
     @discardableResult
     func makeTimingTrackVariable(rowIndex: Int) -> Bool {
         guard rowIndex >= 0, rowIndex < rows.count else { return false }
-        if !document.makeTimingTrackVariable(atRow: Int32(rowIndex)) {
+        if !performCoreUndoableEdit("Make Timing Track Variable", {
+            document.makeTimingTrackVariable(atRow: Int32(rowIndex))
+        }) {
             return false
         }
         reloadRows()
         return true
+    }
+
+    /// Rename a timing track (effects that name it follow). One undo
+    /// step. NO when the name is taken or the row isn't a timing track.
+    @discardableResult
+    func renameTimingTrack(rowIndex: Int, to name: String) -> Bool {
+        guard rowIndex >= 0, rowIndex < rows.count else { return false }
+        let ok = performCoreUndoableEdit("Rename Timing Track") {
+            document.renameTimingTrack(at: Int32(rowIndex), newName: name)
+        }
+        if ok { reloadRows() }
+        return ok
+    }
+
+    /// Delete a timing track with its marks. One undo step.
+    @discardableResult
+    func deleteTimingTrack(rowIndex: Int) -> Bool {
+        guard rowIndex >= 0, rowIndex < rows.count else { return false }
+        let ok = performCoreUndoableEdit("Delete Timing Track") {
+            document.deleteTimingTrack(at: Int32(rowIndex))
+        }
+        if ok { reloadRows() }
+        return ok
     }
 
     func timingTrackIsFixed(rowIndex: Int) -> Bool {
@@ -6275,6 +7316,7 @@ class SequencerViewModel {
         if !document.breakdownPhrase(atRow: Int32(rowIndex),
                                        atIndex: Int32(markIndex)) { return false }
         reloadRows()
+        registerCoreUndo("Breakdown Phrase")
         return true
     }
 
@@ -6759,9 +7801,6 @@ class SequencerViewModel {
 
     // MARK: - Color Replace (SEQ-2)
 
-    /// One captured (row, effectIndex, palette-string) for undo.
-    private struct PaletteSnapshot { let row: Int; let idx: Int; let pal: String }
-
     /// The current effect selection as (row, effectIndex) pairs — the
     /// multi-select set, or the single selected effect when no multi
     /// selection is active. Empty when nothing is selected.
@@ -6791,65 +7830,25 @@ class SequencerViewModel {
     /// SEQ-2: replace `from` colour with `to`. `selectedOnly` scopes to
     /// the current selection via the bridge's sync-on-demand path (the
     /// iPad keeps selection in Swift, mirrored into the core flags only
-    /// for the op, then cleared). The core `ReplaceColours` records into
-    /// the core undo manager, which the iPad's Foundation Cmd-Z does not
-    /// drive, so we register a palette-snapshot undo here. Returns the
-    /// number of effects changed.
+    /// for the op, then cleared). The core `ReplaceColours` records one
+    /// core undo step, which Cmd-Z undoes. Returns the number of effects
+    /// changed.
     @discardableResult
     func replaceColour(from: String, to: String, selectedOnly: Bool = false) -> Int {
         guard !from.isEmpty, !to.isEmpty else { return 0 }
         let pairs = currentSelectionPairs()
         if selectedOnly && pairs.isEmpty { return 0 }
-        // Snapshot the in-scope effects' palettes so undo restores exactly
-        // the ones the replace changes.
-        var before: [PaletteSnapshot] = []
-        if selectedOnly {
-            for p in pairs {
-                before.append(PaletteSnapshot(row: p.row, idx: p.idx,
-                    pal: document.currentPaletteString(forRow: Int32(p.row), at: Int32(p.idx))))
+        let count = performCoreUndoableEdit("Replace Color") { () -> Int in
+            if selectedOnly {
+                return Int(document.replaceColour(from: from, to: to,
+                                                  atRows: pairs.map { NSNumber(value: $0.row) },
+                                                  effectIndices: pairs.map { NSNumber(value: $0.idx) }))
             }
-        } else {
-            for (r, row) in rows.enumerated() where row.timing == nil {
-                for i in row.effects.indices {
-                    before.append(PaletteSnapshot(row: r, idx: i,
-                        pal: document.currentPaletteString(forRow: Int32(r), at: Int32(i))))
-                }
-            }
-        }
-        let count: Int
-        if selectedOnly {
-            count = Int(document.replaceColour(from: from, to: to,
-                                               atRows: pairs.map { NSNumber(value: $0.row) },
-                                               effectIndices: pairs.map { NSNumber(value: $0.idx) }))
-        } else {
-            count = Int(document.replaceColour(from: from, to: to, selectedOnly: false))
+            return Int(document.replaceColour(from: from, to: to, selectedOnly: false))
         }
         guard count > 0 else { return 0 }
         reloadRows()
-        let changed = before.filter {
-            document.currentPaletteString(forRow: Int32($0.row), at: Int32($0.idx)) != $0.pal
-        }
-        registerPaletteRestoreUndo(changed, actionName: "Replace Color")
         return count
-    }
-
-    /// Register a Foundation undo that restores the given palette
-    /// snapshot; the undo captures the current palettes first and
-    /// re-registers itself so redo re-applies — a symmetric pair.
-    private func registerPaletteRestoreUndo(_ snap: [PaletteSnapshot], actionName: String) {
-        guard !snap.isEmpty else { return }
-        undoManager.registerUndo(withTarget: self) { vm in
-            let inverse = snap.map {
-                PaletteSnapshot(row: $0.row, idx: $0.idx,
-                                pal: vm.document.currentPaletteString(forRow: Int32($0.row), at: Int32($0.idx)))
-            }
-            for s in snap {
-                _ = vm.document.applyPaletteString(s.pal, toRow: Int32(s.row), at: Int32(s.idx))
-            }
-            vm.reloadRows()
-            vm.registerPaletteRestoreUndo(inverse, actionName: actionName)
-        }
-        undoManager.setActionName(actionName)
     }
 
     // MARK: - Shift Effects (time-offset bulk move)
@@ -6870,9 +7869,9 @@ class SequencerViewModel {
     /// only the selection) by `ms`, mirroring desktop's Shift Effects /
     /// Shift Effects And Timing / Shift Selected Effects. The bridge
     /// rounds `ms` to the frame interval and applies the same 0-boundary
-    /// clamp as desktop (truncate / delete). Undo is driven by a
-    /// bridge-side snapshot token restored on `Cmd+Z`. Triggers a full
-    /// re-render since the whole sequence can move.
+    /// clamp as desktop (truncate / delete). The shift is one core undo
+    /// step, unwound on `Cmd+Z`. Triggers a full re-render since the
+    /// whole sequence can move.
     func shiftEffects(byMS ms: Int, scope: ShiftScope) {
         guard isSequenceLoaded else { return }
         let token: Int
@@ -6893,7 +7892,7 @@ class SequencerViewModel {
         selectedEffects.removeAll()
         selectedEffect = nil
         reloadRows()
-        registerShiftUndo(token: token, actionName: shiftActionName(scope))
+        registerShiftUndo(actionName: shiftActionName(scope))
         startBackgroundRender()
     }
 
@@ -6905,22 +7904,24 @@ class SequencerViewModel {
         }
     }
 
-    /// Register undo for a shift. The bridge snapshot is one-shot
-    /// (consumed on restore), so on undo we re-snapshot the current
-    /// state into a fresh token before restoring, letting redo
-    /// re-apply — a symmetric pair, like `registerPaletteRestoreUndo`.
-    private func registerShiftUndo(token: Int, actionName: String) {
+    /// Register undo for a shift. The bridge records the shift as one
+    /// core undo step; undo unwinds it and redo re-applies it.
+    private func registerShiftUndo(actionName: String) {
         undoManager.registerUndo(withTarget: self) { vm in
-            // Capture current state for redo, then restore the snapshot.
-            let redoToken = vm.document.shiftAllEffects(byMS: 0, includeTiming: true)
-            _ = vm.document.restoreShiftSnapshot(token)
+            guard vm.document.undoLastCoreStep() else { return }
             vm.selectedEffects.removeAll()
             vm.selectedEffect = nil
             vm.reloadRows()
             vm.startBackgroundRender()
-            if redoToken > 0 {
-                vm.registerShiftUndo(token: redoToken, actionName: actionName)
+            vm.undoManager.registerUndo(withTarget: vm) { vm in
+                guard vm.document.redoLastCoreStep() else { return }
+                vm.selectedEffects.removeAll()
+                vm.selectedEffect = nil
+                vm.reloadRows()
+                vm.startBackgroundRender()
+                vm.registerShiftUndo(actionName: actionName)
             }
+            vm.undoManager.setActionName(actionName)
         }
         undoManager.setActionName(actionName)
     }
@@ -7149,10 +8150,23 @@ class SequencerViewModel {
         for row in rows {
             let rowName = (document.rowModelName(at: Int32(row.id)) as String?) ?? ""
             if rowName != base { continue }
-            for e in row.effects {
-                let key = "\(e.startTimeMS)-\(e.endTimeMS)"
-                if ranges.insert(key).inserted {
-                    pairs.append((start: e.startTimeMS, end: e.endTimeMS))
+            for (idx, e) in row.effects.enumerated() {
+                // An SFX effect gives a mark for each of its cues.
+                let cues = document.timingCues(forRow: Int32(row.id), at: Int32(idx)).map { $0.intValue }
+                var spans: [(start: Int, end: Int)] = []
+                var c = 0
+                while c + 1 < cues.count {
+                    spans.append((start: cues[c], end: cues[c + 1]))
+                    c += 2
+                }
+                if spans.isEmpty {
+                    spans.append((start: e.startTimeMS, end: e.endTimeMS))
+                }
+                for s in spans {
+                    let key = "\(s.start)-\(s.end)"
+                    if ranges.insert(key).inserted {
+                        pairs.append(s)
+                    }
                 }
             }
         }
@@ -7444,20 +8458,28 @@ class SequencerViewModel {
                   let visibleRow = (d["visibleRow"] as? NSNumber)?.intValue,
                   let effectIndex = (d["effectIndex"] as? NSNumber)?.intValue else { continue }
             matches.append(.init(label: label, startMS: startMS, endMS: endMS,
-                                  visibleRow: visibleRow, effectIndex: effectIndex))
+                                  visibleRow: visibleRow, effectIndex: effectIndex,
+                                  modelName: d["modelName"] as? String ?? "",
+                                  effectName: d["effectName"] as? String ?? "",
+                                  layerIndex: (d["layerIndex"] as? NSNumber)?.intValue ?? -1))
         }
         sourceEffectMatches = matches
         sourceEffectsPresented = true
     }
 
     /// Jump to a Find-Source result: move the play head to its start
-    /// and select the effect when its owning row is currently visible.
+    /// and select the effect. A model that isn't in the current view is
+    /// found in Master View, as on desktop.
     func jumpToSourceEffect(_ match: SourceEffectMatch) {
-        seekTo(ms: match.startMS)
         if match.visibleRow >= 0, match.effectIndex >= 0,
            match.visibleRow < rows.count {
+            seekTo(ms: match.startMS)
             selectEffect(rowIndex: match.visibleRow, effectIndex: match.effectIndex)
+            return
         }
+        seekTo(ms: match.startMS)
+        jumpToEffect(modelName: match.modelName, effectName: match.effectName,
+                     startTimeMS: match.startMS, layerIndex: match.layerIndex)
     }
 
     /// B54: cut every effect across a model — copy then delete on
@@ -7672,13 +8694,46 @@ class SequencerViewModel {
     /// that can't be ordered against each other, Foundation's stays the
     /// single authority and the core step becomes an implementation
     /// detail of the op it belongs to.
-    private func registerCoreUndo(_ actionName: String) {
+    /// Run a bridge op that may record a step on the core UndoManager
+    /// (a CommandExecutor batch, CreateUndoStep, …). When it did, that
+    /// step becomes one Foundation undo step named `actionName`; when it
+    /// changed nothing, or applied without undo (recordUndo=false),
+    /// nothing is registered, so an unrelated core step is never popped.
+    ///
+    /// Undo and redo both clear the selection and reload the rows, then
+    /// run `refresh` for any other state the step touched (tags, song
+    /// structure, faces...).
+    @discardableResult
+    func performCoreUndoableEdit<T>(_ actionName: String,
+                                    refresh: ((SequencerViewModel) -> Void)? = nil,
+                                    _ edit: () -> T) -> T {
+        let before = document.coreUndoStepSerial()
+        let result = edit()
+        if document.coreUndoStepSerial() != before {
+            registerCoreUndo(actionName, refresh: refresh)
+        }
+        return result
+    }
+
+    func registerCoreUndo(_ actionName: String,
+                          refresh: ((SequencerViewModel) -> Void)? = nil) {
         undoManager.registerUndo(withTarget: self) { vm in
             guard vm.document.undoLastCoreStep() else { return }
-            vm.clearSelection()
-            vm.reloadRows()
+            vm.refreshAfterCoreUndoRedo(refresh)
+            vm.undoManager.registerUndo(withTarget: vm) { vm in
+                guard vm.document.redoLastCoreStep() else { return }
+                vm.refreshAfterCoreUndoRedo(refresh)
+                vm.registerCoreUndo(actionName, refresh: refresh)
+            }
+            vm.undoManager.setActionName(actionName)
         }
         undoManager.setActionName(actionName)
+    }
+
+    private func refreshAfterCoreUndoRedo(_ refresh: ((SequencerViewModel) -> Void)?) {
+        clearSelection()
+        reloadRows()
+        refresh?(self)
     }
 
     /// Scoped effect deletes (desktop RowHeading.cpp:603-606). scope:
@@ -8136,6 +9191,8 @@ class SequencerViewModel {
     func resizeSharedEdge(rowIndex: Int,
                           leftIndex: Int, leftStartMS: Int, leftEndMS: Int,
                           rightIndex: Int, rightStartMS: Int, rightEndMS: Int) {
+        document.beginCommandBatch("Resize Shared Edge")
+        defer { document.endCommandBatch() }
         guard rowIndex >= 0, rowIndex < rows.count else { return }
         let row = rows[rowIndex]
         guard leftIndex < row.effects.count,
@@ -8214,6 +9271,8 @@ class SequencerViewModel {
     /// undo step that reverses both ends.
     func moveEffectToRow(srcRowIndex: Int, effectIndex: Int,
                           dstRowIndex: Int, newStartMS: Int, newEndMS: Int) {
+        document.beginCommandBatch("Move Effect")
+        defer { document.endCommandBatch() }
         guard srcRowIndex != dstRowIndex else {
             moveEffect(rowIndex: srcRowIndex, effectIndex: effectIndex,
                        newStartMS: newStartMS, newEndMS: newEndMS)
@@ -8286,6 +9345,8 @@ class SequencerViewModel {
     /// undo step covering both edges. Triggers a targeted re-render.
     func adjustFade(rowIndex: Int, effectIndex: Int,
                     fadeInSec: Float, fadeOutSec: Float) {
+        document.beginCommandBatch("Adjust Fade")
+        defer { document.endCommandBatch() }
         guard rowIndex < rows.count, effectIndex < rows[rowIndex].effects.count else { return }
         let oldIn  = document.effectFadeInSeconds(forRow: Int32(rowIndex),
                                                     at: Int32(effectIndex))
@@ -8617,6 +9678,8 @@ class SequencerViewModel {
     /// deletes and the paste so ⌘Z brings everything back. Caller
     /// should have already confirmed the overwrite with the user.
     func pasteEffectReplacingOverlaps(rowIndex: Int, startMS: Int) {
+        document.beginCommandBatch("Paste")
+        defer { document.endCommandBatch() }
         guard !clipboardEntries.isEmpty,
               rowIndex >= 0, rowIndex < rows.count else { return }
         undoManager.beginUndoGrouping()
@@ -8646,6 +9709,8 @@ class SequencerViewModel {
     }
 
     func pasteEffect(rowIndex: Int, startMS: Int) {
+        document.beginCommandBatch("Paste")
+        defer { document.endCommandBatch() }
         // B99: pick up clipboard data written by a previous session
         // (or another device via Universal Clipboard) just before a
         // paste, so the user doesn't have to copy again post-launch.
@@ -8741,6 +9806,8 @@ class SequencerViewModel {
     /// silently skips a target whose range isn't clear (desktop only
     /// pastes into a clear range too). Single undo group.
     func pasteAtOriginalTime() {
+        document.beginCommandBatch("Paste")
+        defer { document.endCommandBatch() }
         if clipboardEntries.isEmpty { syncClipboardFromPasteboard() }
         guard !clipboardEntries.isEmpty,
               let baseRow = clipboardEntries.first?.anchorAbsRow,
@@ -8781,6 +9848,8 @@ class SequencerViewModel {
     /// and the destination grows to fit. Uses `playPositionMS` as
     /// the time anchor — same convention as ⌘V.
     func pasteAtRow(rowIndex: Int) {
+        document.beginCommandBatch("Paste")
+        defer { document.endCommandBatch() }
         if clipboardEntries.isEmpty { syncClipboardFromPasteboard() }
         guard !clipboardEntries.isEmpty,
               rowIndex >= 0, rowIndex < rows.count else { return }
@@ -8971,7 +10040,8 @@ class SequencerViewModel {
         let name = result.key.isEmpty
             ? "Chords"
             : "Chords in \(result.key)"
-        guard document.addTimingTrackNamed(name) else { return nil }
+        // One undo step, which also takes the marks added below.
+        guard performCoreUndoableEdit("Add Chord Timing Track", { document.addTimingTrackNamed(name) }) else { return nil }
         reloadRows()
         guard let rowIdx = rows.lastIndex(where: {
             guard let t = $0.timing else { return false }
@@ -9158,7 +10228,8 @@ class SequencerViewModel {
         let result = detectTempo()
         if result.beats.isEmpty { return nil }
         let name = "Tempo (\(Int(result.bpm.rounded())) BPM)"
-        guard document.addTimingTrackNamed(name) else { return nil }
+        // One undo step, which also takes the marks added below.
+        guard performCoreUndoableEdit("Add Tempo Timing Track", { document.addTimingTrackNamed(name) }) else { return nil }
         reloadRows()
         guard let rowIdx = rows.lastIndex(where: {
             guard let t = $0.timing else { return false }
@@ -9199,7 +10270,8 @@ class SequencerViewModel {
             onsetsComputed = true
         }
         if onsetTimesMS.isEmpty { return nil }
-        guard document.addTimingTrackNamed(name) else { return nil }
+        // One undo step, which also takes the marks added below.
+        guard performCoreUndoableEdit("Add Onset Timing Track", { document.addTimingTrackNamed(name) }) else { return nil }
         reloadRows()
         // The bridge's addTimingTrackNamed auto-uniquifies the name
         // on collision. Look up by prefix match, preferring the last
@@ -9275,6 +10347,18 @@ class SequencerViewModel {
         syncPlaybackToWaveformFilter()
     }
 
+    /// Every note range means filtering the whole song, so wait for a
+    /// slider drag to settle instead of filtering at each step.
+    private func scheduleCustomBandReload() {
+        customBandReloadTask?.cancel()
+        guard waveformFilter == .custom else { return }
+        customBandReloadTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self, !Task.isCancelled, self.waveformFilter == .custom else { return }
+            self.reloadWaveformCurrent()
+        }
+    }
+
     /// B43: refresh `altAudioTrackNames` and `activeWaveformTrack`
     /// from the bridge. Called after every sequence load.
     func reloadAltTracks() {
@@ -9288,20 +10372,27 @@ class SequencerViewModel {
 
     /// B43: switch the waveform display source. -1 = main; 0..N-1 =
     /// alt track. Reloads the waveform peaks for the current view
-    /// range. Playback is unaffected.
+    /// range. Playback follows the selection and keeps playing, as on
+    /// desktop.
     func setActiveWaveformTrack(_ index: Int) {
         guard hasAudio else { return }
         let clamped = (index < -1 || index >= altAudioTrackNames.count) ? -1 : index
         guard clamped != activeWaveformTrack else { return }
-        // Playback follows this selection now, so park the transport
-        // before the audio underneath it changes, then seek the newly
-        // selected track to the current position — otherwise Play would
-        // resume the new stem from wherever it happened to be left.
-        if isPlaying { pause() }
+        // Park the transport before the audio underneath it changes, then
+        // seek the newly selected track to the current position — otherwise
+        // the new stem would resume from wherever it happened to be left.
+        let wasPlaying = isPlaying
+        let stopAtMS = playbackStopAtMS
+        if wasPlaying { pause() }
+        endAudioScrub()
         document.setActiveWaveformTrack(clamped)
         activeWaveformTrack = clamped
-        document.audioSeek(toMS: playPositionMS)
+        placeAudio(atMS: playPositionMS)
         reloadWaveformCurrent()
+        if wasPlaying {
+            play()
+            playbackStopAtMS = stopAtMS
+        }
     }
 
     /// Route the current `waveformFilter` through `AudioManager::
@@ -9411,14 +10502,13 @@ class SequencerViewModel {
         guard let sel = selectedEffect else { return "Select a single effect first." }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "Symbol name cannot be empty." }
-        let before = captureForSymbolUndo(sel)
-        guard document.createSymbolNamed(trimmed,
-                                          fromEffectInRow: Int32(sel.rowIndex),
-                                          at: Int32(sel.effectIndex)) != nil else {
+        guard performCoreUndoableEdit("Create Symbol", {
+            document.createSymbolNamed(trimmed,
+                                       fromEffectInRow: Int32(sel.rowIndex),
+                                       at: Int32(sel.effectIndex)) != nil
+        }) else {
             return "A symbol named “\(trimmed)” already exists."
         }
-        registerSymbolUndo(before)
-        undoManager.setActionName("Create Symbol")
         reloadRows()
         return nil
     }
@@ -9429,19 +10519,19 @@ class SequencerViewModel {
     func linkSelectedEffectsToSymbol(id symbolId: String) -> Int {
         let targets = symbolOpTargets
         guard !targets.isEmpty else { return 0 }
+        let actionName = targets.count > 1 ? "Link \(targets.count) Effects to Symbol" : "Link Effect to Symbol"
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            let before = captureForSymbolUndo(sel)
-            if document.linkEffect(inRow: Int32(sel.rowIndex),
+            if performCoreUndoableEdit(actionName, {
+                document.linkEffect(inRow: Int32(sel.rowIndex),
                                     at: Int32(sel.effectIndex),
-                                    toSymbolId: symbolId) {
-                registerSymbolUndo(before)
+                                    toSymbolId: symbolId)
+            }) {
                 n += 1
             }
         }
         undoManager.endUndoGrouping()
-        undoManager.setActionName(n > 1 ? "Link \(n) Effects to Symbol" : "Link Effect to Symbol")
         if n > 0 { reloadRows(); refreshSelectedEffectSettings() }
         return n
     }
@@ -9451,18 +10541,18 @@ class SequencerViewModel {
     func unlinkSelectedEffectsFromSymbol() -> Int {
         let targets = symbolOpTargets
         guard !targets.isEmpty else { return 0 }
+        let actionName = targets.count > 1 ? "Unlink \(targets.count) Effects" : "Unlink Effect"
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            let before = captureForSymbolUndo(sel)
-            if document.unlinkEffectFromSymbol(inRow: Int32(sel.rowIndex),
-                                                at: Int32(sel.effectIndex)) {
-                registerSymbolUndo(before)
+            if performCoreUndoableEdit(actionName, {
+                document.unlinkEffectFromSymbol(inRow: Int32(sel.rowIndex),
+                                                at: Int32(sel.effectIndex))
+            }) {
                 n += 1
             }
         }
         undoManager.endUndoGrouping()
-        undoManager.setActionName(n > 1 ? "Unlink \(n) Effects" : "Unlink Effect")
         if n > 0 { reloadRows() }
         return n
     }
@@ -9470,7 +10560,8 @@ class SequencerViewModel {
     @discardableResult
     func renameEffectSymbol(id: String, to newName: String) -> Bool {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, document.renameSymbolId(id, toName: trimmed) else { return false }
+        guard !trimmed.isEmpty,
+              performCoreUndoableEdit("Rename Symbol", { document.renameSymbolId(id, toName: trimmed) }) else { return false }
         reloadRows()
         return true
     }
@@ -9478,7 +10569,7 @@ class SequencerViewModel {
     /// Delete a symbol; effects linked to it keep the settings they have.
     @discardableResult
     func deleteEffectSymbol(id: String) -> Bool {
-        guard document.deleteSymbolId(id) else { return false }
+        guard performCoreUndoableEdit("Delete Symbol", { document.deleteSymbolId(id) }) else { return false }
         reloadRows()
         return true
     }
@@ -9486,7 +10577,7 @@ class SequencerViewModel {
     /// Desktop Tools ▸ "Convert All Symbols to Effects" — unlink everything and
     /// drop the symbol table so the sequence opens cleanly in older xLights.
     func convertAllSymbolsToEffects() -> (converted: Int, symbols: Int) {
-        let d = document.convertAllSymbolsToEffects() as NSDictionary
+        let d = performCoreUndoableEdit("Convert Symbols to Effects", { document.convertAllSymbolsToEffects() }) as NSDictionary
         reloadRows()
         return ((d["converted"] as? NSNumber)?.intValue ?? 0,
                 (d["symbols"] as? NSNumber)?.intValue ?? 0)
@@ -9615,6 +10706,8 @@ class SequencerViewModel {
         }
 
         setRows(newRows)
+        // Overlay positions are display-row indices.
+        if collab.role != .none { refreshCollabOverlay() }
     }
 }
 
@@ -9724,5 +10817,17 @@ enum SequenceScanner {
             return file.lastPathComponent
         }
         return fileComps.dropFirst(rootComps.count).joined(separator: "/")
+    }
+}
+
+extension XLSequenceDocument {
+    /// Why the last render couldn't start, when the iPad is short of storage.
+    var renderStorageProblem: String? {
+        let needed = renderStorageNeeded()
+        guard needed > 0 else { return nil }
+        let size = { (bytes: UInt64) in
+            ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        }
+        return "Not enough free storage to render this sequence. It needs \(size(needed)) and this iPad has \(size(renderStorageAvailable())) free. Free up space in Settings > General > iPad Storage, then tap Render All."
     }
 }

@@ -45,6 +45,7 @@ public:
     long Tell(int id) override;
     void Seek(int id, long pos) override;
     void SeekAndLimitPlayLength(int id, long pos, long len) override;
+    void BufferChanged(int id) override;
 
     void SetVolume(int id, int volume) override;
     int GetVolume(int id) override;

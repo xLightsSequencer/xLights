@@ -13,6 +13,11 @@
 #include "wx/wx.h"
 #include "wx/window.h"
 
+#include <functional>
+#include <vector>
+
+#include "render/SongStructureManager.h"
+
 class SequenceElements;
 struct SongStructureRegion;
 
@@ -123,6 +128,7 @@ public:
 
     void PlayStarted();       // signal the start of play so timeline can adjust marks
     void PlayStopped();       // signal play stop so timeline can adjust marks
+    void SetPlayRangeStartMS(int ms); // start line of the range being played, -1 for none
     int GetNewStartTimeMS() const;  // return the time where to begin playing
     int GetNewEndTimeMS() const;    // return the time where to end playing
     int GetCurrentPlayMarkerMS() const { return mCurrentPlayMarkerMS; };
@@ -193,6 +199,7 @@ private:
     int mMousePositionMS;
     int mMousePosition;
     bool m_dragging;
+    int mMouseDownX = 0;
     bool timeline_initiated_play;
     bool mShowAlternateTimingFormat;
     bool mInFitZoom = false;
@@ -212,6 +219,7 @@ private:
 
     // Song structure drawing and interaction
     wxColour GetSongStructureBandColor(const SongStructureRegion& region) const;
+    void DrawCollabBands(wxDC& dc, int w);
     void DrawSongStructureBands(wxDC& dc, int w, int h);
     void DrawSongStructureRegions(wxDC& dc, int w, int h);
     void DrawSongStructureBoundaries(wxDC& dc, int w, int h);
@@ -225,6 +233,13 @@ private:
     // Song structure interaction state
     bool mDraggingBoundary = false;
     int mDragBoundaryTimeMS = -1;
+    std::vector<SongStructureView> mDragSongViews; // before the drag started
+    void FinishBoundaryDrag();
+    // One undoable song structure edit.
+    void EditSongStructure(const std::function<void(SongStructureManager&)>& edit);
+    // The tag marks drawn here mirror the sequence's tags, which commands
+    // (undo, other peers) change too.
+    void PullTags();
 
     static const long ID_SONG_ADD_BOUNDARY;
     static const long ID_SONG_DELETE_BOUNDARY;

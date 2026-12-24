@@ -1,5 +1,6 @@
 {
     "effectName": "Snowstorm",
+    "summary": "Particles that wander across the model leaving fading trails, like a blowing snowstorm.",
     "properties": [
         {
             "id": "Snowstorm_Count",

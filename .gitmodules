@@ -35,3 +35,9 @@
 [submodule "dependencies/rtmidi"]
 	path = dependencies/rtmidi
 	url = https://github.com/thestk/rtmidi.git
+[submodule "dependencies/Catch2"]
+	path = dependencies/Catch2
+	url = https://github.com/catchorg/Catch2.git
+[submodule "dependencies/mbedtls"]
+	path = dependencies/mbedtls
+	url = https://github.com/Mbed-TLS/mbedtls.git

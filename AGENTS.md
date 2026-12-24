@@ -7,7 +7,7 @@ Single source of truth for AI agents working on the xLights codebase.
 ## 1. Project Overview
 
 xLights is a cross-platform (Windows/macOS/Linux) C++20 show sequencer for
-controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.3
+controlling lighting via USB/DMX/sACN/ArtNet/DDP. Built on wxWidgets 3.4
 (custom fork: `xLightsSequencer/wxWidgets`).
 
 **Minimum supported platforms:** macOS 12 (Monterey), Linux (Debian 12 /
@@ -302,6 +302,12 @@ fallback. The 2×2 matrix (`XL_SERIAL` × `XL_NO_GPU_COMPUTE`) splits a diff int
 CPU-parallel vs GPU sources; serial+noGPU byte-identical ⇒ the scheduler/blend
 chain isn't involved.
 
+Automation pictures (`exportFrame` / `exportLayoutImage` / `exportClip`) are drawn
+by `OffscreenPreview` (`src-core/render/`) — the house preview's model drawing into
+an offscreen GPU surface (`src-core/graphics/xlOffscreenSurface.h`: Metal, Vulkan,
+or the desktop's OpenGL) — unless the request says `"renderer":"cpu"`.
+`XL_NO_GPU_PREVIEW=1` turns the GPU path off, so they fall back to CPU dots.
+
 **Doing render performance work?** Read
 [`plans/render-benchmarking.md`](plans/render-benchmarking.md) first — it is the
 full guide: every benchmarking/profiling/determinism env var with its real
@@ -311,6 +317,121 @@ without drawing the wrong conclusion about GPU effects, frame-parallel telemetry
 `--fseqcmp` divergence localisation, and the timing methodology that makes a
 number trustworthy (which metric to quote, why process wall-clock is often the
 wrong one, and how noisy a machine has to be before a result is meaningless).
+
+### Render regression tests
+
+`tests/render/run.sh --bin <xLights> [--data <xLights-test-data>]` renders the
+synthetic show in the separate `xLights-test-data` repo headlessly on the
+CPU-only path, hashes each `.fseq` with `xLights --fseqhash` (per-model with
+`-s`; ignores the header uniqueId), renders twice for a determinism check, and
+compares against `tests/render/manifest-<show>.txt`. `--update` rewrites the
+manifest and `data.version` (the pinned data revision) — commit both with the
+change that caused the new output. On macOS the sandboxed app can only touch
+bookmarked folders and its own container, so the harness stages the show and
+renders inside the container (`~/Library/Containers/<bundle-id>/Data/tmp/`;
+`XL_TEST_BUNDLE_ID` / `XL_TEST_WORK` override). **The container must be left
+clean:** the script deletes everything it created on exit (pass, fail or error).
+Use `--save <dir>` to copy the hash reports, manifest diff and rendered fseqs to
+a normal working directory first; `--keep` skips cleanup and then you must
+`rm -rf` the printed scratch dir yourself. Any ad-hoc render or `--fseqcmp` you
+stage in the container outside this script gets the same treatment: copy results
+out, then delete the staged files. The script refuses a binary that predates
+`--fseqhash` (an old build pops an "unrecognized option" dialog instead of failing).
+Sequences listed in `tests/render/determinism-only-<show>.txt` (Plasma and Butterfly: their SIMD
+kernels differ by one level on a few channels between CPU types) are still rendered twice and must be
+identical and not blank, but are not compared to the manifest. Keep that list short and give a reason.
+`--junit <file>` writes a JUnit XML report (one testcase per sequence) for CI; `.github/workflows/Render_Tests.yml`
+runs the harness on Linux x64 and Windows x64 and uploads each report with the rendered output.
+`.github/workflows/Nightly_Tests.yml` runs the Catch2 and render suites on every platform each night,
+aggregates the JUnit reports (`ci_scripts/nightly_report.py`) and publishes a dashboard to GitHub Pages
+(`ci_scripts/build_dashboard.py`, history carried in the site's `history.json`). Its `coverage` job runs the unit
+tests once more in a Linux `-O0 --coverage` build and `ci_scripts/coverage_report.py` (gcovr, `src-core` only)
+turns the counts into the dashboard's coverage cards and tables plus a line-by-line report under `coverage/`.
+Every Pages deploy replaces the whole site, so `ci_scripts/stage_coverage.sh` carries the published report
+(`coverage.tar.gz`) over into any deploy that did not produce one (the Xcode Cloud results, a failed coverage run).
+The Xcode Cloud nightly (the TestFlight build) also runs the unit tests and the render regression on macOS:
+`ci_post_xcodebuild.sh` calls `ci_scripts/xcode_cloud_tests.sh` after the archive action when the workflow sets
+`XL_NIGHTLY_TESTS=1`; it pushes the results to GitHub (a `repository_dispatch`, handled by `Xcode_Cloud_Results.yml`)
+using the secret `XL_DISPATCH_TOKEN` and adds a one-line summary to the TestFlight notes. Do not run its render
+step on a developer Mac (it launches a re-signed copy of the app that shares the real bundle id).
+A bad dashboard entry is removed with a manual run of `Xcode_Cloud_Results.yml` (`drop_run` = the run id of the run that made it).
+Never md5 `.fseq` files; use `--fseqhash` / `--fseqcmp`.
+
+### Automation command tests
+
+`tests/automation/run.sh --bin <xLights> [--data <xLights-test-data>]` starts its own xLights (Linux, on a
+display such as `xvfb-run`) with a scratch home and a scratch copy of the same show, and sends it `/xlDoAutomation`
+commands. It covers what the commands do to the open sequence, which is in `src-ui-wx`, where the Catch2 tests
+can't reach. Each `test_*` function is a case; `--filter <substring>` picks some of them. Cases with
+`autosave` in their name run xLights with `XL_AUTOSAVE_SECONDS=1`, which shortens the autosave wait (the setting's minimum
+is a minute). The Linux job of
+`Render_Tests.yml` runs it, so its results are in the nightly report.
+
+### Unit tests (Catch2)
+
+`tests/unit/` holds Catch2 tests for `src-core`. Every `tests/unit/test_*.cpp` is
+compiled into one executable; tests that need the real core (models, XML
+serialization, effects...) live in `tests/unit/core/`. Keep tests wx-free — the
+same rule as `src-core/`. Shared helpers are in `tests/unit/support/`
+(`TempDir.h`).
+
+**Every `src-core/` change needs a unit test.** A bug fix gets a test that fails
+without the fix and passes with it (run that control). A new feature or behavior
+change gets tests for the new behavior. Add the test in the same commit/PR as
+the change, under `tests/unit/` (or `tests/unit/core/` if it needs the real
+core). The only exceptions are changes a unit test can't reasonably reach:
+render-output changes covered by the render regression harness (update its
+manifest instead), GPU-only (Metal/Vulkan) paths, and pure refactors already
+covered by existing tests. If you skip the test, say why in the PR description.
+
+**macOS (primary): Xcode.** Use the **`xLights-unit-tests`** scheme in
+`macOS/xLights.xcodeproj` (Cmd-R runs every test; edit the scheme's arguments for
+Catch2 filters such as `"[color]"`). It compiles `tests/unit/**` plus Catch2 from
+the `dependencies/Catch2` submodule and links `libxLights-core.a`,
+`libxLights-Apple-core.a` and `libISPCEffectComputeFunctions.a` with the same
+non-wx libraries and frameworks the app links. A new test file is picked up
+automatically; a test that needs a library the target doesn't link yet needs it
+added to that target's link settings.
+
+**Linux / CI: CMake.**
+
+```bash
+git submodule update --init            # spdlog pugixml nanosvg liquidfun midifile Catch2...
+cmake -S tests/unit -B build-tests -G Ninja -DXL_TEST_FULL_CORE=ON
+cmake --build build-tests && ctest --test-dir build-tests --output-on-failure
+```
+
+`-DXL_TEST_FULL_CORE=ON` builds the real `src-core` + effects as the static library
+`xlights_core` (`tests/unit/XLightsCoreLib.cmake`) from the same source list the root
+build uses (`cmake/XLightsCoreSources.cmake` — edit that file, not a copy, when a core
+`.cpp` is added or excluded). It needs the distro dev packages listed in
+`XLightsCoreLib.cmake` and **ISPC 1.31** (`Makefile` pins `ISPC_VERSION`; the distro
+`ispc` is too old — pass `-DCMAKE_ISPC_COMPILER=<path>`). Without the option, a lean
+build of a few leaf files (`core_sources.cmake`) needs no third-party libraries but
+skips `core/` tests; `-G Xcode`/Visual Studio generators work too.
+`-DXL_BUILD_TESTS=ON` on the root build adds `tests/unit` as a subdirectory. Windows
+full-core builds only that way, reusing the root build's dependency-bundle discovery
+(`tests/unit/XLightsCoreLibWindows.cmake`; run `ci_scripts/fetch_dependencies.ps1` first):
+`cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXL_BUILD_TESTS=ON -DXL_TEST_FULL_CORE=ON`,
+then `cmake --build build --target xlights_unit_tests` and `ctest --test-dir build/tests/unit`.
+The nightly runs it via `.github/workflows/Unit_Tests_Windows.yml`. CI runs
+this in the Ubuntu build container (`.github/workflows/Unit_Tests.yml`), which already has
+the dev packages and the pinned ISPC.
+On Linux the full core is built with the Vulkan backend (`HAVE_VULKAN`, as the app is;
+needs `glslc` and `glslang-dev`). The `[gpu]` tests render a show on the CPU and on the
+GPU and compare (`tests/unit/core/test_gpu_common.h`): `test_gpu_effects.cpp` (every GPU
+effect, blur, blend, transitions) and `test_gpu_rotozoom.cpp` run on Metal (Mac Xcode
+scheme, which builds `EffectComputeFunctions.metallib` next to the test binary) and on
+Vulkan (Linux). A quiet CPU fallback fails them: each case checks that the backend's
+`GPURenderUtils::stats` counter moved, so a new Metal effect must encode its kernel through
+`MetalRenderBufferComputeData::encodeEffect`. `test_vulkan.cpp` holds GLSL→SPIR-V tests that
+need no device. The `[gpu]` tests skip without a GPU compute backend. A software Vulkan
+device (lavapipe) only takes compute work with `XL_VULKAN_ALLOW_CPU=1`, so on Linux run
+them as `XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]"` (ctest sets it for them; CI
+installs `mesa-vulkan-drivers`). Don't set it for the other tests, which expect CPU paths.
+`test_float_checks.cpp` is compiled with `-ffast-math` on purpose (see §6). Catch2
+3.8.1 is used from the system if present, else fetched. Render regressions are
+covered by the harness above, not here.
 
 ### Linux
 
@@ -425,8 +546,15 @@ dir). Every one of these is required:
 | CMake | Auto-globs `*.ispc` — no edit. |
 
 Generate the committed header with the same flags the build's header step uses:
-`ispc --target-os=macos --target=avx2-i32x16 --target=avx1-i32x16 --arch=x86_64
--h Foo.ispc.h Foo.ispc`, then `sed -i '' '/.ispc.h/d' Foo.ispc.h`.
+`ispc --target-os=macos --target=avx1-i32x16 --arch=x86_64 -h Foo.ispc.h Foo.ispc`,
+then `sed -i '' '/.ispc.h/d' Foo.ispc.h`.
+
+**x86 multi-target must be ONE comma-separated `--target=` list**
+(`--target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8`). ispc silently keeps only
+the last of repeated `--target=` flags, which builds SSE2 only with no dispatch. The
+comma form writes a dispatcher object plus `_avx2`/`_avx`/`_sse4`/`_sse2` objects, and
+all five must be linked: the vcxproj lists them in the block's `<Outputs>`, while
+`ispc_compile` and `ispc.mak` merge them into the one declared object with `ld -r`.
 
 ### Metal kernels (`src-core/effects/metal/*.metal` + `Metal*Effect.mm`) — Apple only
 
@@ -557,7 +685,34 @@ shared between our ARC headers and wx MRC code mangles differently (ARC adds
 by value (preferred) or pin the qualifier with `__unsafe_unretained` (a no-op
 under MRC).
 
-### `-ffast-math` release builds
+### Fast math everywhere — on purpose
+
+xLights compiles **every** compute path with fast math, deliberately, for
+performance. This is policy, not an oversight to be corrected:
+
+| Path | Fast-math setting |
+|---|---|
+| CPU C++ (desktop + iPad Release, Linux Release) | `-ffast-math` (details below) |
+| ISPC kernels (`*.ispc`) | `--math-lib=fast` in every build (Xcode rule, `ispc.mak`, `CMakeLists.txt`, vcxproj) |
+| Metal effect kernels (`*.metal` → `EffectComputeFunctions.metallib`) | `MTL_FAST_MATH = YES` |
+| Metal Shader effect (ISF GLSL → MSL, compiled at runtime by `newLibraryWithSource`) | Metal's default fast math (`options:nil`) |
+| Vulkan (`.comp` kernels via `glslc -O`; Shader effect via glslang) | Vulkan's default float semantics — no inf/NaN/signed-zero preservation is requested (`SignedZeroInfNanPreserve` / float-controls stay off) |
+
+**Do not turn fast math off** — not globally, not per target, and not for one
+backend to make it match another (e.g. `MTLMathModeSafe`, `fastMathEnabled = NO`,
+`mathFloatingPointFunctions = Precise`, dropping `--math-lib=fast`, adding
+`SignedZeroInfNanPreserve`). Safe math cost ~4.6× GPU time on a math-heavy ISF
+shader. If an effect, kernel or ISF shader produces inf/NaN (or a different
+result) only under fast math, **fix that code or shader** so it stays finite:
+clamp or bias the argument (`log(max(x, 1e-6))`, not `log(1e-6 + x)`, which
+fast math may regroup), avoid dividing by values that can reach 0, don't depend
+on `fract`/`mod` of a large `sin()` landing off an exact integer, and use a
+precise function locally (`precise::divide`, `precise::sqrt` in Metal) only where
+a measured parity bug needs it. For user-supplied ISF shaders, the fix belongs
+in the shader (or a translation-time rewrite of the offending pattern), not in
+the compile options.
+
+### `-ffast-math` release builds (CPU)
 
 Release builds on macOS desktop **and iPad** use `-ffast-math` (`GCC_FAST_MATH =
 YES` plus an explicit `-ffast-math` in `OTHER_CFLAGS` on the Release/Archive
@@ -576,8 +731,8 @@ Under `-O3` + LTO this silently breaks two source-correct patterns:
 | Hoisting a loop-invariant factor out of a float expression to save work (`v*k` per step instead of recomputing `k`) | Algebraically exact, but fast-math reassociates/fuses the shortened chain differently, so results drift by an ulp — enough to shift a `lround(x*255.0f)` channel by ±1 | Fine for integers. For floats, don't assume byte-identity from an algebraically-equal rewrite: prove it with a sweep compiled **with** `-ffast-math` (compiling without it hides the whole failure mode), or verify end-to-end with `--fseqcmp`. See the note in `MeteorsEffect.cpp` for a worked example. |
 
 Don't write code depending on NaN propagation, `-0.0` sign preservation, or inf
-arithmetic surviving — fast-math may reorder, fuse, or eliminate those. ISPC
-files (`*.ispc`) have their own compile flags and are exempt. Vendored
+arithmetic surviving — fast-math may reorder, fuse, or eliminate those. The
+same holds in ISPC, Metal and Vulkan code (see the table above). Vendored
 third-party headers we've patched carry a `// xLights local patch:` marker —
 preserve them across upstream merges.
 
@@ -612,7 +767,7 @@ preserve them across upstream merges.
 
 | Dependency | Notes |
 |---|---|
-| wxWidgets 3.3 | Custom fork: `xLightsSequencer/wxWidgets` |
+| wxWidgets 3.4 | Custom fork: `xLightsSequencer/wxWidgets` |
 | spdlog | Logging (bundles fmt — include `<spdlog/fmt/fmt.h>`) |
 | nlohmann/json | JSON parsing |
 | FFmpeg | Media decode/encode (Linux/Windows) |
@@ -666,6 +821,18 @@ Write the entry for the user of that platform, not for the diff: describe what
 changed for someone using the app, not which files moved. A pure refactor with
 no user-visible effect on either platform still gets no entry at all.
 
+### Don't log fixes to unreleased work
+
+Users only see released versions. A bug in a feature or code path that first
+appears in the current, unreleased section never reached them, so its fix gets
+**no** `-bug` entry. Fix it, and if needed reword that feature's existing entry
+so it describes the finished behavior. Before adding a `-bug` entry, check that
+the bug exists in the last release tag (`git show <tag>:<file>`, or
+`git log <tag>..HEAD` to see whether the code is new). The same goes for a
+`-change` that only adjusts something new this release. Fold it into that
+feature's entry instead. A fix that is partly to old behavior and partly to
+new work gets an entry covering only the old part.
+
 This does **not** replace the parity plans (§3) — a change still updates the
 matching scorecard row. `README.txt` says what shipped; the scorecards say where
 the two platforms stand relative to each other.
@@ -685,6 +852,9 @@ the two platforms stand relative to each other.
 | `src-core/` + `src-iPad/` | macOS desktop (Debug) + iPad library |
 | Cross-platform (`.cbp`/`.vcxproj`/`CMakeLists.txt`) | macOS + Linux + Windows |
 
+Any change to `src-core/` also adds or updates a unit test in `tests/unit/` and runs
+the `xLights-unit-tests` scheme (see §4, *Unit tests*).
+
 ### Common pitfalls
 
 - **Missing include in core** → build with `NO_PCH` to catch it
@@ -692,6 +862,7 @@ the two platforms stand relative to each other.
 - **ARC manual retain/release** → compile error in `.mm` files
 - **`infinity()` sentinel under `-ffast-math`** → silently 0, use `::max()`
 - **`std::isnan` under `-ffast-math`** → folded to false, use `xl::isnan`
+- **inf/NaN only under fast math (any backend)** → fix the code/shader; never disable fast math
 - **wxSmith guard edit** → also update the `.wxs` file
 - **iPad parity gap** → must be reflected or captured before the PR is complete
 - **macOS sandbox** → call `ObtainAccessToURL` for user-supplied paths

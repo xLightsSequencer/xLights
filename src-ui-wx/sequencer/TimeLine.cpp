@@ -17,6 +17,7 @@
 #include <wx/dcbuffer.h>
 
 #include "TimeLine.h"
+#include "CollabOverlay.h"
 #include "Waveform.h"
 #include "MainSequencer.h"
 #include "EffectsGrid.h"
@@ -27,6 +28,8 @@
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/UndoManager.h"
+#include "render/CommandExecutor.h"
+#include "render/SequenceElementCommands.h"
 #include "xLightsMain.h"
 #include "shared/utils/wxUtilities.h"
 #include <log.h>
@@ -196,12 +199,52 @@ const int TimeLine::ZoomLevelValues[] = {1,2,4,10,20,40,100,200,400,600,1200,240
 #define MAX_ZOOM_OUT_INDEX      18
 
 static const int marker_size = 8;
+static const int MIN_DRAG_PIXELS = 5; // a shorter drag is a click
 
 void TimeLine::OnLostMouseCapture(wxMouseCaptureLostEvent& event)
 {
     m_dragging = false;
+    FinishBoundaryDrag();
+}
+
+void TimeLine::FinishBoundaryDrag()
+{
+    if (!mDraggingBoundary) {
+        return;
+    }
     mDraggingBoundary = false;
     mDragBoundaryTimeMS = -1;
+    if (_sequenceElements == nullptr) {
+        return;
+    }
+    // The drag moved the boundary live; record it as one edit.
+    SongStructureManager& ssm = _sequenceElements->GetSongStructureManager();
+    std::vector<SongStructureView> after = ssm.GetViews();
+    {
+        SeqMutationGuard::Scope livePreview;
+        ssm.ReplaceViews(mDragSongViews);
+    }
+    EditSongStructure([&](SongStructureManager& m) { m.ReplaceViews(after); });
+    mDragSongViews.clear();
+}
+
+void TimeLine::EditSongStructure(const std::function<void(SongStructureManager&)>& edit)
+{
+    if (_sequenceElements == nullptr) {
+        return;
+    }
+    _sequenceElements->get_undo_mgr().CreateUndoStep();
+    ElementEdits::EditSongStructure(*_sequenceElements, edit);
+}
+
+void TimeLine::PullTags()
+{
+    if (_sequenceElements == nullptr) {
+        return;
+    }
+    for (int i = 0; i < 10; ++i) {
+        _tagPositions[i] = _sequenceElements->GetTagPosition(i);
+    }
 }
 
 void TimeLine::mouseRightDown(wxMouseEvent& event)
@@ -385,10 +428,16 @@ void TimeLine::SetTagPosition(int tag, int position , bool flag)
         position = GetTimeLength();
     }
 
+    PullTags();
     if (_tagPositions[tag] != position) {
         _tagPositions[tag] = position;
         if (_sequenceElements) {
-            _sequenceElements->SetTagPosition(tag, position);
+            // Pulling a tag back inside a shortened sequence isn't an edit
+            // of its own.
+            if (flag) {
+                _sequenceElements->get_undo_mgr().CreateUndoStep();
+            }
+            ElementEdits::SetTagPosition(*_sequenceElements, tag, position, flag);
         }
         if (flag) {
             Refresh(false);
@@ -399,6 +448,12 @@ void TimeLine::SetTagPosition(int tag, int position , bool flag)
 
 void TimeLine::ClearTags()
 {
+    if (_sequenceElements) {
+        ScopedCommandBatch batch(*_sequenceElements, "Delete All Tags");
+        for (int i = 0; i < 10; ++i) {
+            ElementEdits::SetTagPosition(*_sequenceElements, i, -1);
+        }
+    }
     for (int i = 0; i < 10; ++i)
     {
         _tagPositions[i] = -1;
@@ -417,12 +472,13 @@ void TimeLine::SyncTagsFrom(const SequenceElements& elements)
 void TimeLine::SyncTagsTo(SequenceElements& elements) const
 {
     for (int i = 0; i < 10; ++i) {
-        elements.SetTagPosition(i, _tagPositions[i]);
+        ElementEdits::SetTagPosition(elements, i, _tagPositions[i], false);
     }
 }
 
 int TimeLine::GetTagCount()
 {
+    PullTags();
     int count = 0;
     for (int i = 0; i < 10; ++i)
     {
@@ -436,6 +492,7 @@ int TimeLine::GetTagCount()
 
 void TimeLine::GoToNextTag()
 {
+    PullTags();
     int pos = GetStartTimeMS();
     int end = GetTimeLength();
 
@@ -455,6 +512,7 @@ void TimeLine::GoToNextTag()
 
 void TimeLine::GoToPriorTag()
 {
+    PullTags();
     int pos = GetStartTimeMS();
     int prior = 0;
 
@@ -481,6 +539,7 @@ void TimeLine::GoToTag(int tag)
 }
 
 int TimeLine::GetNextTag(int pos) {
+    PullTags();
     int end = GetTimeLength();
     int next = end;
 
@@ -496,6 +555,7 @@ int TimeLine::GetNextTag(int pos) {
 }
 
 int TimeLine::GetPriorTag(int pos) {
+    PullTags();
     int prior = 0;
 
     for (const auto& it : _tagPositions) {
@@ -512,7 +572,10 @@ int TimeLine::GetPriorTag(int pos) {
 int TimeLine::GetTagPosition(int tag)
 {
     // update it if it is outside the sequence
-    SetTagPosition(tag, _tagPositions[tag]);
+    PullTags();
+    if (GetTimeLength() != -1 && _tagPositions[tag] > GetTimeLength()) {
+        SetTagPosition(tag, _tagPositions[tag]);
+    }
 
     return _tagPositions[tag];
 }
@@ -526,7 +589,7 @@ void TimeLine::mouseLeftDown( wxMouseEvent& event)
         // Option+click adds a boundary
         if (event.AltDown()) {
             int clickTimeMS = GetAbsoluteTimeMSfromPosition(event.GetX());
-            ssm.AddBoundary(clickTimeMS, mSequenceEndMarkerMS);
+            EditSongStructure([&](SongStructureManager& m) { m.AddBoundary(clickTimeMS, mSequenceEndMarkerMS); });
             RaiseSequenceChange();
             Refresh(false);
             return;
@@ -537,6 +600,7 @@ void TimeLine::mouseLeftDown( wxMouseEvent& event)
         if (boundaryTime >= 0) {
             mDraggingBoundary = true;
             mDragBoundaryTimeMS = boundaryTime;
+            mDragSongViews = ssm.GetViews();
             if (!m_dragging) {
                 CaptureMouse();
                 m_dragging = true;
@@ -546,6 +610,7 @@ void TimeLine::mouseLeftDown( wxMouseEvent& event)
         }
     }
 
+    mMouseDownX = event.GetX();
     mCurrentPlayMarkerStart = GetPositionFromSelection(event.GetX());
     mCurrentPlayMarkerStartMS = GetAbsoluteTimeMSfromPosition(mCurrentPlayMarkerStart);
     mCurrentPlayMarkerEnd = -1;
@@ -565,7 +630,11 @@ void TimeLine::mouseMoved( wxMouseEvent& event)
         int newTimeMS = GetAbsoluteTimeMSfromPosition(event.GetX());
         newTimeMS = RoundToMultipleOfPeriod(newTimeMS, mFrequency);
         SongStructureManager& ssm = _sequenceElements->GetSongStructureManager();
-        ssm.MoveBoundary(mDragBoundaryTimeMS, newTimeMS);
+        {
+            // Recorded as one edit when the drag ends.
+            SeqMutationGuard::Scope livePreview;
+            ssm.MoveBoundary(mDragBoundaryTimeMS, newTimeMS);
+        }
         // Update the drag reference to the new boundary position
         int nearBoundary = ssm.FindNearestBoundary(newTimeMS, 1000);
         if (nearBoundary >= 0) {
@@ -603,8 +672,7 @@ void TimeLine::mouseMoved( wxMouseEvent& event)
 void TimeLine::mouseLeftUp( wxMouseEvent& event)
 {
     if (mDraggingBoundary) {
-        mDraggingBoundary = false;
-        mDragBoundaryTimeMS = -1;
+        FinishBoundaryDrag();
         if (m_dragging) {
             ReleaseMouse();
             m_dragging = false;
@@ -614,11 +682,22 @@ void TimeLine::mouseLeftUp( wxMouseEvent& event)
         return;
     }
 
-    triggerPlay();
-    if(m_dragging)
-    {
-        ReleaseMouse();
-        m_dragging = false;
+    if (!m_dragging) {
+        return;
+    }
+    ReleaseMouse();
+    m_dragging = false;
+
+    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= MIN_DRAG_PIXELS &&
+        GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart) {
+        triggerPlay();
+    } else {
+        mCurrentPlayMarkerEnd = -1;
+        mCurrentPlayMarkerEndMS = -1;
+        wxCommandEvent seekEvent(EVT_TIME_SELECTED);
+        seekEvent.SetEventObject(this);
+        seekEvent.SetInt(GetAbsoluteTimeMSfromPosition(mMouseDownX));
+        wxPostEvent(mParent, seekEvent);
     }
     Refresh(false);
 }
@@ -865,7 +944,7 @@ void TimeLine::LatchSelectedPositions()
     if (mSelectedPlayMarkerEndMS != -1)
     {
         // if we have selected very few horizontal pixels then assume we were trying to click rather than select
-        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < 5)
+        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < MIN_DRAG_PIXELS)
         {
             mSelectedPlayMarkerEndMS = -1;
             mSelectedPlayMarkerEnd = -1;
@@ -891,6 +970,15 @@ void TimeLine::PlayStarted()
     }
     CheckNeedToScrollToPlayStart();
     timeline_initiated_play = false;
+    Refresh(false);
+}
+
+void TimeLine::SetPlayRangeStartMS(int ms)
+{
+    mCurrentPlayMarkerStartMS = ms;
+    mCurrentPlayMarkerStart = ms < mStartTimeMS ? -1 : GetPositionFromTimeMS(ms);
+    mCurrentPlayMarkerEnd = -1;
+    mCurrentPlayMarkerEndMS = -1;
     Refresh(false);
 }
 
@@ -1378,6 +1466,7 @@ void TimeLine::OnResize(wxSizeEvent& event)
 }
 
 void TimeLine::render( wxDC& dc ) {
+    PullTags();
     wxCoord w,h;
     wxPen pen(wxColor(128,128,128));
     const wxPen* pen_black = wxBLACK_PEN;
@@ -1397,6 +1486,7 @@ void TimeLine::render( wxDC& dc ) {
     // Region color bands are drawn first, as a background tint, so the ruler
     // hash marks and time labels painted below remain visible on top of them.
     DrawSongStructureBands(dc, w, h);
+    DrawCollabBands(dc, w);
 
     wxFont f = dc.GetFont();
     f.SetPointSize(7.0);
@@ -1658,6 +1748,35 @@ wxColour TimeLine::GetSongStructureBandColor(const SongStructureRegion& region) 
                     (uint8_t)(b * bandAlpha + bg.Blue() * (1.0 - bandAlpha)));
 }
 
+void TimeLine::DrawCollabBands(wxDC& dc, int w)
+{
+    // Where each other participant of a live session is looking: one strip
+    // per participant along the top edge, in their colour.
+    CollabOverlay* o = CollabOverlay::Current();
+    AgentPresence* ap = AgentPresence::Current();
+    if (o == nullptr && ap == nullptr) return;
+    const int strip = FromDIP(3);
+    int k = 0;
+    std::vector<CollabOverlay::Band> bands;
+    if (o != nullptr) bands = o->bands;
+    if (ap != nullptr) {
+        for (const auto& a : ap->agents) {
+            if (a.startMS >= 0 && a.endMS > a.startMS) bands.push_back({ a.startMS, a.endMS, a.colour });
+        }
+    }
+    for (const auto& b : bands) {
+        int x1 = std::max(0, GetPositionFromTimeMS(b.startMS));
+        int x2 = std::min(w, GetPositionFromTimeMS(b.endMS));
+        if (x2 > x1) {
+            wxColour c = xlColorToWxColour(b.colour);
+            dc.SetPen(wxPen(c));
+            dc.SetBrush(wxBrush(c));
+            dc.DrawRectangle(x1, k * strip, x2 - x1, strip);
+        }
+        ++k;
+    }
+}
+
 void TimeLine::DrawSongStructureBands(wxDC& dc, int w, int h)
 {
     // Drawn BEHIND the ruler hash marks/time labels (called before they are
@@ -1782,7 +1901,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
     MainSequencer* ms = dynamic_cast<MainSequencer*>(GetParent());
 
     if (id == ID_SONG_ADD_BOUNDARY) {
-        ssm.AddBoundary(_rightClickPosition, mSequenceEndMarkerMS);
+        EditSongStructure([&](SongStructureManager& m) { m.AddBoundary(_rightClickPosition, mSequenceEndMarkerMS); });
         RaiseSequenceChange();
         Refresh(false);
         if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1794,7 +1913,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         int toleranceMS = (int)(6.0f * msPerPixel);
         int boundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
         if (boundary >= 0) {
-            ssm.DeleteBoundary(boundary);
+            EditSongStructure([&](SongStructureManager& m) { m.DeleteBoundary(boundary); });
             RaiseSequenceChange();
             Refresh(false);
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1802,19 +1921,21 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
     } else if (id == ID_SONG_EDIT_REGION) {
         int regionIdx = ssm.GetRegionIndexAtTime(_rightClickPosition);
         if (regionIdx >= 0) {
-            SongStructureRegion& region = ssm.GetRegion(regionIdx);
+            const SongStructureRegion& region = ssm.GetRegion(regionIdx);
 
             SongRegionEditDialog dlg(this, region.name, region.colorARGB);
             if (dlg.ShowModal() == wxID_OK) {
                 wxString newName = dlg.GetRegionName();
-                if (!newName.empty()) {
-                    ssm.SetRegionName(regionIdx, newName.ToStdString());
-                }
                 uint32_t newColor = dlg.GetSelectedColorARGB();
                 // Preserve original alpha, use RGB from selection
                 uint8_t a = (region.colorARGB >> 24) & 0xFF;
                 newColor = ((uint32_t)a << 24) | (newColor & 0x00FFFFFF);
-                ssm.SetRegionColor(regionIdx, newColor);
+                EditSongStructure([&](SongStructureManager& m) {
+                    if (!newName.empty()) {
+                        m.SetRegionName(regionIdx, newName.ToStdString());
+                    }
+                    m.SetRegionColor(regionIdx, newColor);
+                });
             }
 
             RaiseSequenceChange();
@@ -1824,7 +1945,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
     } else if (id == ID_SONG_CLEAR_STRUCTURE) {
         if (wxMessageBox("Are you sure you want to clear all song structure regions?",
                           "Clear Song Structure", wxYES_NO | wxICON_QUESTION, this) == wxYES) {
-            ssm.Clear();
+            EditSongStructure([](SongStructureManager& m) { m.Clear(); });
             RaiseSequenceChange();
             Refresh(false);
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1859,8 +1980,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
     } else if (id == ID_SONG_VIEW_NEW) {
         wxString name = wxGetTextFromUser("Enter name for new view:", "New Song Structure View", "", this);
         if (!name.empty()) {
-            int idx = ssm.AddView(name.ToStdString());
-            ssm.SetActiveView(idx);
+            EditSongStructure([&](SongStructureManager& m) { m.SetActiveView(m.AddView(name.ToStdString())); });
             RaiseSequenceChange();
             Refresh(false);
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1870,8 +1990,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         wxString name = wxGetTextFromUser("Enter name for duplicated view:",
             "Duplicate Song Structure View", defaultName, this);
         if (!name.empty()) {
-            int idx = ssm.DuplicateView(ssm.GetActiveViewIndex(), name.ToStdString());
-            ssm.SetActiveView(idx);
+            EditSongStructure([&](SongStructureManager& m) { m.SetActiveView(m.DuplicateView(m.GetActiveViewIndex(), name.ToStdString())); });
             RaiseSequenceChange();
             Refresh(false);
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1880,13 +1999,13 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         wxString name = wxGetTextFromUser("Enter new name for current view:",
             "Rename Song Structure View", ssm.GetActiveViewName(), this);
         if (!name.empty()) {
-            ssm.RenameView(ssm.GetActiveViewIndex(), name.ToStdString());
+            EditSongStructure([&](SongStructureManager& m) { m.RenameView(m.GetActiveViewIndex(), name.ToStdString()); });
             RaiseSequenceChange();
         }
     } else if (id == ID_SONG_VIEW_DELETE) {
         if (wxMessageBox(wxString::Format("Delete view \"%s\"?", wxString::FromUTF8(ssm.GetActiveViewName())),
                           "Delete Song Structure View", wxYES_NO | wxICON_QUESTION, this) == wxYES) {
-            ssm.DeleteView(ssm.GetActiveViewIndex());
+            EditSongStructure([&](SongStructureManager& m) { m.DeleteView(m.GetActiveViewIndex()); });
             RaiseSequenceChange();
             Refresh(false);
             if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
@@ -1906,6 +2025,7 @@ void TimeLine::CopyEffectsToRegion(int sourceRegionIdx, int targetRegionIdx)
 
     UndoManager& undoMgr = _sequenceElements->get_undo_mgr();
     undoMgr.CreateUndoStep();
+    CommandExecutor& exec = _sequenceElements->GetCommandExecutor();
 
     int effectsCopied = 0;
 
@@ -1931,7 +2051,7 @@ void TimeLine::CopyEffectsToRegion(int sourceRegionIdx, int targetRegionIdx)
                 if (newStartMS < 0 || newStartMS >= newEndMS) continue;
 
                 if (el->GetRangeIsClearMS(newStartMS, newEndMS)) {
-                    Effect* newEff = el->AddEffect(0,
+                    Effect* newEff = exec.AddEffect(el,
                         eff->GetEffectName(),
                         eff->GetSettingsAsString(),
                         eff->GetPaletteAsString(),
@@ -1941,10 +2061,6 @@ void TimeLine::CopyEffectsToRegion(int sourceRegionIdx, int targetRegionIdx)
                         false);
 
                     if (newEff != nullptr) {
-                        undoMgr.CaptureAddedEffect(
-                            elem->GetName(),
-                            el->GetIndex(),
-                            newEff->GetID());
                         effectsCopied++;
                     }
                 }
@@ -1982,6 +2098,7 @@ void TimeLine::ApplyPaletteToRegion(int regionIdx)
 
     UndoManager& undoMgr = _sequenceElements->get_undo_mgr();
     undoMgr.CreateUndoStep();
+    CommandExecutor& exec = _sequenceElements->GetCommandExecutor();
 
     int effectsModified = 0;
 
@@ -1998,12 +2115,7 @@ void TimeLine::ApplyPaletteToRegion(int regionIdx)
                 region.startTimeMS, region.endTimeMS);
 
             for (Effect* eff : regionEffects) {
-                undoMgr.CaptureModifiedEffect(
-                    elem->GetName(),
-                    el->GetIndex(),
-                    eff);
-
-                eff->SetPalette(paletteString);
+                exec.SetEffectPalette(eff, paletteString);
                 effectsModified++;
             }
         }

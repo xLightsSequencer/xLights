@@ -10,197 +10,1933 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
-2026.19  October ??, 2026
-
-    -bug (derwin12)              Very small videos (e.g. 70x80) decoded on NVIDIA hardware showed squashed into a corner with
-                                 gray padding to the right and below
-    -bug (dkulp)                 Package Sequence could leave out shader (and video/other effect media) files used by
-                                 effects added since the sequence was opened, e.g. by Import Effects or paste, until
-                                 they had been rendered
+2026.24  December ??, 2026
     -enh (scott)                 Mackie Control (MCU) control surface support (Preferences > Control Surface): transport,
                                  jog/scrub, zoom, effect navigation, Marker adds a timing mark, timecode display
-    -enh (derwin12)              Models and groups with Render Disabled no longer allocate render buffers or run per-frame
-                                 render passes, speeding up renders of sequences with large disabled groups
-    -bug (derwin12)              Model groups whose models sit in a near-perfect row (e.g. a row of floods) could build a
-                                 giant render buffer and render very slowly
-    -bug (derwin12)              Crash rendering a Butterfly effect whose Bkgrd Skip was saved as 0
-    -bug (derwin12)              Align Front/Back on boxed models (matrices, trees, etc.) now uses the pixels' actual depth
-                                 instead of an estimate based on model width, so flat models line up at the same depth
-    -change (derwin12)           Removed remaining nutcracker123.com links: vendor/music lists now come from GitHub and the Help
-                                 Forum entry (desktop and iPad) opens the xLights board on the Falcon Christmas forum
-    -bug (derwin12)              Crash opening a sequence whose media file name contains characters Windows can't map
-    -bug (derwin12)              Crash rendering a model group using a "Horizontal/Vertical Stack - Scaled" buffer style
-                                 when the group's buffer would be billions of pixels; the buffer size is now capped
-    -bug (derwin12)              FPP Connect: an FPP advertising a stale 169.254.x.x address could be reported as
-                                 "not a supported FPP Instance" at its real IP
-    -bug (dkulp)                 FPP Connect: a sparse fseq already on a remote was rebuilt and re-uploaded on every
-                                 run when the remote's channel ranges ran past the end of the sequence (or for
-                                 effect sequences); progress bars now move only for remotes that need a new file
-    -bug (derwin12)              Model previews (e.g. the Submodels node layout) could get stuck panning with
-                                 no mouse button held after focus or window changes mid-drag
-    -enh (dkulp)                 Controller Connection: "LOR Enhanced" serial protocol on FPP controllers' serial ports.
-                                 Models take a Unit ID and Start Pixel instead of a channel; uploading configures FPP's
-                                 LOR Enhanced output. A string longer than the rest of its unit carries on into the next
-                                 unit ID, and each further string of a model starts on the next port's unit ID, two IDs
-                                 on with "340 Pixels Per Port"; the check flags two models on the same pixels of a unit
-    -enh (dkulp)                 FPP string capes and hats: models can go on USB serial adapters plugged into the
-                                 controller (ttyUSB0-7, ttyACM0-3) as well as the cape's own serial ports, picked by
-                                 name in the model's Port and shown in the visualizer once a model is on one (or via
-                                 "Add Serial Adapter Port..."). Uploading turns off a serial output xLights wrote
-                                 earlier once its port has no models; outputs set up on the controller are left alone.
-                                 An adapter port is written with the adapter's serial/by-id (or by-path) name, taken
-                                 the first time it is uploaded, so a reboot that renumbers the adapters doesn't move it
-                                 (with an FPP that reports its serial devices)
-    -bug (dkulp)                 LOR Optimised: zero values in bank 0 could put a 0x00 inside a command, and All Off
-                                 sent the wrong banks to every unit after the first
-    -bug (derwin12)              Display Elements: Show All / Hide All / Hide Unused now stick for timing
-                                 tracks; they no longer went hidden again after editing a timing track
-    -bug (scott)                 FPP Connect: ESPixelStick uploads could fail with "Response Code: 0" and
-                                 nothing written to the SD card; failed uploads are now retried once as an
-                                 uncompressed zip, and the zip is never written in a Zip64 form the
-                                 controller's firmware can't read (#7120)
-    -bug (scott)                 FPP Connect: a configured, reachable controller (e.g. ESPixelStick) could be
-                                 missing from the instance list, and from Add FPP, if its status response
-                                 didn't include a uuid - it no longer needs one (#7120)
-    -bug (scott)                 Controller Connection: changing an Ethernet controller's Vendor/Model/Variant
-                                 while using DDP, Twinkly, or a multi-universe protocol (E1.31/Art-Net/KiNET/
-                                 OPC) could shift its ID by one each time, even when nothing else changed
-    -bug (DPattee)               Layout: Add Object is available on startup when the layout is already in 3D on the Default preview
-    -bug (derwin12)              Moving Head Adv: Position Zone colors and the zone indicator no longer show in the preview when
-                                 Enable Position Zones is off; the indicator ring is now sized to the model base
-    -bug (derwin12)              Chroma Key no longer turns transparent areas of the layer black, which hid the layers
-                                 below when the effect's position or buffer left part of it uncovered (#7195)
-    -bug (derwin12)              Terrain: grid points can be selected and raised/lowered again when Edit Terrain is on (#7197)
-    -bug (dkulp)                 LOR output now behaves like FPP's: fixes channels above 256 getting stuck, channels past
-                                 unit 240 wrapping onto low units, units dropping out while paused, and lag at low baud
-                                 rates; unchanged channels are refreshed in the background
-    -bug (dkulp)                 iPad - Sequencer grid no longer rebuilds every visible effect icon on each redraw;
-                                 the spectrogram strip also redraws after a low-memory purge
-    -bug (dkulp)                 Fix crash loading a layout containing older DMX Moving Head 3D models
-    -bug (dkulp)                 LOR Optimised output: fix crash when the controllers add up to more than 20480 channels
-                                 or a unit has more than 1024 channels; channels past those limits are not sent
-    -bug (dkulp)                 Fix crash opening a show with an old networks file that has an unknown network type
-    -bug (dkulp)                 ESPixelStick: fix crash uploading when the controller's input configuration can't be read
-    -bug (dkulp)                 Fix crash drawing the waveform after the selected effect was deleted outside the grid (e.g. by an import)
-    -bug (dkulp)                 Windows: fix Vulkan crash after a Remote Desktop reconnect or display change
-    -bug (dkulp)                 Layout: fix crash selecting a model group whose name has leading/trailing spaces
-    -bug (dkulp)                 macOS/iPad: fix crash rendering an effect on a very large group buffer (e.g. Horizontal
-                                 Stack - Scaled on a big group) when the GPU buffer can't be allocated
-    -bug (dkulp)                 Fix crash re-opening or changing the show folder with a model selected in Layout
-    -bug (dkulp)                 Fix crash clicking a Search result whose effect was deleted after the search
-    -bug (dkulp)                 Fix crash in the effect Assist panel after the effect's model was changed in Layout
-    -bug (dkulp)                 Butterfly: fix crash (Intel Macs with AMD GPUs) and wrong output when the buffer is more
-                                 than 65535 pixels wide or high, e.g. Single Line on a large matrix. Style 5 rendered on
-                                 the CPU now matches the GPU on buffers over 65535 pixels (it was computing a wrapped size)
-    -bug (dkulp)                 Fix crash when a batch render or automation request closed the sequence while the Import
-                                 Effects dialog was open; while an import is running, automation answers "busy" and batch
-                                 renders and Finder opens wait until it finishes
-    -bug (dkulp)                 Convert: fix crash converting a LOR sequence whose channels exceed the xLights controllers
-    -bug (dkulp)                 Fix crash dragging an effect from the toolbar over the Effect Presets window
-    -bug (dkulp)                 Windows: fix crash when several Video effects open hardware-decoded videos at once
-    -bug (dkulp)                 Windows: videos the GPU's hardware decoder cannot handle (e.g. larger than it supports)
-                                 now fall back to software decoding instead of rendering black or not at all
-    -bug (dkulp)                 Windows: Video effects with Sample Spacing above 0 no longer render black/garbled when
-                                 hardware video decoding (DirectX11) is used
-    -bug (dkulp)                 Windows: ProRes/FFV1 videos no longer use Vulkan hardware decode, which crashed on
-                                 some AMD drivers
-    -bug (dkulp)                 Fix crash when a sequence starts rendering while it is still being opened (e.g.
-                                 after picking missing audio in the settings dialog)
-    -bug (dkulp)                 Fix crash with a model whose start channel is "!Controller:0"
-    -bug (dkulp)                 Fix crash rendering a Music effect that starts before the beginning of the sequence
-    -bug (dkulp)                 Shader effects on a buffer larger than the GPU texture limit now show yellow instead of
-                                 crashing (Metal and Vulkan)
-    -bug (dkulp)                 Automation: importXLightsSequence no longer opens message boxes; warnings and errors are
-                                 returned in the response
-    -bug (dkulp)                 Windows: videos whose codec Media Foundation can't decode go straight to FFmpeg instead
-                                 of retrying hardware decode every time the video is opened
-    -bug (dkulp)                 Fix crash on Layout undo/redo from models being reloaded on several threads
-    -bug (dkulp)                 Fix crash playing a model group after Replace Model in Layout
-    -bug (dkulp)                 Fix crash opening a show folder while the Layout 3D Objects list is showing
-    -bug (dkulp)                 Windows: fix Shader effect crashes with background shader rendering enabled, when
-                                 render threads that had gone idle took the GPU contexts down with them
-    -bug (dkulp)                 Fix the app freezing (and iOS closing the iPad app) when a 3D mesh or its textures are
-                                 in iCloud but not downloaded yet; the mesh appears once the download finishes
-    -bug (dkulp)                 iPad - Scrolling the sequencer no longer rebuilds every row heading on each step,
-                                 which kept the CPU busy on large sequences
-    -bug (dkulp)                 Import Effects: copied images/videos/shaders/faces are now stored show-relative, so the
-                                 next open no longer reports them all as relocated
-    -enh (dkulp)                 Import Effects: offer to convert unsupported imported videos (e.g. AVI) during the
-                                 import instead of on the next open
-    -bug (derwin12)              Pictures: Loop Animated GIF / Suppress GIF Background settings are no longer lost when
-                                 copying and pasting the effect
-    -bug (derwin12)              Switching audio tracks while a sequence is playing now moves playback to the new track
-                                 instead of leaving the previous track playing (#7188)
-    -enh (derwin12)              Find Possible Source Effects is now available from any view; opening a result
-                                 for a model not in the current view switches to Master View
-    -bug (derwin12)              FPP Connect: no longer crashes if the temporary sequence file for an upload
-                                 cannot be created; the upload is stopped and the error logged
-    -bug (derwin12)              Bars: gradient no longer picks up extra hues (rainbow) when the layer blending
-                                 is anything other than Normal
+    -bug (entendu, dkulp)        3D layout and previews: zooming in stopped part way into the scene, zooming in and out crept
+                                 closer each time, and Zoom To Cursor slid the view sideways when zoomed in (#7308, #7341)
+    -bug (dkulp)                 2D layout and previews: zooming in and back out did not return to the same size
+    -bug (dkulp)                 2D layout and previews: resizing the window, changing the preview size, printing or exporting
+                                 video while zoomed in shifted the view, and trackpad scrolling and SpaceMouse panning were
+                                 too fast when zoomed in
+    -bug (dkulp)                 Layout: turning off Zoom To Cursor had no effect in 2D, and a trackpad or touch pinch ignored it
+    -bug (dkulp)                 Layout and previews: a pinch zoomed the view or scaled the model much further than your fingers
+                                 moved, and could jump
+    -bug (dkulp)                 3D layout and previews: panning keeps the model under the mouse at any window height
+    -bug (dkulp)                 House Preview: Shift+wheel panned the wrong way when a 3D view was tilted or seen from below
+    -bug (entendu, dkulp)        iPad - Zooming in on a 3D view stopped part way into the scene
+    -bug (dkulp)                 iPad - Pinching and the zoom buttons zoomed a 2D view around its bottom left corner. Pinching
+                                 now zooms around your fingers in 2D and 3D, and doesn't jump when one finger lifts first
+    -bug (dkulp)                 iPad - Fit All and Fit Selected in 2D could leave the models off center or off the screen
+    -bug (dkulp)                 iPad - Dragging a 2D view didn't keep it under your finger
+    -enh (Upercat)               Sequencer: stopping with Space returns the playhead to the playback start (#7433)
+    -change (Upercat)            Sequencer: clicking the ruler or waveform parks the playhead there and previews that frame,
+                                 pausing playback. A ruler click no longer starts playback; dragging a range still plays it (#7433)
+    -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
+    -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
+                                 be orthographic from any side (viewFrom, projection), and renders that left models out say so
+    -enh (dkulp)                 Automation and MCP: controllers can be added, changed, renamed, reordered and deleted, and
+                                 describeModelType explains groups, colour wheel and CMYW fixtures, fixed DMX channels and
+                                 superstring colours
+    -bug (dkulp)                 DMX moving heads: color type Unused was not saved and came back as RGBW, and crashed xLights
+                                 with the Bars styles
+    -bug (dkulp)                 Serial controllers: changing the vendor from FPP to another one left the FPP's address in the
+                                 port and kept sending to the FPP until the show was reloaded
+    -bug (dkulp)                 Merging show files: a start channel with a space before the controller name didn't follow a
+                                 renamed controller
+    -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
+    -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
+                                 pages, and Check Sequence options are explained without hovering (#7721)
+    -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and names, and a misdrawn
+                                 highlight on the selected page (#7721)
+    -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
+                                 (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
+    -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
+    -bug (dkulp)                 iPad - A base show folder picked together with a new show folder was lost, and Update From Base
+                                 Now could merge into the open show while another one was selected
+    -bug (dkulp)                 Preferences, Output: saving cleared Force Local IP while its network adapter was unplugged
+    -bug (dkulp)                 macOS Preferences: after changing shows, pages could still hold the previous show's settings and
+                                 save its Force Local IP into the new show
+    -bug (dkulp)                 Preferences, View: Zoom To Cursor turned itself back on
+    -bug (dkulp)                 macOS Preferences: changing Low Definition Render or Render on Save took no effect on the
+                                 models or the Save button tooltips until later
+    -bug (dkulp)                 Windows and Linux: Cancel in Preferences kept the changes made on the Colors page
+    -bug (dkulp)                 Windows: Cancel in Preferences kept a changed Video Decoder
+    -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
+    -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
+    -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50
+    -bug (frenchmakers)          Breaking down lyrics skipped words with a typographic apostrophe, such as don't pasted from
+                                 a web page, and accented words of the user lyric dictionary
+    -bug (dkulp)                 Breaking down lyrics joined words with a typographic dash or ellipsis between them, and found
+                                 no phonemes for hyphenated words, words in parentheses, or user dictionary words with
+                                 letters such as ž, ł or Cyrillic ones
+    -bug (dkulp)                 Breaking down lyrics kept using the user dictionary of the first show folder after switching
+                                 to another one
+    -bug (dkulp)                 Importing lyrics turned the Romanian letter Ș into an apostrophe and left opening single
+                                 quotes alone
+    -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
+                                 breaking down words in the window or opening the user lyric dictionary
+    -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
+                                 list back to the top
+    -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,
+                                 and each edit took the keyboard focus away and reset the service picked for Test
+    -bug (dkulp)                 Preferences, Services: a blank model setting showed the server's first model as selected
+    -bug (dkulp)                 Windows: Cancel in Preferences kept the changes made on the Services page
+    -bug (frenchmakers)          ChatGPT image generation failed with the default model, which OpenAI has retired; the
+                                 defaults are now gpt-6-luna and gpt-image-2.6-flare, and the Gemini image model can be set
+    -bug (dkulp)                 AI color palettes from ChatGPT, ollama or a generic OpenAI client hid the reason a request
+                                 failed, and ChatGPT images were sent a Steps option that OpenAI does not have
+    -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
+                                 the previous one, not to its own start channel; shows saved before keep their channels
+    -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
+                                 ones written with < or relative to a model later in name order weren't worked out
+    -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
+                                 wiring view and string starts without start nodes were wrong
+    -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
+    -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
+    -bug (ryanbuzzanca)          Video effect - A clip's last frame now shows until the clip ends. Loop could go
+                                 black at a wrap, and for longer when the file's audio outlasts its video
+    -bug (dkulp)                 Windows: a Video effect that starts at the beginning of its clip showed the second frame first
+    -bug (dkulp)                 Windows: Video effect with a start time after the video ends but before its audio does
+                                 showed nothing instead of the last frame
+    -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
+                                 files whose audio runs well past the video were slow to render there
+    -bug (ryanbuzzanca)          Linux, or with hardware video off: a video that starts later than its file ended early by
+                                 as much
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end. A trimmed MP4 was as
+                                 long as before the trim, except on iPad and on macOS with hardware video on
+    -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
+                                 every frame, so clips ended early, and one stretched over a long effect never moved
+    -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
+    -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
+    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, a
+                                 trimmed one could stick on one picture when an effect started partway into it, and
+                                 one cut partway through a frame could start on its second frame
+    -bug (dkulp)                 macOS and iPad: a video whose edits join several parts or change its speed froze early or
+                                 showed the wrong frames, and trimmed ones could show a frame from outside the trim
+    -bug (dkulp)                 macOS and iPad: a video exported again under the same name could show black or damaged
+                                 frames until xLights was restarted
+    -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one, before a video that
+                                 starts later than its file
+    -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
+    -bug (ryanbuzzanca)          Windows - With some Windows versions most MP4 videos played two frames late, and a video
+                                 that starts later than its file started too early, and one with its start trimmed
+                                 off played the trimmed part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its start trimmed off
+                                 could stop on its last frame when it looped
+    -bug (dkulp)                 Linux, or with hardware video off: a video first read partway in couldn't go back to its
+                                 start, and one whose edits join several parts could jump to the wrong part
+    -bug (dkulp)                 Windows: MP4 videos whose edits join several parts showed the wrong frames with some
+                                 Windows versions, and could with NVIDIA decoding
+    -bug (dkulp)                 Windows: with Intel QuickSync decoding, a video that looped could show frames from its end
+    -bug (dkulp)                 Check Sequence ignored a Video effect's start time, so it didn't warn when the rest of the
+                                 video was too short
+    -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
+    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
+                                 stagger or the Per Preview camera from one effect to the next on a layer was ignored
+    -bug (dkulp)                 macOS: House Preview video export could crash, missed the chosen size by a pixel or two,
+                                 and kept its video memory afterwards
+    -bug (dkulp)                 House Preview video export came out blank, frozen or (Windows) showing the Layout tab when the
+                                 preview wasn't on screen. It no longer resizes the preview pane while it runs
+    -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
+    -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
+    -bug (dkulp)                 iPad - Render All could use a group's old layout after a model in it was moved or resized
+    -bug (dkulp)                 Making a model or group inactive left its lights in some of the groups that contain it
+    -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
+    -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
+    -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
+    -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
+    -bug (dkulp)                 Crash opening a sequence whose frame time is missing or zero; it now opens at 50 ms
+    -bug (ryanbuzzanca)          Check Sequence from the command line (-cs) skips a sequence that will not open instead of
+                                 reporting on an empty one
+    -bug (dkulp)                 Check Sequence from the command line no longer stops on message boxes, skips an .fseq that has
+                                 no sequence, and exits with an error status when a sequence could not be checked
+    -bug (dkulp)                 Rendering from the command line (-r) turned off the preference to prompt for issues
+                                 during batch render
+    -bug (ryanbuzzanca)          The previews, Node Values in the grid and Convert To Effect could crash or use wrong colours
+                                 for a model with channels past the end of the sequence data
+    -bug (dkulp)                 Model export and the automation frame and clip pictures could use wrong colours for a model
+                                 with channels past the end of the sequence data
+
+    -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
+                                 every member's nodes unless it is rendered or previewed
+    -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
+                                 across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
+                                 skull and light bar models or a group of them, timed to marks or the audio, with
+                                 each machine's limits kept and reported by Check Sequence
+    -enh (dkulp)                 New DMX Fountains get submodels for their pumps, valves and lights, and for the perimeter and
+                                 center or the sides of ring with center, grid and square ones (Submodels > Import >
+                                 Add Default SubModels adds them to an existing fountain)
+    -change (dkulp)              Pixel effects on a submodel with a DMX Fountain's height channels now use its Start Value and
+                                 Max Value, as Per Head does. The DMX effect still writes raw values
+    -enh (dkulp)                 New DMX Skulls get submodels for the eyes and each servo, servo models with more than one
+                                 servo get one per servo, and bubble machines with RGB lights get Lights (Submodels >
+                                 Import > Add Default SubModels adds them to an existing model). Check Sequence warns when
+                                 one of these ends up on another part's channels
+    -bug (dkulp)                 Pixel effects on a submodel with a DMX Skull's or servo model's servo channels ignored the
+                                 servo's limits and could drive it past them. The DMX effect still writes raw values
+    -change (dkulp)              A pixel effect on a submodel with a DMX Skull's eye brightness channel now turns it fully on
+                                 when lit, so the eye colors aren't dimmed twice
+    -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
+                                 an FPP announces, for FPP installs whose web UI is not on port 80
+    -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
+                                 mouse controls in the 3D layout and 3D previews
+    -enh (dkulp)                 Layout - A view cube in the corner of the 3D layout: click a face, edge or corner to look
+                                 from that side, or drag it to orbit. Alt-click also centers and zooms to the selected models.
+                                 The right-click menu hides it
+    -enh (dkulp)                 Layout - Orthographic view for the 3D layout: no perspective, so models line up squarely from the
+                                 front, top or side. Click the label under the view cube, or right-click, Orthographic View.
+                                 Saved viewpoints remember it
+    -enh (dkulp)                 Layout - Square-on orthographic views have a grid behind the models, using the 2D Grid Spacing
+                                 setting. The right-click menu hides it
+    -enh (dkulp)                 Layout - Snap to Models and Snap to Grid in the right-click menu: a dragged model snaps to the
+                                 edges and centers of nearby models, with guide lines showing what it lined up with, or to the grid
+    -bug (dkulp)                 Layout - In a 3D top or side view, dragging a model's move or scale arrows did nothing or made it
+                                 jump, and the arrow pointing at you took clicks meant for the model's center
+    -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or corner to look from that
+                                 side, or drag it to orbit. Touch and hold also centers and zooms to the selected models
+    -enh (dkulp)                 iPad - Orthographic view for the 3D Layout Editor and House Preview: the Ortho button turns off
+                                 perspective so models line up squarely. Saved viewpoints remember it
+    -enh (dkulp)                 iPad - The Align button in the Layout Editor snaps a dragged model to the edges and centers of
+                                 nearby models, with guide lines. Square-on orthographic views have a grid behind the models
+    -bug (dkulp)                 iPad - With Snap on, slowly dragging a model in the 2D layout could leave it stuck on a grid line
+    -bug (dkulp)                 iPad - Fit All and Fit Selected in a 3D view ignored the layout's depth, so from the top or side
+                                 they could leave models off center or off the screen
+    -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
+    -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
+                                 while an effect is on them, or about to start
+    -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
+                                 names pictures or other files that can't be found
+    -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
+                                 in black when a model group contains their submodels
+    -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
+                                 folder, shows that it is loading instead of leaving the old screen up
+    -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
+                                 when that finishes instead of being dropped
+    -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has says so
+                                 instead of rendering until the iPad restarts
+    -bug (dkulp)                 iPad - Possible crash when a sequence was closed just as its render was starting
+    -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
+                                 from the beginning, unless xLights itself uses too much
+    -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
+                                 to storage as zeros before it starts rendering
+    -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
+                                 could not be created, and SD root paths no longer show a doubled \
+    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
+                                 .fseq; it is written when the render finishes
+    -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
+                                 when it finishes, without moving the playhead
+    -bug (dkulp)                 iPad - Saving after changing a sequence's length or frame rate no longer
+                                 writes a mostly dark .fseq; it asks for Render All instead
+    -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
+                                 a render early
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
+                                 sent V2 Sparse/zstd, unzipped
+    -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
+                                 the file is sent unzipped if the zip can't be made, a file that can't be
+                                 read is reported as failed, and Add FPP no longer turns zip off
+    -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
+                                 previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
+    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
+                                 a timing track has been added or edited
+    -bug (ryanbuzzanca)          iPad - Faster rendering of sequences with many Video effects: video is read
+                                 in batches instead of one frame at a time
+    -bug (dkulp)                 macOS/iPad - One damaged spot in a video blanked the Video effect up to the video's next
+                                 keyframe and could make a looping video restart early
+    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
+                                 the row headings near the visible ones are created
+    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
+                                 sequence is rendering
+    -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
+                                 itself, instead of leaving props dark until the next Render All
+    -bug (ryanbuzzanca)          The Tip of the Day could open while the show or a sequence was still loading. It now waits
+                                 until xLights has finished starting, and stays closed when a script starts xLights (-r, -cs, -o, -q)
+    -bug (ryanbuzzanca)          macOS and Linux: Help > Tip of the Day crashed if xLights had started without a show folder
+    -bug (ryanbuzzanca)          iPad - The Tip of the Day opened before the show folder had loaded. It now waits for the show
+    -bug (dkulp)                 Fix a possible crash when quitting within a few seconds of starting
+    -bug (dkulp)                 Starting with -o or -q no longer stops on the email, Full Disk Access or Windows 7 messages
+    -bug (dkulp)                 A slow or stalled download could freeze the window when a vendor model, music or shader
+                                 download was opened
+    -bug (dkulp)                 Tip of the Day: a tip that failed to load counted as seen, one unseen tip was nearly always
+                                 left until last, and turning tips off and on in its window reset the level to Beginner
+    -bug (dkulp)                 iPad - An autosave that could not be restored or saved as a copy now says so
+    -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
+                                 light or dark mode, is sharp on high-DPI screens, and its text clears the logo
+    -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light
+                                 up as the show loads, it names what is loading, and it follows light or dark mode
+    -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
+                                 node takes 64 bytes instead of 80
+    -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
+                                 finishes, not when the whole render does
+    -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
+                                 with a line to the model when moved away, and print sharp at a size set in points
+    -bug (scott)                 Print Layout: labels were white on white paper by default
+    -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows
+    -enh (ryanbuzzanca)          Songs take about half the memory: the audio is no longer kept twice
+    -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and rendering a sequence with
+                                 nothing to render no longer leaks memory
+    -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
+    -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
+    -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
+                                 in the status bar, and as an error from --headless. Batch render tries again
+    -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
+    -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters played and drew about 6 ms late
+    -bug (dkulp)                 Waveform: with Perceptual (LUFS) selected, exported audio, speech to lyrics and VAMP
+                                 plugins got a loud buzz instead of the song
+    -bug (dkulp)                 Waveform: every Custom range tried kept its own copy of the song in memory
+    -bug (dkulp)                 Waveform: after more than one Custom range, resizing or zooming could draw the wrong one
+    -bug (dkulp)                 Waveform: a Custom range with the same low and high note was silent
+    -bug (dkulp)                 iPad - Closing a sequence or changing its audio right after picking a waveform filter, or
+                                 while separating stems, could crash
+    -bug (dkulp)                 iPad - Dragging the Custom Band sliders filtered the song again at every step
+    -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
+                                 filter or stem, stopped playback, and lost the audio if its file had moved
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
+    -bug (dkulp)                 Waveform: changing the filter while the song played or was paused was not heard until
+                                 the next seek (on Windows and Linux, only at speeds other than 1x)
+    -bug (dkulp)                 Windows and Linux: at slower playback speeds the song could play to its end and never stop
+    -bug (dkulp)                 Windows and Linux: the play position was wrong while scrubbing the waveform, and scrubbing
+                                 near the end could play noise
+    -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
+                                 the paused position, and switching audio tracks while paused went back to the start
+    -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays: the previews only work out
+                                 the colours of the models they show
+    -enh (ryanbuzzanca)          iPad - The layout editor does much less work while a model is selected, most of all for
+                                 models with many nodes, and less for each letter typed in the model filter
+    -bug (dkulp)                 iPad - Node Names on a Custom model showed the old names after a save, and gave names to the
+                                 wrong nodes when some node numbers aren't used
+    -bug (dkulp)                 iPad - Saving Node Names or Strand Names stored a made-up name for each one left unnamed
+    -bug (dkulp)                 iPad - Selecting a model could crash when one of its names has characters that aren't UTF-8
+    -bug (dkulp)                 iPad - Layout: Undo skipped a lock or unlock made on the bar over the model, and that bar
+                                 offered to swap the ends of a line from the base show folder, which did nothing
+    -bug (dkulp)                 Strand/Node Names on a Custom model with unused node numbers didn't list its last nodes
+    -bug (ryanbuzzanca)          iPad - The Model Preview showed a submodel without its colours
+    -bug (dkulp)                 iPad - Color Dropper and Node Inspect could pick the wrong model in the House Preview,
+                                 and the wrong light in the Model Preview
+    -bug (dkulp)                 iPad - Tapping or boxing lights in the submodel editor picked them upside down, and in the
+                                 wrong place after a pan or zoom
+    -bug (ryanbuzzanca)          iPad - After extending a selection with Shift, the settings shown could be those of a
+                                 different effect than the one that edits changed
+    -bug (dkulp)                 iPad - With several effects selected, an automation command or a collaborator's edit could
+                                 switch the settings shown to another effect, or show one effect's settings with another's
+    -bug (dkulp)                 iPad - Extending a selection with Shift could count the starting effect twice
+    -bug (dkulp)                 iPad - A house preview video could have a frame with the colours of the one before it
+    -bug (dkulp)                 iPad - Loading a show folder or updating from the base show could crash while a preview drew
+    -bug (ryanbuzzanca)          iPad - The iPad could lock itself during a render or a playing song, or soon after a
+                                 render, which could close xLights and lose the render. After a long render that is
+                                 not in an FSEQ it now stays on for up to 30 minutes, or 4 hours when plugged in
+    -bug (dkulp)                 iPad - The iPad could lock itself during a video or GIF export or an FPP Connect upload,
+                                 which could cut it off
+    -bug (ryanbuzzanca)          Automation - newSequence with force=true waited on the Save Changes dialog when the open
+                                 sequence had unsaved changes (#7626). It now also refuses a mediaFile that doesn't exist,
+                                 or no mediaFile and no durationSecs, before closing anything
+    -bug (ryanbuzzanca)          Automation - checkSequence dropped the open sequence's unsaved changes without asking
+                                 (#7627). It is now refused (409) unless force=true, and the sequence that is already open
+                                 is checked as it is and stays open
+    -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
+                                 until the effects were reselected
+    -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
+                                 dialog, and a request could close the sequence a batch render was working on
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time the sequence opened
+    -bug (dkulp)                 Batch Import Sequences script counted a sequence it could not create as imported
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could hang xLights and use
+                                 up all the memory
+    -bug (dkulp)                 Bulk editing State Definition, Ripple's Object or Draw Style, or Buffer Style didn't update
+                                 the State list, the other Ripple setting or the camera
+    -bug (dkulp)                 Some effect settings' sliders and text boxes could be edited while a value curve was driving
+                                 them, which did nothing
+    -bug (ryanbuzzanca)          iPad - Dragging the position slider or the ruler while stopped could start the song playing,
+                                 with the play button and the previews still stopped
+    -bug (dkulp)                 iPad - Dragging the ruler during playback didn't move the playback position
+    -bug (dkulp)                 iPad - Moving the play head with an effect selected jumped back into the effect
+    -bug (dkulp)                 iPad - Playing from past the end of the song, in a sequence longer than its song, jumped
+                                 back to an earlier position
+    -bug (dkulp)                 Pasting an effect could give it settings, such as a fade, from the effect that was selected before
+    -bug (dkulp)                 Dragging to select in the grid did nothing when a timing track was active and the drag
+                                 started outside its marks
+    -bug (dkulp)                 Middle-button drag in the grid sped up as it went. The grid now follows the mouse, up and
+                                 down as well as sideways
+    -bug (dkulp)                 Alternate row shading in the grid jumped around while scrolling
+    -bug (dkulp)                 Changing the grid spacing could leave the wrong number of rows showing until a resize
+    -bug (dkulp)                 3D previews: panning went the wrong way when looking up from below, and now follows the
+                                 mouse at any camera angle
+    -bug (dkulp)                 iPad - Two-finger pan in the 3D previews went the wrong way once the view was rotated
+    -bug (dkulp)                 DMX Channels set to Lights Only or Output Only turned off the other channels set by earlier
+                                 rows when Model Blending was off
+    -bug (dkulp)                 Picking an effect in the command palette with no grid cell selected could replace the
+                                 selected effect
+    -bug (dkulp)                 Previews: after moving the playhead, DMX fountains, flames and other effect machines, servos
+                                 and moving heads looked as if their current levels had been held all along; they now show
+                                 what the frames before that point left in the air or still moving
+    -enh (ryanbuzzanca)          Automation and MCP - resetHousePreview, resetModelPreview, and wholeLayout for
+                                 exportVideoPreview to show the whole layout whatever the zoom and pan
+    -bug (ryanbuzzanca)          Automation - 3D exportFrame and exportClip pictures could cut off long labels, custom
+                                 models' background pictures and DMX meshes such as a skull's head
+    -bug (dkulp)                 Lua scripts - RunCommand stopped the script with an error when a value was true, false or
+                                 a number instead of text
+    -bug (dkulp)                 Automation - front view exportFrame, exportClip and exportLayoutImage pictures could cut off
+                                 long labels and custom models' background pictures, and 3D ones a rotated Image model
+    -bug (dkulp)                 Automation - pictures of a whole preview left room for inactive models, which made the rest
+                                 of the show small
+    -bug (ryanbuzzanca)          DMX models with an empty or damaged OBJ mesh file got a huge size
+    -bug (dkulp)                 3D mesh objects with an empty or damaged OBJ file got a huge size
+
+2026.23  December 17, 2026
+
+    -change (derwin12)           FPP controllers: Keep Channel Numbers is available again; turning
+                                 it off asks for confirmation, as it breaks many FPP setups
+    -change (dkulp)              DMX Flame, Cold Spark and CO2 Jet: pixel effects (Per Head, model
+                                 groups, submodels) no longer fire them unless the model's new Allow
+                                 Pixel Effects To Fire option is on. The safety / arm channel is
+                                 held on for the whole sequence by default (or can follow the fire,
+                                 or be left to the DMX effect)
+    -change (dkulp)              Check Sequence no longer warns about model groups that mix pixel
+                                 models with DMX fountain, cold spark, flame, CO2 or smoke models
+    -change (ryanbuzzanca)       Lua/Python RunCommand and MCP answer an unknown command with 404
+                                 instead of 504
+    -enh (kylegrymonprez)        Right-click Bulk Edit on the State / Timing Track options of the
+                                 State effect, and the Phoneme / Timing Track options of the Faces
+                                 effect, switches all selected effects to that source
+    -enh (ryanbuzzanca)          Faster rendering, mostly on large models, video matrices, model
+                                 groups, canvas layers and models with model blending on; Video
+                                 effects also render faster on Windows and Linux
+    -enh (ryanbuzzanca)          Faster layer blending on a discrete graphics card (Windows, Linux
+                                 and Intel Macs)
+    -enh (ryanbuzzanca)          Faster rendering of a layer blur of 2 (and small blurs on small
+                                 buffers) on effects that render on the CPU, such as Fire on a
+                                 whole-house group
+    -enh (ryanbuzzanca)          Rendering sequences with many video clips uses less memory, and on
+                                 Windows less CPU and far fewer threads
+    -enh (ryanbuzzanca)          Faster saving of large rendered sequences in zstd .fseq format,
+                                 mostly on Windows
+    -enh (dkulp)                 DMX moving heads: zoom, iris, focus and frost channels and shutter
+                                 ranges (closed, open, strobe, pulse, random). The preview draws a
+                                 round beam that zooms, softens and strobes, the Moving Head effect
+                                 has a Beam tab to drive them, and GDTF import maps them (plus the
+                                 dimmer)
+    -enh (dkulp)                 DMX moving heads: up to two gobo wheels with named slots, using 18
+                                 built-in gobo images or image files (including SVG; a file picked
+                                 from outside the show and media folders is copied into the show's
+                                 gobos folder), with shake and index/spin rotation (16 bit with a
+                                 fine channel). The preview projects the gobo into the beam, the
+                                 Moving Head effect picks, rotates and shakes it, and GDTF import
+                                 maps the wheels with their gobo images
+    -enh (dkulp)                 DMX moving heads: prisms (slots with a facet count, ring or linear,
+                                 and index/spin rotation) and colour wheel split colours and scroll
+                                 ranges. The preview (3D and the flat top/side views) fans the beam
+                                 into facets and splits or scrolls the wheel colours, the Moving
+                                 Head effect picks and rotates the prism and scrolls the wheel, and
+                                 GDTF import maps prism and colour wheels
+    -enh (dkulp)                 New DMX Light Bar model (Add DMX > LED Bar, Blinder, Strobe Bar or
+                                 Moving Bar): a grid of cells that each repeat the same channels
+                                 (red, green, blue, white, amber, UV, cell dimmer, strobe, tilt and
+                                 zoom), with master dimmer, shutter/strobe, tilt, zoom and fixed
+                                 channels before or after the cells. Pixel effects drive the cells
+                                 directly while the dimmer and shutter are held open, each cell is
+                                 one pixel in model groups, and the DMX effect still writes the raw
+                                 channels. The preview shows the lit cells, with beams in 3D that
+                                 follow the zoom. Tilt turns the whole bar or each cell at the
+                                 fixture's travel time, other models can ride the bar's tilt, and
+                                 Check Sequence warns when a tilt is asked to move too fast. White,
+                                 Amber, UV and cell Strobe channels get their own submodels so an On
+                                 or any pixel effect can drive them (Submodels > Import > Add
+                                 Default SubModels adds them to an existing bar)
+    -enh (dkulp)                 DMX Servo / Servo 3D: a Per Servo buffer style, and one slot per
+                                 servo in model groups, so pixel effects (Bars, Wave, chases) move
+                                 servo props. Servos can be pneumatic cylinders (single or double
+                                 acting) with extend and retract times, and servos can have a travel
+                                 time, both shown in the preview. Check Sequence warns about
+                                 cylinders sent back mid-stroke, servos asked to move too fast, too
+                                 many cylinders moving on one air supply and cylinders left extended
+                                 at the end. DMX Skull servos get the same drives, travel times and
+                                 checks
+    -enh (dkulp)                 New DMX Snow Machine and Bubble Machine models (Experimental):
+                                 output and fan channels (the fan held, following the output, or
+                                 left to the DMX effect), RGB lights on bubble machines, a preview
+                                 of flakes that drift down and bubbles that sink, wander and pop,
+                                 and Check Sequence warnings for running with too little fan or too
+                                 long. Bubble-haze machines get a haze channel that fills the
+                                 bubbles with fog, with a warm-up check
+    -enh (dkulp)                 DMX Fountain water acts more like real water: air drag shortens and
+                                 rounds the arcs, a pump can have a start delay, a separate fall
+                                 time and an instant first jump, a jet coming back up into its own
+                                 falling water bursts into spray, and jets aimed at each other meet,
+                                 splash and fall where they hit
+    -enh (dkulp)                 DMX Fountain, Cold Spark, Flame, CO2 and other emitter models can
+                                 be laid out as a ring with a centre nozzle (with its own max
+                                 height), a square or a grid, numbered in reverse, and drawn with a
+                                 pool
+    -enh (dkulp)                 New DMX Channels setting in Layer Blending lets an effect drive
+                                 only the output (height, fire, valves, aim) or only the lights of
+                                 DMX fountain, emitter, light bar and servo models, leaving the rest
+                                 to the layers below
+    -enh (dkulp)                 DMX Flame and Cold Spark: one safety / arm channel shared by every
+                                 head, among the model's channels or at its own address (a separate
+                                 safety box). Cold Spark gets an On/Off fire mode, ignition delay
+                                 and Check Sequence limits for the shortest trigger, longest firing
+                                 and time between shots; Flame gets a limit for every head burning
+                                 at once
+    -enh (dkulp)                 New Enable SFX Output setting (Preferences > Output; on iPad, the
+                                 Layout editor's output settings), off by default: until it is
+                                 turned on, xLights sends 0 to flame, cold spark and CO2 models
+                                 while outputting to lights
+    -enh (dkulp)                 GDTF import: CMY colour mixing, pan/tilt fine channels (even when
+                                 not next to the coarse one) and their travel, and channels whose
+                                 functions depend on a mode channel use the default mode's functions
+    -enh (dkulp)                 GDTF import: fixtures made of repeated cells without pan (LED bars,
+                                 battens, blinders, moving bars) become DMX Light Bars, with the
+                                 cell grid, tilt and zoom ranges, shutter ranges, and mode or
+                                 control channels held at their default values
+    -enh (alex,heffneil)         FPP Connect: new Only Show Configured FPPs option lists only the
+                                 show's controllers, their FPP proxies and the FPPs added by IP.
+                                 Other FPPs found on the network are hidden and are not asked for a
+                                 password
+    -enh (dkulp)                 FPP Connect retries a request an FPP doesn't answer, and an FPP
+                                 that stops answering is reported once and skipped instead of
+                                 failing at every step
+    -enh (ryanbuzzanca)          Show folders with many model groups open faster: each group is laid out
+                                 once while loading, not three times
+    -bug (ryanbuzzanca)          A group with the grid layout made while the show is open is sized by the
+                                 preview, as it is after the show is reloaded
+    -bug (dkulp)                 Changing the preview size resizes the groups with the grid layout at
+                                 once, not after the show is reloaded
+    -bug (dkulp)                 A damaged model group record no longer stops the rest of the show
+                                 folder from loading
+    -bug (dkulp)                 iPad - A model with the same name as a group no longer disappears: the
+                                 group is left out and a warning says so
+    -bug (dkulp)                 iPad - Aligning, distributing, resizing, rotating or dragging models
+                                 updates the groups that contain them
+    -enh (heffneil)              The startup splash shows what the show folder is loading. On macOS,
+                                 when the show folder's files have not downloaded yet from iCloud
+                                 Drive, Dropbox or another sync app, startup offers Wait / Choose a
+                                 Different Show Folder / Quit
+    -enh (scott)                 Batch Render flags sequences with missing referenced files or
+                                 relocated media as they render, in a new Issues column in the
+                                 render progress window
+    -enh (scott)                 Batch Render: new Check for Missing/Relocated Files option (on by
+                                 default, remembered) to skip that check, which can be slow on
+                                 network or cloud show folders
+    -enh (scott)                 Model Group panel: the layout, camera, grid size, preview and
+                                 centre offset settings moved into a collapsible More Settings
+                                 section (remembered between sessions); the Show... filter
+                                 checkboxes for the models list stay visible
+    -enh (dkulp)                 The bar above the sequencer that shows AI assistants and scripts
+                                 editing the sequence has one row per client instead of one per edit
+                                 session, scrolls past three rows, and has Close to remove a
+                                 finished client. Undo last / Undo all reach back across all of that
+                                 client's sessions
+    -enh (ryanbuzzanca)          Automation: exportVideoPreview takes an optional start and end (ms)
+                                 to export only part of the sequence
+    -enh (ryanbuzzanca)          Automation: getModelWiring answers quickly on large layouts and
+                                 lists only the first few overlapping models per model (new
+                                 onlyProblems and overlapsDetail options), so an AI agent gets a
+                                 usable reply right after adding many models
+    -enh (dkulp)                 Automation: exportFrame, exportLayoutImage and exportClip draw the
+                                 picture with the house preview's own GPU drawing (pixel styles and
+                                 sizes, DMX fixtures, meshes); "renderer":"cpu" keeps the dots
+    -bug (derwin12)              Curtain Open dropped a column on its first frame and was fully open
+                                 one step before the effect ended
+    -bug (derwin12)              A new Faces effect picked "Default" instead of the model's first
+                                 face definition
+    -bug (kylegrymonprez)        Bulk editing a slider by typing a value saved it unformatted (1.5
+                                 instead of 1.50), so matching effects were stored as different
+                                 effects in the sequence file
+    -bug (kylegrymonprez)        Bulk editing the State, Phoneme or Timing Track of State and Faces
+                                 effects left the old choice in place, so the effects kept rendering
+                                 the old setting
+    -bug (ryanbuzzanca)          Clicking a State or Faces effect added by an AI assistant (MCP)
+                                 could switch it to its timing track option and leave the prop dark
+    -bug (derwin12)              State names with capital letters (from imported .xmodel or GDTF
+                                 fixtures) never lit in the State effect (#7498)
+    -bug (ryanbuzzanca)          States created when importing a GDTF fixture (colour wheel, gobo
+                                 and other channel sets) output nothing in the State effect
+    -bug (ryanbuzzanca)          Text effect countdowns to a date in 'm' or 's', 's' and 'h:m:s'
+                                 formats left out whole days, so a date days away could count down
+                                 from under a day, or show seconds
+    -bug (ryanbuzzanca)          Text effect: accented and other non-ASCII letters (Ñ, É, ¿, €...)
+                                 and emoji (skin tones, flags...) drew as "�" or in pieces with two
+                                 or more palette colours or with vertical text
+    -bug (ryanbuzzanca)          Rendering could differ from run to run: Twinkle, Snowflakes and
+                                 similar effects sometimes ran one frame ahead for the rest of the
+                                 effect
+    -bug (dkulp)                 A transition such as Fold or Swap on a submodel's bottom layer
+                                 could show the model below as it was a frame earlier, and render
+                                 differently each time with the GPU on
+    -bug (dkulp)                 A submodel canvas effect that starts from Blend could hide a layer
+                                 of a Duplicate effect with Include Submodels
+    -bug (dkulp)                 A value-curve sub-buffer on a Per Model group effect now covers the
+                                 same part of the group as the same fixed sub-buffer
+    -bug (ryanbuzzanca)          Model groups using Horizontal or Vertical Stack - Scaled with an
+                                 inactive member squeezed the other models and left the end of the
+                                 buffer unlit
+    -bug (ryanbuzzanca,dkulp)    A Video effect could crash when the video was larger than the model
+                                 (decoded at native resolution, for example) or when its sub-buffer
+                                 changed size during the effect (value curves)
+    -bug (ryanbuzzanca)          Turning on effect grid icon backgrounds while a Single Strand
+                                 effect in Skips mode was rendering could crash xLights
+    -bug (dkulp)                 A Shader effect that fails while rendering (out of memory, for
+                                 example) crashed xLights; it now renders that frame red
+    -bug (ryanbuzzanca)          VU Meter, Music value curves and other audio-driven effects got
+                                 invalid audio levels from a silent (or very quiet) audio track
+    -bug (ryanbuzzanca)          Waveform filters (Bass, Treble, Vocals, stems...) played mono audio
+                                 at the wrong speed and could crash on 5.1 / multichannel audio
+    -bug (derwin12)              Audio files made from a song (Adjust Milliseconds, stems...) keep
+                                 its title, artist and album tags again (#7511)
+    -bug (ryanbuzzanca)          Select All in the Select Effects and Search Effects panels could
+                                 freeze xLights for minutes, or crash it, when the list held many
+                                 effects (#7300)
+    -bug (ryanbuzzanca)          Deleting a submodel with effects in Layout, then using an old
+                                 Search Effects result (Select All or a result row), could crash
+                                 xLights
+    -bug (ryanbuzzanca)          Opening a sequence with many models that are not in the layout
+                                 again offers to import it instead of asking to map each missing
+                                 model
+    -bug (derwin12)              Opening a sequence could crash after the layout was reloaded from
+                                 changes saved elsewhere; deleting or adding a perspective could
+                                 make the Perspectives list or menu load the wrong one or crash
+    -bug (dkulp)                 Windows: closing a sequence while holding the house preview time
+                                 slider could crash
+    -bug (dkulp)                 Sequence Settings crashed when the xLights window was not on any
+                                 connected display
+    -bug (dkulp)                 Color curve dialog: loading a color curve file that can't be read
+                                 no longer crashes
+    -bug (ryanbuzzanca)          A malformed rgb()/rgba() colour (such as "rgb(255,0" sent by an
+                                 automation or MCP client) crashed xLights
+    -bug (derwin12)              Layouts last saved before 2018 opened with every prop stacked in
+                                 one spot
+    -bug (ryanbuzzanca)          Right to left MultiPoint models put most of their points on the
+                                 channels before their start channel, over the previous model
+                                 (#7633)
+    -bug (dkulp)                 Right to left Single Line models with Smart Ts started each string
+                                 past its own lights
+    -bug (dkulp)                 Node numbers were wrong on models that don't use 3 channels per
+                                 node, such as RGBW and single colour nodes
+    -bug (dkulp)                 Poly Line: the Line Segments render buffer crashed, or placed
+                                 lights wrongly, on a single colour string or with more than one
+                                 light per node
+    -bug (dkulp)                 Undoing a change to a Poly Line's node count could crash
+    -bug (ryanbuzzanca,dkulp)    A Sphere model with one node per strand (Nodes/String 1, or
+                                 Strands/String equal to Nodes/String) drew nothing in the layout
+                                 and house previews, and could crash when exported as a custom 3D
+                                 model
+    -bug (ryanbuzzanca)          A Keep XY submodel with an open-ended range such as "5-" crashed
+                                 xLights, and Keep XY submodels showed a start channel of 0
+    -bug (ryanbuzzanca)          A custom model (hand-edited or from another tool) whose layers had
+                                 different row counts lost the extra rows of earlier layers on load
+    -bug (dkulp)                 Custom model Import from Controller crashed on a Twinkly layout too
+                                 large for the grid
+    -bug (ryanbuzzanca)          Models on No Controller crept to ever higher start channels, until
+                                 xLights ran out of memory, when another model had a string start
+                                 channel relative to one of them (#7561)
+    -bug (dkulp)                 A layout whose channel count needs more memory than the computer
+                                 can provide (a mistyped start channel, for example) crashed on
+                                 render instead of rendering nothing
+    -bug (ryanbuzzanca)          Typing "nan" as a dimming curve gamma (or loading a layout that has
+                                 it) crashed xLights; it is now treated as a gamma of 1.0
+    -bug (dkulp)                 The controller Visualise dialog could crash when hovering over a
+                                 port or model after models were added, replaced or deleted while it
+                                 was open
+    -bug (ryanbuzzanca)          Importing an .xmodel removes characters names can't have (/ , : @
+                                 ...), keeps the links between the file's models and lists what was
+                                 renamed (#7398)
+    -bug (dkulp)                 Importing an .xmodel whose group is named by a layout group's alias
+                                 adds the model to that group instead of making a new group of that
+                                 name
+    -bug (dkulp)                 Importing an .xmodel with shadow models that carry groups could
+                                 make those groups twice
+    -bug (dkulp)                 Importing a LOR sequence as a data layer crashed when the LOR file
+                                 had more channels than the show
+    -bug (ryanbuzzanca)          Importing several ElevenLabs .json timing files at once skipped the
+                                 rest of the files when one of them couldn't be opened
+    -bug (ryanbuzzanca)          macOS: saving an import mapping after loading one put the whole
+                                 file path in the Save dialog's name field
+    -bug (derwin12)              Windows: sequence packages whose folder names end in a space can
+                                 now be imported
+    -bug (ryanbuzzanca)          Batch Render of a sequence with unreadable XML showed "Unable to
+                                 create file" over and over and then crashed; it now skips that
+                                 sequence
+    -bug (ryanbuzzanca)          Videos written with FFmpeg (house preview, model video, automation
+                                 exportClip, media conversion; all of them on Windows and Linux) had
+                                 an extra frame at the end, and clips shorter than about 35 frames
+                                 were padded to that length
+    -bug (dkulp)                 Converting a video whose file counts frames it never shows (an AVI
+                                 with DivX packed B-frames, for example) added copies of the last
+                                 frame to the end
+    -bug (ryanbuzzanca)          Exported model GIFs and automation GIF clips could carry stray
+                                 colours in frames with few colours, and the same export could
+                                 differ from run to run
+    -bug (dkulp)                 Coloured effects on a submodel of a DMX model set its channels to
+                                 the smallest of red, green and blue, so most colours gave 0. Red,
+                                 green and blue channels now take their own part of the colour and
+                                 every other channel the brightness
+    -bug (dkulp)                 A group effect blended over a DMX fountain, flame, cold spark, CO2
+                                 or smoke model's own effects scrambled its channels (a transparent
+                                 group effect could fire a flame); its heads now blend channel by
+                                 channel
+    -bug (dkulp)                 DMX fixed (preset) channels above 255 were saved as the wrong
+                                 channel
+    -bug (dkulp)                 DMX moving heads: overlapping preview beams hid each other; beams
+                                 now add together like light
+    -bug (dkulp)                 DMX moving heads and floods: a negative Shutter Open Threshold
+                                 (open below a value) always showed the shutter open
+    -bug (dkulp)                 DMX moving heads (basic): the Shutter On Value overwrote Auto
+                                 Shutter in the Moving Head effect; model fixed channels no longer
+                                 override effect settings
+    -bug (dkulp)                 DMX Flame preview: flames and fireballs no longer show a bright
+                                 line down the middle; flames narrow to the nozzle instead of ending
+                                 in a hard edge, Spray Angle sets how wide they are, aimed flames
+                                 bend up toward their tips, and crossing flames keep their shape
+                                 instead of turning white
+    -bug (dkulp)                 Check Sequence counted its DMX fountain, cold spark and flame
+                                 warnings but left them out of the report
+    -bug (dkulp)                 GDTF import: states on 16 bit channels got invalid colours
+    -bug (dkulp)                 GDTF import: a fixture without pan, tilt or RGB kept the new
+                                 model's sample channels for them, and virtual channels (no DMX
+                                 address) were put on channel 0
+    -bug (dkulp)                 GDTF import: fixtures with repeated cells (such as pixel rings on a
+                                 moving head) put the cells' channels at the wrong addresses and
+                                 counted too few channels
+    -bug (dkulp)                 FPP Connect: a failed read of an FPP's models no longer removes the
+                                 models defined on the FPP or restarts fppd, and a failed fppd
+                                 restart leaves FPP's restart flag set
+    -bug (dkulp)                 FPP Connect waits for fppd to finish restarting before reading its
+                                 channel ranges, and no longer restarts fppd on FPP 9+ just to turn
+                                 on its DDP input
+    -bug (derwin12)              macOS: FPP Connect could store a corrupt sequence on FPP when
+                                 uploading a sequence that wasn't on the FPP yet
+    -bug (dkulp)                 Running out of memory while writing a sequence file could crash
+                                 xLights, or let FPP Connect upload an incomplete sequence; the save
+                                 or upload now fails instead
+    -bug (dkulp)                 A serial port whose first model has a DMX channel past its start
+                                 channel started before the controller's own channels. The
+                                 controller check now reports it, and an FPP upload leaves that port
+                                 out instead of sending a negative start channel
+    -bug (dkulp)                 Uploading to a controller whose protocol is Player Only reports
+                                 that it has no outputs instead of crashing
+    -bug (ryanbuzzanca)          After Frame Sync was turned on and then off, DDP output stopped
+                                 marking frames for display until xLights was restarted, so some DDP
+                                 controllers stopped updating
+    -bug (dkulp)                 With Frame Sync on, DDP controllers on another subnet or network
+                                 interface never got the sync broadcast, so they were never told to
+                                 display frames; they are now sent it directly
+    -bug (ryanbuzzanca)          Twinkly output read past the end of the frame for strings over 300
+                                 RGB pixels and sent stray bytes after the real data in the last
+                                 packet
+    -bug (ryanbuzzanca)          Controller discovery could lose a DDP controller's description or
+                                 channel count when several controllers answered at once
+    -bug (ryanbuzzanca)          Automation exportVideoPreview, exportModel, exportModelWithRender
+                                 and exportModelsCSV showed a message box and waited for someone to
+                                 close it when they failed (a file that couldn't be written, for
+                                 example), then reported success; they now return the error. A
+                                 failed or canceled house preview or model video export no longer
+                                 reports success
+    -bug (ryanbuzzanca)          Automation: opening, creating, closing or checking a sequence that
+                                 fails now returns the reason instead of crashing, waiting on a
+                                 message box or naming the wrong sequence
+    -bug (dkulp,ryanbuzzanca)    Automation replies holding a quote, backslash or path (a file or
+                                 sequence name, for example) were not valid JSON, and an unknown
+                                 xlDoAutomation command got no answer, so xlDo waited 30 minutes
+    -bug (dkulp)                 Automation closeSequence with force=true that could not close the
+                                 sequence left it marked as saved, so a later close dropped the
+                                 changes without asking
+    -bug (dkulp)                 Automation batchRender naming a sequence that does not exist left
+                                 the name out of the error and, with highdef=true, left xLights in
+                                 high definition render
+    -bug (dkulp)                 Automation batchRender discarded unsaved changes in the open
+                                 sequence without asking. It is now refused (409) unless force=true
+    -bug (dkulp)                 Automation exportModelWithRender with highdef=true that failed left
+                                 the models loaded in high definition
+    -bug (dkulp)                 Automation layout and frame pictures of a long, flat layout (a row
+                                 of lights seen from the front) came out as an empty sliver
+    -bug (dkulp)                 Automation exportFrame / exportClip: the default dot size follows
+                                 the real spacing of a model's lights, so angled models (icicles on
+                                 a roof pitch, "^" rooflines) are no longer drawn as overlapping
+                                 blobs (#7507)
+    -bug (dkulp)                 Automation pictures and clips with frames far apart show DMX
+                                 fountains, flames and other effect machines, and moving heads' pan
+                                 and tilt, as they look while playing
+    -bug (ryanbuzzanca)          AI assistants could add view objects with names the layout editor
+                                 wouldn't allow (/ , : @ or leading spaces); these are now refused,
+                                 and models, groups and view objects also refuse names with control
+                                 characters
+    -bug (ryanbuzzanca)          AI services: a color palette reply missing a color's name or notes,
+                                 an AI auto-map reply missing a model name, or an OpenAI-
+                                 compatible/Gemini reply in an unexpected format could crash
+                                 xLights; these now give a partial result or an error
+    -bug (ryanbuzzanca)          xlDo printed only log lines when a command failed or xLights was
+                                 unreachable; it now always prints one JSON reply, quotes -s values,
+                                 and URL commands print their reply again
+    -bug (dkulp)                 xlDo on Windows sent accented and other non-ASCII characters in a
+                                 JSON command in the system code page instead of UTF-8, so xLights
+                                 rejected it or opened the wrong name
+    -bug (dkulp)                 xlDo startxLights with ifNotRunning started a second xLights when
+                                 the running one was too busy to answer in time
+    -bug (derwin12)              Preferences: a media/resource directory added while Save FSEQ File
+                                 On Save was off was not saved; the FSEQ warning now only shows when
+                                 that option is turned off
+    -bug (ryanbuzzanca)          Clicking OK in Preferences (or changing any setting on the Output
+                                 or Sequences page on macOS) no longer asks to save Network Setup or
+                                 layout changes on close when nothing was changed (#7503)
+    -bug (ryanbuzzanca)          Opening a show no longer asks to save layout or effect preset
+                                 changes on close when nothing was changed (with a relative
+                                 background image path, no presets, or a base show folder, for
+                                 example) (#7505)
+    -bug (ryanbuzzanca)          Restore Backup no longer offers an autosave made before the
+                                 restore, which replaced the restored files with the older unsaved
+                                 changes (#7390)
+    -bug (dkulp)                 Windows: the installer's setup program and the uninstaller are now
+                                 signed, so Smart App Control no longer blocks them
+    -bug (dkulp)                 Windows: a live collaboration session whose host closed just after
+                                 it was seen could stay in the list of sessions to join
+    -bug (dkulp)                 iPad - Importing a damaged or unrecognized .xmodel could crash the
+                                 app
+    -bug (kylegrymonprez)        iPad - Update All on State and Faces effects could leave both the
+                                 state or phoneme and the timing track set, rendering the state
+                                 while showing the timing track
+    -bug (ryanbuzzanca)          iPad - Re-rendering a sequence no longer leaves the old output of a
+                                 shortened, moved or deleted effect behind
+
+2026.22  December 8, 2026
+
+    -change (dkulp)              Automation: web pages and other computers must now be allowed by
+                                 the user before they can change anything, including with the older
+                                 commands (Preferences > Output > API Edit Approval: Auto, Always or
+                                 Never; Auto is recommended, Never trusts every caller, including
+                                 web pages open in your browser). Programs on the same computer skip
+                                 the prompt for the older commands but need an edit session for the
+                                 new live-editing ones. The API now accepts connections from this
+                                 computer only: to drive xLights from another machine, set
+                                 Preferences > Output > API Access From to "Other computers too"
+                                 (iPad: Settings > Automation > Access from)
+    -enh (dkulp)                 Experimental, subject to change - New DMX Fountain model: a line or
+                                 ring of variable-height water jets with optional valve and RGB/RGBW
+                                 light channels, previewed as a water spray that splashes up and
+                                 foams where it lands
+    -enh (dkulp)                 Experimental, subject to change - New DMX Cold Spark model: a line
+                                 or ring of cold spark machines with an optional arm channel (value
+                                 window and on value), previewed as sparks that hang, drift down and
+                                 burn out
+    -enh (dkulp)                 Experimental, subject to change - New DMX Flame model: a line or
+                                 ring of flame projectors with on/off or variable-height fire and an
+                                 optional safety channel (value window and on value), previewed as a
+                                 flame that flares up, flickers and burns off. A Poofer style rolls
+                                 each burst off as a fireball that floats up and burns out
+    -enh (dkulp)                 Experimental, subject to change - New DMX CO2 Jet and DMX Smoke
+                                 Machine models, previewed as white vapour jets that billow and
+                                 vanish, and as smoke that drifts into a cloud or, for low fog,
+                                 settles into a layer along the ground
+    -enh (dkulp)                 DMX Fountain and Cold Spark models have a "Per Head" render style
+                                 so pixel effects (Bars, Shimmer, Single Strand, ...) can drive the
+                                 heads: brightness sets the height (between each model's start and
+                                 max values, so pumps that differ can be evened out), colour sets
+                                 the lights, and a lit pixel opens the valve / arms the machine. In
+                                 a model group every head works the same way, whatever the group's
+                                 render style
+    -enh (dkulp)                 DMX Fountain and Cold Spark heads can be aimed: a fixed tilt and
+                                 pan with Same, Outward, Inward or Alternate patterns (leaping jets,
+                                 converging rings, crossing jets), and optional pan and tilt
+                                 channels for moving nozzles. Fountain jets can be drawn as a spray
+                                 of drops or as a smooth laminar stream
+    -enh (dkulp)                 Check Sequence checks DMX Fountain, Cold Spark, Flame, CO2 Jet and
+                                 Smoke Machine output against per-model hardware limits: valves or
+                                 pumps switched too fast, sparks fired while disarmed or before
+                                 warming up, fire outside the safety window or from a flame model
+                                 with no safety channel, flame burns or CO2 blasts that are too
+                                 long, flames burning too often, and smoke machines run too long
+                                 without a break
+    -enh (dkulp)                 Models can follow a moving part of a DMX Servo, Servo 3D or Skull
+                                 model in the house preview (Motion Parent), so pixels on a waving
+                                 arm or a pop-up skull move with it. A whole prop (servo plus its
+                                 pixels) can be shared as one multi-model .xmodel
+    -enh (dkulp)                 Exported .xmodel files carry the images, 3D meshes (with their
+                                 materials and textures) and matrix face images the models use, so
+                                 they work when shared; importing one puts the files in the show's
+                                 modeldownload folder
+    -enh (dkulp)                 Export a model or model group as an fseq that holds only its
+                                 channels (row heading Export menus, desktop and iPad)
+    -enh (MrPaulAR)              Check Sequence reports video and audio files in formats that will
+                                 not work on upcoming versions or on iPad, with an option to turn
+                                 the check off
+    -enh (scott)                 Model group editor: compact Group Settings layout, and the group
+                                 can be renamed directly from its Name field
+    -enh (scott)                 Color preferences for the Import Effects compare previews
+                                 (background, vendor model, your model and the rest of the model) so
+                                 they can be made visible in dark mode
+    -enh (scott)                 Taking a sequence's audio from an .xsqz/.zip package adds that
+                                 package to Import > Open Original File
+    -enh (derwin12)              Controller spreadsheet exports can include start / end NULL pixels
+                                 as their own cells before / after each model (new "Model NULL
+                                 Pixels" field; always on for iPad)
+    -enh (frenchmakers)          Controller discovery remembers each device's id (FPP uuid,
+                                 ESPixelStick and WLED MAC) and updates the controller's IP address
+                                 when the device comes back on a new one
+    -enh (dkulp)                 Live collaboration (beta, off by default): host or join a session
+                                 on the local network and edit one sequence together (File >
+                                 Collaborate)
+    -enh (dkulp)                 Live collaboration: the layout and controllers can be edited during
+                                 a session too; single-model editors (submodels, faces, states,
+                                 custom model...) lock for others
+    -enh (dkulp)                 Live collaboration: host or join a session over SharePlay (FaceTime
+                                 or Messages) to work with people who aren't on the same network
+    -enh (dkulp)                 Live collaboration: the host can make people view-only, and rows
+                                 can be assigned to one person so only they can edit them (right-
+                                 click a row heading)
+    -enh (dkulp)                 Live collaboration: if the host drops out, another participant
+                                 takes over and the session carries on (local network and SharePlay)
+    -enh (dkulp)                 Live collaboration on Windows and Linux: host and join local-
+                                 network sessions with Macs and iPads; join by address where the
+                                 network can't be browsed
+    -enh (dkulp)                 Automation (xlDo, MCP, Lua) can edit the open sequence live, each
+                                 command one undo step: read and write timing tracks and lyrics, add
+                                 / change / move / delete many effects at once, insert and delete
+                                 layers, clear a time range, find effects by row, type or time, look
+                                 up each effect's setting keys, ranges and choices, and undo / redo.
+                                 Edits sent over the network need the user's approval first (an edit
+                                 session, optionally limited to some rows; Tools > End Automation
+                                 Edit Sessions stops it)
+    -enh (dkulp)                 Automation can also edit song structure, sequence rows, embedded
+                                 media, effect symbols, sequence faces and tags, copy or move
+                                 effects between rows, import another sequence with a mapping (no
+                                 dialog), change the sequence length, cut time out or insert space
+                                 across every row, and add, rename or remove alternate audio tracks
+    -enh (dkulp)                 Automation: effects on strand and node rows can be read and edited,
+                                 clips can be exported as animated GIFs, and every value curve type
+                                 can be described
+    -enh (dkulp)                 Automation can show what it did: pictures of a frame or of the
+                                 layout from the front, a 3D camera or any angle (also as images
+                                 over MCP), contact sheets and MP4 clips of a time range, each
+                                 light's colour, render status, and model positions and details
+    -enh (dkulp)                 Automation can set up the layout live, after you allow it: place,
+                                 size and rotate models and view objects in 3D, add, rename and
+                                 delete models, groups and view objects (such as a house mesh), set
+                                 any model property, wire models to controller ports or start
+                                 channels, edit model sets, set preview backgrounds, canvas size and
+                                 2D/3D, author submodels, faces and states, and save the layout;
+                                 each change is one layout undo step
+    -enh (dkulp)                 Automation can describe each model type's settings and DMX
+                                 channels, report the layout's real-world scale from its ruler (and
+                                 take feet or metres), and analyse the music (loudness, beats,
+                                 onsets, highlights) or save that as a timing track
+    -enh (dkulp)                 Automation clients show up like collaborators: a bar in the
+                                 sequencer names each one and what it is working on, its rows are
+                                 highlighted in its colour, and Stop, Undo last and Undo all take
+                                 back only its changes (refused where you changed the same thing
+                                 since); Undo in the Edit menu still undoes everything in order
+    -enh (dkulp)                 The MCP server supports protocol versions 2025-11-25 and 2026-07-28
+                                 and answers with the client's own version when it supports it; bad
+                                 tool arguments come back as a tool error
+    -enh (dkulp)                 iPad - The Render Style choice lists the styles the effect's model
+                                 offers, not a fixed three
+    -enh (dkulp)                 iPad - Live collaboration (beta, off by default): host a sequence
+                                 or join one from the sequence list and edit it together with Macs
+                                 and iPads on the same network
+    -enh (dkulp)                 iPad - Live collaboration: edit the layout and controllers during a
+                                 session, with view-only participants and rows assigned to one
+                                 person
+    -enh (dkulp)                 iPad - Optional automation API (Settings > Automation, off by
+                                 default): assistants such as Claude Desktop or Claude Code can edit
+                                 the open sequence live over MCP or xlDo, after you allow them,
+                                 while xLights is on screen; it answers only on the iPad unless
+                                 Access from is set to Other computers too, and Settings shows the
+                                 address to connect to
+    -enh (dkulp)                 iPad - The automation API can also save the sequence, render it,
+                                 turn output to the lights on and off, and report the show folder,
+                                 open sequence and controllers
+    -bug (Upercat)               Sequencer: keep previously selected effect edges when adding to the
+                                 selection with Ctrl+drag
+    -bug (dkulp)                 Sequencer: fix a possible crash when undoing during a Ctrl+drag
+                                 selection
+    -bug (ryanbuzzanca)          Scrolling the Sequencer row headings on a large show is fast again
+                                 with Group Effect Indicator on (#7476)
+    -bug (ryanbuzzanca)          An Average blend layer with a fade no longer flashes the layers
+                                 below to full brightness on its last fade-out frame (or dips on its
+                                 first fade-in frame)
+    -bug (ryanbuzzanca)          One-frame effects with a Brightness, Hue/Saturation/Value adjust or
+                                 Sparkles value curve could come out black or the wrong colour
+                                 (worse on Windows)
+    -bug (ryanbuzzanca)          macOS/iPad: Shader effects from the Black Cherry Cosmos family
+                                 (Space Is The Place, Simply Nebulous, Cosmic Journey...) no longer
+                                 flash solid for one frame (#7486)
+    -bug (dkulp)                 Morph could leave a few pixels at the far end of a sweep dark
+    -bug (derwin12)              Scaled Faces and Pictures images are no longer blurred; they keep
+                                 hard pixel edges again (#7458)
+    -bug (dkulp)                 Windows/Linux: fix a possible crash when a Shader effect is edited
+                                 while it is rendering
+    -bug (heffneil)              macOS/iPad: rendering no longer stalls on online-only cloud files
+                                 (Faces, Pictures, ...) when the cloud provider (Dropbox, iCloud,
+                                 ...) is paused or offline; they are used on a later render once
+                                 they arrive. Check Sequence flags Faces images that haven't
+                                 downloaded
+    -bug (dkulp)                 After a Duplicate effect rendered, effect backgrounds in the grid
+                                 (such as the Servo position line) stopped appearing until xLights
+                                 was restarted
+    -bug (dkulp)                 The Servo effect's position line now shows in the grid before the
+                                 sequence is rendered, and when the effect has no palette colors
+                                 selected
+    -bug (scott)                 Fix loading a data layer with a relative path next to the xsq when
+                                 it is not in the show folder root
+    -bug (dkulp)                 Renaming a submodel lost the effects on its row in the open
+                                 sequence; the row is now renamed with it
+    -bug (dkulp)                 Moving Head pan, tilt, offsets, cycles, path scale and time offset
+                                 set on the iPad didn't show on the desktop (and the reverse); older
+                                 files are converted on load
+    -bug (ryanbuzzanca)          Check Sequence's Liquid particle-count warning now uses the true
+                                 peak of a Life Time or Flow value curve instead of its larger end
+    -bug (dkulp)                 House Preview and its video export drew Solid / Blended Circle
+                                 pixels too small or too big after the preview was resized or
+                                 exported at another size; they now scale with the preview like
+                                 Square / Smooth pixels
+    -bug (dkulp)                 DMX Servo model images ignored the model's Brightness setting in
+                                 the preview
+    -bug (dkulp)                 DMX Servo 3D rotating meshes ignored their pivot offset unless Show
+                                 Pivot Axes was ticked, and Show Pivot Axes now draws the pivot axes
+                                 in the layout
+    -bug (dkulp)                 DMX Servo 3D meshes linked to a rotating mesh now swing about that
+                                 mesh's pivot instead of turning in place
+    -bug (scott)                 Fix the model group editor flashing blank when
+                                 moving/adding/removing models in a group
+    -bug (derwin12,dkulp)        FPP Connect, HinksPix Export and Batch Render no longer wait for
+                                 every cloud-only (OneDrive, iCloud, Dropbox, ...) sequence and fseq
+                                 to download before listing them; files are downloaded only when
+                                 used
+    -bug (derwin12)              macOS: FPP Connect opens much faster with a large number of
+                                 sequences
+    -bug (derwin12)              FPP Connect: with UDP Out set to Proxied, an xLights Only
+                                 controller behind the FPP no longer adds its channels to that FPP's
+                                 sparse fseq
+    -bug (derwin12,dkulp)        FPP Connect: the sparse fseq no longer leaves out the first channel
+                                 of each controller (UDP Out set to All), of a virtual matrix or of
+                                 a BBB serial port
+    -bug (dkulp)                 FPP Connect: two ranges that start on the same channel no longer
+                                 cut each other short in the sparse fseq
+    -bug (dkulp)                 FPP Connect's Upload Outputs column shows the cape variant (K8-Max,
+                                 K32-Pro, F32-B (4 Serial), ...) instead of only the family (K8,
+                                 K32, F32-B)
+    -bug (bcole808)              FPP Connect and Batch Render windows now remember if sequences with
+                                 a comma in their name are checked
+    -bug (derwin12)              Batch Render's Last Render Date shows the right date for sequences
+                                 in show subfolders when a separate FSEQ folder is set
+    -bug (derwin12)              Link controller upload preference changes are saved again
+    -bug (derwin12)              Files saved to a show folder on a NAS / network share are no longer
+                                 marked hidden (#7459)
+    -bug (kylegrymonprez)        Tools > Search for Show Folders found no folders; it also searches
+                                 the logs older releases left in their previous locations (#7465)
+    -bug (dkulp)                 macOS 27.2: stem separation (Drums / Bass / Other / Vocals) no
+                                 longer hangs and needs a Force Quit; it is also faster
+    -bug (dkulp)                 A crash that happened again while the crash report was being
+                                 prepared left xLights frozen at full CPU instead of closing
+    -bug (dkulp)                 The MCP server works with strict MCP clients (such as the OpenAI
+                                 MCP tunnel)
+    -bug (dkulp)                 Some automation requests were read as empty and refused; non-ASCII
+                                 text in a request was garbled on Windows
+    -bug (dkulp)                 Automation openSequence no longer reloads a sequence that is
+                                 already open (reload=true does) or discards unsaved changes unless
+                                 force=true, and honours "force" / "promptIssues" in a JSON body.
+                                 getOpenSequence no longer opens a sequence
+    -bug (dkulp)                 iPad - A Glediator file or VU Meter SVG chosen on the iPad was
+                                 ignored when rendering. Affected sequences are repaired when opened
+    -bug (dkulp)                 iPad - A background image, brightness, transparency or fill set for
+                                 the Default preview was lost after reopening the show (on the iPad
+                                 or the desktop). Shows saved that way are repaired on open
+    -bug (dkulp)                 iPad - Renaming a submodel left its effects on a row under the old
+                                 name and didn't update groups that list it
+
+2026.21  November 24, 2026
+
+    -change (scott)              Controller Open / Open Proxy buttons stay enabled while outputting
+                                 to lights
+    -enh (dkulp)                 Layout, controller and effect preset changes saved by someone else
+                                 to a shared show folder are merged with yours when you save: you
+                                 choose only where you both changed the same thing, or where they
+                                 deleted a model the open sequence has effects on (keep it, delete
+                                 it with its effects, or map the effects to another model), and a
+                                 report lists renames and broken references
+    -enh (dkulp)                 Shared show folders: changes someone else saves to the layout,
+                                 controllers or effect presets are brought into the open show once
+                                 playback stops, merged with your unsaved edits; where you both
+                                 changed the same thing, a status bar notice offers Review
+    -enh (dkulp)                 Shared show folders: warn when opening a sequence someone else has
+                                 open, and show who else is editing the layout or controllers in the
+                                 status bar
+    -enh (dkulp)                 Warn instead of silently overwriting layout, controller, preset or
+                                 sequence changes saved by someone else to a shared show folder
+    -enh (dkulp)                 Autosaves in a shared show folder are kept per computer and only
+                                 offered back on the computer that wrote them; restoring one no
+                                 longer discards changes someone else saved since (merge them, save
+                                 as a copy, or restore anyway)
+    -enh (dkulp)                 Opening a sequence saved before models were renamed in the layout
+                                 (here or by someone sharing the show folder) renames its rows to
+                                 match instead of asking about missing models
+    -enh (dkulp)                 Offer to merge the conflicted copies Dropbox, iCloud, OneDrive,
+                                 Google Drive or Syncthing leave of the layout, controller or preset
+                                 files; the copy is then moved to the Backup folder
+    -enh (dkulp)                 Show files are saved in one step, so a crash or a sync client never
+                                 sees a half-written file; tags, permissions, creation date and hard
+                                 links are kept
+    -enh (dkulp)                 Undo now covers adding, deleting, renaming and reordering timing
+                                 tracks, adding, removing and reordering models in the sequence,
+                                 timing imports, tags, song structure and sequence face edits
+    -enh (dkulp)                 Import Effects (every format, and the automation import commands)
+                                 can be undone in one step, including the timing tracks, models,
+                                 images and faces it added
+    -enh (dkulp)                 Shift Effects, Shift Effects And Timing, Shift Selected Effects,
+                                 Convert Data To Effects, Promote Node Effects and the
+                                 clearModelEffects / cloneModelEffects automation commands can be
+                                 undone in one step
+    -enh (dkulp)                 Creating, linking, unlinking, renaming and deleting effect symbols
+                                 and Convert Symbols to Effects can be undone
+    -enh (dkulp)                 Sequence media edits can be undone: add, embed, extract, rename,
+                                 remove, re-embed, re-select, bulk find/copy, embed/extract all, and
+                                 removing unused media and AI images
+    -enh (Upercat)               Custom Model: drag with the middle mouse button to pan the grid
+                                 (#7416)
+    -enh (derwin12)              Layout: Esc exits the active model drawing tool (e.g. Single Line)
+    -enh (scott)                 Lyrics: Generate AI Image for Phrase adds a Pictures effect with an
+                                 AI-generated image for the phrase's time range
+    -enh (scott)                 Controller Visualiser: drag a port's label onto another port to
+                                 move all its models there, or onto the model pool to remove them
+    -enh (derwin12)              FPP Connect: the upload log and Completed list show whether each
+                                 controller's media was uploaded (with its size), already up to
+                                 date, or not found
+    -enh (heffneil)              FPP Connect upload window: draggable divider between the controller
+                                 gauges and the Completed list, which now gets any extra window
+                                 height
+    -enh (PeteMatthews)          ILightThat controllers: upload grouping, zig zag and start/end null
+                                 pixels, and refuse settings the board's firmware does not support
+    -enh (dkulp)                 iPad - Layout, controller and effect preset changes saved by
+                                 someone else to a shared show folder are merged with yours when you
+                                 save: you choose only where you both changed the same item, or
+                                 where they deleted a model the open sequence has effects on (keep
+                                 it, delete it with its effects, or map the effects)
+    -enh (dkulp)                 iPad - Shared show folders: changes someone else saves to the
+                                 layout, controllers or effect presets are brought into the open
+                                 show once playback or a drag ends, merged with your unsaved edits;
+                                 where you both changed the same thing, a banner offers Review. Can
+                                 be turned off in Settings
+    -enh (dkulp)                 iPad - Shared show folders: warn when opening a sequence someone
+                                 else has open (open anyway or read-only), and show who else is
+                                 editing the layout or controllers in the layout editor
+    -enh (dkulp)                 iPad - Warn instead of silently overwriting layout, controller,
+                                 preset or sequence changes saved by someone else to a shared show
+                                 folder
+    -enh (dkulp)                 iPad - Autosaves in a shared show folder are kept per device and
+                                 only offered back on the iPad that wrote them; restoring one no
+                                 longer discards changes someone else saved since (save as a copy or
+                                 restore anyway)
+    -enh (dkulp)                 iPad - Timing imports, new timing tracks (every type, including AI
+                                 lyrics, tempo, chords and onsets), renaming, deleting and making a
+                                 timing track variable, moving rows, tags, sequence faces and song
+                                 structure edits can be undone and redone
+    -enh (dkulp)                 iPad - Import Effects, SuperStar import and Import Lyrics can be
+                                 undone in one step, including the timing tracks, models, images and
+                                 faces they added
+    -enh (dkulp)                 iPad - Renaming and deleting effect symbols and Convert All Symbols
+                                 to Effects can be undone
+    -enh (dkulp)                 iPad - Media manager edits can be undone: add, embed, extract,
+                                 rename, remove, re-embed, replace, embed/extract all, and removing
+                                 unused media and AI images
+    -enh (dkulp)                 iPad - Song structure boundaries can be dragged in the waveform
+                                 strip; each drag is one undo step
+    -bug (dkulp)                 Undo could change or delete the wrong effect after some edits, lose
+                                 effects deleted from a layer that was later removed, and do nothing
+                                 after a timing track was renamed
+    -bug (dkulp)                 Undo of effect settings panel changes restores the effect exactly,
+                                 including its type and settings added or removed; changes to a
+                                 second effect of the same type could not be undone; edits after a
+                                 pause of over a second are their own undo step
+    -bug (dkulp)                 Undo of removing a layer brings back the layer's name and effects
+    -bug (dkulp)                 Split Effect and Paste as Layers are undone in one step (the first
+                                 Undo after a split did nothing); a Morph assist double-click can be
+                                 undone
+    -bug (dkulp)                 Undo of Auto Label and Convert Effects To restores the previous
+                                 label or effect type; undo of deleting an effect linked to a symbol
+                                 keeps it linked; the automation deleteEffect command can be undone
+    -bug (dkulp)                 Undo of Import Lyrics and Breakdown Phrases/Words restores the
+                                 timing track's previous layers instead of leaving them empty;
+                                 Remove Words/Phonemes can be undone
+    -bug (dkulp)                 Servo linked start/end values: undo takes back the change to the
+                                 neighbouring effect along with the edited one
+    -bug (dkulp)                 Shift Effects no longer moves locked effects (Shift Selected
+                                 Effects could leave one before the start of the sequence)
+    -bug (dkulp)                 Promote Node Effects no longer adds an empty layer when nothing can
+                                 be promoted
+    -bug (MrPierreB)             Bulk editing a DMX channel slider could clear value curves on
+                                 unrelated channels of other selected effects
+    -bug (dkulp)                 Bulk editing a setting could crash when a submodel or strand row
+                                 held effects of an unknown type
+    -bug (dkulp)                 Adding or removing layers on a submodel or strand row while it
+                                 rendered could crash
+    -bug (dkulp)                 SingleStrand FX with exactly 6 colours on the Default or "* Color
+                                 Gradient" palette could crash, and its gradient left out colour 5
+    -bug (derwin12)              Layered Arches with an Inside starting location rendered Strand
+                                 effects on the wrong nodes when the layers had different sizes
+    -bug (MrPierreB)             Moving Head Adv: position zones were not applied when the effect
+                                 was on a group containing the model
+    -bug (derwin12)              Moving Head Adv: the position zone indicator ring stands upright
+                                 around the yoke again instead of lying flat around the base
+    -bug (derwin12)              Select Effects listed models with no effects matching all of the
+                                 Effect Type, Render Style, time and colour filters
+    -bug (derwin12)              Effect Presets: presets saved with a timing track selected showed a
+                                 black preview instead of the animated GIF
+    -bug (NotAFlightRisk)        AI Lyrics from Audio could add a very short word as a zero-length
+                                 mark on 50 ms sequences
+    -bug (dkulp)                 AC mode: turning lights off over a range that fully covered a
+                                 locked effect could hang xLights
+    -bug (dkulp)                 Saving pixel edits to an embedded image from the Pictures assist
+                                 window was silently discarded
+    -bug (dkulp)                 Extract All left SVG, shader and text media under their old name
+                                 while effects were pointed at the extracted file
+    -bug (dkulp)                 Renaming embedded media to a path effects already use (but that
+                                 isn't embedded) no longer fails with "already in use"
+    -bug (alex)                  SubModels: Import Custom Model Overlay ignored the chosen alignment
+                                 column and placed the overlay upside down; all 9 positions now work
+    -bug (alex)                  SubModels: Import Custom Model Overlay filled in the empty cells of
+                                 the outline, importing it as a solid block instead of its shape
+    -bug (dkulp)                 Generate Custom Model could crash when the video returned too few
+                                 frames
+    -bug (derwin12)              Print Layout printed a different, shifted part of the layout than
+                                 the dialog's preview showed
+    -bug (dkulp)                 Bulk Edit Properties could crash when closed while a property was
+                                 still being edited
+    -bug (dkulp)                 LOR S5 import: Marquee took its speed from the wrong field
+    -bug (dkulp)                 LMS import: channels with the same name on different networks got
+                                 identical names
+    -bug (dkulp)                 HLS import: strand names lost their last character, so Map
+                                 CCR/Strand found no nodes
+    -bug (derwin12)              Layout Controllers page: the selected controller's red/green status
+                                 light refreshes on its own (and when clicked) without setting a
+                                 ping interval
+    -bug (derwin12)              FPP Connect no longer adds uploaded .eseq effect files to the
+                                 selected playlist as sequences (#7411)
+    -bug (derwin12)              FPP Connect with "Keep window open" added sequences from earlier
+                                 uploads to the playlist, not just the ones selected (#7395)
+    -bug (derwin12)              FPP Connect: an effect sequence with no channels on a controller
+                                 reports "Skipped - no channels on this controller" instead of
+                                 "Already up to date"
+    -bug (dkulp)                 FPP Connect could crash during upload when an FPP asked for a
+                                 password
+    -bug (derwin12)              FPP Connect / Discover could show most FPP controllers as
+                                 unavailable when some were set by a slow-to-resolve .local hostname
+    -bug (derwin12)              Falcon upload: the serial port start channel limit now only applies
+                                 to an F16V3 in DDP mode, not E1.31/ArtNet or other V3 boards
+    -bug (derwin12)              HinksPix DDP upload: DMX did not work when the controller didn't
+                                 start at channel 1 (#7297)
+    -bug (dkulp)                 HinksPix Export could crash on open when a saved playlist listed
+                                 the same sequence twice, or when reading a sparse FSEQ
+    -bug (dkulp)                 Mac: starting playback could crash right after a sequence's audio
+                                 was loaded
+    -bug (dkulp)                 Mac: closing xLights could hang and new render work could start
+                                 slowly on a busy computer
+    -bug (dkulp)                 iPad - A deleted model no longer comes back after saving the layout
+    -bug (dkulp)                 iPad - Undo of a large step (such as pasting 60 effects) only
+                                 partly reverted it
+    -bug (dkulp)                 iPad - Undo after Promote Node Effects or Convert Data to Effects
+                                 undid the previous edit instead, and Redo after it and other bulk
+                                 edits did nothing
+    -bug (dkulp)                 iPad - Dragging an effect setting slider or typing a value is one
+                                 undo step instead of one per change
+    -bug (dkulp)                 iPad - Breakdown Phrase on a single mark can be undone (a later
+                                 undo could revert the wrong edit); undo of Breakdown Word(s) no
+                                 longer leaves an empty phoneme layer
+    -bug (dkulp)                 iPad - Starting playback could crash right after a sequence's audio
+                                 was loaded; closing could hang on a busy device
+
+2026.20  November 12, 2026
+
+    -change (dkulp)              CPU effect rendering now uses a fast math library; Plasma and
+                                 Butterfly can differ by one level on a few channels between CPU
+                                 types
+    -change (derwin12)           Layout: a single click on the show folder footer opens the
+                                 Directories dialog (Shift+click opens the folder)
+    -change (dkulp)              iPad - Adding a 3D object needs the Default preview in 3D, as on
+                                 desktop
+    -enh (dkulp)                 Faster CPU rendering of many effects (Shockwave, Color Wash, Bars,
+                                 Spirals, Fan, Galaxy and others); Spirals is about 2x faster
+    -enh (derwin12)              Faster rendering of Morph effects and of effects with an animated
+                                 sub-buffer on large models
+    -enh (derwin12)              Snowflakes renders much faster on large buffers, such as whole-
+                                 house groups
+    -enh (derwin12)              Spirals: new Reverse 3D option chooses which edge of the 3D fade
+                                 leads; GPU-rendered Spirals fade on the same side as CPU (#6614)
+    -enh (dkulp)                 Custom value curves keep points placed at the editor's half steps
+                                 instead of shifting or merging them
+    -enh (AGFazio)               Import Effects: preview the vendor's model next to yours, and sort
+                                 both mapping lists by Name or Master View
+    -enh (scott)                 Bulk Edit: new Edit Properties popup changes a model type's
+                                 properties on every selected model of that type at once
+    -enh (derwin12)              SubModels: Symmetrize (Rotational) is available again on Circle,
+                                 Star, Wreath and full-circle Spinner models (#7276)
+    -enh (derwin12)              Visualizer warns when more than 10 models are hidden because their
+                                 Preview is 'Unassigned' (#7323)
+    -enh (derwin12)              Media Manager: Re-embed from Disk refreshes an embedded text, SVG,
+                                 shader or binary file from its file on disk
+    -enh (heffneil)              Sequence Settings > Meta Data: Imported From sequences can be
+                                 added, changed or removed
+    -enh (heffneil)              Bulk Controller Upload: Select All, a filter box, multi-row
+                                 checking and Invert Selection; the dialog remembers its size and
+                                 position
+    -enh (scott)                 Linux: stem separation (Waveform > Stem - Drums/Bass/Other/Vocals,
+                                 plus Guitar/Piano with the 6-stem model) now works
+    -enh (scott)                 Linux: Generate Custom Model offers webcam node identification, as
+                                 on Windows and macOS
+    -enh (scott)                 Linux: video export (house preview and model export) uses VAAPI
+                                 hardware H.264/H.265 encoding when available, falling back to
+                                 software
+    -bug (dkulp)                 Butterfly and Plasma render the same colours on the GPU
+                                 (macOS/iPad) as on the CPU
+    -bug (dkulp)                 Butterfly styles 6-9 no longer show stray black pixels at full
+                                 brightness
+    -bug (dkulp)                 Buffer rotation and zoom render the same with GPU rendering on as
+                                 off
+    -bug (dkulp)                 Strobe, Lightning, Shape, Tendril, Pinwheel and several transitions
+                                 (Circles, Pinwheel, Dissolve, Fold, Star, Bow Tie, Circular Swirl)
+                                 now render the same on Windows and macOS
+    -bug (dkulp)                 Servo values that land on a whole number (e.g. 40%) could come out
+                                 one lower on macOS and iPad than on Windows and Linux
+    -bug (dkulp)                 Guitar effect: Bass Guitar uses bass chord shapes, and the Wave
+                                 appearance swings to both sides of the string (it differed between
+                                 Intel and Apple Silicon)
+    -bug (dkulp)                 Faces "Short" blink duration was the same as Normal
+    -bug (dkulp)                 VU Meter bar types fill the whole width when it does not divide
+                                 evenly by the bar count, and Level Pulse types no longer flash in
+                                 silence at the start of a sequence
+    -bug (dkulp)                 VU Meter Timing Event Color sensitivity is now updated when opening
+                                 sequences saved before 2022.04; output may differ
+    -bug (dkulp)                 Bars "Use first color for highlight" drew white highlights with the
+                                 custom directions and with spatial colors
+    -bug (dkulp)                 Single Strand FX: Phased, Phased Noise and Fireworks 1D could
+                                 change when other effects of the same mode rendered; the "* Color
+                                 Gradient" palette was dark or missing color 1 with one or two
+                                 colors
+    -bug (dkulp)                 Single Strand chase "From Tail" fade with transparency left the
+                                 tail nearly transparent
+    -bug (dkulp)                 Galaxy with 100% head duration, and old-style Ripple squares with
+                                 no movement, drew nothing
+    -bug (dkulp)                 Snowstorm with alpha enabled drew the oldest tail points at a
+                                 random brightness instead of fading them out; output differs from
+                                 earlier versions
+    -bug (dkulp)                 Snowstorm no longer crashes on an empty (zero-size) buffer
+    -bug (dkulp)                 Text word flip with the built-in xLights fonts placed the word off
+                                 center
+    -bug (dkulp)                 Text with an unloaded font size above 88 did not render correctly
+    -bug (derwin12)              Text effect reading from a text file kept showing the old text
+                                 after the file was edited when the render cache was on
+    -bug (derwin12)              Video effect showed a red square when a buffer value curve changed
+                                 the buffer size mid-effect (Windows/Linux) (#7284)
+    -bug (dkulp)                 Moving Head following a sketch path got an invalid position on a
+                                 repeated point
+    -bug (derwin12)              Clock, Wipe and other masked transitions revealed models with more
+                                 than one light per node in a scrambled order instead of sweeping
+                                 smoothly (#7301)
+    -bug (dkulp)                 Transitions on a one-pixel-high model (such as a single line) could
+                                 render blank or differ between machines
+    -bug (dkulp)                 Layer blending (e.g. Shadow 2 on 1) rendered black when the hue
+                                 went negative
+    -bug (dkulp)                 Pixels drawn exactly at the buffer edge are now wrapped instead of
+                                 dropped
+    -bug (dkulp)                 Custom models with a rotated buffer, and with the Stacked, Overlaid
+                                 and Unique X and Y buffer styles, render every node inside the
+                                 buffer
+    -bug (dkulp)                 Cube "Stacked Z Vertically", "Unique X and Y X" and "Unique X and Y
+                                 Z" buffer styles left lights outside the buffer or stacked on top
+                                 of each other
+    -bug (dkulp)                 Sub-buffers and buffer sizes are right for the Rotate CC/CW 90 Flip
+                                 Horizontal buffer transforms
+    -bug (dkulp)                 Submodel per-strand buffer sizes match the rendered buffer, and
+                                 legacy single-line submodel buffers no longer read out of bounds
+    -bug (dkulp)                 Duplicate effect with Override Timing no longer wipes the copy's
+                                 buffer settings; output differs from earlier versions
+    -bug (dkulp)                 Linking an effect to a symbol no longer wipes the symbol's palette
+                                 and settings
+    -bug (dkulp)                 Wrapped Sine, Parabolic, Logarithmic and Exponential value curves
+                                 rendered as steps inside the wrapped part and swept back across the
+                                 wrap point
+    -bug (dkulp)                 Reverse on Sine and Abs Sine value curves is now a true reversal
+                                 (renders differently than before)
+    -bug (dkulp)                 Value curves exported to .xvc with a non-zero minimum (e.g.
+                                 -100..100) now import correctly
+    -bug (dkulp)                 Colour curves and custom value curves no longer lose points that
+                                 land on the same position when saved
+    -bug (dkulp)                 Timing, audio and filter text containing a | no longer breaks value
+                                 curves (older versions show &#124; for it)
+    -bug (dkulp)                 Malformed or empty color curve data no longer crashes
+    -bug (derwin12)              Shift+mouse wheel scrolling no longer clears the effect grid
+                                 selection, so lasso and Shift+click selection work across a scroll
+                                 (#6891)
+    -bug (derwin12)              Ctrl+Left/Right on multiple selected effects slides them as a group
+                                 instead of collapsing the gaps between them
+    -bug (derwin12)              Timeline tags (Ctrl+0-9) carried over from the previous sequence;
+                                 "Clear all tags" now also clears them from the saved file
+    -bug (derwin12)              Floating Effect Assist window no longer stays open when switching
+                                 to the Layout tab (#7241)
+    -bug (dkulp)                 Crash ("mutex lock failed") when zooming the sequencer after the
+                                 song was replaced, e.g. by Cleanup File Locations
+    -bug (dkulp)                 Crash opening a sequence where a submodel effect row is attached to
+                                 a timing track or submodel instead of a model; the row is now
+                                 skipped
+    -bug (dkulp)                 Sequence durations set in milliseconds could come back a few
+                                 milliseconds long
+    -bug (dkulp)                 Fixed interval timing tracks ended with an empty zero-length mark
+    -bug (dkulp)                 Fixed-interval and metronome timing sections no longer hang on a 0
+                                 interval
+    -bug (dkulp)                 Crash searching lyrics online (or removing words/phonemes) on a
+                                 timing track that already had words and phonemes
+    -bug (dkulp)                 Crash in lyric breakdown when the phrase start is after its end
+    -bug (dkulp)                 Timing labels containing text such as &amp; are no longer altered
+                                 when a sequence or .xtiming file is loaded
+    -bug (dkulp)                 SRT import no longer drops the last subtitle
+    -bug (dkulp)                 Audacity and ElevenLabs timing import give zero-length marks one
+                                 frame
+    -bug (dkulp)                 Tempo detection on silent or flat audio returns no tempo instead of
+                                 ~304 BPM
+    -bug (dkulp)                 Pitch detection of low tones (about 80-200 Hz) no longer reports
+                                 ~1225 Hz
+    -bug (dkulp)                 Key detection is more accurate (a C major triad now reads as C
+                                 major)
+    -bug (dkulp)                 Audio could hang when no frame interval was set or the audio failed
+                                 to load
+    -bug (dkulp)                 Spectrogram rendering with a negative size no longer fails
+    -bug (dkulp)                 Stem separation uses much less memory
+    -bug (dkulp)                 Sequences rendering in parallel could crash while logging render
+                                 status
+    -bug (dkulp)                 Possible hang when shutting down rendering
+    -bug (dkulp)                 Reloading or removing an image could leave the old image in use
+    -bug (dkulp)                 Image model effect preview loaded its image again on every redraw
+    -bug (derwin12)              Matrix face editor preview showed transparent image areas as white
+    -bug (dkulp)                 Fixed non-ASCII (UTF-8) text being dropped from sequence header
+                                 info, timing exports and test preset names on save
+    -bug (dkulp)                 Newlines and tabs in text now survive a save and load
+    -bug (dkulp)                 Reading a corrupt or truncated .fseq no longer shows garbage
+                                 channel data; the damaged blocks are blanked instead
+    -bug (merryoncherry/dkulp)   Sparse FSEQ files with more than 255 sparse ranges lost most of
+                                 their channels. They now save every range (FSEQ 2.3), files already
+                                 saved that way load correctly, and FPP older than 10.4 is sent the
+                                 ranges merged down to 255
+    -bug (dkulp)                 Sparse FSEQ files cover the whole model when a group in the
+                                 sequence holds its submodels, instead of a separate range per
+                                 submodel
+    -bug (dkulp)                 Import Effects: matrix faces imported onto a model from the base
+                                 show folder were lost on the next load; they now go into the
+                                 sequence
+    -bug (dkulp)                 Plain poly lines were mapped as icicles when importing sequences
+    -bug (dkulp)                 Import channel map: model names containing a dot now match
+                                 literally
+    -bug (dkulp)                 Auto-map no longer crashes on extremely long names with a regex
+                                 rule, and aggressive matching no longer treats punctuation-only
+                                 names as identical
+    -bug (derwin12)              Import Effects and other dialogs no longer open on a monitor that
+                                 is no longer attached (which looked like a hang); they open centred
+                                 instead (#7304)
+    -bug (dkulp)                 Package import dropped face colours and reported them as missing
+                                 media
+    -bug (derwin12)              Embedded media referenced with both \ and / in its path (e.g.
+                                 Shaders\x.fs and Shaders/x.fs) showed a second, external copy when
+                                 opening a package
+    -bug (derwin12)              Media Manager: extracting an embedded text, SVG, shader or binary
+                                 file writes it to disk when missing, and later edits to the file
+                                 are picked up
+    -bug (dkulp)                 Sequence package extraction no longer writes files outside the
+                                 destination folder
+    -bug (dkulp)                 Music catalog downloads use the right file extension and can no
+                                 longer write outside the destination folder
+    -bug (derwin12)              SuperStar import: the dialog took over a minute to open on large
+                                 layouts, and closing it with Esc or the close box went on with the
+                                 import
+    -bug (dkulp)                 SuperStar import: fixed crashes with a zero-size grid, a layout
+                                 missing its ribbon count, negative scene element indexes and images
+                                 with zero or negative width
+    -bug (dkulp)                 SuperStar import: Morph acceleration no longer merges into Stagger,
+                                 and the first colour of Spiral, Shockwave and Fan palettes is kept
+    -bug (dkulp)                 SuperStar import: colour percentages above 100 or below 0 no longer
+                                 wrap, equal start and end times no longer give bad durations, and
+                                 text containing commas is no longer cut off
+    -bug (dkulp)                 SuperStar import: the image group name prompt shows the suggested
+                                 name, and characters after a force-closed tag are no longer dropped
+    -bug (dkulp)                 Vixen 3 import: no longer crashes on effects with missing settings
+                                 or odd Nutcracker palette data, and durations with hours are read
+                                 correctly
+    -bug (dkulp)                 Vixen 3 import: Nutcracker Twinkles, Fireworks and Butterfly
+                                 settings import with the right names and values, and out-of-range
+                                 set-level colours no longer wrap
+    -bug (dkulp)                 HLS import no longer crashes when the file reports a negative time
+                                 cell count, and map hint files are saved correctly
+    -bug (dkulp)                 LOR import: fixed crashes with missing or short effect parameters
+                                 (LOREdit and Pixel Editor) and timing at frame rates above 1000
+    -bug (dkulp)                 LOR import: negative offsets no longer give huge start times, and
+                                 ramp values (R..R..) import with the right end value
+    -bug (dkulp)                 LOR import: Pixel Editor garland and movie effects, bars direction,
+                                 highlight and gradient colours, and Butterfly hue 0 now import
+                                 correctly
+    -bug (dkulp)                 LOR Music import: RGB intensities above 100, zero-length effects,
+                                 effects without intensity and channels sharing a pixel tree name
+                                 prefix import correctly
+    -bug (dkulp)                 Fixed crashes importing Papagayo with 0 samples per second, an
+                                 empty LOR freeform grid, and 1-2 frame Vixen 2/HLS data
+    -bug (dkulp)                 Windows: LOR LMS and Vixen 2 imports could give channels the wrong
+                                 colour for large colour values
+    -bug (dkulp)                 The effects CSV export quotes descriptions and file lists
+                                 correctly, and vendor model sizes with huge values are handled
+    -bug (dkulp)                 Zeros to Blanks keeps leading zero cells
+    -bug (MrPaulAR)              Check Sequence: fewer false Morph "repeat count and skip" warnings,
+                                 and the Liquid particle-count warning follows Life Time and Warm Up
+                                 Time instead of the effect length
+    -bug (dkulp)                 Check Sequence HTML report did not escape special characters in
+                                 names and messages
+    -bug (derwin12)              Models imported from an LOR S5 preview, iPad arches after changing
+                                 Starting Location, and old circles without a start side could
+                                 switch start corner after save and reload
+    -bug (scott)                 A new Matrix model's Starting Location showed Bottom Left in the
+                                 property grid even though it was saved as Top
+    -bug (dkulp)                 Poly Line with more than one string gave its strings overlapping
+                                 channels
+    -bug (dkulp)                 Poly Line auto distribution now centres every light in its share of
+                                 the line, so arches are no longer lopsided
+    -bug (dkulp)                 Zero-length poly lines no longer produce invalid node positions
+    -bug (dkulp)                 An arch of a single light got no position, and did not render on
+                                 Windows and Linux
+    -bug (dkulp)                 Layout: scaling a poly line moved it away from its centre, 2D curve
+                                 handles picked up a depth, space mouse rotation of two point models
+                                 changed their length, and a terrain kept the elevate tool after
+                                 leaving a grid point
+    -bug (dkulp)                 Crash in the Layout preview when Mesh Only was turned on for a mesh
+                                 that had no geometry
+    -bug (dkulp)                 Crash undoing a custom model data edit in Layout
+    -bug (dkulp)                 Renaming a model did not update other models' individual string
+                                 start channels that referred to it
+    -bug (dkulp)                 Start channel shown for a model's first channel in controller
+                                 (!Name:n) form was the last channel
+    -bug (dkulp)                 Model groups no longer match models by name prefix (a group holding
+                                 Tree10 no longer also claims Tree1), groups that contain each other
+                                 no longer crash, and a self-referencing start channel no longer
+                                 drifts
+    -bug (dkulp)                 Huge submodel node ranges are limited to the model's node count
+    -bug (dkulp)                 An empty model tag colour is no longer saved differently on the
+                                 first and second save
+    -bug (dkulp)                 Image and Label models no longer use uninitialised buffer
+                                 coordinates
+    -bug (dkulp)                 Layout files with zero or negative string/node counts or dimensions
+                                 no longer crash on load
+    -bug (dkulp)                 Icicles with an empty or zero drop pattern no longer hang on load
+    -bug (dkulp)                 Poly Line and Custom models with zero or invalid string counts no
+                                 longer crash
+    -bug (dkulp)                 Corrupt negative values in Custom, Spinner and Window Frame models
+                                 no longer crash
+    -bug (dkulp)                 Fixed a crash (huge Lights Per Node, now capped at 1000) and a hang
+                                 (huge Cube string count) loading corrupt models
+    -bug (dkulp)                 Fixed a crash loading .obj models whose faces reference missing
+                                 vertices
+    -bug (dkulp)                 DMX: a moving head with pan/tilt on its last channel did not move
+                                 in the preview, functions on the last channel were not named, and
+                                 an uncoloured skull kept its material eye colour instead of black
+    -bug (dkulp)                 DMX Moving Head Adv with 16-bit tilt showed the "Tilt Fine" channel
+                                 name on the wrong channel
+    -bug (dkulp)                 DMX Advanced Moving Head no longer crashes when its channel count
+                                 is smaller than its motor channels
+    -bug (dkulp)                 Crash loading a DMX model with a negative channel count
+    -bug (dkulp)                 DMX Skull with disabled servos no longer crashes when naming nodes
+                                 or saving
+    -bug (dkulp)                 DMX Servo and Servo 3D models no longer crash with a zero channel
+                                 count
+    -bug (dkulp)                 Hand-edited DMX servo, image or mesh element names without a valid
+                                 number no longer crash loading
+    -bug (dkulp)                 DMX servo image and pivot offsets no longer shrink every time the
+                                 model is saved (pivot values saved by earlier versions are not
+                                 recovered)
+    -bug (dkulp)                 Legacy DMX servo MotionImage no longer overwrites the static image
+    -bug (dkulp)                 DMX Servo 3D unlinked servos and meshes stay unlinked after save
+                                 and load
+    -bug (dkulp)                 DMX models without a String Type no longer get an inflated channel
+                                 count
+    -bug (dkulp)                 Negative DMX colour channels are no longer turned into a huge
+                                 channel number
+    -bug (dkulp)                 GDTF import rejects absurd channel counts
+    -bug (dkulp)                 PWM ports for a plain (non-DMX) model each drive their own channel;
+                                 every colour of a node was set to one channel past the node's first
+    -bug (dkulp)                 PWM port labels name the right colour on RBGW and BRGW models
+    -bug (dkulp)                 Changing a controller's IP in setup now marks it changed so it is
+                                 saved, and copying a serial controller keeps its port, speed and
+                                 prefix
+    -bug (dkulp)                 A duplicated FPP controller keeps its IP address and proxy
+    -bug (dkulp)                 Copied KiNet outputs keep their protocol version and copied
+                                 serial/NULL outputs keep their Id
+    -bug (dkulp)                 Controller hostnames with several dots (e.g. falcon.home.lan) are
+                                 now accepted
+    -bug (dkulp)                 Setting the global force local IP no longer also sets the FPP proxy
+    -bug (dkulp)                 Controller pixel protocol and channels per pixel were not matched
+                                 for mixed-case names
+    -bug (dkulp)                 The smart remote letter was exported as a number in controller JSON
+    -bug (dkulp)                 E1.31 priority is limited to 0-200, and negative or out-of-range
+                                 MaxChannels and start channels from show files are rejected
+    -bug (dkulp)                 Fixed crashes and memory overruns in ZCPP, DDP, OPC and xxx
+                                 Ethernet outputs and resizing an Ethernet controller
+    -bug (dkulp)                 LOR Optimised in split mode with one channel, and DDP with a
+                                 missing or oversized Channels Per Packet, no longer hang
+    -bug (dkulp)                 Renard AllOff now clears the first two channels, and xxx Serial
+                                 channel totals above 255 no longer wrap
+    -bug (dkulp)                 Different NULL outputs are no longer treated as equal, and xxx
+                                 Ethernet outputs no longer load as modified
+    -bug (dkulp)                 Serial prefix/postfix hex escapes no longer drop the escape
+                                 sequence after a malformed one
+    -bug (NotAFlightRisk)        ArtNet discovery only added the first universe of a node with
+                                 several output ports
+    -bug (dkulp)                 FPP Connect and other controller uploads no longer use a full CPU
+                                 core while waiting on a slow or unreachable controller
+    -bug (dkulp)                 FPP Connect: uploads to ESPixelStick and older FPP could crash, the
+                                 ESPixelStick uncompressed retry failed on macOS, and upload errors
+                                 now say why
+    -bug (dkulp)                 Crash after FPP Connect sent controller settings with a virtual
+                                 display background image and no sequence checked
+    -bug (dkulp)                 FPP upload: an unused cape serial output was switched on as DMX,
+                                 FPP 8+ virtual matrices were turned off when not under full
+                                 control, quotes in universe descriptions gained a backslash, the
+                                 playlist duration was wrong, and proxy upload to FPP 7 could crash
+    -bug (dkulp)                 FPP upload merged separate channel ranges
+    -bug (dkulp)                 FPP version detection handles two-digit versions, FPP 8 proxy
+                                 lists, truncated settings and malformed channel ranges
+    -bug (dkulp)                 Falcon V2/V3 controller upload could crash; serial ports with no
+                                 speed set uploaded DMX at 25000 baud instead of 250000
+    -bug (dkulp)                 Falcon, SanDevices, WLED, ESPixelStick, AlphaPix and J1Sys uploads
+                                 no longer crash on incomplete or unexpected controller replies
+    -bug (dkulp)                 WLED upload handles unusual pin and LED instance settings, and no
+                                 longer sets an unsupported chip to WS2811
+    -bug (dkulp)                 ESPixelStick settings with large numeric values are no longer
+                                 corrupted on upload
+    -bug (dkulp)                 Crash reading the current config of a J1Sys controller whose model
+                                 name reports more than 26 outputs
+    -bug (dkulp)                 HinksPix upload could crash when the controller answered the reboot
+                                 request
+    -bug (dkulp)                 HinksPix Export: crash when a HinksPix controller has no model
+                                 selected; the export now reports the problem instead
+    -bug (dkulp)                 Experience, PowerDMX, HinksPix and Minleon controllers no longer
+                                 crash or fail to connect on incomplete status replies
+    -bug (dkulp)                 Minleon Original NDB controllers are now detected, and the legacy
+                                 upload no longer sends a blank netmask
+    -bug (dkulp)                 Pixlite16 bank voltages above 25.5V were truncated
+    -bug (dkulp)                 Crashes on damaged settings files and ESPixelStick ports without a
+                                 type
+    -bug (dkulp)                 Crash when an automation client disconnects while its request (such
+                                 as a render) is still running
+    -bug (dkulp)                 Crash setting a model's String Type through the automation API,
+                                 which also never applied the new String Type
+    -bug (frenchmakers)          Automation: JSON requests (POST /xlDoAutomation, xlDo) with Windows
+                                 paths failed with "No command"
+    -bug (frenchmakers)          Automation: saveSequence reports an error when the sequence was not
+                                 saved instead of "Sequence Saved."
+    -bug (frenchmakers)          xlDo works when its output is redirected (e.g. called from a
+                                 script)
+    -bug (frenchmakers)          Windows: the main window got stuck when dragged between monitors
+                                 with different scaling (e.g. 100% and 125%)
+    -bug (derwin12)              Windows: with the DirectX11 video renderer, small videos showed a
+                                 grey band in the preview and the Video effect thumbnail, and
+                                 Video's Maintain Aspect Ratio was ignored
+    -bug (dkulp)                 Windows: a damaged AI plugin DLL no longer stops startup with a
+                                 system "Bad Image" dialog
+    -bug (scott,dkulp)           Linux: Package Sequence bundles the fonts used by Text and Shape
+                                 effects, and no longer bundles a substitute for fonts that are not
+                                 installed
+    -bug (scott)                 Linux: the render cache now backs off before driving the system
+                                 into swap, as on macOS
+    -bug (scott)                 Linux: the Effect Presets pane was empty since 2026.17 (#7223)
+    -bug (dkulp)                 iPad - 3D objects (gridlines, terrain, mesh, image, ruler) stay in
+                                 the Default preview instead of a layout group that was lost on
+                                 reopen
+    -bug (dkulp)                 iPad - Faces and State effects could not switch to Timing Track;
+                                 the Source selector snapped back until a track was chosen
+    -bug (dkulp)                 iPad - Custom model node list showed wrong node and string numbers
+    -bug (dkulp)                 iPad - Crash in the media picker when an animated thumbnail is
+                                 reloaded while it is still cycling
+    -bug (dkulp)                 iPad - Opening a sequence with a large saved .fseq could be stopped
+                                 by iPadOS; the .fseq now loads in the background
+
+2026.19  October 23, 2026
+
+    -change (dkulp)              SuperStar import: Image Resizing now defaults to All, so pictures
+                                 scale with the rest of the imported effects on models of a
+                                 different size
+    -change (derwin12)           Removed the remaining nutcracker123.com links: the vendor and music
+                                 lists now come from GitHub, and Help > Forum (desktop and iPad)
+                                 opens the xLights board on the Falcon Christmas forum
+    -enh (dkulp)                 Bars: new "Custom" direction with an Angle slider (-180 to 180) to
+                                 move the bars in any direction
+    -enh (dkulp)                 Pictures effect can use SVG images, drawn sharp at the model's size
     -enh (dkulp)                 Palette and effect colour buttons preview the colour live while the
                                  colour picker is open, and Cancel restores the original
-    -bug (dkulp)                 macOS - Opening the system colour picker and clicking OK no longer
-                                 shifts the colour (it now opens in Generic RGB)
-    -bug (dkulp)                 Fix crash after using a property's "..." button (states, faces, submodels,
-                                 etc.) when the property grid was refreshed while its dialog was open
-    -bug (dkulp)                 macOS - Fall back to xLights' own temporary folder when the system one isn't
-                                 writable, so FPP Connect sequence uploads and downloads work
-    -bug (dkulp)                 FPP Connect: uploading the controller/cape configuration silently did nothing
-                                 for an Inactive controller whose IP is set to a hostname
-    -bug (nsxfreddy)             Models newly assigned to a PWM or serial (DMX) port on an auto-layout
-                                 controller no longer start one channel early
-    -enh (derwin12)              Layout Controllers tab: clicking a model in the preview switches to the
-                                 Models (or Groups) tab with that model selected
-    -enh (dkulp)                 Palette menu: new "Update Only Colors" applies just the palette colours to the
-                                 selected effects, leaving each effect's palette checkboxes as they were
-    -bug (dkulp)                 iPad - Update Palette now matches desktop: it copies only the colours and
-                                 checkboxes (unchecking slots too), keeping each effect's sparkles,
-                                 brightness and other colour settings
-    -enh (dkulp)                 "Promote to Base Show Folder" on models, groups, 3D objects and controllers
-                                 copies them (and what they depend on) into the base show folder and links them
-    -enh (dkulp)                 Automation: importSuperStar (all import dialog options, plus "replace" to
-                                 clear the model and its unused media first), clearModelEffects and
-                                 removeUnusedMedia, for re-importing after a model's size changes
-    -bug (dkulp)                 SuperStar import: effects that overlap on one SuperStar layer no longer
-                                 land behind other layers' effects, and re-importing no longer reuses the
-                                 old embedded images sized for the previous model
-    -change (dkulp)              SuperStar import: Image Resizing defaults to All so pictures scale with
-                                 the rest of the imported effects on models of a different size
-    -bug (dkulp)                 iPad - Remove Unused Media no longer drops media used only by submodel,
-                                 strand or node effects
-    -enh (dkulp)                 Bars: new "Custom" direction with an Angle slider (-180 to 180) to move
-                                 the bars in any direction
-    -enh (dkulp)                 LOR S5/S6 import: effects on LOR motion-row regions (strands, tiers,
-                                 columns) land on the matching part of the model, later LOR rows
-                                 draw on top, Single Block imports as Morph, embedded pictures and
-                                 GIFs are carried into the sequence, and starfield, moving shapes,
-                                 spin fade and simple shape effects are no longer dropped; imported
-                                 effects are packed onto as few layers as render the same
-    -enh (dkulp)                 Pictures effect can use SVG images, drawn sharp at the model's size
-    -enh (dkulp)                 LOR S5/S6 import: LOR sketch effects (singing faces, drawings) import
-                                 as embedded SVG pictures instead of empty Sketch effects
-    -enh (dkulp)                 LOR S5/S6 import: LOR custom motion rows (bows, outlines, arms,
-                                 stripes...) are listed as their own sources, prop/row, so they can be
-                                 mapped to submodels or groups instead of covering the whole model
-    -enh (dkulp)                 LOR S5/S6 import: singing faces get lip-sync timing tracks rebuilt from
-                                 their mouth shapes (one per voice), and each face can be mapped as a
-                                 whole onto a model to create a Faces effect driven by that track
-    -bug (dkulp)                 Automation: closexLights with force no longer stops at the "Save Effect
-                                 Preset changes?" prompt
-    -enh (dkulp)                 Automation: importS5Sequence imports a LOR .loredit with a mapping file
-                                 and/or auto map, without the mapping dialog
+    -enh (dkulp)                 Palette menu: new "Update Only Colors" applies just the palette
+                                 colours to the selected effects, leaving each effect's palette
+                                 checkboxes as they were
+    -enh (derwin12)              Find Possible Source Effects is available from any view; opening a
+                                 result for a model not in the current view switches to Master View
+    -enh (derwin12)              Tools > Generate Moving Head Effects adds white moving head effects
+                                 (section sweeps, chorus ping-pong, outro, dark pre-position links)
+                                 from bars and sections timing tracks
+    -enh (derwin12)              Windows: Stem separation adds Guitar and Piano stems (the 6-stem
+                                 model is downloaded the first time either is picked)
+    -enh (derwin12)              Faster renders for sequences with large models or groups set to
+                                 Render Disabled
+    -enh (dkulp)                 Import Effects: unsupported imported videos (e.g. AVI) can be
+                                 converted during the import instead of on the next open
+    -enh (dkulp)                 LOR S5/S6 import: effects on LOR motion-row regions (strands,
+                                 tiers, columns) land on the matching part of the model, later LOR
+                                 rows draw on top, Single Block imports as Morph, embedded pictures
+                                 and GIFs are carried into the sequence, and starfield, moving
+                                 shapes, spin fade and simple shape effects are no longer dropped;
+                                 imported effects use as few layers as possible
+    -enh (dkulp)                 LOR S5/S6 import: custom motion rows (bows, outlines, arms,
+                                 stripes...) are listed as their own sources so they can be mapped
+                                 to submodels or groups instead of covering the whole model
+    -enh (dkulp)                 LOR S5/S6 import: sketch effects (singing faces, drawings) import
+                                 as SVG pictures instead of empty Sketch effects
+    -enh (dkulp)                 LOR S5/S6 import: singing faces get lip-sync timing tracks built
+                                 from their mouth shapes (one per voice), and each face can be
+                                 mapped onto a model as a Faces effect driven by that track
+    -enh (heffneil)              The Faces, States and SubModels "Import From Model" pickers have a
+                                 filter box to narrow a long model list
+    -enh (derwin12)              Layout Controllers tab: clicking a model in the preview switches to
+                                 the Models (or Groups) tab with that model selected
+    -enh (dkulp)                 "Promote to Base Show Folder" on models, groups, 3D objects and
+                                 controllers copies them (and what they depend on) into the base
+                                 show folder and links them
+    -enh (heffneil)              Pin favorite show folders with a name in the Directories dialog and
+                                 switch to them from File > Favorite Show Folders
+    -enh (heffneil)              Batch Render shows a window with each sequence's result and time,
+                                 overall progress and time left, a Stop button, and Copy Results
+    -enh (heffneil)              FPP Connect upload window shows the current step and sequence, time
+                                 left, and a list of each finished step and sequence with per-
+                                 controller results (Keep Open)
+    -enh (derwin12)              FPP Connect remembers the Keep Open setting
+    -enh (dkulp)                 Controller Connection: "LOR Enhanced" protocol on FPP controllers'
+                                 serial ports. Models take a Unit ID and Start Pixel instead of a
+                                 channel, long strings carry on into the next unit ID, and uploading
+                                 configures FPP's LOR Enhanced output; Check Sequence flags two
+                                 models on the same pixels of a unit
+    -enh (dkulp)                 FPP string capes and hats: models can go on USB serial adapters
+                                 plugged into the controller (ttyUSB0-7, ttyACM0-3) as well as the
+                                 cape's own serial ports. Uploading turns off a serial output
+                                 xLights wrote earlier once its port has no models, and adapter
+                                 ports stay put when a reboot renumbers the adapters (on an FPP that
+                                 reports its serial devices)
+    -enh (dkulp)                 Automation: importSuperStar (with all import dialog options, plus
+                                 "replace" to clear the model and its unused media first),
+                                 clearModelEffects and removeUnusedMedia, for re-importing after a
+                                 model's size changes
+    -enh (dkulp)                 Automation: importS5Sequence imports a LOR .loredit with a mapping
+                                 file and/or auto map, without the mapping dialog
+    -enh (dkulp)                 iPad - Controller visualizer: drop a model on the top half of a row
+                                 to put it before that model, and Move to Front puts a model at the
+                                 head of its port
+    -bug (derwin12)              Some shaders rendered as random noise since 2026.13
+    -bug (dkulp)                 Shader effects on a buffer larger than the GPU texture limit now
+                                 show yellow instead of crashing
+    -bug (dkulp)                 Windows: fix Shader effect crashes with background shader rendering
+                                 enabled
+    -bug (derwin12)              Bars: the gradient no longer picks up extra hues (rainbow) when the
+                                 layer blending is anything other than Normal
+    -bug (dkulp)                 Windows/Linux: Bars gradient colours rendered on the GPU (Vulkan)
+                                 now match macOS and CPU rendering
+    -bug (derwin12)              Chroma Key no longer turns transparent areas of the layer black,
+                                 which hid the layers below when the effect didn't cover the whole
+                                 buffer (#7195)
+    -bug (derwin12)              Pictures: Loop Animated GIF and Suppress GIF Background are no
+                                 longer lost when copying and pasting the effect
+    -bug (derwin12)              Moving Head Adv: Position Zone colours and the zone indicator no
+                                 longer show in the preview when Enable Position Zones is off; the
+                                 indicator ring is now sized to the model base
+    -bug (derwin12)              Fix crash rendering a Butterfly effect whose Bkgrd Skip was saved
+                                 as 0
+    -bug (dkulp)                 Butterfly: fix crash (Intel Macs with AMD GPUs) and wrong output on
+                                 buffers more than 65535 pixels wide or high, e.g. Single Line on a
+                                 large matrix
+    -bug (dkulp)                 Fix crash rendering a Music effect that starts before the beginning
+                                 of the sequence
+    -bug (derwin12,dkulp)        Fix crash rendering a model group with a very large buffer (e.g.
+                                 Horizontal/Vertical Stack - Scaled on a big group); the buffer size
+                                 is now capped
+    -bug (derwin12)              Model groups whose models sit in a near-perfect row (e.g. a row of
+                                 floods) could build a giant render buffer and render very slowly
+    -bug (derwin12)              Fix crash when the render cache folder or its files are damaged
+    -bug (dkulp)                 Fix crash when a sequence starts rendering while it is still being
+                                 opened (e.g. after picking missing audio in the settings dialog)
+    -bug (derwin12)              Switching audio tracks while a sequence is playing now moves
+                                 playback to the new track instead of leaving the previous track
+                                 playing (#7188)
+    -bug (dkulp)                 macOS/iPad: fix crash closing a sequence or changing its audio
+                                 while another audio track was playing
+    -bug (derwin12)              Display Elements: Show All / Hide All / Hide Unused now stick for
+                                 timing tracks instead of going hidden again after editing a timing
+                                 track
+    -bug (derwin12)              Fix crash adding an Audio Tempo or Audio Chords timing track from
+                                 the Add Timing Track dialog
+    -bug (dkulp)                 Fix crash drawing the waveform after the selected effect was
+                                 deleted outside the grid (e.g. by an import)
+    -bug (dkulp)                 Fix crash clicking a Search result whose effect was deleted after
+                                 the search
+    -bug (dkulp)                 Fix crash dragging an effect from the toolbar over the Effect
+                                 Presets window
+    -bug (dkulp)                 Fix crash in the effect Assist panel after the effect's model was
+                                 changed in Layout
+    -bug (dkulp)                 Fix crash playing a model group after Replace Model in Layout
+    -bug (dkulp)                 macOS: picking a colour in the system colour picker and clicking OK
+                                 no longer shifts the colour
+    -bug (derwin12)              Fix crashes reported against 2026.18: FPP Connect with an invalid
+                                 reply, Falcon V4/V5 controllers whose status query times out,
+                                 controller discovery when FPP and DDP both answer from one IP,
+                                 HinksPix export of a damaged FSEQ, the Fire effect on oversized
+                                 buffers, loading a corrupt FSEQ, Check Sequence with effects on
+                                 models missing from the layout, dragging an effect after the timing
+                                 rows changed, playback/scrub after the previewed model was removed,
+                                 the 3D layout after switching show folders, the Video effect
+                                 preview, and the New Sequence wizard
+    -bug (dkulp)                 Package Sequence could leave out shader, video and other media
+                                 files used by effects added since the sequence was opened (e.g. by
+                                 Import Effects or paste)
+    -bug (dkulp)                 Import Effects: copied images, videos, shaders and faces are stored
+                                 show-relative, so the next open no longer reports them all as
+                                 relocated
+    -bug (derwin12)              Fix crash importing effects from a zip, or opening a sequence,
+                                 whose file names use old Windows/DOS accented characters
+    -bug (derwin12)              Fix crash opening a sequence whose media file name contains
+                                 characters Windows can't map
+    -bug (dkulp)                 Fix crash when a batch render or automation request closed the
+                                 sequence while the Import Effects dialog was open
+    -bug (dkulp)                 SuperStar import: effects that overlap on one SuperStar layer no
+                                 longer land behind other layers' effects, and re-importing no
+                                 longer reuses old images sized for the previous model
     -bug (dkulp)                 LOR S5/S6 import: effects with an Overlay mix no longer import
-                                 invisible or at half brightness, bars and spirals keep their
-                                 movement at LOR's speed, curtains finish with the effect, diagonal
-                                 bars, text colour, meteor colours and single-colour washes convert
-                                 correctly
-    -bug (dkulp)                 Output to Lights: changing the show folder or deleting a controller while auto-upload
-                                 controllers were being configured could crash
-    -bug (dkulp)                 Model groups that contain each other crashed the Layout tab. A group can no longer be
-                                 added to a group it already contains, and a layout saved with such a loop is repaired
-                                 (with a warning) when it loads
-    -bug (dkulp)                 macOS/iPad: closing a sequence or changing its audio while another audio track was
-                                 playing could crash in the audio engine
+                                 invisible or at half brightness, bars and spirals move at LOR's
+                                 speed, curtains finish with the effect, and diagonal bars, text
+                                 colour, meteor colours and single-colour washes convert correctly
+    -bug (dkulp)                 Convert: fix crash converting a LOR sequence whose channels exceed
+                                 the xLights controllers
+    -bug (derwin12)              Circle models with an Inner starting location and different layer
+                                 sizes put the outer layer's nodes on the inner ring
+    -bug (derwin12)              Multi-string Cube models showed every node on string 2 in the
+                                 wiring view and controller port highlighting (#7248)
+    -bug (derwin12)              Multi-layer arches from pre-2026 layouts lost their Zig-Zag Layers
+                                 setting when opened
+    -bug (derwin12)              Older DMX models from the vendor download library (and old shows)
+                                 failed to load with "Unknown Model Type: DMX"
+    -bug (dkulp)                 Fix crash loading a layout containing older DMX Moving Head 3D
+                                 models
+    -bug (derwin12)              Align Front/Back on boxed models (matrices, trees, etc.) uses the
+                                 pixels' actual depth, so flat models line up at the same depth
+    -bug (derwin12)              Model Sets can no longer mix base show folder models with the
+                                 show's own models; existing mixed Sets are held in place
+    -bug (derwin12)              Model previews (e.g. the Submodels node layout) could get stuck
+                                 panning with no mouse button held
+    -bug (DPattee)               Layout: Add Object is available on startup when the layout is
+                                 already in 3D on the Default preview
+    -bug (derwin12)              Terrain: grid points can be selected and raised/lowered again when
+                                 Edit Terrain is on (#7197)
+    -bug (dkulp)                 Model groups that contain each other crashed the Layout tab. A
+                                 group can no longer be added to a group it already contains, and a
+                                 layout saved with such a loop is repaired (with a warning) when it
+                                 loads
+    -bug (dkulp)                 Layout: fix crash selecting a model group whose name has
+                                 leading/trailing spaces
+    -bug (dkulp)                 Fix crash on Layout undo/redo
+    -bug (dkulp)                 Fix crash re-opening or changing the show folder with a model
+                                 selected in Layout
+    -bug (dkulp)                 Fix crash opening a show folder while the Layout 3D Objects list is
+                                 showing
+    -bug (dkulp)                 Fix crash after using a property's "..." button (states, faces,
+                                 submodels, etc.) when the property grid was refreshed while its
+                                 dialog was open
+    -bug (dkulp)                 Fix the app freezing (and iOS closing the iPad app) when a 3D mesh
+                                 or its textures are in iCloud but not downloaded yet; the mesh
+                                 appears once the download finishes
+    -bug (dkulp)                 Fix crash with a model whose start channel is "!Controller:0"
+    -bug (dkulp)                 Fix crash opening a show with an old networks file that has an
+                                 unknown network type
+    -bug (heffneil,dkulp)        Controller visualizer: moving a model to the front of its chain,
+                                 moving a multi-string model, or dropping a model on the header of
+                                 the port it already ends no longer breaks the port's chain
+    -bug (nsxfreddy)             Models newly assigned to a PWM or serial (DMX) port on an auto-
+                                 layout controller no longer start one channel early
+    -bug (scott)                 Controller Connection: changing an Ethernet controller's
+                                 Vendor/Model/Variant while using DDP, Twinkly, or a multi-universe
+                                 protocol (E1.31/Art-Net/KiNET/OPC) could shift its ID by one each
+                                 time
+    -bug (dkulp)                 Discover and FPP Connect could take minutes to start when several
+                                 controllers set by hostname weren't on the network
+    -bug (derwin12)              FPP Connect / controller discovery no longer asks for a password
+                                 when another local web server (e.g. AdGuard) answers on localhost,
+                                 and cancelling a password prompt no longer cuts discovery short
+    -bug (derwin12)              FPP Connect: an FPP advertising a stale 169.254.x.x address could
+                                 be reported as "not a supported FPP Instance" at its real IP
+    -bug (dkulp)                 FPP Connect: a sparse fseq already on a remote was re-uploaded on
+                                 every run when the remote's channel ranges ran past the end of the
+                                 sequence (or for effect sequences); progress bars now move only for
+                                 remotes that need a new file
+    -bug (dkulp)                 FPP Connect: uploading the controller/cape configuration silently
+                                 did nothing for an Inactive controller whose IP is set to a
+                                 hostname
+    -bug (derwin12)              FPP Connect: no longer crashes if the temporary sequence file for
+                                 an upload can't be created; the upload is stopped and the error
+                                 logged
+    -bug (dkulp)                 macOS: FPP Connect sequence uploads and downloads work when the
+                                 system temporary folder isn't writable
+    -bug (scott)                 FPP Connect: ESPixelStick uploads could fail with "Response Code:
+                                 0" and nothing written to the SD card; failed uploads are retried
+                                 once as an uncompressed zip in a form the controller can read
+                                 (#7120)
+    -bug (scott)                 FPP Connect: a configured, reachable controller (e.g. ESPixelStick)
+                                 could be missing from the instance list, and from Add FPP (#7120)
+    -bug (dkulp)                 ESPixelStick: fix crash uploading when the controller's input
+                                 configuration can't be read
+    -bug (dkulp)                 LOR output now behaves like FPP's: fixes channels above 256 getting
+                                 stuck, channels past unit 240 wrapping onto low units, units
+                                 dropping out while paused, and lag at low baud rates
+    -bug (dkulp)                 LOR Optimised: zero values in bank 0 could corrupt commands, and
+                                 All Off sent the wrong banks to every unit after the first
+    -bug (dkulp)                 LOR Optimised: fix crash when the controllers add up to more than
+                                 20480 channels or a unit has more than 1024 channels
+    -bug (dkulp)                 Output to Lights: fix crash changing the show folder or deleting a
+                                 controller while auto-upload controllers were being configured
+    -bug (derwin12,dkulp)        Videos the hardware decoder can't handle now switch to software
+                                 decoding for the rest of the session instead of retrying the
+                                 hardware decoder for every model
+    -bug (derwin12)              Very small videos (e.g. 70x80) decoded on NVIDIA hardware showed
+                                 squashed into a corner with gray padding
+    -bug (dkulp)                 Windows: videos the GPU's hardware decoder cannot handle (e.g.
+                                 larger than it supports) fall back to software decoding instead of
+                                 rendering black or not at all
+    -bug (dkulp)                 Windows: Video effects with Sample Spacing above 0 no longer render
+                                 black/garbled with hardware (DirectX11) video decoding
+    -bug (dkulp)                 Windows: ProRes/FFV1 videos no longer use Vulkan hardware decode,
+                                 which crashed on some AMD drivers
+    -bug (dkulp)                 Windows: fix crash when several Video effects open hardware-decoded
+                                 videos at once
+    -bug (dkulp)                 Windows: fix Vulkan crash after a Remote Desktop reconnect or
+                                 display change
+    -bug (dkulp)                 Automation: importXLightsSequence no longer opens message boxes;
+                                 warnings and errors are returned in the response
+    -bug (dkulp)                 Automation: closexLights with force no longer stops at the "Save
+                                 Effect Preset changes?" prompt
+    -bug (dkulp)                 iPad - Controller visualizer: moving a model keeps the rest of its
+                                 old chain in place, including after saving and reopening the show
+    -bug (dkulp)                 iPad - FPP Connect uploads outputs to inactive controllers set by
+                                 hostname, and finds configured controllers on other subnets without
+                                 typing their addresses in
+    -bug (dkulp)                 iPad - LOR S5 import no longer drops sources added with "Add
+                                 Additional"
+    -bug (dkulp)                 iPad - Find Possible Source Effects: opening a result for a model
+                                 not in the current view switches to Master View
+    -bug (dkulp)                 iPad - Update Palette now matches desktop: it copies only the
+                                 colours and checkboxes, keeping each effect's sparkles, brightness
+                                 and other colour settings
+    -bug (dkulp)                 iPad - Media Manager lists the media of just-imported effects
+                                 without reopening the sequence
+    -bug (dkulp)                 iPad - Remove Unused Media no longer drops media used only by
+                                 submodel, strand or node effects
+    -bug (dkulp)                 iPad - Switching audio tracks while a sequence is playing keeps
+                                 playing on the new track
+    -bug (dkulp)                 iPad - Smoother sequencer scrolling and redraws on large sequences;
+                                 the spectrogram strip also redraws after a low-memory purge
+    -bug (dkulp)                 iPad - Scrolling the sequencer no longer keeps the CPU busy
+                                 rebuilding every row heading
 
 2026.18  October 2, 2026
 

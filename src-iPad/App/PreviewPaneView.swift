@@ -44,6 +44,48 @@ final class PreviewStatus {
     }
 }
 
+/// Pans and zooms a preview's camera with a pinch.
+@MainActor
+struct CameraPinch {
+    private var scale: CGFloat = 1.0
+    private var centroid: CGPoint = .zero
+    private var touches = 0
+    private var active = false
+
+    /// While this is true a one-finger pan, which can go on once a second finger lands, must not move the camera too.
+    var ownsCamera: Bool { active && touches != 1 }
+
+    mutating func end() {
+        active = false
+    }
+
+    mutating func begin(_ recognizer: UIPinchGestureRecognizer) {
+        active = true
+        scale = recognizer.scale
+        centroid = recognizer.location(in: recognizer.view)
+        touches = recognizer.numberOfTouches
+    }
+
+    /// Pans and zooms the camera by what changed since the last call. False if that is nothing.
+    mutating func apply(_ recognizer: UIPinchGestureRecognizer, to bridge: XLMetalBridge) -> Bool {
+        // The centroid jumps when a finger goes down or lifts, so start again from there.
+        if recognizer.numberOfTouches != touches {
+            begin(recognizer)
+            return false
+        }
+        // One is a finger left behind; a trackpad pinch has none.
+        guard touches != 1, recognizer.scale > 0, scale > 0,
+              let size = recognizer.view?.bounds.size else { return false }
+        let now = recognizer.location(in: recognizer.view)
+        bridge.panCamera(byScreenDX: Float(now.x - centroid.x), dY: Float(now.y - centroid.y))
+        bridge.zoomCamera(byScale: Float(recognizer.scale / scale),
+                          dX: Float(now.x - size.width / 2),
+                          dY: Float(now.y - size.height / 2))
+        begin(recognizer)
+        return true
+    }
+}
+
 /// Shared preview pane — wraps an MTKView backed by an `XLMetalBridge` and
 /// routes gestures (pinch to zoom, drag to pan/orbit, double-tap to reset)
 /// through the bridge's PreviewCamera API. Both `HousePreviewView` and
@@ -224,6 +266,10 @@ struct PreviewPaneView: UIViewRepresentable {
                 bridge.setIs3D(settings.is3D)
                 uiView.setNeedsDisplay()
             }
+            if bridge.orthographic() != settings.orthographic {
+                bridge.setOrthographic(settings.orthographic)
+                uiView.setNeedsDisplay()
+            }
             if bridge.showViewObjects() != settings.showViewObjects {
                 bridge.setShowViewObjects(settings.showViewObjects)
                 uiView.setNeedsDisplay()
@@ -258,6 +304,21 @@ struct PreviewPaneView: UIViewRepresentable {
                 if context.coordinator.lastPushedExtras != extrasKey {
                     bridge.setExtraSelectedModels(Array(extras))
                     context.coordinator.lastPushedExtras = extrasKey
+                    uiView.setNeedsDisplay()
+                }
+                // Others in a live collaboration session: tint what they
+                // have selected (or open in an editor) in their colour.
+                var remote: [String: NSNumber] = [:]
+                for (name, mark) in viewModel.collab.layoutMarks {
+                    if mark.isLocked {
+                        remote[name] = NSNumber(value: mark.lockColor)
+                    } else if let first = mark.outlines.first {
+                        remote[name] = NSNumber(value: first)
+                    }
+                }
+                if context.coordinator.lastPushedRemoteSelection != remote {
+                    bridge.setRemoteLayoutSelection(remote)
+                    context.coordinator.lastPushedRemoteSelection = remote
                     uiView.setNeedsDisplay()
                 }
                 // J-6 — Group + ViewObject sidebar selection.
@@ -324,6 +385,13 @@ struct PreviewPaneView: UIViewRepresentable {
                     // No repaint needed — snap only affects future
                     // moves, not current rendered state.
                 }
+                if bridge.snapToModels() != settings.snapToModels {
+                    bridge.setSnapToModels(settings.snapToModels)
+                }
+                if bridge.showAlignGrid() != settings.showAlignGrid {
+                    bridge.setShowAlignGrid(settings.showAlignGrid)
+                    uiView.setNeedsDisplay()
+                }
                 if bridge.uniformModifier() != settings.uniformModifier {
                     bridge.setUniformModifier(settings.uniformModifier)
                 }
@@ -342,8 +410,17 @@ struct PreviewPaneView: UIViewRepresentable {
                     bridge.setShowZoneIndicator(settings.showZoneIndicator)
                     uiView.setNeedsDisplay()
                 }
+                if bridge.showViewCube() != settings.showViewCube {
+                    bridge.setShowViewCube(settings.showViewCube)
+                    uiView.setNeedsDisplay()
+                }
             }
         }
+
+        // Read so the pane is also redrawn, at a still playhead, when a render
+        // ends and while a full one fills in the frames.
+        _ = viewModel.renderedBackgroundsRevision
+        _ = viewModel.renderingPreviewRevision
 
         // The display link drives per-frame redraws. Keep it running not
         // just during full playback but also while the selection-scoped
@@ -355,6 +432,8 @@ struct PreviewPaneView: UIViewRepresentable {
                 context.coordinator.startDisplayLink(frameIntervalMS: viewModel.frameIntervalMS)
             }
         } else {
+            // Read so a seek or ruler drag while stopped redraws the pane.
+            _ = viewModel.playPositionMS
             context.coordinator.stopDisplayLink()
             uiView.setNeedsDisplay()
         }
@@ -384,6 +463,7 @@ struct PreviewPaneView: UIViewRepresentable {
         /// J-2 — true while a one-finger pan started on the
         /// LayoutEditor's selected model and is dragging the model
         /// rather than the camera. Set in .began, cleared in .ended.
+        var lastPushedRemoteSelection: [String: NSNumber] = [:]
         var draggingLayoutModel: Bool = false
         var layoutDragModelName: String? = nil
         /// J-13 — drag-to-move a selected view object. Mirrors
@@ -421,13 +501,12 @@ struct PreviewPaneView: UIViewRepresentable {
         // main-thread-only (set/invalidated from display-link lifecycle calls).
         nonisolated(unsafe) var displayLink: CADisplayLink?
         private var lastDrawnMS: Int = -1
+        /// Runs only while the camera turns to a tapped side of the view cube.
+        nonisolated(unsafe) private var viewCubeLink: CADisplayLink?
 
-        private var pinchStartZoom: Float = 1.0
-        private var panStartX: Float = 0
-        private var panStartY: Float = 0
-        private var pinchStartCentroid: CGPoint = .zero
+        private var cameraPinch = CameraPinch()
+        private var panLastTranslation: CGPoint = .zero
         private var orbitStartAngleX: Float = 0
-        private var orbitStartAngleY: Float = 0
         // nonisolated(unsafe): NSObjectProtocol isn't Sendable, but observers are
         // appended on the main thread during registerNotifications and only read
         // again in deinit.
@@ -476,8 +555,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        let z = min(max(b.cameraZoom() * step, 0.1), 50.0)
-                        b.setCameraZoom(z)
+                        b.zoomCamera(byScale: step, dX: 0, dY: 0)
                     }
                 }
             })
@@ -488,8 +566,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        let z = min(max(b.cameraZoom() / step, 0.1), 50.0)
-                        b.setCameraZoom(z)
+                        b.zoomCamera(byScale: 1 / step, dX: 0, dY: 0)
                     }
                 }
             })
@@ -500,7 +577,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        b.setCameraZoom(1.0)
+                        b.resetCameraZoom()
                     }
                 }
             })
@@ -619,6 +696,7 @@ struct PreviewPaneView: UIViewRepresentable {
             case "apply":
                 guard let n = name else { return }
                 _ = bridge.applyViewpointNamed(n, for: doc)
+                settings?.orthographic = bridge.orthographic()
                 mtkView?.setNeedsDisplay()
             case "save":
                 guard let n = name, !n.isEmpty else { return }
@@ -628,6 +706,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 _ = bridge.deleteViewpointNamed(n, for: doc)
             case "restore":
                 bridge.restoreDefaultViewpoint(for: doc)
+                settings?.orthographic = bridge.orthographic()
                 mtkView?.setNeedsDisplay()
             default:
                 return
@@ -699,8 +778,17 @@ struct PreviewPaneView: UIViewRepresentable {
         // while pinch/rotate are active, even with simultaneous-recognition
         // enabled. Pinch fires the moment two fingers touch, so the centroid
         // delta gives us reliable two-finger pan for free.
+        /// A live collaboration session waits for a drag, pinch or twist of
+        /// layout objects to end before it sends the change.
+        private func syncLayoutGesture() {
+            let active = draggingLayoutModel || draggingLayoutHandle >= 0 || draggingLayoutViewObject
+                || pinchingLayoutModel || twistingLayoutModel
+            viewModel?.document.setLayoutGestureActive(active)
+        }
+
         @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
             guard let bridge else { return }
+            defer { syncLayoutGesture() }
             switch recognizer.state {
             case .began:
                 // J-2 UX — pinch on the LayoutEditor's selected model body
@@ -744,10 +832,7 @@ struct PreviewPaneView: UIViewRepresentable {
                     }
                 }
                 if !pinchingLayoutModel {
-                    pinchStartZoom = bridge.cameraZoom()
-                    panStartX = bridge.cameraPanX()
-                    panStartY = bridge.cameraPanY()
-                    pinchStartCentroid = recognizer.location(in: mtkView)
+                    cameraPinch.begin(recognizer)
                 }
             case .changed:
                 if pinchingLayoutModel, let viewModel {
@@ -756,16 +841,10 @@ struct PreviewPaneView: UIViewRepresentable {
                     mtkView?.setNeedsDisplay()
                     return
                 }
-                let z = pinchStartZoom * Float(recognizer.scale)
-                bridge.setCameraZoom(min(max(z, 0.1), 50.0))
-
-                let loc = recognizer.location(in: mtkView)
-                let dx = Float(loc.x - pinchStartCentroid.x)
-                let dy = Float(loc.y - pinchStartCentroid.y)
-                bridge.setCameraPanX(panStartX + dx, panY: panStartY - dy)
-
+                guard cameraPinch.apply(recognizer, to: bridge) else { return }
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:
+                cameraPinch.end()
                 if pinchingLayoutModel {
                     bridge.endPinchScale()
                     if let name = pinchScaleModelName {
@@ -782,10 +861,58 @@ struct PreviewPaneView: UIViewRepresentable {
             }
         }
 
+        // MARK: - View cube
+
+        /// Side of the orientation cube under the gesture, nil when it is off the cube.
+        private func viewCubeSide(under recognizer: UIGestureRecognizer) -> Int? {
+            guard let bridge, let view = mtkView else { return nil }
+            let side = bridge.viewCubeSide(atScreenPoint: recognizer.location(in: view))
+            return side >= 0 ? side : nil
+        }
+
+        /// With `framingSelection` the camera also centres and fits what is selected.
+        private func turnToViewCubeSide(_ side: Int, framingSelection: Bool) {
+            // The cube turns under the pointer; the next hover lights the right side.
+            _ = bridge?.setViewCubeHighlight(-1)
+            if framingSelection, let viewModel {
+                bridge?.turn(toViewCubeSide: side, framingSelectionFor: viewModel.document)
+            } else {
+                bridge?.turn(toViewCubeSide: side)
+            }
+            viewCubeLink?.invalidate()
+            let link = CADisplayLink(target: self, selector: #selector(viewCubeLinkFired))
+            link.add(to: .main, forMode: .common)
+            viewCubeLink = link
+        }
+
+        @objc private func viewCubeLinkFired() {
+            if bridge?.stepViewCubeTurn() != true {
+                viewCubeLink?.invalidate()
+                viewCubeLink = nil
+            }
+            mtkView?.setNeedsDisplay()
+        }
+
         @objc func handleOneFingerPan(_ recognizer: UIPanGestureRecognizer) {
             guard let bridge else { return }
+            defer { syncLayoutGesture() }
             switch recognizer.state {
             case .began:
+                // A drag that starts on the view cube always orbits, whatever
+                // is behind it. By now the finger has already moved, so go
+                // back to where it touched down.
+                if let view = mtkView {
+                    let now = recognizer.location(in: view)
+                    let moved = recognizer.translation(in: view)
+                    let start = CGPoint(x: now.x - moved.x, y: now.y - moved.y)
+                    if bridge.viewCubeSide(atScreenPoint: start) >= 0 {
+                        draggingLayoutModel = false
+                        draggingLayoutHandle = -1
+                        draggingLayoutViewObject = false
+                        panLastTranslation = .zero
+                        return
+                    }
+                }
                 // J-3 (touch UX) — Add Model drag-to-size. If the
                 // user picked a type from the Add menu, the next
                 // drag creates the model at touch-down and sizes
@@ -854,6 +981,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 draggingLayoutModel = false
                 draggingLayoutHandle = -1
                 draggingLayoutViewObject = false
+                bridge.endSnap()
                 layoutDragViewObjectName = nil
                 // J-13 — drag-to-move a selected view object (2D
                 // only for now). Checked BEFORE the model path so
@@ -962,13 +1090,7 @@ struct PreviewPaneView: UIViewRepresentable {
                     }
                 }
                 if !draggingLayoutModel && draggingLayoutHandle < 0 && !draggingLayoutViewObject {
-                    if bridge.is3D() {
-                        orbitStartAngleX = bridge.cameraAngleX()
-                        orbitStartAngleY = bridge.cameraAngleY()
-                    } else {
-                        panStartX = bridge.cameraPanX()
-                        panStartY = bridge.cameraPanY()
-                    }
+                    panLastTranslation = .zero
                 }
             case .changed:
                 // J-13/J-15 — view-object body drag. Runs before
@@ -1039,18 +1161,22 @@ struct PreviewPaneView: UIViewRepresentable {
                     return
                 }
                 let t = recognizer.translation(in: mtkView)
+                let dx = Float(t.x - panLastTranslation.x)
+                let dy = Float(t.y - panLastTranslation.y)
+                panLastTranslation = t
+                if pinchingLayoutModel || cameraPinch.ownsCamera {
+                    return
+                }
                 if bridge.is3D() {
                     // 3D orbit: drag right -> rotate Y; drag down -> rotate X
-                    let ay = orbitStartAngleY + Float(t.x) * 0.4
-                    let ax = orbitStartAngleX + Float(t.y) * 0.4
-                    bridge.setCameraAngleX(ax, angleY: ay)
+                    bridge.offsetCameraAngleX(dy * 0.4, angleY: dx * 0.4)
                 } else {
-                    let px = panStartX + Float(t.x)
-                    let py = panStartY - Float(t.y)
-                    bridge.setCameraPanX(px, panY: py)
+                    bridge.panCamera(byScreenDX: dx, dY: dy)
                 }
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:
+                bridge.endSnap()
+                mtkView?.setNeedsDisplay()
                 if (draggingLayoutModel || draggingLayoutHandle >= 0),
                    let name = layoutDragModelName {
                     // Final summary refresh so the side panel sees
@@ -1098,6 +1224,7 @@ struct PreviewPaneView: UIViewRepresentable {
 
         @objc func handleRotate(_ recognizer: UIRotationGestureRecognizer) {
             guard let bridge else { return }
+            defer { syncLayoutGesture() }
             // UIRotationGestureRecognizer's sign is opposite of what feels right
             // for a "grab the house and turn it" gesture — rotating fingers
             // clockwise returns a positive rotation, but the camera yaw needs
@@ -1176,6 +1303,10 @@ struct PreviewPaneView: UIViewRepresentable {
         }
 
         @objc func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: recognizer.modifierFlags.contains(.alternate))
+                return
+            }
             bridge?.resetCamera()
             mtkView?.setNeedsDisplay()
         }
@@ -1190,6 +1321,10 @@ struct PreviewPaneView: UIViewRepresentable {
                   let viewModel,
                   let bridge,
                   let view = mtkView else { return }
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: true)
+                return
+            }
             let point = recognizer.location(in: view)
             guard let info = bridge.inspectHandle(
                 atScreenPoint: point,
@@ -1390,10 +1525,15 @@ struct PreviewPaneView: UIViewRepresentable {
             case .began, .changed:
                 let point = recognizer.location(in: view)
                 let size = view.bounds.size
-                let changed = bridge.setHoveredHandleAtScreenPoint(
-                    point, viewSize: size, for: viewModel.document)
+                let side = bridge.viewCubeSide(atScreenPoint: point)
+                if bridge.setViewCubeHighlight(side) { view.setNeedsDisplay() }
+                let changed = side >= 0
+                    ? bridge.clearHoveredHandle(for: viewModel.document)
+                    : bridge.setHoveredHandleAtScreenPoint(
+                        point, viewSize: size, for: viewModel.document)
                 if changed { view.setNeedsDisplay() }
             case .ended, .cancelled, .failed:
+                if bridge.setViewCubeHighlight(-1) { view.setNeedsDisplay() }
                 if bridge.clearHoveredHandle(for: viewModel.document) {
                     view.setNeedsDisplay()
                 }
@@ -1408,6 +1548,10 @@ struct PreviewPaneView: UIViewRepresentable {
         /// handler is preview-name gated). 3D mode currently bails
         /// (full ray-cast hit testing lands with the gizmo work).
         @objc func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+            if let side = viewCubeSide(under: recognizer) {
+                turnToViewCubeSide(side, framingSelection: recognizer.modifierFlags.contains(.alternate))
+                return
+            }
             // Color Dropper (desktop View ▸ Windows ▸ Color Dropper).
             // When dropper mode is armed, a tap on ANY preview samples
             // the node colour under the touch and pushes it to recent
@@ -1504,6 +1648,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 }
                 if let names = importedNames,
                    let primary = names.first {
+                    viewModel.layoutImportNotice = bridge.lastImportNameChangesMessage
                     viewModel.layoutPendingImportPath = nil
                     viewModel.layoutPendingImportTargetGroup = nil
                     viewModel.layoutPendingImportGdtfMode = nil
@@ -1713,6 +1858,11 @@ struct PreviewPaneView: UIViewRepresentable {
         func draw(in view: MTKView) {
             guard let viewModel, let bridge else { return }
             bridge.drawModels(for: viewModel.document, atMS: Int32(viewModel.playPositionMS), pointSize: 2.0)
+            if bridge.modelsWereBusy() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+                    view?.setNeedsDisplay()
+                }
+            }
             // Post the bridge's diagnostic state to the host so the
             // overlay banner can decide whether to surface a message.
             // Cheap (two property reads) and the @Observable update
@@ -1728,6 +1878,7 @@ struct PreviewPaneView: UIViewRepresentable {
             // @MainActor stopDisplayLink() method. Invalidate directly.
             displayLink?.invalidate()
             displayLink = nil
+            viewCubeLink?.invalidate()
             for obs in notificationObservers {
                 NotificationCenter.default.removeObserver(obs)
             }

@@ -143,6 +143,7 @@ void CustomModel::SetCustomBackground(std::string background)
         delete it.second;
     }
     _bkg_images.clear();
+    _bkg_loads.reset();
 }
 
 void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
@@ -155,7 +156,8 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
         xlTexture* texture = _bkg_images[preview->getName()];
         if (texture == nullptr) {
             xlImage img;
-            if (img.LoadFromFile(_custom_background)) {
+            _bkg_loads = img.LoadFromFile(_custom_background);
+            if (*_bkg_loads) {
                 texture = ctx->createTexture(img, GetName() + "_bkg", true);
                 _bkg_images[preview->getName()] = texture;
             }
@@ -179,6 +181,7 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
             va->AddVertex(cx + hw, cy - hh, bkgZ, 1.0f, 1.0f);
             va->AddVertex(cx + hw, cy + hh, bkgZ, 1.0f, 0.0f);
             GetModelScreenLocation().PrepareToDraw(is_3d, allowSelected);
+            PreparePreviewMotion(is_3d, allowSelected, preview);
             uint8_t alpha = (uint8_t)std::lround((100 - _bkg_transparency) * 255.0 / 100.0);
             solidProgram->addStep([=, this](xlGraphicsContext* ctx) {
                 ctx->PushMatrix();
@@ -194,6 +197,42 @@ void CustomModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext
     }
     Model::DisplayModelOnWindow(preview, ctx, solidProgram, transparentProgram, is_3d,
                                 color, allowSelected, wiring, highlightFirst, highlightpixel, boundingBox);
+}
+
+bool CustomModel::IsDrawnInLayoutPreview() const
+{
+    // An inactive model still shows its background picture
+    return IsActive() || ShowsBackground();
+}
+
+bool CustomModel::ShowsBackground() const
+{
+    if (_bkg_transparency >= 100 || _custom_background.empty() || !FileExists(_custom_background)) {
+        return false;
+    }
+    if (!_bkg_loads) {
+        xlImage img;
+        _bkg_loads = img.LoadFromFile(_custom_background);
+    }
+    return *_bkg_loads;
+}
+
+void CustomModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
+{
+    if (!ShowsBackground()) {
+        return;
+    }
+    // The background picture, where DisplayModelOnWindow draws it
+    const float hw = (GetModelScreenLocation().GetRenderWi() / 2.0f) * _bkg_scale / 100.0f;
+    const float hh = (GetModelScreenLocation().GetRenderHt() / 2.0f) * _bkg_scale / 100.0f;
+    const float bkgZ = -((float)(_depth - 1) / 2.0f) - 0.5f;
+    for (float x : { -hw, hw }) {
+        for (float y : { -hh, hh }) {
+            glm::vec3 p(x - 0.5f, y - 0.5f, bkgZ);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
+        }
+    }
 }
 
 void CustomModel::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
@@ -265,12 +304,10 @@ void CustomModel::DisplayEffectOnWindow(IModelPreview* preview, double pointSize
 bool CustomModel::CleanupFileLocations(RenderContext* ctx)
 {
     bool rc = false;
-    if (FileExists(_custom_background)) {
-        if (!ctx->IsInShowFolder(_custom_background)) {
-            _custom_background = ctx->MoveToShowFolder(_custom_background, std::string(1, std::filesystem::path::preferred_separator) + "Images");
-            Setup();
-            rc = true;
-        }
+    if (!ctx->IsInShowFolder(_custom_background) && FileExists(_custom_background)) {
+        _custom_background = ctx->MoveToShowFolder(_custom_background, std::string(1, std::filesystem::path::preferred_separator) + "Images");
+        Setup();
+        rc = true;
     }
 
     return Model::CleanupFileLocations(ctx) || rc;
@@ -298,12 +335,24 @@ std::list<std::string> CustomModel::GetFileReferences()
 
 void CustomModel::SetNumStrings(int strings)
 {
-    _strings = strings;
+    _strings = std::max(1, strings);
+}
+
+// The base split, of the highest node number instead of the number of nodes: the same with no unused node numbers
+static int EvenSplitStartNode(int x, int strings, int maxNode)
+{
+    int maxval = std::max(maxNode, 1);
+    if (x <= 0) {
+        return 1;
+    }
+    return std::min((int)(x * ((float)maxval / (float)std::max(strings, 1)) + 1), maxval);
 }
 
 void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
 {
     int maxval = GetCustomMaxChannel();
+    // the base class asks each string's length (PlacedStringLength), which would scan the grid each time
+    _placingMaxNode = maxval;
     // fix NumberOfStrings
     if (SingleNode) {
         NumberOfStrings = maxval;
@@ -325,17 +374,22 @@ void CustomModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, 
         for (int i = 0; i < _strings; i++) {
             int node = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
             if (node == 0) {
-                node = ((ChannelsPerString * i) / GetNodeChannelCount(StringType)) + 1;
+                node = EvenSplitStartNode(i, _strings, maxval);
             }
             if (node > maxval) node = maxval;
             stringStartChan[i] = (StartChannel - 1) + (node - 1) * GetNodeChannelCount(StringType);
         }
     }
+    _placingMaxNode = 0;
 }
 
 int CustomModel::NodesPerString() const
 {
     int nodes = GetChanCount() / std::max(GetChanCountPerNode(), 1);
+    // The channel span includes whatever lies between strings on different controllers
+    if (_hasIndivChans && _strings > 1 && !SingleNode) {
+        nodes = GetCustomMaxChannel();
+    }
 
     int ts = GetSmartTs();
     if (ts <= 1) {
@@ -386,7 +440,9 @@ void CustomModel::GetBufferSize(const std::string& tp, const std::string& camera
     else if (StartsWith(type, "Per Preview") || type == "Single Line" || type == "As Pixel" ||
         type == "Horizontal Per Strand" || type == "Vertical Per Strand" ||
         type == "Horizontal Per Model/Strand" || type == "Vertical Per Model/Strand") {
+        // Model::GetBufferSize applies the transform itself
         Model::GetBufferSize(type, camera, transform, BufferWi, BufferHi, stagger);
+        return;
     }
     else if (type == "Stacked X Horizontally") {
         BufferHi = height;
@@ -425,8 +481,8 @@ void CustomModel::GetBufferSize(const std::string& tp, const std::string& camera
         BufferHi = height;
     }
     else if (type == "Unique X and Y X") {
-        BufferWi = height * width;
-        BufferHi = depth * width;
+        BufferWi = width * depth;
+        BufferHi = height * width;
     }
     else if (type == "Unique X and Y Y") {
         BufferWi = width * height;
@@ -453,7 +509,16 @@ void CustomModel::InitRenderBufferNodes(const std::string& tp, const std::string
     assert(width > 0 && height > 0 && depth > 0);
 
     int startNodeSize = Nodes.size();
-    Model::InitRenderBufferNodes(type, camera, transform, Nodes, BufferWi, BufferHi, stagger);
+    const int firstNode = startNodeSize;
+    // The layouts below replace the base layout's coordinates, so they are
+    // built untransformed and the transform is applied to the result.
+    const bool baseLayout = (SingleChannel || SingleNode) ? !IsMultiCoordsPerNode()
+                                                          : (StartsWith(type, "Per Preview") || type == "Single Line" || type == "As Pixel" ||
+                                                             StartsWith(type, "Horizontal Per ") || StartsWith(type, "Vertical Per "));
+    Model::InitRenderBufferNodes(type, camera, baseLayout ? transform : "None", Nodes, BufferWi, BufferHi, stagger);
+    if (baseLayout) {
+        return;
+    }
 
     if ((SingleChannel || SingleNode) && IsMultiCoordsPerNode()) {
         // I am not 100% about this change but it makes sense to me
@@ -471,18 +536,11 @@ void CustomModel::InitRenderBufferNodes(const std::string& tp, const std::string
             x++;
             startNodeSize++;
         }
-        return;
-    }
-    else if (SingleChannel || SingleNode) {
-        return;
-    }
-
-    if (StartsWith(type, "Per Preview") || type == "Single Line" || type == "As Pixel" ||
-        StartsWith(type, "Horizontal Per ") || StartsWith(type, "Vertical Per ")) {
+        ApplyTransform(transform, Nodes, BufferWi, BufferHi, firstNode);
         return;
     }
 
-    GetBufferSize(type, camera, transform, BufferWi, BufferHi, stagger);
+    GetBufferSize(type, camera, "None", BufferWi, BufferHi, stagger);
     if (type == "Stacked X Horizontally") {
         for (auto n = 0; n < (int)Nodes.size(); n++) {
             auto loc = FindNode(n, _locations);
@@ -560,12 +618,13 @@ void CustomModel::InitRenderBufferNodes(const std::string& tp, const std::string
         for (size_t n = 0; n < Nodes.size(); n++) {
             auto loc = FindNode(n, _locations);
             Nodes[n]->Coords[0].bufX = std::get<2>(loc) + std::get<0>(loc) * width;
-            Nodes[n]->Coords[0].bufY = std::get<1>(loc) + (height - std::get<1>(loc) - 1) * height;
+            Nodes[n]->Coords[0].bufY = height - std::get<1>(loc) - 1 + std::get<0>(loc) * height;
         }
     }
     else {
         assert(false);
     }
+    ApplyTransform(transform, Nodes, BufferWi, BufferHi, firstNode);
 }
 
 int CustomModel::GetCustomMaxChannel() const
@@ -587,6 +646,71 @@ int CustomModel::GetCustomMaxChannel() const
         ++layer;
     }
     return maxval;
+}
+
+int CustomModel::ComputeStringStartNode(int x) const
+{
+    return EvenSplitStartNode(x, _strings, GetCustomMaxChannel());
+}
+
+// One-based first node of each string: its Start Node, or an even split of the highest node number
+std::vector<int> CustomModel::GetStringStartNodes() const
+{
+    return GetStringStartNodes(GetCustomMaxChannel());
+}
+
+std::vector<int> CustomModel::GetStringStartNodes(int maxNode) const
+{
+    int strings = std::max(_strings, 1);
+    int maxval = std::max(maxNode, 1);
+    std::vector<int> starts(strings);
+    for (int i = 0; i < strings; i++) {
+        int node = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
+        if (node <= 0) {
+            node = EvenSplitStartNode(i, strings, maxval);
+        }
+        starts[i] = std::min(node, maxval);
+    }
+    return starts;
+}
+
+// Every node was placed by its number from the lowest string start channel. Only strings whose start channel
+// resolves count: one that doesn't says nothing about where the strings were.
+bool CustomModel::GetPackedStringStarts(std::vector<int32_t>& starts, int& fromString) const
+{
+    if (_strings <= 1 || (int)stringStartChan.size() < _strings) {
+        return false;
+    }
+    fromString = -1;
+    for (int i = 0; i < _strings; ++i) {
+        if (StringStartResolved(i) && (fromString < 0 || stringStartChan[i] < stringStartChan[fromString])) {
+            fromString = i;
+        }
+    }
+    if (fromString < 0) {
+        fromString = 0;
+    }
+    int maxval = GetCustomMaxChannel();
+    std::vector<int> startNodes = GetStringStartNodes(maxval);
+    int cpn = GetChanCountPerNode();
+    starts.clear();
+    for (int i = 0; i < _strings; ++i) {
+        if (StringNodeCount(startNodes, i, maxval) == 0) {
+            starts.push_back(-1);
+        } else {
+            starts.push_back(stringStartChan[fromString] + (StringFirstNode(startNodes, i) - 1) * cpn);
+        }
+    }
+    return true;
+}
+
+int CustomModel::PlacedStringLength(int x) const
+{
+    if (_strings <= 1) {
+        return -1;
+    }
+    int maxval = _placingMaxNode > 0 ? _placingMaxNode : GetCustomMaxChannel();
+    return StringNodeCount(GetStringStartNodes(maxval), x, maxval);
 }
 
 std::string CustomModel::CustomModelToCompressed(const std::string& customModel)
@@ -704,6 +828,18 @@ void CustomModel::InitCustomMatrix() {
         firstStartChan = std::min(it, firstStartChan);
     }
 
+    // With individual start channels a string can sit anywhere (even on another controller),
+    // so each node is placed from its own string's start channel
+    _stringStartNodes = GetStringStartNodes(maxval);
+    std::vector<int> stringStartNodes;
+    std::vector<int> stringFirstNodes;
+    if (_hasIndivChans && _strings > 1 && !IsSavedBeforeIndivStringsPlaced() && (int)stringStartChan.size() >= _strings) {
+        stringStartNodes = _stringStartNodes;
+        for (int i = 0; i < (int)stringStartNodes.size(); i++) {
+            stringFirstNodes.push_back(StringFirstNode(stringStartNodes, i));
+        }
+    }
+
     int cpn = -1;
 
     // now populate the nodes
@@ -724,13 +860,12 @@ void CustomModel::InitCustomMatrix() {
                         if (cpn == -1) {
                             cpn = GetChanCountPerNode();
                         }
-                        Nodes.back()->ActChan = firstStartChan + idx * cpn;
-                        if (idx < (int)nodeNames.size() && !nodeNames[idx].empty()) {
-                            Nodes.back()->SetName(nodeNames[idx]);
+                        if (!stringStartNodes.empty()) {
+                            int str = StringOwningNode(stringStartNodes, c);
+                            Nodes.back()->ActChan = stringStartChan[str] + (c - stringFirstNodes[str]) * cpn;
                         } else {
-                            Nodes.back()->SetName("Node " + std::to_string(idx + 1));
+                            Nodes.back()->ActChan = firstStartChan + idx * cpn;
                         }
-
                         Nodes.back()->AddBufCoord(layer * ((float)width) + col, ((float)height) - row - 1);
                         auto& cc = Nodes[nodemap[idx]]->Coords.back();
                         cc.screenX = (float)col - centerCol;
@@ -760,11 +895,7 @@ void CustomModel::InitCustomMatrix() {
         }
     }
 
-    for (size_t x = 0; x < Nodes.size(); x++) {
-        if (Nodes[x]->GetName().empty()) {
-            Nodes[x]->SetName(GetNodeName(Nodes[x]->StringNum));
-        }
-    }
+    ApplyNodeNames();
 
     // we have 2 sources of truth for the width, height and depth but we take the parm settings rather than the data
     //SetBufferSize(height, width * depth);
@@ -780,21 +911,29 @@ int CustomModel::GetCustomNodeStringNumber(int node) const
         return 1;
     }
 
-    int stringStart = -1;
-    int string = -1;
-    for (int i = 0; i < _strings; i++) {
-        int startNode = 1;
-        if (_hasIndivNodes) {
-            startNode = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : ComputeStringStartNode(i);
+    // Called per node when highlighting a string, so use the start nodes the nodes were placed with
+    // rather than scanning the grid again
+    if ((int)_stringStartNodes.size() == _strings) {
+        return StringOwningNode(_stringStartNodes, node) + 1;
+    }
+    return StringOwningNode(GetStringStartNodes(), node) + 1;
+}
+
+size_t CustomModel::GetNodeNameSlots() const
+{
+    return (size_t)std::max(GetCustomMaxChannel(), 0);
+}
+
+void CustomModel::ApplyNodeNames()
+{
+    for (auto& node : Nodes) {
+        const size_t idx = node->StringNum;
+        if (idx < nodeNames.size() && !nodeNames[idx].empty()) {
+            node->SetName(nodeNames[idx]);
         } else {
-            startNode = ComputeStringStartNode(i);
-        }
-        if (node >= startNode && startNode >= stringStart) {
-            string = i;
-            stringStart = startNode;
+            node->SetName("Node " + std::to_string(idx + 1));
         }
     }
-    return string + 1;
 }
 
 std::string CustomModel::GetNodeName(size_t x, bool def) const {
@@ -835,7 +974,7 @@ std::list<std::string> CustomModel::CheckModelSettings()
     if (_strings > 1 && _hasIndivNodes) {
         bool oneFound = false;
         std::vector<int> prevStart;
-        int nodes = GetChanCount() / std::max(GetChanCountPerNode(), 1);
+        int nodes = GetCustomMaxChannel();
         for (int i = 0; i < _strings; i++) {
             nm = StartNodeAttrName(i);
             auto val = (i < (int)_indivStartNodes.size()) ? _indivStartNodes[i] : 0;
@@ -930,6 +1069,11 @@ int CustomModel::NodesPerString(int string) const
 {
     if (_strings == 1) {
         return NodesPerString();
+    }
+
+    // Start channels on different controllers say nothing about a string's length, so count its nodes
+    if (_hasIndivChans) {
+        return PlacedStringLength(string);
     }
 
     int32_t lowestStartChannel = 2000000000;

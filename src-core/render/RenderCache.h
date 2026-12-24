@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <string>
 #include <list>
 #include <map>
@@ -124,4 +125,9 @@ class RenderCache
         bool IsEffectOkForCaching(const SettingsMap& settings) const;
         bool UseMMap() const;
         void SetMaximumSizeMB(size_t mb);
+
+        // Tests only: called at these points so a test can run a purge exactly
+        // where a race would land. Unset in the apps.
+        enum class TestPoint { MatchUnlocked, BeforeCacheLock, PurgeDeleting };
+        std::function<void(TestPoint)> _testHook;
 };

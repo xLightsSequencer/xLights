@@ -36,6 +36,8 @@ public:
     
     const Material& GetMaterial(int idx) const { return materials[idx]; }
     
+    // False for an empty or damaged file, whose bounds below are inside out.
+    bool HasBounds() const { return xMax >= xMin && yMax >= yMin && zMax >= zMin; }
     float GetXMin() const { return xMin; }
     float GetYMin() const { return yMin; }
     float GetZMin() const { return zMin; }
@@ -86,6 +88,8 @@ protected:
 class xlMeshFilePrefetch {
 public:
     bool Ready(const std::string& objFile);
+    // The last file asked for never arrived; Ready() tries it again after a while.
+    bool Failed() const;
 
 private:
     std::string _file;

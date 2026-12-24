@@ -831,7 +831,10 @@ bool GifWriteFrame( GifWriter* writer, const uint8_t* image, uint32_t width, uin
     const uint8_t* oldImage = writer->firstFrame? NULL : writer->oldImage;
     writer->firstFrame = false;
 
-    GifPalette pal;
+    // xLights local patch: zero-init. GifSplitPalette skips empty subtrees, so
+    // a frame with fewer colors than palette slots left the unused slots as
+    // stack garbage, which GifWritePalette wrote into the file.
+    GifPalette pal{};
     GifMakePalette((dither? NULL : oldImage), image, width, height, bitDepth, dither, &pal);
 
     if(dither)

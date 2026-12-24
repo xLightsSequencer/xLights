@@ -5,6 +5,8 @@
 #include "../../utils/Parallel.h"
 #include "../../utils/UtilFunctions.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <thread>
 
 #if !TARGET_OS_IPHONE
@@ -80,6 +82,7 @@ static id<MTLBuffer> newMetalBuffer(NSUInteger length, MTLResourceOptions option
 MetalPixelBufferComputeData::MetalPixelBufferComputeData() {
     sparkleBuffer = nil;
     tmpBufferBlend = nil;
+    blendReadback = nil;
 }
 
 bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels) {
@@ -138,11 +141,23 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
             pixelBuffer->sparkles = static_cast<uint16_t*>(sparkleBuffer.contents);
         }
     }
+    const bool privateScratch = MetalComputeUtilities::INSTANCE.privateBlendScratch;
     if (tmpBufferBlend == nil) {
         int len = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * sizeof(uint32_t);
-        tmpBufferBlend = newMetalBuffer(len, MTLResourceStorageModeShared,
+        if (privateScratch) {
+            // No blend has completed on this pixel buffer yet, so nothing (no
+            // deferred node colours) points into an older readback buffer.
+            blendReadback = newMetalBuffer(len, MTLResourceStorageModeShared,
+                                           pixelBuffer->GetModelName() + "-BlendReadback");
+            if (blendReadback == nil) {
+                return false;
+            }
+            memset(blendReadback.contents, 0, len);
+        }
+        tmpBufferBlend = newMetalBuffer(len, privateScratch ? MTLResourceStorageModePrivate : MTLResourceStorageModeShared,
                                         pixelBuffer->GetModelName() + "-BlendBuffer");
         if (tmpBufferBlend == nil) {
+            blendReadback = nil;
             return false;
         }
         // Must start zeroed, matching the CPU path's std::vector scratch: a
@@ -150,7 +165,11 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
         // are all empty) writes nothing into this buffer yet still publishes
         // it via the saveToPixels scatter and the node copy-back.
         // newBufferWithLength: does not guarantee zeroed contents.
-        memset(tmpBufferBlend.contents, 0, len);
+        if (privateScratch) {
+            blendAccumNeedsZero = true;
+        } else {
+            memset(tmpBufferBlend.contents, 0, len);
+        }
     }
     MetalRenderBufferComputeData *slRMRB = MetalRenderBufferComputeData::getMetalRenderBufferComputeData(&pixelBuffer->layers[saveLayer]->buffer);
     if (!slRMRB) {
@@ -163,8 +182,18 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
     if (commandBuffer == nil) {
         return false;
     }
+    // A canvas pre-load of a layer other than 0 reads only the pixels
+    // PutColors writes, so a private accumulator is not copied back for it.
+    const bool readback = privateScratch && !(saveToPixels && saveLayer != 0);
+    const bool zeroAccum = blendAccumNeedsZero;
 
     @autoreleasepool {
+        if (zeroAccum) {
+            id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+            [blit setLabel:@"BlendAccumZero"];
+            [blit fillBuffer:tmpBufferBlend range:NSMakeRange(0, tmpBufferBlend.length) value:0];
+            [blit endEncoding];
+        }
         // first load the pixel data into the buffers for blending on each layer
         for (int l = validLayers.size() - 1; l >= 0; --l) {
             if (validLayers[l]) {
@@ -364,7 +393,8 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
                               threadsPerThreadgroup:threadsPerThreadgroup];
                     [computeEncoder endEncoding];
                 } else {
-                    if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0) {
+                    // Average applies the fade itself, as the layer's weight in the mix
+                    if (!layer->buffer.allowAlpha && layer->fadeFactor != 1.0 && layer->mixType != MixTypes::Mix_Average) {
                         // need to fade the first here as we're not mixing anything
                         id<MTLComputeCommandEncoder> computeEncoder = [commandBuffer computeCommandEncoder];
                         [computeEncoder setComputePipelineState:MetalComputeUtilities::INSTANCE.nonAlphaFadeFunction];
@@ -382,6 +412,10 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
                     }
                     
                     id<MTLComputeCommandEncoder> computeEncoder = [commandBuffer computeCommandEncoder];
+                    if (layer->mixType == MixTypes::Mix_Average && layer->buffer.allowAlpha) {
+                        // Average does not fade a layer drawn with its own alpha channel
+                        data.fadeFactor = 1.0;
+                    }
                     auto &f = MetalComputeUtilities::INSTANCE.blendFunctions[layer->mixType];
                     data.mixTypeData = f->mixTypeData;
     
@@ -459,6 +493,13 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
                       threadsPerThreadgroup:threadsPerThreadgroup];
             [computeEncoder endEncoding];
         }
+        if (readback) {
+            id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+            [blit setLabel:@"BlendReadback"];
+            [blit copyFromBuffer:tmpBufferBlend sourceOffset:0 toBuffer:blendReadback destinationOffset:0
+                            size:std::min(tmpBufferBlend.length, blendReadback.length)];
+            [blit endEncoding];
+        }
     }
     slRMRB->commit();
     
@@ -470,7 +511,15 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
             GPURenderUtils::waitForRenderCompletion(&pixelBuffer->layers[ii]->buffer);
         }
     }
-    slRMRB->waitForCompletion();
+    // A command buffer that ended in an error (GPU fault, timeout) left the
+    // accumulator partly written or holding the previous blend.  Let the CPU
+    // blend this frame; a zero fill it carried is still owed.
+    if (!slRMRB->waitForCompletion()) {
+        return false;
+    }
+    if (zeroAccum) {
+        blendAccumNeedsZero = false;
+    }
 
     // XL_BLENDSUM=1: dump per-layer node-color and final blend checksums to
     // stderr so two runs can be diffed to the first divergent blend stage.
@@ -481,21 +530,60 @@ bool MetalPixelBufferComputeData::doBlendLayers(PixelBufferClass *pixelBuffer, i
             for (size_t i = 0; i < n; i++) { h ^= d[i]; h *= 1099511628211ULL; }
             return h;
         };
-        for (int l = validLayers.size() - 1; l >= 0; --l) {
-            if (!validLayers[l]) continue;
-            MetalRenderBufferComputeData *layerCD = MetalRenderBufferComputeData::getMetalRenderBufferComputeData(&pixelBuffer->layers[l]->buffer);
-            id<MTLBuffer> bb = (layerCD != nullptr) ? layerCD->getBlendBuffer() : nil;
-            if (bb == nil) continue;
-            fprintf(stderr, "BSUM f=%d m=%s l=%d h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l,
-                    (unsigned long long)fnv((const uint8_t*)bb.contents, pixelBuffer->layers[l]->buffer.GetNodeCount() * 4));
+        // Private buffers have no CPU mapping: copy them to a shared one first.
+        auto hostBytes = [privateScratch](id<MTLBuffer> b) -> id<MTLBuffer> {
+            if (!privateScratch) {
+                return b;
+            }
+            id<MTLBuffer> staging = newMetalBuffer(b.length, MTLResourceStorageModeShared, "BlendSumStaging");
+            id<MTLCommandBuffer> scb = [MetalComputeUtilities::INSTANCE.commandQueue commandBuffer];
+            if (staging == nil || scb == nil) {
+                return nil;
+            }
+            id<MTLBlitCommandEncoder> blit = [scb blitCommandEncoder];
+            [blit copyFromBuffer:b sourceOffset:0 toBuffer:staging destinationOffset:0 size:b.length];
+            [blit endEncoding];
+            [scb commit];
+            [scb waitUntilCompleted];
+            return scb.status == MTLCommandBufferStatusCompleted ? staging : nil;
+        };
+        @autoreleasepool {
+            for (int l = validLayers.size() - 1; l >= 0; --l) {
+                if (!validLayers[l]) continue;
+                MetalRenderBufferComputeData *layerCD = MetalRenderBufferComputeData::getMetalRenderBufferComputeData(&pixelBuffer->layers[l]->buffer);
+                id<MTLBuffer> bb = (layerCD != nullptr) ? layerCD->getBlendBuffer() : nil;
+                if (bb == nil) continue;
+                id<MTLBuffer> hb = hostBytes(bb);
+                if (hb == nil) {
+                    fprintf(stderr, "BSUM f=%d m=%s l=%d h=unavailable\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l);
+                    continue;
+                }
+                fprintf(stderr, "BSUM f=%d m=%s l=%d h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(), l,
+                        (unsigned long long)fnv((const uint8_t*)hb.contents, pixelBuffer->layers[l]->buffer.GetNodeCount() * 4));
+            }
+            id<MTLBuffer> fb = readback ? blendReadback : hostBytes(tmpBufferBlend);
+            if (fb == nil) {
+                fprintf(stderr, "BSUM f=%d m=%s l=FINAL h=unavailable\n", effectPeriod, pixelBuffer->GetModelName().c_str());
+            } else {
+                fprintf(stderr, "BSUM f=%d m=%s l=FINAL h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(),
+                        (unsigned long long)fnv((const uint8_t*)fb.contents, pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * 4));
+            }
         }
-        fprintf(stderr, "BSUM f=%d m=%s l=FINAL h=%016llx\n", effectPeriod, pixelBuffer->GetModelName().c_str(),
-                (unsigned long long)fnv((const uint8_t*)tmpBufferBlend.contents, pixelBuffer->layers[saveLayer]->buffer.GetNodeCount() * 4));
     }
 
-    xlColor *colors = (xlColor*)(tmpBufferBlend.contents);
+    // A canvas pre-load of a layer other than 0 only needs the pixels written
+    // above; nothing reads that layer's node colours (see RenderBuffer::Nodes).
+    if (saveToPixels && saveLayer != 0) {
+        return true;
+    }
+    xlColor *colors = (xlColor*)(privateScratch ? blendReadback.contents : tmpBufferBlend.contents);
     int nc = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
     auto &nodes = pixelBuffer->layers[saveLayer]->buffer.Nodes;
+    // Output map: hand the final colours to GetColors instead of copying them
+    // through the node objects (see PixelBufferClass::DeferNodeColors).
+    if (saveLayer == 0 && !saveToPixels && pixelBuffer->DeferNodeColors(colors, (size_t)nc)) {
+        return true;
+    }
     // Deliberately serial.  SetColor is a few byte writes, so a parallel_for
     // here costs more in pool dispatch (job alloc, queue lock, CV wait) than
     // the copy itself - measured 2-7% slower across sequences on the GPU path,
@@ -776,6 +864,31 @@ id<MTLCommandBuffer> MetalRenderBufferComputeData::getCommandBuffer(const std::s
     cbTag.note(postfix);
     return commandBuffer;
 }
+bool MetalRenderBufferComputeData::encodeEffect(id<MTLCommandBuffer> cb, id<MTLComputePipelineState> fn, NSString *label,
+                                                const std::function<void(id<MTLComputeCommandEncoder>)> &encode) {
+    id<MTLComputeCommandEncoder> encoder = [cb computeCommandEncoder];
+    if (encoder == nil) {
+        abortCommandBuffer();
+        return false;
+    }
+    [encoder setLabel:label];
+    [encoder setComputePipelineState:fn];
+    encode(encoder);
+    [encoder endEncoding];
+    GPURenderUtils::NoteEffect();
+    return true;
+}
+void MetalRenderBufferComputeData::dispatch1D(id<MTLComputeCommandEncoder> encoder, id<MTLComputePipelineState> fn, NSInteger count) {
+    NSInteger threads = std::min(count, (NSInteger)fn.maxTotalThreadsPerThreadgroup);
+    [encoder dispatchThreads:MTLSizeMake(count, 1, 1)
+       threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
+}
+void MetalRenderBufferComputeData::dispatch2D(id<MTLComputeCommandEncoder> encoder, id<MTLComputePipelineState> fn, NSInteger width, NSInteger height) {
+    int w = fn.threadExecutionWidth;
+    int h = fn.maxTotalThreadsPerThreadgroup / w;
+    [encoder dispatchThreads:MTLSizeMake(width, height, 1)
+       threadsPerThreadgroup:MTLSizeMake(w, h, 1)];
+}
 void MetalRenderBufferComputeData::abortCommandBuffer() {
     @autoreleasepool {
         cbTag.reset();
@@ -798,7 +911,8 @@ id<MTLBuffer> MetalRenderBufferComputeData::allocBuffer(NSUInteger length, MTLRe
 id<MTLBuffer> MetalRenderBufferComputeData::getBlendBuffer() {
     if (blendBuffer == nil) {
         int len = renderBuffer->GetNodeCount() * sizeof(uint32_t);
-        blendBuffer = allocBuffer(len, MTLResourceStorageModeShared,
+        // Written and read only by the blend kernels.
+        blendBuffer = allocBuffer(len, MetalComputeUtilities::INSTANCE.privateBlendScratch ? MTLResourceStorageModePrivate : MTLResourceStorageModeShared,
                                   renderBuffer->GetModelName() + "-WorkBuffer" + std::to_string(layer));
     }
     return blendBuffer;
@@ -1092,32 +1206,25 @@ void MetalRenderBufferComputeData::commit() {
 }
 
 
-void MetalRenderBufferComputeData::waitForCompletion() {
+bool MetalRenderBufferComputeData::waitForCompletion() {
+    bool ok = true;
     if (commandBuffer != nil) {
         @autoreleasepool {
             commit();
-#ifdef DEBUG
-            [commandBuffer waitUntilScheduled];
-            MTLCommandBufferStatus status = [commandBuffer status];
-            int cnt = 0;
-            while (status < MTLCommandBufferStatusCompleted && cnt++ < 250) {
-                std::this_thread::sleep_for(std::chrono::microseconds(10));
-                status = [commandBuffer status];
-            }
-            if (@available(macOS 11.0, *)) {
-                NSError *error = [commandBuffer error];
-                if (error != nil) {
-                    // A GPU fault here silently corrupts the frame, so it has to
-                    // reach the log - it used to only printf to stdout.
-                    spdlog::error("Metal command buffer failed: code {} ({})",
-                                  (int)error.code,
-                                  error.localizedDescription ? error.localizedDescription.UTF8String : "no description");
+            [commandBuffer waitUntilCompleted];
+            if ([commandBuffer status] == MTLCommandBufferStatusError) {
+                ok = false;
+                // A GPU fault silently corrupts the frame unless the caller
+                // falls back, so it has to reach the log in every build.
+                static std::atomic<long> failures{0};
+                long n = ++failures;
+                if ((n & (n - 1)) == 0) { // powers of two, avoid log spam
+                    NSError *error = [commandBuffer error];
+                    spdlog::error("Metal command buffer failed: code {} ({}). Failure {}.",
+                                  error != nil ? (int)error.code : 0,
+                                  error != nil && error.localizedDescription ? error.localizedDescription.UTF8String : "no description", n);
                 }
             }
-            [commandBuffer waitUntilCompleted];
-#else
-            [commandBuffer waitUntilCompleted];
-#endif
             if (cbTag.armed()) {
                 // GPUStartTime/GPUEndTime are only meaningful once the buffer has
                 // completed, which is exactly here.  This is the GPU's execution
@@ -1131,6 +1238,7 @@ void MetalRenderBufferComputeData::waitForCompletion() {
             --commandBufferCount;
         }
     }
+    return ok;
 }
 bool MetalRenderBufferComputeData::blur(int radius) {
     if ((renderBuffer->BufferHt < (radius * 2))
@@ -1261,6 +1369,11 @@ bool MetalRenderBufferComputeData::rotoZoom(GPURenderUtils::RotoZoomSettings &se
         // Smallish buffer, overhead of sending to GPU will be more than the gain
         return false;
     }
+    // The Z claim key orders every (pixel, sub-sample) write, so it must fit an int.
+    int q = std::max(1, (int)settings.zoomquality);
+    if ((int64_t)renderBuffer->BufferWi * renderBuffer->BufferHt * q * q > INT32_MAX) {
+        return false;
+    }
     
     RotoZoomData data;
     data.width = renderBuffer->BufferWi;
@@ -1276,6 +1389,15 @@ bool MetalRenderBufferComputeData::rotoZoom(GPURenderUtils::RotoZoomSettings &se
     data.zoomquality = settings.zoomquality;
     data.pivotpointx = settings.pivotpointx;
     data.pivotpointy = settings.pivotpointy;
+    data.xsine = settings.xsine;
+    data.xpivotPx = settings.xpivotPx;
+    data.ysine = settings.ysine;
+    data.ypivotPx = settings.ypivotPx;
+    data.zcos = settings.zcos;
+    data.zsin = settings.zsin;
+    data.zxoff = settings.zxoff;
+    data.zyoff = settings.zyoff;
+    data.zinc = settings.zinc;
     
     id<MTLBuffer> bufferResult = getPixelBuffer();
     if (bufferResult == nil) {
@@ -1501,10 +1623,25 @@ MetalComputeUtilities::MetalComputeUtilities() {
     if (device == nil) {
         device = MTLCreateSystemDefaultDevice();
     }
+    if (device == nil) {
+        status = "Metal: no device";
+        return;
+    }
+    std::string name = device.name ? [device.name UTF8String] : "?";
+    // The kernels don't use argument buffers; tier 1 is a proxy for older Intel/AMD
+    // and A11/A12 GPUs. Every Apple-silicon Mac GPU is tier 2, so on arm64 macOS
+    // tier 1 only means a VM's paravirtual device (e.g. Xcode Cloud CI), so allow it there.
+#if TARGET_OS_IPHONE || !defined(__arm64__)
     if (device.argumentBuffersSupport == MTLArgumentBuffersTier1) {
+        status = "Metal: '" + name + "' only has tier 1 argument buffers; compute disabled";
         device = nil;
         return;
     }
+#endif
+
+    // XL_METAL_PRIVATE_BLEND=1 takes the discrete-GPU blend path on unified
+    // memory too, so it can be tested on Apple silicon.
+    privateBlendScratch = !device.hasUnifiedMemory || getenv("XL_METAL_PRIVATE_BLEND") != nullptr;
 
     if ([device supportsFamily:MTLGPUFamilyApple10]) {
         maxTextureSize = 32768; // A19/M5 and later (per Metal Feature Set Tables, Feb 2026)
@@ -1520,6 +1657,8 @@ MetalComputeUtilities::MetalComputeUtilities() {
     NSString *libraryFile = [[NSBundle mainBundle] pathForResource:@"EffectComputeFunctions" ofType:@"metallib"];
     if (!libraryFile) {
         NSLog(@"Library file error");
+        status = "Metal: '" + name + "', but EffectComputeFunctions.metallib is not in " +
+                 std::string([[[NSBundle mainBundle] bundlePath] UTF8String]) + "; compute disabled";
         return;
     }
     
@@ -1527,12 +1666,15 @@ MetalComputeUtilities::MetalComputeUtilities() {
     library = [device newLibraryWithURL:libraryURL error:&libraryError];
     if (!library) {
         NSLog(@"Library error: %@", libraryError);
+        status = "Metal: '" + name + "', but EffectComputeFunctions.metallib did not load (" +
+                 std::string(libraryError ? [[libraryError localizedDescription] UTF8String] : "?") + "); compute disabled";
         return;
     }
     [library setLabel:@"EffectComputeFunctionsLibrary"];
     
     commandQueue = [device newCommandQueueWithMaxCommandBufferCount:MAX_COMMANDBUFFER_COUNT];
     if (!commandQueue) {
+        status = "Metal: '" + name + "', but no command queue; compute disabled";
         return;
     }
     [commandQueue setLabel:@"MetalEffectCommandQueue"];
@@ -1540,6 +1682,7 @@ MetalComputeUtilities::MetalComputeUtilities() {
     printf("CommandQueue: %p\n", (__bridge void*)commandQueue);
 #endif
     enabled = true;
+    status = "Metal: '" + name + "'";
 
     // Sweepable without a rebuild so the GPU/CPU break-even can be compared
     // against the other backends (see the Vulkan side).

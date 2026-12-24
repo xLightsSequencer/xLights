@@ -62,10 +62,14 @@ public:
 
     // Encode float PCM to an audio file (format determined by filename extension).
     // left/right are normalized float samples. sampleRate is the output rate.
+    // metadata: tags to write (title, artist, album...), usually the source file's.
+    // bitRate: the encoder's bit rate, or 0 for the default.
     virtual bool EncodeToFile(const std::vector<float>& left,
                               const std::vector<float>& right,
                               size_t sampleRate,
-                              const std::string& filename) = 0;
+                              const std::string& filename,
+                              const std::map<std::string, std::string>& metadata = {},
+                              long bitRate = 0) = 0;
 
     // Get the length of an audio file in bytes without fully decoding it.
     virtual size_t GetAudioFileLength(const std::string& filename) = 0;

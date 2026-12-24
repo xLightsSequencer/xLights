@@ -10,6 +10,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 #include <glm/glm.hpp>
 #include "../../graphics/tiny_obj_loader.h"
@@ -32,6 +36,10 @@ public:
     void Init(BaseObject* base, bool set_size);
     bool GetExists(BaseObject* base, xlGraphicsContext *ctx);
     bool HasObjFile() const { return !_objFile.empty(); }
+    // Its file is still downloading, so a later draw will load it.
+    bool IsWaitingForFile() const;
+    // The corners of the box around what Draw draws with nothing moved, once the mesh is loaded.
+    void AppendCorners(std::vector<glm::vec3>& points) const;
 
     void Draw(BaseObject* base, IModelPreview* preview, xlGraphicsProgram *sprogram, xlGraphicsProgram *tprogram,
             glm::mat4& base_matrix, glm::mat4& motion_matrix,
@@ -48,6 +56,7 @@ public:
     float GetWidth() const { return width; }
     float GetHeight() const { return height; }
     float GetDepth() const { return depth; }
+    float GetMinY() const { return min_y; }
     void SetHalfHeight() { half_height = 0.5f; }
 
     std::string GetName() const { return base_name; }
@@ -72,6 +81,7 @@ public:
     void SetRenderDepth(float d) { render_depth = d; }
 
     void SetRenderScaling(float s);
+    float GetRenderScaling() const { return rscale; }
     void SetMeshOnly(bool val) { mesh_only = val; }
     void SetBrightness(float bright) { brightness = bright; }
 
@@ -98,6 +108,7 @@ private:
     float width = 1.0f;
     float height = 1.0f;
     float depth = 1.0f;
+    float min_y = 0.0f;
     float render_width = 1.0f;
     float render_height = 1.0f;
     float render_depth = 1.0f;
@@ -111,6 +122,7 @@ private:
     std::string color_name;
     xlColor new_color = xlBLACK;
     xlColor last_color = xlBLACK;
+    bool color_applied = false;
     float offset_x = 0.0f;
     float offset_y = 0.0f;
     float offset_z = 0.0f;
@@ -124,8 +136,9 @@ private:
     float rscale = 1.0f;
     std::string base_name;
 
-    float bmin[3] = { 0.0, 0.0, 0.0 };
-    float bmax[3] = { 0.0, 0.0, 0.0 };
+    // The OBJ's own box, which needn't be centred; none until a usable file is loaded
+    std::optional<std::pair<glm::vec3, glm::vec3>> obj_bounds;
+    bool waiting_for_file = false;
 
     Mesh* link = nullptr;
     std::unique_ptr<xlMesh> mesh3d {nullptr};

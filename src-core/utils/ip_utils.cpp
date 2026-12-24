@@ -29,6 +29,7 @@
 #include <netdb.h>
 #include <sys/socket.h>
 #include <ifaddrs.h>
+#include <unistd.h>
 #endif
 
 #include <map>
@@ -37,7 +38,20 @@
 namespace ip_utils
 {
     static std::map<std::string, std::string> __resolvedIPMap;
+    // When each hostname last failed to resolve. A failed mDNS lookup costs ~5s, and one
+    // discovery/FPP Connect pass looks the same unreachable hostname up several times.
+    static std::map<std::string, std::chrono::steady_clock::time_point> __failedResolveMap;
+    static constexpr std::chrono::seconds FAILED_RESOLVE_TTL{ 60 };
     static std::mutex __resolvedIPMapLock;
+
+    static void RecordResolveResult(const std::string& ip, const std::string& r) {
+        __resolvedIPMap[ip] = r;
+        if (r == ip) {
+            __failedResolveMap[ip] = std::chrono::steady_clock::now();
+        } else {
+            __failedResolveMap.erase(ip);
+        }
+    }
 
     namespace {
         bool ResolveHostnameToIP(const std::string& host, std::string& outIp) {
@@ -101,7 +115,7 @@ namespace ip_utils
         }
 
         const std::string ips = Trim(ip);
-        static const std::regex hostAddr(R"(^([a-zA-Z0-9\-]+)(\.?)([a-zA-Z0-9\-]{2,})$)");
+        static const std::regex hostAddr(R"(^(?=.{2,}$)(?![0-9]+(\.[0-9]+)+$)[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)*$)");
         if (std::regex_match(ips, hostAddr)) {
             return true;
         }
@@ -111,7 +125,7 @@ namespace ip_utils
 
     bool IsValidHostname(const std::string& ip) {
         const std::string ips = Trim(ip);
-        static const std::regex hostAddr(R"(^([a-zA-Z0-9\-]+)(\.?)([a-zA-Z0-9\-]{2,})$)");
+        static const std::regex hostAddr(R"(^(?=.{2,}$)(?![0-9]+(\.[0-9]+)+$)[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)*$)");
         return std::regex_match(ips, hostAddr);
     }
 
@@ -172,6 +186,10 @@ namespace ip_utils
             if (it != __resolvedIPMap.end() && !it->second.empty() && it->second != ip) {
                 return it->second;
             }
+            auto f = __failedResolveMap.find(ip);
+            if (f != __failedResolveMap.end() && std::chrono::steady_clock::now() - f->second < FAILED_RESOLVE_TTL) {
+                return ip;
+            }
         }
         std::string r;
         auto resolveStart = std::chrono::steady_clock::now();
@@ -190,7 +208,7 @@ namespace ip_utils
             r = ip;
         }
         std::unique_lock<std::mutex> lock(__resolvedIPMapLock);
-        __resolvedIPMap[ip] = r;
+        RecordResolveResult(ip, r);
         return r;
     }
 
@@ -244,7 +262,7 @@ namespace ip_utils
             }
             func(ip4Addr);
             std::unique_lock<std::mutex> lock(__resolvedIPMapLock);
-            __resolvedIPMap[ip] = ip4Addr;
+            RecordResolveResult(ip, ip4Addr);
             lock.unlock();
         }
         std::string ip;
@@ -357,6 +375,95 @@ namespace ip_utils
         return false;
     }
 
+    std::string GetLocalIPv4Netmask(const std::string& ip) {
+        if (ip.empty()) {
+            return "";
+        }
+#ifdef _WIN32
+        std::string res;
+        ULONG ulOutBufLen = 0;
+        if (GetAdaptersInfo(nullptr, &ulOutBufLen) != ERROR_BUFFER_OVERFLOW || ulOutBufLen == 0) {
+            return res;
+        }
+        PIP_ADAPTER_INFO pAdapterInfo = (IP_ADAPTER_INFO*)malloc(ulOutBufLen);
+        if (pAdapterInfo == nullptr) {
+            return res;
+        }
+        if (GetAdaptersInfo(pAdapterInfo, &ulOutBufLen) == NO_ERROR) {
+            for (auto pAdapter = pAdapterInfo; pAdapter != nullptr && res.empty(); pAdapter = pAdapter->Next) {
+                for (auto a = &pAdapter->IpAddressList; a != nullptr; a = a->Next) {
+                    if (ip == a->IpAddress.String) {
+                        res = a->IpMask.String;
+                        break;
+                    }
+                }
+            }
+        }
+        free(pAdapterInfo);
+        return res;
+#else
+        std::string res;
+        struct ifaddrs* interfaces = nullptr;
+        if (getifaddrs(&interfaces) != 0) {
+            return res;
+        }
+        for (auto tmp = interfaces; tmp != nullptr; tmp = tmp->ifa_next) {
+            if (tmp->ifa_addr == nullptr || tmp->ifa_netmask == nullptr || tmp->ifa_addr->sa_family != AF_INET) {
+                continue;
+            }
+            char addr[INET_ADDRSTRLEN];
+            char mask[INET_ADDRSTRLEN];
+            if (inet_ntop(AF_INET, &((struct sockaddr_in*)tmp->ifa_addr)->sin_addr, addr, sizeof(addr)) != nullptr && ip == addr &&
+                inet_ntop(AF_INET, &((struct sockaddr_in*)tmp->ifa_netmask)->sin_addr, mask, sizeof(mask)) != nullptr) {
+                res = mask;
+                break;
+            }
+        }
+        freeifaddrs(interfaces);
+        return res;
+#endif
+    }
+
+    std::string GetBroadcastSourceIP() {
+        // Connecting a UDP socket sends nothing; it only makes the OS pick the route, and with
+        // it the source address, that a send to the broadcast address would use.
+        std::string res;
+#ifdef _WIN32
+        SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s == INVALID_SOCKET) {
+            return res;
+        }
+#else
+        int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s < 0) {
+            return res;
+        }
+#endif
+        const int on = 1;
+        setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&on), sizeof(on));
+        struct sockaddr_in dst;
+        memset(&dst, 0, sizeof(dst));
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(9);
+        dst.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+        if (connect(s, reinterpret_cast<struct sockaddr*>(&dst), sizeof(dst)) == 0) {
+            struct sockaddr_in local;
+            memset(&local, 0, sizeof(local));
+            socklen_t len = sizeof(local);
+            char buf[INET_ADDRSTRLEN];
+            if (getsockname(s, reinterpret_cast<struct sockaddr*>(&local), &len) == 0 && local.sin_addr.s_addr != 0 &&
+                inet_ntop(AF_INET, &local.sin_addr, buf, sizeof(buf)) != nullptr) {
+                res = buf;
+            }
+        }
+#ifdef _WIN32
+        closesocket(s);
+#else
+        close(s);
+#endif
+        return res;
+    }
+
     bool IsInSameSubnet(const std::string& ip1, const std::string& ip2, const std::string& mask) {
         if (ip1 == "" || ip2 == "" || mask == "")
             return false;
@@ -370,5 +477,49 @@ namespace ip_utils
             return false;
 
         return (a1.s_addr & m.s_addr) == (a2.s_addr & m.s_addr);
+    }
+
+    static std::mutex webPortsLock;
+    static std::map<std::string, int> webPorts;
+
+    bool SetWebPort(const std::string& host, int port) {
+        if (host.empty()) {
+            return false;
+        }
+        if (port <= 0 || port > 65535) {
+            port = 80;
+        }
+        std::lock_guard<std::mutex> lock(webPortsLock);
+        auto it = webPorts.find(host);
+        if (port == 80) {
+            if (it == webPorts.end()) {
+                return false;
+            }
+            webPorts.erase(it);
+            return true;
+        }
+        if (it != webPorts.end() && it->second == port) {
+            return false;
+        }
+        webPorts[host] = port;
+        return true;
+    }
+
+    int GetWebPort(const std::string& host) {
+        std::lock_guard<std::mutex> lock(webPortsLock);
+        auto it = webPorts.find(host);
+        return it == webPorts.end() ? 80 : it->second;
+    }
+
+    std::string WebHost(const std::string& host, int port) {
+        std::string h = IsIPv6(host) ? "[" + host + "]" : host;
+        if (port > 0 && port != 80 && port <= 65535) {
+            h += ":" + std::to_string(port);
+        }
+        return h;
+    }
+
+    std::string WebHost(const std::string& host) {
+        return WebHost(host, GetWebPort(host));
     }
 };

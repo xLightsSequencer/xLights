@@ -30,6 +30,7 @@
 #include <wx/font.h>
 #include <wx/graphics.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -396,21 +397,33 @@ void wxTextDrawingContext::GetTextExtent(const std::string& msg, double* width, 
 
 void wxTextDrawingContext::GetTextExtents(const std::string& msg, std::vector<double>& extents) {
     wxString wmsg = wxString::FromUTF8(msg);
+    std::vector<double> perUnit;
     if (gc != nullptr) {
         wxArrayDouble wxExtents;
         gc->GetPartialTextExtents(wmsg, wxExtents);
-        extents.resize(wxExtents.size());
-        for (size_t x = 0; x < wxExtents.size(); x++) {
-            extents[x] = wxExtents[x];
+        for (size_t x = 0; x < wxExtents.size(); x++) perUnit.push_back(wxExtents[x]);
+    } else {
+        wxArrayInt sizes;
+        dc->GetPartialTextExtents(wmsg, sizes);
+        for (size_t x = 0; x < sizes.size(); x++) perUnit.push_back(sizes[x]);
+    }
+    // wx reports one entry per wxString character; callers index by code point.
+    // The two only differ where wxString holds UTF-16 (Windows): keep just the
+    // entry ending each surrogate pair there. UTF-8 builds (macOS, Linux) count
+    // code points already, and their wc_str() is a temporary copy.
+    extents.clear();
+    size_t len = std::min(perUnit.size(), wmsg.length());
+#if wxUSE_UNICODE_WCHAR && SIZEOF_WCHAR_T == 2
+    const wchar_t* w = wmsg.wc_str();
+    for (size_t x = 0; x < len; x++) {
+        if (x + 1 < len && w[x] >= 0xD800 && w[x] <= 0xDBFF && w[x + 1] >= 0xDC00 && w[x + 1] <= 0xDFFF) {
+            continue;
         }
-        return;
+        extents.push_back(perUnit[x]);
     }
-    wxArrayInt sizes;
-    dc->GetPartialTextExtents(wmsg, sizes);
-    extents.resize(sizes.size());
-    for (size_t x = 0; x < sizes.size(); x++) {
-        extents[x] = sizes[x];
-    }
+#else
+    extents.assign(perUnit.begin(), perUnit.begin() + len);
+#endif
 }
 
 // ---------------------------------------------------------------------------

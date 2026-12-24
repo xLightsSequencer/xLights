@@ -19,7 +19,7 @@ The Script Runner Dialog allows the user to run [Lua](http://www.lua.org/manual/
 
 | Name             | Input Parameters Types           | Return Types | Description                                 |
 | ---------------- | -------------------------------- | ------------ | ------------------------------------------- |
-| RunCommand       | string command, table parameters | table        | Calls xlDo Automation Command               |
+| RunCommand       | string command, table parameters | table        | Calls xlDo Automation Command; values may be strings, numbers or true/false |
 | PromptSequences  |                                  | table        | Opens GUI to Select Sequence Files          |
 | ShowMessage      | string message                   |              | Opens MessageBox with message               |
 | PromptString     | string message                   | table        | Opens Text Entry Dialog for User Entry      |

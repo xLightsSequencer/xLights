@@ -61,6 +61,8 @@ void LabelModel::InitModel()
     Nodes[0]->Coords[0].screenX = -0.5f;
     Nodes[0]->Coords[0].screenY = -0.5f;
     Nodes[0]->Coords[0].screenZ = -0.5f;
+    Nodes[0]->Coords[0].bufX = 0;
+    Nodes[0]->Coords[0].bufY = 0;
     Nodes[0]->AddBufCoord(0, 0);
     Nodes[0]->Coords[1].screenX = 0.5f;
     Nodes[0]->Coords[1].screenY = 0.5f;
@@ -127,6 +129,7 @@ void LabelModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
                                       float *boundingBox)
 {
     GetModelScreenLocation().PrepareToDraw(is_3d, allowSelected);
+    PreparePreviewMotion(is_3d, allowSelected, preview);
     GetModelScreenLocation().UpdateBoundingBox(Nodes);
 
     if (!_labelText.empty()) {
@@ -176,6 +179,23 @@ void LabelModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
             GetModelScreenLocation().DrawHandles(transparentProgram, preview->GetCameraZoomForHandles(), preview->GetHandleScale(), Highlighted(), IsFromBase());
         } else {
             GetModelScreenLocation().DrawHandles(transparentProgram, preview->GetCameraZoomForHandles(), preview->GetHandleScale(), IsFromBase());
+        }
+    }
+}
+
+void LabelModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
+{
+    if (_labelText.empty()) {
+        return;
+    }
+    // The text is as high as the model's box but can be much wider.
+    const xlFontInfo& font = xlFontInfo::FindFont(std::max(8, std::min(_fontSize, 40)));
+    const float halfW = font.widthOf(_labelText, (float)font.getSize()) / 2.0f;
+    for (float x : { -halfW, halfW }) {
+        for (float y : { -0.5f, 0.5f }) {
+            glm::vec3 p(x, y, 0.0f);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
         }
     }
 }

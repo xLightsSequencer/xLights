@@ -11,13 +11,19 @@
  **************************************************************/
 
 #include "../Model.h"
+#include "DmxChannelNode.h"
 
+#include <algorithm>
 #include <memory>
 class DmxBeamAbility;
 class DmxColorAbility;
 class DmxDimmerAbility;
+class DmxOpticsAbility;
+class DmxGoboAbility;
+class DmxPrismAbility;
 class DmxPresetAbility;
 class DmxShutterAbility;
+class Mesh;
 
 class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
 {
@@ -44,6 +50,12 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] DmxShutterAbility* GetShutterAbility() const { return shutter_ability.get(); }
         [[nodiscard]] bool HasDimmerAbility() const { return nullptr != dimmer_ability ; }
         [[nodiscard]] DmxDimmerAbility* GetDimmerAbility() const { return dimmer_ability.get(); }
+        [[nodiscard]] bool HasOpticsAbility() const { return nullptr != optics_ability; }
+        [[nodiscard]] DmxOpticsAbility* GetOpticsAbility() const { return optics_ability.get(); }
+        [[nodiscard]] bool HasGoboAbility() const { return nullptr != gobo_ability; }
+        [[nodiscard]] DmxGoboAbility* GetGoboAbility() const { return gobo_ability.get(); }
+        [[nodiscard]] bool HasPrismAbility() const { return nullptr != prism_ability; }
+        [[nodiscard]] DmxPrismAbility* GetPrismAbility() const { return prism_ability.get(); }
         void InitColorAbility(int type);
 
         virtual void EnableFixedChannels(xlColorVector& pixelVector) const;
@@ -54,8 +66,10 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         virtual bool IsDMXModel() const override { return true; }
 
         [[nodiscard]] int GetDmxChannelCount() const { return _dmxChannelCount; }
-        void SetDmxChannelCount(int val) { _dmxChannelCount = val; }
+        void SetDmxChannelCount(int val) { _dmxChannelCount = std::max(0, val); }
         virtual std::list<std::string> CheckModelSettings() override;
+        [[nodiscard]] virtual std::list<std::string> GetFileReferences() override;
+        [[nodiscard]] virtual bool CleanupFileLocations(RenderContext* ctx) override;
 
         [[nodiscard]] virtual std::vector<std::string> GenerateNodeNames() const;
 
@@ -63,11 +77,54 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         virtual void GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const;
         void UpdateChannelCount(int num_channels, bool do_work);
 
+        // A submodel's node for a channel turns a pixel's colour into the channel's value by the channel's job: a
+        // red, green or blue channel takes that part of the colour, any other channel the colour's brightness.
+        [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
+
+        using Model::GetPartMotion;
+        [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
+        // The model's box, its meshes at rest, and what AppendPreviewReach adds.
+        void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
+        [[nodiscard]] bool IsWaitingForFiles() const override;
+
     protected:
         virtual void InitModel() override;
 
-        virtual int GetChannelValue( int channel, bool bits16);
-        int GetChannelValue(int channel_coarse, int channel_fine);
+        // The meshes the 3D preview draws. GetMeshPlacement takes them from the
+        // coordinates Mesh::Draw is given to the model's own.
+        [[nodiscard]] virtual std::vector<const Mesh*> GetMeshes() const { return {}; }
+        [[nodiscard]] virtual glm::mat4 GetMeshPlacement() const { return glm::mat4(1.0f); }
+
+        // Points in the model's own drawing coordinates (before its screen
+        // location) that its beams reach at rest, or wherever they can point.
+        virtual void AppendPreviewReach(std::vector<glm::vec3>& local) const {}
+
+        // Motion of moving part `index` (an entry of GetMotionParts()) in
+        // model-local coordinates, where it is in the preview named `preview`.
+        virtual bool GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const { return false; }
+
+        // The kind of each channel's node in a submodel (see CreateSubModelNode), indexed by 0-based channel.
+        // Red, Green, Blue or Level; channels past the end are Level.
+        [[nodiscard]] virtual std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const;
+        void PrepareSubModels() override;
+        // GetSubModelChannelKinds as of the last Setup
+        std::vector<DmxChannelNode::Kind> _subModelKinds;
+
+        // A part of the fixture that gets a default submodel of its own: its
+        // name and its channels (1-based), none when the fixture lacks it.
+        struct SubModelPart {
+            std::string name;
+            std::vector<int> channels;
+        };
+        // One submodel per part with channels, all of them on one pixel.
+        [[nodiscard]] static std::vector<DefaultSubModel> PartSubModels(const std::vector<SubModelPart>& parts);
+        // Warnings for the submodels named after a part that hold another
+        // part's channel, or none of their own: one that was edited doesn't
+        // follow a change to the channels.
+        [[nodiscard]] std::list<std::string> CheckPartSubModels(const std::vector<SubModelPart>& parts) const;
+
+        virtual int GetChannelValue( int channel, bool bits16) const;
+        int GetChannelValue(int channel_coarse, int channel_fine) const;
         void SetNodeNames(const std::string& default_names, bool force = false);
 
         int _dmxChannelCount = 1;
@@ -76,7 +133,8 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         std::unique_ptr<DmxPresetAbility> preset_ability{ nullptr };
         std::unique_ptr<DmxShutterAbility> shutter_ability{ nullptr };
         std::unique_ptr<DmxDimmerAbility> dimmer_ability{ nullptr };
-
-    private:
+        std::unique_ptr<DmxOpticsAbility> optics_ability{ nullptr };
+        std::unique_ptr<DmxGoboAbility> gobo_ability{ nullptr };
+        std::unique_ptr<DmxPrismAbility> prism_ability{ nullptr };
 };
 

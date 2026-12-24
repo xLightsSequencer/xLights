@@ -81,22 +81,53 @@ void PolyLineModel::InitRenderBufferNodes(const std::string& tp, const std::stri
             newNodes.push_back(NodeBaseClassPtr(it.get()->clone()));
         }
 
-        int idx = 0;
-        for (int m = 0; m < _numSegments; m++) {
-            int seg_idx = 0;
-            int end_node = idx + _polyLineSizes[m];
-            float scale = (float)BufferWi / (float)_polyLineSizes[m];
-            for (int n = idx; n < end_node; n++) {
-                newNodes[idx]->Coords.resize(SingleNode ? _totalLightCount : _lightsPerNode);
-                size_t CoordCount = GetCoordCount(idx);
-                int location = seg_idx * scale + scale / 2.0;
-                for (size_t c = 0; c < CoordCount; c++) {
-                    newNodes[idx]->Coords[c].bufX = location;
-                    newNodes[idx]->Coords[c].bufY = m;
-                }
-                idx++;
-                seg_idx++;
+        // Segment sizes count lights when the lights are auto distributed, but whole
+        // drops (drop size x lights per node) when the sizes are typed in or a drop
+        // pattern is set. A node holds several lights on a single colour string or with
+        // more than one light per node, so walk the lights through each node's coords
+        // instead of taking one node per light.
+        size_t node = 0;
+        size_t c = 0;
+        // Steps to the next light; false once every light has a cell.
+        auto nextLight = [&]() {
+            while (node < newNodes.size() && c >= newNodes[node]->Coords.size()) {
+                node++;
+                c = 0;
             }
+            return node < newNodes.size();
+        };
+        float lastX = 0;
+        float lastY = 0;
+        [&]() {
+            size_t drop_index = 0;
+            for (int m = 0; m < _numSegments; m++) {
+                float scale = (float)BufferWi / (float)_polyLineSizes[m];
+                for (int seg_idx = 0; seg_idx < _polyLineSizes[m]; seg_idx++) {
+                    size_t lights = std::abs(_dropSizes[drop_index]);
+                    drop_index = (drop_index + 1) % _dropSizes.size();
+                    if (!SingleNode) {
+                        lights = (_autoDistributeLights && _maxH <= 1) ? 1 : lights * _lightsPerNode;
+                    }
+                    lastX = seg_idx * scale + scale / 2.0;
+                    lastY = m;
+                    for (size_t l = 0; l < lights; l++) {
+                        if (!nextLight()) {
+                            return;
+                        }
+                        newNodes[node]->Coords[c].bufX = lastX;
+                        newNodes[node]->Coords[c].bufY = lastY;
+                        c++;
+                    }
+                }
+            }
+        }();
+        // The segment sizes held fewer lights than the nodes do. The rest still carry
+        // the default buffer's positions, which can lie outside this buffer, so put
+        // them in the last cell.
+        while (nextLight()) {
+            newNodes[node]->Coords[c].bufX = lastX;
+            newNodes[node]->Coords[c].bufY = lastY;
+            c++;
         }
         ApplyTransform(transform, newNodes, BufferWi, BufferHi);
     }
@@ -134,9 +165,20 @@ void PolyLineModel::SetStringStartChannels(int NumberOfStrings, int StartChannel
     if (_strings == 1) {
         Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
     } else {
-        ChannelsPerString /= _strings;
+        // ChannelsPerString is already per string: NodesPerString() divides by _strings
         Model::SetStringStartChannels(_strings, StartChannel, ChannelsPerString);
     }
+}
+
+int PolyLineModel::PlacedStringLength(int x) const
+{
+    if (_strings <= 1 || !_hasIndivNodes || x < 0 || x + 1 >= (int)_indivStartNodes.size()) {
+        return -1;
+    }
+    // the first string starts at the model start channel, so it runs from node 1
+    int first = (x == 0) ? 1 : std::max(_indivStartNodes[x], 1);
+    int next = _indivStartNodes[x + 1];
+    return next > first ? next - first : -1;
 }
 
 void PolyLineModel::SetSegmentSize(int idx, int val)
@@ -214,6 +256,11 @@ void PolyLineModel::SwapStartEnd() {
     Nodes.clear();
     InitModel();
     IncrementChangeCount();
+}
+
+void PolyLineModel::SetNumStrings(int strings)
+{
+    _strings = std::max(1, strings);
 }
 
 void PolyLineModel::InitModel()
@@ -394,7 +441,7 @@ void PolyLineModel::InitModel()
         glm::vec3 pt2(x2p, y2p, z2p);
         glm::vec3 a = pt2 - pt1;
         float scale = glm::length(a);
-        glm::mat4 rotationMatrix = VectorMath::rotationMatrixFromXAxisToVector(a);
+        glm::mat4 rotationMatrix = scale > 0.0f ? VectorMath::rotationMatrixFromXAxisToVector(a) : glm::mat4(1.0f);
         glm::mat4 scalingMatrix = glm::scale(glm::mat4(1.0f), glm::vec3(scale, scaley, scalez));
         glm::mat4 translateMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(x1p, y1p, z1p));
         glm::mat4 mat = translateMatrix * rotationMatrix * scalingMatrix;
@@ -592,7 +639,8 @@ void PolyLineModel::DistributeLightsEvenly(       std::vector<xlPolyPoint>& pPos
     size_t c = 0;
     int segment = 0;
     int sub_segment = 0;
-    float seg_start = current_pos;
+    // current_pos starts half a gap in so each light sits in the middle of its slot
+    float seg_start = 0.0f;
     float segment_length = pPos[segment].has_curve ? pPos[segment].curve->GetSegLength(sub_segment) : pPos[segment].length;
     float seg_end = seg_start + segment_length;
     int xpos = 0;  // the horizontal position in the buffer

@@ -238,7 +238,8 @@ void TerrainScreenLocation::SetAxisTool(handles::Tool mode)
         if (axis_tool == handles::Tool::Elevate) {
             axis_tool = handles::Tool::Translate;
         }
-        ModelScreenLocation::SetAxisTool(mode);
+        // Elevate only applies to grid points.
+        ModelScreenLocation::SetAxisTool(mode == handles::Tool::Elevate ? handles::Tool::Translate : mode);
     }
 }
 
@@ -272,6 +273,9 @@ void TerrainScreenLocation::SetDataFromString(const std::string& point_data)
         float val = (float)std::strtof(point_array[p].c_str(), nullptr);
         if (val == 0.0f) {
             p++;
+            if (p >= (int)point_array.size()) {
+                break;
+            }
             float num_zeroes = (float)std::strtof(point_array[p].c_str(), nullptr);
             for (int j = 0; j < num_zeroes; ++j) {
                 if (i == num_points) {
@@ -360,10 +364,10 @@ public:
           _gridIndex(handleId.index),
           _savedActivePos(activeHandlePos),
           _savedHeight(loc->GetGridHeight(handleId.index)) {
-        // Plane normal-to-X at savedActivePos.x — vertical YZ
-        // plane; the cursor's Y component picks elevation.
-        _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-        _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
+        // A vertical plane; the cursor's Y component picks elevation.
+        const auto plane = handles::AxisDragPlane(handles::Axis::Y, _savedActivePos, startRay);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }

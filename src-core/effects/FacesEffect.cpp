@@ -240,7 +240,9 @@ std::list<std::string> FacesEffect::CheckEffectSettings(const SettingsMap& setti
                         res.push_back(fmt::format("    WARN: Faces effect image file '{}' not under show directory. Model '{}', Definition '{}', Start {}", picture, model->GetFullName(), definition, FORMATTIME(eff->GetStartTimeMS())));
                     }
 
-                    if (!resolved.empty() && FileExists(resolved)) {
+                    if (!resolved.empty() && FileExists(resolved) && !FileIsLocal(resolved)) {
+                        res.push_back(fmt::format("    WARN: Faces effect image file '{}' is online-only and has not downloaded from the cloud provider, so it will not render until it does. Model '{}', Definition '{}', Start {}", picture, model->GetFullName(), definition, FORMATTIME(eff->GetStartTimeMS())));
+                    } else if (!resolved.empty() && FileExists(resolved)) {
                         xlImage i;
                         i.LoadFromFile(resolved);
                         if (i.IsOk()) {
@@ -288,7 +290,7 @@ int FacesEffect::GetMaxEyeDelay( std::string& eyeBlinkFreqString ) const {
 
 int FacesEffect::GetEyeBlinkDuration(std::string& eyeBlinkDurationString) const {
     int EyeBlinkDuration = 100; // Normal
-    if (eyeBlinkDurationString == "Slower")
+    if (eyeBlinkDurationString == "Short")
         EyeBlinkDuration = 50;
     else if (eyeBlinkDurationString == "Long")
         EyeBlinkDuration = 200;

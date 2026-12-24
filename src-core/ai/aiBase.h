@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class ServiceManager;
@@ -28,6 +29,17 @@ class aiBase {
 protected:
     ServiceManager* _sm = nullptr;
     std::set<aiType::TYPE> _enabledTypes;
+
+    // LLM replies are untrusted text: a missing field, a field of another type, or an
+    // entry that isn't an object all read as "" instead of throwing.
+    template <typename Json>
+    static std::string ReplyString(const Json& j, const char* key) {
+        if (!j.is_object()) {
+            return {};
+        }
+        auto it = j.find(key);
+        return (it != j.end() && it->is_string()) ? it->template get<std::string>() : std::string();
+    }
 public:
     // Inline so plugin DLLs need no import linkage back to xLights.exe
     explicit aiBase(ServiceManager* sm) : _sm(sm) {}
@@ -64,7 +76,8 @@ public:
     // network call; implementations cache the result. When forceRefresh is
     // false and a list has already been fetched the cached list is returned
     // without hitting the network. Returns an empty list when unsupported,
-    // not yet configured, or the request fails.
+    // not yet configured, or the request fails. Called on a worker thread, while
+    // the UI thread may be calling GetProperties() and SetProperty().
     [[nodiscard]] virtual std::vector<std::string> GetAvailableModels(bool forceRefresh = false) const { return {}; }
 
     [[nodiscard]] virtual std::pair<std::string, bool> CallLLM(const std::string& prompt) const = 0;
@@ -81,6 +94,19 @@ public:
     virtual void SetProperty(const std::string& id, int value) {}
     virtual void SetProperty(const std::string& id, const std::string& value) {}
 
+    // Set every property back to the value it has in `props`, a copy of an earlier
+    // GetProperties(). Used to undo edits that were not saved.
+    void RestoreProperties(const std::vector<ServiceProperty>& props) {
+        for (auto const& p : props) {
+            if (auto const* b = std::get_if<bool>(&p.value)) {
+                SetProperty(p.id, *b);
+            } else if (auto const* i = std::get_if<int>(&p.value)) {
+                SetProperty(p.id, *i);
+            } else if (auto const* s = std::get_if<std::string>(&p.value)) {
+                SetProperty(p.id, *s);
+            }
+        }
+    }
 
     // For ColorPalette generation:
     struct AIColor {
@@ -101,7 +127,8 @@ public:
     }
 
     // Result of an image generation call. On success pngBytes holds encoded
-    // PNG data (host decodes into wxBitmap / UIImage / NSImage as needed).
+    // image data, usually PNG but JPEG from some servers (host detects the
+    // format and decodes into wxBitmap / UIImage / NSImage as needed).
     // On failure pngBytes is empty and error is non-empty.
     struct AIImageResult {
         std::vector<uint8_t> pngBytes;

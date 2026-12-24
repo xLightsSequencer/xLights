@@ -127,8 +127,8 @@ kernel void GetColorsForNodes(constant LayerBlendingData &data,
             int nidx = indexes[idx + nc];
             uchar4 c = src[nidx];
             
-            x = nidx / data.bufferHi;
-            y = nidx % data.bufferHi;
+            x = nidx % data.bufferWi;
+            y = nidx / data.bufferWi;
             midx = x * data.bufferHi + y;
             
             if (c.a > 0 && (!data.useMask || mask[midx] == 0)) {
@@ -165,8 +165,8 @@ kernel void PutColorsForNodes(constant LayerBlendingData &data,
         for (int n = 0; n < cnt; n++) {
             int nidx = indexes[idx + n];
             if (owner[nidx] != (int32_t)index) continue;
-            int32_t x = nidx / data.bufferHi;
-            int32_t y = nidx - (x * data.bufferHi);
+            int32_t x = nidx % data.bufferWi;
+            int32_t y = nidx / data.bufferWi;
             int32_t midx = x * data.bufferHi + y;
             if (data.useMask && mask[midx] > 0) {
                 result[nidx] = {0, 0, 0, 0};
@@ -177,8 +177,8 @@ kernel void PutColorsForNodes(constant LayerBlendingData &data,
     } else if (owner[idx] != (int32_t)index) {
         // another node owns this pixel
     } else if (data.useMask) {
-        int32_t x = idx / data.bufferHi;
-        int32_t y = idx - (x * data.bufferHi);
+        int32_t x = idx % data.bufferWi;
+        int32_t y = idx / data.bufferWi;
         int32_t midx = x * data.bufferHi + y;
         if (mask[midx] > 0) {
             result[idx] = {0, 0, 0, 0};
@@ -617,14 +617,27 @@ kernel void AveragedFunction(constant LayerBlendingData &data,
                           uint index [[thread_position_in_grid]]) {
     const uchar3 BLACK = {0, 0, 0};
     if (index >= (uint)data.nodeCount) return;
+    // fg arrives unfaded (the host skips NonAlphaFade for Average): the fade weights the mix instead
     uchar4 fg = src[index];
-    if (!data.isChromaKey || !applyChroma(data, fg)) {
+    uchar4 faded = fg;
+    if (data.fadeFactor != 1.0) {
+        float3 hsv = toHSV(fg);
+        hsv.z *= data.fadeFactor;
+        faded = fromHSV(hsv);
+    }
+    if (!data.isChromaKey || !applyChroma(data, faded)) {
         uchar4 bg = result[index];
         if (equals(bg, BLACK)) {
-            result[index] = fg;
+            result[index] = faded;
         } else if (!equals(fg, BLACK)) {
-            result[index] = {uchar((fg.r + bg.r) / 2), uchar((fg.g + bg.g) / 2),
-                    uchar((fg.b + bg.b) / 2), uchar((fg.a + bg.a) / 2)};
+            if (data.fadeFactor == 1.0) {
+                result[index] = {uchar((fg.r + bg.r) / 2), uchar((fg.g + bg.g) / 2),
+                        uchar((fg.b + bg.b) / 2), uchar((fg.a + bg.a) / 2)};
+            } else {
+                float w = 0.5f * data.fadeFactor;
+                float4 m = float4(bg) + (float4(fg) - float4(bg)) * w;
+                result[index] = uchar4(m + 0.5f);
+            }
         }
     }
 }

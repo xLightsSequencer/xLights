@@ -1,5 +1,6 @@
 {
     "effectName": "Lightning",
+    "summary": "A zigzag lightning bolt striking up or down the model, optionally forked, drifting sideways over time.",
     "properties": [
         {
             "id": "Number_Bolts",

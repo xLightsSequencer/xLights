@@ -30,6 +30,7 @@
 #include "../xLightsApp.h"
 #include "shared/utils/wxUtilities.h"
 #include <wx/aui/aui.h>
+#include <wx/combobox.h>
 #include <wx/settings.h>
 #include <wx/stdpaths.h>
 
@@ -737,6 +738,8 @@ MovingHeadPanel::MovingHeadPanel(wxWindow* parent) : xlEffectPanel()
     }
     Notebook2->SetSelection(0);
     UpdateColorPanel();
+
+    CreateBeamPanel();
 
     Connect(ID_VALUECURVE_MHPatternRotation, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&MovingHeadPanel::OnVCButtonClick);
     ValueCurve_MHPatternRotation->GetValue()->SetLimits(MOVING_HEAD_PATTERN_ROTATION_MIN, MOVING_HEAD_PATTERN_ROTATION_MAX);
@@ -1747,6 +1750,8 @@ void MovingHeadPanel::OnVCChanged(wxCommandEvent& event)
                 bool pattern_found = (std::find(vcurves_pattern.begin(), vcurves_pattern.end(), vc_id) != vcurves_pattern.end());
                 if( pattern_found ) {
                     UpdatePatternSettings();
+                } else if (IsBeamControlName(vc_id)) {
+                    UpdateBeamSettings();
                 }
             }
         }
@@ -1774,6 +1779,8 @@ void MovingHeadPanel::OnSliderUpdated(wxCommandEvent& event)
         wxWindow* win = wxDynamicCast(event.GetEventObject(), wxWindow);
         if (win != nullptr && win->GetName().Contains("MHPattern")) {
             UpdatePatternSettings();
+        } else if (win != nullptr && IsBeamControlName(win->GetName())) {
+            UpdateBeamSettings();
         }
     }
     if (event_id == ID_SLIDER_MHPan ||
@@ -1826,6 +1833,8 @@ void MovingHeadPanel::OnTextCtrlUpdated(wxCommandEvent& event)
         wxWindow* win = wxDynamicCast(event.GetEventObject(), wxWindow);
         if (win != nullptr && win->GetName().Contains("MHPattern")) {
             UpdatePatternSettings();
+        } else if (win != nullptr && IsBeamControlName(win->GetName())) {
+            UpdateBeamSettings();
         }
     }
     if( event_id == IDD_TEXTCTRL_MHPan ) {
@@ -1940,6 +1949,247 @@ static std::list<std::string> possettings = {"Heads", "Pan", "Tilt", "PanOffset"
 static std::list<std::string> pathsettings = {"Path", "PathScale", "TimeOffset", "IgnorePan", "IgnoreTilt", "PathScale VC", "TimeOffset VC" };
 static std::list<std::string> colorsettings = { "Color", "Wheel", "AutoShutter", "Shutter" };
 static std::list<std::string> dimmersettings = {"Dimmer" };
+static std::list<std::string> beamsettings = { "Zoom", "Zoom VC", "Iris", "Iris VC", "Focus", "Focus VC",
+                                               "Frost", "Frost VC", "Strobe", "Strobe VC",
+                                               "Gobo1", "Gobo1Rotate", "Gobo1Rotate VC", "Gobo1Shake", "Gobo1Shake VC",
+                                               "Gobo2", "Gobo2Rotate", "Gobo2Rotate VC", "Gobo2Shake", "Gobo2Shake VC",
+                                               "Prism", "PrismRotate", "PrismRotate VC", "ColorScroll", "ColorScroll VC" };
+
+namespace {
+struct BeamControl {
+    const char* name;  // command name and control-name suffix
+    const char* label;
+    int def;           // slider units
+    int min;           // slider units
+    int max;           // slider units
+    bool tenths;       // slider is in tenths (Hz, rpm)
+};
+const BeamControl kBeamControls[] = {
+    { "Zoom", "Zoom (%)", 50, MOVING_HEAD_OPTICS_MIN, MOVING_HEAD_OPTICS_MAX, false },
+    { "Iris", "Iris (% open)", 100, MOVING_HEAD_OPTICS_MIN, MOVING_HEAD_OPTICS_MAX, false },
+    { "Focus", "Focus (%)", 50, MOVING_HEAD_OPTICS_MIN, MOVING_HEAD_OPTICS_MAX, false },
+    { "Frost", "Frost (%)", 0, MOVING_HEAD_OPTICS_MIN, MOVING_HEAD_OPTICS_MAX, false },
+    { "Strobe", "Strobe (Hz)", 50, MOVING_HEAD_STROBE_MIN, MOVING_HEAD_STROBE_MAX, true },
+    { "Gobo1Rotate", "Rotate (rpm)", 0, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
+    { "Gobo1Shake", "Shake (Hz)", 50, MOVING_HEAD_GOBO_SHAKE_MIN, MOVING_HEAD_GOBO_SHAKE_MAX, true },
+    { "Gobo2Rotate", "Rotate (rpm)", 0, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
+    { "Gobo2Shake", "Shake (Hz)", 50, MOVING_HEAD_GOBO_SHAKE_MIN, MOVING_HEAD_GOBO_SHAKE_MAX, true },
+    { "PrismRotate", "Rotate (rpm)", 0, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
+    { "ColorScroll", "Color Scroll (rpm)", 100, MOVING_HEAD_GOBO_ROTATE_MIN, MOVING_HEAD_GOBO_ROTATE_MAX, true },
+};
+// Rows that pick a slot by name (a combo box) rather than a number; each comes
+// just before its Rotate row.
+struct SlotRow {
+    const char* name;  // command name and control-name suffix
+    const char* label;
+    const char* before;
+};
+const SlotRow kSlotRows[] = {
+    { "Gobo1", "Gobo Wheel 1", "Gobo1Rotate" },
+    { "Gobo2", "Gobo Wheel 2", "Gobo2Rotate" },
+    { "Prism", "Prism", "PrismRotate" },
+};
+const SlotRow* SlotRowBefore(const char* name) {
+    for (const auto& r : kSlotRows) {
+        if (std::string(r.before) == name) {
+            return &r;
+        }
+    }
+    return nullptr;
+}
+}
+
+bool MovingHeadPanel::IsBeamControlName(const wxString& name)
+{
+    for (const auto& r : kSlotRows) {
+        if (name.EndsWith(wxString("_MH") + r.name)) {
+            return true;
+        }
+    }
+    for (const auto& c : kBeamControls) {
+        if (name.EndsWith(wxString("_MH") + c.name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MovingHeadPanel::CreateBeamPanel()
+{
+    PanelBeam = new wxScrolledWindow(Notebook1, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxVSCROLL, _T("ID_PANEL_Beam"));
+    PanelBeam->SetScrollRate(0, 10);
+    auto* outer = new wxFlexGridSizer(0, 1, 0, 0);
+    outer->AddGrowableCol(0);
+    auto* help = new wxStaticText(PanelBeam, wxID_ANY,
+        "Tick a feature to drive it. Zoom 0% is the narrowest beam the fixture makes, Iris 100% fully open. "
+        "Strobe 0 Hz holds the shutter open. Gobos are picked by slot name (or number); a negative rotation turns counter-clockwise, "
+        "and shake needs a gobo picked. Prisms are picked by slot name too (\"Off\" for none). Color Scroll spins a colour wheel, "
+        "in wheel turns a minute. The model needs the matching channel, a Strobe shutter range, gobo wheel, prism or colour wheel scroll range.");
+    help->Wrap(260);
+    outer->Add(help, 0, wxALL | wxEXPAND, 5);
+
+    auto* grid = new wxFlexGridSizer(0, 5, 0, 0);
+    grid->AddGrowableCol(2);
+    for (const auto& c : kBeamControls) {
+        const wxString name = c.name;
+        if (const SlotRow* row = SlotRowBefore(c.name); row != nullptr) {
+            const wxString gname = row->name;
+            auto* gcb = new wxCheckBox(PanelBeam, wxNewId(), wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ID_CHECKBOX_MH" + gname + "Enable");
+            grid->Add(gcb, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+            grid->Add(new wxStaticText(PanelBeam, wxNewId(), row->label), 0, wxALL | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL, 2);
+            auto* combo = new wxComboBox(PanelBeam, wxNewId(), wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxTE_PROCESS_ENTER, wxDefaultValidator, "ID_TEXTCTRL_MH" + gname);
+            combo->SetToolTip("The slot, by the name the model gives it (or its number).");
+            grid->Add(combo, 1, wxALL | wxEXPAND, 2);
+            grid->AddSpacer(0);
+            grid->AddSpacer(0);
+            Connect(gcb->GetId(), wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&MovingHeadPanel::OnCheckBox_MHBeamClick);
+            Connect(combo->GetId(), wxEVT_COMBOBOX, (wxObjectEventFunction)&MovingHeadPanel::OnComboBox_MHGobo);
+            Connect(combo->GetId(), wxEVT_TEXT, (wxObjectEventFunction)&MovingHeadPanel::OnComboBox_MHGobo);
+        }
+        auto* cb = new wxCheckBox(PanelBeam, wxNewId(), wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ID_CHECKBOX_MH" + name + "Enable");
+        grid->Add(cb, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+        auto* label = new wxStaticText(PanelBeam, wxNewId(), c.label, wxDefaultPosition, wxDefaultSize, 0, "ID_STATICTEXT_MH" + name);
+        grid->Add(label, 0, wxALL | wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL, 2);
+        wxSlider* slider = c.tenths
+            ? (wxSlider*)new BulkEditSliderF1(PanelBeam, wxNewId(), c.def, c.min, c.max, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ID_SLIDER_MH" + name)
+            : (wxSlider*)new BulkEditSlider(PanelBeam, wxNewId(), c.def, c.min, c.max, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, "ID_SLIDER_MH" + name);
+        grid->Add(slider, 1, wxALL | wxEXPAND, 2);
+        auto* vc = new BulkEditValueCurveButton(PanelBeam, wxNewId(), GetValueCurveNotSelectedBitmap(), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, "ID_VALUECURVE_MH" + name);
+        vc->GetValue()->SetLimits(c.min, c.max);
+        if (c.tenths) {
+            vc->GetValue()->SetDivisor(MOVING_HEAD_STROBE_DIVISOR);
+        }
+        grid->Add(vc, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        wxString text = c.tenths ? wxString::Format("%3.1f", c.def / 10.0) : wxString::Format("%d", c.def);
+        auto* tc = new BulkEditTextCtrl(PanelBeam, wxNewId(), text, wxDefaultPosition, wxDLG_UNIT(PanelBeam, wxSize(25, -1)), wxTE_PROCESS_ENTER, wxDefaultValidator, "IDD_TEXTCTRL_MH" + name);
+        grid->Add(tc, 0, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 2);
+
+        Connect(cb->GetId(), wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&MovingHeadPanel::OnCheckBox_MHBeamClick);
+        Connect(vc->GetId(), wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&MovingHeadPanel::OnVCButtonClick);
+    }
+    outer->Add(grid, 1, wxALL | wxEXPAND, 2);
+    PanelBeam->SetSizer(outer);
+    outer->Fit(PanelBeam);
+    outer->SetSizeHints(PanelBeam);
+    // after Control, before Link
+    Notebook1->InsertPage(5, PanelBeam, _("Beam"), false);
+}
+
+void MovingHeadPanel::ResetBeamControls()
+{
+    for (const auto& row : kSlotRows) {
+        const char* g = row.name;
+        UpdateCheckbox(std::string("MH") + g + "Enable", false);
+        if (auto* combo = (wxComboBox*)FindWindowByName(wxString("ID_TEXTCTRL_MH") + g)) {
+            combo->ChangeValue(wxEmptyString);
+        }
+    }
+    for (const auto& c : kBeamControls) {
+        const std::string name = c.name;
+        UpdateCheckbox("MH" + name + "Enable", false);
+        BulkEditValueCurveButton* vc = (BulkEditValueCurveButton*)(this->FindWindowByName("ID_VALUECURVE_MH" + name));
+        if (vc != nullptr) {
+            vc->SetActive(false);
+        }
+        EnableFixedValueControl(name);
+        wxSlider* slider = (wxSlider*)(this->FindWindowByName("ID_SLIDER_MH" + name));
+        if (slider != nullptr) {
+            SetSliderValue(slider, c.def);
+        }
+    }
+}
+
+void MovingHeadPanel::UpdateBeamSettings()
+{
+    if (recall) return;
+
+    RemoveSettings(beamsettings);
+
+    for (int i = 1; i <= 8; ++i) {
+        wxCheckBox* checkbox = (wxCheckBox*)(this->FindWindowByName(wxString::Format("IDD_CHECKBOX_MH%d", i)));
+        if (checkbox == nullptr || !checkbox->IsChecked()) {
+            continue;
+        }
+        wxTextCtrl* mh_textbox = (wxTextCtrl*)(this->FindWindowByName(wxString::Format("ID_TEXTCTRL_MH%d_Settings", i)));
+        if (mh_textbox == nullptr) {
+            continue;
+        }
+        std::string mh_settings = mh_textbox->GetValue().ToStdString();
+        for (const auto& c : kBeamControls) {
+            wxCheckBox* enable = (wxCheckBox*)(this->FindWindowByName(wxString("ID_CHECKBOX_MH") + c.name + "Enable"));
+            if (enable != nullptr && enable->IsChecked()) {
+                AddSetting(c.name, c.name, mh_settings);
+            }
+        }
+        for (const auto& row : kSlotRows) {
+            const char* g = row.name;
+            wxCheckBox* enable = (wxCheckBox*)(this->FindWindowByName(wxString("ID_CHECKBOX_MH") + g + "Enable"));
+            wxComboBox* combo = (wxComboBox*)(this->FindWindowByName(wxString("ID_TEXTCTRL_MH") + g));
+            if (enable == nullptr || !enable->IsChecked() || combo == nullptr) {
+                continue;
+            }
+            // ';' separates commands, so a slot name can't carry one
+            std::string slot = combo->GetValue().ToStdString();
+            std::replace(slot.begin(), slot.end(), ';', ' ');
+            if (!slot.empty()) {
+                if (!mh_settings.empty()) {
+                    mh_settings += ";";
+                }
+                mh_settings += std::string(g) + ": " + slot;
+            }
+        }
+        mh_textbox->SetValue(mh_settings);
+    }
+    UpdateStatusPanel();
+}
+
+void MovingHeadPanel::OnCheckBox_MHBeamClick(wxCommandEvent& event)
+{
+    UpdateBeamSettings();
+    FireChangeEvent();
+}
+
+void MovingHeadPanel::OnComboBox_MHGobo(wxCommandEvent& event)
+{
+    if (recall) return;
+    // picking a gobo turns its wheel on
+    if (auto* combo = dynamic_cast<wxComboBox*>(event.GetEventObject())) {
+        std::string g = combo->GetName().Mid(wxString("ID_TEXTCTRL_MH").length()).ToStdString(); // "Gobo1", "Prism"
+        if (!combo->GetValue().IsEmpty()) {
+            UpdateCheckbox("MH" + g + "Enable", true);
+        }
+    }
+    UpdateBeamSettings();
+    FireChangeEvent();
+}
+
+void MovingHeadPanel::UpdateGoboChoices(const Model* model)
+{
+    // Clear() can send wxEVT_TEXT, which would drop the slot from the effect
+    const bool was_recall = recall;
+    recall = true;
+    for (int w = 0; w < 2; ++w) {
+        auto* combo = (wxComboBox*)FindWindowByName(wxString::Format("ID_TEXTCTRL_MHGobo%d", w + 1));
+        if (combo == nullptr) {
+            continue;
+        }
+        wxString current = combo->GetValue();
+        combo->Clear();
+        for (const auto& n : MovingHeadEffect::GoboSlotNames(model, w)) {
+            combo->Append(n);
+        }
+        combo->ChangeValue(current);
+    }
+    if (auto* combo = (wxComboBox*)FindWindowByName("ID_TEXTCTRL_MHPrism")) {
+        wxString current = combo->GetValue();
+        combo->Clear();
+        for (const auto& n : MovingHeadEffect::PrismSlotNames(model)) {
+            combo->Append(n);
+        }
+        combo->ChangeValue(current);
+    }
+    recall = was_recall;
+}
 static std::list<std::string> patternsettings = {"Pattern", "PatternWidth", "PatternHeight", "PatternXOffset", "PatternYOffset",
                                                  "PatternRotation", "PatternRotation VC", "PatternStartOffset", "PatternPhaseOffset",
                                                  "PatternXFreq", "PatternYFreq", "PatternXPhase", "PatternYPhase" };
@@ -1959,6 +2209,7 @@ void MovingHeadPanel::UpdateMHSettings()
         PanelPathing->FitInside();
         PanelPattern->FitInside();
         PanelDimmer->FitInside();
+        PanelBeam->FitInside();
         Layout();
         Refresh();
     }
@@ -2732,7 +2983,9 @@ std::string MovingHeadPanel::MergeMHSettingFragment(const std::string& blob, con
             updated_cmds.Add(all_cmds[j]);
         }
     }
-    updated_cmds.Add(newFragment);
+    if (newFragment != xlEMPTY_STRING) {
+        updated_cmds.Add(newFragment);
+    }
     return wxJoin(updated_cmds, ';').ToStdString();
 }
 
@@ -2776,21 +3029,24 @@ bool MovingHeadPanel::IsBulkEditAllowed()
 bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid)
 {
     static const std::string SLIDER_PREFIX = "ID_SLIDER_MH";
-    if (rawId.rfind(SLIDER_PREFIX, 0) != 0) {
+    static const std::string CHECKBOX_PREFIX = "ID_CHECKBOX_MH";
+    const bool isIgnore = rawId == "ID_CHECKBOX_MHIgnorePan" || rawId == "ID_CHECKBOX_MHIgnoreTilt";
+    if (!isIgnore && rawId.rfind(SLIDER_PREFIX, 0) != 0) {
         return false;
     }
-    std::string settingName = rawId.substr(SLIDER_PREFIX.length());
+    std::string settingName = rawId.substr(isIgnore ? CHECKBOX_PREFIX.length() : SLIDER_PREFIX.length());
 
-    // Only the Position and Pattern tab fields are handled here -- these are the
+    // Only the Position and Pattern tab sliders are handled here -- these are the
     // "friendly" names used inside the per-fixture settings blobs (see possettings /
     // patternsettings above).
     static const std::set<std::string> handledSettings = {
         "Pan", "Tilt", "PanOffset", "TiltOffset", "Groupings", "Cycles",
         "PatternWidth", "PatternHeight", "PatternXOffset", "PatternYOffset",
         "PatternRotation", "PatternStartOffset", "PatternPhaseOffset",
-        "PatternXFreq", "PatternYFreq", "PatternXPhase", "PatternYPhase"
+        "PatternXFreq", "PatternYFreq", "PatternXPhase", "PatternYPhase",
+        "Zoom", "Iris", "Focus", "Frost", "Strobe"
     };
-    if (handledSettings.find(settingName) == handledSettings.end()) {
+    if (!isIgnore && handledSettings.find(settingName) == handledSettings.end()) {
         return false;
     }
 
@@ -2806,7 +3062,9 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
     // slider position, not the "12.3"-style text the settings blob expects).
     std::string fragmentName = settingName;
     std::string fragmentValue;
-    if (vc != nullptr && vc->IsActive()) {
+    if (isIgnore) {
+        // The command's presence is the setting, see UpdatePathSettings().
+    } else if (vc != nullptr && vc->IsActive()) {
         fragmentName += " VC";
         fragmentValue = vc->Serialise();
         std::replace(fragmentValue.begin(), fragmentValue.end(), ';', '@');
@@ -2817,7 +3075,7 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
         }
         fragmentValue = t->GetValue().ToStdString();
     }
-    std::string fragment = fragmentName + ": " + fragmentValue;
+    std::string fragment = isIgnore && value != "1" ? xlEMPTY_STRING : fragmentName + ": " + fragmentValue;
     std::list<std::string> namesToStrip = { settingName, settingName + " VC" };
 
     xLightsFrame* frame = xLightsApp::GetFrame();
@@ -2873,6 +3131,18 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
     };
 
     frame->GetMainSequencer()->ApplyCallbackToSelected("Moving Head", mutator);
+
+    if (isIgnore) {
+        // Unlike a slider's text box, a checkbox set from code sends no event, so the
+        // panel's own copy of the head settings doesn't have the change yet.
+        for (int f : sourceFixtures) {
+            auto* mh_textbox = dynamic_cast<wxTextCtrl*>(FindWindowByName(wxString::Format("ID_TEXTCTRL_MH%d_Settings", f)));
+            if (mh_textbox != nullptr && !mh_textbox->GetValue().IsEmpty()) {
+                mh_textbox->SetValue(MergeMHSettingFragment(mh_textbox->GetValue().ToStdString(), namesToStrip, fragment));
+            }
+        }
+        UpdateStatusPanel();
+    }
 
     return true;
 }
@@ -3544,6 +3814,13 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
     UpdateCheckbox("MHIgnoreTilt", false);
     UpdateCheckbox("MHPatternEnable", false);
     UpdateCheckbox("MHShutterEnable", false);
+    for (const auto& c : kBeamControls) {
+        UpdateCheckbox(std::string("MH") + c.name + "Enable", false);
+    }
+    for (const auto& row : kSlotRows) {
+        const char* g = row.name;
+        UpdateCheckbox(std::string("MH") + g + "Enable", false);
+    }
 
     wxArrayString all_cmds = wxSplit(mh_settings, ';');
     for (size_t j = 0; j < all_cmds.size(); ++j )
@@ -3657,6 +3934,21 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
             UpdateTextbox("PatternXPhase", wxAtof(settings.c_str()));
         } else if( cmd_type == "PatternYPhase" ) {
             UpdateTextbox("PatternYPhase", wxAtof(settings.c_str()));
+        } else if (cmd_type == "Gobo1" || cmd_type == "Gobo2" || cmd_type == "Prism") {
+            UpdateCheckbox("MH" + cmd_type + "Enable", true);
+            if (auto* combo = (wxComboBox*)FindWindowByName("ID_TEXTCTRL_MH" + cmd_type)) {
+                combo->ChangeValue(settings);
+            }
+        } else {
+            for (const auto& c : kBeamControls) {
+                if (cmd_type == c.name) {
+                    UpdateCheckbox(std::string("MH") + c.name + "Enable", true);
+                    UpdateTextbox(c.name, wxAtof(settings.c_str()));
+                } else if (cmd_type == std::string(c.name) + " VC") {
+                    UpdateCheckbox(std::string("MH") + c.name + "Enable", true);
+                    UpdateValueCurve(c.name, settings.c_str());
+                }
+            }
         }
     }
     float pan = 0.0f;
@@ -3721,6 +4013,8 @@ void MovingHeadPanel::OnButton_ResetToDefaultClick(wxCommandEvent& event)
     UpdatePathSettings();
     ResetPatternControls();
     UpdatePatternSettings();
+    ResetBeamControls();
+    UpdateBeamSettings();
     CheckBox_MHShutterEnable->SetValue(false);
     TextCtrl_Status->SetValue("");
     if (m_rgbColorPanel != nullptr) {
@@ -3931,6 +4225,7 @@ void MovingHeadPanel::SetDefaultParameters()
         PanelPathing->FitInside();
         PanelPattern->FitInside();
         PanelDimmer->FitInside();
+        PanelBeam->FitInside();
         Layout();
     }
 
@@ -3945,6 +4240,7 @@ void MovingHeadPanel::SetPanelStatus(Model* cls)
     }
 
     m_isModelGroup = (cls->GetDisplayAs() == DisplayAsType::ModelGroup);
+    UpdateGoboChoices(cls);
 
     // disable all fixtures
     for (int i = 1; i <= 8; ++i) {

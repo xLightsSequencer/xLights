@@ -34,17 +34,17 @@ class FileCacheItem
 
 public:
     FileCacheItem(pugi::xml_node n);
-    FileCacheItem(const std::string& url, CACHEFOR cacheFor, const std::string& forceType = "", std::function<bool(int)> progressCallback = nullptr, int low = 0, int high = 100, bool keepProgress = false);
+    FileCacheItem(const std::string& url, CACHEFOR cacheFor, const std::string& fileName);
     void Save(std::ofstream& f);
     virtual ~FileCacheItem() {}
-    void Download(const std::string& forceType = "", std::function<bool(int)> progressCallback = nullptr, int low = 0, int high = 100, bool keepProgress = false);
+    void SetFileName(const std::string& fileName) { _fileName = fileName; }
     bool Exists() const;
     void Touch() const;
     void Delete() const;
     std::string GetFileName() const { if (Exists()) return _fileName; else return ""; }
     bool operator==(const std::string& url) const;
     static bool DownloadURL(const std::string& url, const std::string& filename, std::function<bool(int)> progressCallback = nullptr, int low = 0, int high = 100, bool keepProgress = false);
-    std::string DownloadURLToTemp(const std::string& url, const std::string& forceType = "", std::function<bool(int)> progressCallback = nullptr, int low = 0, int high = 100, bool keepProgress = false);
+    static std::string DownloadURLToTemp(const std::string& url, const std::string& forceType = "", std::function<bool(int)> progressCallback = nullptr, int low = 0, int high = 100, bool keepProgress = false);
     void PurgeIfAged() const;
     bool ShouldSave() { PurgeIfAged();  return Exists() && (_cacheFor == CACHETIME_DAY || _cacheFor == CACHETIME_LONG); }
 };
@@ -55,8 +55,8 @@ class CachedFileDownloader
     std::list<FileCacheItem*> _cacheItems;
     std::recursive_mutex _cacheItemsLock;
     std::string _cacheFile;
-    bool _initialised;
-    bool _enabled;
+    bool _initialised = false;
+    bool _enabled = false;
 
     void PurgeAgedItems();
     void SaveCache();

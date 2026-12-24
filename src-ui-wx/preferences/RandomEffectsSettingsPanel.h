@@ -10,11 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(RandomEffectsSettingsPanel)
 #include <wx/panel.h>
-class wxFlexGridSizer;
-class wxStaticText;
-//*)
 
 #include <vector>
 
@@ -27,26 +23,14 @@ class RandomEffectsSettingsPanel: public wxPanel
 		RandomEffectsSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~RandomEffectsSettingsPanel();
 
-		//(*Declarations(RandomEffectsSettingsPanel)
-		wxFlexGridSizer* EffectsGridSizer;
-		wxFlexGridSizer* MainSizer;
-		//*)
-
         virtual bool TransferDataFromWindow() override;
         virtual bool TransferDataToWindow() override;
-
-	protected:
-
-		//(*Identifiers(RandomEffectsSettingsPanel)
-		//*)
 
 	private:
         xLightsFrame* frame;
         std::vector<wxCheckBox*> _effectCheckBoxes;
 
-		//(*Handlers(RandomEffectsSettingsPanel)
 		void OnEffectCheckBoxClick(wxCommandEvent& event);
-		//*)
 
 		DECLARE_EVENT_TABLE()
 };

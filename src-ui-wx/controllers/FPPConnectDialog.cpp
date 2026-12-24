@@ -12,6 +12,7 @@
 #include <wx/msgdlg.h>
 #include <wx/dcclient.h>
 #include <wx/settings.h>
+#include <wx/wupdlock.h>
 
 #include "FPPConnectDialog.h"
 #include "xLightsMain.h"
@@ -43,6 +44,10 @@
 #include "controllers/Experience.h"
 #include "controllers/PowerDMX.h"
 #include <algorithm>
+#include <chrono>
+#include <future>
+#include <thread>
+#include <iterator>
 #include <memory>
 
 //(*IdInit(FPPConnectDialog)
@@ -58,6 +63,7 @@ const wxWindowID FPPConnectDialog::ID_PANEL1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_SPLITTERWINDOW1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON2 = wxNewId();
+const wxWindowID FPPConnectDialog::ID_CHECKBOX_ONLYCONFIGURED = wxNewId();
 const wxWindowID FPPConnectDialog::ID_CHECKBOX1 = wxNewId();
 const wxWindowID FPPConnectDialog::ID_BUTTON_Upload = wxNewId();
 //*)
@@ -96,7 +102,17 @@ class SequencePathData : public wxClientData {
 public:
     wxString fseq;
     wxString media;
+    // Set while the fseq is a cloud-only placeholder whose header we have not
+    // read yet; it is read (downloaded) only when it is uploaded.
+    bool cloudFseq = false;
+    // Set while the xsq is a cloud-only placeholder whose media we have not
+    // read yet; it is read (downloaded) only when it is uploaded.
+    wxString cloudXsq;
 };
+
+static SequencePathData* GetSequencePathData(wxTreeListCtrl* ctrl, const wxTreeListItem& item) {
+    return dynamic_cast<SequencePathData*>(ctrl->GetItemData(item));
+}
 
 static wxString GetSequencePath(wxTreeListCtrl* ctrl, const wxTreeListItem& item) {
     auto* d = dynamic_cast<SequencePathData*>(ctrl->GetItemData(item));
@@ -189,13 +205,17 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	Panel1->SetSizer(FlexGridSizer2);
 	SplitterWindow1->SplitHorizontally(FPPInstanceList, Panel1);
 	FlexGridSizer1->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 6, 0, 0);
-	FlexGridSizer4->AddGrowableCol(1);
+	FlexGridSizer4 = new wxFlexGridSizer(0, 7, 0, 0);
+	FlexGridSizer4->AddGrowableCol(3);
 	FlexGridSizer4->AddGrowableRow(0);
 	AddFPPButton = new wxButton(this, ID_BUTTON1, _("Add FPP"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
 	FlexGridSizer4->Add(AddFPPButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ReDiscover = new wxButton(this, ID_BUTTON2, _("Re-Discover"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
 	FlexGridSizer4->Add(ReDiscover, 1, wxALL, 5);
+	CheckBox_OnlyConfigured = new wxCheckBox(this, ID_CHECKBOX_ONLYCONFIGURED, _("Only Show Configured FPPs"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_ONLYCONFIGURED"));
+	CheckBox_OnlyConfigured->SetValue(false);
+	CheckBox_OnlyConfigured->SetToolTip(_("List only the FPPs in this show: the controllers on the Controllers tab, their FPP proxies and the FPPs added with Add FPP. Other FPPs found on the network are hidden and are not asked for a password."));
+	FlexGridSizer4->Add(CheckBox_OnlyConfigured, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText3 = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer4->Add(StaticText3, 1, wxALL|wxEXPAND, 5);
 	KeepWinOpen = new wxCheckBox(this, ID_CHECKBOX1, _("Keep Open"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
@@ -203,7 +223,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	FlexGridSizer4->Add(KeepWinOpen, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Upload = new wxButton(this, ID_BUTTON_Upload, _("Upload"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Upload"));
 	FlexGridSizer4->Add(Button_Upload, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	cancelButton = new wxButton(this, wxID_CANCEL, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("wxID_CANCEL"));
+	cancelButton = new wxButton(this, wxID_CANCEL, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("wxID_CANCEL"));
 	FlexGridSizer4->Add(cancelButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
 	SetSizer(FlexGridSizer1);
@@ -213,6 +233,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 	Connect(ID_CHOICE_FOLDER, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&FPPConnectDialog::OnChoiceFolderSelect);
 	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnAddFPPButtonClick);
 	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnFPPReDiscoverClick);
+	Connect(ID_CHECKBOX_ONLYCONFIGURED, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnCheckBox_OnlyConfiguredClick);
 	Connect(ID_BUTTON_Upload, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnButton_UploadClick);
 	Connect(wxID_ANY, wxEVT_CLOSE_WINDOW, (wxObjectEventFunction)&FPPConnectDialog::OnClose);
 	Connect(wxID_CANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&FPPConnectDialog::OnCancelButtonClick);
@@ -257,6 +278,14 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
 
     CheckListBoxHolder->Destroy();
 
+    CloudNoticeLabel = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
+    CloudNoticeLabel->SetToolTip(_("These files are stored only in the cloud (e.g. OneDrive Files On-Demand). "
+                                   "Their details are read, and the files downloaded, only when they are uploaded.\n\n"
+                                   "To avoid the wait, right-click the show folder in Explorer and choose 'Always keep on this device'."));
+    CloudNoticeLabel->Hide();
+    FlexGridSizer2->SetRows(3);
+    FlexGridSizer2->Add(CloudNoticeLabel, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 5);
+
     FlexGridSizer2->Layout();
     FlexGridSizer1->Fit(this);
     FlexGridSizer1->SetSizeHints(this);
@@ -266,8 +295,13 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     prgs.Pulse("Discovering FPP Instances");
     prgs.Show();
 
-    wxDiscoveryDelegate delegate(this);
-    instances = _frame->DiscoverFPPInstances(&delegate, _targetIp);
+    _discoveryDelegate = std::make_unique<wxDiscoveryDelegate>(this);
+    _authFilter = std::make_unique<PromptFilterDiscoveryDelegate>(_discoveryDelegate.get(), [this](const std::string& host) {
+        return AllowPasswordPrompt(host);
+    });
+    CheckBox_OnlyConfigured->SetValue(_targetIp.empty() && config->ReadBool("FPPConnectOnlyConfigured", false));
+    instances = _frame->DiscoverFPPInstances(_authFilter.get(), _targetIp);
+    ApplyConfiguredFilter();
 
     wxPanel *p1 = AddInstanceHeader("Upload", "Enable to Upload Files/Configs to this FPP Device.");
     p1->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& FPPConnectDialog::UploadPopupMenu, nullptr, this);
@@ -290,19 +324,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     if (config != nullptr) {
         config->Read("FPPConnectLocationSort", &locationSortCol);
     }
-    if (locationSortCol == "name") {
-        instances.sort(sortByName);
-    } else {
-        instances.sort([this](const FPP* a, const FPP* b) {
-            std::vector<int> aComponents = SplitIP(a->ipAddress);
-            std::vector<int> bComponents = SplitIP(b->ipAddress);
-            for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
-                if (aComponents[i] != bComponents[i])
-                    return aComponents[i] < bComponents[i];
-            }
-            return aComponents.size() < bComponents.size();
-        });
-    }
+    SortInstances();
     PopulateFPPInstanceList(&prgs);
     prgs.Update(100);
     prgs.Hide();
@@ -349,12 +371,14 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
         h /= 100;
     }
     SplitterWindow1->SetSashPosition(h);
+    KeepWinOpen->SetValue(config->ReadBool("FPPConnectKeepOpen", false));
     EnsureWindowHeaderIsOnScreen(this);
     Layout();
 
     UpdateSeqCount();
     if (!_targetIp.empty()) {
         AddFPPButton->Hide();
+        CheckBox_OnlyConfigured->Hide();
     }
 }
 
@@ -362,16 +386,32 @@ void FPPConnectDialog::UpdateSeqCount()
 {
     uint32_t items = 0;
     uint32_t selected = 0;
+    uint32_t cloudItems = 0;
+    uint32_t cloudSelected = 0;
 
     auto item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         items++;
-        if (CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED)
+        const bool checked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
+        if (checked)
             selected++;
+        auto* d = GetSequencePathData(CheckListBox_Sequences, item);
+        if (d != nullptr && d->cloudFseq) {
+            cloudItems++;
+            if (checked)
+                cloudSelected++;
+        }
         item = CheckListBox_Sequences->GetNextItem(item);
     }
 
     Selected_Label->SetLabel(wxString::Format("Selected: %u/%u", selected, items));
+    if (CloudNoticeLabel != nullptr) {
+        if (cloudItems > 0) {
+            CloudNoticeLabel->SetLabel(wxString::Format(_("Cloud only: %u sequence(s), %u selected. They are downloaded when uploaded, which may take a while."),
+                                                        cloudItems, cloudSelected));
+        }
+        CloudNoticeLabel->Show(cloudItems > 0);
+    }
     Panel1->Layout();
 }
 
@@ -606,13 +646,14 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         wxCheckBox *doUploadCheckbox = new wxCheckBox(FPPInstanceList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, CHECK_COL + rowStr);
         FPPInstanceSizer->Add(doUploadCheckbox, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
 
-        std::string lhn = "http://" + inst->hostName;
+        std::string lhn = inst->hostName;
         if (inst->hostName.find('.') == std::string::npos) {
             lhn += ".local";
         }
-        std::string lip = "http://" + inst->ipAddress;
+        lhn = "http://" + ip_utils::WebHost(lhn, inst->WebPort());
+        std::string lip = "http://" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
         if (!inst->proxy().empty()) {
-            lip = "http://" + inst->proxy() + "/proxy/" + inst->ipAddress;
+            lip = "http://" + ip_utils::WebHost(inst->proxy()) + "/proxy/" + ip_utils::WebHost(inst->ipAddress, inst->WebPort());
             lhn = lip;
         }
         wxWindow* hostIPWidget;
@@ -691,7 +732,8 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
             fseqWidget = Choice1;
             fseqBorder = 0;
         } else if (inst->fppType == FPP_TYPE::ESPIXELSTICK ) {
-            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
+            // a controller that converts compressed files by itself gets the smaller file
+            fseqWidget = new wxStaticText(FPPInstanceList, wxID_ANY, inst->canUploadZstdFseq ? "V2 Sparse/zstd" : "V2 Sparse/Uncompressed", wxDefaultPosition, wxDefaultSize, 0, "ID_STATIC_TEXT_FS_" + rowStr);
         } else if (inst->fppType == FPP_TYPE::GENIUS) {
             wxChoice* Choice1 = new wxChoice(FPPInstanceList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, FSEQ_COL + rowStr);
             wxFont font = Choice1->GetFont();
@@ -775,14 +817,13 @@ void FPPConnectDialog::PopulateFPPInstanceList(wxProgressDialog *prgs) {
         }
 
         auto c = _outputManager->GetControllers(inst->ipAddress);
-        std::string m = FPP::GetModel(inst->pixelControllerType);
+        const ControllerCaps* caps = nullptr;
         if (c.size() == 1) {
-            ControllerEthernet *controller = dynamic_cast<ControllerEthernet*>(c.front());
-            const ControllerCaps *a = controller->GetControllerCaps();
-            if (a) {
-                m = a->GetModel();
+            if (ControllerEthernet* controller = dynamic_cast<ControllerEthernet*>(c.front())) {
+                caps = controller->GetControllerCaps();
             }
         }
+        std::string m = FPP::GetCapeDisplayName(inst->pixelControllerType, caps);
         wxWindow* capeWidget = nullptr;
         if (m != "") {
             std::string desc = m;
@@ -912,6 +953,7 @@ void FPPConnectDialog::OnPopup(wxCommandEvent &event)
         SequenceSelector("FPPConnectFailedList");
         return;
     }
+    wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
     wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
@@ -936,18 +978,14 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
     if (nullptr == config) {
         return;
     }
-    wxString itcsv;
-    config->Read(regexKey, &itcsv, "");
+    auto const list = config->ReadStringList(regexKey);
 
-    if (!itcsv.IsEmpty()) {
-        auto const& list = wxSplit(itcsv, ',');
+    if (!list.empty()) {
         xLightsFrame* frame = _frame;
         wxString const& showDirectory = frame->GetShowDirectory();
         wxString const& fseqDirectory = frame->GetFseqDirectory();
 
-        if (list.empty()) {
-            return;
-        }
+        wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
         auto uitem = CheckListBox_Sequences->GetFirstItem();
         while (uitem.IsOk()) {
             auto const& isChecked = CheckListBox_Sequences->GetCheckedState(uitem) == wxCHK_CHECKED;
@@ -957,7 +995,7 @@ void FPPConnectDialog::SequenceSelector(const std::string regexKey) {
             uitem = CheckListBox_Sequences->GetNextItem(uitem);
         }
         for (auto const& seq : list) {
-            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + seq;
+            auto const& xsqName = showDirectory + wxFileName::GetPathSeparator() + wxString::FromUTF8(seq);
             wxFileName fseqFile(xsqName);
             fseqFile.SetExt("fseq");
             
@@ -989,6 +1027,7 @@ FPPConnectDialog::~FPPConnectDialog()
 
     int i = SplitterWindow1->GetSashPosition();
     config->Write("FPPConnectSashPosition", i);
+    config->Write("FPPConnectKeepOpen", KeepWinOpen->GetValue());
 
     SaveWindowPosition("xLightsFPPConnectPos", this);
 
@@ -996,6 +1035,9 @@ FPPConnectDialog::~FPPConnectDialog()
 	//*)
 
     for (const auto& a : instances) {
+        delete a;
+    }
+    for (const auto& a : _hiddenInstances) {
         delete a;
     }
 }
@@ -1009,7 +1051,102 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir) const
     LoadSequencesFromFolder(dir, knownPaths);
 }
 
-void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths) const
+std::string FPPConnectDialog::ResolveSequenceMedia(const std::string& media) const
+{
+    std::string mediaName = media;
+    if (mediaName.empty() || FileUtils::FileExistsNoDownload(mediaName)) {
+        return mediaName;
+    }
+    xLightsFrame* frame = _frame;
+    wxFileName fn(mediaName);
+    for (auto& md : frame->GetMediaFolders()) {
+        wxString tmn = md + GetPathSeparator() + fn.GetFullName();
+        if (FileUtils::FileExistsNoDownload(tmn)) {
+            return ToUTF8(tmn);
+        }
+    }
+    std::string fixedMN = FileUtils::FixFile(ToUTF8(frame->CurrentDir), mediaName);
+    if (!FileUtils::FileExistsNoDownload(fixedMN)) {
+        spdlog::info("Could not find media: {} ", mediaName.c_str());
+        return "";
+    }
+    return fixedMN;
+}
+
+bool FPPConnectDialog::ResolveCloudSequence(FPPUploadProgressDialog* prgs, const wxTreeListItem& item)
+{
+    auto* pathData = GetSequencePathData(CheckListBox_Sequences, item);
+    if (pathData == nullptr || (!pathData->cloudFseq && pathData->cloudXsq.empty())) {
+        return true;
+    }
+    const bool readFseq = pathData->cloudFseq;
+    const std::string fseq = ToUTF8(pathData->fseq);
+    const std::string xsq = ToUTF8(pathData->cloudXsq);
+    prgs->setActionLabel(ToUTF8(wxString::Format(_("Downloading %s from the cloud"), wxFileName(pathData->fseq).GetFullName())));
+    spdlog::info("Downloading cloud only sequence before upload: {}", fseq);
+
+    struct CloudSequenceInfo {
+        bool opened = false;
+        unsigned long long channels = 0;
+        std::string xsqMedia;
+        std::string fseqMedia;
+    };
+    // The first read of a placeholder blocks until the whole file is downloaded;
+    // do it off the UI thread so the progress dialog keeps painting. The thread is
+    // detached so a cancel can stop waiting while the download finishes on its own.
+    std::packaged_task<CloudSequenceInfo()> task([fseq, xsq, readFseq]() {
+        CloudSequenceInfo info;
+        if (!xsq.empty()) {
+            info.xsqMedia = ScanXsqFile(xsq).mediaFile;
+        }
+        if (readFseq) {
+            try {
+                std::unique_ptr<FSEQFile> sf(FSEQFile::openFSEQFile(fseq));
+                if (sf != nullptr) {
+                    info.opened = true;
+                    info.channels = static_cast<unsigned long long>(sf->getChannelCount());
+                    info.fseqMedia = sf->getMediaFilename();
+                }
+            } catch (...) {
+                spdlog::warn("ResolveCloudSequence: exception reading FSEQ file: {}", fseq);
+            }
+        }
+        return info;
+    });
+    std::future<CloudSequenceInfo> pending = task.get_future();
+    std::thread(std::move(task)).detach();
+    while (pending.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+        if (prgs->isCancelled()) {
+            spdlog::info("Upload cancelled while downloading cloud only sequence: {}", fseq);
+            return false;
+        }
+        wxYield();
+    }
+    const CloudSequenceInfo info = pending.get();
+
+    pathData->cloudFseq = false;
+    pathData->cloudXsq.clear();
+    if (readFseq) {
+        CheckListBox_Sequences->SetItemText(item, 3, info.opened ? wxString::Format("%llu", info.channels) : wxString());
+    }
+
+    // As when the xsq is local, its media wins over the one in the fseq header
+    std::string mediaName = ResolveSequenceMedia(info.xsqMedia);
+    if (mediaName.empty() && pathData->media.empty() && !info.fseqMedia.empty() && pathData->fseq.Lower().EndsWith(".fseq")) {
+        std::string m = FileUtils::FixFile(std::string(""), info.fseqMedia);
+        if (FileUtils::FileExistsNoDownload(m)) {
+            mediaName = m;
+        }
+    }
+    if (!mediaName.empty()) {
+        pathData->media = ToWXString(mediaName);
+        CheckListBox_Sequences->SetItemText(item, 2, wxFileName(pathData->media).GetFullName() + "  ");
+    }
+    UpdateSeqCount();
+    return true;
+}
+
+void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::string& media, std::set<wxString>& knownPaths, const wxString& cloudXsq) const
 {
     wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(),
                                                              "  " + SequenceDisplayName(fseqPath) + "  ");
@@ -1020,7 +1157,12 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
     DisplayDateModified(fseqPath, item);
 
     std::string mediaName = media;
-    if (FileExists(fseqPath)) {
+    if (FileUtils::IsCloudPlaceholder(ToUTF8(fseqPath))) {
+        // Opening it to read the header would download the whole fseq
+        spdlog::debug("FSEQ is cloud only, details deferred to upload: {}", ToUTF8(fseqPath));
+        pathData->cloudFseq = true;
+        CheckListBox_Sequences->SetItemText(item, 3, _("Cloud only") + "  ");
+    } else if (FileExists(fseqPath)) {
         try {
             std::unique_ptr<FSEQFile> sf(FSEQFile::openFSEQFile(ToUTF8(fseqPath)));
             if (sf != nullptr) {
@@ -1030,7 +1172,7 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
                     std::string m = sf->getMediaFilename();
                     if (!m.empty()) {
                         m = FileUtils::FixFile(std::string(""), m);
-                        if (FileExists(m)) {
+                        if (FileUtils::FileExistsNoDownload(m)) {
                             mediaName = m;
                         }
                     }
@@ -1040,6 +1182,8 @@ void FPPConnectDialog::AddSequenceListItem(const wxString& fseqPath, const std::
             spdlog::warn("AddSequenceListItem: exception reading FSEQ file: {}", ToUTF8(fseqPath));
         }
     }
+    // The xsq's media takes priority over the fseq header's, so read it at upload
+    pathData->cloudXsq = cloudXsq;
 
     if (!mediaName.empty()) {
         CheckListBox_Sequences->SetItemText(item, 2, wxFileName(ToWXString(mediaName)).GetFullName() + "  ");
@@ -1078,49 +1222,40 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
             if (file != XLIGHTS_RGBEFFECTS_FILE
                 && file != OutputManager::GetNetworksFileName()
                 && file != XLIGHTS_KEYBINDING_FILE
-                && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))
-                && FileExists(filename)) {
-                // Quick scan of first few KB to detect xLights sequence and media file
-                XsqFileInfo info = ScanXsqFile(ToUTF8(filename));
-                bool isSequence = info.isSequence;
-                std::string mediaName = info.mediaFile;
+                && (file.Lower().EndsWith("xml") || file.Lower().EndsWith("xsq"))) {
+                // Reading even the first few KB of a cloud-only xsq downloads all of it.
+                // Skip the scan and let a matching fseq decide that it is a sequence;
+                // a cloud-only .xml is too likely not to be one to assume it is.
+                const bool xsqInCloud = FileUtils::IsCloudPlaceholder(ToUTF8(filename));
+                if (xsqInCloud ? !file.Lower().EndsWith("xsq") : !FileExists(filename)) {
+                    continue;
+                }
+                bool isSequence = true;
+                std::string mediaName;
+                if (!xsqInCloud) {
+                    // Quick scan of first few KB to detect xLights sequence and media file
+                    XsqFileInfo info = ScanXsqFile(ToUTF8(filename));
+                    isSequence = info.isSequence;
+                    mediaName = info.mediaFile;
+                }
 
                 xLightsFrame* frame = _frame;
 
                 // if fpp dir and show dir match then start with the fseq in the current dir ... only if that does not exist take the one from the show dir
                 // this is consistent with the code in SaveSequence
                 wxString fseqName = dir + wxFileName::GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
-                if (frame->GetFseqDirectory() != frame->GetShowDirectory() || !FileExists(fseqName)) {
+                auto fseqExists = [](const wxString& f) { return FileUtils::FileExistsNoDownload(ToUTF8(f)); };
+                if (frame->GetFseqDirectory() != frame->GetShowDirectory() || !fseqExists(fseqName)) {
                     fseqName = frame->GetFseqDirectory() + GetPathSeparator() + file.substr(0, file.length() - 4) + ".fseq";
                 }
                 if (isSequence) {
                     //need to check for existence of fseq
-                    if (!FileExists(fseqName)) {
+                    if (!fseqExists(fseqName)) {
                         isSequence = false;
                     }
                 }
-                if (mediaName != "") {
-                    if (!FileExists(mediaName)) {
-                        wxFileName fn(mediaName);
-                        for (auto &md : frame->GetMediaFolders()) {
-                            wxString tmn = md + GetPathSeparator() + fn.GetFullName();
-                            if (FileExists(tmn)) {
-                                mediaName = ToUTF8(tmn);
-                                break;
-                            }
-                        }
-                        if (!FileExists(mediaName)) {
-                            std::string fixedMN = FileUtils::FixFile(ToUTF8(frame->CurrentDir), mediaName);
-                            if (!FileExists(fixedMN)) {
-                                spdlog::info("Could not find media: {} ", mediaName.c_str());
-                                mediaName = "";
-                            } else {
-                                mediaName = fixedMN;
-                            }
-                        }
-                    }
-                }
-                spdlog::debug("XML:  {}   IsSeq:  {}    FSEQ:  {}   Media:  {}", (const char*)file.c_str(), isSequence, (const char*)fseqName.c_str(), (const char*)mediaName.c_str());
+                mediaName = ResolveSequenceMedia(mediaName);
+                spdlog::debug("XML:  {}   IsSeq:  {}    FSEQ:  {}   Media:  {}   Cloud: {}", (const char*)file.c_str(), isSequence, (const char*)fseqName.c_str(), (const char*)mediaName.c_str(), xsqInCloud);
                 if (isSequence) {
 
                     // where you have show folders within show folders and sequences with the same name
@@ -1128,7 +1263,7 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
                     // we dont already have the fseq file in the list
 
                     if (knownPaths.find(fseqName) == knownPaths.end()) {
-                        AddSequenceListItem(fseqName, mediaName, knownPaths);
+                        AddSequenceListItem(fseqName, mediaName, knownPaths, xsqInCloud ? filename : wxString());
                     }
                 }
             }
@@ -1182,6 +1317,9 @@ void FPPConnectDialog::LoadSequencesFromFolder(wxString const& dir, std::set<wxS
 
 void FPPConnectDialog::LoadSequences()
 {
+    // On macOS every append/text/check change reloads the table and re-measures
+    // all autosized columns; frozen, the column sizing is done once on Thaw().
+    wxWindowUpdateLocker freezeList(CheckListBox_Sequences);
     CheckListBox_Sequences->DeleteAllItems();
     xLightsFrame* frame = _frame;
     wxString fseqDir = frame->GetFseqDirectory();
@@ -1214,14 +1352,14 @@ void FPPConnectDialog::LoadSequences()
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        const wxString itcsv = wxString(config->Read("FPPConnectSelectedSequences"));
+        auto const saved = config->ReadStringList("FPPConnectSelectedSequences");
 
-        if (!itcsv.IsEmpty()) {
-            wxArrayString savedUploadItems = wxSplit(itcsv, ',');
+        if (!saved.empty()) {
+            std::set<std::string> const savedUploadItems(saved.begin(), saved.end());
 
             wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
             while (item.IsOk()) {
-                if (savedUploadItems.Index(GetSequencePath(CheckListBox_Sequences, item)) != wxNOT_FOUND) {
+                if (savedUploadItems.count(GetSequencePath(CheckListBox_Sequences, item).utf8_string()) != 0) {
                     CheckListBox_Sequences->CheckItem(item);
                 }
                 item = CheckListBox_Sequences->GetNextItem(item);
@@ -1241,11 +1379,13 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Write("FPPConnectFailedList", "");
+        config->WriteStringList("FPPConnectFailedList", {});
+        config->Flush();
     }
-    config->Flush();
     for (const auto& inst : instances) {
 		inst->faileduploads.clear();
+		inst->ClearUploadedSequences();
+		inst->ResetUnreachable();
 	}
 
     std::vector<bool> doUpload(instances.size());
@@ -1283,6 +1423,13 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
         prgs.scrolledWindow->SetSizer(prgs.scrolledWindowSizer);
         prgs.scrolledWindow->FitInside();
         prgs.scrolledWindow->SetScrollRate(5, 5);
+        std::vector<std::string> seqNames;
+        for (wxTreeListItem it = CheckListBox_Sequences->GetFirstItem(); it.IsOk(); it = CheckListBox_Sequences->GetNextItem(it)) {
+            if (CheckListBox_Sequences->GetCheckedState(it) == wxCHK_CHECKED) {
+                seqNames.push_back(ToUTF8(wxFileName(GetSequencePath(CheckListBox_Sequences, it)).GetFullName()));
+            }
+        }
+        prgs.setSequences(seqNames);
         prgs.SetSizeHints(350, 400);
         prgs.Fit();
         prgs.setActionLabel("Preparing Configuration");
@@ -1324,13 +1471,20 @@ void FPPConnectDialog::OnButton_UploadClick(wxCommandEvent& event)
 // channels after the layout changes.  Offer to refresh them rather than doing
 // it silently - a models upload restarts fppd.
 void FPPConnectDialog::PromptForOutdatedModels(FPPUploadProgressDialog *prgs, const std::vector<bool>& doUpload, std::vector<int>& modelsMode) {
-    prgs->setActionLabel("Checking Models");
+    prgs->startStep(ToUTF8(_("Checking models")));
+    prgs->setActionLabel(ToUTF8(_("Comparing the models on each FPP with the layout")));
 
     std::map<int, int> refresh;
+    std::map<int, size_t> resultIndex;
+    std::vector<FPPUploadProgressDialog::ControllerResult> results;
+    int checkedCount = 0;
     wxString details;
     int row = 0;
     for (const auto& inst : instances) {
-        if (doUpload[row] && modelsMode[row] == 0 && inst->fppType == FPP_TYPE::FPP && inst->supportedForFPPConnect()) {
+        if (doUpload[row] && inst->fppType == FPP_TYPE::FPP && inst->supportedForFPPConnect() && modelsMode[row] != 0) {
+            results.push_back({ inst->hostName + " - " + inst->ipAddress, ToUTF8(_("Models will be uploaded")) });
+        } else if (doUpload[row] && modelsMode[row] == 0 && inst->fppType == FPP_TYPE::FPP && inst->supportedForFPPConnect()) {
+            ++checkedCount;
             auto c = _outputManager->GetControllers(inst->ipAddress);
             int32_t sc = 0;
             int32_t ec = std::numeric_limits<int32_t>::max();
@@ -1351,13 +1505,20 @@ void FPPConnectDialog::PromptForOutdatedModels(FPPUploadProgressDialog *prgs, co
                     names += wxString::Format(" and %d more", (int)(outdated.size() - 5));
                 }
                 details += "\n" + ToWXString(inst->hostName) + " (" + ToWXString(inst->ipAddress) + "): " + names;
+                resultIndex[row] = results.size();
+                results.push_back({ inst->hostName + " - " + inst->ipAddress, ToUTF8(_("Out of date: ") + names) });
+            } else {
+                results.push_back({ inst->hostName + " - " + inst->ipAddress, ToUTF8(_("Up to date")) });
             }
         }
         ++row;
     }
     if (refresh.empty()) {
+        wxString status = results.empty() ? _("nothing to check") : (checkedCount > 0 ? _("up to date") : _("will be uploaded"));
+        prgs->finishStep(ToUTF8(_("Models")), ToUTF8(status), false, results);
         return;
     }
+    const wxString outdatedOn = wxString::Format(wxPLURAL("out of date on %d controller", "out of date on %d controllers", (int)refresh.size()), (int)refresh.size());
 
     wxString msg = "These FPP instances have models uploaded by xLights that no longer match the layout:\n" + details +
                    "\n\nFPP uses them for Display Testing and pixel overlays in place of the models it creates from the "
@@ -1366,11 +1527,19 @@ void FPPConnectDialog::PromptForOutdatedModels(FPPUploadProgressDialog *prgs, co
     wxMessageDialog dlg(prgs, msg, "Outdated Models on FPP", wxYES_NO | wxICON_WARNING | wxCENTRE);
     dlg.SetYesNoLabels("Upload Models", "Leave As Is");
     if (dlg.ShowModal() != wxID_YES) {
+        for (const auto& [r, idx] : resultIndex) {
+            results[idx].status += ToUTF8(_(" - left as is"));
+        }
+        prgs->finishStep(ToUTF8(_("Models")), ToUTF8(outdatedOn + _(", left as is")), true, results);
         return;
     }
     for (const auto& [r, mode] : refresh) {
         modelsMode[r] = mode;
     }
+    for (const auto& [r, idx] : resultIndex) {
+        results[idx].status += ToUTF8(_(" - will be uploaded"));
+    }
+    prgs->finishStep(ToUTF8(_("Models")), ToUTF8(outdatedOn + _(", will be uploaded")), false, results);
 }
 
 void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool> doUpload) {
@@ -1388,10 +1557,16 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
     }
     PromptForOutdatedModels(prgs, doUpload, modelsMode);
 
+    prgs->startStep(ToUTF8(_("Sending controller settings")));
+    std::vector<FPPUploadProgressDialog::ControllerResult> settingsResults;
+    int settingsFailed = 0;
     int row = 0;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
         if (!cancelled && doUpload[row]) {
+            prgs->setActionLabel(ToUTF8(wxString::Format(_("Sending settings to %s - %s"), wxString::FromUTF8(inst->hostName), wxString::FromUTF8(inst->ipAddress))));
+            std::vector<wxString> sent;
+            bool noConnection = false;
             auto controller = _outputManager->GetControllers(inst->ipAddress);
             if (controller.size() == 1 && inst->ranges == "") {
                 ControllerEthernet *ipcontroller = dynamic_cast<ControllerEthernet*>(controller.front());
@@ -1404,9 +1579,11 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                 std::string playlist = GetChoiceValue(PLAYLIST_COL + rowStr);
                 if (playlist != "") {
                     cancelled |= inst->UploadPlaylist(playlist);
+                    sent.push_back(_("playlist"));
                 }
                 if (GetCheckValue(PROXY_COL + rowStr)) {
                     cancelled |= inst->UploadControllerProxies(_outputManager);
+                    sent.push_back(_("proxies"));
                 }
                 if (GetChoiceValueIndex(UDP_COL + rowStr) == 1) {
                     std::map<int, int> udpRanges;
@@ -1417,9 +1594,11 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     inst->FillRanges(rngs);
                     inst->SetNewRanges(rngs);
                     inst->SetRestartFlag();
+                    sent.push_back(_("UDP outputs"));
                 } else if (GetChoiceValueIndex(UDP_COL + rowStr) == 2) {
                     cancelled |= inst->UploadUDPOutputsForProxy(_outputManager);
                     inst->SetRestartFlag();
+                    sent.push_back(_("UDP outputs"));
                 }
                 if (GetCheckValue(UPLOAD_CONTROLLER_COL + rowStr)) {
                     auto c = _outputManager->GetControllers(inst->ipAddress);
@@ -1431,6 +1610,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         controllerCancelled |= inst->UploadSerialOutputs(&frame->AllModels, _outputManager, c.front());
                         controllerCancelled |= inst->SetInputUniversesBridge(c.front());
                         cancelled |= controllerCancelled;
+                        sent.push_back(_("controller outputs"));
 
                         if (!controllerCancelled) {
                             auto ts = FormatTimestamp();
@@ -1448,12 +1628,14 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     cancelled |= inst->UploadSubModelsAndGroups(&frame->AllModels, 0, std::numeric_limits<int32_t>::max());
                     // each of these sets the restart flag if it changed anything
                     cancelled |= inst->UploadDisplayMap(virtualDisplayData);
+                    sent.push_back(_("models"));
                 } else if (modelsMode[row] == 2) {
                     auto c = _outputManager->GetControllers(inst->ipAddress);
                     if (c.size() == 1) {
                         auto const& memoryMaps = inst->CreateModelMemoryMap(&frame->AllModels, c.front()->GetStartChannel(), c.front()->GetEndChannel());
                         cancelled |= inst->UploadModels(memoryMaps);
                         cancelled |= inst->UploadSubModelsAndGroups(&frame->AllModels, c.front()->GetStartChannel(), c.front()->GetEndChannel());
+                        sent.push_back(_("models"));
                         // cancelled |= inst->UploadDisplayMap(displayMap);
                     }
                 }
@@ -1466,7 +1648,9 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     // caps, or resolves to a multicast address. Every other caller
                     // checks; this one made a virtual call through the null instead.
                     inst->messages.push_back("Unable to upload: no usable connection for this controller.");
+                    noConnection = true;
                 } else if (bc->UploadForImmediateOutput(&frame->AllModels, _outputManager, controller.front(), frame)) {
+                    sent.push_back(_("controller outputs"));
                     auto ts = FormatTimestamp();
                     auto* config = GetXLightsConfig();
                     auto ctrlName = controller.front()->GetName();
@@ -1476,9 +1660,45 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                 }
                 delete bc;
             }
+            const bool failed = cancelled && !prgs->isCancelled();
+            wxString status;
+            for (auto const& what : sent) {
+                status += (status.empty() ? _("Sent ") : wxString(", ")) + what;
+            }
+            if (noConnection) {
+                status = _("Failed: no usable connection");
+                ++settingsFailed;
+            } else if (inst->IsUnreachable()) {
+                status = _("Failed: not responding");
+                noConnection = true;
+                ++settingsFailed;
+            } else if (failed) {
+                status = _("Failed") + (status.empty() ? wxString() : " (" + status + ")");
+                ++settingsFailed;
+            } else if (cancelled) {
+                status = _("Cancelled");
+            } else if (status.empty()) {
+                status = _("Nothing to send");
+            }
+            settingsResults.push_back({ inst->hostName + " - " + inst->ipAddress, ToUTF8(status), failed || noConnection });
+        } else if (doUpload[row]) {
+            // skipped because an earlier controller failed or the upload was cancelled
+            settingsResults.push_back({ inst->hostName + " - " + inst->ipAddress, ToUTF8(_("Not sent")) });
         }
         ++row;
     }
+    // UploadDisplayMap queues the virtual display assets; finish them here
+    // rather than leaving them to an idle pump after the dialog is gone
+    while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
+        wxYield();
+    }
+    wxString settingsStatus = _("done");
+    if (settingsFailed > 0) {
+        settingsStatus = wxString::Format(wxPLURAL("failed on %d controller", "failed on %d controllers", settingsFailed), settingsFailed);
+    } else if (cancelled) {
+        settingsStatus = _("cancelled");
+    }
+    prgs->finishStep(ToUTF8(_("Controller settings")), ToUTF8(settingsStatus), cancelled, settingsResults);
     row = 0;
     for (const auto& inst : instances) {
         if (!cancelled && doUpload[row]) {
@@ -1488,20 +1708,39 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
         ++row;
     }
     row = 0;
-    uint32_t seqCountToUpload = GetSelectedSeqCount();
-    uint32_t seqCountUploaded = 0;
+    size_t seqIndex = 0;
     wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         if (CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED) {
+            cancelled |= prgs->isCancelled();
+            if (cancelled) {
+                // nothing more is sent; finish() lists the rest as not started
+                break;
+            }
             for (const auto& inst : instances) {
                 inst->updateProgress(0, true);
             }
-            seqCountUploaded++;
+            prgs->startSequence(seqIndex);
+            std::vector<size_t> failuresBefore;
+            for (const auto& inst : instances) {
+                failuresBefore.push_back(inst->faileduploads.size());
+            }
+            std::vector<bool> willUpload(instances.size(), false);
+            std::vector<bool> sendFailed(instances.size(), false);
+            std::vector<bool> upToDate(instances.size(), false);
+            std::vector<bool> uploaded(instances.size(), false);
+            int seqUploadTargets = 0;
+            if (!ResolveCloudSequence(prgs, item)) {
+                cancelled = true;
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Cancelled, "", {});
+                break;
+            }
             wxString fseqRaw = GetSequencePath(CheckListBox_Sequences, item);
             std::string fseq = ToUTF8(fseqRaw);
             std::string media = ToUTF8(GetMediaPath(CheckListBox_Sequences, item));
 
             FSEQFile *seq = FSEQFile::openFSEQFile(fseq);
+            const bool seqOpened = seq != nullptr;
             if (seq) {
                 // every frame is read in order below to build the upload
                 seq->setReadPattern(FSEQFile::ReadPattern::Bulk);
@@ -1510,9 +1749,19 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     uploadingMedia |= doUpload[row] && GetCheckValue(MEDIA_COL + std::to_string(row));
                 }
                 if (uploadingMedia) {
-                    prgs->setActionLabel("Checking Media and FSEQ file for " + media + "/" + wxFileName(ToWXString(fseq)).GetFullName());
+                    prgs->setActionLabel(ToUTF8(wxString::Format(_("Checking media (%s) and FSEQ file for %s"), wxFileName(ToWXString(media)).GetFullName(), wxFileName(ToWXString(fseq)).GetFullName())));
                 } else {
-                    prgs->setActionLabel("Checking FSEQ file for " + wxFileName(ToWXString(fseq)).GetFullName());
+                    prgs->setActionLabel(ToUTF8(wxString::Format(_("Checking FSEQ file for %s"), wxFileName(ToWXString(fseq)).GetFullName())));
+                }
+                row = 0;
+                for (const auto& inst : instances) {
+                    if (!cancelled && doUpload[row]) {
+                        inst->PrefetchSequenceMeta(fseq);
+                    }
+                    row++;
+                }
+                while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
+                    wxYield();
                 }
                 row = 0;
                 int uploadCount = 0;
@@ -1533,20 +1782,27 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         } else {
                             fseqversion = 2;
                             sparse = true;
+                            if (inst->fppType == FPP_TYPE::ESPIXELSTICK && inst->canUploadZstdFseq) {
+                                cType = FSEQFile::CompressionType::zstd;
+                            }
                         }
-                        cancelled |= inst->PrepareUploadSequence(seq,
-                                                                fseq, m2,
-                                                                fseqversion, cType, sparse);
+                        if (inst->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
+                            sendFailed[row] = true;
+                            cancelled = true;
+                        } else {
+                            upToDate[row] = !inst->WillUploadSequence();
+                        }
                     }
                     row++;
                 }
-                while (CurlManager::INSTANCE.processCurls()) {
+                while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
                     wxYield();
                 }
                 row = 0;
                 for (const auto& inst : instances) {
                     if (!cancelled && doUpload[row]) {
                         if (inst->WillUploadSequence()) {
+                            willUpload[row] = true;
                             uploadCount++;
                             if (inst->NeedCustomSequence()) {
                                 prepareCount++;
@@ -1557,6 +1813,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                     }
                     row++;
                 }
+                seqUploadTargets = uploadCount;
                 if (!cancelled && uploadCount) {
                     // Only the remotes whose copy is out of date get a file built or sent;
                     // the rest were marked done above and their bars stay that way.
@@ -1573,7 +1830,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         row++;
                     }
                     if (prepareCount) {
-                        prgs->setActionLabel("Preparing FSEQ File for " + wxFileName(ToWXString(fseq)).GetFullName() + " (" + std::to_string(seqCountUploaded) + "/" + std::to_string(seqCountToUpload) + ")");
+                        prgs->setActionLabel(ToUTF8(wxString::Format(_("Preparing FSEQ file for %s"), wxFileName(ToWXString(fseq)).GetFullName())));
                         for (const auto& inst : generating) {
                             inst->updateProgress(0, false);
                         }
@@ -1623,7 +1880,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         }
                     }
                     row = 0;
-                    prgs->setActionLabel("Uploading " + wxFileName(ToWXString(fseq)).GetFullName() + " (" + std::to_string(seqCountUploaded) + "/" + std::to_string(seqCountToUpload) + ")");
+                    prgs->setActionLabel(ToUTF8(wxString::Format(_("Sending %s to controllers"), wxFileName(ToWXString(fseq)).GetFullName())));
                     for (const auto& inst : uploading) {
                         inst->updateProgress(0, false);
                     }
@@ -1631,9 +1888,13 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
                     for (const auto &inst : instances) {
                         if (!cancelled && doUpload[row]) {
+                            const size_t failuresBeforeFinalize = inst->faileduploads.size();
                             cancelled |= inst->FinalizeUploadSequence();
 
-                            if (inst->fppType == FPP_TYPE::FALCONV4V5) {
+                            if (inst->faileduploads.size() > failuresBeforeFinalize) {
+                                // The sequence file couldn't be written, so there is nothing to send.
+                                inst->ClearTempFile();
+                            } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
                                 // a falcon
                                 std::string proxy = "";
                                 auto c = _outputManager->GetControllers(inst->ipAddress);
@@ -1703,16 +1964,104 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                                 }
                                 inst->ClearTempFile();
                             }
+                            if (cancelled) {
+                                sendFailed[row] = true;
+                            } else {
+                                uploaded[row] = willUpload[row];
+                            }
                         }
                         row++;
                     }
-                    while (CurlManager::INSTANCE.processCurls()) {
+                    while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
                         wxYield();
                     }
                     cancelled |= prgs->isCancelled();
                 }
             }
             delete seq;
+            std::vector<FPPUploadProgressDialog::ControllerResult> results;
+            int failedControllers = 0;
+            int mediaOnlyUploads = 0;
+            int noChannelSkips = 0;
+            int targets = 0;
+            if (seqOpened) {
+                size_t i = 0;
+                for (const auto& inst : instances) {
+                    if (doUpload[i]) {
+                        ++targets;
+                        FPPUploadProgressDialog::ControllerResult r;
+                        r.name = inst->hostName + " - " + inst->ipAddress;
+                        if (inst->faileduploads.size() > failuresBefore[i]) {
+                            std::string files;
+                            for (auto f = std::next(inst->faileduploads.begin(), failuresBefore[i]); f != inst->faileduploads.end(); ++f) {
+                                files += (files.empty() ? "" : ", ") + *f;
+                            }
+                            r.status = ToUTF8(wxString::Format(_("Failed: %s"), wxString::FromUTF8(files)));
+                            r.failed = true;
+                            ++failedControllers;
+                        } else if (sendFailed[i]) {
+                            r.status = prgs->isCancelled() ? ToUTF8(_("Cancelled")) : ToUTF8(_("Failed"));
+                            r.failed = !prgs->isCancelled();
+                            failedControllers += r.failed ? 1 : 0;
+                        } else if (upToDate[i] && inst->GetUploadMediaState() == FPP::MediaUploadState::Uploading) {
+                            r.status = prgs->isCancelled() ? ToUTF8(_("Cancelled")) : ToUTF8(_("Uploaded media"));
+                            ++mediaOnlyUploads;
+                        } else if (upToDate[i] && inst->GetUploadNoChannels()) {
+                            r.status = ToUTF8(_("Skipped - no channels on this controller"));
+                            ++noChannelSkips;
+                        } else if (upToDate[i]) {
+                            r.status = ToUTF8(_("Already up to date"));
+                        } else if (uploaded[i]) {
+                            // an upload still in flight when Cancel was pressed is abandoned
+                            r.status = prgs->isCancelled() ? ToUTF8(_("Cancelled")) : ToUTF8(_("Uploaded"));
+                        } else {
+                            // skipped because another controller failed or the upload was cancelled
+                            r.status = ToUTF8(_("Not uploaded"));
+                        }
+                        if (willUpload[i]) {
+                            r.details.push_back(ToUTF8(wxString::Format(_("FSEQ v%d, %s, %s, %u channels"),
+                                inst->GetUploadFSEQVersion(),
+                                FSEQFile::CompressionTypeStrings[(int)inst->GetUploadCompressionType()],
+                                inst->GetUploadSparse() ? _("sparse") : _("full"),
+                                inst->GetUploadChannelCount())));
+                        }
+                        const wxString mediaName = wxString::FromUTF8(inst->GetUploadMediaName());
+                        // PrepareUploadSequence ran for this sequence only when one of these is set
+                        switch ((upToDate[i] || willUpload[i]) ? inst->GetUploadMediaState() : FPP::MediaUploadState::None) {
+                        case FPP::MediaUploadState::Uploading:
+                            r.details.push_back(ToUTF8(wxString::Format(_("Media: %s - uploaded (%s)"), mediaName,
+                                wxFileName::GetHumanReadableSize(wxULongLong(inst->GetUploadMediaSize())))));
+                            break;
+                        case FPP::MediaUploadState::UpToDate:
+                            r.details.push_back(ToUTF8(wxString::Format(_("Media: %s - already up to date"), mediaName)));
+                            break;
+                        case FPP::MediaUploadState::NotFound:
+                            r.details.push_back(ToUTF8(wxString::Format(_("Media: %s - not found"), mediaName)));
+                            break;
+                        default:
+                            break;
+                        }
+                        results.push_back(r);
+                    }
+                    ++i;
+                }
+            }
+            if (!seqOpened) {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Failed, ToUTF8(_("could not open the fseq")), results);
+            } else if (failedControllers > 0) {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Failed,
+                                     ToUTF8(wxString::Format(wxPLURAL("on %d controller", "on %d controllers", failedControllers), failedControllers)), results);
+            } else if (cancelled) {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Cancelled, "", results);
+            } else if (seqUploadTargets == 0 && mediaOnlyUploads == 0 && noChannelSkips > 0 && noChannelSkips == targets) {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Skipped,
+                                     ToUTF8(_("no channels on the selected controllers")), results);
+            } else if (seqUploadTargets == 0 && mediaOnlyUploads == 0) {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::UpToDate, "", results);
+            } else {
+                prgs->finishSequence(seqIndex, FPPUploadProgressDialog::SequenceState::Uploaded, "", results);
+            }
+            ++seqIndex;
         }
         item = CheckListBox_Sequences->GetNextItem(item);
     }
@@ -1720,7 +2069,8 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
 
 
     std::string messages;
-    wxString failedUploadsList;
+    std::vector<FPPUploadProgressDialog::ControllerResult> messageResults;
+    std::vector<std::string> failedUploadsList;
     for (const auto& inst : instances) {
         std::string rowStr = std::to_string(row);
         if (inst->fppType == FPP_TYPE::FPP) {
@@ -1744,39 +2094,44 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                 messages += m;
                 messages += "\n";
             }
+            FPPUploadProgressDialog::ControllerResult r;
+            r.name = inst->hostName + " - " + inst->ipAddress;
+            r.details.assign(inst->messages.begin(), inst->messages.end());
+            messageResults.push_back(r);
         }
         if (!inst->faileduploads.empty()) {
-            for (auto& m : inst->faileduploads) {
-                if (failedUploadsList.empty()) {
-                    failedUploadsList = m;
-                } else {
-                    failedUploadsList += ",";
-                    failedUploadsList += m;
-                }
-			}
+            failedUploadsList.insert(failedUploadsList.end(), inst->faileduploads.begin(), inst->faileduploads.end());
 		}
         row++;
     }
     if (!failedUploadsList.empty()) {
         auto* config = GetXLightsConfig();
         if (config != nullptr) {
-            config->Write("FPPConnectFailedList", failedUploadsList);
+            config->WriteStringList("FPPConnectFailedList", failedUploadsList);
+            config->Flush();
         }
-        config->Flush();
     };
     xLightsFrame* xlframe = _frame;
+    // The results list is only worth keeping on screen when FPP Connect itself stays open.
+    const bool stayOpen = KeepWinOpen->Get3StateValue() == wxCHK_CHECKED && !_closeRequestedDuringUpload;
     if (messages != "") {
         xlframe->SetStatusText("FPP Connect Upload had errors or warnings", 0);
-        wxMessageBox(messages, "Problems Uploading", wxOK | wxCENTRE, this);
         spdlog::warn("FPP Connect Upload had errors or warnings:\n" + messages);
-        prgs->EndModal(2);
+        if (stayOpen) {
+            prgs->finishStep(ToUTF8(_("Controller messages")),
+                             ToUTF8(wxString::Format(wxPLURAL("%d controller reported problems", "%d controllers reported problems", (int)messageResults.size()), (int)messageResults.size())),
+                             true, messageResults);
+        } else {
+            wxMessageBox(messages, "Problems Uploading", wxOK | wxCENTRE, this);
+        }
+        prgs->finish(prgs->isCancelled(), 2, stayOpen);
     } else {
         if (cancelled) {
             xlframe->SetStatusText("FPP Connect Upload Cancelled", 0);
-            prgs->EndModal(1);
+            prgs->finish(prgs->isCancelled(), 1, stayOpen);
         } else {
             xlframe->SetStatusText("FPP Connect Upload Complete", 0);
-            prgs->EndModal(0);
+            prgs->finish(false, 0, stayOpen);
         }
     };
 }
@@ -1842,20 +2197,17 @@ void FPPConnectDialog::SaveSettings(bool onlyInsts)
 {
     auto* config = GetXLightsConfig();
     if (!onlyInsts) {
-        wxString selected = "";
+        std::vector<std::string> selected;
         wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
         while (item.IsOk()) {
             bool isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
             if (isChecked) {
-                if (selected != "") {
-                    selected += ",";
-                }
-                selected += GetSequencePath(CheckListBox_Sequences, item);
+                selected.push_back(GetSequencePath(CheckListBox_Sequences, item).utf8_string());
             }
             item = CheckListBox_Sequences->GetNextItem(item);
         }
 
-        config->Write("FPPConnectSelectedSequences", selected);
+        config->WriteStringList("FPPConnectSelectedSequences", selected);
         config->Write("FPPConnectFilterSelection", ChoiceFilter->GetSelection());
         config->Write("FPPConnectFolderSelection", ChoiceFolder->GetString(ChoiceFolder->GetSelection()));
         config->Write("FPPConnectLocationSort", locationSortCol);
@@ -2009,28 +2361,104 @@ void FPPConnectDialog::SequenceListPopup(wxTreeListEvent& event)
     PopupMenu(&mnu);
 }
 
+bool FPPConnectDialog::OnlyConfigured() const {
+    return _targetIp.empty() && CheckBox_OnlyConfigured->GetValue();
+}
+
+std::set<std::string> FPPConnectDialog::ShowHosts() const {
+    std::list<std::string> extra = xLightsFrame::GetForcedFPPAddresses();
+    if (!_addingHost.empty()) {
+        extra.push_back(_addingHost);
+    }
+    return FPP::GetShowHosts(_outputManager, extra);
+}
+
+bool FPPConnectDialog::AllowPasswordPrompt(const std::string& host) const {
+    if (!OnlyConfigured()) {
+        return true;
+    }
+    auto hosts = ShowHosts();
+    if (FPP::IsShowHost(hosts, host)) {
+        return true;
+    }
+    // The prompt can come by IP for a show host given by name that hasn't resolved yet
+    for (const auto& h : hosts) {
+        if (!ip_utils::IsIPValid(h) && case_insensitive_match(ip_utils::ResolveIP(h), host)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void FPPConnectDialog::ApplyConfiguredFilter() {
+    instances.splice(instances.end(), _hiddenInstances);
+    if (!OnlyConfigured()) {
+        return;
+    }
+    auto hosts = ShowHosts();
+    for (auto it = instances.begin(); it != instances.end();) {
+        auto cur = it++;
+        if (!FPP::IsShowHost(hosts, (*cur)->ipAddress, (*cur)->hostName)) {
+            _hiddenInstances.splice(_hiddenInstances.end(), instances, cur);
+        }
+    }
+}
+
+void FPPConnectDialog::SortInstances() {
+    if (locationSortCol == "name") {
+        instances.sort(sortByName);
+    } else {
+        instances.sort([this](const FPP* a, const FPP* b) {
+            std::vector<int> aComponents = SplitIP(a->ipAddress);
+            std::vector<int> bComponents = SplitIP(b->ipAddress);
+            for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
+                if (aComponents[i] != bComponents[i])
+                    return aComponents[i] < bComponents[i];
+            }
+            return aComponents.size() < bComponents.size();
+        });
+    }
+}
+
+void FPPConnectDialog::OnCheckBox_OnlyConfiguredClick(wxCommandEvent& event) {
+    auto* config = GetXLightsConfig();
+    config->Write("FPPConnectOnlyConfigured", CheckBox_OnlyConfigured->GetValue());
+    config->Flush();
+
+    SaveSettings(true);
+    ApplyConfiguredFilter();
+    SortInstances();
+    PopulateFPPInstanceList();
+
+    // An FPP whose password prompt was skipped while the box was ticked never made it into the list
+    if (!CheckBox_OnlyConfigured->GetValue() && !_authFilter->TakeRefusedHosts().empty()) {
+        Rediscover();
+    }
+}
+
 void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
-    int curSize = instances.size();
-    std::list<std::string> add;
-  
+    Rediscover();
+}
+
+void FPPConnectDialog::Rediscover() {
+    instances.splice(instances.end(), _hiddenInstances);
+    size_t curSize = instances.size();
+
     wxProgressDialog prgs("Discovering FPP Instances",
                           "Discovering FPP Instances", 100, this);
     prgs.Pulse("Discovering FPP Instances");
-
-    std::string fppConnectIP = "";
     prgs.Show();
-    wxDiscoveryDelegate delegate(this);
-    std::list<FPP*> newInstances = _frame->DiscoverFPPInstances(&delegate, _targetIp);
-    
+    std::list<FPP*> newInstances = _frame->DiscoverFPPInstances(_authFilter.get(), _targetIp);
+
     for (FPP* fpp : newInstances) {
         bool found = false;
-        
+
         for (auto f : instances) {
             if (f->ipAddress == fpp->ipAddress) {
                 found = true;
             }
         }
-        
+
         if (!found) {
             prgs.Pulse("Gathering configuration for " + fpp->hostName + " - " + fpp->ipAddress);
             fpp->AuthenticateAndUpdateVersions();
@@ -2040,25 +2468,10 @@ void FPPConnectDialog::OnFPPReDiscoverClick(wxCommandEvent& event) {
             delete fpp;
         }
     }
-    if ((size_t)curSize < instances.size()) {
-        instances.sort(sortByIP);
-        // it worked, we found some new instances, record this
-        auto* config = GetXLightsConfig();
-        wxString ip;
-        config->Read("FPPConnectForcedIPs", &ip);
-        if (locationSortCol == "name") {
-            instances.sort(sortByName);
-        } else {
-            instances.sort([this](const FPP* a, const FPP* b) {
-                std::vector<int> aComponents = SplitIP(a->ipAddress);
-                std::vector<int> bComponents = SplitIP(b->ipAddress);
-                for (size_t i = 0; i < aComponents.size() && i < bComponents.size(); ++i) {
-                    if (aComponents[i] != bComponents[i])
-                        return aComponents[i] < bComponents[i];
-                }
-                return aComponents.size() < bComponents.size();
-            });
-        }
+    bool added = curSize < instances.size();
+    ApplyConfiguredFilter();
+    if (added) {
+        SortInstances();
         PopulateFPPInstanceList();
     }
     prgs.Hide();
@@ -2069,7 +2482,10 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
     wxTextEntryDialog dlg(this, "Find FPP Instance", "Enter IP address or hostname for FPP Instance");
     if (dlg.ShowModal() == wxID_OK && ip_utils::IsIPValidOrHostname(ToStdString(dlg.GetValue()))) {
         std::string ipAd = ToStdString(dlg.GetValue());
-        int curSize = instances.size();
+        // MapToFPPInstances only checks `instances` for duplicates, so put the hidden ones back first
+        instances.splice(instances.end(), _hiddenInstances);
+        size_t curSize = instances.size();
+        _addingHost = ipAd;
 
         wxProgressDialog prgs("Gathering configuration for " + ipAd,
                               "Gathering configuration for " + ipAd, 100, this);
@@ -2079,17 +2495,18 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
         std::list<std::string> add;
         add.push_back(ipAd);
 
-        wxDiscoveryDelegate delegate(this);
-        Discovery discovery(_outputManager, &delegate);
+        Discovery discovery(_outputManager, _authFilter.get());
         FPP::PrepareDiscovery(discovery, add, false);
         FPP::PrepareControllerTypeProbes(discovery, add);
         discovery.Discover();
         FPP::MapToFPPInstances(discovery, instances, _outputManager);
 
-        if ((size_t)curSize < instances.size()) {
-            int cur = 0;
+        bool added = curSize < instances.size();
+        if (added) {
+            size_t cur = 0;
             for (const auto &fpp : instances) {
                 if (cur >= curSize) {
+                    fpp->_authDelegate = _authFilter.get();
                     prgs.Pulse("Gathering configuration for " + fpp->hostName + " - " + fpp->ipAddress);
                     fpp->AuthenticateAndUpdateVersions();
                     fpp->probePixelControllerType();
@@ -2097,7 +2514,6 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
                 cur++;
             }
 
-            instances.sort(sortByIP);
             //it worked, we found some new instances, record this
             auto* config = GetXLightsConfig();
             wxString ip;
@@ -2110,6 +2526,11 @@ void FPPConnectDialog::OnAddFPPButtonClick(wxCommandEvent& event)
                 config->Write("FPPConnectForcedIPs", ip);
                 config->Flush();
             }
+        }
+        _addingHost.clear();
+        ApplyConfiguredFilter();
+        if (added) {
+            SortInstances();
             PopulateFPPInstanceList();
         }
 
@@ -2183,7 +2604,7 @@ wxString FPPConnectDialog::SequenceDisplayName(const wxString& filePath) const
 
 void FPPConnectDialog::DisplayDateModified(const wxString& filePath, wxTreeListItem &item) const
 {
-    if (!FileExists(filePath)) {
+    if (!FileUtils::FileExistsNoDownload(ToUTF8(filePath))) {
         return;
     }
     try {

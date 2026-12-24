@@ -129,7 +129,7 @@ std::string ColorCurve::Serialise()
         for (auto it = _values.begin(); it != _values.end(); ++it)
         {
             res += it->Serialise();
-            if (!(*it == _values.back()))
+            if (std::next(it) != _values.end())
             {
                 res += ";";
             }
@@ -445,6 +445,9 @@ void ColorCurve::LoadXCC(const std::string& filename)
             Deserialise(data);
             SetActive(true);
         }
+    }
+    if (_values.empty()) {
+        _values.push_back(ccSortableColorPoint(0.5, xlBLACK));
     }
     _id = oldid;
 }

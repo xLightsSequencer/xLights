@@ -376,7 +376,7 @@ void AIImageDialog::OnGenerateButtonClick(wxCommandEvent& event)
                 wxImage decoded;
                 if (res.error.empty() && !res.pngBytes.empty()) {
                     wxMemoryInputStream memStream(res.pngBytes.data(), res.pngBytes.size());
-                    decoded.LoadFile(memStream, wxBITMAP_TYPE_PNG);
+                    decoded.LoadFile(memStream, wxBITMAP_TYPE_ANY);
                     if (!decoded.IsOk()) {
                         res.error = "Failed to decode generated image";
                     }

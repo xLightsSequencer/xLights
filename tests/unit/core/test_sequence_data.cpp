@@ -1,0 +1,660 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include "render/FSEQFile.h"
+#include "render/FSEQFileIO.h"
+#include "render/SequenceData.h"
+#include "support/TempDir.h"
+#include "utils/Base64.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef USE_MMAP_BLOCKS
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+namespace {
+uint8_t Pat(unsigned f, unsigned c) {
+    return (uint8_t)((f * 17 + c * 5 + 1) & 0xFF);
+}
+
+void Fill(SequenceData& sd) {
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            sd[f][c] = Pat(f, c);
+        }
+    }
+}
+}
+
+TEST_CASE("SequenceData default state", "[sequence][seqdata]") {
+    SequenceData sd;
+    CHECK(sd.NumChannels() == 0);
+    CHECK(sd.NumFrames() == 0);
+    CHECK(sd.FrameTime() == 50);
+    CHECK(sd.TotalTime() == 0);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK_FALSE(sd.OK(0, 0));
+}
+
+TEST_CASE("SequenceData init rounds channels up to a multiple of four", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(10, 5, 25);
+    CHECK(sd.NumChannels() == 12);
+    CHECK(sd.NumFrames() == 5);
+    CHECK(sd.FrameTime() == 25);
+    CHECK(sd.TotalTime() == 125);
+    CHECK(sd.IsValidData());
+}
+
+TEST_CASE("SequenceData init can keep the exact channel count", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(10, 5, 25, false);
+    CHECK(sd.NumChannels() == 10);
+    sd.init(12, 5, 25);
+    CHECK(sd.NumChannels() == 12);
+    sd.init(1, 1, 50);
+    CHECK(sd.NumChannels() == 4);
+}
+
+TEST_CASE("SequenceData frames start zeroed and hold independent data", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(16, 6, 50);
+    for (unsigned f = 0; f < 6; ++f) {
+        for (unsigned c = 0; c < 16; ++c) {
+            CHECK(sd[f][c] == 0);
+        }
+    }
+    Fill(sd);
+    for (unsigned f = 0; f < 6; ++f) {
+        for (unsigned c = 0; c < 16; ++c) {
+            REQUIRE(sd[f][c] == Pat(f, c));
+        }
+    }
+}
+
+TEST_CASE("SequenceData const access mirrors mutable access", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 3, 50);
+    sd[1][5] = 99;
+    const SequenceData& csd = sd;
+    CHECK(*csd[1][5] == 99);
+    CHECK(*csd[1][4] == 0);
+}
+
+TEST_CASE("SequenceData OK checks frame and channel bounds", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 3, 50);
+    CHECK(sd.OK(0, 0));
+    CHECK(sd.OK(2, 7));
+    CHECK_FALSE(sd.OK(3, 0));
+    CHECK_FALSE(sd.OK(0, 8));
+}
+
+TEST_CASE("SequenceData out of range reads are safe and zero", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 3, 50);
+    Fill(sd);
+    const SequenceData& csd = sd;
+    CHECK(*csd[3][0] == 0);
+    CHECK(*csd[1000][3] == 0);
+    CHECK(*csd[1][8] == 0);
+    CHECK(*csd[1][100000] == 0);
+    CHECK(*csd[0xFFFFFFFFu][0] == 0);
+}
+
+TEST_CASE("SequenceData Zero clears a whole frame", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 3, 50);
+    Fill(sd);
+    sd[1].Zero();
+    for (unsigned c = 0; c < 8; ++c) {
+        CHECK(sd[1][c] == 0);
+        CHECK(sd[0][c] == Pat(0, c));
+        CHECK(sd[2][c] == Pat(2, c));
+    }
+}
+
+TEST_CASE("SequenceData Zero range clears only that range and ignores bad ranges", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(16, 2, 50);
+    Fill(sd);
+    sd[0].Zero(4, 4);
+    for (unsigned c = 0; c < 16; ++c) {
+        if (c >= 4 && c < 8) {
+            CHECK(sd[0][c] == 0);
+        } else {
+            CHECK(sd[0][c] == Pat(0, c));
+        }
+    }
+    sd[1].Zero(10, 0);
+    sd[1].Zero(16, 1);
+    sd[1].Zero(14, 5);
+    sd[1].Zero(100, 100);
+    for (unsigned c = 0; c < 16; ++c) {
+        CHECK(sd[1][c] == Pat(1, c));
+    }
+    sd[1].Zero(12, 4);
+    CHECK(sd[1][12] == 0);
+    CHECK(sd[1][15] == 0);
+}
+
+TEST_CASE("SequenceData re-init discards previous contents", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    Fill(sd);
+    sd.init(8, 4, 50);
+    for (unsigned f = 0; f < 4; ++f) {
+        for (unsigned c = 0; c < 8; ++c) {
+            CHECK(sd[f][c] == 0);
+        }
+    }
+}
+
+TEST_CASE("SequenceData init with no frames or no channels releases the data", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    REQUIRE(sd.IsValidData());
+    sd.init(8, 0, 50);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK(sd.NumFrames() == 0);
+    sd.init(8, 4, 50);
+    REQUIRE(sd.IsValidData());
+    sd.init(0, 4, 50);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK(sd.TotalTime() == 200);
+}
+
+#ifdef USE_MMAP_BLOCKS
+namespace {
+int OpenFds() {
+    const int top = std::min(getdtablesize(), 65536);
+    int n = 0;
+    for (int fd = 0; fd < top; ++fd) {
+        n += fcntl(fd, F_GETFD) != -1;
+    }
+    return n;
+}
+
+bool AllZero(SequenceData& sd) {
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            if (sd[f][c] != 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool AllPat(SequenceData& sd) {
+    for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+        for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+            if (sd[f][c] != Pat(f, c)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+}
+
+TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "[sequence][seqdata]") {
+    struct Restore {
+        ~Restore() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetBlockSizeLimitForTesting(0);
+            SequenceData::FailTempFilesForTesting(-1, -1);
+        }
+    } restore;
+    SequenceData sd;
+
+    SECTION("memory-backed frames are left for the caller") {
+        sd.init(16, 6, 50);
+        Fill(sd);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        CHECK(sd[2][3] == Pat(2, 3));
+    }
+    SECTION("no data") {
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+    }
+    SECTION("file-backed frames read zero at the same address and stay writable") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        unsigned char* const first = &sd[0][0];
+        unsigned char* const last = &sd[39][4999];
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(&sd[0][0] == first);
+        CHECK(&sd[39][4999] == last);
+        bool allZero = true;
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            for (unsigned c = 0; c < sd.NumChannels(); ++c) {
+                allZero &= sd[f][c] == 0;
+            }
+        }
+        CHECK(allZero);
+        Fill(sd);
+        CHECK(sd[39][4999] == Pat(39, 4999));
+        CHECK(sd.ZeroFileBackedBlocks());
+        CHECK(sd[39][4999] == 0);
+    }
+    SECTION("every block of a multi-block sequence is swapped") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000); // 14 blocks
+        sd.init(5000, 40, 50);
+        REQUIRE(sd.NumFrames() == 40);
+        Fill(sd);
+        std::vector<unsigned char*> addrs;
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            addrs.push_back(&sd[f][0]);
+        }
+        const auto swaps = SequenceData::fileBackedSwaps.load();
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps + 1);
+        for (unsigned f = 0; f < sd.NumFrames(); ++f) {
+            CHECK(&sd[f][0] == addrs[f]);
+        }
+        CHECK(AllZero(sd));
+        Fill(sd);
+        CHECK(AllPat(sd));
+    }
+    SECTION("no temporary file for a later block leaves every block as it was") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000);
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        const int fds = OpenFds();
+        const auto swaps = SequenceData::fileBackedSwaps.load();
+        SequenceData::FailTempFilesForTesting(2, -1);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        CHECK(OpenFds() == fds);
+        CHECK(SequenceData::fileBackedSwaps.load() == swaps);
+        CHECK(AllPat(sd));
+        // still file-backed, so the next clear can swap
+        CHECK(sd.ZeroFileBackedBlocks());
+        CHECK(AllZero(sd));
+    }
+    SECTION("a block that cannot be remapped becomes zeroed memory") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * 5000);
+        const int fds = OpenFds();
+        sd.init(5000, 40, 50);
+        Fill(sd);
+        unsigned char* const last = &sd[39][4999];
+        SequenceData::FailTempFilesForTesting(-1, 1);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        CHECK(OpenFds() == fds + 1); // the one block still file-backed
+        CHECK(&sd[39][4999] == last);
+        CHECK(AllZero(sd));
+        Fill(sd);
+        CHECK(AllPat(sd));
+        // one block is plain memory now, so the caller clears from here on
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        CHECK(AllPat(sd));
+        sd.init(0, 0, 50);
+        CHECK(OpenFds() == fds);
+    }
+}
+#endif
+
+TEST_CASE("SequenceData Cleanup invalidates the data", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    sd.Cleanup();
+    CHECK_FALSE(sd.IsValidData());
+}
+
+TEST_CASE("SequenceData holds a multi megabyte sequence", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(30000, 200, 25);
+    REQUIRE(sd.IsValidData());
+    sd[0][0] = 1;
+    sd[199][29999] = 2;
+    sd[100][15000] = 3;
+    CHECK(sd[0][0] == 1);
+    CHECK(sd[199][29999] == 2);
+    CHECK(sd[100][15000] == 3);
+    CHECK(sd[100][14999] == 0);
+    CHECK(sd.TotalTime() == 5000);
+}
+
+TEST_CASE("SequenceData time arithmetic scales with frame time", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(4, 1200, 20);
+    CHECK(sd.TotalTime() == 24000);
+    sd.init(4, 1200, 33);
+    CHECK(sd.TotalTime() == 39600);
+}
+
+TEST_CASE("SequenceData base64 encoding groups bytes by channel", "[sequence][seqdata]") {
+    SequenceData sd;
+    sd.init(2, 3, 50, false);
+    REQUIRE(sd.NumChannels() == 2);
+    for (unsigned f = 0; f < 3; ++f) {
+        sd[f][0] = (uint8_t)(10 + f);
+        sd[f][1] = (uint8_t)(20 + f);
+    }
+    auto bytes = Base64::Decode(sd.base64_encode());
+    REQUIRE(bytes.size() == 6);
+    CHECK(bytes == std::vector<uint8_t>{ 10, 11, 12, 20, 21, 22 });
+}
+
+TEST_CASE("SequenceData base64 encoding of empty data is empty", "[sequence][seqdata]") {
+    SequenceData sd;
+    CHECK(sd.base64_encode().empty());
+}
+
+TEST_CASE("FSEQFileIO Write rejects bad input", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData empty;
+    CHECK_FALSE(FSEQFileIO::Write(td.File("a.fseq"), empty, nullptr, nullptr));
+
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    CHECK_FALSE(FSEQFileIO::Write("", sd, nullptr, nullptr));
+    CHECK_FALSE(FSEQFileIO::Write(td.File("nodir/a.fseq"), sd, nullptr, nullptr));
+
+    SequenceData noFrames;
+    noFrames.init(8, 0, 50);
+    CHECK_FALSE(FSEQFileIO::Write(td.File("b.fseq"), noFrames, nullptr, nullptr));
+}
+
+TEST_CASE("FSEQFileIO Write round trips sequence data", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    struct Case {
+        int version;
+        FSEQFile::CompressionType ct;
+    };
+    for (Case c : { Case{ 2, FSEQFile::CompressionType::zstd }, Case{ 2, FSEQFile::CompressionType::none }, Case{ 2, FSEQFile::CompressionType::zlib }, Case{ 1, FSEQFile::CompressionType::none } }) {
+        SequenceData sd;
+        sd.init(200, 50, 25);
+        Fill(sd);
+        FSEQFileIO::WriteOptions opt;
+        opt.version = c.version;
+        opt.compression = c.ct;
+        auto p = td.File("w" + std::to_string(c.version) + std::to_string((int)c.ct) + ".fseq");
+        REQUIRE(FSEQFileIO::Write(p, sd, nullptr, nullptr, opt));
+
+        std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+        REQUIRE(f != nullptr);
+        CHECK(f->getVersionMajor() == c.version);
+        CHECK(f->getNumFrames() == 50);
+        CHECK(f->getStepTime() == 25);
+        CHECK(f->getChannelCount() == 200);
+        for (unsigned fr = 0; fr < 50; ++fr) {
+            std::unique_ptr<FSEQFile::FrameData> fd(f->getFrame(fr));
+            REQUIRE(fd != nullptr);
+            std::vector<uint8_t> buf(f->getMaxChannel(), 0);
+            REQUIRE(fd->readFrame(buf.data(), f->getMaxChannel()));
+            for (unsigned ch = 0; ch < 200; ++ch) {
+                REQUIRE(buf[ch] == Pat(fr, ch));
+            }
+        }
+    }
+}
+
+TEST_CASE("FSEQFileIO Write rounds the channel count to four unless an effect sequence", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(10, 4, 50, false);
+    REQUIRE(sd.NumChannels() == 10);
+    FSEQFileIO::WriteOptions opt;
+    opt.compression = FSEQFile::CompressionType::none;
+    REQUIRE(FSEQFileIO::Write(td.File("a.fseq"), sd, nullptr, nullptr, opt));
+    std::unique_ptr<FSEQFile> a(FSEQFile::openFSEQFile(td.File("a.fseq")));
+    REQUIRE(a != nullptr);
+    CHECK(a->getChannelCount() == 12);
+
+    opt.isEffectSeq = true;
+    REQUIRE(FSEQFileIO::Write(td.File("b.fseq"), sd, nullptr, nullptr, opt));
+    std::unique_ptr<FSEQFile> b(FSEQFile::openFSEQFile(td.File("b.fseq")));
+    REQUIRE(b != nullptr);
+    CHECK(b->getChannelCount() == 10);
+    bool hasES = false;
+    for (auto& h : b->getVariableHeaders()) {
+        if (h.code[0] == 'e' && h.code[1] == 'S') {
+            hasES = true;
+        }
+    }
+    CHECK(hasES);
+}
+
+TEST_CASE("FSEQFileIO Write emits media and source headers", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    FSEQFileIO::WriteOptions opt;
+    opt.mediaFile = "song.mp3";
+    opt.source = "unit test";
+    REQUIRE(FSEQFileIO::Write(td.File("a.fseq"), sd, nullptr, nullptr, opt));
+    std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(td.File("a.fseq")));
+    REQUIRE(f != nullptr);
+    CHECK(f->getMediaFilename() == "song.mp3");
+    std::string sp;
+    for (auto& h : f->getVariableHeaders()) {
+        if (h.code[0] == 's' && h.code[1] == 'p') {
+            sp = (const char*)h.data.data();
+        }
+    }
+    CHECK(sp == "unit test");
+}
+
+TEST_CASE("FSEQFileIO Write omits the media header when no media is given", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    REQUIRE(FSEQFileIO::Write(td.File("a.fseq"), sd, nullptr, nullptr));
+    std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(td.File("a.fseq")));
+    REQUIRE(f != nullptr);
+    CHECK(f->getMediaFilename().empty());
+    bool hasSP = false;
+    for (auto& h : f->getVariableHeaders()) {
+        if (h.code[0] == 's' && h.code[1] == 'p') {
+            hasSP = std::string((const char*)h.data.data()) == "xLights";
+        }
+    }
+    CHECK(hasSP);
+}
+
+TEST_CASE("FSEQFileIO Write embeds compressed blobs from memory or disk", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    FSEQFileIO::WriteOptions opt;
+    FSEQFileIO::EmbeddedBlob mem;
+    mem.code[0] = 'X';
+    mem.code[1] = 'S';
+    mem.xml = "<xsequence>" + std::string(500, 'a') + "</xsequence>";
+    opt.embedded.push_back(mem);
+    FSEQFileIO::EmbeddedBlob disk;
+    disk.code[0] = 'X';
+    disk.code[1] = 'R';
+    disk.filePath = td.Write("rgb.xml", "<xrgb>" + std::string(500, 'b') + "</xrgb>");
+    disk.xml = "<ignored/>";
+    opt.embedded.push_back(disk);
+    FSEQFileIO::EmbeddedBlob empty;
+    empty.code[0] = 'X';
+    empty.code[1] = 'N';
+    opt.embedded.push_back(empty);
+    REQUIRE(FSEQFileIO::Write(td.File("a.fseq"), sd, nullptr, nullptr, opt));
+
+    std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(td.File("a.fseq")));
+    REQUIRE(f != nullptr);
+    const FSEQFile::VariableHeader* xs = nullptr;
+    const FSEQFile::VariableHeader* xr = nullptr;
+    const FSEQFile::VariableHeader* xn = nullptr;
+    for (auto& h : f->getVariableHeaders()) {
+        if (h.code[0] == 'X' && h.code[1] == 'S') xs = &h;
+        if (h.code[0] == 'X' && h.code[1] == 'R') xr = &h;
+        if (h.code[0] == 'X' && h.code[1] == 'N') xn = &h;
+    }
+    REQUIRE(xs != nullptr);
+    REQUIRE(xr != nullptr);
+    CHECK(xn == nullptr);
+    CHECK(xs->extendedData);
+    REQUIRE(xs->data.size() >= 4);
+    CHECK(xs->data[0] == 0x28);
+    CHECK(xs->data[1] == 0xB5);
+    CHECK(xs->data[2] == 0x2F);
+    CHECK(xs->data[3] == 0xFD);
+    CHECK(xs->data.size() < mem.xml.size());
+    CHECK(xr->data.size() < 200);
+}
+
+TEST_CASE("FSEQFileIO Write appends caller supplied headers", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(8, 4, 50);
+    FSEQFileIO::WriteOptions opt;
+    FSEQFile::VariableHeader h;
+    h.code[0] = 'Z';
+    h.code[1] = 'Z';
+    h.data = { 9, 8, 7 };
+    opt.extraHeaders.push_back(h);
+    REQUIRE(FSEQFileIO::Write(td.File("a.fseq"), sd, nullptr, nullptr, opt));
+    std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(td.File("a.fseq")));
+    REQUIRE(f != nullptr);
+    bool found = false;
+    for (auto& v : f->getVariableHeaders()) {
+        if (v.code[0] == 'Z' && v.code[1] == 'Z') {
+            found = v.data == h.data;
+        }
+    }
+    CHECK(found);
+}
+
+TEST_CASE("SequenceData init holds nothing when a block cannot back a frame", "[sequence][seqdata]") {
+    SequenceData sd;
+    SequenceData::SetBlockSizeLimitForTesting(64);
+    sd.init(256, 4, 25);
+    SequenceData::SetBlockSizeLimitForTesting(0);
+
+    CHECK(sd.NumFrames() == 0);
+    CHECK(sd.NumChannels() == 0);
+    CHECK_FALSE(sd.IsValidData());
+    CHECK_FALSE(sd.OK(0, 0));
+    sd[0].Zero();
+    sd[0][0] = 7;
+
+    sd.init(256, 4, 25);
+    CHECK(sd.NumFrames() == 4);
+    CHECK(sd.IsValidData());
+    sd[3][255] = 9;
+    CHECK(sd[3][255] == 9);
+}
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("SequenceData init holds nothing when storage is too short for its files", "[sequence][seqdata][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    // 4,000,000 bytes of frames, and a quarter more for what else a render writes
+    const unsigned channels = 10000, frames = 400;
+    const uint64_t needed = 5000000;
+    SequenceData sd;
+
+    SECTION("one byte short") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed - 1);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.NumFrames() == 0);
+        CHECK(sd.NumChannels() == 0);
+        CHECK(sd.StorageNeeded() == needed);
+        CHECK(sd.StorageAvailable() == needed - 1);
+        sd[0].Zero();
+        sd[0][0] = 7;
+
+        // storage was freed up since
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        CHECK(sd.NumFrames() == frames);
+        CHECK(sd.StorageNeeded() == 0);
+        CHECK(sd.StorageAvailable() == 0);
+        sd[frames - 1][channels - 1] = 9;
+        CHECK(sd[frames - 1][channels - 1] == 9);
+    }
+    SECTION("a sequence that fitted is replaced by one that doesn't") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        sd.init(channels, frames * 2, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == needed * 2);
+    }
+    SECTION("storage promised to another sequence but not written yet isn't free") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        SequenceData other;
+        other.init(channels, frames, 25);
+        REQUIRE(other.IsValidData());
+
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.StorageAvailable() < needed);
+        // the other one's 4,000,000 bytes on top are enough
+        SequenceData::SetFreeStorageForTesting(needed + 4000000);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+
+        // swapped for new, empty files they are still promised
+        REQUIRE(other.ZeroFileBackedBlocks());
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+
+        other.init(0, 0, 25);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+    }
+    SECTION("storage already written to is not counted twice") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        SequenceData other;
+        other.init(channels, frames, 25);
+        REQUIRE(other.IsValidData());
+        memset(&other[0][0], 1, (size_t)channels * frames);
+        REQUIRE(msync(&other[0][0], (size_t)channels * frames, MS_SYNC) == 0);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+    }
+    SECTION("only a caller that can wait gets space that comes back late") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(0);
+        const auto start = std::chrono::steady_clock::now();
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(90));
+
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            SequenceData::SetFreeStorageForTesting(needed);
+        });
+        sd.init(channels, frames, 25, true, true);
+        late.join();
+        CHECK(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == 0);
+    }
+    SECTION("frames kept in memory need no storage") {
+        SequenceData::SetFreeStorageForTesting(0);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == 0);
+    }
+}
+#endif

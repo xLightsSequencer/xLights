@@ -124,36 +124,36 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64EC'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\libdbg;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;./ffmpeg-dev/lib;$(VCToolsInstallDir)lib\x64;..\dependencies-bundle\python\libs</LibraryPath>
     <EnableClangTidyCodeAnalysis>true</EnableClangTidyCodeAnalysis>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)\..\src-core;$(SolutionDir)\..\src-ui-wx;$(SolutionDir)\..\src-core\render;$(SolutionDir)\..\src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include;..\include\onnxruntime</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64EC'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;$(Python_ROOT_DIR)\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
-    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;$(Python_ROOT_DIR)\libs</LibraryPath>
+    <IncludePath>$(WXWIDGETS_ROOT)\include;$(WXWIDGETS_ROOT)\include\msvc;$(WXWIDGETS_ROOT)\3rdparty;..\dependencies-bundle\wxWidgets\include;..\dependencies-bundle\wxWidgets\include\msvc;$(IncludePath);..\dependencies-bundle\include;..\include;$(SolutionDir)src-core;$(SolutionDir)src-ui-wx;$(SolutionDir)src-core\render;$(SolutionDir)src-core\utils;..\dependencies;..\include\sol2-3.5.0\;..\dependencies\pybind11\include;..\dependencies\pugixml\src;..\dependencies-bundle\python\include;..\dependencies\spdlog\include;..\dependencies\midifile\include</IncludePath>
+    <LibraryPath>$(VC_LibraryPath_x64);$(WindowsSDK_LibraryPath_x64);$(NETFXKitsDir)Lib\um\x64;$(WXWIDGETS_ROOT)\lib\vc_x64_lib;..\dependencies-bundle\wxWidgets\lib\vc_x64_lib;..\dependencies-bundle\lib;..\lib\windows64;$(VULKAN_SDK)/Lib;GL;..\dependencies-bundle\python\libs</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Label="Vcpkg">
     <VcpkgEnabled>false</VcpkgEnabled>
@@ -164,7 +164,7 @@
       </PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <Optimization>Disabled</Optimization>
-      <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions);WXDEBUG;__WXDEBUG__;_CRT_SECURE_NO_WARNINGS;IGNORE_VENDORS;$(DefineConstants);wxUSE_WEBP;HAVE_ORT;HAVE_VULKAN;VK_NO_PROTOTYPES;GLM_ENABLE_EXPERIMENTAL</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_WINDOWS;%(PreprocessorDefinitions);WXDEBUG;__WXDEBUG__;_CRT_SECURE_NO_WARNINGS;IGNORE_VENDORS;$(DefineConstants);wxUSE_WEBP;HAVE_ORT;HAVE_VULKAN;VK_NO_PROTOTYPES;GLM_ENABLE_EXPERIMENTAL;XL_MBEDTLS_EXTERNAL</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/D "NOMINMAX" /utf-8 /bigobj</AdditionalOptions>
@@ -184,6 +184,7 @@
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
 xcopy /Y /S /I "$(SolutionDir)..\resources\effectmetadata\*" "$(TargetDir)effectmetadata\"
@@ -230,6 +231,7 @@ xcopy /Y /I "$(ProjectDir)..\resources\html\*.*" "$(TargetDir)html\"
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -265,6 +267,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -281,7 +284,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions);_CRT_SECURE_NO_WARNINGS;IGNORE_VENDORS;$(DefineConstants);HAVE_ORT;HAVE_VULKAN;HAVE_VULKAN_SHADER;VK_NO_PROTOTYPES;GLM_ENABLE_EXPERIMENTAL</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_WINDOWS;%(PreprocessorDefinitions);_CRT_SECURE_NO_WARNINGS;IGNORE_VENDORS;$(DefineConstants);HAVE_ORT;HAVE_VULKAN;HAVE_VULKAN_SHADER;VK_NO_PROTOTYPES;GLM_ENABLE_EXPERIMENTAL;XL_MBEDTLS_EXTERNAL</PreprocessorDefinitions>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/D "NOMINMAX" /utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
@@ -311,6 +314,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
 xcopy /Y /S /I "$(SolutionDir)..\resources\effectmetadata\*" "$(TargetDir)effectmetadata\"
@@ -357,6 +361,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -402,6 +407,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <PostBuildEvent>
       <Command>copy "$(SolutionDir)..\bin\*.dll" "$(TargetDir)"
 copy "$(SolutionDir)..\bin64\*.dll" "$(TargetDir)"
+xcopy /Y /S /I "$(SolutionDir)..\bin64\python\*" "$(TargetDir)python\"
 copy "$(SolutionDir)..\bin\*.cfg" "$(TargetDir)"
 copy "$(SolutionDir)..\bin\xlights.windows.properties" "$(TargetDir)"
 xcopy /Y /I "$(SolutionDir)..\resources\dictionaries\*" "$(TargetDir)dictionaries\"
@@ -427,6 +433,26 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <Message Importance="high" Text="Compiling Vulkan compute shaders to SPIR-V headers" />
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\compile_vulkan_shaders.ps1&quot;" />
   </Target>
+  <!-- Windows file properties (Explorer > Properties > Details): resource.rc's VERSIONINFO
+       #includes xlights_rc_version.h, generated here from src-core\xLightsVersion.h so the
+       version is still bumped in one place.  The output dir has no trailing backslash on
+       purpose - rc.exe /I "dir\" would swallow the closing quote. -->
+  <Target Name="GenerateVersionResourceHeader" BeforeTargets="ResourceCompile">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\write_version_resource_header.ps1&quot; -VersionHeader &quot;$(MSBuildProjectDirectory)\..\src-core\xLightsVersion.h&quot; -OutFile &quot;$(IntDir)rcgen\xlights_rc_version.h&quot;" />
+  </Target>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir)rcgen;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <!-- x64 links the Mbed TLS in the dependency bundle (XL_MBEDTLS_EXTERNAL, headers from
+       dependencies-bundle\include); the bundle is x64 only, so ARM still compiles the
+       dependencies\mbedtls submodule through src-core\collab\CollabTls*.c. -->
+  <ItemDefinitionGroup Condition="'$(Platform)'!='x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\dependencies\mbedtls\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\include\klightmapper;$(MSBuildProjectDirectory)\..\dependencies\Vulkan-Headers\include;$(MSBuildProjectDirectory)\..\dependencies\volk;$(MSBuildProjectDirectory)\..\dependencies\VulkanMemoryAllocator\include;$(VULKAN_SDK)/Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -455,6 +481,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\PositionZoneDialog.cpp" />
     <ClCompile Include="..\src-core\utils\FileUtils.cpp" />
     <ClCompile Include="..\src-core\utils\NodeUtils.cpp" />
+    <ClCompile Include="..\src-core\utils\NodeLabelLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\AboutDialog.cpp" />
     <ClCompile Include="..\src-core\ai\chatGPT.cpp" />
     <ClCompile Include="..\src-core\ai\claude.cpp" />
@@ -473,6 +500,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\model\AlignmentDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\AutoLabelDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\automation.cpp" />
+    <ClCompile Include="..\src-ui-wx\automation\AutomationAgentBar.cpp" />
+    <ClCompile Include="..\src-ui-wx\automation\AutomationConsent.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\LuaRunner.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\PythonRunner.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\xLightsAutomations.cpp" />
@@ -484,6 +513,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\handles\HitTest.cpp" />
     <ClCompile Include="..\src-core\controllers\ILightThat.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BatchRenderDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\sequencer\BatchRenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BulkEditColourPickerDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BulkEditComboDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\BulkEditControls.cpp" />
@@ -570,6 +600,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\effects\KaleidoscopeEffect.cpp" />
     <ClCompile Include="..\src-core\effects\LinesEffect.cpp" />
     <ClCompile Include="..\src-core\effects\MovingHeadEffect.cpp" />
+    <ClCompile Include="..\src-core\effects\MovingHeadSongGenerator.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MHColorWheelPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MHDimmerPresetBitmapButton.cpp" />
@@ -596,6 +627,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\utils\AnimatedImage.cpp" />
     <ClCompile Include="..\src-core\effects\LiquidEffect.cpp" />
     <ClCompile Include="..\src-core\effects\ServoEffect.cpp" />
+    <ClCompile Include="..\src-core\effects\SFXEffect.cpp" />
+    <ClCompile Include="..\src-core\effects\SfxPattern.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\ServoPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\EmailDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\ExportSettings.cpp" />
@@ -604,11 +637,14 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\FSEQFile.cpp" />
     <ClCompile Include="..\src-core\render\FSEQFileIO.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\GenerateLyricsDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\sequencer\MovingHeadSongDialog.cpp" />
     <ClCompile Include="..\src-core\render\GPURenderUtils.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.cpp" />
+    <ClCompile Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\VulkanPipelineCache.cpp" />
     <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanGraphicsContext.cpp" />
+    <ClCompile Include="..\src-core\graphics\vulkan\xlVulkanOffscreenSurface.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanCanvas.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanX11Surface.cpp" />
     <ClCompile Include="..\src-ui-wx\graphics\vulkan\xlVulkanWaylandSurface.cpp" />
@@ -618,6 +654,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\graphics\xlGraphicsCapability.cpp" />
     <ClCompile Include="..\src-core\graphics\GLBackend.cpp" />
     <ClCompile Include="..\src-core\graphics\GLContextManager.cpp" />
+    <ClCompile Include="..\src-core\graphics\xlOffscreenSurface.cpp" />
     <ClCompile Include="..\src-core\graphics\xlMesh.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewExportOptionsDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\HousePreviewPanel.cpp" />
@@ -630,6 +667,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxDimmerAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMotor.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadAdv.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxMovingHeadComm.cpp" />
     <ClCompile Include="..\src-core\models\DMX\MovingHeads\MhChannel.cpp" />
     <ClCompile Include="..\src-core\models\DMX\MovingHeads\MhFeature.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ServicesPanel.cpp" />
@@ -653,6 +691,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\controllerproperties\ControllerPropertyManager.cpp" />
     <ClCompile Include="..\src-ui-wx\controllerproperties\ControllerSerialPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\controllerproperties\OutputPropertyAdapters.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\BulkEditModelPropertiesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\ModelPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\ModelPropertyManager.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\ArchesPropertyAdapter.cpp" />
@@ -676,6 +715,15 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\MultiPointPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxGeneralPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.cpp" />
+    <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.cpp" />
     <ClCompile Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.cpp" />
@@ -724,12 +772,29 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\models\DMX\DmxFloodArea.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxFloodlight.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxGeneral.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxFountain.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\EmitterPhysics.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\ServoMotion.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxEmitter.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxColdSpark.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxFlame.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxCO2.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxSmoke.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxSnow.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxLightBar.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxBubble.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxImage.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxModel.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxMovingHead.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxPresetAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxServo3D.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxBeamRenderer.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxChannelRange.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboAbility.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxPrismAbility.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxGoboImages.cpp" />
+    <ClCompile Include="..\src-core\models\DMX\DmxOpticsAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxShutterAbility.cpp" />
     <ClCompile Include="..\src-core\models\DMX\DmxSkull.cpp" />
     <ClCompile Include="..\src-core\models\DMX\Mesh.cpp" />
@@ -772,6 +837,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\media\FFmpegAudioDecoder.cpp" />
     <ClCompile Include="..\src-core\media\SDLAudioOutput.cpp" />
     <ClCompile Include="..\src-core\import_export\AutoMapper.cpp" />
+    <ClCompile Include="..\src-core\import_export\XsqImport.cpp" />
     <ClCompile Include="..\src-core\import_export\EffectMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\MapHintsIO.cpp" />
     <ClCompile Include="..\src-core\import_export\SuperStarImporter.cpp" />
@@ -886,6 +952,11 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\klightmapper\KLightMapperBridge_win.cpp" />
     <ClCompile Include="..\src-core\utils\AppCallbacks.cpp" />
     <ClCompile Include="..\src-core\utils\JobPool.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutObjectId.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRecords.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRenameHints.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutRenameLog.cpp" />
+    <ClCompile Include="..\src-core\utils\LayoutLock.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\KeyBindings.cpp" />
     <ClCompile Include="..\src-core\media\kiss_fft\kiss_fft.c" />
     <ClCompile Include="..\src-core\media\kiss_fft\tools\kiss_fftr.c" />
@@ -970,6 +1041,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\outputs\ZCPPOutput.cpp" />
     <ClCompile Include="..\src-core\utils\Parallel.cpp" />
     <ClCompile Include="..\src-core\utils\RangeWorkPool.cpp" />
+    <ClCompile Include="..\src-core\utils\BackgroundRelease.cpp" />
     <ClCompile Include="..\src-ui-wx\model\PathGenerationDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\PerspectivesPanel.cpp" />
     <ClCompile Include="..\src-core\lyrics\LRCParser.cpp" />
@@ -985,6 +1057,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\OutputSettingsPanel.cpp" />
+    <ClCompile Include="..\src-ui-wx\preferences\PreferencesLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ViewSettingsPanel.cpp" />
@@ -994,18 +1067,23 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\setup\DiscoveryAuthDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RenameTextDialog.cpp" />
     <ClCompile Include="..\src-core\render\RenderEngine.cpp" />
+    <ClCompile Include="..\src-core\render\RemoteRenderScheduler.cpp" />
     <ClCompile Include="..\src-core\render\xLightsShowContext.cpp" />
     <ClCompile Include="..\src-core\render\ViewpointMgr.cpp" />
+    <ClCompile Include="..\src-core\render\ViewCube.cpp" />
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp" />
     <ClCompile Include="..\src-ui-wx\render\RenderUI.cpp" />
     <ClCompile Include="..\src-core\render\ModelGifExporter.cpp" />
     <ClCompile Include="..\src-core\render\ModelVideoExporter.cpp" />
     <ClCompile Include="..\src-core\render\RenderBuffer.cpp" />
+    <ClCompile Include="..\src-core\render\OffscreenPreview.cpp" />
     <ClCompile Include="..\src-core\render\RenderCache.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RenderCommandEvent.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\RenderProgressDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\media\ResizeImageDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\RestoreBackupDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\SaveChangesDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\ShowFileMergeDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\automation\ScriptsDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\diagnostics\SearchPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\SelectPanel.cpp" />
@@ -1020,6 +1098,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SequencePackage.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\DragEffectBitmapButton.cpp" />
     <ClCompile Include="..\src-core\render\Effect.cpp" />
+    <ClCompile Include="..\src-core\render\EffectEditCoalescer.cpp" />
     <ClCompile Include="..\src-core\render\EffectSymbol.cpp" />
     <ClCompile Include="..\src-core\render\EffectSymbolManager.cpp" />
     <ClCompile Include="..\src-ui-wx\EffectSymbolDialog.cpp" />
@@ -1031,11 +1110,68 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\lyrics\LyricBreakdown.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RowHeading.cpp" />
     <ClCompile Include="..\src-core\render\SequenceElements.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabCommandInfo.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabController.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabDocHash.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabFiles.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabGroup.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabLayout.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabManifest.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabMessages.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabNet.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabRoles.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabNetPortable.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabSession.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabTlsClient.c" />
+    <ClCompile Include="..\src-core\collab\CollabTlsCrypto.c" />
+    <ClCompile Include="..\src-core\collab\CollabTlsServer.c" />
+    <ClCompile Include="..\src-core\collab\CollabTransport.cpp" />
+    <ClCompile Include="..\src-core\collab\CollabUidTable.cpp" />
+    <ClCompile Include="..\src-core\render\SequenceCommands.cpp" />
+    <ClCompile Include="..\src-core\render\SequenceElementCommands.cpp" />
+    <ClCompile Include="..\src-core\render\CommandExecutor.cpp" />
+    <ClCompile Include="..\src-core\render\SequenceEditCapture.cpp" />
+    <ClCompile Include="..\src-core\render\SequenceBulkEdits.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomation.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationTiming.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationBatch.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayers.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationCaller.cpp" />
+    <ClCompile Include="..\src-core\render\ExportTimeRange.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationHttp.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationService.cpp" />
+    <ClCompile Include="..\src-core\render\LayoutRaster.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationRender.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationSongStructure.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationSplice.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationCheck.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationRows.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationCopy.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationMisc.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationImport.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationEffectMeta.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationModelMeta.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayout.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutControllers.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationConsentCommands.cpp" />
     <ClCompile Include="..\src-core\render\SongStructureManager.cpp" />
     <ClCompile Include="..\src-core\render\SeqMediaMigration.cpp" />
     <ClCompile Include="..\src-core\render\D2DTextDrawingContext.cpp" />
     <ClCompile Include="..\src-core\render\FreeTypeTextDrawingContext.cpp" />
     <ClCompile Include="..\src-core\render\SequenceMedia.cpp" />
+    <ClCompile Include="..\src-core\render\SequenceMediaCommands.cpp" />
     <ClCompile Include="..\src-core\render\SequenceFaces.cpp" />
     <ClCompile Include="..\src-core\render\TextDrawingContext.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\tabSequencer.cpp" />
@@ -1066,6 +1202,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\app-shell\TabConvert.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabPreview.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabSequence.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\Collaboration.cpp" />
+    <ClCompile Include="..\src-ui-wx\app-shell\ShowFileWatch.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\DiscoveryHelpers.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\TabSetup.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\BlendingPanel.cpp" />
@@ -1074,6 +1212,15 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\sequencer\TopEffectsPanel.cpp" />
     <ClCompile Include="..\src-core\utils\ShowGuid.cpp" />
     <ClCompile Include="..\src-core\utils\MCUControlSurface.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowAutosave.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileGuard.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileMerge.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowSaveMerge.cpp" />
+    <ClCompile Include="..\src-core\render\ShowMergeApply.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowConflictedCopies.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowPresence.cpp" />
+    <ClCompile Include="..\src-core\utils\ShowFileWatcher.cpp" />
+    <ClCompile Include="..\src-core\render\ShowFileLiveMerge.cpp" />
     <ClCompile Include="..\src-core\utils\ShowRedactor.cpp" />
     <ClCompile Include="..\src-core\utils\TraceLog.cpp" />
     <ClCompile Include="..\src-core\utils\xlCrashCapture.cpp" />
@@ -1141,6 +1288,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\XmlSerializer\GdtfParser.cpp" />
     <ClCompile Include="..\src-core\XmlSerializer\XmlDeserializingModelFactory.cpp" />
     <ClCompile Include="..\src-core\XmlSerializer\XmlDeserializingObjectFactory.cpp" />
+    <ClCompile Include="..\src-core\XmlSerializer\LayoutRecordPatch.cpp" />
+    <ClCompile Include="..\src-core\XmlSerializer\XModelFiles.cpp" />
     <ClCompile Include="..\src-core\XmlSerializer\XmlSerializeFunctions.cpp" />
     <ClCompile Include="..\src-core\XmlSerializer\XmlSerializingVisitor.cpp" />
     <ClCompile Include="..\src-core\XmlSerializer\BaseSerializingVisitor.cpp" />
@@ -1171,6 +1320,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\PositionZoneDialog.h" />
     <ClInclude Include="..\src-core\utils\FileUtils.h" />
     <ClInclude Include="..\src-core\utils\NodeUtils.h" />
+    <ClInclude Include="..\src-core\utils\NodeLabelLayout.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\AboutDialog.h" />
     <ClInclude Include="..\src-core\ai\aiBase.h" />
     <ClInclude Include="..\src-core\ai\aiPlugin.h" />
@@ -1186,6 +1336,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\ai\OpenVINOImageGenerator.h" />
     <ClInclude Include="..\src-core\ai\OpenVINOService.h" />
     <ClInclude Include="..\src-core\ai\ServiceManager.h" />
+    <ClInclude Include="..\src-core\ai\ModelListCache.h" />
     <ClInclude Include="..\src-core\ai\ServiceProperty.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIColorPaletteDialog.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIImageDialog.h" />
@@ -1195,6 +1346,9 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\AutoLabelDialog.h" />
     <ClInclude Include="..\src-ui-wx\automation\automation.h" />
     <ClInclude Include="..\src-ui-wx\automation\AutomationJson.h" />
+    <ClInclude Include="..\src-ui-wx\automation\AutomationAgentBar.h" />
+    <ClInclude Include="..\src-ui-wx\automation\AutomationConsent.h" />
+    <ClInclude Include="..\src-ui-wx\automation\AutomationRequestCaller.h" />
     <ClInclude Include="..\src-ui-wx\automation\LuaRunner.h" />
     <ClInclude Include="..\src-ui-wx\automation\PythonRunner.h" />
     <ClInclude Include="..\src-ui-wx\CommandPaletteDialog.h" />
@@ -1207,6 +1361,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\handles\HitTest.h" />
     <ClInclude Include="..\src-core\controllers\ILightThat.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\BatchRenderDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\BatchRenderProgressDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\BulkEditColourPickerDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\BulkEditComboDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\BulkEditControls.h" />
@@ -1304,6 +1459,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\effects\KaleidoscopeEffect.h" />
     <ClInclude Include="..\src-core\effects\LinesEffect.h" />
     <ClInclude Include="..\src-core\effects\MovingHeadEffect.h" />
+    <ClInclude Include="..\src-core\effects\MovingHeadSongGenerator.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\MovingHeadPanel.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MHColorPanel.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MHColorWheelPanel.h" />
@@ -1331,8 +1487,11 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\FSEQFile.h" />
     <ClInclude Include="..\src-core\render\FSEQFileIO.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\GenerateLyricsDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\MovingHeadSongDialog.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLCanvas.h" />
     <ClInclude Include="..\src-ui-wx\graphics\opengl\xlOGL3GraphicsContext.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\IGLCanvas.h" />
+    <ClInclude Include="..\src-ui-wx\graphics\opengl\xlGLOffscreenSurface.h" />
     <ClInclude Include="..\src-core\graphics\xlGraphicsCapability.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\IVulkanCanvas.h" />
     <ClInclude Include="..\src-core\graphics\vulkan\VulkanFrameData.h" />
@@ -1400,12 +1559,30 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\models\DMX\DmxFloodArea.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxFloodlight.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxGeneral.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxFountain.h" />
+    <ClInclude Include="..\src-core\models\DMX\EmitterPhysics.h" />
+    <ClInclude Include="..\src-core\models\DMX\ServoMotion.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxEmitter.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxColdSpark.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxFlame.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxCO2.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxSmoke.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxSnow.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxLightBar.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelNode.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxBubble.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxImage.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxModel.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxMovingHead.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxPresetAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxServo3D.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxBeamRenderer.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxChannelRange.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboAbility.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxPrismAbility.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxGoboImages.h" />
+    <ClInclude Include="..\src-core\models\DMX\DmxOpticsAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxShutterAbility.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxSkull.h" />
     <ClInclude Include="..\src-core\models\DMX\Mesh.h" />
@@ -1435,6 +1612,9 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\utils\AnimatedImage.h" />
     <ClInclude Include="..\src-core\effects\LiquidEffect.h" />
     <ClInclude Include="..\src-core\effects\ServoEffect.h" />
+    <ClInclude Include="..\src-core\effects\SFXEffect.h" />
+    <ClInclude Include="..\src-core\effects\SfxPattern.h" />
+    <ClInclude Include="..\src-core\models\SfxHead.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\ServoPanel.h" />
     <ClInclude Include="..\src-ui-wx\setup\IPEntryDialog.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />
@@ -1459,6 +1639,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\media\xLightsVamp.h" />
     <ClInclude Include="..\src-core\effects\BufferStyles.h" />
     <ClInclude Include="..\src-core\import_export\AutoMapper.h" />
+    <ClInclude Include="..\src-core\import_export\XsqImport.h" />
     <ClInclude Include="..\src-core\import_export\BasicImportMappingNode.h" />
     <ClInclude Include="..\src-core\import_export\EffectMapper.h" />
     <ClInclude Include="..\src-core\import_export\ImportMappingNode.h" />
@@ -1498,6 +1679,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\effects\DMXEffect.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\DMXPanel.h" />
     <ClInclude Include="..\src-core\effects\EffectManager.h" />
+    <ClInclude Include="..\src-core\effects\EffectMetadataKeys.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\EffectPanelManager.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\JsonEffectPanel.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\EffectIconCache.h" />
@@ -1569,6 +1751,12 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
+    <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRenameHints.h" />
+    <ClInclude Include="..\src-core\utils\LayoutRenameLog.h" />
+    <ClInclude Include="..\src-core\utils\LayoutDirt.h" />
+    <ClInclude Include="..\src-core\utils\LayoutLock.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\KeyBindings.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutGroup.h" />
     <ClInclude Include="..\src-ui-wx\layout\LayoutPanel.h" />
@@ -1652,6 +1840,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\outputs\ZCPPOutput.h" />
     <ClInclude Include="..\src-core\utils\Parallel.h" />
     <ClInclude Include="..\src-core\utils\RangeWorkPool.h" />
+    <ClInclude Include="..\src-core\utils\BackgroundRelease.h" />
     <ClInclude Include="..\src-ui-wx\model\PathGenerationDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\PerspectivesPanel.h" />
     <ClInclude Include="..\src-core\lyrics\LRCParser.h" />
@@ -1667,6 +1856,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\OutputSettingsPanel.h" />
+    <ClInclude Include="..\src-ui-wx\preferences\PreferencesLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ViewSettingsPanel.h" />
@@ -1677,14 +1867,19 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\ModelGifExporter.h" />
     <ClInclude Include="..\src-core\render\ModelVideoExporter.h" />
     <ClInclude Include="..\src-core\render\RenderBuffer.h" />
+    <ClInclude Include="..\src-core\render\OffscreenPreview.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RenderCommandEvent.h" />
     <ClInclude Include="..\src-ui-wx\diagnostics\RenderProgressDialog.h" />
     <ClInclude Include="..\src-core\render\RenderUtils.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
+    <ClInclude Include="..\src-core\render\CameraNavigation.h" />
+    <ClInclude Include="..\src-core\render\ViewCube.h" />
+    <ClInclude Include="..\src-core\render\LayoutAlign.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\RestoreBackupDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\SaveChangesDialog.h" />
+    <ClInclude Include="..\src-ui-wx\app-shell\ShowFileMergeDialog.h" />
     <ClInclude Include="..\src-ui-wx\automation\ScriptsDialog.h" />
     <ClInclude Include="..\src-ui-wx\diagnostics\SearchPanel.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\SelectPanel.h" />
@@ -1698,11 +1893,14 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\SequencePackage.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\DragEffectBitmapButton.h" />
     <ClInclude Include="..\src-core\render\Effect.h" />
+    <ClInclude Include="..\src-core\render\EffectEditCoalescer.h" />
     <ClInclude Include="..\src-core\render\EffectSymbol.h" />
     <ClInclude Include="..\src-core\render\EffectSymbolManager.h" />
     <ClInclude Include="..\src-ui-wx\EffectSymbolDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\EffectDropTarget.h" />
     <ClInclude Include="..\src-core\render\EffectLayer.h" />
+    <ClInclude Include="..\src-ui-wx\app-shell\Collaboration.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\CollabOverlay.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\EffectsGrid.h" />
     <ClInclude Include="..\src-core\render\Element.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\ElementLayers.h" />
@@ -1710,9 +1908,44 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\lyrics\LyricBreakdown.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RowHeading.h" />
     <ClInclude Include="..\src-core\render\SequenceElements.h" />
+    <ClInclude Include="..\src-core\collab\CollabCommandInfo.h" />
+    <ClInclude Include="..\src-core\collab\CollabController.h" />
+    <ClInclude Include="..\src-core\collab\CollabDocHash.h" />
+    <ClInclude Include="..\src-core\collab\CollabFiles.h" />
+    <ClInclude Include="..\src-core\collab\CollabGroup.h" />
+    <ClInclude Include="..\src-core\collab\CollabGroupWire.h" />
+    <ClInclude Include="..\src-core\collab\CollabLayout.h" />
+    <ClInclude Include="..\src-core\collab\CollabManifest.h" />
+    <ClInclude Include="..\src-core\collab\CollabMessages.h" />
+    <ClInclude Include="..\src-core\collab\CollabNet.h" />
+    <ClInclude Include="..\src-core\collab\CollabNetWire.h" />
+    <ClInclude Include="..\src-core\collab\CollabRoles.h" />
+    <ClInclude Include="..\src-core\collab\CollabTlsConfig.h" />
+    <ClInclude Include="..\src-core\collab\CollabSession.h" />
+    <ClInclude Include="..\src-core\collab\CollabTransport.h" />
+    <ClInclude Include="..\src-core\collab\CollabUidTable.h" />
+    <ClInclude Include="..\src-core\render\SequenceCommands.h" />
+    <ClInclude Include="..\src-core\render\SequenceElementCommands.h" />
+    <ClInclude Include="..\src-core\render\SequenceIds.h" />
+    <ClInclude Include="..\src-core\render\SequenceMutationGuard.h" />
+    <ClInclude Include="..\src-core\render\CommandExecutor.h" />
+    <ClInclude Include="..\src-core\render\SequenceEditCapture.h" />
+    <ClInclude Include="..\src-core\render\SequenceBulkEdits.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomation.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationInternal.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h" />
+    <ClInclude Include="..\src-core\render\AutomationCaller.h" />
+    <ClInclude Include="..\src-core\render\ExportTimeRange.h" />
+    <ClInclude Include="..\src-core\render\AutomationHttp.h" />
+    <ClInclude Include="..\src-core\render\AutomationReply.h" />
+    <ClInclude Include="..\src-core\render\AutomationService.h" />
+    <ClInclude Include="..\src-core\render\LayoutRaster.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationAgents.h" />
+    <ClInclude Include="..\src-core\render\SeqAutomationConsent.h" />
     <ClInclude Include="..\src-core\render\SongStructureManager.h" />
     <ClInclude Include="..\src-core\render\SeqMediaMigration.h" />
     <ClInclude Include="..\src-core\render\SequenceMedia.h" />
+    <ClInclude Include="..\src-core\render\SequenceMediaCommands.h" />
     <ClInclude Include="..\src-core\render\SequenceFaces.h" />
     <ClInclude Include="..\src-core\render\D2DTextDrawingContext.h" />
     <ClInclude Include="..\src-core\render\FreeTypeTextDrawingContext.h" />
@@ -1747,6 +1980,15 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\TopEffectsPanel.h" />
     <ClInclude Include="..\src-core\utils\ShowGuid.h" />
     <ClInclude Include="..\src-core\utils\MCUControlSurface.h" />
+    <ClInclude Include="..\src-core\utils\ShowAutosave.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileGuard.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileMerge.h" />
+    <ClInclude Include="..\src-core\utils\ShowSaveMerge.h" />
+    <ClInclude Include="..\src-core\render\ShowMergeApply.h" />
+    <ClInclude Include="..\src-core\utils\ShowConflictedCopies.h" />
+    <ClInclude Include="..\src-core\utils\ShowPresence.h" />
+    <ClInclude Include="..\src-core\utils\ShowFileWatcher.h" />
+    <ClInclude Include="..\src-core\render\ShowFileLiveMerge.h" />
     <ClInclude Include="..\src-core\utils\ShowRedactor.h" />
     <ClInclude Include="..\src-core\utils\TraceLog.h" />
     <ClInclude Include="..\src-core\utils\xlCrashCapture.h" />
@@ -1789,6 +2031,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\media\FFmpegVideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoFrame.h" />
     <ClInclude Include="..\src-core\media\VideoDecodeSizeRegistry.h" />
+    <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\LiveCameraCapture.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
@@ -1826,6 +2069,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\shared\utils\xlSlider.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\MediaPickerCtrl.h" />
     <ClInclude Include="..\src-ui-wx\graphics\wxTextDrawingContext.h" />
+    <ClInclude Include="..\src-ui-wx\layout\CollabLayoutOverlay.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerListPanel.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerTreeUtils.h" />
     <ClInclude Include="..\src-ui-wx\layout\ControllerFullColumnsDialog.h" />
@@ -1839,6 +2083,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\controllerproperties\ControllerPropertyManager.h" />
     <ClInclude Include="..\src-ui-wx\controllerproperties\ControllerSerialPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\controllerproperties\OutputPropertyAdapters.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\BulkEditModelPropertiesDialog.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\ModelPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\ModelPropertyManager.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\ArchesPropertyAdapter.h" />
@@ -1862,6 +2107,15 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\MultiPointPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxGeneralPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFountainPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxEmitterPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxColdSparkPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFlamePropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSmokePropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxSnowPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxLightBarPropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxBubblePropertyAdapter.h" />
+    <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxCO2PropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxFloodlightPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadPropertyAdapter.h" />
     <ClInclude Include="..\src-ui-wx\modelproperties\adapters\DmxMovingHeadAdvPropertyAdapter.h" />
@@ -1885,6 +2139,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\XmlSerializer\XmlDeserializingObjectFactory.h" />
     <ClInclude Include="..\src-core\XmlSerializer\LayoutGroupData.h" />
     <ClInclude Include="..\src-core\XmlSerializer\XmlNodeKeys.h" />
+    <ClInclude Include="..\src-core\XmlSerializer\LayoutRecordPatch.h" />
+    <ClInclude Include="..\src-core\XmlSerializer\XModelFiles.h" />
     <ClInclude Include="..\src-core\XmlSerializer\XmlSerializeFunctions.h" />
     <ClInclude Include="..\src-core\XmlSerializer\XmlSerializer.h" />
     <ClInclude Include="..\src-core\XmlSerializer\XmlSerializingVisitor.h" />
@@ -1901,6 +2157,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\graphics\xlGraphicsBase.h" />
     <ClInclude Include="..\src-core\graphics\GLBackend.h" />
     <ClInclude Include="..\src-core\graphics\GLContextManager.h" />
+    <ClInclude Include="..\src-core\graphics\xlOffscreenSurface.h" />
     <ClInclude Include="..\src-core\outputs\SocketAbstraction.h" />
     <ClInclude Include="..\src-core\utils\xlSize.h" />
     <ClInclude Include="..\src-core\utils\xlRect.h" />
@@ -1910,6 +2167,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\RenderProfile.h" />
     <ClInclude Include="..\src-core\render\RenderProgressInfo.h" />
     <ClInclude Include="..\src-core\render\RenderContext.h" />
+    <ClInclude Include="..\src-core\render\RemoteRenderScheduler.h" />
     <ClInclude Include="..\src-core\render\JukeboxButtonData.h" />
     <ClInclude Include="..\src-core\render\IRenderProgressSink.h" />
     <ClInclude Include="..\src-core\render\IRenderJobStatus.h" />
@@ -1931,11 +2189,11 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64 -o "$(IntDir)%(Filename).obj"</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64 -o "$(IntDir)%(Filename).obj"</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64 -o "$(IntDir)%(Filename).obj"</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(FileName).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64 -o "$(IntDir)%(Filename).obj"</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(FileName).obj;$(IntDir)%(FileName)_avx2.obj;$(IntDir)%(FileName)_avx.obj;$(IntDir)%(FileName)_sse4.obj;$(IntDir)%(FileName)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
     </CustomBuild>
   </ItemGroup>
@@ -1943,210 +2201,210 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <CustomBuild Include="..\src-core\effects\ispc\BarsFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\ColorWashFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\FanFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\KaleidoscopeFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\ShockwaveFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\SpiralsFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\GalaxyFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\MeteorsFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\GarlandsFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\FillFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\FireFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\TreeFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\TwinkleFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\ShimmerFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\CandleFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\LifeFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\WaveFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\CirclesFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
     <CustomBuild Include="..\src-core\effects\ispc\WarpFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
   </ItemGroup>
@@ -2154,12 +2412,12 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <CustomBuild Include="..\src-core\effects\ispc\ButterflyFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
     </CustomBuild>
   </ItemGroup>
@@ -2170,22 +2428,22 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="..\src-core\effects\ispc\PlasmaFunctions.ispc">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</ExcludedFromBuild>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64</Command>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
     </CustomBuild>
   </ItemGroup>
@@ -2193,13 +2451,15 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <CustomBuild Include="..\src-core\effects\ispc\VideoFunctions.ispc">
       <FileType>Document</FileType>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</ExcludedFromBuild>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" -h "..\src-core\effects\ispc\%(Filename).ispc.h" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64
+ispc.exe --math-lib=fast "%(FullPath)" -h "..\src-core\effects\ispc\%(Filename).ispc.h" --target=sse2-i32x8 --arch=x86_64
 findstr /v ".ispc.h" "..\src-core\effects\ispc\%(Filename).ispc.h" &gt; temp.txt &amp;&amp; move /y temp.txt "..\src-core\effects\ispc\%(Filename).ispc.h"</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(InputPath)</AdditionalInputs>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe "%(FullPath)" -o "$(IntDir)%(Filename).obj" -h "..\src-core\effects\ispc\%(Filename).ispc.h" --target=avx2-i32x16 --target=avx1-i32x16 --target=sse4.2-i32x8 --target=sse2-i32x8 --arch=x86_64
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">ispc.exe --math-lib=fast "%(FullPath)" -o "$(IntDir)%(Filename).obj" --target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8 --arch=x86_64
+ispc.exe --math-lib=fast "%(FullPath)" -h "..\src-core\effects\ispc\%(Filename).ispc.h" --target=sse2-i32x8 --arch=x86_64
 findstr /v ".ispc.h" "..\src-core\effects\ispc\%(Filename).ispc.h" &gt; temp.txt &amp;&amp; move /y temp.txt "..\src-core\effects\ispc\%(Filename).ispc.h"</Command>
-      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj</Outputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(IntDir)%(Filename).obj;$(IntDir)%(Filename)_avx2.obj;$(IntDir)%(Filename)_avx.obj;$(IntDir)%(Filename)_sse4.obj;$(IntDir)%(Filename)_sse2.obj</Outputs>
       <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(InputPath)</AdditionalInputs>
     </CustomBuild>
   </ItemGroup>

@@ -34,6 +34,10 @@ public:
     virtual bool enabled() override {
         return isEnabled && VulkanComputeUtilities::INSTANCE.computeEnabled();
     }
+    virtual std::string backendStatus() override {
+        VulkanComputeUtilities::INSTANCE.computeEnabled(); // brings it up if nothing has yet
+        return VulkanComputeUtilities::INSTANCE.status + (isEnabled ? "" : " (GPU rendering preference is off)");
+    }
     virtual bool preferenceEnabled() override {
         return isEnabled;
     }
@@ -55,6 +59,7 @@ public:
             c->gpuRenderData = nullptr;
         }
     }
+    virtual bool freesPromptly() override { return false; } // see VulkanComputeUtilities::destroyBuffer
     virtual void doSetupRenderBuffer(PixelBufferClass *parent, RenderBuffer *buffer, int layer) override {
         // Unlike Metal (where messaging a nil device degrades quietly), the
         // Vulkan data classes need a live device, so gate on full enablement.

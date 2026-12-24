@@ -89,7 +89,7 @@ void TwoPointScreenLocation::TranslatePoint(float &x, float &y, float &z) const 
     z = v.z;
 }
 void TwoPointScreenLocation::ApplyModelViewMatrices(xlGraphicsContext *ctx) const {
-    ctx->SetModelMatrix(matrix);
+    ctx->SetModelMatrix(hasPreviewMotion ? previewMotion * matrix : matrix);
 }
 
 
@@ -416,17 +416,13 @@ void TwoPointScreenLocation::ApplySpaceMouseStartHandle(float scale,
     y2 -= -mov.z * scale;
     z2 -= mov.y * scale;
 
-    glm::vec3 sp(worldPos_x, worldPos_y, worldPos_z);
-    glm::vec3 ep(x2, y2, z2);
-
-    glm::mat4 translateToOrigin = glm::translate(Identity, -sp);
-    glm::mat4 translateBack = glm::translate(Identity, sp);
-
     glm::mat4 R = glm::rotate(Identity, glm::radians(rot.x * 10.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     R = glm::rotate(R, glm::radians(-rot.z * 10.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     R = glm::rotate(R, glm::radians(rot.y * 10.0f), glm::vec3(0.0f, 0.0f, 1.0f));
 
-    ep = glm::vec3(translateBack * R * translateToOrigin * glm::vec4(ep, 1.0f));
+    // x2/y2/z2 are relative to the start point, so rotating the end about the
+    // start just rotates the offset.
+    glm::vec3 ep = glm::vec3(R * glm::vec4(x2, y2, z2, 0.0f));
     x2 = ep.x;
     y2 = ep.y;
     z2 = ep.z;
@@ -440,7 +436,7 @@ void TwoPointScreenLocation::ApplySpaceMouseEndHandle(float scale,
     z2 += mov.y * scale;
 
     glm::vec3 sp(worldPos_x, worldPos_y, worldPos_z);
-    glm::vec3 ep(x2, y2, z2);
+    glm::vec3 ep = sp + glm::vec3(x2, y2, z2);
 
     glm::mat4 translateToOrigin = glm::translate(Identity, -ep);
     glm::mat4 translateBack = glm::translate(Identity, ep);
@@ -702,6 +698,20 @@ float TwoPointScreenLocation::GetBack() const {
     return std::min(worldPos_z, z2 + worldPos_z);
 }
 
+void TwoPointScreenLocation::GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    const glm::vec3 lineMin(GetLeft(), GetBottom(), GetBack());
+    const glm::vec3 lineMax(GetRight(), GetTop(), GetFront());
+    if (RenderWi <= 0.0f) {
+        // PrepareToDraw divides by it, so there is no usable matrix
+        worldMin = lineMin;
+        worldMax = lineMax;
+        return;
+    }
+    GetCornerBounds(localMin, localMax, [&](const glm::vec3& corner) { return glm::vec3(matrix * glm::vec4(corner, 1.0f)); }, worldMin, worldMax);
+    worldMin = glm::min(worldMin, lineMin);
+    worldMax = glm::max(worldMax, lineMax);
+}
+
 void TwoPointScreenLocation::SetTop(float i) {
     float newtop = i;
     if (y2 < 0) {
@@ -804,7 +814,7 @@ public:
           _savedX2(loc->GetX2()),
           _savedY2(loc->GetY2()),
           _savedZ2(loc->GetZ2()) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }
@@ -849,6 +859,17 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        if (_handleId.index == CENTER_HANDLE) {
+            return handles::AxisSnapSubject(_handleId.axis, _loc->GetCenterPosition(), true);
+        }
+        glm::vec3 at = _loc->GetWorldPosition();
+        if (_handleId.index == END_HANDLE) {
+            at += glm::vec3(_loc->GetX2(), _loc->GetY2(), _loc->GetZ2());
+        }
+        return handles::AxisSnapSubject(_handleId.axis, at, false);
+    }
+
 private:
     void ApplyAxis(int subHandle, int axisIdx, float delta) {
         // axisIdx: 0=X, 1=Y, 2=Z.
@@ -873,22 +894,10 @@ private:
         _loc->SetZ2(newOff.z);
     }
 
-    void ComputeConstraintPlane(handles::Axis axis) {
-        // Same convention as Boxed translate: XY plane at saved Z
-        // for X/Y axes, XZ plane at saved Y for Z. Plane passes
-        // through the active-handle position so the picked
-        // intersect lies near the gizmo arrow.
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedActivePos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedActivePos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {
@@ -1149,6 +1158,17 @@ public:
     }
 
     handles::Id GetHandleId() const override { return _handleId; }
+
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        handles::SnapSubject s;
+        s.point = _loc->GetWorldPosition();
+        if (_handleId.index == END_HANDLE) {
+            s.point += glm::vec3(_loc->GetX2(), _loc->GetY2(), _loc->GetZ2());
+        }
+        s.whole = false;
+        s.axes = glm::bvec3(true, true, false);
+        return s;
+    }
 
 private:
     TwoPointScreenLocation* _loc;

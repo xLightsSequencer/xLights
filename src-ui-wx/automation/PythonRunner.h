@@ -10,23 +10,16 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include <wx/string.h>
-
 #include <functional>
 #include <list>
-#include <map>
 #include <string>
-
-#include <nlohmann/json.hpp>
-
-namespace pybind11
-{
-   class dict;
-};
+#include <utility>
 
 class xLightsFrame;
 
-class PythonRunner 
+// Runs *.py scripts in an embedded interpreter. Scripts get an "xlights"
+// module (import xlights) mirroring the Lua API; see resources/scripts/xlights.pyi.
+class PythonRunner
 {
 public:
     explicit PythonRunner(xLightsFrame* frame);
@@ -35,25 +28,21 @@ public:
 
     [[nodiscard]] std::string GetUserScriptFolder() const;
     [[nodiscard]] static std::string GetSystemScriptFolder();
+    [[nodiscard]] std::string GetShowFolder() const;
 
-    [[nodiscard]] std::string RunCommand(std::string const& cmd, const pybind11::dict& dict);
+    [[nodiscard]] std::string RunCommand(std::string const& jsonRequest) const;
 
-    [[nodiscard]] std::string PromptString(std::string const& text) const;
-
-    [[nodiscard]] std::list<std::string> PromptSequences() const;
-
+    void ShowMessage(std::string const& text) const;
+    [[nodiscard]] std::string PromptString(std::string const& message) const;
+    [[nodiscard]] std::string PromptOption(std::string const& question, std::string const& title, std::string const& button1, std::string const& button2) const;
+    [[nodiscard]] std::string PromptDirectory(std::string const& message, std::string const& defaultPath) const;
     [[nodiscard]] std::string PromptSelection(std::list<std::string> const& items, std::string const& message) const;
+    [[nodiscard]] std::list<std::string> PromptMultiSelection(std::list<std::string> const& items, std::string const& message) const;
+    [[nodiscard]] std::pair<std::list<std::string>, bool> PromptSequences() const;
 
-    [[nodiscard]] std::list<std::string> SplitString(std::string const& text, char const& delimiter) const;
-
-    [[nodiscard]] std::string getFolder() const;
-
-    void ShowMessage(std::string text) const;
+    void Log(std::string const& msg) const;
 
 private:
     xLightsFrame* _frame = nullptr;
-
-    [[nodiscard]] std::string JSONtoString(nlohmann::json const& json) const;
-    [[nodiscard]] std::string CommandtoString(std::string const& cmd, const pybind11::dict& dict) const;
-
+    std::function<void(std::string const& msg)> _log;
 };
