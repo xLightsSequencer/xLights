@@ -3269,15 +3269,19 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
         ~ResetChanged() { isChanged = false; }
     } resetChanged;
 
-    // The controls are off while a render or save runs, and the text says how it is going.
+    int pagenum = event.GetSelection(); // Notebook1->GetSelection();
+
+    // The Layout tab writes coordinates, or nothing, over a render's text.
     // Before InitSequencer, which may ask for a Render All.
-    if (_sequenceControlsEnabled) {
+    const wxString status = StatusText->GetLabel();
+    if (mRendering) {
+        if (status.empty() || status.StartsWith("x=")) {
+            SetStatusText(_("Rendering ..."));
+        }
+    } else if (status.StartsWith("x=") || (_sequenceControlsEnabled && pagenum != NEWSEQUENCER)) {
         SetStatusText("");
-    } else if (StatusText->GetLabel().StartsWith("x=")) {
-        SetStatusText(_("Rendering ...")); // the Layout tab wrote coordinates over it
     }
 
-    int pagenum = event.GetSelection(); // Notebook1->GetSelection();
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
         MenuItem_File_Save->Enable(!readOnlyMode);
