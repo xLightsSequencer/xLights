@@ -16,6 +16,7 @@
 #include <wx/bmpbuttn.h>
 #include <wx/colour.h>
 #include <wx/filename.h>
+#include <wx/intl.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 
@@ -44,7 +45,11 @@ CurvePresetList::CurvePresetList(wxWindow* parent) :
     const int gap = FromDIP(PICTURE_GAP);
     const int step = FromDIP(PICTURE_SIZE) + gap;
     _grid = new wxFlexGridSizer(1, gap, gap);
-    SetSizer(_grid);
+    _empty = CreateHelpText(this, _("No presets yet. Curves you export to the show folder are listed here."));
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(_empty);
+    sizer->Add(_grid);
+    SetSizer(sizer);
     SetScrollRate(0, step);
     SetMinSize(wxSize(6 * step, step));
     Bind(wxEVT_SIZE, [this, gap, step](wxSizeEvent& event) {
@@ -72,4 +77,11 @@ void CurvePresetList::Add(const wxString& filename, const wxBitmap& picture, std
     button->SetToolTip(title);
     button->Bind(wxEVT_BUTTON, [onClick = std::move(onClick)](wxCommandEvent&) { onClick(); });
     _grid->Add(button);
+}
+
+void CurvePresetList::Finish()
+{
+    _empty->Show(_grid->IsEmpty());
+    Layout();
+    FitInside();
 }

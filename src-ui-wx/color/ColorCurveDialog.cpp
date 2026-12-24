@@ -108,7 +108,7 @@ ColorCurveDialog::ColorCurveDialog(wxWindow* parent, ColorCurve* cc, wxWindowID 
 #else
     const wxString undo = "Ctrl+Z";
 #endif
-    auto* help = CreateHelpText(this, wxString::Format(_("Click to add a color, drag to move it, double-click to change it. Delete removes the selected color, %s undoes."), undo));
+    auto* help = CreateHelpText(this, wxString::Format(_("Click to add a color, drag to move it, double-click to change it.\nDelete removes the selected color, %s undoes."), undo));
     help->Wrap(FromDIP(440));
 
     _blendMode = new wxChoice(this, wxID_ANY);
@@ -127,8 +127,13 @@ ColorCurveDialog::ColorCurveDialog(wxWindow* parent, ColorCurve* cc, wxWindowID 
     _presets = new CurvePresetList(this);
 
     const int gap = FromDIP(10);
+#ifdef __WXOSX__
+    const wxString colon = ":";
+#else
+    const wxString colon;
+#endif
     auto* blendRow = new wxBoxSizer(wxHORIZONTAL);
-    blendRow->Add(new wxStaticText(this, wxID_ANY, _("Blend mode")), 0, wxALIGN_CENTER_VERTICAL);
+    blendRow->Add(new wxStaticText(this, wxID_ANY, _("Blend mode") + colon), 0, wxALIGN_CENTER_VERTICAL);
     blendRow->Add(_blendMode, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
     blendRow->AddStretchSpacer();
     blendRow->Add(flip, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
@@ -239,7 +244,7 @@ void ColorCurveDialog::PopulatePresets()
         spdlog::info("Directory for *.xcc files not found: {}.", d.ToStdString());
     }
 
-    _presets->FitInside();
+    _presets->Finish();
 }
 
 void ColorCurveDialog::OnOk(wxCommandEvent& event)
@@ -267,12 +272,12 @@ void ColorCurvePanel::Undo()
 {
     if (_undo.size() > 0)
     {
-        ccSortableColorPoint pt = _undo.back();
+        const auto [pt, putBack] = _undo.back();
         _undo.pop_back();
 
-        if (pt.x < 0)
+        if (putBack)
         {
-            _cc->SetValueAt(pt.x * -1, pt.color);
+            _cc->SetValueAt(pt.x, pt.color);
         }
         else
         {
@@ -301,16 +306,7 @@ void ColorCurvePanel::Reloaded()
 
 void ColorCurvePanel::SaveUndo(ccSortableColorPoint& point, bool del)
 {
-    if (del)
-    {
-        point.x *= -1;
-        _undo.push_back(point);
-        point.x *= -1;
-    }
-    else
-    {
-        _undo.push_back(point);
-    }
+    _undo.emplace_back(point, del);
 }
 
 void ColorCurvePanel::mouseLeftDClick(wxMouseEvent& event)
@@ -425,10 +421,14 @@ void ColorCurvePanel::mouseLeftUp(wxMouseEvent& event)
 
         ccSortableColorPoint* pt = _cc->GetPointAt(x);
         wxASSERT(pt != nullptr);
-        SaveUndo(*pt, false);
-        if (_startPoint >= 0)
+        if (_startPoint < 0)
         {
-            ccSortableColorPoint ptdel(_startPoint, c, true);
+            SaveUndo(*pt, false);
+        }
+        else if (x != _startPoint)
+        {
+            SaveUndo(*pt, false);
+            ccSortableColorPoint ptdel(_startPoint, pt->color, true);
             SaveUndo(ptdel, true);
         }
 

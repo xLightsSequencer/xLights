@@ -86,10 +86,12 @@ class ValueCurveDialog: public wxDialog
     ValueCurve _backup;
     bool _slideridd;
     wxString _help;
-    std::vector<wxWindow*> _timingRows;
+    std::vector<wxWindow*> _timingRow;
+    std::vector<wxWindow*> _filterRows;
     void ValidateWindow();
     void UpdateHelp();
     void FitContents();
+    void SelectAudioTrack();
     void LoadCurve(const wxString& filename);
     void LoadPreset(const wxString& filename);
     void SetParameter(int p, float v);

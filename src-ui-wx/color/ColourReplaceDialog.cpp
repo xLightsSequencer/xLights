@@ -18,6 +18,7 @@
 #include <wx/intl.h>
 #include <wx/msgdlg.h>
 #include <wx/odcombo.h>
+#include <wx/panel.h>
 #include <wx/pen.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -87,8 +88,14 @@ ColourReplaceDialog::ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent, 
     _noColours = CreateHelpText(this);
 
     const wxSize swatch = FromDIP(wxSize(48, 24));
-    _ccb = new ColorCurveButton(this, wxID_ANY, wxNullBitmap, wxDefaultPosition, swatch, wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, "IDCOLOUR");
+    // The edge of the panel shows as a thin border, or white is lost on a white window.
+    auto* swatchFrame = new wxPanel(this);
+    swatchFrame->SetBackgroundColour(LightOrMediumGrey());
+    _ccb = new ColorCurveButton(swatchFrame, wxID_ANY, wxNullBitmap, wxDefaultPosition, swatch, wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, "IDCOLOUR");
     _ccb->SetMinSize(swatch);
+    auto* swatchSizer = new wxBoxSizer(wxVERTICAL);
+    swatchSizer->Add(_ccb, 0, wxALL, FromDIP(1));
+    swatchFrame->SetSizer(swatchSizer);
     _newColour = new wxStaticText(this, wxID_ANY, wxEmptyString);
     auto* curve = new wxButton(this, wxID_ANY, _("Color Curve..."));
     curve->SetToolTip(_("Use a color curve instead of one color. A right-click on the color does the same."));
@@ -96,7 +103,7 @@ ColourReplaceDialog::ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent, 
 
     const int gap = FromDIP(10);
     auto* newRow = new wxBoxSizer(wxHORIZONTAL);
-    newRow->Add(_ccb, 0, wxALIGN_CENTER_VERTICAL);
+    newRow->Add(swatchFrame, 0, wxALIGN_CENTER_VERTICAL);
     newRow->Add(_newColour, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
     newRow->Add(curve, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
 

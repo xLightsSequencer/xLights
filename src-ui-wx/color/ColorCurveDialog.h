@@ -10,6 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <list>
+#include <utility>
+
 #include <wx/colourdata.h>
 #include <wx/dialog.h>
 #include <wx/dir.h>
@@ -66,7 +69,7 @@ private:
     float _minGrabbedPoint;
     float _maxGrabbedPoint;
     std::string _type;
-    std::list<ccSortableColorPoint> _undo;
+    std::list<std::pair<ccSortableColorPoint, bool>> _undo; // true puts the point back, false removes it
     int _start;
     int _end;
     int _totalBorderWidth;

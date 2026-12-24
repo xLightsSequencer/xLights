@@ -278,7 +278,7 @@ AIImageDialog::AIImageDialog(wxWindow* parent, aiBase* service, wxWindowID id) :
     cropPanel = new CropPanel(ImagePanel);
     cropPanel->SetMinSize(FromDIP(wxSize(240, 180)));
     auto* cropHelp = CreateHelpText(ImagePanel, _("To crop, drag over the part of the image to keep, then press Crop."));
-    cropHelp->Wrap(FromDIP(300));
+    cropHelp->Wrap(FromDIP(400));
     SizeLabel = new wxStaticText(ImagePanel, wxID_ANY, wxEmptyString);
     ResizeButton = new wxButton(ImagePanel, wxID_ANY, _("Resize..."));
     CropButton = new wxButton(ImagePanel, wxID_ANY, _("Crop"));
@@ -330,7 +330,7 @@ AIImageDialog::AIImageDialog(wxWindow* parent, aiBase* service, wxWindowID id) :
     wxSize size = FromDIP(wxSize(620, 620));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
-    ShowMessage(generator != nullptr ? _("Describe the image you want above, then press Generate.") : _("This AI service can't generate images."));
+    ShowMessage(generator != nullptr ? _("Type what the image should show, then press Generate.") : _("This AI service can't generate images."));
     CentreOnParent();
 }
 

@@ -265,20 +265,33 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
         p->SetBackgroundColour(color);
         p->SetBackgroundStyle(wxBG_STYLE_PAINT);
         p->SetCursor(wxCURSOR_HAND);
-        p->Bind(wxEVT_PAINT, [p](wxPaintEvent&) {
+        p->Bind(wxEVT_PAINT, [this, p](wxPaintEvent&) {
             wxPaintDC dc(p);
             wxSize sz = p->GetSize();
             dc.SetBackground(wxBrush(p->GetBackgroundColour()));
             dc.Clear();
-            dc.SetPen(*wxBLACK_PEN);
+            // An unused recent color has the color of the window, where black is lost in dark mode.
+            dc.SetPen(p->GetBackgroundColour() == GetBackgroundColour() ? wxPen(LightOrMediumGrey()) : *wxBLACK_PEN);
             dc.SetBrush(*wxTRANSPARENT_BRUSH);
             dc.DrawRectangle(0, 0, sz.GetWidth(), sz.GetHeight());
         });
         return p;
     };
 
+    // Growable columns share out every pixel, so both grids end at the right margin.
+    auto makeSwatchGrid = []() {
+        auto* grid = new wxFlexGridSizer(CSS_COLS, 0, 0);
+        for (int i = 0; i < CSS_COLS; ++i) {
+            grid->AddGrowableCol(i, 1);
+        }
+        return grid;
+    };
+
     // ── CSS named color swatches — bordered panels, zero gaps
-    auto* cssGrid = new wxGridSizer(0, CSS_COLS, 0, 0);
+    auto* cssGrid = makeSwatchGrid();
+    for (int i = 0; i < CSS_COUNT / CSS_COLS; ++i) {
+        cssGrid->AddGrowableRow(i, 1);
+    }
     m_commonSwatches.resize(CSS_COUNT);
     for (int i = 0; i < CSS_COUNT; ++i) {
         const auto& c = CSS_COLORS[i];
@@ -293,10 +306,10 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     }
 
     // ── Recent swatches — same CSS_COLS-wide grid so cells match common swatch size
-    auto* recentGrid = new wxGridSizer(1, CSS_COLS, 0, 0);
+    auto* recentGrid = makeSwatchGrid();
     m_recentSwatches.resize(RECENT_COUNT);
     for (int i = 0; i < RECENT_COUNT; ++i) {
-        auto* p = makeSwatchPanel(wxColour(64, 64, 64));
+        auto* p = makeSwatchPanel(GetBackgroundColour());
         m_recentSwatches[i] = p;
         recentGrid->Add(p, 0, wxEXPAND);
         p->Bind(wxEVT_LEFT_DOWN, [this, i](wxMouseEvent&) {
@@ -326,10 +339,12 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     auto* main = new wxBoxSizer(wxVERTICAL);
     main->Add(topRow,      1, wxEXPAND | wxALL, FromDIP(8));
     main->Add(heading("Common Colors"), 0, wxLEFT | wxRIGHT, FromDIP(8));
-    main->Add(cssGrid,     1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+    main->AddSpacer(FromDIP(3));
+    main->Add(cssGrid,     1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     main->Add(heading("Recent Colors"), 0, wxLEFT | wxRIGHT, FromDIP(8));
-    main->Add(recentGrid,  0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
-    main->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
+    main->AddSpacer(FromDIP(3));
+    main->Add(recentGrid,  0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    main->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
     main->Add(bottomBar,   0, wxEXPAND | wxALL, FromDIP(8));
     SetSizer(main);
     main->Fit(this);
@@ -393,9 +408,9 @@ void xlColourPickerDialog::LoadRecentSwatches()
 {
     for (int i = 0; i < RECENT_COUNT; ++i) {
         wxColour wc = xlColourData::INSTANCE.GetCustomColour(i);
-        xlColor  c  = wc.IsOk() ? wxColourToXlColor(wc) : xlColor(64, 64, 64);
-        m_recentSwatches[i]->SetBackgroundColour(xlColorToWxColour(c));
-        m_recentSwatches[i]->SetToolTip(wxString::Format("#%02X%02X%02X", c.red, c.green, c.blue));
+        m_recentSwatches[i]->SetBackgroundColour(wc.IsOk() ? wc : GetBackgroundColour());
+        m_recentSwatches[i]->SetCursor(wc.IsOk() ? wxCURSOR_HAND : wxCURSOR_DEFAULT);
+        m_recentSwatches[i]->SetToolTip(wc.IsOk() ? wc.GetAsString(wxC2S_HTML_SYNTAX) : wxString());
         m_recentSwatches[i]->Refresh();   // EVT_PAINT handler redraws with new colour + border
     }
 }

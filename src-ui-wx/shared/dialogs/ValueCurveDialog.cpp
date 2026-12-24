@@ -197,7 +197,7 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     auto* filterLabel = new wxStaticText(this, wxID_ANY, RowLabel(_("Label filter")));
     TextCtrl_FilterLabel = new wxTextCtrl(this, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL2"));
     CheckBox_FilterLabelRegex = new wxCheckBox(this, ID_CHECKBOX1, _("Regular expression"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-    auto* filterHelp = CreateHelpText(this, _("Use only timing marks with this text in their label. Separate several with ; or leave it empty to use every mark."));
+    auto* filterHelp = CreateHelpText(this, _("Use only timing marks with this text in their label.\nSeparate several with ; or leave it empty to use every mark."));
     filterHelp->Wrap(FromDIP(340));
     StaticText_AudioTrack = new wxStaticText(this, wxID_ANY, RowLabel(_("Audio track")));
     Choice_AudioTrack = new wxChoice(this, ID_CHOICE_AudioTrack, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0);
@@ -249,7 +249,8 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     addWithoutLabel(StaticText_TimingHelp, FromDIP(2));
     addRow(filterLabel, TextCtrl_FilterLabel, CheckBox_FilterLabelRegex);
     addWithoutLabel(filterHelp, FromDIP(2));
-    _timingRows = { timingLabel, Choice_TimingTrack, filterLabel, TextCtrl_FilterLabel, CheckBox_FilterLabelRegex, filterHelp };
+    _timingRow = { timingLabel, Choice_TimingTrack };
+    _filterRows = { filterLabel, TextCtrl_FilterLabel, CheckBox_FilterLabelRegex, filterHelp };
     addRow(StaticText_AudioTrack, Choice_AudioTrack);
     addWithoutLabel(CheckBox_WrapValues, gap);
 
@@ -269,7 +270,8 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(graph, 3, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     sizer->Add(StaticText_Help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
-    sizer->Add(rows, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->AddSpacer(gap);
+    sizer->Add(rows, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
     sizer->Add(presetRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     sizer->Add(PresetList, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     sizer->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, margin);
@@ -385,14 +387,7 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
             }
         }
     }
-    // Restore saved selection
-    if (!_vc->GetAudioTrack().empty()) {
-        if (Choice_AudioTrack->SetStringSelection(wxString(_vc->GetAudioTrack())) == false) {
-            Choice_AudioTrack->SetSelection(0);
-        }
-    } else {
-        Choice_AudioTrack->SetSelection(0);
-    }
+    SelectAudioTrack();
 
     ValidateWindow(); // sets the smallest size
     wxSize size = FromDIP(wxSize(620, 580));
@@ -400,6 +395,12 @@ ValueCurveDialog::ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slider
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
     CentreOnParent();
+}
+
+void ValueCurveDialog::SelectAudioTrack() {
+    if (_vc->GetAudioTrack().empty() || !Choice_AudioTrack->SetStringSelection(wxString(_vc->GetAudioTrack()))) {
+        Choice_AudioTrack->SetSelection(0);
+    }
 }
 
 void ValueCurveDialog::OnButton_OkClick(wxCommandEvent& event) {
@@ -1020,7 +1021,7 @@ void ValueCurvePanel::DrawTiming(wxAutoBufferedPaintDC& pdc) {
 void ValueCurvePanel::Paint(wxPaintEvent& event) {
     // wxPaintDC pdc(this);
     wxAutoBufferedPaintDC pdc(this);
-    pdc.SetPen(wxPen(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNHIGHLIGHT)));
+    pdc.SetPen(wxPen(LightOrMediumGrey()));
     pdc.SetBrush(wxBrush(wxSystemSettings::GetColour(wxSYS_COLOUR_FRAMEBK)));
     wxSize size = GetSize();
     float w = size.GetWidth() - 2 * X_VC_MARGIN;
@@ -1109,6 +1110,16 @@ void ValueCurvePanel::Paint(wxPaintEvent& event) {
                 }
                 last = p;
             }
+        }
+
+        // The core has no points for the curves that follow timing marks or music.
+        const bool timing = _type.starts_with("Timing Track");
+        if (pts.empty() && (timing || _type.find("Music") != std::string::npos)) {
+            pdc.SetFont(GetFont());
+            pdc.SetTextForeground(GetForegroundColour());
+            pdc.DrawLabel(timing ? _("This curve follows the timing marks. Its shape can't be shown here.")
+                                 : _("This curve follows the music. Its shape can't be shown here."),
+                          wxRect(size), wxALIGN_CENTER);
         }
 
         const int dot = FromDIP(5);
@@ -1304,13 +1315,19 @@ void ValueCurveDialog::ValidateWindow() {
         StaticText_TimingHelp->SetLabel(Choice_TimingTrack->IsEmpty() ? _("This sequence has no timing tracks. Add one to use this curve.")
                                                                       : _("Choose the timing track this curve follows."));
         StaticText_TimingHelp->Show(!hasTrack);
-        for (auto* w : _timingRows) {
+        for (auto* w : _timingRow) {
             w->Show();
+        }
+        for (auto* w : _filterRows) {
+            w->Show(hasTrack);
         }
     } else {
         Button_Ok->Enable();
         StaticText_TimingHelp->Hide();
-        for (auto* w : _timingRows) {
+        for (auto* w : _timingRow) {
+            w->Hide();
+        }
+        for (auto* w : _filterRows) {
             w->Hide();
         }
         _vc->SetTimingTrack("");
@@ -1322,6 +1339,9 @@ void ValueCurveDialog::ValidateWindow() {
     Choice_AudioTrack->Show(isMusicType);
     if (!isMusicType) {
         _vc->SetAudioTrack("");
+        if (!Choice_AudioTrack->IsEmpty()) {
+            Choice_AudioTrack->SetSelection(0);
+        }
     }
     UpdateHelp();
     FitContents();
@@ -1336,7 +1356,7 @@ void ValueCurveDialog::UpdateHelp() {
 #else
             const wxString undo = "Ctrl+Z";
 #endif
-            help = wxString::Format(_("Click to add a point, drag to move it, double-click to type its value. Delete removes the selected point, %s undoes."), undo);
+            help = wxString::Format(_("Click to add a point, drag to move it, double-click to type its value.\nDelete removes the selected point, %s undoes."), undo);
         } else {
             help = _("Set Cycles to 1 and Time offset to 0 to move the points.");
         }
@@ -1414,6 +1434,7 @@ void ValueCurveDialog::LoadCurve(const wxString& filename) {
     }
     TextCtrl_FilterLabel->ChangeValue(_vc->GetFilterLabelText());
     CheckBox_FilterLabelRegex->SetValue(_vc->IsFilterLabelRegex());
+    SelectAudioTrack();
     ValidateWindow();
 }
 
@@ -1506,7 +1527,7 @@ void ValueCurveDialog::PopulatePresets() {
         spdlog::info("Directory for *.xvc files not found: {}.", (const char*)d.c_str());
     }
 
-    PresetList->FitInside();
+    PresetList->Finish();
 }
 
 void ValueCurveDialog::OnButton_ReverseClick(wxCommandEvent& event) {

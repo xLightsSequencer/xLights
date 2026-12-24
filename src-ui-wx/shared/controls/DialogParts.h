@@ -33,7 +33,10 @@ public:
     wxSize GetPictureSize() const;
     bool Contains(const wxString& filename) const;
     void Add(const wxString& filename, const wxBitmap& picture, std::function<void()> onClick);
+    // Call it after adding the files that were found, even if there were none.
+    void Finish();
 
 private:
+    wxStaticText* _empty;
     wxFlexGridSizer* _grid;
 };

@@ -14,6 +14,7 @@
 #include "../xLightsMain.h"
 #include "../xLightsApp.h"
 #include "../sequencer/MainSequencer.h"
+#include "shared/utils/wxUtilities.h"
 
 // The reply is text from outside, so none of it may be read as HTML. XmlSafe()
 // would show &apos; for quotes, which wxHtmlWindow doesn't know.
@@ -40,6 +41,7 @@ AIColorPaletteDialog::AIColorPaletteDialog(wxWindow* parent, wxWindowID id) :
     GenerateButton = new wxButton(this, wxID_ANY, _("Generate"));
     ResultHTMLCtrl = new wxHtmlWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO | wxBORDER_THEME);
     ResultHTMLCtrl->SetMinSize(FromDIP(wxSize(400, 120)));
+    ResultHTMLCtrl->SetStandardFonts(GetFont().GetPointSize(), GetFont().GetFaceName());
 
     const int gap = FromDIP(10);
 #ifdef __WXOSX__
@@ -104,6 +106,7 @@ AIColorPaletteDialog::AIColorPaletteDialog(wxWindow* parent, wxWindowID id) :
     }
     if (AIServiceChoice->IsEmpty()) {
         GenerateButton->Disable();
+        AIServiceChoice->Disable();
         ShowPage(_("No AI service for color palettes is turned on. Set one up in the Preferences, on the Services page."));
     } else {
         AIServiceChoice->SetSelection(0);
@@ -172,10 +175,13 @@ void AIColorPaletteDialog::ShowPalette(const aiBase::AIColorPalette& palette) {
     } else if (palette.colors.empty()) {
         html = _("The answer had no colors. Try again, or describe the colors in other words.");
     } else {
-        html = Escape(palette.description) + "<br><br><table cellspacing=0 cellpadding=" + wxString::Format("%d", FromDIP(4)) + ">";
+        html = Escape(palette.description) + "<br><br><table cellspacing=0 cellpadding=4>";
+        // The outer table shows as a thin border, or white is lost on a white page.
+        // wxHtmlWindow scales the sizes itself.
+        const wxString border = LightOrMediumGrey().GetAsString(wxC2S_HTML_SYNTAX);
         for (const auto& color : palette.colors) {
-            html += wxString::Format("<tr><td width=%d bgcolor=\"%s\">&nbsp;</td><td valign=top>&nbsp;<b>%s</b> %s</td><td>%s</td></tr>", FromDIP(40),
-                                     Escape(color.hexValue), Escape(color.name), Escape(color.hexValue), Escape(color.description));
+            html += wxString::Format("<tr><td><table cellspacing=1 cellpadding=0 bgcolor=\"%s\"><tr><td width=40 bgcolor=\"%s\">&nbsp;</td></tr></table></td><td><b>%s</b> %s</td><td>%s</td></tr>",
+                                     border, Escape(color.hexValue), Escape(color.name), Escape(color.hexValue), Escape(color.description));
             colors.push_back(color.hexValue);
         }
         html += "</table>";

@@ -27,9 +27,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
                                  windows are clearer: they say how to use them, show only the settings that apply, and fit
                                  small and high resolution screens
-    -bug (ryanbuzzanca)          Color Curve: Escape, Enter and Tab did nothing, and Blend Mode did not follow a loaded curve
-    -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded timing
-                                 track curve did not show its timing track and label filter
+    -bug (ryanbuzzanca)          Color Curve: Escape, Enter and Tab did nothing, undoing a drag turned the color black, and
+                                 Blend Mode did not follow a loaded curve
+    -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded curve did
+                                 not show its timing track, label filter or audio track
     -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
                                  picked when the new color was left alone
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
