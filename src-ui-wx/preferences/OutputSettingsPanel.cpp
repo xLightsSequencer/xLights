@@ -11,6 +11,8 @@
 #include "OutputSettingsPanel.h"
 #include "PreferencesLayout.h"
 
+#include <algorithm>
+
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/intl.h>
@@ -63,30 +65,7 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	Connect(ID_CHOICE4,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnApprovalChoiceSelect);
 	Connect(ID_CHOICE5,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnNetworkAccessChoiceSelect);
     
-    std::string localIP = frame->_outputManager.GetGlobalForceLocalIP();
-    auto ips = ip_utils::GetLocalIPs();
-
-    if (ips.size() == 0) {
-        if (localIP != "") {
-           localIP = "";
-        }
-    }
-    wxArrayString choices;
-    choices.push_back("");
-    int sel = -1;
-    int i = 0;
-    for (auto it: ips) {
-        if (it == localIP) {
-            sel = i+1;
-        }
-        i++;
-        choices.push_back(it);
-    }
-    if (sel == -1) {
-        sel = 0;
-    }
-    ForceLocalIPChoice->Set(choices);
-    ForceLocalIPChoice->SetSelection(sel);
+    LoadForceLocalIPs();
 
     EnableSFXOutputCheckBox = new wxCheckBox(this, wxID_ANY, _("Enable SFX Output (flame, spark, CO2)"));
     EnableSFXOutputCheckBox->SetToolTip(_("Off: xLights sends 0 to every flame, cold spark and CO2 model while outputting to lights, "
@@ -115,13 +94,37 @@ OutputSettingsPanel::~OutputSettingsPanel()
 {
 }
 
+void OutputSettingsPanel::LoadForceLocalIPs()
+{
+    const std::string localIP = frame->_outputManager.GetGlobalForceLocalIP();
+
+    _forceLocalIPs = { "" };
+    for (const auto& it : ip_utils::GetLocalIPs()) {
+        _forceLocalIPs.push_back(it);
+    }
+    wxArrayString choices;
+    for (const auto& it : _forceLocalIPs) {
+        choices.push_back(it);
+    }
+
+    // The adapter may only be unplugged, so an address this computer doesn't
+    // have right now stays in the list; otherwise saving would clear it.
+    auto sel = std::find(_forceLocalIPs.begin(), _forceLocalIPs.end(), localIP);
+    if (sel == _forceLocalIPs.end()) {
+        sel = _forceLocalIPs.insert(sel, localIP);
+        choices.push_back(wxString::Format(_("%s (not available)"), wxString(localIP)));
+    }
+    ForceLocalIPChoice->Set(choices);
+    ForceLocalIPChoice->SetSelection(sel - _forceLocalIPs.begin());
+}
+
 bool OutputSettingsPanel::TransferDataFromWindow() {
     frame->SetAutomationAllowNetwork(NetworkAccessChoice->GetSelection() == 1);
     frame->SetXFadePort(xFadexScheduleChoice->GetSelection());
     frame->SetAutomationApprovalMode(ApprovalChoice->GetSelection());
     frame->SetE131Sync(FrameSyncCheckBox->IsChecked());
     frame->SetEnableSFXOutput(EnableSFXOutputCheckBox->IsChecked());
-    frame->_outputManager.SetGlobalForceLocalIP(ForceLocalIPChoice->GetStringSelection());
+    frame->_outputManager.SetGlobalForceLocalIP(_forceLocalIPs[std::max(0, ForceLocalIPChoice->GetSelection())]);
     switch (DuplicateSuppressChoice->GetSelection()) {
         case 3:
             frame->SetSuppressDuplicateFrames(40);
@@ -139,6 +142,7 @@ bool OutputSettingsPanel::TransferDataFromWindow() {
     return true;
 }
 bool OutputSettingsPanel::TransferDataToWindow() {
+    LoadForceLocalIPs();
     xFadexScheduleChoice->SetSelection(frame->XFadePort());
     ApprovalChoice->SetSelection(frame->AutomationApprovalMode());
     NetworkAccessChoice->SetSelection(frame->AutomationAllowNetwork() ? 1 : 0);

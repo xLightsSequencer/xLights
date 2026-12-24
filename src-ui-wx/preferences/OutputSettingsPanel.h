@@ -10,6 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <string>
+#include <vector>
+
 #include <wx/panel.h>
 class wxCheckBox;
 class wxChoice;
@@ -44,6 +47,9 @@ class OutputSettingsPanel: public wxPanel
 
 	private:
         xLightsFrame *frame;
+        std::vector<std::string> _forceLocalIPs; // the address for each ForceLocalIPChoice entry
+
+        void LoadForceLocalIPs();
 
 		void OnFrameSyncCheckBoxClick(wxCommandEvent& event);
 		void OnForceLocalIPChoiceSelect(wxCommandEvent& event);

@@ -91,7 +91,17 @@ public:
     }
     virtual wxWindow* CreateWindow(wxWindow* parent) override {
         // Any narrower and the toolbar moves pages into an overflow menu.
-        return CreateScrolledPage(parent, m_page.factory, wxSize(TOOLBAR_WIDTH, -1));
+        wxWindow* page = CreateScrolledPage(parent, m_page.factory, wxSize(TOOLBAR_WIDTH, -1));
+        // The window is kept for the whole session, and wx only refills the page
+        // that is visible when it reopens. Refill the others as they are selected,
+        // or they would save values from the show that was open before.
+        page->Bind(wxEVT_SHOW, [page](wxShowEvent& event) {
+            if (event.IsShown()) {
+                page->TransferDataToWindow();
+            }
+            event.Skip();
+        });
+        return page;
     }
 
 private:
