@@ -173,6 +173,13 @@ static  std::vector<std::pair<std::string, KBSCOPE>> KeyBindingTypes =
 static  std::vector<std::pair<std::string, std::string>> keyBindingTips = {
     { "TIMING_ADD", "Add a timing mark." },
     { "TIMING_SPLIT", "Split a timing mark." },
+    { "TIMING_DIVIDE_2", "Divide the selected timing marks into 2." },
+    { "TIMING_DIVIDE_3", "Divide the selected timing marks into 3." },
+    { "TIMING_DIVIDE_4", "Divide the selected timing marks into 4." },
+    { "TIMING_DIVIDE_6", "Divide the selected timing marks into 6." },
+    { "TIMING_DIVIDE_8", "Divide the selected timing marks into 8." },
+    { "TIMING_DIVIDE_12", "Divide the selected timing marks into 12." },
+    { "TIMING_DIVIDE_16", "Divide the selected timing marks into 16." },
     { "ZOOM_IN", "Zoom into the effects grid." },
     { "ZOOM_OUT", "Zoom out of the effects grid." },
     { "ZOOM_SEL", "Zoom so selected timeline fills the screen." },
@@ -258,8 +265,8 @@ static  std::vector<std::pair<std::string, std::string>> keyBindingTips = {
     { "CANCEL_RENDER", "Cancel current rendering activity." },
     { "TOGGLE_RENDER", "Toggle background rendering." },
     { "PRESETS_TOGGLE", "Toggle display of the presets panel." },
-    { "FOCUS_SEQUENCER", "Force keyboard focus to the effects gid." }, // This forces focus to the sequencer for situations where keys dont seem to work. It must be mapped to function key
-    { "VALUECURVES_TOGGLE", "Toggle display of the value curves droppper panel." },
+    { "FOCUS_SEQUENCER", "Force keyboard focus to the effects grid." }, // This forces focus to the sequencer for situations where keys dont seem to work. It must be mapped to function key
+    { "VALUECURVES_TOGGLE", "Toggle display of the value curves dropper panel." },
     { "COLOR_DROPPER_TOGGLE", "Toggle display of the color dropper panel." },
     { "AUDIO_FULL_SPEED", "Playback audio at normal speed." },
     { "AUDIO_F_1_5_SPEED", "Playback audio at 1.5 times speed." },
@@ -805,7 +812,7 @@ wxKeyCode KeyBinding::DecodeKey(std::string key) noexcept
     if (key == "PGUP" || key == "PAGEUP") {
         return WXK_PAGEUP;
     }
-    if (key == "PGDN" || key == "PAGEDOWN") {
+    if (key == "PGDN" || key == "PGDOWN" || key == "PAGEDOWN") {
         return WXK_PAGEDOWN;
     }
     if (key == "PAUSE") {
@@ -907,6 +914,39 @@ bool KeyBinding::IsControlEqual(KeyBinding const& key, const bool& ctrl, const b
     return key.RequiresControl() == ctrl && key.RequiresRawControl() == rctrl;
 }
 #pragma endregion Static functions
+
+wxString KeyBinding::ShortcutText(bool control, bool alt, bool shift, bool rawControl, const wxString& key)
+{
+    wxString res;
+#ifdef __WXOSX__
+    if (rawControl) res += L"\u2303";
+    if (alt) res += L"\u2325";
+    if (shift) res += L"\u21E7";
+    if (control) res += L"\u2318";
+#else
+    if (control) res += "Ctrl+";
+    if (rawControl) res += "macOS Control+";
+    if (alt) res += "Alt+";
+    if (shift) res += "Shift+";
+#endif
+    return res + key;
+}
+
+wxString KeyBinding::ShortcutText() const
+{
+    if (_disabled || _key == WXK_NONE) {
+        return wxString();
+    }
+    return ShortcutText(_control, _alt, _shift && !IsShiftedKey(_key), _rcontrol, KeyName(_key));
+}
+
+wxString KeyBinding::KeyName(wxKeyCode key)
+{
+    if (key == WXK_PAGEUP) return "Page Up";
+    if (key == WXK_PAGEDOWN) return "Page Down";
+    const wxString name = EncodeKey(key, true);
+    return name.Left(1) + name.Mid(1).Lower();
+}
 
 std::string KeyBinding::KeyDescription() const noexcept
 {
@@ -1174,15 +1214,10 @@ void KeyBindingMap::Save(const wxFileName &fileName) const noexcept
     pugi::xml_document doc;
     pugi::xml_node root = doc.append_child("keybindings");
 
-    bool corrupt = false;
-    for (const auto& binding : _bindings) {
-        wxKeyCode key = binding.GetKey();
-        if (binding.GetType() == "TIMING_ADD" && (key == WXK_NONE || KeyBinding::EncodeKey(key, binding.RequiresShift()) == "")) {
-            spdlog::debug("TIMING_ADD: " + binding.Description());
-            spdlog::warn("Your keybindings appear corrupt. Resetting key bindings.");
-            corrupt = true;
-            break;
-        }
+    // Any single shortcut may be cleared by the user, but no shortcuts at all means the bindings were lost.
+    const bool corrupt = std::none_of(begin(_bindings), end(_bindings), [](const KeyBinding& b) { return b.GetKey() != WXK_NONE; });
+    if (corrupt) {
+        spdlog::warn("Your keybindings appear corrupt. Resetting key bindings.");
     }
 
     auto bindings = _bindings;

@@ -365,6 +365,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  of the show small
     -bug (ryanbuzzanca)          DMX models with an empty or damaged OBJ mesh file got a huge size
     -bug (dkulp)                 3D mesh objects with an empty or damaged OBJ file got a huge size
+    -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
+                                 in a form below the list. Save keeps the changes and Cancel drops them
+    -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
+                                 that fit every screen scaling and small screens. The palette follows light and dark mode, and
+                                 one click runs a command
+    -bug (ryanbuzzanca)          Key bindings: clearing the shortcut of Add a timing mark set every shortcut back to its default
+    -bug (ryanbuzzanca)          Key bindings: Page Down came back as P, and Control on a Mac was lost from effect setting
+                                 shortcuts, when xLights started again
+    -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
+    -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
 
 2026.23  December 17, 2026
 
