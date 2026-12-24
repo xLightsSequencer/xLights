@@ -31,14 +31,6 @@ namespace {
     const std::string FAV_KEY_PREFIX = "ShowFolderFavorite";      // legacy: path only
     const std::string FAV_NAME_PREFIX = "ShowFolderFavoriteName";
 
-#if defined(__WXMSW__)
-    const wxString SHOW_IN_FILE_MANAGER = "Show in Explorer";
-#elif defined(__WXOSX__)
-    const wxString SHOW_IN_FILE_MANAGER = "Show in Finder";
-#else
-    const wxString SHOW_IN_FILE_MANAGER = "Show in File Manager";
-#endif
-
     wxString FolderDisplayName(const wxString& path)
     {
         const wxFileName fn = wxFileName::DirName(path);
@@ -105,7 +97,7 @@ ShowDirectoriesDialog::ShowDirectoriesDialog(xLightsFrame* parent)
         return button;
     };
     auto addShowButton = [&addButton](wxSizer* sizer, std::function<wxString()> folder) {
-        auto* button = addButton(sizer, wxID_ANY, SHOW_IN_FILE_MANAGER);
+        auto* button = addButton(sizer, wxID_ANY, ShowInFileManagerLabel());
         button->Bind(wxEVT_BUTTON, [folder](wxCommandEvent&) { wxLaunchDefaultApplication(folder()); });
         return button;
     };

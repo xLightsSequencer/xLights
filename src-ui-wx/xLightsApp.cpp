@@ -1096,6 +1096,8 @@ public:
 bool xLightsApp::OnInit()
 {
 #ifdef __WXOSX__
+    // The first Get() makes the default renderer and would throw ours away if it came after Set().
+    wxRendererNative::Get();
     wxRendererNative::Set(new xlSelectionRenderer());
 #endif
 #ifdef __WXMSW__

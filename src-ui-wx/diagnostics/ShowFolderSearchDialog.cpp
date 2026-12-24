@@ -31,14 +31,6 @@
 #include <map>
 #include <set>
 
-#if defined(__WXMSW__)
-static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in Explorer";
-#elif defined(__WXOSX__)
-static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in Finder";
-#else
-static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in File Manager";
-#endif
-
 ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent) :
     wxDialog(parent, wxID_ANY, _("Search for Show Folders"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _xLights(parent)
@@ -51,7 +43,7 @@ ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent) :
     ListCtrl_Folders->AppendColumn(_("Folder"), wxLIST_FORMAT_LEFT, FromDIP(460));
     ListCtrl_Folders->AppendColumn(_("Times Opened"), wxLIST_FORMAT_LEFT, FromDIP(110));
 
-    ButtonOpen = new wxButton(this, wxID_ANY, SHOW_IN_FILE_MANAGER);
+    ButtonOpen = new wxButton(this, wxID_ANY, ShowInFileManagerLabel());
     ButtonTemp = new wxButton(this, wxID_ANY, _("Switch for This Session"));
     ButtonTemp->SetToolTip(_("Use the folder until xLights closes"));
     ButtonPermanent = new wxButton(this, wxID_ANY, _("Switch to Folder"));

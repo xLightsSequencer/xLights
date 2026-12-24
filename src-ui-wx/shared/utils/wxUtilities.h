@@ -163,6 +163,8 @@ void SetLinkColours(wxHyperlinkCtrl* link);
 void ShowLink(wxHyperlinkCtrl* link, const wxString& url);
 // Widens a column of a report list to use the room the other columns leave.
 void FillListColumn(wxListCtrl* list, int column);
+// The label of a button that opens a folder, with the name this system gives its file manager.
+wxString ShowInFileManagerLabel();
 #ifdef __WXMSW__
 void SetSuppressDarkMode(bool suppress);
 bool IsSuppressDarkMode();

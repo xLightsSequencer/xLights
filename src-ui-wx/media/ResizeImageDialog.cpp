@@ -56,13 +56,29 @@ ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
 
     Bind(wxEVT_INIT_DIALOG, &ResizeImageDialog::OnInit, this);
     // The text event as well: a size that is being typed has not been sent as a spin event yet.
+    // On macOS GetValue() is still the old size then, only the event has the typed one.
     for (auto* spin : { WidthSpinCtrl, HeightSpinCtrl }) {
-        spin->Bind(wxEVT_SPINCTRL, [this, spin](wxSpinEvent&) { OnSizeChanged(spin); });
-        spin->Bind(wxEVT_TEXT, [this, spin](wxCommandEvent&) { OnSizeChanged(spin); });
+        spin->Bind(wxEVT_SPINCTRL, [this, spin](wxSpinEvent&) { OnSizeChanged(spin, spin->GetValue()); });
+        spin->Bind(wxEVT_TEXT, [this, spin](wxCommandEvent& event) {
+            if (!event.GetString().empty()) {
+                OnSizeChanged(spin, event.GetInt());
+            }
+        });
     }
     CheckBox_KeepProportions->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
-        OnSizeChanged(_lastChanged == nullptr ? WidthSpinCtrl : _lastChanged);
+        if (_lastChanged == nullptr) {
+            OnSizeChanged(WidthSpinCtrl, WidthSpinCtrl->GetValue());
+        } else {
+            OnSizeChanged(_lastChanged, _lastValue);
+        }
     });
+    // Enter can close the dialog before the typed size has become the value the callers read.
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        if (_lastChanged != nullptr) {
+            _lastChanged->SetValue(_lastValue);
+        }
+        event.Skip();
+    }, wxID_OK);
     ResizeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnMethodChanged(); });
     WidthSpinCtrl->SetFocus();
 }
@@ -86,16 +102,17 @@ void ResizeImageDialog::OnMethodChanged()
     // Cropping or adding a border is done to change the proportions.
     CheckBox_KeepProportions->Enable(ResizeChoice->GetSelection() != METHOD_CROP_OR_BORDER);
     if (_lastChanged != nullptr) {
-        OnSizeChanged(_lastChanged);
+        OnSizeChanged(_lastChanged, _lastValue);
     }
 }
 
-void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed)
+void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed, int value)
 {
     if (_updating || _original.x <= 0 || _original.y <= 0) {
         return;
     }
     _lastChanged = changed;
+    _lastValue = std::clamp(value, changed->GetMin(), changed->GetMax());
     if (!CheckBox_KeepProportions->GetValue() || !CheckBox_KeepProportions->IsEnabled()) {
         return;
     }
@@ -103,6 +120,6 @@ void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed)
     auto* other = width ? HeightSpinCtrl : WidthSpinCtrl;
     const double ratio = width ? (double)_original.y / _original.x : (double)_original.x / _original.y;
     _updating = true;
-    other->SetValue(std::clamp((int)std::lround(changed->GetValue() * ratio), other->GetMin(), other->GetMax()));
+    other->SetValue(std::clamp((int)std::lround(_lastValue * ratio), other->GetMin(), other->GetMax()));
     _updating = false;
 }

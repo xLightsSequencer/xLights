@@ -610,6 +610,16 @@ void FillListColumn(wxListCtrl* list, int column) {
     list->SetColumnWidth(column, width);
 }
 
+wxString ShowInFileManagerLabel() {
+#if defined(__WXMSW__)
+    return _("Show in Explorer");
+#elif defined(__WXOSX__)
+    return _("Show in Finder");
+#else
+    return _("Show in File Manager");
+#endif
+}
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {

@@ -31,12 +31,13 @@ public:
 
 private:
     void OnInit(wxInitDialogEvent& event);
-    void OnSizeChanged(wxSpinCtrl* changed);
+    void OnSizeChanged(wxSpinCtrl* changed, int value);
     void OnMethodChanged();
 
     wxCheckBox* CheckBox_KeepProportions = nullptr;
     wxStaticText* StaticText_CurrentSize = nullptr;
     wxSize _original;
     wxSpinCtrl* _lastChanged = nullptr;
+    int _lastValue = 0;
     bool _updating = false;
 };
