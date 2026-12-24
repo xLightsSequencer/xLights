@@ -48,16 +48,6 @@ wxTextCtrl* ValueBox(wxWindow* parent) {
                           wxTE_MULTILINE | wxTE_READONLY);
 }
 
-// macOS writes the selected row in black on grey while another control has the
-// focus, which can't be read in dark mode. This draws it as with the focus there.
-class ConflictList : public wxListCtrl {
-public:
-    using wxListCtrl::wxListCtrl;
-#ifdef __WXOSX__
-    bool HasFocus() const override { return wxListCtrl::HasFocus() || IsDarkMode(); }
-#endif
-};
-
 } // namespace
 
 ShowFileMergeDialog::ShowFileMergeDialog(wxWindow* parent, ShowSaveMerge::Plan& plan, const Labels& labels) :
@@ -71,7 +61,7 @@ ShowFileMergeDialog::ShowFileMergeDialog(wxWindow* parent, ShowSaveMerge::Plan& 
     intro->Wrap(FromDIP(680));
     top->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    _list = new ConflictList(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+    _list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
     _list->SetMinSize(FromDIP(wxSize(400, 80)));
     _list->AppendColumn("File", wxLIST_FORMAT_LEFT, FromDIP(150));
     _list->AppendColumn("Item", wxLIST_FORMAT_LEFT, FromDIP(170));
