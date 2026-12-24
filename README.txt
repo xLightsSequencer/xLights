@@ -43,6 +43,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Breaking down lyrics joined words with a typographic dash or ellipsis between them, and found
                                  no phonemes for hyphenated words, words in parentheses, or user dictionary words with
                                  letters such as ž, ł or Cyrillic ones
+    -bug (dkulp)                 Breaking down lyrics kept using the user dictionary of the first show folder after switching
+                                 to another one
     -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
                                  breaking down words in the window or opening the user lyric dictionary
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the

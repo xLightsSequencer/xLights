@@ -112,6 +112,21 @@ TEST_CASE("PhonemeDictionary only loads once", "[phoneme]") {
     CHECK_FALSE(d.ContainsPhoneme("WORLD"));
 }
 
+TEST_CASE("PhonemeDictionary reloads for another show folder", "[phoneme]") {
+    TempDir showA, showB, app;
+    WriteStandardFiles(app);
+    showA.Write("user_dictionary", "ONLYA HH\nHELLO HH\n");
+    showB.Write("user_dictionary", "ONLYB HH\n");
+    PhonemeDictionary d;
+    d.LoadDictionaries({ showA.path.string(), app.path.string() });
+    CHECK(d.ContainsPhoneme("ONLYA"));
+    d.LoadDictionaries({ showB.path.string(), app.path.string() });
+    CHECK(d.ContainsPhoneme("ONLYB"));
+    CHECK_FALSE(d.ContainsPhoneme("ONLYA"));
+    CHECK(d.GetPhoneme("HELLO").size() == 5);
+    CHECK(d.ContainsPhonemeMap("L"));
+}
+
 TEST_CASE("PhonemeDictionary reports missing files", "[phoneme]") {
     TempDir dir;
     CaptureErrors errors;

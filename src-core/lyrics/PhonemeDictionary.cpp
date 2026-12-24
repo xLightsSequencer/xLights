@@ -194,7 +194,11 @@ std::string PhonemeDictionary::Key(const std::string& word)
 void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
                                          const ProgressCallback& progress, bool showErrors)
 {
-    if (phoneme_dict.empty()) {
+    if (phoneme_dict.empty() || searchDirs != loaded_dirs) {
+        phoneme_dict.clear();
+        phoneme_map.clear();
+        phonemes.clear();
+        loaded_dirs = searchDirs;
         load_errors.clear();
         load_errors_shown = false;
         ReadFiles(searchDirs, progress);

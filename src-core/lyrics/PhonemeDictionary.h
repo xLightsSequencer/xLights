@@ -28,7 +28,8 @@ class PhonemeDictionary
 public:
     using ProgressCallback = std::function<void(int pct)>;
 
-    // Reads the files once. With showErrors false nothing pops up; the caller
+    // Reads the files once for a set of folders, and again when the folders
+    // change (each show folder can have its own user_dictionary). With showErrors false nothing pops up; the caller
     // reports LoadErrors() itself.
     void LoadDictionaries(const std::vector<std::string>& searchDirs,
                           const ProgressCallback& progress = {}, bool showErrors = true);
@@ -58,6 +59,7 @@ private:
     void ReadFiles(const std::vector<std::string>& searchDirs, const ProgressCallback& progress);
     DictEntry FindWord(const std::string& text) const;
 
+    std::vector<std::string> loaded_dirs;
     std::vector<std::string> load_errors;
     bool load_errors_shown = false;
     std::vector<std::string> phonemes;
