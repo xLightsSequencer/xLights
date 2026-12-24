@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
+                                 are readable in light mode
 
 2026.24  December 24, 2026
 
