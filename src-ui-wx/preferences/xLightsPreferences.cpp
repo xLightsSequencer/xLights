@@ -39,6 +39,7 @@
 #include "CheckSequenceSettingsPanel.h"
 #include "ToolbarsSettingsPanel.h"
 #include "ServicesPanel.h"
+#include "ControlSurfaceSettingsPanel.h"
 
 namespace {
 // One preferences page, for the native macOS window and the dialog used on
@@ -219,6 +220,9 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
     pages.push_back({ "Toolbars", "menubar.rectangle",
                       "M3 5 H21 V19 H3 Z M3 10 H21 M6 7.5 H7.5 M10 7.5 H11.5 M14 7.5 H15.5",
                       [this](wxWindow* p) { return new ToolbarsSettingsPanel(p, this); } });
+    pages.push_back({ "Control Surface", "slider.vertical.3",
+                      "M6 4 V20 M12 4 V20 M18 4 V20 M4 9 H8 M10 15 H14 M16 7 H20",
+                      [this](wxWindow* p) { return new ControlSurfaceSettingsPanel(p, this); } });
 #ifdef ENABLE_SERVICES
     pages.push_back({ "Services", "cloud",
                       "M7 19 A4.5 4.5 0 0 1 6.6 10 A6 6 0 0 1 18 9.5 A4.8 4.8 0 0 1 17.5 19 Z",

@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -enh (scott)                 Mackie Control (MCU) control surface support (Preferences > Control Surface): transport,
+                                 jog/scrub, zoom, effect navigation, Marker adds a timing mark, timecode display
     -bug (entendu, dkulp)        3D layout and previews: zooming in stopped part way into the scene, zooming in and out crept
                                  closer each time, and Zoom To Cursor slid the view sideways when zoomed in (#7308, #7341)
     -bug (dkulp)                 2D layout and previews: zooming in and back out did not return to the same size

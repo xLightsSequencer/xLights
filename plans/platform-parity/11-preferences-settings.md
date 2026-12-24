@@ -4,7 +4,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 
 ## Features (grouped by preferences page)
 
-Desktop scope: the Preferences dialog is assembled in `src-ui-wx/preferences/xLightsPreferences.cpp:183-218` (11 pages: Backup, View, Effects Grid, Sequences, Output, Check Sequence, Random Effects, Colors, Other, Toolbars, Services). It is opened from File ▸ "Preferences...\tCTRL-," (`src-ui-wx/xLightsMain.cpp:947`).
+Desktop scope: the Preferences dialog is assembled in `src-ui-wx/preferences/xLightsPreferences.cpp:183-218` (12 pages: Backup, View, Effects Grid, Sequences, Output, Check Sequence, Random Effects, Colors, Other, Toolbars, Control Surface, Services). It is opened from File ▸ "Preferences...\tCTRL-," (`src-ui-wx/xLightsMain.cpp:947`).
 
 iPad scope: `FolderConfigView` (titled "Settings", `src-iPad/App/FolderConfigView.swift:8`, `:223`) is the global-preferences screen: the show folder, then one page per topic (Media Folders, Base Show Folder, Backup, Saving and FSEQ Files, Rendering, Collaboration, Automation, General). It has no menu item: it opens on first launch (`src-iPad/App/XLightsApp.swift:546`), from "Set Up Show Folder…" on the setup screen (`:1122`) and from a toolbar button in the sequence picker (`:1313`). The rest of the settings are scattered across the sequencer options menu (`src-iPad/App/SequencerGridV2View.swift:1948-1988`), the Check Sequence sheet, the Layout editor, and `SequenceSettingsSheet`. There is no `⌘,` binding and no `CommandGroup(replacing: .appSettings)` anywhere in `src-iPad/`.
 
@@ -179,6 +179,14 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 | 101 | Key bindings included in show backup | `xLightsMain.cpp:3262-3279` (copies the preferred or fallback `xlights_keybindings.xml` into the backup dir) | ❌ | iPad backup copies only the sequence file (`SequencerViewModel.swift:1861-1886`) |
 | 102 | Import / export bindings as a file | Not on desktop either — there is no import/export button; the XML file itself is the transport (`KeyBindings.cpp:1019`, `:1141`) | ➖ | Neither client has an import/export UI; recorded here so the gap is not mis-read as iPad-only |
 | 113 | Mark Spot (Ctrl+.) / Return to Spot (Ctrl+/) — bookmark the sequencer position and jump back to it | Default bindings `KeyBindings.cpp:369-372` (plus the RCTRL variants), scope `Sequence` `:67-68`, help strings `:202-203`, display map `:450-453`; dispatch `src-ui-wx/sequencer/MainSequencer.cpp:722-725` → `MainSequencer::SavePosition` `:2235` / `RestorePosition` `:2217` | ❌ | grep `markSpot`, `Mark Spot`, `returnToSpot`, `SavePosition`, `RestorePosition`, `savedPosition` over `src-iPad/` → 0 files. No position bookmark in the command menu (`XLightsCommands.swift`) or `CommandPaletteRegistry.swift`; the nearest iPad concept is timeline tags (`XLightsCommands.swift:718-723` Go To Tag ⌃0-9, `:727-734` Set Tag at Play Head ⌃⇧0-9), which are persisted sequence data rather than a transient view bookmark |
+
+### Page: Control Surface (`src-ui-wx/preferences/ControlSurfaceSettingsPanel.cpp`)
+
+Mackie Control (MCU) surfaces over MIDI. The protocol layer is wx-free core (`src-core/utils/MCUControlSurface.h` - button/jog decode, LED + timecode-display encode) and is already compiled into the iPad lib; the MIDI transport (`src-ui-wx/sequencer/ControlSurfaceManager.cpp`, RtMidi from `dependencies/rtmidi`) and the action mapping (`src-ui-wx/sequencer/tabControlSurface.cpp`, `xLightsFrame::ExecuteControlSurfaceAction`) are desktop-only.
+
+| # | Page / Setting | Desktop evidence | iPad status | iPad evidence / gap |
+|---|---|---|---|---|
+| 114 | MCU control surface: enable, MIDI in/out port, transport (Play/Stop/Rew/FF/Cycle), jog/scrub, zoom, arrows, Marker -> timing mark, timecode display + LEDs | `ControlSurfaceSettingsPanel.cpp` (page registered `xLightsPreferences.cpp`), settings `ControlSurfaceManager.cpp` `LoadSettings`/`Configure`; actions `tabControlSurface.cpp` `ExecuteControlSurfaceAction` | ❌ | No MIDI input on iPad - grep `CoreMIDI`, `MIDIClient`, `ControlSurface` over `src-iPad/` -> 0 files. Port path: a CoreMIDI transport in `src-iPad/Bridge/` feeding `mcu::ControlSurface` (core, reusable as-is), mapping `mcu::Command` onto `SequencerViewModel` playback/zoom/selection ops; USB, Bluetooth-LE and network MIDI are all available on iPadOS |
 
 ### Page: Services (`src-ui-wx/preferences/ServicesPanel.cpp`, gated by `ENABLE_SERVICES` at `src-ui-wx/xLightsMain.h:23`)
 
