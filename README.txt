@@ -45,6 +45,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+    -enh (ryanbuzzanca)          Model dialogs (start channel, dimming curve, aliases, submodel generator, names and more)
+                                 are simpler, say what is wrong when OK is off, and fit small and scaled screens
+    -bug (ryanbuzzanca)          DMX 3D servos - the 16-bit option in the setup dialog did nothing
+    -bug (ryanbuzzanca)          Start channel dialog - a universe that no longer exists, and on macOS also a model or
+                                 controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          Dimming curve dialog - the curve of a missing file was drawn at twice the brightness, and
+                                 choosing another type kept showing the curves of the previous one
+    -bug (ryanbuzzanca)          Generate SubModels - grids were limited by the size of the slice type chosen before
+    -bug (ryanbuzzanca)          Import models and groups - deselecting everything kept a ticked Viewpoints row that the
+                                 filter was hiding
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing

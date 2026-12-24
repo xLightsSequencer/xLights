@@ -10,12 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(ImportPreviewsModelsDialog)
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
-#include <wx/sizer.h>
-//*)
 
 #include <wx/treelist.h>
 #include <wx/srchctrl.h>
@@ -83,27 +80,17 @@ class ImportPreviewsModelsDialog: public wxDialog
 
 	public:
 
-		ImportPreviewsModelsDialog(wxWindow* parent, const wxString& filename, ModelManager& allModels, const std::map<std::string, std::unique_ptr<LayoutGroup>>& layoutGroups, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+		ImportPreviewsModelsDialog(wxWindow* parent, const wxString& filename, ModelManager& allModels, const std::map<std::string, std::unique_ptr<LayoutGroup>>& layoutGroups);
 		virtual ~ImportPreviewsModelsDialog();
         bool GetIncludeEmptyGroups() const;
         wxArrayString GetPreviews() const;
         std::list<impTreeItemData*> GetModelsInPreview(wxString preview) const;
         std::list<impTreeItemData*> GetViewpoints() const;
         float GetSourceRulerPerUnit() const;
-		//(*Declarations(ImportPreviewsModelsDialog)
-		wxButton* Button_Cancel;
 		wxButton* Button_Ok;
 		wxCheckBox* CheckBox_IncludeEmptyModelGroups;
-		wxFlexGridSizer* FlexGridSizer2;
-		//*)
 
 	protected:
-
-		//(*Identifiers(ImportPreviewsModelsDialog)
-		static const long ID_CHECKBOX1;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
 
         static const long ID_MNU_IPM_EXPANDALL;
         static const long ID_MNU_IPM_COLLAPSEALL;
@@ -120,12 +107,11 @@ class ImportPreviewsModelsDialog: public wxDialog
 
 	private:
 
-		//(*Handlers(ImportPreviewsModelsDialog)
 		void OnButton_CancelClick(wxCommandEvent& event);
 		void OnButton_OkClick(wxCommandEvent& event);
-		//*)
 
         void OnContextMenu(wxTreeListEvent& event);
+        void ShowListMenu();
         void OnListPopup(wxCommandEvent& event);
         void OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event);
 
@@ -144,6 +130,4 @@ class ImportPreviewsModelsDialog: public wxDialog
         std::set<CheckedModel> _checkedModels;
         std::set<std::string> _checkedPreviews; // checked preview/layout-group rows
         bool _viewpointsRootChecked = false; // the Viewpoints row's own checkbox
-
-		DECLARE_EVENT_TABLE()
 };

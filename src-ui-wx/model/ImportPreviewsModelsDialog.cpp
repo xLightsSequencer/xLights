@@ -14,12 +14,11 @@
 #include <spdlog/spdlog.h>
 #include "models/RulerObject.h"
 
-//(*InternalHeaders(ImportPreviewsModelsDialog)
+#include <wx/display.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include <wx/menu.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/treebase.h>
 #include <wx/tokenzr.h>
 #include <algorithm>
@@ -29,12 +28,6 @@
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "shared/utils/wxFilterQuery.h"
-
-//(*IdInit(ImportPreviewsModelsDialog)
-const long ImportPreviewsModelsDialog::ID_CHECKBOX1 = wxNewId();
-const long ImportPreviewsModelsDialog::ID_BUTTON1 = wxNewId();
-const long ImportPreviewsModelsDialog::ID_BUTTON2 = wxNewId();
-//*)
 
 const long ImportPreviewsModelsDialog::ID_MNU_IPM_SELECTALL = wxNewId();
 const long ImportPreviewsModelsDialog::ID_MNU_IPM_DESELECTALL = wxNewId();
@@ -49,65 +42,32 @@ const long ImportPreviewsModelsDialog::ID_MNU_IPM_SELECTALLVIEWPOINTS = wxNewId(
 const long ImportPreviewsModelsDialog::ID_MNU_IPM_EXPANDALL = wxNewId();
 const long ImportPreviewsModelsDialog::ID_MNU_IPM_COLLAPSEALL = wxNewId();
 
-BEGIN_EVENT_TABLE(ImportPreviewsModelsDialog,wxDialog)
-	//(*EventTable(ImportPreviewsModelsDialog)
-	//*)
-END_EVENT_TABLE()
-
-ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const wxString& filename, ModelManager& allModels, const std::map<std::string, std::unique_ptr<LayoutGroup>>& layoutGroups, wxWindowID id,const wxPoint& pos,const wxSize& size) :
+ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const wxString& filename, ModelManager& allModels, const std::map<std::string, std::unique_ptr<LayoutGroup>>& layoutGroups) :
+    wxDialog(parent, wxID_ANY, _("Import Previews, Models and Viewpoints"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _allModels(allModels), _layoutGroups(layoutGroups)
 {
-	//(*Initialize(ImportPreviewsModelsDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer3;
+    pugi::xml_parse_result parseResult = _doc.load_file(filename.ToStdString().c_str());
+    if (!parseResult) {
+        spdlog::warn("ImportPreviewsModelsDialog: could not parse {}: {}", filename.ToStdString(), parseResult.description());
+    }
 
-	Create(parent, id, _("Import Previews, Models and Viewpoints"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	FlexGridSizer2->AddGrowableRow(0);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	CheckBox_IncludeEmptyModelGroups = new wxCheckBox(this, ID_CHECKBOX1, _("Include empty model groups"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_IncludeEmptyModelGroups->SetValue(false);
-	FlexGridSizer1->Add(CheckBox_IncludeEmptyModelGroups, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	Button_Ok->SetDefault();
-	FlexGridSizer3->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer3->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    const int gap = FromDIP(8);
+    auto* help = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    if (parseResult) {
+        help->SetLabelText(_("Ticked models are added to the preview you have open. Tick their preview as well to keep them in a preview with that name."));
+    } else {
+        help->SetLabelText(wxString::Format(_("%s could not be read."), filename));
+        help->SetForegroundColour(RedOrLightRed());
+    }
+    help->Wrap(FromDIP(440));
+    sizer->Add(help, 0, wxALL, gap);
 
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ImportPreviewsModelsDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ImportPreviewsModelsDialog::OnButton_CancelClick);
-	//*)
-
-    SetEscapeId(ID_BUTTON2);
-
-    int idd = wxNewId();
-    TreeListCtrl1 = new wxTreeListCtrl(this, idd, wxDefaultPosition, wxSize(300, 400), wxTL_MULTIPLE | wxTR_FULL_ROW_HIGHLIGHT | wxTL_CHECKBOX | wxTL_NO_HEADER, _("IPM_TREE"));
-    TreeListCtrl1->AppendColumn(L"Previews, Models & Viewpoints", 300);
-    FlexGridSizer2->Add(TreeListCtrl1, 1, wxALL | wxEXPAND, 2);
-    FlexGridSizer2->Layout();
-
-    Connect(idd, wxEVT_TREELIST_ITEM_CONTEXT_MENU, (wxObjectEventFunction)& ImportPreviewsModelsDialog::OnContextMenu);
-    Connect(idd, wxEVT_COMMAND_TREELIST_ITEM_CHECKED, (wxObjectEventFunction)& ImportPreviewsModelsDialog::OnTreeListCtrlCheckboxtoggled);
-
-    // Live filter above the tree (manual code, no wxSmith/.wxs change needed).
     // Debounced so typing in a large model list does not rebuild every keystroke.
     _filterCtrl = new wxSearchCtrl(this, wxID_ANY);
     _filterCtrl->ShowCancelButton(true);
     _filterCtrl->SetDescriptiveText(_("Filter models and viewpoints"));
-    FlexGridSizer2->Insert(0, _filterCtrl, 0, wxALL | wxEXPAND, 2);
-    FlexGridSizer2->RemoveGrowableRow(0);
-    FlexGridSizer2->AddGrowableRow(1);
+    sizer->Add(_filterCtrl, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
     _filterTimer.SetOwner(this, wxNewId());
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { PopulateTree(); }, _filterTimer.GetId());
     _filterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
@@ -118,15 +78,48 @@ ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const w
         ClearFilter();
     });
 
-    pugi::xml_parse_result parseResult = _doc.load_file(filename.ToStdString().c_str());
-    if (!parseResult) {
-        spdlog::warn("ImportPreviewsModelsDialog: could not parse {}: {}", filename.ToStdString(), parseResult.description());
-    }
+    TreeListCtrl1 = new wxTreeListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTL_MULTIPLE | wxTL_CHECKBOX | wxTL_NO_HEADER, _("IPM_TREE"));
+    TreeListCtrl1->AppendColumn(_("Previews, Models & Viewpoints"), FromDIP(300));
+    TreeListCtrl1->SetMinSize(FromDIP(wxSize(300, 160)));
+    TreeListCtrl1->Bind(wxEVT_TREELIST_ITEM_CONTEXT_MENU, &ImportPreviewsModelsDialog::OnContextMenu, this);
+    TreeListCtrl1->Bind(wxEVT_TREELIST_ITEM_CHECKED, &ImportPreviewsModelsDialog::OnTreeListCtrlCheckboxtoggled, this);
+    sizer->Add(TreeListCtrl1, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+    auto* selectSizer = new wxBoxSizer(wxHORIZONTAL);
+    auto addButton = [this, selectSizer, gap](const wxString& label, auto onClick) {
+        auto* button = new wxButton(this, wxID_ANY, label);
+        button->Bind(wxEVT_BUTTON, [this, onClick](wxCommandEvent&) {
+            onClick();
+            ValidateWindow();
+        });
+        selectSizer->Add(button, 0, wxRIGHT, gap);
+    };
+    addButton(_("Select All"), [this] { SelectAll(true); });
+    addButton(_("Select None"), [this] { SelectAll(false); });
+    addButton(_("More..."), [this] {
+        wxTreeListItems highlighted;
+        _item = TreeListCtrl1->GetSelections(highlighted) > 0 ? highlighted[0] : wxTreeListItem();
+        ShowListMenu();
+    });
+    sizer->Add(selectSizer, 0, wxALL, gap);
+
+    CheckBox_IncludeEmptyModelGroups = new wxCheckBox(this, wxID_ANY, _("Include empty model groups"));
+    sizer->Add(CheckBox_IncludeEmptyModelGroups, 0, wxLEFT | wxRIGHT, gap);
+
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+    Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
+    Button_Ok->SetLabel(_("Import"));
+    Bind(wxEVT_BUTTON, &ImportPreviewsModelsDialog::OnButton_OkClick, this, wxID_OK);
+    Bind(wxEVT_BUTTON, &ImportPreviewsModelsDialog::OnButton_CancelClick, this, wxID_CANCEL);
+
     PopulateTree();
     ValidateWindow();
 
-    Fit();
-    Layout();
+    SetSizerAndFit(sizer);
+    wxSize size = FromDIP(wxSize(480, 620));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    _filterCtrl->SetFocus();
 }
 
 wxArrayString ImportPreviewsModelsDialog::GetPreviews() const
@@ -421,13 +414,16 @@ bool ImportPreviewsModelsDialog::GetIncludeEmptyGroups() const
 ImportPreviewsModelsDialog::~ImportPreviewsModelsDialog()
 {
     _filterTimer.Stop();
-	//(*Destroy(ImportPreviewsModelsDialog)
-	//*)
 }
 
 void ImportPreviewsModelsDialog::OnContextMenu(wxTreeListEvent& event)
 {
     _item = event.GetItem();
+    ShowListMenu();
+}
+
+void ImportPreviewsModelsDialog::ShowListMenu()
+{
     wxMenu mnuContext;
     mnuContext.Append(ID_MNU_IPM_EXPANDALL, "Expand All");
     mnuContext.Append(ID_MNU_IPM_COLLAPSEALL, "Collapse All");

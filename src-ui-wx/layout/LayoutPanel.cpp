@@ -62,7 +62,7 @@
 #include "model/ChannelLayoutDialog.h"
 #include "setup/ControllerConnectionDialog.h"
 #include "layout/ModelGroupPanel.h"
-#include "model/EditSubmodelAliasesDialog.h"
+#include "model/EditAliasesDialog.h"
 #include "layout/ViewObjectPanel.h"
 #include "layout/LayoutGroup.h"
 #include "layout/LayoutPrintPreviewDialog.h"
@@ -11547,11 +11547,10 @@ void LayoutPanel::DeleteSelectedGroups()
 
 void LayoutPanel::EditSubModelAlias() {
     Model* subModel = GetModelFromTreeItem(selectedTreeSubModels[0]);
-    Model* parent_info = dynamic_cast<SubModel*>(subModel)->GetParent();
-    if (subModel == nullptr || parent_info == nullptr)
+    if (subModel == nullptr)
         return;
 
-    EditSubmodelAliasesDialog dlg(this, parent_info, subModel->GetName());
+    EditAliasesDialog dlg(this, subModel);
 
     if (dlg.ShowModal() == wxID_OK) {
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ReplaceModel");

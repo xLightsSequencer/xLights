@@ -1,64 +1,41 @@
-#ifndef EDITALIASESDIALOG_H
-#define EDITALIASESDIALOG_H
+#pragma once
 
-//(*Headers(EditAliasesDialog)
-#include <wx/bmpbuttn.h>
-#include <wx/button.h>
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
 #include <wx/dialog.h>
-#include <wx/listbox.h>
-#include <wx/sizer.h>
-//*)
+
+#include <string>
 
 class Model;
+class wxButton;
+class wxListBox;
 
-class EditAliasesDialog: public wxDialog
-{
-	public:
+// Edits the aliases of a model, a group or a submodel.
+class EditAliasesDialog : public wxDialog {
+public:
+    EditAliasesDialog(wxWindow* parent, Model* m);
 
-		EditAliasesDialog(wxWindow* parent, Model* mg, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~EditAliasesDialog();
+private:
+    void ValidateWindow();
+    // Asks for a name that is not in the list yet. row is the one it will replace, or -1.
+    wxString AskForAlias(const wxString& title, int row);
+    void AddAlias();
+    void EditAlias();
+    void DeleteAlias();
+    void MoveAlias(int offset);
 
-		//(*Declarations(EditAliasesDialog)
-		wxBitmapButton* ButtonMoveDown;
-		wxBitmapButton* ButtonMoveUp;
-		wxButton* ButtonAdd;
-		wxButton* ButtonCancel;
-		wxButton* ButtonDelete;
-		wxButton* ButtonEdit;
-		wxButton* ButtonOk;
-		wxListBox* ListBoxAliases;
-		//*)
-
-	protected:
-
-		Model* _m = nullptr;
-        void ValidateWindow();
-
-		//(*Identifiers(EditAliasesDialog)
-		static const wxWindowID ID_LISTBOX1;
-		static const wxWindowID ID_BITMAPBUTTONUP;
-		static const wxWindowID ID_BITMAPBUTTONDOWN;
-		static const wxWindowID ID_BUTTON1;
-		static const wxWindowID ID_BUTTON2;
-		static const wxWindowID ID_BUTTON3;
-		static const wxWindowID ID_BUTTON4;
-		static const wxWindowID ID_BUTTON5;
-		//*)
-
-	private:
-
-		//(*Handlers(EditAliasesDialog)
-		void OnButtonAddClick(wxCommandEvent& event);
-		void OnButtonDeleteClick(wxCommandEvent& event);
-		void OnButtonEditClick(wxCommandEvent& event);
-		void OnButtonOkClick(wxCommandEvent& event);
-		void OnButtonCancelClick(wxCommandEvent& event);
-		void OnListBoxAliasesSelect(wxCommandEvent& event);
-		void OnListBoxAliasesDClick(wxCommandEvent& event);
-		void OnButtonMoveUpClick(wxCommandEvent& event);
-		void OnButtonMoveDownClick(wxCommandEvent& event);
-		//*)
-		DECLARE_EVENT_TABLE()
+    Model* _m = nullptr;
+    wxListBox* _list;
+    wxButton* _edit;
+    wxButton* _delete;
+    wxButton* _up;
+    wxButton* _down;
 };
-
-#endif

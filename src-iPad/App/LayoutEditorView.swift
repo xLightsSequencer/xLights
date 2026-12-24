@@ -8699,7 +8699,7 @@ private struct GenerateSubmodelsSheet: View {
 }
 
 /// J-30 — Aliases editor for a single submodel. Mirrors
-/// desktop's EditSubmodelAliasesDialog: list + add / delete /
+/// desktop's EditAliasesDialog: list + add / delete /
 /// move up / move down. Persists on Save.
 private struct SubModelAliasesSheet: View {
     let parentModel: String

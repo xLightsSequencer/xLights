@@ -9,525 +9,314 @@
  **************************************************************/
 
 #include "StartChannelDialog.h"
-#include <vector>
 
-//(*InternalHeaders(StartChannelDialog)
-#include <wx/settings.h>
+#include <algorithm>
+#include <set>
+
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/sizer.h>
+#include <wx/spinctrl.h>
+#include <wx/stattext.h>
 
-#include "outputs/OutputManager.h"
-#include "outputs/Controller.h"
-
-//(*IdInit(StartChannelDialog)
-const long StartChannelDialog::ID_SPINCTRL1 = wxNewId();
-const long StartChannelDialog::ID_RADIOBUTTON1 = wxNewId();
-const long StartChannelDialog::ID_RADIOBUTTON5 = wxNewId();
-const long StartChannelDialog::ID_CHOICE3 = wxNewId();
-const long StartChannelDialog::ID_CHOICE4 = wxNewId();
-const long StartChannelDialog::ID_RADIOBUTTON3 = wxNewId();
-const long StartChannelDialog::ID_CHOICE1 = wxNewId();
-const long StartChannelDialog::ID_CHECKBOX1 = wxNewId();
-const long StartChannelDialog::ID_RADIOBUTTON4 = wxNewId();
-const long StartChannelDialog::ID_RADIOBUTTON6 = wxNewId();
-const long StartChannelDialog::ID_CHOICE5 = wxNewId();
-const long StartChannelDialog::ID_BUTTON1 = wxNewId();
-const long StartChannelDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(StartChannelDialog,wxDialog)
-	//(*EventTable(StartChannelDialog)
-	//*)
-END_EVENT_TABLE()
-
-#include "models/ModelManager.h"
 #include "models/Model.h"
+#include "models/ModelManager.h"
+#include "outputs/Controller.h"
+#include "outputs/OutputManager.h"
 #include "shared/utils/wxUtilities.h"
 
-StartChannelDialog::StartChannelDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-    _outputManager = nullptr;
+StartChannelDialog::StartChannelDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Start Channel")) {
+    // Rows without a visible control take no space in this sizer.
+    _form = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
+    _form->AddGrowableCol(1);
 
-	//(*Initialize(StartChannelDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer4;
-	wxFlexGridSizer* FlexGridSizer5;
-	wxFlexGridSizer* FlexGridSizer6;
-	wxStaticBoxSizer* StaticBoxSizer1;
-	wxStaticText* StaticText1;
+    _startFrom = AddChoice(_("Count from"));
+    _startFrom->Append(_("Channel 1 of the show"));
+    _startFrom->Append(_("The start of a controller"));
+    _startFrom->Append(_("The start of a universe"));
+    _startFrom->Append(_("The end of another model"));
+    _startFrom->Append(_("The start of another model"));
+    _startFrom->SetSelection(0);
+    _controller = AddChoice(_("Controller"));
+    _ip = AddChoice(_("IP address"));
+    _universe = AddChoice(_("Universe"));
+    _otherModel = AddChoice(_("Model"));
+    AddLabel(wxEmptyString);
+    _thisPreviewOnly = new wxCheckBox(this, wxID_ANY, _("List only models in this preview"));
+    _thisPreviewOnly->SetValue(true);
+    _form->Add(_thisPreviewOnly);
+    AddLabel(_("Channel"));
+    _channel = new wxSpinCtrl(this, wxID_ANY, "1", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 999999, 1);
+    _form->Add(_channel);
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Start Channel"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	StartChannel = new wxSpinCtrl(this, ID_SPINCTRL1, _T("1"), wxDefaultPosition, wxDefaultSize, 0, 1, 999999, 1, _T("ID_SPINCTRL1"));
-	StartChannel->SetValue(_T("1"));
-	FlexGridSizer2->Add(StartChannel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL, 5);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Offset From"));
-	FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-	NoneButton = new wxRadioButton(this, ID_RADIOBUTTON1, _("None (Absolute)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
-	NoneButton->SetValue(true);
-	FlexGridSizer3->Add(NoneButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	UniverseButton = new wxRadioButton(this, ID_RADIOBUTTON5, _("Universe Number"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
-	FlexGridSizer3->Add(UniverseButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer4->AddGrowableCol(0);
-	ipChoice = new wxChoice(this, ID_CHOICE3, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE3"));
-	FlexGridSizer4->Add(ipChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	universeChoice = new wxChoice(this, ID_CHOICE4, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE4"));
-	FlexGridSizer4->Add(universeChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(FlexGridSizer4, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ModelButton = new wxRadioButton(this, ID_RADIOBUTTON3, _("End of Model"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON3"));
-	FlexGridSizer3->Add(ModelButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer5 = new wxFlexGridSizer(0, 3, 0, 0);
-	FlexGridSizer5->AddGrowableCol(0);
-	ModelChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	ModelChoice->SetMinSize(wxDLG_UNIT(this,wxSize(100,-1)));
-	FlexGridSizer5->Add(ModelChoice, 1, wxALL|wxEXPAND, 5);
-	CheckBox_FromThisPreviewOnly = new wxCheckBox(this, ID_CHECKBOX1, _("From this preview only"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_FromThisPreviewOnly->SetValue(true);
-	FlexGridSizer5->Add(CheckBox_FromThisPreviewOnly, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 5);
-	StartModelButton = new wxRadioButton(this, ID_RADIOBUTTON4, _("Start of Model"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON4"));
-	FlexGridSizer3->Add(StartModelButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ControllerButton = new wxRadioButton(this, ID_RADIOBUTTON6, _("Controller"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON6"));
-	FlexGridSizer3->Add(ControllerButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	ChoiceController = new wxChoice(this, ID_CHOICE5, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE5"));
-	FlexGridSizer3->Add(ChoiceController, 1, wxALL|wxEXPAND, 5);
-	StaticBoxSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
-	FlexGridSizer1->Add(StaticBoxSizer1, 1, wxALL|wxEXPAND, 3);
-	FlexGridSizer6 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer6->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer6->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer6, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    _help = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    _problem = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+    _problem->SetForegroundColour(RedOrLightRed());
+    // Room for two lines, so the window keeps its size while the text changes.
+    _problem->SetMinSize(wxSize(FromDIP(360), 2 * GetCharHeight() + FromDIP(4)));
 
-	Connect(ID_SPINCTRL1,wxEVT_COMMAND_SPINCTRL_UPDATED,(wxObjectEventFunction)&StartChannelDialog::OnStartChannelChange);
-	Connect(ID_RADIOBUTTON1,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnButtonSelect);
-	Connect(ID_RADIOBUTTON5,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnButtonSelect);
-	Connect(ID_CHOICE3,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnipChoiceSelect);
-	Connect(ID_CHOICE4,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnuniverseChoiceSelect);
-	Connect(ID_RADIOBUTTON3,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnButtonSelect);
-	Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnModelChoiceSelect);
-	Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&StartChannelDialog::OnCheckBox_FromThisPreviewOnlyClick);
-	Connect(ID_RADIOBUTTON4,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnButtonSelect);
-	Connect(ID_RADIOBUTTON6,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnButtonSelect);
-	Connect(ID_CHOICE5,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&StartChannelDialog::OnChoiceControllerSelect);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&StartChannelDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&StartChannelDialog::OnButton_CancelClick);
-	//*)
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    const int margin = FromDIP(12);
+    sizer->Add(_form, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(_help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(_problem, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(8));
+    SetSizer(sizer);
 
-    SetEscapeId(ID_BUTTON2);
-
-    ValidateWindow();
-}
-
-StartChannelDialog::~StartChannelDialog()
-{
-	//(*Destroy(StartChannelDialog)
-	//*)
-}
-
-void StartChannelDialog::UpdateModels(Model* model)
-{
-    auto selected = ModelChoice->GetStringSelection();
-    ModelChoice->Freeze();
-    ModelChoice->Clear();
-    wxArrayString  list;
-
-    bool contains = false;
-    bool exists = false;
-
-    for (const auto& it : _modelsPreview) {
-        if (model != nullptr && it.first == model->GetName()) continue; // dont add ourselves
-        if (it.first == selected) exists = true;
-        if (CheckBox_FromThisPreviewOnly->GetValue())
-        {
-            if (it.second == "All Previews" || it.second == _preview)
-            {
-                if (it.first == selected) contains = true;
-                list.push_back(it.first);
-            }
+    _startFrom->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        _missing.clear();
+        if (UsesModel()) {
+            _channel->SetValue(1);
         }
-        else
-        {
-            if (it.first == selected) contains = true;
-            list.push_back(it.first);
+        UpdateFields();
+    });
+    _ip->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { UpdateUniverses(); });
+    _thisPreviewOnly->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        UpdateModels();
+        UpdateFields();
+    });
+    auto validate = [this](wxCommandEvent&) { ValidateWindow(); };
+    _controller->Bind(wxEVT_CHOICE, validate);
+    _universe->Bind(wxEVT_CHOICE, validate);
+    _otherModel->Bind(wxEVT_CHOICE, validate);
+    _channel->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { ValidateWindow(); });
+    _channel->Bind(wxEVT_TEXT, validate);
+    _startFrom->SetFocus();
+}
+
+void StartChannelDialog::AddLabel(const wxString& label) {
+#ifdef __WXOSX__
+    _form->Add(new wxStaticText(this, wxID_ANY, label.empty() ? label : label + ":"), 0, wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
+#else
+    _form->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
+#endif
+}
+
+wxChoice* StartChannelDialog::AddChoice(const wxString& label) {
+    AddLabel(label);
+    auto* choice = new wxChoice(this, wxID_ANY);
+    _form->Add(choice, 0, wxEXPAND);
+    return choice;
+}
+
+StartChannelDialog::StartFrom StartChannelDialog::GetStartFrom() const {
+    return static_cast<StartFrom>(_startFrom->GetSelection());
+}
+
+bool StartChannelDialog::UsesModel() const {
+    return GetStartFrom() == StartFrom::MODEL_END || GetStartFrom() == StartFrom::MODEL_START;
+}
+
+void StartChannelDialog::UpdateModels() {
+    const wxString selected = _otherModel->GetStringSelection();
+    wxArrayString list;
+    for (const auto& [name, preview] : _modelsPreview) {
+        if (_model != nullptr && name == _model->GetName()) {
+            continue;
+        }
+        // The chosen model stays in the list, otherwise it would no longer be chosen.
+        if (!_thisPreviewOnly->GetValue() || preview == "All Previews" || preview == _preview || name == selected) {
+            list.push_back(name);
         }
     }
-
-    // ensure as long as the model exists it is in the list ... otherwise the UI would force the selection change
-    if (exists && !contains)
-    {
-        list.push_back(selected);
-    }
-
-    ModelChoice->Append(list);
-    ModelChoice->Thaw();
-
-    ModelChoice->SetStringSelection(selected);
-
-    ValidateWindow();
+    _otherModel->Set(list);
+    _otherModel->SetStringSelection(selected);
 }
 
-void StartChannelDialog::Set(const wxString &s, const ModelManager &models, const std::string& preview, Model* model) {
+void StartChannelDialog::Set(const wxString& s, const ModelManager& models, const std::string& preview, Model* model) {
     _outputManager = models.GetOutputManager();
     _preview = preview;
     _model = model;
+    if (model != nullptr) {
+        SetTitle(wxString::Format(_("Start Channel - %s"), model->GetName()));
+    }
+
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            _modelsPreview[it.first] = it.second->GetLayoutGroup();
+        }
+    }
+    UpdateModels();
+
+    _ip->Append(_("Any"));
+    for (const auto& it : _outputManager->GetIps()) {
+        if (it != "MULTICAST" && _ip->FindString(it) == wxNOT_FOUND) {
+            _ip->Append(it);
+        }
+    }
+    _ip->SetSelection(0);
+
+    for (const auto& it : _outputManager->GetControllers()) {
+        _controller->Append(it->GetName());
+    }
+
+    auto setStartFrom = [this](StartFrom startFrom) { _startFrom->SetSelection(static_cast<int>(startFrom)); };
 
     wxString start = s;
-
-    for (auto it = models.begin(); it != models.end(); ++it)
-    {
-        if (it->second->GetDisplayAs() != DisplayAsType::ModelGroup)
-        {
-            _modelsPreview[it->first] = it->second->GetLayoutGroup();
-        }
-    }
-
-    UpdateModels(model);
-
-    ipChoice->Clear();
-    ipChoice->AppendString("ANY");
-    auto ips = models.GetOutputManager()->GetIps();
-    for (auto it = ips.begin(); it != ips.end(); ++it)
-    {
-        if (*it != "MULTICAST")
-        {
-            if (!ipChoice->SetStringSelection(*it))
-            {
-                ipChoice->AppendString(*it);
-            }
-        }
-    }
-    ipChoice->SetStringSelection("ANY");
-    SetUniverseOptionsBasedOnIP(ipChoice->GetStringSelection());
-
-    for (const auto& it : _outputManager->GetControllers())
-    {
-        ChoiceController->AppendString(it->GetName());
-    }
-
+    wxArrayString universe;
     if (start.Contains(":")) {
-        wxString sNet = start.SubString(0, start.Find(":")-1);
-        if (sNet[0] == '!')
-        {
-            ChoiceController->Enable();
-            ControllerButton->SetValue(true);
-            ipChoice->Disable();
-            universeChoice->Disable();
-            ModelChoice->Disable();
-            ChoiceController->SetStringSelection(sNet.substr(1));
-        }
-        else if (sNet[0] == '@') {
-            ModelChoice->Enable();
-            StartModelButton->SetValue(true);
-            ipChoice->Disable();
-            universeChoice->Disable();
-            ChoiceController->Disable();
-            ModelChoice->SetStringSelection(sNet.SubString(1, sNet.size()));
-        }
-        else if (sNet[0] == '#')
-        {
-            ModelChoice->Disable();
-            ipChoice->Enable();
-            universeChoice->Enable();
-            UniverseButton->SetValue(true);
-            ChoiceController->Disable();
-            wxArrayString cs = wxSplit(start.SubString(1, start.Length()), ':');
-            if (cs.Count() == 3)
-            {
-                ipChoice->SetStringSelection(cs[0].Trim(false).Trim(true));
-                SetUniverseOptionsBasedOnIP(ipChoice->GetStringSelection());
-                universeChoice->SetStringSelection(cs[1].Trim(false).Trim(true));
-                if (universeChoice->GetStringSelection() == "" && universeChoice->GetCount() > 0)
-                {
-                    universeChoice->SetSelection(0);
-                }
+        wxString sNet = start.SubString(0, start.Find(":") - 1);
+        if (sNet[0] == '!') {
+            setStartFrom(StartFrom::CONTROLLER);
+            if (!_controller->SetStringSelection(sNet.substr(1))) {
+                _missing = sNet.substr(1);
             }
-            else if (cs.Count() == 2)
-            {
-                ipChoice->SetStringSelection("ANY");
-                SetUniverseOptionsBasedOnIP(ipChoice->GetStringSelection());
-                universeChoice->SetStringSelection(cs[0].Trim(false).Trim(true));
-                if (universeChoice->GetStringSelection() == "" && universeChoice->GetCount() > 0)
-                {
-                    universeChoice->SetSelection(0);
-                }
+        } else if (sNet[0] == '#') {
+            setStartFrom(StartFrom::UNIVERSE);
+            universe = wxSplit(start.substr(1), ':');
+            if (universe.size() == 3) {
+                _ip->SetStringSelection(universe[0].Strip(wxString::both));
             }
-        }
-        else if (sNet[0] == '>' || sNet[0] == '<' || models[sNet.ToStdString()] != nullptr) {
-            ModelChoice->Enable();
-            ModelButton->SetValue(true);
-            ipChoice->Disable();
-            universeChoice->Disable();
-            ChoiceController->Disable();
-
-            wxString model = sNet[0] == '<' || sNet[0] == '>' ? sNet.SubString(1, sNet.size()) : sNet;
-            ModelChoice->SetStringSelection(model);
-            if (ModelChoice->GetSelection() == -1)
-            {
-                if (_modelsPreview.find(model) != _modelsPreview.end())
-                {
-                    ModelChoice->AppendString(model);
-                    ModelChoice->SetStringSelection(model);
+        } else if (sNet[0] == '@' || sNet[0] == '>' || sNet[0] == '<' || models[sNet.ToStdString()] != nullptr) {
+            setStartFrom(sNet[0] == '@' ? StartFrom::MODEL_START : StartFrom::MODEL_END);
+            const wxString other = sNet[0] == '@' || sNet[0] == '<' || sNet[0] == '>' ? sNet.substr(1) : sNet;
+            if (!_otherModel->SetStringSelection(other)) {
+                if (_modelsPreview.find(other.ToStdString()) != _modelsPreview.end()) {
+                    _otherModel->SetSelection(_otherModel->Append(other));
+                } else {
+                    _missing = other;
                 }
             }
         } else {
             wxASSERT(false);
         }
-        start = start.SubString(start.Find(':', true) + 1, start.size());
-    } else {
-        NoneButton->SetValue(true);
-        ModelChoice->Disable();
-        ipChoice->Disable();
-        universeChoice->Disable();
-        ChoiceController->Disable();
+        start = start.AfterLast(':');
     }
-
-    if (ChoiceController->GetCount() == 0)
-    {
-        if (ControllerButton->GetValue())
-        {
-            NoneButton->SetValue(true);
-            ModelChoice->Disable();
-            ipChoice->Disable();
-            universeChoice->Disable();
-            ChoiceController->Disable();
+    UpdateUniverses();
+    if (universe.size() >= 2) {
+        const wxString number = universe[universe.size() - 2].Strip(wxString::both);
+        if (!_universe->SetStringSelection(number)) {
+            _universe->SetSelection(wxNOT_FOUND);
+            _missing = number;
         }
-        ControllerButton->Enable(false);
-        ChoiceController->Enable(false);
     }
+    _channel->SetValue(wxAtoi(start));
 
-    StartChannel->SetValue(start);
-
-    ValidateWindow();
+    UpdateFields();
+    CentreOnParent();
 }
 
 std::string StartChannelDialog::Get() {
-    if (ControllerButton->GetValue())
-    {
-        return "!" + ChoiceController->GetStringSelection() + ":" + std::to_string(StartChannel->GetValue());
-    }
-    else if (UniverseButton->GetValue())
-    {
-        if (ipChoice->GetStringSelection() == "ANY")
-        {
-            return "#" + std::string(universeChoice->GetStringSelection().c_str()) + ":" + std::to_string(StartChannel->GetValue());
+    const std::string channel = std::to_string(_channel->GetValue());
+    switch (GetStartFrom()) {
+    case StartFrom::CONTROLLER:
+        return "!" + _controller->GetStringSelection().ToStdString() + ":" + channel;
+    case StartFrom::UNIVERSE:
+        if (_ip->GetSelection() > 0) {
+            return "#" + _ip->GetStringSelection().ToStdString() + ":" + _universe->GetStringSelection().ToStdString() + ":" + channel;
         }
-        else
-        {
-            return "#" + std::string(ipChoice->GetStringSelection().c_str()) + ":" + std::string(universeChoice->GetStringSelection().c_str()) + ":" + std::to_string(StartChannel->GetValue());
-        }
+        return "#" + _universe->GetStringSelection().ToStdString() + ":" + channel;
+    case StartFrom::MODEL_END:
+        return ">" + _otherModel->GetStringSelection().ToStdString() + ":" + channel;
+    case StartFrom::MODEL_START:
+        return "@" + _otherModel->GetStringSelection().ToStdString() + ":" + channel;
+    case StartFrom::CHANNEL:
+        break;
     }
-     else if (ModelButton->GetValue()) {
-        return ">" + ModelChoice->GetStringSelection().ToStdString() + ":" + std::to_string(StartChannel->GetValue());
-    } else if (StartModelButton->GetValue()) {
-        return "@" + ModelChoice->GetStringSelection().ToStdString() + ":" + std::to_string(StartChannel->GetValue());
-    }
-    return std::to_string(StartChannel->GetValue());
+    return channel;
 }
 
-void StartChannelDialog::ValidateWindow()
-{
+void StartChannelDialog::UpdateFields() {
+    // Every control is created right after its label.
+    auto show = [](wxWindow* control, bool visible) {
+        control->GetPrevSibling()->Show(visible);
+        control->Show(visible);
+    };
+    const StartFrom startFrom = GetStartFrom();
+    show(_controller, startFrom == StartFrom::CONTROLLER);
+    show(_ip, startFrom == StartFrom::UNIVERSE);
+    show(_universe, startFrom == StartFrom::UNIVERSE);
+    show(_otherModel, UsesModel());
+    show(_thisPreviewOnly, UsesModel());
+
+    wxString help;
+    switch (startFrom) {
+    case StartFrom::CHANNEL:
+        help = _("Channels are counted over all controllers, in order.");
+        break;
+    case StartFrom::CONTROLLER:
+        help = _("Channel 1 is the first channel of the controller.");
+        break;
+    case StartFrom::UNIVERSE:
+        help = _("Channel 1 is the first channel of the universe.");
+        break;
+    case StartFrom::MODEL_END:
+        help = _("Channel 1 is the first channel after the model.");
+        break;
+    case StartFrom::MODEL_START:
+        help = _("Channel 1 is the channel that the model starts at.");
+        break;
+    }
+    _help->SetLabel(help);
+
+    ValidateWindow();
+    GetSizer()->SetSizeHints(this);
+}
+
+void StartChannelDialog::ValidateWindow() {
     bool ok = true;
-    bool requiresModel = false;
-    bool requiresController = false;
-
-    if (NoneButton->GetValue()) {
-        ModelChoice->Disable();
-        ipChoice->Disable();
-        universeChoice->Disable();
-        ChoiceController->Disable();
-    }
-    else if (UniverseButton->GetValue()) {
-        ModelChoice->Disable();
-        ipChoice->Enable();
-        universeChoice->Enable();
-        ChoiceController->Disable();
-    }
-    else if (ControllerButton->GetValue()) {
-        requiresController = true;
-        ModelChoice->Disable();
-        ipChoice->Disable();
-        universeChoice->Disable();
-        ChoiceController->Enable();
-    }
-    else {
-        requiresModel = true;
-        ModelChoice->Enable();
-        ipChoice->Disable();
-        universeChoice->Disable();
-        ChoiceController->Disable();
-    }
-
-    bool warnSC = false;
-    if (requiresController) {
-        if (ChoiceController->GetStringSelection() == "") {
-            ok = false;
-            ChoiceController->SetHelpText("A controller name must be selected.");
-            ChoiceController->SetBackgroundColour(*wxRED);
+    wxString problem;
+    auto choose = [&](const wxChoice* choice, const wxString& none, const wxString& what) {
+        if (choice->GetSelection() != wxNOT_FOUND) {
+            return;
         }
-        else {
-            ChoiceController->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-            auto controller = _outputManager->GetController(ChoiceController->GetStringSelection());
-            if (controller != nullptr) {
-                if (StartChannel->GetValue() > controller->GetChannels()) {
-                    warnSC = true;
-                    StartChannel->SetHelpText(wxString::Format("WARNING: Start channel is greater than the number of channels on controller %s : %d", controller->GetName(), controller->GetChannels()));
-                }
+        ok = false;
+        if (choice->IsEmpty()) {
+            problem = none;
+        } else if (!_missing.empty()) {
+            problem = wxString::Format(_("%s no longer exists."), _missing) + " " + what;
+        } else {
+            problem = what;
+        }
+    };
+
+    if (GetStartFrom() == StartFrom::CONTROLLER) {
+        choose(_controller, _("No controllers are set up."), _("Choose a controller."));
+        if (ok) {
+            const auto* controller = _outputManager->GetController(_controller->GetStringSelection().ToStdString());
+            if (controller != nullptr && _channel->GetValue() > controller->GetChannels()) {
+                problem = wxString::Format(_("%s has only %d channels."), controller->GetName(), (int)controller->GetChannels());
+            }
+        }
+    } else if (GetStartFrom() == StartFrom::UNIVERSE) {
+        choose(_universe, _("No universes are set up."), _("Choose a universe."));
+    } else if (UsesModel()) {
+        choose(_otherModel, _("This preview has no other models."), _("Choose a model."));
+        if (ok && _model != nullptr) {
+            const auto* other = _model->GetModelManager()[_otherModel->GetStringSelection().ToStdString()];
+            if (other != nullptr && _channel->GetValue() > (long)other->GetChanCount()) {
+                problem = wxString::Format(_("%s has only %d channels."), other->GetName(), (int)other->GetChanCount());
             }
         }
     }
 
-    if (requiresModel) {
-        if (ModelChoice->GetStringSelection() == "") {
-            ok = false;
-            ModelChoice->SetHelpText("A model name must be selected.");
-            ModelChoice->SetBackgroundColour(*wxRED);
+    _problem->SetLabelText(problem);
+    _problem->Wrap(std::max(_problem->GetClientSize().x, _problem->GetMinSize().x));
+    FindWindow(wxID_OK)->Enable(ok);
+}
+
+void StartChannelDialog::UpdateUniverses() {
+    const wxString selected = _universe->GetStringSelection();
+    std::set<int> universes;
+    if (_ip->GetSelection() > 0) {
+        for (int it : _outputManager->GetIPUniverses(_ip->GetStringSelection().ToStdString())) {
+            universes.insert(it);
         }
-        else {
-            ModelChoice->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-            if (_model != nullptr) {
-                auto ref = _model->GetModelManager()[ModelChoice->GetStringSelection()];
-                if (ref != nullptr) {
-                    if (StartChannel->GetValue() > (long)ref->GetChanCount()) {
-                        warnSC = true;
-                        StartChannel->SetHelpText(wxString::Format("WARNING: Start channel is greater than the number of channels on model %s : %u", ref->GetName(), ref->GetChanCount()));
-                    }
-                }
-            }
+    } else {
+        for (const auto* it : _outputManager->GetAllOutputs()) {
+            universes.insert(it->GetUniverse());
         }
     }
 
-    if (warnSC) {
-        StartChannel->SetBackgroundColour(xlColorToWxColour(xlORANGE));
+    _universe->Clear();
+    for (int it : universes) {
+        _universe->Append(std::to_string(it));
     }
-    else {
-        StartChannel->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-        StartChannel->SetHelpText("");
+    if (!_universe->SetStringSelection(selected) && !_universe->IsEmpty()) {
+        _universe->SetSelection(0);
     }
-
-    Button_Ok->Enable(ok);
-}
-
-void StartChannelDialog::OnButtonSelect(wxCommandEvent& event)
-{
-    if (ModelButton->GetValue() || StartModelButton->GetValue()) {
-        StartChannel->SetValue(1);
-    }
-
-    ValidateWindow();
-}
-
-void StartChannelDialog::SetUniverseOptionsBasedOnIP(wxString ip)
-{
-    if (_outputManager == nullptr)
-        return;
-
-    wxString uu = universeChoice->GetStringSelection();
-
-    universeChoice->Clear();
-    if (ip == "ANY")
-    {
-        auto uus = _outputManager->GetAllOutputs();
-        std::list<int> us;
-        for (auto it = uus.begin(); it != uus.end(); ++it)
-        {
-            if (std::find(us.begin(), us.end(), (*it)->GetUniverse()) == us.end())
-            {
-                us.push_back((*it)->GetUniverse());
-            }
-        }
-        us.sort();
-        for (auto it = us.begin(); it != us.end(); ++it)
-        {
-            wxString u = wxString::Format(wxT("%i"), *it);
-            if (!universeChoice->SetStringSelection(u))
-            {
-                universeChoice->AppendString(u);
-            }
-        }
-    }
-    else
-    {
-        std::list<int> uus = _outputManager->GetIPUniverses(ip.ToStdString());
-        std::list<int> us;
-        for (auto it = uus.begin(); it != uus.end(); ++it)
-        {
-            us.push_back(*it);
-        }
-        us.sort();
-        for (auto it = us.begin(); it != us.end(); ++it)
-        {
-            wxString u = wxString::Format(wxT("%i"), *it);
-            if (!universeChoice->SetStringSelection(u))
-            {
-                universeChoice->AppendString(u);
-            }
-        }
-    }
-
-    universeChoice->SetStringSelection(uu);
-    if (universeChoice->GetStringSelection() == "" && universeChoice->GetCount() > 0)
-    {
-        universeChoice->SetSelection(0);
-    }
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnipChoiceSelect(wxCommandEvent& event)
-{
-    SetUniverseOptionsBasedOnIP(ipChoice->GetStringSelection());
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnCheckBox_FromThisPreviewOnlyClick(wxCommandEvent& event)
-{
-    UpdateModels(_model);
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void StartChannelDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
-void StartChannelDialog::OnModelChoiceSelect(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnuniverseChoiceSelect(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnStartChannelChange(wxSpinEvent& event)
-{
-    ValidateWindow();
-}
-
-void StartChannelDialog::OnChoiceControllerSelect(wxCommandEvent& event)
-{
     ValidateWindow();
 }

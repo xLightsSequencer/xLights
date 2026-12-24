@@ -70,6 +70,7 @@ public:
             bool _16bit = dlg.CheckBox_16bits->GetValue();
             if (_16bit != m_model->Is16Bit()) {
                 changed = true;
+                m_model->SetIs16Bit(_16bit);
                 m_model->UpdateBits();
                 m_model->UpdateNodeNames();
             }

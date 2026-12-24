@@ -10,18 +10,19 @@
 
 #include "ChannelLayoutDialog.h"
 
-//(*InternalHeaders(ChannelLayoutDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include <algorithm>
 #include <array>
 #include <string>
 
+#include <wx/button.h>
+#include <wx/display.h>
 #include <wx/font.h>
 #include <wx/html/htmlwin.h>
 #include <wx/html/htmprint.h>
+#include <wx/intl.h>
+#include <wx/sizer.h>
+#include <wx/slider.h>
+#include <wx/stattext.h>
 
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
@@ -37,72 +38,66 @@ int DefaultHtmlFontSize() {
 }
 }
 
-//(*IdInit(ChannelLayoutDialog)
-const long ChannelLayoutDialog::ID_BUTTON1 = wxNewId();
-const long ChannelLayoutDialog::ID_BUTTON_OPEN_IN_BROWSER = wxNewId();
-const long ChannelLayoutDialog::ID_BUTTON_FIT = wxNewId();
-const long ChannelLayoutDialog::ID_SLIDER_ZOOM = wxNewId();
-const long ChannelLayoutDialog::ID_STATICTEXT_ZOOM = wxNewId();
-const long ChannelLayoutDialog::ID_HTMLWINDOW1 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(ChannelLayoutDialog,wxDialog)
-    //(*EventTable(ChannelLayoutDialog)
-    //*)
-END_EVENT_TABLE()
-
-ChannelLayoutDialog::ChannelLayoutDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+ChannelLayoutDialog::ChannelLayoutDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Node Layout"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-    //(*Initialize(ChannelLayoutDialog)
-    wxBoxSizer* BoxSizer1;
-    wxButton* Button_Print;
-    wxFlexGridSizer* FlexGridSizer1;
-    wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    auto* tools = new wxBoxSizer(wxHORIZONTAL);
+    const int gap = FromDIP(8);
+    tools->Add(new wxStaticText(this, wxID_ANY, _("Zoom:")), 0, wxALIGN_CENTER_VERTICAL);
+    SliderZoom = new wxSlider(this, wxID_ANY, 100, ZOOM_MIN, ZOOM_MAX, wxDefaultPosition, wxSize(FromDIP(150), -1));
+    SliderZoom->SetToolTip(_("Hold Ctrl/Cmd and use the mouse wheel over the node layout to zoom."));
+    tools->Add(SliderZoom, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    StaticTextZoom = new wxStaticText(this, wxID_ANY, "300%", wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT | wxST_NO_AUTORESIZE);
+    tools->Add(StaticTextZoom, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    auto* fit = new wxButton(this, wxID_ANY, _("Fit"));
+    fit->SetToolTip(_("Fit the complete node layout in the window."));
+    tools->Add(fit, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    tools->AddStretchSpacer();
+    auto* browser = new wxButton(this, wxID_ANY, _("Open in Browser"));
+    tools->Add(browser, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    auto* print = new wxButton(this, wxID_ANY, _("Print..."));
+    tools->Add(print, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
 
-    Create(parent, id, _("Node Layout"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-    SetClientSize(wxDefaultSize);
-    Move(wxDefaultPosition);
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(1);
-    BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-    StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-    StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-    StdDialogButtonSizer1->Realize();
-    BoxSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Print = new wxButton(this, ID_BUTTON1, _("Print"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    BoxSizer1->Add(Button_Print, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonOpenInBrower = new wxButton(this, ID_BUTTON_OPEN_IN_BROWSER, _("Open in Browser"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_OPEN_IN_BROWSER"));
-    BoxSizer1->Add(ButtonOpenInBrower, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonFit = new wxButton(this, ID_BUTTON_FIT, _("Fit"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_FIT"));
-    ButtonFit->SetToolTip(_("Fit the complete node layout in the window."));
-    BoxSizer1->Add(ButtonFit, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
-    SliderZoom = new wxSlider(this, ID_SLIDER_ZOOM, 100, ZOOM_MIN, ZOOM_MAX, wxDefaultPosition, wxSize(180,-1), 0, wxDefaultValidator, _T("ID_SLIDER_ZOOM"));
-    SliderZoom->SetToolTip(_("Zoom. Hold Ctrl/Cmd and use the mouse wheel over the node layout."));
-    BoxSizer1->Add(SliderZoom, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticTextZoom = new wxStaticText(this, ID_STATICTEXT_ZOOM, _("100%"), wxDefaultPosition, wxSize(50,-1), wxALIGN_RIGHT, _T("ID_STATICTEXT_ZOOM"));
-    BoxSizer1->Add(StaticTextZoom, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(BoxSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    HtmlWindow1 = new wxHtmlWindow(this, ID_HTMLWINDOW1, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO, _T("ID_HTMLWINDOW1"));
-    HtmlWindow1->SetMinSize(wxSize(500,400));
-    FlexGridSizer1->Add(HtmlWindow1, 1, wxALL|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    HtmlWindow1 = new wxHtmlWindow(this, wxID_ANY);
+    HtmlWindow1->SetMinSize(FromDIP(wxSize(300, 200)));
 
-    Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ChannelLayoutDialog::OnButton_PrintClick);
-    Connect(ID_BUTTON_OPEN_IN_BROWSER,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ChannelLayoutDialog::OnButtonOpenInBrowerClick);
-    Connect(ID_BUTTON_FIT,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ChannelLayoutDialog::OnButtonFitClick);
-    Connect(ID_SLIDER_ZOOM,wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&ChannelLayoutDialog::OnSliderZoomCmdScroll);
-    //*)
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(tools, 0, wxEXPAND | wxALL, gap);
+    sizer->Add(HtmlWindow1, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+    sizer->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxEXPAND | wxALL, gap);
+    SetSizerAndFit(sizer);
+    SetAffirmativeId(wxID_CLOSE);
+    SetEscapeId(wxID_CLOSE);
+    auto* close = static_cast<wxButton*>(FindWindow(wxID_CLOSE));
+    close->SetDefault();
+    close->SetFocus();
+
+    wxPoint position = wxDefaultPosition;
+    wxSize size = wxDefaultSize;
+    LoadWindowPosition("xLightsNodeLayoutPosition", size, position);
+    const bool remembered = size.IsFullySpecified();
+    if (remembered) {
+        SetPosition(position);
+    } else {
+        size = FromDIP(wxSize(900, 700));
+    }
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    if (!remembered) {
+        CentreOnParent();
+    }
+
+    SliderZoom->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) { ApplyZoom(SliderZoom->GetValue()); });
+    fit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FitNodeLayoutToWindow(); });
+    browser->Bind(wxEVT_BUTTON, &ChannelLayoutDialog::OnButtonOpenInBrowerClick, this);
+    print->Bind(wxEVT_BUTTON, &ChannelLayoutDialog::OnButton_PrintClick, this);
     HtmlEasyPrint=new wxHtmlEasyPrinting("xLights Printing", this);
     HtmlWindow1->Bind(wxEVT_MOUSEWHEEL, &ChannelLayoutDialog::OnHtmlMouseWheel, this);
 }
 
 ChannelLayoutDialog::~ChannelLayoutDialog()
 {
-    //(*Destroy(ChannelLayoutDialog)
-    //*)
+    SaveWindowPosition("xLightsNodeLayoutPosition", this);
     delete HtmlEasyPrint;
 }
 
@@ -125,16 +120,6 @@ void ChannelLayoutDialog::SetHtmlSource(wxString& html)
 void ChannelLayoutDialog::OnButtonOpenInBrowerClick(wxCommandEvent& event)
 {
 	ViewTempFile(HtmlSource, "ModelHTML", "html");
-}
-
-void ChannelLayoutDialog::OnSliderZoomCmdScroll(wxCommandEvent& event)
-{
-    ApplyZoom(SliderZoom->GetValue());
-}
-
-void ChannelLayoutDialog::OnButtonFitClick(wxCommandEvent& event)
-{
-    FitNodeLayoutToWindow();
 }
 
 void ChannelLayoutDialog::OnHtmlMouseWheel(wxMouseEvent& event)

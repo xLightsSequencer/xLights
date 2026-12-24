@@ -10,126 +10,52 @@
 
 #include "AlignmentDialog.h"
 
-//(*InternalHeaders(AlignmentDialog)
+#include <iterator>
+
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/radiobut.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
-//(*IdInit(AlignmentDialog)
-const long AlignmentDialog::ID_RADIOBUTTON1 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON2 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON3 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON4 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON5 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON6 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON7 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON8 = wxNewId();
-const long AlignmentDialog::ID_RADIOBUTTON9 = wxNewId();
-const long AlignmentDialog::ID_BUTTON2 = wxNewId();
-const long AlignmentDialog::ID_BUTTON1 = wxNewId();
-//*)
+AlignmentDialog::AlignmentDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Place Imported Model")) {
+    auto* text = new wxStaticText(this, wxID_ANY, _("The imported model is smaller than this model. Choose where to place it."));
+    text->Wrap(FromDIP(360));
 
-BEGIN_EVENT_TABLE(AlignmentDialog,wxDialog)
-	//(*EventTable(AlignmentDialog)
-	//*)
-END_EVENT_TABLE()
-
-AlignmentDialog::AlignmentDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(AlignmentDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxGridSizer* GridSizer1;
-
-	Create(parent, id, _("Select alignment point"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxSIMPLE_BORDER, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	GridSizer1 = new wxGridSizer(3, 3, 0, 0);
-	RadioButton_TL = new wxRadioButton(this, ID_RADIOBUTTON1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
-	GridSizer1->Add(RadioButton_TL, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_TC = new wxRadioButton(this, ID_RADIOBUTTON2, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
-	GridSizer1->Add(RadioButton_TC, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_TR = new wxRadioButton(this, ID_RADIOBUTTON3, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON3"));
-	GridSizer1->Add(RadioButton_TR, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_ML = new wxRadioButton(this, ID_RADIOBUTTON4, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON4"));
-	GridSizer1->Add(RadioButton_ML, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_MC = new wxRadioButton(this, ID_RADIOBUTTON5, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
-	RadioButton_MC->SetValue(true);
-	GridSizer1->Add(RadioButton_MC, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_MR = new wxRadioButton(this, ID_RADIOBUTTON6, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON6"));
-	GridSizer1->Add(RadioButton_MR, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_BL = new wxRadioButton(this, ID_RADIOBUTTON7, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON7"));
-	GridSizer1->Add(RadioButton_BL, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_BC = new wxRadioButton(this, ID_RADIOBUTTON8, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON8"));
-	GridSizer1->Add(RadioButton_BC, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	RadioButton_BR = new wxRadioButton(this, ID_RADIOBUTTON9, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON9"));
-	GridSizer1->Add(RadioButton_BR, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(GridSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON2, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON1, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer2->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&AlignmentDialog::OnButton_OkClick);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&AlignmentDialog::OnButton_CancelClick);
-	//*)
-
-    Button_Ok->SetDefault();
-    SetEscapeId(ID_BUTTON1);
-}
-
-AlignmentDialog::~AlignmentDialog()
-{
-	//(*Destroy(AlignmentDialog)
-	//*)
-}
-
-AlignmentDialog::Alignment AlignmentDialog::GetX() const
-{
-    if (RadioButton_BL->GetValue() == 1 ||
-        RadioButton_ML->GetValue() == 1 ||
-        RadioButton_TL->GetValue() == 1)
-    {
-        return Alignment::LEFT;
+    const wxString names[] = {
+        _("Top left"), _("Top"), _("Top right"),
+        _("Left"), _("Center"), _("Right"),
+        _("Bottom left"), _("Bottom"), _("Bottom right")
+    };
+    auto* grid = new wxFlexGridSizer(3, 3, FromDIP(8), FromDIP(24));
+    for (size_t i = 0; i < std::size(names); ++i) {
+        _positions[i] = new wxRadioButton(this, wxID_ANY, names[i], wxDefaultPosition, wxDefaultSize, i == 0 ? wxRB_GROUP : 0);
+        grid->Add(_positions[i]);
     }
-    else if (RadioButton_BC->GetValue() == 1 ||
-            RadioButton_MC->GetValue() == 1 ||
-            RadioButton_TC->GetValue() == 1)
-    {
-        return Alignment::CENTRE;
-    }
-    return Alignment::RIGHT;
+    _positions[4]->SetValue(true);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(text, 0, wxALL, FromDIP(12));
+    sizer->Add(grid, 0, wxALIGN_CENTER_HORIZONTAL | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+    _positions[4]->SetFocus();
 }
 
-AlignmentDialog::Alignment AlignmentDialog::GetY() const
-{
-    if (RadioButton_TL->GetValue() == 1 ||
-        RadioButton_TC->GetValue() == 1 ||
-        RadioButton_TR->GetValue() == 1)
-    {
-        return Alignment::TOP;
+int AlignmentDialog::GetPosition() const {
+    int position = 0;
+    while (position < 8 && !_positions[position]->GetValue()) {
+        ++position;
     }
-    else if (RadioButton_ML->GetValue() == 1 ||
-            RadioButton_MC->GetValue() == 1 ||
-            RadioButton_MR->GetValue() == 1)
-    {
-        return Alignment::MIDDLE;
-    }
-    return Alignment::BOTTOM;
+    return position;
 }
 
-void AlignmentDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
+AlignmentDialog::Alignment AlignmentDialog::GetX() const {
+    constexpr Alignment columns[] = { Alignment::LEFT, Alignment::CENTRE, Alignment::RIGHT };
+    return columns[GetPosition() % 3];
 }
 
-void AlignmentDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
+AlignmentDialog::Alignment AlignmentDialog::GetY() const {
+    constexpr Alignment rows[] = { Alignment::TOP, Alignment::MIDDLE, Alignment::BOTTOM };
+    return rows[GetPosition() / 3];
 }

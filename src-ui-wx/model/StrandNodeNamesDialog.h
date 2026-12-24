@@ -10,58 +10,34 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(StrandNodeNamesDialog)
-#include <wx/button.h>
 #include <wx/dialog.h>
-#include <wx/grid.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
+
+#include <string>
+#include <vector>
 
 class Model;
+class wxGrid;
+class wxStaticText;
 
-class StrandNodeNamesDialog: public wxDialog
-{
+class StrandNodeNamesDialog : public wxDialog {
+public:
+    StrandNodeNamesDialog(wxWindow* parent);
+
+    void Setup(const Model* md, const std::string& nodeNames, const std::string& strandNames);
+    std::string GetNodeNames();
+    std::string GetStrandNames();
+
+private:
+    wxGrid* CreateNamesGrid();
+    void FillGrid(wxGrid* grid, const std::vector<wxString>& names);
+    // Marks the wrong names in the grid and returns what is wrong with the first of them.
+    wxString CheckNames(wxGrid* grid, const wxString& what);
     void ValidateWindow();
+    void OnButtonGenNamesClick(wxCommandEvent& event);
 
-	public:
-
-		StrandNodeNamesDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~StrandNodeNamesDialog();
-
-		//(*Declarations(StrandNodeNamesDialog)
-		wxButton* ButtonCancel;
-		wxButton* ButtonGenNames;
-		wxButton* ButtonOk;
-		wxGrid* NodesGrid;
-		wxGrid* StrandsGrid;
-		//*)
-
-        void Setup(const Model *md, const std::string &nodeNames, const std::string &strandNames);
-
-        std::string GetNodeNames();
-        std::string GetStrandNames();
-	protected:
-
-		//(*Identifiers(StrandNodeNamesDialog)
-		static const long ID_GRID2;
-		static const long ID_GRID1;
-		static const long ID_BUTTON_GEN_NAMES;
-		static const long ID_BUTTONOK;
-		static const long ID_BUTTONCANCEL;
-		//*)
-
-	private:
-
-		//(*Handlers(StrandNodeNamesDialog)
-		void OnButtonCancelClick(wxCommandEvent& event);
-		void OnButtonOkClick(wxCommandEvent& event);
-		void OnStrandsGridCellChanged(wxGridEvent& event);
-		void OnNodesGridCellChanged(wxGridEvent& event);
-		void OnButtonGenNamesClick(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
-
-		const Model* m;
+    const Model* m = nullptr;
+    wxGrid* StrandsGrid;
+    wxGrid* NodesGrid;
+    wxButton* ButtonGenNames;
+    wxStaticText* _problem;
 };
