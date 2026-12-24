@@ -1241,6 +1241,11 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
     tree->GetDataView()->Bind(wxEVT_DATAVIEW_COLUMN_REORDERED, [this, tree, colOrderKey](wxDataViewEvent&) {
         SaveTreeListColumns(tree, colOrderKey);
     });
+    // At startup the show is loaded before the list has its real width.
+    tree->Bind(wxEVT_SIZE, [this, tree](wxSizeEvent& event) {
+        event.Skip();
+        FitTreeColumns(tree);
+    });
 
     return tree;
 }
@@ -1992,6 +1997,68 @@ void LayoutPanel::FreezeTreeListView(wxTreeListCtrl* tree, wxDataViewModel* inte
 #endif
 }
 
+// By model column, as on macOS the index of a column changes when it is moved.
+static wxDataViewColumn* GetTreeColumn(wxTreeListCtrl* tree, int col) {
+    wxDataViewCtrl* view = tree->GetDataView();
+    for (unsigned int i = 0; i < view->GetColumnCount(); i++) {
+        if (view->GetColumn(i)->GetModelColumn() == (unsigned int)col) {
+            return view->GetColumn(i);
+        }
+    }
+    return nullptr;
+}
+
+bool LayoutPanel::TreeColumnSetByUser(wxTreeListCtrl* tree, int col) {
+    const TreeColumnWidths& widths = TreeWidths(tree);
+    const wxDataViewColumn* column = GetTreeColumn(tree, col);
+    // The control itself stretches the last column.
+    if (widths.given[col] == 0 || tree->GetDataView()->GetColumnPosition(column) == (int)tree->GetColumnCount() - 1) {
+        return false;
+    }
+    // GTK reports the old width until its next layout.
+    int width = column->GetWidth();
+    return width != widths.given[col] && width != widths.seen[col];
+}
+
+// The names get the room that Start Chan and End Chan leave, and in a narrow
+// list all three are shortened so that none of them is out of sight.
+void LayoutPanel::FitTreeColumns(wxTreeListCtrl* tree) {
+    TreeColumnWidths& widths = TreeWidths(tree);
+    if (widths.wanted[0] == 0) {
+        return;
+    }
+
+#ifdef __WXOSX__
+    const int gap = 17; // NSTableView's intercell spacing, not part of the column width
+#else
+    const int gap = 0;
+#endif
+    auto wanted = [&](int col) { return widths.wanted[col] + gap; };
+    auto give = [&](int col, int width) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        if (TreeColumnSetByUser(tree, col)) {
+            return column->GetWidth() + gap;
+        }
+        if (widths.given[col] != width - gap) {
+            widths.given[col] = width - gap;
+            column->SetWidth(widths.given[col]);
+            widths.seen[col] = column->GetWidth();
+        }
+        return width;
+    };
+
+    const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
+    const int room = tree->GetClientSize().GetWidth() - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, tree);
+    const int minName = std::min(wanted(0), tree->FromDIP(150));
+    const int maxChan = std::max((room - minName) / 2, tree->WidthFor(STARTCHANCOLNAME) + gap);
+
+    int left = room - give(cols.startChan, std::min(wanted(cols.startChan), maxChan));
+    left -= give(cols.endChan, std::min(wanted(cols.endChan), maxChan));
+    const int conn = give(cols.contConn, wanted(cols.contConn));
+    // Names of up to 200 go before the controller connection.
+    give(0, std::min(wanted(0), std::max({ minName, std::min(left, tree->FromDIP(200)), left - conn })));
+}
+
 void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const std::list<wxTreeListItem> &toExpand, const TreeSortState& sortState) {
 #ifdef __WXOSX__
     // re-associate the model
@@ -2000,6 +2067,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
 
     // Only set the column sizes the very first time we load it
     bool& firstLoad = (tree == TreeListViewGroups) ? _firstTreeLoadGroups : _firstTreeLoadModels;
+    TreeColumnWidths& widths = TreeWidths(tree);
     if (firstLoad) {
         firstLoad = false;
 
@@ -2009,6 +2077,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
             width = tree->WidthFor(STARTCHANCOLNAME);
         }
         tree->SetColumnWidth(1, width);
+        widths.wanted[1] = width;
 
         tree->SetColumnWidth(2, wxCOL_WIDTH_AUTOSIZE);
         width = tree->GetColumnWidth(2);
@@ -2016,6 +2085,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
             width = tree->WidthFor(STARTCHANCOLNAME);
         }
         tree->SetColumnWidth(2, width);
+        widths.wanted[2] = width;
     }
     //turn the sorting back on
     tree->SetItemComparator(&comparator);
@@ -2035,8 +2105,20 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
     tree->Thaw();
     tree->Refresh();
 
-    tree->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    {
+    auto measure = [&](int col) {
+        if (TreeColumnSetByUser(tree, col)) {
+            return false;
+        }
+        widths.given[col] = 0;
+#ifdef __WXGTK__
+        // GTK does not measure the contents, a second time it returns the fitted width.
+        return widths.wanted[col] == 0;
+#else
+        return true;
+#endif
+    };
+    if (measure(0)) {
+        tree->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
         int w = tree->GetColumnWidth(0);
         if (w < 20) {
             w = tree->GetClientSize().GetWidth() / 3;
@@ -2049,19 +2131,21 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
         // arrow, which shortens the longest name, or the heading of an empty list.
         w += tree->FromDIP(24);
 #endif
-        tree->SetColumnWidth(0, w);
+        widths.wanted[0] = w;
     }
-    tree->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-    {
-        int w = tree->GetColumnWidth(3);
+    if (measure(3)) {
+        wxDataViewColumn* column = GetTreeColumn(tree, 3);
+        column->SetWidth(wxCOL_WIDTH_AUTOSIZE);
+        int w = column->GetWidth();
         if (w < 20) {
             w = tree->WidthFor(CONTCONNCOLNAME);
         }
         if (w < 20) {
             w = 100;
         }
-        tree->SetColumnWidth(3, w);
+        widths.wanted[3] = w;
     }
+    FitTreeColumns(tree);
 }
 
 void LayoutPanel::SetTreeListViewItemText(wxTreeListCtrl* tree, wxTreeListItem &item, int col, const wxString &txt) {
