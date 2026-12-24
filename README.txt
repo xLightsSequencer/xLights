@@ -80,6 +80,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  quotes alone
     -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
                                  breaking down words in the window or opening the user lyric dictionary
+    -enh (frenchmakers)          Lyrics: words can be broken down in other languages. Put a language's dictionary files in the
+                                 show or a media folder; the language of each phrase is found automatically or picked in the
+                                 menu, and breakdownLyrics takes a language too (see documentation/Lyric Dictionaries.txt)
+    -enh (frenchmakers)          Lyrics: a hyphenated word that isn't in the dictionaries is broken down from its parts
+    -bug (frenchmakers)          User lyric dictionary: the Copy From preview left out the first phoneme, and deleting a word
+                                 that replaced a standard one also removed the standard one until the next restart
+    -bug (dkulp)                 User lyric dictionary: deleting several selected rows deleted the wrong words
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
     -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,
@@ -341,6 +348,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk edits left controls that depend on the edited one enabled or disabled as they were
                                  until the effects were reselected
     -bug (dkulp)                 Moving Head effect - Bulk editing Ignore Pan or Ignore Tilt had no effect
+    -bug (ryanbuzzanca)          Dragging a box over effects in the sequencer reloaded the effect settings at every mouse
+                                 move, and could change effects it only passed over
     -bug (dkulp)                 Automation - openSequence with force=true and promptIssues=true waited on the Save Changes
                                  dialog, and a request could close the sequence a batch render was working on
     -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead when both were there

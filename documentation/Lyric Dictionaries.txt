@@ -1,0 +1,33 @@
+Lyric dictionaries for other languages
+======================================
+
+xLights breaks words down into phonemes with its English dictionaries. Another language needs
+two files, which are not part of xLights. Put both in the show folder, in a media folder, or in a
+folder named "dictionaries" inside one of them:
+
+    <language>_dictionary         for example french_dictionary
+    <language>_phoneme_mapping    for example french_phoneme_mapping
+
+The files have no extension and are UTF-8 text. "Breakdown Words" then offers Automatic, English
+and each installed language. Automatic finds the language of each phrase.
+
+<language>_dictionary: one word per line, then its sounds. Any names can be used for the sounds.
+
+    ## name: French
+    ## code: fr
+    ## common: LE LES UNE DANS POUR
+    BONJOUR  FR_B FR_ON FR_J FR_OU FR_R
+
+    The lines that start with ## are comments. These three are read when they are at the top, and
+    all are optional:
+      name     shown in the menus (default: the file name)
+      code     used by automation, as in breakdownLyrics (default: the file name)
+      common   everyday words, for phrases whose words are in several dictionaries. Leave out
+               words that English lyrics use too, such as LA.
+
+<language>_phoneme_mapping: the mouth shape of each sound: AI, E, O, U, WQ, L, MBP, FV or etc.
+
+    FR_B MBP
+    FR_ON O
+
+The words of the user dictionary (Tools, User Lyric Dictionary) come first in every language.
