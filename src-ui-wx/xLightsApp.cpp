@@ -43,6 +43,7 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #include <wx/slider.h>
 #include <wx/choice.h>
 #include <wx/combobox.h>
+#include <wx/renderer.h>
 #include <algorithm>
 #include <chrono>
 
@@ -1068,8 +1069,35 @@ static void AttachParentConsole()
 }
 #endif
 
+#ifdef __WXOSX__
+// The generic wxListCtrl and wxTreeCtrl always write the selected row in black while they do not
+// have the focus. In dark mode the row behind it is dark grey, so draw it in light grey.
+class xlSelectionRenderer : public wxDelegateRendererNative
+{
+public:
+    xlSelectionRenderer() :
+        wxDelegateRendererNative(wxRendererNative::GetDefault())
+    {
+    }
+
+    void DrawItemSelectionRect(wxWindow* win, wxDC& dc, const wxRect& rect, int flags = 0) override
+    {
+        if (!IsDarkMode() || (flags & wxCONTROL_SELECTED) == 0 || (flags & wxCONTROL_FOCUSED) != 0) {
+            wxDelegateRendererNative::DrawItemSelectionRect(win, dc, rect, flags);
+            return;
+        }
+        wxDCBrushChanger brush(dc, wxBrush(wxColour(170, 170, 170)));
+        wxDCPenChanger pen(dc, *wxTRANSPARENT_PEN);
+        dc.DrawRectangle(rect);
+    }
+};
+#endif
+
 bool xLightsApp::OnInit()
 {
+#ifdef __WXOSX__
+    wxRendererNative::Set(new xlSelectionRenderer());
+#endif
 #ifdef __WXMSW__
     AttachParentConsole();
 #endif

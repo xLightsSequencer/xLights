@@ -179,6 +179,7 @@ private:
     void OnPreviewTimer(wxTimerEvent& event);
     void ShowPreviewFrame(size_t index);
     void SetPreviewBitmap(const wxBitmap& bitmap);
+    void ClearPreview(bool showHint = true);
     wxTimer _previewTimer;
     std::vector<std::shared_ptr<xlImage>> _previewFrames;
     std::vector<long> _previewFrameTimes;

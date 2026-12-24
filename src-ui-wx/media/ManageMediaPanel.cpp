@@ -691,16 +691,19 @@ ManageMediaPanel::ManageMediaPanel(wxWindow* parent, SequenceMedia* sequenceMedi
                                     (singleSelect ? wxDV_SINGLE : wxDV_MULTIPLE) | wxBORDER_SUNKEN);
     _mediaTree->AssociateModel(_model.get());
 
-    _mediaTree->AppendTextColumn("File",   COL_NAME,   wxDATAVIEW_CELL_INERT, FromDIP(220), wxALIGN_LEFT,
+    _mediaTree->AppendTextColumn("File",   COL_NAME,   wxDATAVIEW_CELL_INERT, FromDIP(singleSelect ? 280 : 220), wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE | wxDATAVIEW_COL_SORTABLE);
     _mediaTree->AppendTextColumn("Size",   COL_SIZE,   wxDATAVIEW_CELL_INERT, FromDIP(70), wxALIGN_LEFT,
                                  wxDATAVIEW_COL_RESIZABLE);
-    _mediaTree->AppendTextColumn("Frames", COL_FRAMES, wxDATAVIEW_CELL_INERT, FromDIP(50), wxALIGN_LEFT,
-                                 wxDATAVIEW_COL_RESIZABLE);
-    _mediaTree->AppendTextColumn("Status", COL_STATUS, wxDATAVIEW_CELL_INERT,  -1, wxALIGN_LEFT,
-                                 wxDATAVIEW_COL_RESIZABLE);
+    if (!singleSelect) {
+        // The chooser shows these under the preview
+        _mediaTree->AppendTextColumn("Frames", COL_FRAMES, wxDATAVIEW_CELL_INERT, FromDIP(50), wxALIGN_LEFT,
+                                     wxDATAVIEW_COL_RESIZABLE);
+        _mediaTree->AppendTextColumn("Status", COL_STATUS, wxDATAVIEW_CELL_INERT,  -1, wxALIGN_LEFT,
+                                     wxDATAVIEW_COL_RESIZABLE);
+    }
     // Only constrain height — width fills whatever space the dialog provides.
-    _mediaTree->SetMinSize(wxSize(-1, FromDIP(100)));
+    _mediaTree->SetMinSize(wxSize(singleSelect ? FromDIP(240) : -1, FromDIP(100)));
     mainSizer->Add(_mediaTree, 1, wxALL | wxEXPAND, FromDIP(5));
 
     // Right side: preview + single-column stacked buttons.
@@ -720,7 +723,7 @@ ManageMediaPanel::ManageMediaPanel(wxWindow* parent, SequenceMedia* sequenceMedi
                                   wxST_NO_AUTORESIZE);
     if (singleSelect) {
         // Size, frames, where it is stored and the file size, each on a line
-        _infoLabel->SetMinSize(wxSize(FromDIP(130), 5 * _infoLabel->GetCharHeight()));
+        _infoLabel->SetMinSize(wxSize(previewSize.x, 5 * _infoLabel->GetCharHeight()));
     }
     rightSizer->Add(_infoLabel, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, FromDIP(4));
 
@@ -820,8 +823,7 @@ ManageMediaPanel::~ManageMediaPanel()
 
 void ManageMediaPanel::Populate(const std::string& selectPath)
 {
-    SetPreviewBitmap(wxNullBitmap);
-    _infoLabel->SetLabel(wxEmptyString);
+    ClearPreview();
     _embedButton->Disable();
     _extractButton->Disable();
     _removeButton->Disable();
@@ -964,8 +966,7 @@ void ManageMediaPanel::OnTreeItemSelected(wxDataViewEvent& event)
 {
     std::vector<std::string> paths = GetSelectedPaths();
     if (paths.empty()) {
-        SetPreviewBitmap(wxNullBitmap);
-        _infoLabel->SetLabel(wxEmptyString);
+        ClearPreview();
         _embedButton->Disable();
         _extractButton->Disable();
         _removeButton->Disable();
@@ -1044,10 +1045,7 @@ void ManageMediaPanel::UpdateButtons()
 
 void ManageMediaPanel::UpdatePreview(const std::string& filepath, MediaType type)
 {
-    _previewTimer.Stop();
-    _previewFrames.clear();
-    _previewFrameTimes.clear();
-    _currentPreviewFrame = 0;
+    ClearPreview(false);
 
     auto refreshPreview = [this](const wxBitmap& bmp) {
         SetPreviewBitmap(bmp);
@@ -1060,7 +1058,7 @@ void ManageMediaPanel::UpdatePreview(const std::string& filepath, MediaType type
     _infoLabel->SetLabel(wxEmptyString);
     refreshPreview(wxNullBitmap);
 
-    double scaleFactor = GetContentScaleFactor();
+    double scaleFactor = GetDPIScaleFactor();
     int maxPx = (int)((_singleSelect ? 400.0 : 150.0) * scaleFactor);
 
     // Image preview
@@ -1191,7 +1189,7 @@ void ManageMediaPanel::ShowPreviewFrame(size_t index)
     if (index >= _previewFrames.size() || !_previewFrames[index] || !_previewFrames[index]->IsOk()) return;
 
     const auto& img = _previewFrames[index];
-    double scaleFactor = GetContentScaleFactor();
+    double scaleFactor = GetDPIScaleFactor();
 
     // Scale to fill the preview area, maintaining aspect ratio
     wxSize widgetSize = _preview->ToPhys(_preview->GetSize());
@@ -1211,6 +1209,24 @@ void ManageMediaPanel::ShowPreviewFrame(size_t index)
     wxBitmap bmp(xlImageToWxImage(scaled));
     bmp.SetScaleFactor(scaleFactor);
     SetPreviewBitmap(bmp);
+}
+
+void ManageMediaPanel::ClearPreview(bool showHint)
+{
+    _previewTimer.Stop();
+    _previewFrames.clear();
+    _previewFrameTimes.clear();
+    _currentPreviewFrame = 0;
+    SetPreviewBitmap(wxNullBitmap);
+    _infoLabel->SetLabel(wxEmptyString);
+    if (_singleSelect) {
+        // The hint takes the place of the preview
+        if (showHint) {
+            _infoLabel->SetLabel("Choose a file to see it here,\nor add one from disk.");
+        }
+        _preview->Show(!showHint);
+        Layout();
+    }
 }
 
 // The control takes the size of its bitmap; keep the size the layout gave it.
@@ -2711,13 +2727,13 @@ SelectMediaDialog::SelectMediaDialog(wxWindow* parent, SequenceMedia* sequenceMe
                                   showDirectory, xlFrame, /*singleSelect=*/true,
                                   filterType);
 
-    topSizer->Add(_panel, 1, wxEXPAND | wxALL, 0);
+    topSizer->Add(_panel, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(5));
 
     // "Add from Disk..." and OK / Cancel buttons
     wxBoxSizer* btnRowSizer = new wxBoxSizer(wxHORIZONTAL);
     _addFromDiskButton = new wxButton(this, wxID_ANY, "Add from Disk...");
     _addFromDiskButton->SetToolTip("Browse for a file on disk to add to the sequence media");
-    btnRowSizer->Add(_addFromDiskButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(4));
+    btnRowSizer->Add(_addFromDiskButton, 0, wxALIGN_CENTER_VERTICAL);
 
     btnRowSizer->AddStretchSpacer();
 
@@ -2728,9 +2744,9 @@ SelectMediaDialog::SelectMediaDialog(wxWindow* parent, SequenceMedia* sequenceMe
     stdBtnSizer->AddButton(_okButton);
     stdBtnSizer->AddButton(new wxButton(this, wxID_CANCEL, "Cancel"));
     stdBtnSizer->Realize();
-    btnRowSizer->Add(stdBtnSizer, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(4));
+    btnRowSizer->Add(stdBtnSizer, 0, wxALIGN_CENTER_VERTICAL);
 
-    topSizer->Add(btnRowSizer, 0, wxEXPAND | wxALL, FromDIP(4));
+    topSizer->Add(btnRowSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
 
     SetSizer(topSizer);
     SetMinSize(FromDIP(wxSize(480, 340)));

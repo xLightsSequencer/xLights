@@ -197,19 +197,19 @@ public:
 
         if (_name != "")
         {
-            desc += "Name: " + _name + "\n\n";
+            desc += "Name: " + _name + "\n";
         }
         if (_description != "")
         {
-            desc += "Description: " + _description + "\n\n";
+            desc += "Description: " + _description + "\n";
         }
         if (_artist != "")
         {
-            desc += "Artist: " + _artist + "\n\n";
+            desc += "Artist: " + _artist + "\n";
         }
         if (_copyright != "")
         {
-            desc += "Copyright: " + _copyright + "\n\n";
+            desc += "Copyright: " + _copyright + "\n";
         }
 		if (_width > 0)
 		{
@@ -348,7 +348,7 @@ MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
     const int gap = FromDIP(10);
     const int halfGap = FromDIP(5);
 
-    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(220));
 
     Panel3 = new wxPanel(SplitterWindow1);
@@ -394,6 +394,10 @@ MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
     TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
     CheckBox_FilterUnsuitable->Bind(wxEVT_CHECKBOX, &MatrixFaceDownloadDialog::OnFilterChanged, this);
     SearchCtrlFaces->Bind(wxEVT_TEXT, &MatrixFaceDownloadDialog::OnFilterChanged, this);
+    SearchCtrlFaces->Bind(wxEVT_SEARCH_CANCEL, [this](wxCommandEvent&) {
+        SearchCtrlFaces->ChangeValue(wxEmptyString);
+        FillTree();
+    });
     Button_InsertFace->Bind(wxEVT_BUTTON, &MatrixFaceDownloadDialog::OnButton_InsertFaceClick, this);
 
     spdlog::debug("File cache size: {}", GetCache().size());

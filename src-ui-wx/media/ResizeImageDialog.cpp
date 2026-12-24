@@ -21,6 +21,8 @@
 
 #include "preferences/PreferencesLayout.h"
 
+static constexpr int METHOD_CROP_OR_BORDER = 4;
+
 ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Resize Image"))
 {
@@ -61,6 +63,7 @@ ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
     CheckBox_KeepProportions->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         OnSizeChanged(_lastChanged == nullptr ? WidthSpinCtrl : _lastChanged);
     });
+    ResizeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnMethodChanged(); });
     WidthSpinCtrl->SetFocus();
 }
 
@@ -73,8 +76,18 @@ void ResizeImageDialog::OnInit(wxInitDialogEvent& event)
     event.Skip();
     _original = wxSize(WidthSpinCtrl->GetValue(), HeightSpinCtrl->GetValue());
     StaticText_CurrentSize->SetLabel(wxString::Format(_("%d x %d pixels"), _original.x, _original.y));
+    OnMethodChanged();
     Fit();
     CenterOnParent();
+}
+
+void ResizeImageDialog::OnMethodChanged()
+{
+    // Cropping or adding a border is done to change the proportions.
+    CheckBox_KeepProportions->Enable(ResizeChoice->GetSelection() != METHOD_CROP_OR_BORDER);
+    if (_lastChanged != nullptr) {
+        OnSizeChanged(_lastChanged);
+    }
 }
 
 void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed)
@@ -83,7 +96,7 @@ void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed)
         return;
     }
     _lastChanged = changed;
-    if (!CheckBox_KeepProportions->GetValue()) {
+    if (!CheckBox_KeepProportions->GetValue() || !CheckBox_KeepProportions->IsEnabled()) {
         return;
     }
     const bool width = changed == WidthSpinCtrl;

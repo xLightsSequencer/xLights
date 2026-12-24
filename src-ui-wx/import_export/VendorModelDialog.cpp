@@ -152,18 +152,18 @@ VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFo
     };
     auto addLink = [](wxWindow* panel, const wxString& label) {
         auto* link = new wxHyperlinkCtrl(panel, wxID_ANY, label, "https://xlights.org");
-        link->SetNormalColour(CyanOrBlue());
+        SetLinkColours(link);
         return link;
     };
 
-    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(220));
 
     Panel3 = new wxPanel(SplitterWindow1);
     TextCtrl_Search = new wxSearchCtrl(Panel3, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
     TextCtrl_Search->SetDescriptiveText(_("Search models"));
     TextCtrl_Search->ShowCancelButton(true);
-    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_ROW_LINES | wxTR_MULTIPLE | wxTR_DEFAULT_STYLE);
+    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_MULTIPLE | wxTR_DEFAULT_STYLE);
     auto* legend = new wxStaticText(Panel3, wxID_ANY, _("Orange models cannot be downloaded"));
     legend->SetForegroundColour(NotDownloadableColour());
     auto* left = new wxBoxSizer(wxVERTICAL);
@@ -1049,16 +1049,8 @@ void VendorModelDialog::PopulateVendorPanel(MVendor* vendor)
 
     TextCtrl_VendorDetails->SetValue(vendor->GetDescription());
 
-    auto showLink = [](wxHyperlinkCtrl* link, const std::string& url) {
-        if (!url.empty())
-        {
-            link->SetURL(url);
-            link->SetToolTip(url);
-        }
-        link->Show(!url.empty());
-    };
-    showLink(HyperlinkCtrl_Facebook, vendor->_facebook);
-    showLink(HyperlinkCtrl_Website, vendor->_website);
+    ShowLink(HyperlinkCtrl_Facebook, vendor->_facebook);
+    ShowLink(HyperlinkCtrl_Website, vendor->_website);
     PanelVendor->Layout();
 }
 
@@ -1141,11 +1133,9 @@ void VendorModelDialog::PopulateItemPanel(const std::list<std::string>& imageFil
 
     if (!webpage.empty())
     {
-        HyperlinkCtrl_ModelWebLink->SetURL(webpage);
         HyperlinkCtrl_ModelWebLink->SetLabel("View model at " + ExtractURLServer(webpage));
-        HyperlinkCtrl_ModelWebLink->SetToolTip(webpage);
     }
-    HyperlinkCtrl_ModelWebLink->Show(!webpage.empty());
+    ShowLink(HyperlinkCtrl_ModelWebLink, webpage);
 
     Panel_Item->Layout();
 }

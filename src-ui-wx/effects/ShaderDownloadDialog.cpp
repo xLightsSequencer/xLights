@@ -230,7 +230,7 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     const int gap = FromDIP(10);
     const int halfGap = FromDIP(5);
 
-    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(200));
 
     Panel3 = new wxPanel(SplitterWindow1);
@@ -244,7 +244,7 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     left->Add(new wxStaticText(Panel3, wxID_ANY, _("Find more shaders on these websites")), 0, wxTOP, gap);
     for (const char* site : { "interactiveshaderformat.com", "shadertoy.com", "glslsandbox.com" }) {
         auto* link = new wxHyperlinkCtrl(Panel3, wxID_ANY, site, wxString("https://") + site);
-        link->SetNormalColour(CyanOrBlue());
+        SetLinkColours(link);
         left->Add(link, 0, wxTOP, halfGap);
     }
     Panel3->SetSizer(left);
@@ -254,8 +254,8 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     StaticText_Name = new wxStaticText(Panel1, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
     StaticText_Name->SetFont(StaticText_Name->GetFont().Bold());
     StaticText_Rating = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
-    HyperlinkCtrl_Website = new wxHyperlinkCtrl(Panel1, wxID_ANY, _("Open its web page"), "https://xlights.org");
-    HyperlinkCtrl_Website->SetNormalColour(CyanOrBlue());
+    HyperlinkCtrl_Website = new wxHyperlinkCtrl(Panel1, wxID_ANY, _("Open the web page"), "https://xlights.org");
+    SetLinkColours(HyperlinkCtrl_Website);
     StaticBitmap_VendorImage = new wxGenericStaticBitmap(Panel1, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
     StaticBitmap_VendorImage->SetScaleMode(wxStaticBitmapBase::Scale_AspectFit);
     StaticBitmap_VendorImage->SetMinSize(FromDIP(wxSize(160, 100)));
@@ -280,10 +280,15 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
     SetSizer(sizer);
 
-    SearchCtrl_Filter->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
+    auto applyFilter = [this]() {
         FillTree();
         PopulateShaderPanel(nullptr);
         ValidateWindow();
+    };
+    SearchCtrl_Filter->Bind(wxEVT_TEXT, [applyFilter](wxCommandEvent&) { applyFilter(); });
+    SearchCtrl_Filter->Bind(wxEVT_SEARCH_CANCEL, [this, applyFilter](wxCommandEvent&) {
+        SearchCtrl_Filter->ChangeValue(wxEmptyString);
+        applyFilter();
     });
     TreeCtrl_Navigator->Bind(wxEVT_TREE_ITEM_ACTIVATED, &ShaderDownloadDialog::OnTreeCtrl_NavigatorItemActivated, this);
     TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &ShaderDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
@@ -518,13 +523,7 @@ void ShaderDownloadDialog::PopulateShaderPanel(MShader* shader)
     StaticText_Rating->SetLabel(wxString::Format(_("Rating: %d of 5"), shader->_rating));
     StaticText_Rating->Show(shader->_rating != 0);
 
-    const std::string webpage = shader->GetWebpage();
-    if (webpage != "")
-    {
-        HyperlinkCtrl_Website->SetURL(webpage);
-        HyperlinkCtrl_Website->SetToolTip(webpage);
-    }
-    HyperlinkCtrl_Website->Show(webpage != "");
+    ShowLink(HyperlinkCtrl_Website, shader->GetWebpage());
 
     Panel1->Layout();
     Panel1->Refresh();

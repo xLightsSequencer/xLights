@@ -71,6 +71,10 @@ ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent) :
     sizer->Add(ListCtrl_Folders, 1, wxEXPAND | wxALL, gap);
     sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
+    ListCtrl_Folders->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        FillListColumn(ListCtrl_Folders, 0);
+    });
     ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_SELECTED, &ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect, this);
     ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_DESELECTED, &ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect, this);
     ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_ACTIVATED, &ShowFolderSearchDialog::OnButtonPermanentClick, this);
@@ -197,10 +201,6 @@ void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs) {
     for (auto const& [folder,opens ]: showFolders) {
         auto item = ListCtrl_Folders->InsertItem(ListCtrl_Folders->GetItemCount(), folder);
         ListCtrl_Folders->SetItem(item, 1, wxString::Format("%i", opens));
-    }
-    if (!showFolders.empty()) {
-        ListCtrl_Folders->SetColumnWidth(0, wxLIST_AUTOSIZE);
-        ListCtrl_Folders->SetColumnWidth(0, std::max(ListCtrl_Folders->GetColumnWidth(0), FromDIP(460)));
     }
     ListCtrl_Folders->Thaw();
 }

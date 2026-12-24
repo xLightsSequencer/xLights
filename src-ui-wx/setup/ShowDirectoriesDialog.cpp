@@ -16,6 +16,7 @@
 #include "layout/ViewsModelsPanel.h"
 #include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
+#include "shared/utils/wxUtilities.h"
 #include <wx/sizer.h>
 #include <wx/dirdlg.h>
 #include <wx/display.h>
@@ -154,6 +155,10 @@ ShowDirectoriesDialog::ShowDirectoriesDialog(xLightsFrame* parent)
     FavoritesList->SetMinSize(FromDIP(wxSize(300, 100)));
     FavoritesList->AppendColumn(_("Name"), wxLIST_FORMAT_LEFT, FromDIP(160));
     FavoritesList->AppendColumn(_("Folder"), wxLIST_FORMAT_LEFT, FromDIP(420));
+    FavoritesList->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        FillListColumn(FavoritesList, 1);
+    });
     layout.AddWide(FavoritesList, true);
 
     wxBoxSizer* favButtons = new wxBoxSizer(wxHORIZONTAL);
@@ -359,6 +364,7 @@ void ShowDirectoriesDialog::RefreshFavoritesList()
         const long row = FavoritesList->InsertItem(FavoritesList->GetItemCount(), f.name);
         FavoritesList->SetItem(row, 1, f.path);
     }
+    FillListColumn(FavoritesList, 1);
     UpdateFavoriteButtons();
 }
 

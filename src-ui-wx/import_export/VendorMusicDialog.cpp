@@ -50,19 +50,19 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     };
     auto addLink = [halfGap](wxWindow* panel, wxSizer* sizer, const wxString& label) {
         auto* link = new wxHyperlinkCtrl(panel, wxID_ANY, label, "https://xlights.org");
-        link->SetNormalColour(CyanOrBlue());
+        SetLinkColours(link);
         sizer->Add(link, 0, wxTOP, halfGap);
         return link;
     };
 
-    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(200));
 
     Panel3 = new wxPanel(SplitterWindow1);
     TextCtrl_Search = new wxSearchCtrl(Panel3, wxID_ANY);
     TextCtrl_Search->SetDescriptiveText(_("Search songs, artists and creators"));
     TextCtrl_Search->ShowCancelButton(true);
-    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_ROW_LINES | wxTR_SINGLE | wxTR_DEFAULT_STYLE);
+    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_SINGLE | wxTR_DEFAULT_STYLE);
     auto* left = new wxBoxSizer(wxVERTICAL);
     left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
     left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
@@ -87,7 +87,7 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     TextCtrl_ModelDetails = addDetails(Panel_Item);
     auto* itemSizer = new wxBoxSizer(wxVERTICAL);
     itemSizer->Add(TextCtrl_ModelDetails, 1, wxEXPAND);
-    HyperlinkCtrl_WebLink = addLink(Panel_Item, itemSizer, _("Open its web page"));
+    HyperlinkCtrl_WebLink = addLink(Panel_Item, itemSizer, _("Open the web page"));
     HyperlinkCtrl_VideoLink = addLink(Panel_Item, itemSizer, _("Watch the video"));
     HyperlinkCtrl_MusicLink = addLink(Panel_Item, itemSizer, _("Buy the music"));
     Panel_Item->SetSizer(itemSizer);
@@ -113,6 +113,10 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     SetSizer(sizer);
 
     TextCtrl_Search->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { FillTree(); });
+    TextCtrl_Search->Bind(wxEVT_SEARCH_CANCEL, [this](wxCommandEvent&) {
+        TextCtrl_Search->ChangeValue(wxEmptyString);
+        FillTree();
+    });
     TreeCtrl_Navigator->Bind(wxEVT_TREE_ITEM_ACTIVATED, &VendorMusicDialog::OnTreeCtrl_NavigatorItemActivated, this);
     TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
     Button_Download->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { DownloadSelected(); });
@@ -127,7 +131,7 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
     Layout();
-    SplitterWindow1->SetSashPosition(FromDIP(360));
+    SplitterWindow1->SetSashPosition(FromDIP(390));
     CenterOnParent();
     TextCtrl_Search->SetFocus();
 }
@@ -382,16 +386,6 @@ void VendorMusicDialog::ValidateWindow()
     Button_Download->Enable(selected != nullptr && selected->_download.BuildURI() != "");
 }
 
-static void ShowLink(wxHyperlinkCtrl* link, const wxURI& uri)
-{
-    const wxString url = uri.BuildURI();
-    if (!url.empty()) {
-        link->SetURL(url);
-        link->SetToolTip(url);
-    }
-    link->Show(!url.empty());
-}
-
 void VendorMusicDialog::PopulateVendorPanel(MSLVendor* vendor)
 {
     const bool hasLogo = vendor->_logoFile.FileExists() && _vendorImage.LoadFile(vendor->_logoFile.GetFullPath());
@@ -401,8 +395,8 @@ void VendorMusicDialog::PopulateVendorPanel(MSLVendor* vendor)
     }
 
     TextCtrl_VendorDetails->SetValue(vendor->GetDescription());
-    ShowLink(HyperlinkCtrl_Facebook, vendor->_facebook);
-    ShowLink(HyperlinkCtrl_Website, vendor->_website);
+    ShowLink(HyperlinkCtrl_Facebook, vendor->_facebook.BuildURI());
+    ShowLink(HyperlinkCtrl_Website, vendor->_website.BuildURI());
     PanelVendor->Layout();
 }
 
@@ -418,8 +412,8 @@ void VendorMusicDialog::LoadImage(wxGenericStaticBitmap* sb, wxImage* image) con
 void VendorMusicDialog::PopulateSequenceLyricPanel(MSLSequenceLyric* msl)
 {
     TextCtrl_ModelDetails->SetValue(msl->GetDescription());
-    ShowLink(HyperlinkCtrl_WebLink, msl->_webpage);
-    ShowLink(HyperlinkCtrl_VideoLink, msl->_video);
-    ShowLink(HyperlinkCtrl_MusicLink, msl->_music);
+    ShowLink(HyperlinkCtrl_WebLink, msl->_webpage.BuildURI());
+    ShowLink(HyperlinkCtrl_VideoLink, msl->_video.BuildURI());
+    ShowLink(HyperlinkCtrl_MusicLink, msl->_music.BuildURI());
     Panel_Item->Layout();
 }

@@ -13,6 +13,8 @@
 #include <wx/settings.h>
 #include <wx/wx.h>
 #include <wx/button.h>
+#include <wx/hyperlink.h>
+#include <wx/listctrl.h>
 #include <wx/image.h>
 #include <wx/dir.h>
 #include <wx/file.h>
@@ -577,6 +579,39 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+
+void SetLinkColours(wxHyperlinkCtrl* link) {
+    link->SetNormalColour(CyanOrBlue());
+    link->SetVisitedColour(CyanOrBlue());
+}
+
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url) {
+    if (!url.empty()) {
+        link->SetURL(url);
+        link->SetToolTip(url);
+        // The Windows control goes back to its own dark blue when the address or the label changes.
+        SetLinkColours(link);
+    }
+    link->Show(!url.empty());
+}
+
+void FillListColumn(wxListCtrl* list, int column) {
+    int room = list->GetClientSize().x;
+#ifndef __WXMSW__
+    // The client size of the generic list includes its scroll bar.
+    room -= wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list);
+#endif
+    for (int i = 0; i < list->GetColumnCount(); ++i) {
+        if (i != column) {
+            room -= list->GetColumnWidth(i);
+        }
+    }
+    list->SetColumnWidth(column, wxLIST_AUTOSIZE);
+    if (list->GetColumnWidth(column) < room) {
+        list->SetColumnWidth(column, room);
+    }
+}
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
