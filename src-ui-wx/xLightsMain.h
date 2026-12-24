@@ -439,7 +439,11 @@ public:
     bool _unattended = false;      // nobody is there to answer a startup prompt
 
     PhonemeDictionary dictionary;
-    void LoadPhonemeDictionaries(bool interactive = true);
+    std::vector<std::string> GetPhonemeDictionaryDirs() const;
+    void OnActivateApp(wxActivateEvent& event);
+    // Languages the breakdown menus can offer besides English.
+    std::vector<LyricLanguage> GetLyricLanguages();
+    void LoadPhonemeDictionaries(bool interactive = true, const std::string& language = LYRIC_LANGUAGE_ENGLISH);
 
     bool IsExiting() const { return _exiting; }
     void SetEffectControls(const std::string &modelName, const std::string &name,

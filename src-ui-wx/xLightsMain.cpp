@@ -1529,6 +1529,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     Notebook1->SetArtProvider(new wxAuiGenericTabArt());
 
+    wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
+
     // Moving between monitors with different scaling: keep the frame's pixel size (see
     // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
@@ -8687,30 +8689,54 @@ void xLightsFrame::SetAutomationAllowNetwork(bool allow)
     }
 }
 
-void xLightsFrame::LoadPhonemeDictionaries(bool interactive)
+std::vector<std::string> xLightsFrame::GetPhonemeDictionaryDirs() const
 {
     wxString exeDir = wxFileName::FileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
-    std::vector<std::string> searchDirs = {
+    std::vector<std::string> dirs = {
         CurrentDir.ToStdString(),
         (wxStandardPaths::Get().GetResourcesDir() + "/dictionaries").ToStdString(),
         (exeDir + "/dictionaries").ToStdString(),
         exeDir.ToStdString()
     };
+    // Last, so that only other lyric languages come from there.
+    dirs.insert(dirs.end(), GetMediaFolders().begin(), GetMediaFolders().end());
+    return dirs;
+}
 
+void xLightsFrame::OnActivateApp(wxActivateEvent& event)
+{
+    // A lyric dictionary may have been added or removed in another program.
+    if (event.GetActive()) {
+        dictionary.RecheckLanguages();
+    }
+    event.Skip();
+}
+
+std::vector<LyricLanguage> xLightsFrame::GetLyricLanguages()
+{
+    return dictionary.AvailableLanguages(GetPhonemeDictionaryDirs());
+}
+
+void xLightsFrame::LoadPhonemeDictionaries(bool interactive, const std::string& language)
+{
+    const std::vector<std::string> searchDirs = GetPhonemeDictionaryDirs();
     if (!interactive) {
         dictionary.LoadDictionaries(searchDirs, {}, false);
+        dictionary.LoadLanguage(language, false);
         return;
     }
 
     wxProgressDialog dlg("Loading", "Loading phoneme dictionaries", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     dictionary.LoadDictionaries(searchDirs, [&dlg](int pct) { dlg.Update(pct); });
+    dictionary.LoadLanguage(language);
 }
 
 void xLightsFrame::OnMenuItemUserDictSelected(wxCommandEvent& event)
 {
     SetCursor(wxCURSOR_WAIT);
     SetStatusText(_("Loading dictionaries ..."));
-    LoadPhonemeDictionaries();
+    // "Copy From" takes a word of any language.
+    LoadPhonemeDictionaries(true, LYRIC_LANGUAGE_AUTO);
     SetStatusText(_(""));
 
     LyricUserDictDialog dlg(&dictionary, showDirectory, this);

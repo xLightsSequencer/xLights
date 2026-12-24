@@ -876,6 +876,7 @@
       <Filter>sequencer</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\lyrics\LyricBreakdown.cpp" />
+    <ClCompile Include="..\src-core\lyrics\LyricLanguage.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RowHeading.cpp">
       <Filter>sequencer</Filter>
     </ClCompile>
@@ -2139,6 +2140,7 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\LyricLanguageMenu.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2820,6 +2822,7 @@
       <Filter>sequencer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\lyrics\LyricBreakdown.h" />
+    <ClInclude Include="..\src-core\lyrics\LyricLanguage.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RowHeading.h">
       <Filter>sequencer</Filter>
     </ClInclude>
