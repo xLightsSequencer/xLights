@@ -212,6 +212,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - The Tip of the Day opened before the show folder had loaded. It now waits for the show
     -bug (dkulp)                 Fix a possible crash when quitting within a few seconds of starting
     -bug (dkulp)                 Starting with -o or -q no longer stops on the email, Full Disk Access or Windows 7 messages
+    -bug (dkulp)                 A slow or stalled download could freeze the window when a vendor model, music or shader
+                                 download was opened
     -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
                                  light or dark mode, is sharp on high-DPI screens, and its text clears the logo
     -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light
