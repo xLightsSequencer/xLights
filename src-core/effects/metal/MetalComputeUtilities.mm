@@ -1306,7 +1306,7 @@ bool MetalRenderBufferComputeData::blur(int radius) {
     }
 }
 
-bool MetalRenderBufferComputeData::boxBlur(int d, int u) {
+bool MetalRenderBufferComputeData::boxBlur(int d, int innerWeight) {
     if (renderBuffer->BufferWi < 1 || renderBuffer->BufferHt < 1) {
         return false;
     }
@@ -1337,7 +1337,7 @@ bool MetalRenderBufferComputeData::boxBlur(int d, int u) {
         data.width = renderBuffer->BufferWi;
         data.height = renderBuffer->BufferHt;
         data.d = d;
-        data.u = u;
+        data.innerWeight = innerWeight;
 
         [commandBuffer pushDebugGroup:@"BoxBlur"];
         // Snapshot px -> tmp so the kernel reads a stable copy while writing px

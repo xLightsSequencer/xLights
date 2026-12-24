@@ -12,8 +12,8 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(push_constant) uniform PC {
     uint width;
     uint height;
-    int d; // window is [x-d, x+u] x [y-d, y+u]
-    int u;
+    int d; // window is [x-d, x+d] x [y-d, y+d]
+    int innerWeight; // per axis; the end taps weigh 1
 } data;
 
 layout(std430, set = 0, binding = 0) writeonly buffer Dst { uint dst[]; };
@@ -32,12 +32,13 @@ void main() {
     ivec4 acc = ivec4(0);
     int sm = 0;
     // Same iteration order as the CPU/Metal loop: outer x, inner y.
-    for (int i = x - data.d; i <= x + data.u; i++) {
+    for (int i = x - data.d; i <= x + data.d; i++) {
         if (i < 0 || i >= w) continue;
-        for (int j = y - data.d; j <= y + data.u; j++) {
+        for (int j = y - data.d; j <= y + data.d; j++) {
             if (j < 0 || j >= h) continue;
-            acc += ivec4(unpackPx(src[j * w + i]));
-            sm++;
+            int wt = (abs(i - x) < data.d ? data.innerWeight : 1) * (abs(j - y) < data.d ? data.innerWeight : 1);
+            acc += wt * ivec4(unpackPx(src[j * w + i]));
+            sm += wt;
         }
     }
     if (sm == 0) sm = 1;
