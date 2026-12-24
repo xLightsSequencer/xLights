@@ -172,7 +172,7 @@ private:
     void OnTimer1Trigger(wxTimerEvent& event);
 
     void NotifyChange();
-    void PaintFace(wxDC& dc, int x, int y, const char* xpm[]);
+    void PaintFace(wxDC& dc, int x, int y, int rowHeight, const char* xpm[]);
     void TryToSetAllMatrixModels(std::string name, std::string key, std::string new_filename, int row, int col);
     void TryToFindPath(wxString& filename) const;
     void ValidateMatrixGrid(int r, int c) const;

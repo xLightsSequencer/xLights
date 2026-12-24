@@ -324,6 +324,7 @@ private:
 
     void ApplySubmodelName();
     void ShowNameProblem(const wxString& problem);
+    void FitListColumn();
     void PopulateList();
     void ValidateWindow();
     // Pencil/click-drag node editing on the preview only makes sense with exactly

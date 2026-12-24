@@ -21,8 +21,8 @@
 									<object class="wxStaticText" name="wxID_ANY" variable="StaticText1" member="no">
 										<label>Record a video of your lights here. Then open it on the Process tab to make the custom model.</label>
 									</object>
-									<flag>wxALL</flag>
-									<border>2</border>
+									<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+									<border>5</border>
 									<option>1</option>
 								</object>
 								<object class="spacer">
@@ -43,7 +43,7 @@
 										<label>The test pattern must start within the first 30 seconds of the video.</label>
 									</object>
 									<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-									<border>2</border>
+									<border>5</border>
 									<option>1</option>
 								</object>
 								<object class="spacer">
@@ -57,17 +57,10 @@
 										<growablecols>1</growablecols>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="wxID_ANY" variable="StaticText4" member="no">
-												<label>Model details:</label>
-												<font>
-													<size>10</size>
-													<style>normal</style>
-													<weight>bold</weight>
-													<underlined>0</underlined>
-													<family>swiss</family>
-												</font>
+												<label>Model details</label>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="spacer">
@@ -85,7 +78,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxRadioButton" name="ID_RADIOBUTTON1" variable="NodesRadioButton" member="yes">
-												<label>Nodes - Automatic</label>
+												<label>Nodes, found automatically</label>
 												<selected>1</selected>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
@@ -99,7 +92,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxRadioButton" name="ID_RADIOBUTTON4" variable="ManualNodesRadioButton" member="yes">
-												<label>Nodes - Manual</label>
+												<label>Nodes, marked by hand</label>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -112,7 +105,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxRadioButton" name="ID_RADIOBUTTON2" variable="SingleChannelRadioButton" member="yes">
-												<label>Single Channel</label>
+												<label>Single channel</label>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -120,10 +113,10 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="wxID_ANY" variable="StaticText5" member="no">
-												<label>Node/Channel Count</label>
+												<label>Number of nodes or channels</label>
 											</object>
-											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-											<border>2</border>
+											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
@@ -133,15 +126,15 @@
 												<max>99999</max>
 											</object>
 											<flag>wxALL|wxEXPAND</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="wxID_ANY" variable="StaticText6" member="no">
-												<label>Start Channel</label>
+												<label>Start channel</label>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
@@ -151,7 +144,7 @@
 												<max>999999</max>
 											</object>
 											<flag>wxALL|wxEXPAND</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
@@ -159,7 +152,7 @@
 												<label>Intensity</label>
 											</object>
 											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
@@ -170,12 +163,12 @@
 												<size>300,-1</size>
 											</object>
 											<flag>wxALL|wxEXPAND</flag>
-											<border>2</border>
+											<border>5</border>
 											<option>1</option>
 										</object>
 									</object>
-									<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-									<border>2</border>
+									<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+									<border>0</border>
 									<option>1</option>
 								</object>
 								<object class="spacer">
@@ -188,7 +181,7 @@
 										<label>Run Capture Pattern</label>
 										<handler function="OnButton_PCM_RunClick" entry="EVT_BUTTON" />
 									</object>
-									<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+									<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 									<border>5</border>
 									<option>1</option>
 								</object>
@@ -242,7 +235,7 @@
 																			<cols>1</cols>
 																			<object class="sizeritem">
 																				<object class="wxRadioButton" name="ID_RADIOBUTTON3" variable="NodesRadioButtonPg2" member="yes">
-																					<label>Nodes - Automatic</label>
+																					<label>Nodes, found automatically</label>
 																					<selected>1</selected>
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
@@ -251,7 +244,7 @@
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxRadioButton" name="ID_RADIOBUTTON6" variable="NodesManualRadioButtonPg2" member="yes">
-																					<label>Nodes - Manual</label>
+																					<label>Nodes, marked by hand</label>
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
@@ -259,15 +252,15 @@
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxRadioButton" name="ID_RADIOBUTTON5" variable="SLRadioButton" member="yes">
-																					<label>Static Lights (from a photo)</label>
+																					<label>Static lights (from a photo)</label>
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																	<object class="spacer">
@@ -283,13 +276,13 @@
 																					<label>Next</label>
 																					<handler function="OnButton_MT_NextClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>
@@ -302,14 +295,14 @@
 																<object class="wxFlexGridSizer" variable="FlexGridSizer21" member="no">
 																	<cols>1</cols>
 																	<growablecols>0</growablecols>
-																	<growablerows>4</growablerows>
+																	<growablerows>2</growablerows>
 																	<object class="sizeritem">
 																		<object class="wxStaticText" name="ID_STATICTEXT10" variable="StaticText_CM_Request" member="yes">
 																			<label>Insert text here</label>
 																			<style>wxALIGN_LEFT</style>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -318,10 +311,10 @@
 																			<growablecols>1</growablecols>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="wxID_ANY" variable="StaticText3" member="no">
-																					<label>Media File</label>
+																					<label>Media file</label>
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
@@ -329,7 +322,7 @@
 																					<handler function="OnTextCtrl_GCM_FilenameText" entry="EVT_TEXT" />
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>2</border>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
@@ -337,16 +330,16 @@
 																					<label>Browse...</label>
 																					<handler function="OnButton_GCM_SelectFileClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT13" variable="StaticText19" member="yes">
-																					<label>Node/Channel Count</label>
+																					<label>Number of nodes or channels</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
@@ -357,7 +350,7 @@
 																					<size>100,-1</size>
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="spacer">
@@ -377,7 +370,7 @@
 																					<handler function="OnCheckBox_BI_IsSteadyClick" entry="EVT_CHECKBOX" />
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>2</border>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="spacer">
@@ -395,12 +388,12 @@
 																					<label>Preview video during scan (slower)</label>
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>2</border>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																	<object class="spacer">
@@ -422,8 +415,8 @@
 																					<label>Back</label>
 																					<handler function="OnButton_CV_BackClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
@@ -431,13 +424,13 @@
 																					<label>Next</label>
 																					<handler function="OnButton_CV_NextClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>
@@ -450,38 +443,31 @@
 																<object class="wxFlexGridSizer" variable="FlexGridSizer10" member="no">
 																	<cols>1</cols>
 																	<growablecols>0</growablecols>
-																	<growablerows>4</growablerows>
+																	<growablerows>3</growablerows>
 																	<object class="sizeritem">
 																		<object class="wxStaticText" name="ID_STATICTEXT3" variable="StaticText11" member="yes">
 																			<label>This frame should show all your bulbs on. If it does not, go back and choose another video.</label>
 																			<style>wxALIGN_LEFT</style>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
 																		<object class="wxStaticText" name="ID_STATICTEXT_StartFrameOk" variable="StaticText_StartFrameOk" member="yes">
 																			<label></label>
-																			<font>
-																				<size>12</size>
-																				<style>normal</style>
-																				<weight>bold</weight>
-																				<underlined>0</underlined>
-																				<family>swiss</family>
-																			</font>
 																			<style>wxALIGN_CENTRE</style>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
 																		<object class="wxStaticText" name="ID_STATICTEXT_StartTime" variable="StaticText_StartTime" member="yes">
 																			<label></label>
 																		</object>
-																		<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>2</border>
+																		<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="spacer">
@@ -497,7 +483,7 @@
 																					<label>Back</label>
 																					<handler function="OnButton_SF_BackClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
@@ -506,13 +492,13 @@
 																					<label>Next</label>
 																					<handler function="OnButton_SF_NextClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>
@@ -528,7 +514,7 @@
 																	<growablerows>1</growablerows>
 																	<object class="sizeritem">
 																		<object class="wxStaticText" name="ID_STATICTEXT14" variable="StaticText9" member="yes">
-																			<label>Click on the image to identify the location of the current bulb.&#x0A;&#x0A;Once happy click next bulb to move to the next lit bulb.&#x0A;Use bump &gt; and bump &lt; to jump forward back video frames if you think the video has lost its place. This can happen in long videos.&#x0A;&#x0A;Press next when you are done identifying bulbs.</label>
+																			<label>Click the lit bulb in the picture. The next bulb then lights up.&#x0A;&#x0A;If no bulb or the wrong one is lit, skip back or forward in the video. This can happen in long videos.&#x0A;&#x0A;Click Next when you have marked all the bulbs.</label>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
 																		<border>5</border>
@@ -541,9 +527,9 @@
 																			<growablerows>4</growablerows>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT15" variable="StaticText10" member="yes">
-																					<label>Current Bulb:</label>
+																					<label>Current bulb</label>
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
@@ -558,9 +544,9 @@
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT16" variable="StaticText12" member="yes">
-																					<label>Model Scale</label>
+																					<label>Model scale</label>
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
@@ -591,7 +577,7 @@
 																					</object>
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>5</border>
+																				<border>0</border>
 																				<option>1</option>
 																			</object>
 																			<object class="spacer">
@@ -601,38 +587,38 @@
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxButton" name="ID_BUTTON5" variable="Button_MI_Back1Bulb" member="yes">
-																					<label>Back 1 Bulb</label>
+																					<label>Undo Last Bulb</label>
 																					<handler function="OnButton_MI_Back1BulbClick" entry="EVT_BUTTON" />
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
-																			<object class="spacer">
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>5</border>
-																				<option>1</option>
-																			</object>
-																			<object class="spacer">
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>5</border>
-																				<option>1</option>
-																			</object>
 																			<object class="sizeritem">
 																				<object class="wxButton" name="ID_BUTTON1" variable="Button_BumpBack" member="yes">
-																					<label>Bump &lt;</label>
+																					<label>Skip Back</label>
 																					<handler function="OnButton_BumpBackClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxButton" name="ID_BUTTON2" variable="ButtonBumpFwd" member="yes">
-																					<label>Bump &gt;</label>
+																					<label>Skip Forward</label>
 																					<handler function="OnButtonBumpFwdClick" entry="EVT_BUTTON" />
 																				</object>
 																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
+																				<option>1</option>
+																			</object>
+																			<object class="spacer">
+																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
+																				<option>1</option>
+																			</object>
+																			<object class="spacer">
+																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>5</border>
 																				<option>1</option>
 																			</object>
@@ -663,18 +649,18 @@
 																						<option>1</option>
 																					</object>
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>5</border>
+																				<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>0</border>
 																				<option>1</option>
 																			</object>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>5</border>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>
 															</object>
-															<label>Manual Identify</label>
+															<label>By Hand</label>
 														</object>
 														<object class="AuiNotebookPage">
 															<object class="wxPanel" name="ID_PANEL_BulbIdentify" variable="Panel_BulbIdentify" member="yes">
@@ -694,7 +680,7 @@
 																	</object>
 																	<object class="sizeritem">
 																		<object class="wxCheckBox" name="ID_CHECKBOX2" variable="CheckBox_Advanced" member="yes">
-																			<label>Advanced Controls</label>
+																			<label>Advanced controls</label>
 																			<handler function="OnCheckBox_AdvancedClick" entry="EVT_CHECKBOX" />
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
@@ -709,7 +695,7 @@
 																				<object class="wxStaticText" name="ID_STATICTEXT1" variable="StaticText_Blur" member="yes">
 																					<label>Blur</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -739,7 +725,7 @@
 																				<object class="wxStaticText" name="ID_STATICTEXT8" variable="StaticText_Sensitivity" member="yes">
 																					<label>Sensitivity</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -761,14 +747,14 @@
 																					<style>wxTE_READONLY</style>
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>5</border>
+																				<border>2</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT6" variable="StaticText_MinSeparation" member="yes">
-																					<label>Minimum Separation</label>
+																					<label>Minimum separation</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -790,14 +776,14 @@
 																					<style>wxTE_READONLY</style>
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>5</border>
+																				<border>2</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT4" variable="StaticTextDespeckle" member="yes">
 																					<label>Despeckle</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -818,14 +804,14 @@
 																					<style>wxTE_READONLY</style>
 																				</object>
 																				<flag>wxALL|wxEXPAND</flag>
-																				<border>5</border>
+																				<border>2</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT2" variable="StaticText_Contrast" member="yes">
 																					<label>Contrast</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -854,7 +840,7 @@
 																				<object class="wxStaticText" name="ID_STATICTEXT11" variable="StaticText_Gamma" member="yes">
 																					<label>Gamma</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -881,7 +867,7 @@
 																				<object class="wxStaticText" name="ID_STATICTEXT12" variable="StaticText_Saturation" member="yes">
 																					<label>Saturation</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -906,9 +892,9 @@
 																			</object>
 																			<object class="sizeritem">
 																				<object class="wxStaticText" name="ID_STATICTEXT7" variable="StaticText_ModelScale" member="yes">
-																					<label>Model Scale</label>
+																					<label>Model scale</label>
 																				</object>
-																				<flag>wxALL|wxEXPAND</flag>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 																				<border>2</border>
 																				<option>1</option>
 																			</object>
@@ -935,7 +921,7 @@
 																			</object>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>3</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -952,7 +938,7 @@
 																			</object>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -960,7 +946,7 @@
 																			<cols>2</cols>
 																			<object class="sizeritem">
 																				<object class="wxButton" name="ID_BUTTON_CB_RestoreDefault" variable="Button_CB_RestoreDefault" member="yes">
-																					<label>Restore Default</label>
+																					<label>Restore Defaults</label>
 																					<handler function="OnButton_BI_RestoreDefaultClick" entry="EVT_BUTTON" />
 																				</object>
 																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -968,8 +954,8 @@
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -977,7 +963,7 @@
 																			<style>wxTE_MULTILINE|wxTE_READONLY</style>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -994,8 +980,8 @@
 																					<label>Back</label>
 																					<handler function="OnButton_BI_BackClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																			<object class="sizeritem">
@@ -1003,18 +989,18 @@
 																					<label>Next</label>
 																					<handler function="OnButton_BI_NextClick" entry="EVT_BUTTON" />
 																				</object>
-																				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																				<border>2</border>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>
 															</object>
-															<label>Bulb Identify</label>
+															<label>Bulbs</label>
 														</object>
 														<object class="AuiNotebookPage">
 															<object class="wxPanel" name="ID_PANEL_CustomModel" variable="Panel_CustomModel" member="yes">
@@ -1030,7 +1016,7 @@
 																			<style>wxALIGN_LEFT</style>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>5</border>
 																		<option>1</option>
 																	</object>
 																	<object class="sizeritem">
@@ -1049,7 +1035,7 @@
 																			</object>
 																		</object>
 																		<flag>wxALL|wxEXPAND</flag>
-																		<border>2</border>
+																		<border>3</border>
 																		<option>1</option>
 																	</object>
 																	<object class="spacer">
@@ -1059,7 +1045,16 @@
 																	</object>
 																	<object class="sizeritem">
 																		<object class="wxFlexGridSizer" variable="FlexGridSizer20" member="no">
-																			<cols>5</cols>
+																			<cols>6</cols>
+																			<growablecols>3</growablecols>
+																			<object class="sizeritem">
+																				<object class="wxStaticText" name="wxID_ANY" variable="StaticText13" member="no">
+																					<label>Zoom</label>
+																				</object>
+																				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+																				<border>5</border>
+																				<option>1</option>
+																			</object>
 																			<object class="sizeritem">
 																				<object class="wxButton" name="ID_BUTTON_Shrink" variable="Button_Shrink" member="yes">
 																					<label>-</label>
@@ -1104,8 +1099,8 @@
 																				<option>1</option>
 																			</object>
 																		</object>
-																		<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-																		<border>5</border>
+																		<flag>wxALL|wxEXPAND</flag>
+																		<border>0</border>
 																		<option>1</option>
 																	</object>
 																</object>

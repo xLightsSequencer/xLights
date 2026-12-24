@@ -49,7 +49,8 @@ PathGenerationDialog::PathGenerationDialog(wxWindow* parent, const std::string& 
 
     Panel1 = new wxPanel(this, wxID_ANY);
     Panel1->SetMinSize(FromDIP(wxSize(400, 240)));
-    top->Add(Panel1, 1, wxEXPAND | wxALL, margin);
+    // The frame is drawn inside the panel, so this lines it up with the rows below.
+    top->Add(Panel1, 1, wxEXPAND | wxALL, margin - Border());
 
     auto* turn = new wxBoxSizer(wxHORIZONTAL);
     Button_FlipX = new wxButton(this, wxID_ANY, _("Flip Left to Right"));
@@ -62,11 +63,11 @@ PathGenerationDialog::PathGenerationDialog(wxWindow* parent, const std::string& 
 
     auto* image = new wxFlexGridSizer(0, 2, gap, margin);
     image->AddGrowableCol(1);
-    image->Add(new wxStaticText(this, wxID_ANY, _("Background image:")), 0, wxALIGN_CENTER_VERTICAL);
+    image->Add(new wxStaticText(this, wxID_ANY, _("Background image")), 0, wxALIGN_CENTER_VERTICAL);
     FilePickerCtrl1 = new wxFilePickerCtrl(this, wxID_ANY, wxEmptyString, _("Select an image file"), "*.jpg;*.gif;*.png;*.bmp;*.jpeg;*.webp", wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL);
     FilePickerCtrl1->SetToolTip(_("A picture to trace, such as a photo of the prop. It is not saved with the path."));
     image->Add(FilePickerCtrl1, 1, wxEXPAND);
-    image->Add(new wxStaticText(this, wxID_ANY, _("Image visibility:")), 0, wxALIGN_CENTER_VERTICAL);
+    image->Add(new wxStaticText(this, wxID_ANY, _("Image visibility")), 0, wxALIGN_CENTER_VERTICAL);
     Slider_Brightness = new wxSlider(this, wxID_ANY, 100, 0, 100);
     image->Add(Slider_Brightness, 1, wxEXPAND);
     top->Add(image, 0, wxEXPAND | wxALL, margin);
@@ -315,12 +316,11 @@ void PathGenerationDialog::OnButton_CloseClick(wxCommandEvent& event)
     EndDialog(wxID_CLOSE);
 }
 
-#define BORDER 5
 wxPoint PathGenerationDialog::CreatePoint(const std::pair<float, float>& pt) const
 {
     auto size = Panel1->GetSize();
-    return wxPoint(pt.first * (size.GetWidth() - 2 * BORDER) + BORDER,
-                   size.GetHeight() - BORDER - pt.second * (size.GetHeight() - 2 * BORDER));
+    return wxPoint(pt.first * (size.GetWidth() - 2 * Border()) + Border(),
+                   size.GetHeight() - Border() - pt.second * (size.GetHeight() - 2 * Border()));
 }
 
 void PathGenerationDialog::OnPanel1Paint(wxPaintEvent& event)
@@ -342,8 +342,8 @@ void PathGenerationDialog::OnPanel1Paint(wxPaintEvent& event)
 
     pdc.SetPen(wxPen(LightOrMediumGrey(), lineWidth));
     pdc.SetBrush(*wxTRANSPARENT_BRUSH);
-    pdc.DrawRectangle(BORDER, BORDER, Panel1->GetSize().GetWidth() - 2 * BORDER,
-        Panel1->GetSize().GetHeight() - 2 * BORDER);
+    pdc.DrawRectangle(Border(), Border(), Panel1->GetSize().GetWidth() - 2 * Border(),
+        Panel1->GetSize().GetHeight() - 2 * Border());
 
     if (_image.get() != nullptr)
     {
@@ -435,6 +435,10 @@ void PathGenerationDialog::OnPanel1KeyDown(wxKeyEvent& event)
             Panel1->Refresh(true);
         }
     }
+    else
+    {
+        event.Skip();
+    }
 }
 
 // The nearest point other than start within reach of the mouse. Points in the
@@ -507,8 +511,8 @@ std::pair<float, float> PathGenerationDialog::ConvertMousePosition(const wxPoint
 {
     std::pair<float, float> res;
     auto size = Panel1->GetSize();
-    res.first = static_cast<float>(pt.x - BORDER) / (size.GetWidth() - 2 * BORDER);
-    res.second = static_cast<float>(size.GetHeight() - pt.y - BORDER) / (size.GetHeight() - 2 * BORDER);
+    res.first = static_cast<float>(pt.x - Border()) / (size.GetWidth() - 2 * Border());
+    res.second = static_cast<float>(size.GetHeight() - pt.y - Border()) / (size.GetHeight() - 2 * Border());
     if (res.first < 0) res.first = 0;
     if (res.second < 0) res.second = 0;
     if (res.first > 1) res.first = 1;
@@ -547,6 +551,10 @@ void PathGenerationDialog::OnPanel1LeftDown(wxMouseEvent& event)
         _selected = overpt;
         _movefrom = pt;
     }
+    if (_selected >= 0)
+    {
+        _grabOffset = event.GetPosition() - CreatePoint(*GetPoint(_selected));
+    }
     Panel1->Refresh(true);
 }
 
@@ -557,10 +565,11 @@ void PathGenerationDialog::OnPanel1MouseMove(wxMouseEvent& event)
     static const wxCursor s_bullseye(wxCURSOR_BULLSEYE);
     static const wxCursor s_cross(wxCURSOR_CROSS);
 
-    auto pt = ConvertMousePosition(event.GetPosition());
+    const bool dragging = _selected >= 0 && event.m_leftDown;
+    auto pt = ConvertMousePosition(dragging ? event.GetPosition() - _grabOffset : event.GetPosition());
 
     // selected so we need to move the selected point
-    if (_selected >= 0 && event.m_leftDown)
+    if (dragging)
     {
         if (pt.first >= 0 && pt.first <= 1 && pt.second >= 0 && pt.second <= 1)
         {
@@ -616,6 +625,7 @@ void PathGenerationDialog::OnPanel1LeftDClick(wxMouseEvent& event)
 {
     unsaved = true;
     _selected = -1;
+    _grabOffset = wxPoint();
     auto pt = ConvertMousePosition(event.GetPosition());
     auto overline = GetMouseOverLine(pt);
     auto overpoint = GetMouseOverPoint(pt, -1);

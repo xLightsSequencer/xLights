@@ -441,6 +441,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     WidthSpin = new wxSpinCtrl(_tools, ID_SPINCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 1000, 10);
     HeightSpin = new wxSpinCtrl(_tools, ID_SPINCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 1000, 10);
     SpinCtrl_Depth = new wxSpinCtrl(_tools, ID_SPINCTRL3, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 100, 1);
+    SpinCtrl_Depth->SetMinSize(WidthSpin->GetBestSize());
     SpinCtrl_Depth->SetToolTip(_("Use more than one layer for a 3D model. Each layer has its own page."));
 
     auto bitmapButton = [this](wxWindowID id, const wxString& art, const wxString& tip) {
@@ -457,7 +458,8 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_CUT, "wxART_CUT", _("Cut")), 0, wxALIGN_CENTER_VERTICAL);
     editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_COPY, "wxART_COPY", _("Copy")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
     editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_PASTE, "wxART_PASTE", _("Paste")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
-    editSizer->Add(smallButton(ID_BUTTON_CustomModelZoomOut, "-", _("Zoom Out")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(15));
+    editSizer->Add(new wxStaticText(_tools, wxID_ANY, _("Zoom")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(15));
+    editSizer->Add(smallButton(ID_BUTTON_CustomModelZoomOut, "-", _("Zoom Out")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
     editSizer->Add(smallButton(ID_BUTTON_CustomModelZoomIn, "+", _("Zoom In")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
     auto* moreButton = new wxButton(_tools, wxID_ANY, _("More Commands..."));
     moreButton->SetToolTip(_("Flip, rotate, shift, find and number nodes. The same menu opens with a right-click in the grid."));

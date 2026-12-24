@@ -242,18 +242,18 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     ButtonZoomPlus->SetToolTip(_("Larger"));
     ButtonZoomPlus->SetMinSize(wxSize(FromDIP(32), -1));
     zoom->Add(ButtonZoomPlus, 0);
-    addRow(_("Zoom:"), zoom);
+    addRow(_("Zoom"), zoom);
     FilePickerCtrl1 = new ImageFilePickerCtrl(this, wxID_ANY, wxEmptyString, _("Select an image file"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, wxFilePickerCtrlNameStr);
     FilePickerCtrl1->SetToolTip(_("A picture to show behind the nodes. It is not saved."));
-    addRow(_("Image:"), FilePickerCtrl1);
+    addRow(_("Image"), FilePickerCtrl1);
     SliderImgBrightness = new wxSlider(this, wxID_ANY, 0, 0, 100);
-    addRow(_("Fade image:"), SliderImgBrightness);
+    addRow(_("Fade image"), SliderImgBrightness);
     tools->Add(view, 0, wxEXPAND | wxTOP, gap);
     CheckBox_ShowImage = new wxCheckBox(this, wxID_ANY, _("Show image"));
     CheckBox_ShowImage->SetValue(true);
     tools->Add(CheckBox_ShowImage, 0, wxTOP, gap);
 
-    CheckBox_OutputToLights = new wxCheckBox(this, wxID_ANY, _("Output to Lights"));
+    CheckBox_OutputToLights = new wxCheckBox(this, wxID_ANY, _("Output to lights"));
     CheckBox_OutputToLights->SetToolTip(_("Lights the selected nodes on your display."));
     tools->Add(CheckBox_OutputToLights, 0, wxTOP, groupGap);
 
@@ -269,7 +269,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     GridNodes->SetMinSize(FromDIP(wxSize(400, 240)));
     nodes->Add(GridNodes, 1, wxEXPAND);
     auto* list = new wxBoxSizer(wxHORIZONTAL);
-    auto* listLabel = new wxStaticText(this, wxID_ANY, _("Selected nodes:"));
+    auto* listLabel = new wxStaticText(this, wxID_ANY, _("Selected nodes"));
     list->Add(listLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
     TextCtrl_Nodes = new wxTextCtrl(this, wxID_ANY);
     list->Add(TextCtrl_Nodes, 1, wxALIGN_CENTER_VERTICAL);

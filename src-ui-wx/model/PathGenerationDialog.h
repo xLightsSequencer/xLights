@@ -32,9 +32,11 @@ class PathGenerationDialog: public wxDialog
     bool unsaved = false;
     int _selected = -1;
     std::pair<float, float> _movefrom = {-1, -1};
+    wxPoint _grabOffset; // from the selected point to the mouse that holds it
     std::list<std::pair<float, float>> _points;
     std::list<std::tuple<int, std::string, std::pair<float,float>>> _undo;
 
+    int Border() const { return Panel1->FromDIP(5); }
     void RegenerateImage();
     std::list<std::pair<float, float>>::iterator GetPoint(int index);
     wxPoint CreatePoint(const std::pair<float, float>& pt) const;

@@ -11,6 +11,7 @@
 #include <wx/intl.h>
 #include <wx/string.h>
 
+#include <algorithm>
 #include <map>
 #include <list>
 #include <cmath>
@@ -89,7 +90,7 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
             OnPopup(event);
         };
     };
-    addLabel(view, _("View from:"));
+    addLabel(view, _("View from"));
     Choice_View = new wxChoice(this, wxID_ANY);
     Choice_View->Append(_("Rear"));
     Choice_View->Append(_("Front"));
@@ -100,7 +101,7 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
     view->Add(rotate, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
     CheckBox_3D = new wxCheckBox(this, wxID_ANY, _("3D (drag to rotate)"));
     view->Add(CheckBox_3D, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
-    addLabel(view, _("Text size:"));
+    addLabel(view, _("Text size"));
     Slider_FontSize = new wxSlider(this, wxID_ANY, 12, MINFONTSIZE, MAXFONTSIZE);
     view->Add(Slider_FontSize, 1, wxALIGN_CENTER_VERTICAL);
     top->Add(view, 0, wxEXPAND | wxALL, margin);
@@ -111,7 +112,7 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
     top->Add(ModelEditorLayout::NewHelpText(this, _("Scroll to zoom. Double-click to see the whole drawing again."), 0), 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
     auto* bottom = new wxBoxSizer(wxHORIZONTAL);
-    addLabel(bottom, _("Colors:"));
+    addLabel(bottom, _("Colors"));
     Choice_Theme = new wxChoice(this, wxID_ANY);
     Choice_Theme->Append(_("Dark"));
     Choice_Theme->Append(_("Gray"));
@@ -437,6 +438,9 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
+    // ... and centre it in the other direction.
+    const double offsetX = (pageWidth - width * pageScale) / 2.0;
+    const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
     dc.SetPen(wxPen(_selectedTheme.background));
     dc.SetBrush(wxBrush(_selectedTheme.background));
@@ -448,14 +452,12 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         r = 1;
 
     if (!printer) {
-        if (r > 5)
-            r = 5;
-        if (r < 3)
-            r = 3;
+        r = std::clamp(r, FromDIP(3), FromDIP(5));
     }
 
     int printScale = 1;
-    int fontSize = _fontSize;
+    // The bitmap has a scale of 1, so its text does not follow the display by itself.
+    int fontSize = printer ? _fontSize : FromDIP(_fontSize);
     if (printer) {
         fontSize *= PRINTSCALE;
         printScale = PRINTSCALE;
@@ -464,7 +466,7 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     wxFont font(fontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, false, wxEmptyString, wxFONTENCODING_DEFAULT);
     dc.SetFont(font);
 
-    int penWidth = 2;
+    int penWidth = FromDIP(2);
     if (printer) {
         penWidth = 5;
     }
@@ -484,18 +486,18 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
                 dc.SetPen(wxPen(_selectedTheme.wiringOutline, penWidth));
             }
 
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
 
             if (it.first == last + 1) {
-                int lastx = (width - lastpt.x) * pageScale;
+                int lastx = (width - lastpt.x) * pageScale + offsetX;
                 if (!_rear) {
                     lastx = pageWidth - lastx + FRONT_X_ADJUST;
                 }
-                int lasty = lastpt.y * pageScale;
+                int lasty = lastpt.y * pageScale + offsetY;
                 dc.DrawLine((AdjustX(lastx, printer) * _zoom) + _start.x, (AdjustY(lasty) * _zoom) + _start.y,
                             (AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y);
             }
@@ -512,11 +514,11 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         dc.SetBrush(wxBrush(_selectedTheme.messageAltFill));
         dc.SetPen(wxPen(_selectedTheme.messageAltFill, penWidth));
         for (const auto& it : itp.second) {
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
             dc.DrawCircle((AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y, r);
             if(first) {
                 dc.SetBrush(wxBrush(_selectedTheme.nodeFill));
@@ -540,11 +542,11 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
 
     for (const auto& itp : points) {
         for (const auto& it : itp.second) {
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
 
             std::string label;
             if (useStringNodeFormat) { // and the first point on the second string is > 1
@@ -625,6 +627,9 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
+    // ... and centre it in the other direction.
+    const double offsetX = (pageWidth - width * pageScale) / 2.0;
+    const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
     dc.SetPen(wxPen(_selectedTheme.background));
     dc.SetBrush(wxBrush(_selectedTheme.background));
@@ -632,7 +637,8 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     dc.DrawRectangle(wxPoint(0, 0), bitmap.GetScaledSize());
 
     int printScale = 1;
-    int fontSize = _fontSize;
+    // The bitmap has a scale of 1, so its text does not follow the display by itself.
+    int fontSize = printer ? _fontSize : FromDIP(_fontSize);
     if (printer)
     {
         fontSize *= PRINTSCALE;
@@ -649,8 +655,7 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
     if (!printer)
     {
-        if (r > 5) r = 5;
-        if (r < 3) r = 3;
+        r = std::clamp(r, FromDIP(3), FromDIP(5));
     }
 
     for (auto itp = points.begin(); itp != points.end(); ++itp)
@@ -668,12 +673,12 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
             for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
             {
-                int x = (width - it2->x) * pageScale;
+                int x = (width - it2->x) * pageScale + offsetX;
                 if (!_rear)
                 {
                     x = pageWidth - x + FRONT_X_ADJUST;
                 }
-                int y = it2->y * pageScale;
+                int y = it2->y * pageScale + offsetY;
                 dc.DrawCircle((AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y, r);
             }
 
@@ -689,12 +694,12 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
         {
             for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
             {
-                int x = (width - it2->x) * pageScale;
+                int x = (width - it2->x) * pageScale + offsetX;
                 if (!_rear)
                 {
                     x = pageWidth - x + FRONT_X_ADJUST;
                 }
-                int y = it2->y * pageScale;
+                int y = it2->y * pageScale + offsetY;
 
                 std::string label;
                 if (points.size() == 1)

@@ -14,6 +14,7 @@
 #include "xLightsMain.h"
 #include "models/Model.h"
 #include "layout/PreviewPane.h"
+#include "model/ModelEditorLayout.h"
 #include "layout/ModelPreview.h"
 #include "utils/FileUtils.h"
 #include "utils/LayoutObjectId.h"
@@ -194,6 +195,7 @@ void LayoutGroup::ShowPreview(bool show)
             }
         }
         preview->SetSize(mPosX, mPosY, mPaneWidth, mPaneHeight);
+        ModelEditorLayout::LimitToScreen(preview);
         xlights->PreviewWindows.push_back(new_preview);
         new_preview->InitializePreview(mBackgroundImage, mBackgroundBrightness, mBackgroundAlpha, xlights->GetDisplay2DCenter0());
         new_preview->SetScaleBackgroundImage(mScaleBackgroundImage);

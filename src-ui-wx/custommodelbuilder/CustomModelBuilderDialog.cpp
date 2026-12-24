@@ -92,11 +92,11 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
     auto* config = new wxFlexGridSizer(0, 2, FromDIP(5), FromDIP(10));
     config->AddGrowableCol(1, 1);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Camera:")), 0, wxALIGN_CENTER_VERTICAL);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Camera")), 0, wxALIGN_CENTER_VERTICAL);
     _labelCamera = new wxStaticText(this, wxID_ANY, wxEmptyString);
     config->Add(_labelCamera, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Model:")), 0, wxALIGN_CENTER_VERTICAL);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Model")), 0, wxALIGN_CENTER_VERTICAL);
     auto* modelRow = new wxBoxSizer(wxHORIZONTAL);
     _choiceModel = new wxChoice(this, wxID_ANY);
     _choiceModel->SetMinSize(FromDIP(wxSize(260, -1)));
@@ -105,7 +105,7 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
     modelRow->Add(_labelModelInfo, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, margin);
     config->Add(modelRow, 1, wxEXPAND);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Brightness:")), 0, wxALIGN_CENTER_VERTICAL);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Brightness")), 0, wxALIGN_CENTER_VERTICAL);
     auto* brightRow = new wxBoxSizer(wxHORIZONTAL);
     _sliderBrightness = new wxSlider(this, wxID_ANY, 200, 1, 255);
     _sliderBrightness->SetToolTip(_("How bright the nodes are lit. Raise it if nodes are missed, lower it if the lights look washed out in the picture."));

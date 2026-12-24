@@ -143,7 +143,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     FlexGridSizer7->AddGrowableCol(1);
     FlexGridSizer7->AddGrowableRow(0);
 
-    StaticText3 = new wxStaticText(this, ID_STATICTEXT2, _("Name:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
+    StaticText3 = new wxStaticText(this, ID_STATICTEXT2, _("Name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     FlexGridSizer7->Add(StaticText3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 
     NameChoice = new wxChoice(this, ID_CHOICE3, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE3"));
@@ -172,14 +172,14 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     FlexGridSizer2->AddGrowableCol(1);
     FlexGridSizer2->AddGrowableRow(0);
 
-    Panel_SingleNode = new wxPanel(CoroPanel, ID_PANEL4, wxDefaultPosition, wxSize(36, 0), wxTAB_TRAVERSAL, _T("ID_PANEL4"));
+    Panel_SingleNode = new wxPanel(CoroPanel, ID_PANEL4, wxDefaultPosition, FromDIP(wxSize(36, 0)), wxTAB_TRAVERSAL, _T("ID_PANEL4"));
     FlexGridSizer2->Add(Panel_SingleNode, 1, wxALL|wxEXPAND, 0);
 
     FlexGridSizer8 = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizer8->AddGrowableCol(0);
     FlexGridSizer8->AddGrowableRow(1);
 
-    CustomColorSingleNode = new wxCheckBox(CoroPanel, ID_CHECKBOX1, _("Force Custom Colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    CustomColorSingleNode = new wxCheckBox(CoroPanel, ID_CHECKBOX1, _("Force custom colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
     CustomColorSingleNode->SetValue(false);
     FlexGridSizer8->Add(CustomColorSingleNode, 1, wxALL|wxEXPAND, 5);
 
@@ -219,7 +219,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     FlexGridSizer5->AddGrowableCol(1);
     FlexGridSizer5->AddGrowableRow(0);
 
-    Panel_NodeRanges = new wxPanel(NodeRangePanel, ID_PANEL8, wxDefaultPosition, wxSize(36, 0), wxTAB_TRAVERSAL, _T("ID_PANEL8"));
+    Panel_NodeRanges = new wxPanel(NodeRangePanel, ID_PANEL8, wxDefaultPosition, FromDIP(wxSize(36, 0)), wxTAB_TRAVERSAL, _T("ID_PANEL8"));
     FlexGridSizer5->Add(Panel_NodeRanges, 1, wxALL|wxEXPAND, 0);
 
     FlexGridSizer9 = new wxFlexGridSizer(0, 1, 0, 0);
@@ -231,10 +231,10 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     // Col 0: checkboxes stacked vertically
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        CustomColorNodeRanges = new wxCheckBox(NodeRangePanel, ID_CHECKBOX2, _("Force Custom Colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
+        CustomColorNodeRanges = new wxCheckBox(NodeRangePanel, ID_CHECKBOX2, _("Force custom colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
         CustomColorNodeRanges->SetValue(false);
         col->Add(CustomColorNodeRanges, 0, wxALL|wxALIGN_LEFT, 3);
-        CheckBox_OutputToLights = new wxCheckBox(NodeRangePanel, ID_CHECKBOX3, _("Output to Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
+        CheckBox_OutputToLights = new wxCheckBox(NodeRangePanel, ID_CHECKBOX3, _("Output to lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
         CheckBox_OutputToLights->SetValue(false);
         col->Add(CheckBox_OutputToLights, 0, wxALL|wxALIGN_LEFT, 3);
         NRToolbar->Add(col, 0, wxALL|wxALIGN_CENTER_VERTICAL, 2);
@@ -243,7 +243,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     // Col 1: Use States as Outline (label on top, dropdown below)
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* StaticTextStateOutline = new wxStaticText(NodeRangePanel, wxID_ANY, _("Use States as Outline:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+        wxStaticText* StaticTextStateOutline = new wxStaticText(NodeRangePanel, wxID_ANY, _("Use states as outline"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
         col->Add(StaticTextStateOutline, 0, wxALL|wxALIGN_LEFT, 2);
         StateOutlineChoice = new wxChoice(NodeRangePanel, ID_CHOICE_STATE_OUTLINE, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0, wxDefaultValidator, _T("ID_CHOICE_STATE_OUTLINE"));
         StateOutlineChoice->Append(wxEmptyString);
@@ -255,7 +255,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     // Col 2: Outline quick-preview
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Outline:"), wxDefaultPosition, wxDefaultSize, 0);
+        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Outline"), wxDefaultPosition, wxDefaultSize, 0);
         col->Add(lbl, 0, wxALL|wxALIGN_LEFT, 2);
         OutlineFilterChoice = new wxChoice(NodeRangePanel, ID_CHOICE_OUTLINE_FILTER, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0, wxDefaultValidator);
         OutlineFilterChoice->Append(wxEmptyString);
@@ -270,7 +270,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     // Col 3: Eyes quick-preview
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Eyes:"), wxDefaultPosition, wxDefaultSize, 0);
+        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Eyes"), wxDefaultPosition, wxDefaultSize, 0);
         col->Add(lbl, 0, wxALL|wxALIGN_LEFT, 2);
         EyesFilterChoice = new wxChoice(NodeRangePanel, ID_CHOICE_EYES_FILTER, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0, wxDefaultValidator);
         EyesFilterChoice->Append(wxEmptyString);
@@ -284,7 +284,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     // Col 4: Mouth quick-preview
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Mouth:"), wxDefaultPosition, wxDefaultSize, 0);
+        wxStaticText* lbl = new wxStaticText(NodeRangePanel, wxID_ANY, _("Mouth"), wxDefaultPosition, wxDefaultSize, 0);
         col->Add(lbl, 0, wxALL|wxALIGN_LEFT, 2);
         MouthFilterChoice = new wxChoice(NodeRangePanel, ID_CHOICE_MOUTH_FILTER, wxDefaultPosition, wxDefaultSize, 0, nullptr, 0, wxDefaultValidator);
         MouthFilterChoice->Append(wxEmptyString);
@@ -358,7 +358,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     FlexGridSizer3->AddGrowableCol(1);
     FlexGridSizer3->AddGrowableRow(0);
 
-    Panel_Matrix = new wxPanel(Matrix, ID_PANEL7, wxDefaultPosition, wxSize(36, 0), wxTAB_TRAVERSAL, _T("ID_PANEL7"));
+    Panel_Matrix = new wxPanel(Matrix, ID_PANEL7, wxDefaultPosition, FromDIP(wxSize(36, 0)), wxTAB_TRAVERSAL, _T("ID_PANEL7"));
     FlexGridSizer3->Add(Panel_Matrix, 1, wxALL|wxEXPAND, 0);
 
     FlexGridSizer10 = new wxFlexGridSizer(0, 1, 0, 0);
@@ -369,7 +369,7 @@ ModelFacesPanel::ModelFacesPanel(wxWindow* parent, OutputManager* outputManager,
     FlexGridSizer6->AddGrowableCol(1);
     FlexGridSizer6->AddGrowableRow(0);
 
-    StaticText2 = new wxStaticText(Matrix, wxID_ANY, _("Image Placement:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+    StaticText2 = new wxStaticText(Matrix, wxID_ANY, _("Image placement"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
     FlexGridSizer6->Add(StaticText2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 
     MatrixImagePlacementChoice = new wxChoice(Matrix, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
@@ -1452,11 +1452,17 @@ void ModelFacesPanel::OnSingleNodeGridRangeSelect(wxGridRangeSelectEvent& event)
     event.Skip();
 }
 
-void ModelFacesPanel::PaintFace(wxDC& dc, int x, int y, const char* xpm[])
+void ModelFacesPanel::PaintFace(wxDC& dc, int x, int y, int rowHeight, const char* xpm[])
 {
     wxImage i(xpm);
-    wxBitmap bmp(i);
-    dc.DrawBitmap(bmp, x, y);
+    const wxSize size = FromDIP(i.GetSize());
+    if (size != i.GetSize()) {
+        if (i.HasMask()) {
+            i.InitAlpha(); // scales with soft edges, a mask does not
+        }
+        i.Rescale(size.x, size.y, wxIMAGE_QUALITY_BICUBIC);
+    }
+    dc.DrawBitmap(wxBitmap(i), x, y + (rowHeight - size.y) / 2, true);
 }
 
 void ModelFacesPanel::Paint(wxPaintEvent& event)
@@ -1486,7 +1492,7 @@ void ModelFacesPanel::Paint(wxPaintEvent& event)
         return;
     }
 
-    int x = 2;
+    int x = FromDIP(2);
     int dummy = 0;
     int y = 0;
     grid->GetPosition(&dummy, &y);
@@ -1498,43 +1504,43 @@ void ModelFacesPanel::Paint(wxPaintEvent& event)
 
         if (CellValue.EndsWith("AI"))
         {
-            PaintFace(dc, x, y, AI_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), AI_xpm);
         }
         else if (CellValue.EndsWith("E"))
         {
-            PaintFace(dc, x, y, E_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), E_xpm);
         }
         else if (CellValue.EndsWith("etc"))
         {
-            PaintFace(dc, x, y, ETC_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), ETC_xpm);
         }
         else if (CellValue.EndsWith("FV"))
         {
-            PaintFace(dc, x, y, FV_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), FV_xpm);
         }
         else if (CellValue.EndsWith("L"))
         {
-            PaintFace(dc, x, y, L_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), L_xpm);
         }
         else if (CellValue.EndsWith("MBP"))
         {
-            PaintFace(dc, x, y, MBP_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), MBP_xpm);
         }
         else if (CellValue.EndsWith("O"))
         {
-            PaintFace(dc, x, y, O_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), O_xpm);
         }
         else if (CellValue.EndsWith("rest"))
         {
-            PaintFace(dc, x, y, REST_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), REST_xpm);
         }
         else if (CellValue.EndsWith("U"))
         {
-            PaintFace(dc, x, y, U_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), U_xpm);
         }
         else if (CellValue.EndsWith("WQ"))
         {
-            PaintFace(dc, x, y, WQ_xpm);
+            PaintFace(dc, x, y, grid->GetRowHeight(i), WQ_xpm);
         }
         y += grid->GetRowHeight(i);
     }

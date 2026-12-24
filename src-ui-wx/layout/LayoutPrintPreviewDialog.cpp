@@ -385,7 +385,9 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     _canvas->SetMinSize(FromDIP(wxSize(240, 240)));
     _bitmapCtrl = new wxStaticBitmap(_canvas, wxID_ANY, wxBitmap());
     wxBoxSizer* canvasSizer = new wxBoxSizer(wxVERTICAL);
-    canvasSizer->Add(_bitmapCtrl, 0, wxALL, 10);
+    canvasSizer->AddStretchSpacer();
+    canvasSizer->Add(_bitmapCtrl, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, FromDIP(10));
+    canvasSizer->AddStretchSpacer();
     _canvas->SetSizer(canvasSizer);
     _canvas->SetScrollRate(20, 20);
 
@@ -679,19 +681,17 @@ void LayoutPrintPreviewDialog::UpdateDisplayBitmap()
         return;
     }
 
-    // Show a scaled-down copy: the full-size bitmap would become the scrolled
+    // Show a scaled copy: the full-size bitmap would become the scrolled
     // window's minimum size and push the buttons off the dialog.
-    // Fit within the scrolled area's current viewport, but never upscale --
-    // that would just blur a smaller capture rather than reveal more detail.
+    // Fill the scrolled area's current viewport, as the print fills the paper.
     wxSize avail = _canvas->GetClientSize();
-    int maxW = std::max(100, avail.GetWidth() - 20);
-    int maxH = std::max(100, avail.GetHeight() - 20);
+    int maxW = std::max(FromDIP(100), avail.GetWidth() - 2 * FromDIP(10));
+    int maxH = std::max(FromDIP(100), avail.GetHeight() - 2 * FromDIP(10));
 
     wxImage displayImg = _page;
-    double scale = std::min(1.0, std::min(double(maxW) / displayImg.GetWidth(), double(maxH) / displayImg.GetHeight()));
-    if (scale < 1.0) {
-        displayImg.Rescale(std::max(1, int(displayImg.GetWidth() * scale)), std::max(1, int(displayImg.GetHeight() * scale)), wxIMAGE_QUALITY_BOX_AVERAGE);
-    }
+    const double scale = std::min(double(maxW) / displayImg.GetWidth(), double(maxH) / displayImg.GetHeight());
+    displayImg.Rescale(std::max(1, int(displayImg.GetWidth() * scale)), std::max(1, int(displayImg.GetHeight() * scale)),
+                       scale < 1.0 ? wxIMAGE_QUALITY_BOX_AVERAGE : wxIMAGE_QUALITY_BILINEAR);
     _bitmapCtrl->SetBitmap(wxBitmap(displayImg));
     _canvas->SetVirtualSize(_bitmapCtrl->GetBitmap().GetSize());
     _canvas->FitInside();

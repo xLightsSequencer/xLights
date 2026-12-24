@@ -37,15 +37,15 @@ CustomModelMethodPickerDialog::CustomModelMethodPickerDialog(
         return radio;
     };
     auto addFields = [&]() {
-        auto* grid = new wxFlexGridSizer(0, 2, FromDIP(5), FromDIP(10));
+        auto* grid = new wxFlexGridSizer(0, 2, 0, FromDIP(10));
         grid->AddGrowableCol(1, 1);
-        top->AddSpacer(gap);
         top->Add(grid, 0, wxEXPAND | wxLEFT | wxRIGHT, indent);
         return grid;
     };
+    // The space is above each row, so that hidden fields leave none behind.
     auto addRow = [&](wxSizer* grid, const wxString& label, auto* control) {
-        grid->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
-        grid->Add(control, 1, wxEXPAND);
+        grid->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxTOP, gap);
+        grid->Add(control, 1, wxEXPAND | wxTOP, gap);
     };
 
     classicRadio_ = addMethod(_("From a video or photo"),
@@ -68,7 +68,7 @@ CustomModelMethodPickerDialog::CustomModelMethodPickerDialog(
                                   cameraLabels);
     if (!cameras_.empty()) cameraChoice_->SetSelection(0);
     cameraFields_ = addFields();
-    addRow(cameraFields_, _("Camera:"), cameraChoice_);
+    addRow(cameraFields_, _("Camera"), cameraChoice_);
 
     // Lets a Mac scan from a networked camera (FFmpeg-free decode in
     // KLightMapper). Apple can't control a remote camera's exposure (see
@@ -86,17 +86,17 @@ CustomModelMethodPickerDialog::CustomModelMethodPickerDialog(
     discoverButton_ = new wxButton(this, wxID_ANY, _("Find Cameras"));
     discoverButton_->SetToolTip(_("Looks for ONVIF cameras on your network."));
     discRow->Add(discoverButton_, 0, wxALIGN_CENTER_VERTICAL);
-    addRow(networkFields_, _("Camera:"), discRow);
-    rtspURLLabel_ = new wxStaticText(this, wxID_ANY, _("Address:"));
-    networkFields_->Add(rtspURLLabel_, 0, wxALIGN_CENTER_VERTICAL);
+    addRow(networkFields_, _("Camera"), discRow);
+    rtspURLLabel_ = new wxStaticText(this, wxID_ANY, _("Address"));
+    networkFields_->Add(rtspURLLabel_, 0, wxALIGN_CENTER_VERTICAL | wxTOP, gap);
     rtspURLCtrl_ = new wxTextCtrl(this, wxID_ANY, "rtsp://");
     rtspURLCtrl_->SetMinSize(FromDIP(wxSize(340, -1)));
-    networkFields_->Add(rtspURLCtrl_, 1, wxEXPAND);
+    networkFields_->Add(rtspURLCtrl_, 1, wxEXPAND | wxTOP, gap);
     rtspUserCtrl_ = new wxTextCtrl(this, wxID_ANY, "");
-    addRow(networkFields_, _("Username:"), rtspUserCtrl_);
+    addRow(networkFields_, _("Username"), rtspUserCtrl_);
     rtspPassCtrl_ = new wxTextCtrl(this, wxID_ANY, "",
                                    wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
-    addRow(networkFields_, _("Password:"), rtspPassCtrl_);
+    addRow(networkFields_, _("Password"), rtspPassCtrl_);
 
 #ifdef XLIGHTS_HAVE_LIVE_CAMERA
     // Re-scan/drag-correct an existing model's node positions live via a
@@ -121,7 +121,7 @@ CustomModelMethodPickerDialog::CustomModelMethodPickerDialog(
                                         webcamLabels);
     if (!webcamCameras_.empty()) webcamCameraChoice_->SetSelection(0);
     webcamFields_ = addFields();
-    addRow(webcamFields_, _("Camera:"), webcamCameraChoice_);
+    addRow(webcamFields_, _("Camera"), webcamCameraChoice_);
 #endif
 
     top->AddSpacer(margin);
@@ -232,7 +232,7 @@ void CustomModelMethodPickerDialog::OnOK(wxCommandEvent& event) {
                 rtspURLCtrl_->SetFocus();
                 return;   // keep the dialog open (do not Skip)
             }
-            rtspURL_ = rtspURLCtrl_->GetValue().ToStdString(wxConvUTF8);
+            rtspURL_ = address.ToStdString(wxConvUTF8);
         }
     } else {
         choice_ = Choice::Classic;
