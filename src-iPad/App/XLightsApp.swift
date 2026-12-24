@@ -243,9 +243,9 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
-    /// The show has loaded and no sequence is opening or about to.
+    /// The show has loaded, no sequence is opening or about to, and this window is in use.
     private var isReadyForStartupTip: Bool {
-        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
     }
 
     private static var isPresentingAnything: Bool {
