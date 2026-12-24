@@ -1840,11 +1840,13 @@ void SubModelsPanel::OrderPoints(bool wholesub)
 // As wide as the list, or wider when a name needs it.
 void SubModelsPanel::FitListColumn()
 {
-    ListCtrl_SubModels->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    const int width = ListCtrl_SubModels->GetClientSize().x;
-    if (ListCtrl_SubModels->GetColumnWidth(0) < width) {
-        ListCtrl_SubModels->SetColumnWidth(0, width);
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = ListCtrl_SubModels->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, ListCtrl_SubModels) - FromDIP(6);
+    for (int row = 0; row < ListCtrl_SubModels->GetItemCount(); ++row) {
+        width = std::max(width, ListCtrl_SubModels->GetTextExtent(ListCtrl_SubModels->GetItemText(row)).x + FromDIP(16));
     }
+    ListCtrl_SubModels->SetColumnWidth(0, width);
 }
 
 void SubModelsPanel::PopulateList()
