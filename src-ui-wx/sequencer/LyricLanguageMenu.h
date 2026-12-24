@@ -10,6 +10,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <wx/control.h>
 #include <wx/menu.h>
 
 #include <functional>
@@ -37,7 +38,7 @@ inline void AppendLyricBreakdown(wxMenu& menu, int plainId, const wxString& labe
     add("Automatic", LYRIC_LANGUAGE_AUTO);
     add("English", LYRIC_LANGUAGE_ENGLISH);
     for (const auto& language : languages) {
-        add(wxString(language.name), language.code);
+        add(wxControl::EscapeMnemonics(wxString::FromUTF8(language.name)), language.code);
     }
     menu.AppendSubMenu(sub, label);
 }

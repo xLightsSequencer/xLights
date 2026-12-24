@@ -19,6 +19,7 @@
 #include "UndoManager.h"
 #include "../lyrics/LyricBreakdown.h"
 #include "../lyrics/PhonemeDictionary.h"
+#include "../utils/string_utils.h"
 
 #include <algorithm>
 #include <climits>
@@ -465,7 +466,7 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
     const long long ws = start ? *start : LLONG_MIN;
     const long long we = end ? *end : LLONG_MAX;
     if (we <= ws) return BadArgs("'end' must be after 'start'.");
-    const std::string language = languageArg && !languageArg->empty() ? *languageArg : LYRIC_LANGUAGE_AUTO;
+    const std::string language = languageArg && !languageArg->empty() ? Lower(*languageArg) : LYRIC_LANGUAGE_AUTO;
     const bool otherLanguage = language != LYRIC_LANGUAGE_AUTO && language != LYRIC_LANGUAGE_ENGLISH;
     PhonemeDictionary* dict = doPhonemes || otherLanguage ? host.Phonemes() : nullptr;
     if (dict != nullptr) {
@@ -474,7 +475,11 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
     if (otherLanguage) {
         const auto known = dict != nullptr ? dict->GetLanguages() : std::vector<std::string>();
         if (std::find(known.begin(), known.end(), language) == known.end()) {
-            return BadArgs("No dictionary for lyric language '" + language + "' on this host.");
+            std::string why;
+            if (dict != nullptr) {
+                for (const auto& e : dict->LoadErrors()) why += " " + e;
+            }
+            return BadArgs("No usable dictionary for lyric language '" + language + "' on this host." + why);
         }
     }
     if (doPhonemes && (dict == nullptr || dict->IsEmpty())) {

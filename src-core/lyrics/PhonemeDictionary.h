@@ -52,6 +52,7 @@ public:
     static void InsertSpacesAfterPunctuation(std::string& text);
 
     void InsertPhoneme(const std::vector<std::string>& phonemes);
+    // Only the user's own word: the standard one, if any, is back.
     void RemovePhoneme(const std::string& text);
 
     bool ContainsPhoneme(const std::string& text) const { return user_dict.count(Key(text)) > 0 || phoneme_dict.count(Key(text)) > 0; }

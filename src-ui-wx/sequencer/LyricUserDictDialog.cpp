@@ -26,6 +26,9 @@
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 
+#include <algorithm>
+#include <functional>
+
 namespace {
 wxArrayString ToWxArrayString(const std::vector<std::string>& v)
 {
@@ -224,6 +227,8 @@ void LyricUserDictDialog::OnButtonDeleteRowClick(wxCommandEvent& event)
         return;
     }
 
+    // From the bottom up: deleting a row moves the ones below it.
+    std::sort(indexs.begin(), indexs.end(), std::greater<int>());
     for (auto x = 0; x < (int)indexs.size(); x++) {
         auto i = indexs[x];
         wxString name = GridUserLyricDict->GetCellValue(i, 0);

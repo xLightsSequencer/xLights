@@ -450,8 +450,23 @@ TEST_CASE("Timing: breakdownLyrics uses an installed language", "[automation][ti
     f.host.phonemes = &dictionary;
     f.AddTimingRow("Lyrics");
     f.Seed("Lyrics", 0, "haus", 0, 2000);
-    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "de" } }).code == 200);
+    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "DE" } }).code == 200);
     CHECK(f.Describe().find("FV") != std::string::npos);
+}
+
+TEST_CASE("Timing: breakdownLyrics tells why an installed language can't be used", "[automation][timing]") {
+    TempDir dir;
+    dir.Write("german_dictionary", "## code: de\nHAUS  A\n");
+    dir.Write("german_phoneme_mapping", "# nothing\n");
+    PhonemeDictionary dictionary;
+    dictionary.LoadDictionaries({ DictDir(), dir.path.string() });
+    AutoFixture f;
+    f.host.phonemes = &dictionary;
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "haus", 0, 2000);
+    const auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "de" } });
+    CHECK(r.code == 400);
+    CHECK(r.body.dump().find("german_phoneme_mapping") != std::string::npos);
 }
 
 TEST_CASE("Timing: breakdownLyrics words only needs no dictionary", "[automation][timing]") {

@@ -80,6 +80,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (frenchmakers)          Lyrics: a hyphenated word that isn't in the dictionaries is broken down from its parts
     -bug (frenchmakers)          User lyric dictionary: the Copy From preview left out the first phoneme, and deleting a word
                                  that replaced a standard one also removed the standard one until the next restart
+    -bug (dkulp)                 User lyric dictionary: deleting several selected rows deleted the wrong words
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
     -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,

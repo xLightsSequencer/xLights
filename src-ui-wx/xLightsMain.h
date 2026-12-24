@@ -440,6 +440,7 @@ public:
 
     PhonemeDictionary dictionary;
     std::vector<std::string> GetPhonemeDictionaryDirs() const;
+    void OnActivateApp(wxActivateEvent& event);
     // Languages the breakdown menus can offer besides English.
     std::vector<LyricLanguage> GetLyricLanguages();
     void LoadPhonemeDictionaries(bool interactive = true, const std::string& language = LYRIC_LANGUAGE_ENGLISH);

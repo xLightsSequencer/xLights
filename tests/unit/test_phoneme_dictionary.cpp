@@ -107,9 +107,9 @@ TEST_CASE("PhonemeDictionary only loads once", "[phoneme]") {
     WriteStandardFiles(dir);
     PhonemeDictionary d;
     d.LoadDictionaries({ dir.path.string() });
-    d.RemovePhoneme("WORLD");
+    d.InsertPhoneme({ "ONLYINMEMORY", "L" });
     d.LoadDictionaries({ dir.path.string() });
-    CHECK_FALSE(d.ContainsPhoneme("WORLD"));
+    CHECK(d.ContainsPhoneme("ONLYINMEMORY"));
 }
 
 TEST_CASE("PhonemeDictionary reloads for another show folder", "[phoneme]") {
@@ -392,7 +392,7 @@ TEST_CASE("Lyric languages are found from their files", "[phoneme][language]") {
         CHECK(FindLyricLanguages(dirs).empty());
     }
     SECTION("the header names the language") {
-        media.Write("dictionaries/quebec_dictionary", "\xEF\xBB\xBF## name: Qu\xC3\xA9" "bec French\r\n## credit: someone\r\n##CODE: FR-CA\r\n## common: le \xC3\xA9t\xC3\xA9\r\nCHAT  A\r\n## code: no\r\n");
+        media.Write("dictionaries/quebec_dictionary", "\xEF\xBB\xBF;;; licence\r\n## name: Qu\xC3\xA9" "bec French\r\n## credit: someone\r\n##CODE: FR-CA\r\n## common: le \xC3\xA9t\xC3\xA9\r\nCHAT  A\r\n## code: no\r\n");
         media.Write("dictionaries/quebec_phoneme_mapping", "A AI\n");
         const auto found = FindLyricLanguages(dirs);
         REQUIRE(found.size() == 1);
@@ -609,6 +609,9 @@ TEST_CASE("Removing a user word brings the standard one back", "[phoneme]") {
     PhonemeDictionary d;
     d.LoadDictionaries({ dir.path.string() });
     REQUIRE(Break(d, "hello") == Mouths{ "etc", "E" });
+    d.RemovePhoneme("HELLO");
+    CHECK(Break(d, "hello") == Mouths{ "etc", "AI", "L", "O" });
+    // A word added and deleted before it was saved: there is no user version.
     d.RemovePhoneme("HELLO");
     CHECK(Break(d, "hello") == Mouths{ "etc", "AI", "L", "O" });
     CHECK(d.GetPhonemeList() == std::vector<std::string>{ "HELLO", "WORLD", "ZZZ" });

@@ -1529,11 +1529,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     Notebook1->SetArtProvider(new wxAuiGenericTabArt());
 
-    Bind(wxEVT_ACTIVATE, [this](wxActivateEvent& event) {
-        // A lyric dictionary may have been added or removed meanwhile.
-        dictionary.RecheckLanguages();
-        event.Skip();
-    });
+    wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
 
     // Moving between monitors with different scaling: keep the frame's pixel size (see
     // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
@@ -8705,6 +8701,15 @@ std::vector<std::string> xLightsFrame::GetPhonemeDictionaryDirs() const
     // Last, so that only other lyric languages come from there.
     dirs.insert(dirs.end(), GetMediaFolders().begin(), GetMediaFolders().end());
     return dirs;
+}
+
+void xLightsFrame::OnActivateApp(wxActivateEvent& event)
+{
+    // A lyric dictionary may have been added or removed in another program.
+    if (event.GetActive()) {
+        dictionary.RecheckLanguages();
+    }
+    event.Skip();
 }
 
 std::vector<LyricLanguage> xLightsFrame::GetLyricLanguages()

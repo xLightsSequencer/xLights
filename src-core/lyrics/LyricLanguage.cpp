@@ -15,6 +15,8 @@
 #include <fstream>
 #include <sstream>
 
+#include <log.h>
+
 #include "PhonemeDictionary.h"
 #include "../utils/ExternalHooks.h"
 #include "../utils/string_utils.h"
@@ -49,7 +51,7 @@ void ReadHeader(LyricLanguage& language)
             line.pop_back();
         }
         line = Trim(line);
-        if (line.empty()) {
+        if (line.empty() || StartsWith(line, ";;")) {
             continue;
         }
         if (!StartsWith(line, "##")) {
@@ -78,6 +80,17 @@ void ReadHeader(LyricLanguage& language)
     }
 }
 
+template <typename F>
+void ForEachSound(std::string_view sounds, F&& f)
+{
+    size_t pos = 0;
+    while ((pos = sounds.find_first_not_of(" \t", pos)) != std::string_view::npos) {
+        const size_t end = std::min(sounds.find_first_of(" \t", pos), sounds.size());
+        f(sounds.substr(pos, end - pos));
+        pos = end;
+    }
+}
+
 std::string FileVersion(const std::filesystem::path& path)
 {
     std::error_code ec;
@@ -93,8 +106,12 @@ void FindInFolder(const std::filesystem::path& folder, std::vector<LyricLanguage
     std::vector<std::filesystem::path> dictionaries;
     std::filesystem::directory_iterator it(folder, ec);
     for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        if (EndsWith(it->path().filename().string(), DICTIONARY_SUFFIX)) {
-            dictionaries.push_back(it->path());
+        // A name the ANSI code page can't hold throws on Windows.
+        try {
+            if (EndsWith(it->path().filename().string(), DICTIONARY_SUFFIX)) {
+                dictionaries.push_back(it->path());
+            }
+        } catch (const std::exception&) {
         }
     }
     std::sort(dictionaries.begin(), dictionaries.end());
@@ -140,7 +157,6 @@ std::vector<LyricLanguage> FindLyricLanguages(const std::vector<std::string>& se
             continue;
         }
         for (const char* sub : { "", "dictionaries" }) {
-            // A name the ANSI code page can't hold throws on Windows.
             try {
                 FindInFolder(*sub ? std::filesystem::path(dir) / sub : std::filesystem::path(dir), out);
             } catch (const std::exception&) {
@@ -241,7 +257,26 @@ std::string LyricWordList::Load(const LyricLanguage& language)
         }
         _index[word] = line.substr(first, last - first + 1);
     }
-    return _index.empty() ? unreadable : std::string();
+    if (_index.empty()) {
+        return unreadable;
+    }
+
+    std::set<std::string, std::less<>> unmapped;
+    for (const auto& [word, sounds] : _index) {
+        ForEachSound(sounds, [&](std::string_view sound) {
+            if (_mouths.find(sound) == _mouths.end() && unmapped.find(sound) == unmapped.end()) {
+                unmapped.emplace(sound);
+            }
+        });
+    }
+    if (!unmapped.empty()) {
+        std::string list;
+        for (const auto& sound : unmapped) {
+            list += " " + sound;
+        }
+        spdlog::warn("Sounds of '{}' that have no mouth shape in '{}':{}", language.dictionaryPath, language.mappingPath, list.substr(0, 500));
+    }
+    return {};
 }
 
 std::vector<std::string> LyricWordList::Mouths(std::string_view key) const
@@ -251,15 +286,11 @@ std::vector<std::string> LyricWordList::Mouths(std::string_view key) const
     if (it == _index.end()) {
         return out;
     }
-    const std::string_view sounds = it->second;
-    size_t pos = 0;
-    while ((pos = sounds.find_first_not_of(" \t", pos)) != std::string_view::npos) {
-        const size_t end = std::min(sounds.find_first_of(" \t", pos), sounds.size());
-        if (const auto mouth = _mouths.find(sounds.substr(pos, end - pos)); mouth != _mouths.end()) {
+    ForEachSound(it->second, [&](std::string_view sound) {
+        if (const auto mouth = _mouths.find(sound); mouth != _mouths.end()) {
             out.push_back(mouth->second);
         }
-        pos = end;
-    }
+    });
     return out;
 }
 

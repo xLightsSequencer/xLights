@@ -569,10 +569,7 @@ void PhonemeDictionary::InsertPhoneme(const std::vector<std::string>& phonemes)
 
 void PhonemeDictionary::RemovePhoneme(const std::string& text)
 {
-    // Without the user's version, the standard one is back.
-    if (user_dict.erase(Key(text)) == 0) {
-        phoneme_dict.erase(Key(text));
-    }
+    user_dict.erase(Key(text));
 }
 
 std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
