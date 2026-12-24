@@ -173,6 +173,9 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
         _uuid = fromEth->_uuid;
     }
 
+    // outputs copied from the base show hold its global Force Local IP, not this show's
+    if (_outputManager != nullptr) SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+
     if (changed) {
         _dirty = true;
     }

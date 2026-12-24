@@ -114,6 +114,32 @@ TEST_CASE("A base show update passes a changed Force Local IP to the outputs", "
     CHECK_FALSE(changed);
 }
 
+TEST_CASE("Outputs taken from a base show get this show's global Force Local IP", "[outputs][forcelocalip]") {
+    TempDir base;
+    base.Write("xlights_networks.xml", Networks("", "GlobalForceLocalIP=\"10.9.8.1\""));
+    const std::string attrs = "GlobalForceLocalIP=\"" + kGlobal + "\" BaseShowDir=\"" + base.path.string() + "\"";
+    TempDir local;
+    SECTION("replacing the outputs of a controller it has") {
+        std::string xml = Networks("", attrs);
+        const std::string second = R"(<network NetworkType="E131" ComPort="10.1.2.3" BaudRate="2" MaxChannels="510"/>)";
+        xml.erase(xml.find(second), second.size());
+        local.Write("xlights_networks.xml", xml);
+    }
+    SECTION("with a controller it doesn't have") {
+        local.Write("xlights_networks.xml", "<Networks " + attrs + "/>");
+    }
+    OutputManager om;
+    REQUIRE(om.Load(local.path.string()));
+    bool acceptAll = false, rejectAll = false, changed = false;
+    REQUIRE(om.MergeFromBase(false, acceptAll, rejectAll, nullptr, &changed));
+    CHECK(changed);
+    REQUIRE(om.GetGlobalForceLocalIP() == kGlobal);
+    REQUIRE(Roof(om)->GetOutputCount() == 2);
+    for (const auto& o : Roof(om)->GetOutputs()) {
+        CHECK(PT(*o, out_global_force_ip) == kGlobal);
+    }
+}
+
 TEST_CASE("DDP binds to the Force Local IP in use", "[outputs][forcelocalip]") {
     const auto ips = ip_utils::GetLocalIPs();
     if (ips.empty()) SKIP("this computer has no IPv4 address");
