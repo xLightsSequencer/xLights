@@ -243,18 +243,17 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
-    /// The show has loaded, no sequence is opening or about to, and none
-    /// of the questions a launch can ask is on screen.
+    /// The show has loaded and no sequence is opening or about to.
     private var isReadyForStartupTip: Bool {
-        viewModel.isShowFolderLoaded
-            && !viewModel.isBusyLoading
-            && pendingOpenURL == nil
-            && !showFolderConfig
-            && autosaveRecovery == nil
-            && viewModel.accessReprompt == nil
-            && viewModel.pendingLayoutAutosave == nil
-            && !viewModel.showConflictedCopies
-            && viewModel.missingModelPrompt == nil
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil
+    }
+
+    /// A sheet, alert or question is up in any window.
+    private static var isPresentingAnything: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
     }
 
     /// User-facing error when an incoming package (`.xsqz` tapped
@@ -589,13 +588,17 @@ struct ContentView: View {
         }
         // Help → Tip of the Day at startup, once per launch when the
         // pref is on and the show has loaded (mirrors desktop's startup
-        // TipOfTheDayDialog). The pause lets a closing sheet finish; if
-        // something else starts loading meanwhile, the task is cancelled
-        // and runs again when that is done.
+        // TipOfTheDayDialog). It waits its turn behind anything else on
+        // screen; if something starts loading meanwhile, the task is
+        // cancelled and runs again when that is done.
         .task(id: isReadyForStartupTip) {
-            guard isReadyForStartupTip, !TipOfDayPrefs.shownThisLaunch else { return }
-            try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
+            guard isReadyForStartupTip else { return }
+            repeat {
+                guard !TipOfDayPrefs.shownThisLaunch else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            } while Self.isPresentingAnything
+            guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {
                 viewModel.showingTipOfDay = true

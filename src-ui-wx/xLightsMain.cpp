@@ -1561,17 +1561,18 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     spdlog::debug("Show directory {}.", (const char*)dir.c_str());
 
-#if !defined(_DEBUG)
-    _startupTipTimer.SetOwner(&_startupTipTimer);
-    _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
-    if (dir != "") {
-#ifdef __WXMSW__
-        _tod.PrepTipOfDay(this);
-#else
-        _tod = new TipOfTheDayDialog("", this);
-        _tod->PrepTipOfDay(this);
+#ifndef __WXMSW__
+    _tod = new TipOfTheDayDialog("", this);
 #endif
-    }
+#if !defined(_DEBUG)
+    _showStartupTip = !renderOnlyMode && !unattended;
+    _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
+    IsModalDialogOpen(); // starts the count
+#ifdef __WXMSW__
+    _tod.PrepTipOfDay(this);
+#else
+    _tod->PrepTipOfDay(this);
+#endif
 #endif
     Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp);
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
@@ -2450,6 +2451,7 @@ xLightsFrame::~xLightsFrame()
     OutputTimer.Stop();
     RenderStatusTimer.Stop();
     _presenceTimer.Stop();
+    _startupTipTimer.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
     EffectIconCache::Clear();
@@ -2930,9 +2932,9 @@ void xLightsFrame::DoPostStartupCommands()
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
-        _startupDone = true;
-        ShowStartupTip();
     }
+    _startupDone = true;
+    ShowStartupTip();
 }
 
 void xLightsFrame::DoMenuAction(wxMenuEvent& evt)
@@ -9823,6 +9825,8 @@ void xLightsFrame::OnMenuItem_SilentVolSelected(wxCommandEvent& event)
 
 void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
 {
+    // The startup tip, if it is still waiting, would replace this one.
+    _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
 #else

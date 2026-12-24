@@ -45,6 +45,7 @@
 #include <wx/preferences.h>
 #include <wx/choicebk.h>
 #include <wx/filename.h>
+#include <wx/recguard.h>
 #include <wx/xml/xml.h>
 #include <wx/dir.h>
 
@@ -429,8 +430,9 @@ public:
     #else
     TipOfTheDayDialog* _tod = nullptr;
     #endif
-    bool _startupTipReady = false; // the tip content has arrived and has not been shown
-    bool _startupDone = false;     // DoPostStartupCommands has finished, with somebody there to read a tip
+    bool _showStartupTip = false;  // somebody launched xLights to use it, not a script
+    bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
+    bool _startupDone = false;     // DoPostStartupCommands has finished
     wxTimer _startupTipTimer;
 
     PhonemeDictionary dictionary;
@@ -1782,6 +1784,7 @@ public:
     int _automationDepth = 0;
     std::vector<std::string> _sequenceBusy;
     std::vector<std::function<void()>> _runWhenSequenceNotBusy;
+    wxRecursionGuardFlag _inSetDir = 0;
     bool _checkSequenceMode = false;
 
     void SuspendAutoSave(bool dosuspend) override { _suspendAutoSave = dosuspend; }
@@ -2041,6 +2044,7 @@ public:
         xLightsFrame* _frame;
     };
     bool IsSequenceBusy() const { return !_sequenceBusy.empty(); }
+    // Counts native dialogs (wxMessageBox, file pickers) too.
     static bool IsModalDialogOpen();
     std::string SequenceBusyReason() const { return _sequenceBusy.empty() ? std::string() : _sequenceBusy.back(); }
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.

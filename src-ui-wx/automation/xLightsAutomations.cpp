@@ -316,6 +316,10 @@ static std::shared_ptr<MediaCacheEntry> LookupMediaEntry(SequenceMedia& media, c
 }
 
 
+bool xLightsFrame::IsModalDialogOpen() {
+    return ModalDialogs().Depth() > 0;
+}
+
 // The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
 // `path` is empty (save under the current name) or absolute.
 bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {

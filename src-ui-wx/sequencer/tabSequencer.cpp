@@ -3551,11 +3551,12 @@ void xLightsFrame::TipOfDayReady(wxCommandEvent& event)
 void xLightsFrame::ShowStartupTip()
 {
     // Called when the tip content arrives and when startup finishes, in either order.
-    if (!_startupTipReady || !_startupDone || IsExiting()) {
+    if (!_startupTipReady || !_startupDone || !_showStartupTip) {
         return;
     }
-    // A sequence opened at launch may still be loading, or a startup question may be up.
-    if (IsSequenceBusy() || IsModalDialogOpen()) {
+    // A show or sequence opened at launch may still be loading, or a question may be up.
+    // Quitting can be cancelled and a batch render ends, so those wait too.
+    if (IsSequenceBusy() || _inSetDir > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr) {
         _startupTipTimer.StartOnce(500);
         return;
     }
