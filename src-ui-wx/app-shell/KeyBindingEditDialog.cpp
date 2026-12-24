@@ -206,7 +206,6 @@ KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* 
     }
 
     SearchCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { LoadList(); });
-    SearchCtrl->Bind(wxEVT_SEARCH, [](wxCommandEvent&) {}); // so Enter does not press Save
     SearchCtrl->Bind(wxEVT_SEARCH_CANCEL, [this](wxCommandEvent&) { SearchCtrl->Clear(); });
     Choice_Scope->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { LoadList(); });
     Button_AddEffect->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
