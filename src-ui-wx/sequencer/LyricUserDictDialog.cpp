@@ -378,14 +378,11 @@ void LyricUserDictDialog::OnTextCtrlOldLyricText(wxCommandEvent& event)
     wxArrayString phenoms;
     //loop through for multiple words
     for (const auto& word : words) {
-        std::string w = word.ToStdString();
-        if ((m_dictionary->ContainsPhoneme(w))) {
-            auto word_phenoms = m_dictionary->GetPhoneme(w);
-            if (word_phenoms.size() > 2) {
-                word_phenoms.erase(word_phenoms.begin(), word_phenoms.begin() + 2);//phonemeList has a name and a space at the beginning
-                for (const auto& p : word_phenoms) {
-                    phenoms.Add(wxString::FromUTF8(p));
-                }
+        const auto word_phenoms = m_dictionary->GetPhoneme(word.ToStdString());
+        // The word comes first, then an empty item for the user's own words.
+        for (size_t i = 1; i < word_phenoms.size(); ++i) {
+            if (!word_phenoms[i].empty()) {
+                phenoms.Add(wxString::FromUTF8(word_phenoms[i]));
             }
         }
     }

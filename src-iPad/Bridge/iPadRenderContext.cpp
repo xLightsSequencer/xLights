@@ -2720,7 +2720,8 @@ PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary(bool showErrors) {
     // the map is already populated, so repeat calls are cheap.
     // Search dirs: show folder first (so user-override
     // `user_dictionary` files win), then the app bundle's
-    // `dictionaries/` folder (where the shipped corpus lives).
+    // `dictionaries/` folder (where the shipped corpus lives), then the
+    // media folders, last so that only other lyric languages come from there.
     std::vector<std::string> searchDirs;
     if (!showDirectory.empty()) {
         searchDirs.push_back(showDirectory);
@@ -2729,6 +2730,7 @@ PhonemeDictionary& iPadRenderContext::GetPhonemeDictionary(bool showErrors) {
     if (!res.empty()) {
         searchDirs.push_back(res + "/dictionaries");
     }
+    searchDirs.insert(searchDirs.end(), mediaDirectories.begin(), mediaDirectories.end());
     _phonemeDict->LoadDictionaries(searchDirs, {}, showErrors);
     return *_phonemeDict;
 }

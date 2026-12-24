@@ -34,6 +34,7 @@
 #include "CollabOverlay.h"
 #include "EffectWheelDialog.h"
 #include "BufferPanel.h"
+#include "LyricLanguageMenu.h"
 #include "lyrics/LyricBreakdown.h"
 #include "MainSequencer.h"
 #include "RowHeading.h"
@@ -672,9 +673,21 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
                     mnuLayer.Append(ID_GRID_MNU_AI_IMAGE_PHRASE, "Generate AI Image for Phrase...");
                 }
             } else if (ri->layerIndex == 1) {
-                mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORD, "Breakdown Word");
+                mBreakdownLanguage = LYRIC_LANGUAGE_AUTO;
+                const auto languages = xLightsApp::GetFrame()->GetLyricLanguages();
+                AppendLyricBreakdown(mnuLayer, ID_GRID_MNU_BREAKDOWN_WORD, "Breakdown Word", languages,
+                                     [this](const std::string& language) {
+                                         mBreakdownLanguage = language;
+                                         wxCommandEvent pick(wxEVT_MENU, ID_GRID_MNU_BREAKDOWN_WORD);
+                                         OnGridPopup(pick);
+                                     });
                 if (selectedEffect->GetParentEffectLayer()->GetSelectedEffectCount() > 1) {
-                    mnuLayer.Append(ID_GRID_MNU_BREAKDOWN_WORDS, "Breakdown Selected Words");
+                    AppendLyricBreakdown(mnuLayer, ID_GRID_MNU_BREAKDOWN_WORDS, "Breakdown Selected Words", languages,
+                                         [this](const std::string& language) {
+                                             mBreakdownLanguage = language;
+                                             wxCommandEvent pick(wxEVT_MENU, ID_GRID_MNU_BREAKDOWN_WORDS);
+                                             OnGridPopup(pick);
+                                         });
                 }
             }
             mnuLayer.Append(ID_GRID_MNU_HALVETIMINGS, "Divide Timings")->Enable(!selectedEffect->GetParentEffectLayer()->IsFixedTimingLayer());
@@ -1471,8 +1484,9 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
             phoneme_layer->SelectEffectsInTimeRange(word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS());
             phoneme_layer->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
             xLightsFrame* xframe = xLightsApp::GetFrame();
-            xframe->LoadPhonemeDictionaries();
-            BreakdownWord(phoneme_layer, word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS(), word_effect->GetEffectName(), mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr());
+            xframe->LoadPhonemeDictionaries(true, mBreakdownLanguage);
+            const LyricTrackLanguage language(xframe->dictionary, dynamic_cast<TimingElement*>(element), mBreakdownLanguage);
+            BreakdownWord(phoneme_layer, word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS(), word_effect->GetEffectName(), mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr(), language.At(word_effect->GetStartTimeMS()));
             element->SetCollapsed(false);
             wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
             wxPostEvent(mParent, eventRowHeaderChanged);
@@ -1516,11 +1530,12 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         } else {
             phoneme_layer->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
             xLightsFrame* xframe = xLightsApp::GetFrame();
-            xframe->LoadPhonemeDictionaries();
+            xframe->LoadPhonemeDictionaries(true, mBreakdownLanguage);
+            const LyricTrackLanguage language(xframe->dictionary, dynamic_cast<TimingElement*>(element), mBreakdownLanguage);
             for (int x = 0; x < layer->GetEffectCount(); x++) {
                 word_effect = layer->GetEffect(x);
                 if (word_effect->GetSelected() != EFFECT_NOT_SELECTED) {
-                    BreakdownWord(phoneme_layer, word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS(), word_effect->GetEffectName(), mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr());
+                    BreakdownWord(phoneme_layer, word_effect->GetStartTimeMS(), word_effect->GetEndTimeMS(), word_effect->GetEffectName(), mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr(), language.At(word_effect->GetStartTimeMS()));
                 }
             }
             element->SetCollapsed(false);

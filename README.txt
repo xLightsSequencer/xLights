@@ -49,6 +49,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  quotes alone
     -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
                                  breaking down words in the window or opening the user lyric dictionary
+    -enh (frenchmakers)          Lyrics: words can be broken down in other languages. Put a language's dictionary files in the
+                                 show or a media folder; the language of each phrase is found automatically or picked in the
+                                 menu, and breakdownLyrics takes a language too (see documentation/Lyric Dictionaries.txt)
+    -enh (frenchmakers)          Lyrics: a hyphenated word that isn't in the dictionaries is broken down from its parts
+    -bug (frenchmakers)          User lyric dictionary: the Copy From preview left out the first phoneme, and deleting a word
+                                 that replaced a standard one also removed the standard one until the next restart
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the
                                  list back to the top
     -bug (dkulp)                 Preferences, Services: the window froze for up to 15 seconds when a server didn't answer,

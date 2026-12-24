@@ -348,6 +348,7 @@ private:
 
     int mSelectedRow;
     Effect* mSelectedEffect;
+    std::string mBreakdownLanguage;
     unsigned int mSelectedEffectCheckedChangeCount = 0;
 
     xlVertexAccumulator *lines = nullptr;
