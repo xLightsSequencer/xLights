@@ -65,7 +65,8 @@
         </Variant>
         <!-- WLED set up as a 2D matrix: it takes one DDP stream and maps the rows to its pins itself. The ports are the
              rows of the model, not pins, so there is nothing to upload. They only set the order: models must fill the
-             rows from port 1 with no gaps (PixelPortsMustBeSequential). -->
+             rows from port 1 with no gaps (PixelPortsMustBeSequential). The rows need the same number of pixels and run
+             left to right from the top without zigzag, unless WLED's LED map is off for realtime data. -->
         <Variant Name="2D Virtual Matrix (DDP)">
             <OpenSourceFirmware/>
             <MaxPixelPort>256</MaxPixelPort>

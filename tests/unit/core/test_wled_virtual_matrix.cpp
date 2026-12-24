@@ -406,10 +406,140 @@ TEST_CASE("The WLED virtual matrix reports matrices side by side on the same por
     std::string res;
     CHECK_FALSE(f.Check(res));
     INFO(res);
-    // once for the two models, not once for each row
+    // once for the two models, not once for each row, and without the general warning on every port
+    CHECK(res.find("WARN") == std::string::npos);
     CHECK(res.find("ERR: Pixel port 1 has models A and B, but their channels don't follow each other.") != std::string::npos);
     CHECK(res.find("ERR:") == res.rfind("ERR:"));
     CHECK(res.back() == '\n');
+}
+
+TEST_CASE("The WLED virtual matrix reports models that share channels on a port", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string advice = "If they are side by side, use one model as wide as both. If not, put B on the ports after A.";
+    SECTION("two matrices without a model chain") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("the second one is wider") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 32, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("the second one is narrower") {
+        f.Matrix(16, 32, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("a matrix and a model of one row") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(1, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("a model of one long row and a matrix") {
+        f.Matrix(1, 50, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+        advice = "Set the Model Chain of B to A, or put B on the next port.";
+    }
+    SECTION("chained matrices with their own start channels") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        Model* b = f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ModelChain=\">A\"", "B");
+        f.ctl->SetAutoLayout(false);
+        SECTION("on the same channel") {
+            b->SetStartChannel("!Wled:1");
+        }
+        SECTION("half a row apart") {
+            b->SetStartChannel("!Wled:25");
+        }
+        f.mm.RecalcStartChannels();
+    }
+    SECTION("two models of one string") {
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "B");
+        advice = "Set the Model Chain of B to A, or put B on the next port.";
+    }
+    SECTION("the same start channel without auto layout") {
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "B");
+        f.ctl->SetAutoLayout(false);
+        advice = "Start B right after A, or turn on Auto Layout Models for the controller and set the Model Chain of B to A.";
+    }
+    SECTION("only part of the channels") {
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "A");
+        Model* b = f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "ModelChain=\">A\"", "B");
+        f.ctl->SetAutoLayout(false);
+        b->SetStartChannel("!Wled:385");
+        f.mm.RecalcStartChannels();
+        advice = "Start B right after A, or turn on Auto Layout Models for the controller and set the Model Chain of B to A.";
+    }
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res == "ERR: Pixel port 1 has models A and B, but they share channels. This controller takes the pixels row by row, so the picture would be mixed up. " + advice + "\n");
+}
+
+TEST_CASE("The WLED virtual matrix takes shadow models on the ports of their model", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    SECTION("the shadow comes second") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+    }
+    SECTION("the shadow comes first") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"B\"", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("two shadows of one model") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"C\"", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"C\"", "B");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "C");
+    }
+    SECTION("a shadow of a shadow") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"B\"", "C");
+    }
+    SECTION("the shadow has the whole matrix on one string") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+    }
+    UDController cud(f.ctl, &f.om, &f.mm, false);
+    REQUIRE_FALSE(cud.GetControllerPixelPort(1)->GetOverlappingModels().empty());
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.find("ERR") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix reports a shadow model that has channels of its own", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+    f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\" ModelChain=\">A\"", "B");
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("ERR: Pixel port 1 has models A and B, but their channels don't follow each other.") != std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix gives start channel advice for a gap after a model's last string", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    int port = 1;
+    SECTION("two models of one string") {
+        f.Matrix(1, 16, 1, "RGB Nodes", "ws2811", "", "A");
+    }
+    SECTION("a model after the last row of a matrix") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        port = 16;
+    }
+    Model* b = f.Matrix(1, 16, port, "RGB Nodes", "ws2811", "", "B");
+    f.ctl->SetAutoLayout(false);
+    f.Ddp()->SetChannels(2000);
+    f.om.SomethingChanged();
+    b->SetStartChannel("!Wled:1000");
+    f.mm.RecalcStartChannels();
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("ERR: Pixel port " + std::to_string(port) + " has models A and B, but their channels don't follow each other. This controller takes the pixels row by row, so the picture would be mixed up. "
+                   "Start B right after A, or turn on Auto Layout Models for the controller and set the Model Chain of B to A.\n") != std::string::npos);
+    CHECK(res.find("side by side") == std::string::npos);
+    CHECK(res.find("ERR:") == res.rfind("ERR:"));
 }
 
 TEST_CASE("The WLED virtual matrix reports ports whose channels are out of order", "[controllers][wled]") {
@@ -456,6 +586,57 @@ TEST_CASE("The WLED virtual matrix reports rows that auto layout sorted by proto
     CHECK(res.find("Auto Layout") == std::string::npos);
 }
 
+TEST_CASE("The WLED virtual matrix names what pushed the rows out of place with auto layout on", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string advice;
+    SECTION("a model on a serial port") {
+        f.Matrix(16, 16, 1);
+        f.Matrix(1, 2, 1, "RGB Nodes", "DMX", "", "D");
+        advice = "Take the models on serial ports off it.";
+    }
+    SECTION("a custom model whose strings are not in port order") {
+        pugi::xml_document doc;
+        REQUIRE(doc.load_string(R"(<model name="C" DisplayAs="Custom" StringType="RGB Nodes" StartChannel="1" CustomWidth="4" CustomHeight="1" CustomModel="1,2,3,4" CustomStrings="2"
+            NodeStart1="3" NodeStart2="1" Controller="Wled"><ControllerConnection Protocol="ws2811" Port="1"/></model>)"));
+        REQUIRE(f.mm.createAndAddModel(doc.first_child(), 100, 100) != nullptr);
+        f.mm.ReworkStartChannel();
+        f.mm.RecalcStartChannels();
+        advice = "Check that the strings of C are in the order of their ports.";
+    }
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("ERR: Pixel port 1 (model ") != std::string::npos);
+    CHECK(res.find(advice) != std::string::npos);
+    CHECK(res.find("same pixel protocol") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix doesn't report a model on smart remotes against itself", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    Model* m = f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+    m->SetSmartRemote(1);
+    m->SetSRMaxCascade(2);
+    f.mm.ReworkStartChannel();
+    f.mm.RecalcStartChannels();
+    std::string res;
+    CHECK_FALSE(f.Check(res));
+    INFO(res);
+    CHECK(res.find("smart remote") != std::string::npos);
+    CHECK(res.find("models A and A") == std::string::npos);
+}
+
+TEST_CASE("A WLED controller with real pins doesn't report models that share channels", "[controllers][wled]") {
+    WledFixture f("Generic ESP32");
+    f.ctl->SetProtocol(OUTPUT_DDP);
+    f.Matrix(2, 16, 1, "RGB Nodes", "ws2811", "", "A");
+    f.Matrix(2, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    std::string res;
+    const bool ok = f.Check(res);
+    INFO(res);
+    CHECK(ok);
+    CHECK(res.empty());
+}
+
 TEST_CASE("A WLED controller with real pins can leave pins empty and chain models", "[controllers][wled]") {
     WledFixture f("Generic ESP32");
     f.ctl->SetProtocol(OUTPUT_DDP);
@@ -468,6 +649,7 @@ TEST_CASE("A WLED controller with real pins can leave pins empty and chain model
     CHECK(res.find("ERR") == std::string::npos);
 }
 
+// Without the bounds check the write past the banks only shows in a build that checks vector indexes.
 TEST_CASE("The bank check leaves out ports the controller does not have", "[controllers]") {
     WledFixture f("");
     f.ctl->SetVendor("Falcon");

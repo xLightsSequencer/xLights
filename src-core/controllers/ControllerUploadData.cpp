@@ -284,6 +284,9 @@ UDControllerPort::~UDControllerPort() {
         delete _models.back();
         _models.pop_back();
     }
+    for (auto* it : _overlapping) {
+        delete it;
+    }
     while (_virtualStrings.size() > 0) {
         delete _virtualStrings.front();
         _virtualStrings.pop_front();
@@ -398,6 +401,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it)->GetName()
                         );
                         if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
                     }
@@ -410,6 +414,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it2)->GetName()
                         );
                         if (eliminateOverlaps) (*it)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it);
                         _models.erase(it);
                         erased = true;
                     }
@@ -420,6 +425,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it)->GetName()
                         );
                         if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
                     }
@@ -1180,8 +1186,9 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         if (it->GetStartChannel() > ch + 1 && lastSmartRemote == it->GetSmartRemote()) {
             if (it->GetSmartRemote() == 0) {
                 if (rules->IsValidSerialProtocol(_protocol) ||
-                    rules->SupportsUniversePerString()) {
-                    // we dont warn about serial or packed gaps ... they are normal 
+                    rules->SupportsUniversePerString() ||
+                    rules->PixelPortsMustBeSequential()) {
+                    // we dont warn about serial or packed gaps ... they are normal; a gap in sequential ports is an error of its own
                 }
                 else {
                     res += fmt::format("WARN: Gap in models on pixel port {} channel {} to {}.\n", _port, ch, it->GetStartChannel());
@@ -1926,37 +1933,88 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
         success = false;
     }
 
-    bool sideBySide = false;
-    std::set<std::pair<Model*, Model*>> reported;
+    std::map<int, std::vector<const UDControllerPortModel*>> ports;
+    std::map<std::string, const Model*> models;
     for (const auto& [port, p] : _pixelPorts) {
-        const UDControllerPortModel* before = nullptr;
-        for (const auto* m : p->GetModels()) {
-            if (before != nullptr && m->GetStartChannel() != before->GetEndChannel() + 1) {
-                sideBySide = true;
-                if (reported.insert({ before->GetModel(), m->GetModel() }).second) {
-                    res += fmt::format("ERR: Pixel port {} has models {} and {}, but their channels don't follow each other. This controller takes the pixels row by row, so models side by side on the same ports get mixed up. Use one model as wide as both, or put {} on the ports after {}.\n",
-                                       port, before->GetModel()->GetName(), m->GetModel()->GetName(), m->GetModel()->GetName(), before->GetModel()->GetName());
-                }
-            }
-            before = m;
+        auto& onPort = ports[port];
+        for (const auto* m : p->GetModels()) onPort.push_back(m);
+        for (const auto* m : p->GetOverlappingModels()) onPort.push_back(m);
+        for (const auto* m : onPort) models[m->GetModel()->GetName()] = m->GetModel();
+    }
+
+    // a shadow model is on the channels of its model on purpose, so it isn't a row of its own
+    std::map<const Model*, const Model*> shadows;
+    std::map<std::string, const Model*> shadowed = models;
+    for (const auto& [name, m] : models) {
+        if (!m->IsShadowModel()) continue;
+        const Model* other = shadowed.try_emplace(m->GetShadowModelFor(), m).first->second;
+        for (auto it = shadows.find(other); it != shadows.end(); it = shadows.find(other)) other = it->second;
+        if (other != m && m->GetFirstChannel() <= other->GetLastChannel() && other->GetFirstChannel() <= m->GetLastChannel()) {
+            shadows[m] = other;
         }
     }
-    if (sideBySide) return false; // the ports don't follow each other either, for the same reason
+    for (auto& [port, onPort] : ports) {
+        std::erase_if(onPort, [&](const auto* m) { return shadows.contains(m->GetModel()); });
+        std::sort(onPort.begin(), onPort.end(), [](const auto* a, const auto* b) {
+            return a->GetStartChannel() != b->GetStartChannel() ? a->GetStartChannel() < b->GetStartChannel() : a->GetName() < b->GetName();
+        });
+    }
+
+    bool mixedUp = false;
+    std::set<std::pair<const Model*, const Model*>> reported; // two matrices are on many ports together: report them once
+    for (const auto& [port, onPort] : ports) {
+        const UDControllerPortModel* before = nullptr;
+        for (const auto* m : onPort) {
+            if (before != nullptr && m->GetStartChannel() != before->GetEndChannel() + 1) {
+                mixedUp = true;
+                const Model* a = before->GetModel();
+                const Model* b = m->GetModel();
+                // one model twice on a port is on smart remotes, which is reported already
+                if (a != b && reported.insert(std::minmax(a, b)).second) {
+                    const bool overlap = m->GetStartChannel() <= before->GetEndChannel();
+                    // only the last string of one model and the first of the next can follow each other
+                    const bool canFollow = (before->GetString() == -1 || before->GetString() == a->GetNumPhysicalStrings() - 1) && m->IsFirstModelString();
+                    std::string advice;
+                    if (canFollow && !_controller->IsAutoLayout()) {
+                        advice = fmt::format("Start {} right after {}, or turn on Auto Layout Models for the controller and set the Model Chain of {} to {}.", b->GetName(), a->GetName(), b->GetName(), a->GetName());
+                    } else if (canFollow && overlap) {
+                        advice = fmt::format("Set the Model Chain of {} to {}, or put {} on the next port.", b->GetName(), a->GetName(), b->GetName());
+                    } else {
+                        advice = fmt::format("If they are side by side, use one model as wide as both. If not, put {} on the ports after {}.", b->GetName(), a->GetName());
+                    }
+                    res += fmt::format("ERR: Pixel port {} has models {} and {}, but {}. This controller takes the pixels row by row, so the picture would be mixed up. {}\n",
+                                       port, a->GetName(), b->GetName(), overlap ? "they share channels" : "their channels don't follow each other", advice);
+                }
+            }
+            if (before == nullptr || m->GetEndChannel() > before->GetEndChannel()) before = m;
+        }
+    }
+    if (mixedUp) return false; // the ports don't follow each other either, for the same reason
 
     int32_t const first = _controller->GetStartChannel();
     int32_t expected = first;
-    for (const auto& [port, p] : _pixelPorts) {
-        if (p->GetModelCount() == 0) continue;
-        const auto* m = p->GetFirstModel();
+    for (const auto& [port, onPort] : ports) {
+        if (onPort.empty()) continue;
+        const auto* m = onPort.front();
         if (m->GetStartChannel() != expected) {
+            std::string advice = "Turn on Auto Layout Models for the controller, or change the model's start channel.";
+            if (_controller->IsAutoLayout()) {
+                // auto layout goes by protocol before port
+                const std::string protocol = Lower(m->GetProtocol());
+                if (std::any_of(_pixelPorts.begin(), _pixelPorts.end(), [&](const auto& it) { return it.second->GetModelCount() > 0 && Lower(it.second->GetProtocol()) != protocol; })) {
+                    advice = "Give all its models the same pixel protocol.";
+                } else if (expected == first && !_serialPorts.empty()) {
+                    advice = "Take the models on serial ports off it.";
+                } else {
+                    advice = fmt::format("Check that the strings of {} are in the order of their ports.", m->GetModel()->GetName());
+                }
+            }
             res += fmt::format("ERR: Pixel port {} (model {}) starts at channel {} of the controller but has to start at {}, {}. This controller takes the pixels row by row. {}\n",
                                port, m->GetModel()->GetName(), m->GetStartChannel() - first + 1, expected - first + 1,
-                               expected == first ? "its first channel" : "right after the port before it",
-                               // auto layout goes by protocol before port
-                               _controller->IsAutoLayout() ? "Give all its models the same pixel protocol." : "Turn on Auto Layout Models for the controller, or change the model's start channel.");
+                               expected == first ? "its first channel" : "right after the port before it", advice);
             return false; // the ports after it are off by the same amount
         }
-        expected = p->GetLastModel()->GetEndChannel() + 1;
+        expected = onPort.back()->GetEndChannel() + 1;
     }
 
     return success;
@@ -2181,7 +2239,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
             for (const auto& it : _pixelPorts) {
                 int const bank = (it.second->GetPort() - 1) / banksize;
-                if (bank < 0 || bank >= (int)bankSizes.size()) continue; // not a port of this controller, reported above
+                if (bank < 0 || bank >= (int)bankSizes.size()) continue; // some controllers have ports past their last bank
                 if (it.second->Channels() > bankSizes[bank]) {
                     bankSizes[bank] = it.second->Channels();
                     bankLargestPort[bank] = it.second->GetPort();
