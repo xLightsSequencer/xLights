@@ -40,6 +40,12 @@ void CheckOutputs(const ControllerEthernet& c, size_t count, const std::string& 
     }
 }
 
+void CheckGlobal(const ControllerEthernet& c, const std::string& globalForceLocalIP) {
+    for (const auto& o : c.GetOutputs()) {
+        CHECK(PT(*o, out_global_force_ip) == globalForceLocalIP);
+    }
+}
+
 std::string BoundAddress(sockets::UDPSocket* s) {
     REQUIRE(s != nullptr);
     sockaddr_in a{};
@@ -75,25 +81,30 @@ TEST_CASE("Changing protocol keeps Force Local IP on the new outputs", "[outputs
         c.SetProtocol(protocol);
         REQUIRE(c.GetOutputCount() > 0);
         CheckOutputs(c, c.GetOutputCount(), kForced);
-        for (const auto& o : c.GetOutputs()) {
-            CHECK(PT(*o, out_global_force_ip) == kGlobal);
-        }
+        CheckGlobal(c, kGlobal);
     }
 }
 
-TEST_CASE("An added universe gets the controller's Force Local IP", "[outputs][forcelocalip]") {
+TEST_CASE("An added universe gets the controller's and the global Force Local IP", "[outputs][forcelocalip]") {
     OutputManager om;
+    om.SetGlobalForceLocalIP(kGlobal);
     ControllerEthernet c(&om);
     c.SetIP("10.1.2.3");
     c.SetForceLocalIP(kForced);
+    c.SetGlobalForceLocalIP(kGlobal);
     SECTION("from the Universes setting") {
         c.AddOutput();
+        CheckOutputs(c, 2, kForced);
+    }
+    SECTION("from the desktop property adapter") {
+        c.AppendOutput(new E131Output());
         CheckOutputs(c, 2, kForced);
     }
     SECTION("from a bigger channel count") {
         REQUIRE(c.SetChannelSize(c.GetFirstOutput()->GetChannels() * 3, {}));
         CheckOutputs(c, 3, kForced);
     }
+    CheckGlobal(c, kGlobal);
 }
 
 TEST_CASE("A base show update passes a changed Force Local IP to the outputs", "[outputs][forcelocalip]") {
@@ -135,9 +146,7 @@ TEST_CASE("Outputs taken from a base show get this show's global Force Local IP"
     CHECK(changed);
     REQUIRE(om.GetGlobalForceLocalIP() == kGlobal);
     REQUIRE(Roof(om)->GetOutputCount() == 2);
-    for (const auto& o : Roof(om)->GetOutputs()) {
-        CHECK(PT(*o, out_global_force_ip) == kGlobal);
-    }
+    CheckGlobal(*Roof(om), kGlobal);
 }
 
 TEST_CASE("DDP binds to the Force Local IP in use", "[outputs][forcelocalip]") {
