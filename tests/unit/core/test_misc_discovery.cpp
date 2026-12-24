@@ -25,6 +25,7 @@ TEST_CASE("DiscoveredData starts with documented defaults", "[misc][discovery]")
     CHECK(d.majorVersion == 0);
     CHECK(d.minorVersion == 0);
     CHECK(d.patchVersion == 0);
+    CHECK_FALSE(d.sysInfoRead);
     CHECK_FALSE(d.canZipUpload);
     CHECK_FALSE(d.canUploadZstdFseq);
     CHECK(d.ip.empty());

@@ -976,6 +976,9 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                                 ok = false;
                             }
                         }
+                        if (!ifs.eof() || ifs.bad()) {
+                            ok = false;
+                        }
                         if (zipCloseFileInZip(zf) != ZIP_OK) {
                             ok = false;
                         }
@@ -1011,6 +1014,13 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
         usingMove = false;
     } else {
         fullUrl = "/api/file/uploads/" + URLEncode(filename);
+    }
+    if (!std::ifstream(fullFileName, std::ios::binary)) {
+        spdlog::warn("Could not read {} to upload it to {}.", fullFileName, ipAddress);
+        messages.push_back("ERROR Uploading file: " + utfFilename + "     Could not read the file.");
+        faileduploads.push_back(filename);
+        updateProgress(1000, false);
+        return false;
     }
     std::string ipAddForGet;
     fullUrl = BaseURL(ipAddForGet) + fullUrl;
@@ -5176,6 +5186,7 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     if (inst->typeId == 0 && val.contains("typeId") && val["typeId"].is_number_integer()) {
         inst->typeId = val["typeId"].get<int>();
     }
+    inst->sysInfoRead = true;
     // "zip": false (or 0) says the controller can't unzip
     inst->canZipUpload = val.contains("zip") && !val["zip"].is_null()
         && !(val["zip"].is_boolean() && !val["zip"].get<bool>())
@@ -5821,8 +5832,11 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                 if (res->extraData.contains("cape")) {
                     fpp->capeInfo = res->extraData["cape"];
                 }
-                fpp->canZipUpload = res->canZipUpload;
-                fpp->canUploadZstdFseq = res->canUploadZstdFseq;
+                // a device only listed by another FPP was not asked what it can take
+                if (res->sysInfoRead) {
+                    fpp->canZipUpload = res->canZipUpload;
+                    fpp->canUploadZstdFseq = res->canUploadZstdFseq;
+                }
             }
         } else {
             spdlog::info("FPP Discovery - {} is not a supported FPP Instance", res->ip.c_str());

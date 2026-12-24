@@ -206,7 +206,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
                                  sent V2 Sparse/zstd, unzipped
     -bug (dkulp)                 ESPixelStick upload: no zip for a controller that reports "zip": false,
-                                 and the file is sent unzipped if the zip can't be made
+                                 the file is sent unzipped if the zip can't be made, a file that can't be
+                                 read is reported as failed, and Add FPP no longer turns zip off
     -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
                                  previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
     -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
