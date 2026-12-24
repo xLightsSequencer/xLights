@@ -54,7 +54,7 @@ public:
         const int gap = FromDIP(8);
 
         auto* intro = new wxStaticText(this, wxID_ANY, wxEmptyString);
-        intro->SetLabelText(wxString::Format(_("Each ticked model is replaced with a copy of %s."), sourceName));
+        intro->SetLabelText(wxString::Format(_("Each checked model is replaced with a copy of %s."), sourceName));
         intro->Wrap(FromDIP(440));
         top->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP, gap);
 
@@ -107,9 +107,12 @@ public:
         _groupMode->SetSelection(0);
         _groupMode->SetToolTip(_("Groups inside other groups, and groups from the base show folder, are left unchanged."));
         groupRow->Add(_groupMode, 1, wxALIGN_CENTER_VERTICAL);
-        top->Add(groupRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+        top->AddSpacer(FromDIP(4));
+        top->Add(groupRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
 
-        top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+        auto* outer = new wxBoxSizer(wxVERTICAL);
+        outer->Add(top, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+        outer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
         _okBtn = static_cast<wxButton*>(FindWindow(wxID_OK));
         _okBtn->SetLabel(_("Replace"));
 
@@ -137,7 +140,7 @@ public:
             UpdateMasterState();
         });
 
-        SetSizerAndFit(top);
+        SetSizerAndFit(outer);
         wxSize size = FromDIP(wxSize(480, 600));
         size.DecTo(wxDisplay(this).GetClientArea().GetSize());
         SetSize(size);
@@ -197,7 +200,7 @@ private:
                 cb->Disable();
                 cb->SetToolTip(_("This model comes from the base show folder and cannot be replaced here."));
                 auto* icon = new wxStaticBitmap(panel, wxID_ANY,
-                    wxArtProvider::GetBitmapBundle("xlART_LINK", wxART_OTHER, FromDIP(wxSize(16, 16))));
+                    wxArtProvider::GetBitmapBundle("xlART_LINK", wxART_OTHER, wxSize(16, 16)));
                 icon->SetToolTip(_("This model comes from the base show folder and cannot be replaced here."));
                 rowSizer->Add(cb, 0, wxALIGN_CENTER_VERTICAL);
                 rowSizer->Add(icon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(4));

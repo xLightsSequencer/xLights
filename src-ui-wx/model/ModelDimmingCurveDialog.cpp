@@ -38,6 +38,7 @@ ModelDimmingCurveDialog::ModelDimmingCurveDialog(wxWindow* parent) {
     const wxString noName[] = { wxEmptyString };
     const wxString fileName[] = { _("File") };
     _type = new wxChoicebook(this, wxID_ANY);
+    _type->SetFitToCurrentPage(true);
     AddValuesPage(_("Brightness and gamma"), noName, &_all, 1);
     AddFilesPage(_("Curve from a file"), fileName, &_file, 1);
     AddValuesPage(_("Brightness and gamma for each color"), rgbNames, _rgb, 3);
@@ -49,37 +50,45 @@ ModelDimmingCurveDialog::ModelDimmingCurveDialog(wxWindow* parent) {
         _curveNames[i] = new wxStaticText(this, wxID_ANY, rgbNames[i]);
         box->Add(_curveNames[i], 0, wxBOTTOM, FromDIP(4));
         _curvePanels[i] = new DimmingCurvePanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
-        _curvePanels[i]->SetMinSize(FromDIP(wxSize(120, 120)));
+        _curvePanels[i]->SetMinSize(FromDIP(wxSize(124, 124)));
         box->Add(_curvePanels[i]);
-        _curves->Add(box, 0, wxRIGHT, FromDIP(12));
+        _curves->Add(box, 0, wxLEFT, i == 0 ? 0 : FromDIP(12));
     }
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     const int margin = FromDIP(12);
-    sizer->Add(_type, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    // As wide as three curves, so only the height changes with the type.
+    sizer->SetMinSize(FromDIP(420), -1);
+    sizer->Add(_type, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     sizer->Add(_curves, 0, wxLEFT | wxRIGHT | wxTOP, margin);
     sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(8));
-    SetSizerAndFit(sizer);
+    SetSizer(sizer);
 
     _type->Bind(wxEVT_CHOICEBOOK_PAGE_CHANGED, [this](wxBookCtrlEvent& event) {
-        UpdateCurves();
+        UpdateType();
         event.Skip();
     });
-    UpdateCurves();
+    UpdateType();
     _type->SetFocus();
 }
 
 void ModelDimmingCurveDialog::AddValuesPage(const wxString& title, const wxString* names, Values* values, int count) {
     auto* page = new wxPanel(_type);
-    auto* grid = new wxFlexGridSizer(4, FromDIP(6), FromDIP(10));
-    grid->AddGrowableCol(1);
-    for (const wxString& heading : { wxString(), wxString(_("Brightness")), wxString(), wxString(_("Gamma")) }) {
+    const bool named = !names[0].empty();
+    auto* grid = new wxFlexGridSizer(named ? 4 : 3, FromDIP(6), FromDIP(10));
+    grid->AddGrowableCol(named ? 1 : 0);
+    if (named) {
+        grid->AddStretchSpacer(0);
+    }
+    for (const wxString& heading : { wxString(_("Brightness")), wxString(), wxString(_("Gamma")) }) {
         grid->Add(new wxStaticText(page, wxID_ANY, heading));
     }
     for (int i = 0; i < count; ++i) {
         Values& row = values[i];
-        grid->Add(new wxStaticText(page, wxID_ANY, names[i]), 0, wxALIGN_CENTER_VERTICAL);
-        row.slider = new wxSlider(page, wxID_ANY, 0, -100, 100, wxDefaultPosition, wxSize(FromDIP(220), -1));
+        if (named) {
+            grid->Add(new wxStaticText(page, wxID_ANY, names[i]), 0, wxALIGN_CENTER_VERTICAL);
+        }
+        row.slider = new wxSlider(page, wxID_ANY, 0, -100, 100, wxDefaultPosition, wxSize(FromDIP(200), -1));
         grid->Add(row.slider, 0, wxEXPAND);
         wxIntegerValidator<int> brightnessValidator;
         brightnessValidator.SetRange(-100, 100);
@@ -90,7 +99,12 @@ void ModelDimmingCurveDialog::AddValuesPage(const wxString& title, const wxStrin
         gammaValidator.SetRange(0.0, 50.0);
         gammaValidator.SetStyle(wxNUM_VAL_NO_TRAILING_ZEROES);
         row.gamma = new wxTextCtrl(page, wxID_ANY, "1.0", wxDefaultPosition, wxSize(FromDIP(56), -1), 0, gammaValidator);
+#ifdef __WXOSX__
+        // The frame is drawn just outside the field, where the page would cut it off.
+        grid->Add(row.gamma, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(3));
+#else
         grid->Add(row.gamma, 0, wxALIGN_CENTER_VERTICAL);
+#endif
 
         row.slider->Bind(wxEVT_SLIDER, [this, row](wxCommandEvent&) {
             row.brightness->SetValue(wxString::Format("%d", row.slider->GetValue()));
@@ -166,7 +180,7 @@ void ModelDimmingCurveDialog::Init(std::map<std::string, std::map<std::string, s
             }
         }
     }
-    UpdateCurves();
+    UpdateType();
 }
 
 void ModelDimmingCurveDialog::Update(std::map<std::string, std::map<std::string, std::string>>& dimmingInfo) {
@@ -190,16 +204,24 @@ void ModelDimmingCurveDialog::Update(std::map<std::string, std::map<std::string,
     }
 }
 
+bool ModelDimmingCurveDialog::IsRgb() const {
+    return _type->GetSelection() == RGB_VALUES || _type->GetSelection() == RGB_CURVE_FILES;
+}
+
+void ModelDimmingCurveDialog::UpdateType() {
+    const bool rgb = IsRgb();
+    _curves->Show(size_t(1), rgb);
+    _curves->Show(size_t(2), rgb);
+    _curveNames[0]->SetLabel(rgb ? _("Red") : _("All colors"));
+    _type->InvalidateBestSize();
+    GetSizer()->SetSizeHints(this);
+    Layout(); // two types can need the same window size
+    UpdateCurves();
+}
+
 void ModelDimmingCurveDialog::UpdateCurves() {
     const int type = _type->GetSelection();
-    const bool rgb = type == RGB_VALUES || type == RGB_CURVE_FILES;
-    if (_curvePanels[1]->IsShown() != rgb) {
-        _curves->Show(size_t(1), rgb);
-        _curves->Show(size_t(2), rgb);
-        Layout();
-    }
-    _curveNames[0]->SetLabel(rgb ? _("Red") : _("All colors"));
-
+    const bool rgb = IsRgb();
     for (int i = 0; i < (rgb ? 3 : 1); ++i) {
         DimmingCurve* curve;
         if (type == CURVE_FILE || type == RGB_CURVE_FILES) {

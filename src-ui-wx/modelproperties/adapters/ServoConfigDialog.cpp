@@ -20,7 +20,10 @@ ServoConfigDialog::ServoConfigDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Servo Setup")) {
     auto* page = new wxPanel(this);
     auto spin = [page]() {
-        return new wxSpinCtrl(page, wxID_ANY, "1", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 24, 1);
+        auto* ctrl = new wxSpinCtrl(page, wxID_ANY, "1", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 24, 1);
+        // Otherwise a control gets narrower when its range is made smaller.
+        ctrl->SetMinSize(ctrl->GetBestSize());
+        return ctrl;
     };
     SpinCtrl_NumServos = spin();
     SpinCtrl_NumStatic = spin();

@@ -28,6 +28,9 @@ AlignmentDialog::AlignmentDialog(wxWindow* parent) :
         _("Bottom left"), _("Bottom"), _("Bottom right")
     };
     auto* grid = new wxFlexGridSizer(3, 3, FromDIP(8), FromDIP(24));
+    for (int column = 0; column < 3; ++column) {
+        grid->AddGrowableCol(column);
+    }
     for (size_t i = 0; i < std::size(names); ++i) {
         _positions[i] = new wxRadioButton(this, wxID_ANY, names[i], wxDefaultPosition, wxDefaultSize, i == 0 ? wxRB_GROUP : 0);
         grid->Add(_positions[i]);
@@ -36,7 +39,7 @@ AlignmentDialog::AlignmentDialog(wxWindow* parent) :
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(text, 0, wxALL, FromDIP(12));
-    sizer->Add(grid, 0, wxALIGN_CENTER_HORIZONTAL | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    sizer->Add(grid, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
     sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     SetSizerAndFit(sizer);
     _positions[4]->SetFocus();

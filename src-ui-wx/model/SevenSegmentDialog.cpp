@@ -10,6 +10,7 @@
 
 #include "SevenSegmentDialog.h"
 
+#include <wx/bmpbndl.h>
 #include <wx/image.h>
 #include <wx/intl.h>
 #include <wx/panel.h>
@@ -23,8 +24,12 @@ SevenSegmentDialog::SevenSegmentDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("7 Segment Display")) {
     auto* page = new wxPanel(this);
     wxImage image(sevensegment);
-    image.Rescale(FromDIP(image.GetWidth()), FromDIP(image.GetHeight()), wxIMAGE_QUALITY_HIGH);
-    auto* picture = new wxStaticBitmap(page, wxID_ANY, wxBitmap(image));
+    wxBitmapBundle bitmaps(image);
+    if (const wxSize size = FromDIP(image.GetSize()); size != image.GetSize()) {
+        // From one size, wxWidgets only makes whole multiples.
+        bitmaps = wxBitmapBundle::FromBitmaps(wxBitmap(image), wxBitmap(image.Scale(size.x, size.y, wxIMAGE_QUALITY_HIGH)));
+    }
+    auto* picture = new wxStaticBitmap(page, wxID_ANY, bitmaps);
     CheckBox_Thousands = new wxCheckBox(page, wxID_ANY, _("Thousands: 0000 to 9000"));
     CheckBox_Hundreds = new wxCheckBox(page, wxID_ANY, _("Hundreds: 000 to 900"));
     CheckBox_Colon = new wxCheckBox(page, wxID_ANY, _("Colon"));

@@ -3546,24 +3546,31 @@ public:
         _nameAvailable(std::move(nameAvailable))
     {
         auto* sizer = new wxBoxSizer(wxVERTICAL);
+        const int margin = FromDIP(12);
+        const int gap = FromDIP(8);
         auto* nameSizer = new wxBoxSizer(wxHORIZONTAL);
-        nameSizer->Add(new wxStaticText(this, wxID_ANY, _("Name:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+        nameSizer->Add(new wxStaticText(this, wxID_ANY, _("Name:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
         _name = new wxTextCtrl(this, wxID_ANY, setName);
         nameSizer->Add(_name, 1, wxEXPAND);
-        sizer->Add(nameSizer, 0, wxEXPAND | wxALL, 8);
+        sizer->Add(nameSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
         sizer->Add(new wxStaticText(this, wxID_ANY,
                                     _("Checked models are members of this Set.\nCheck to add, uncheck to remove.")),
-                   0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+                   0, wxLEFT | wxRIGHT | wxTOP, margin);
+        sizer->AddSpacer(gap);
         _filter = new wxSearchCtrl(this, wxID_ANY);
         _filter->ShowCancelButton(true);
         _filter->SetDescriptiveText(_("Filter models"));
         _filter->SetToolTip(wxFilterQuery::Hint());
-        sizer->Add(_filter, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+        sizer->Add(_filter, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
+        sizer->AddSpacer(gap);
         _list = new wxCheckListBox(this, wxID_ANY);
-        sizer->Add(_list, 1, wxEXPAND | wxALL, 8);
-        sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
-        SetSizer(sizer);
-        SetSize(FromDIP(wxSize(450, 600)));
+        _list->SetMinSize(FromDIP(wxSize(300, 160)));
+        sizer->Add(_list, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
+        sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+        SetSizerAndFit(sizer);
+        wxSize size = FromDIP(wxSize(450, 600));
+        size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(size);
 
         _filter->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { Rebuild(); });
         _filter->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, [this](wxCommandEvent&) { _filter->Clear(); });
@@ -9452,6 +9459,7 @@ void LayoutPanel::ShowNodeLayout()
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel) return;
     wxString html = md->ChannelLayoutHtml(xlights->GetOutputManager(), IsDarkMode());
     ChannelLayoutDialog dialog(this);
+    dialog.SetTitle(wxString::Format(_("Node Layout - %s"), md->GetName()));
     dialog.SetHtmlSource(html);
     dialog.ShowModal();
 }

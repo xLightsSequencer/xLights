@@ -55,7 +55,7 @@ ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const w
     const int gap = FromDIP(8);
     auto* help = new wxStaticText(this, wxID_ANY, wxEmptyString);
     if (parseResult) {
-        help->SetLabelText(_("Ticked models are added to the preview you have open. Tick their preview as well to keep them in a preview with that name."));
+        help->SetLabelText(_("Checked models are added to the preview you have open. Check their preview as well to keep them in a preview with that name."));
     } else {
         help->SetLabelText(wxString::Format(_("%s could not be read."), filename));
         help->SetForegroundColour(RedOrLightRed());
@@ -106,7 +106,9 @@ ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const w
     CheckBox_IncludeEmptyModelGroups = new wxCheckBox(this, wxID_ANY, _("Include empty model groups"));
     sizer->Add(CheckBox_IncludeEmptyModelGroups, 0, wxLEFT | wxRIGHT, gap);
 
-    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+    auto* outer = new wxBoxSizer(wxVERTICAL);
+    outer->Add(sizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+    outer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
     Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
     Button_Ok->SetLabel(_("Import"));
     Bind(wxEVT_BUTTON, &ImportPreviewsModelsDialog::OnButton_OkClick, this, wxID_OK);
@@ -115,7 +117,7 @@ ImportPreviewsModelsDialog::ImportPreviewsModelsDialog(wxWindow* parent, const w
     PopulateTree();
     ValidateWindow();
 
-    SetSizerAndFit(sizer);
+    SetSizerAndFit(outer);
     wxSize size = FromDIP(wxSize(480, 620));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);

@@ -49,6 +49,9 @@ private:
     void AddFilesPage(const wxString& title, const wxString* names, wxFilePickerCtrl** files, int count);
     static void SetValues(const Values& values, std::map<std::string, std::string>& info);
     static void GetValues(const Values& values, std::map<std::string, std::string>& info);
+    bool IsRgb() const;
+    // Shows the curves of the chosen type and fits the window to it.
+    void UpdateType();
     void UpdateCurves();
 
     wxChoicebook* _type;

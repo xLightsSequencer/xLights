@@ -51,7 +51,7 @@ SubModelGenerateDialog::SubModelGenerateDialog(wxWindow* parent, int modelWidth,
     _type->SetSelection(0);
     _count = new wxSpinCtrl(page, wxID_ANY, "5", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 2, 100, 5);
     _name = new wxTextCtrl(page, wxID_ANY, "SubModel");
-    _result = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(340), -1), wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_MIDDLE);
+    _result = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(300), -1), wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_MIDDLE);
 
     PreferencesLayout layout(page);
     layout.AddRow(_("Split into"), _type);

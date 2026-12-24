@@ -123,7 +123,10 @@ void StartChannelDialog::UpdateModels() {
         }
     }
     _otherModel->Set(list);
-    _otherModel->SetStringSelection(selected);
+    if (!_otherModel->SetStringSelection(selected)) {
+        // macOS selects the first item of a new list by itself.
+        _otherModel->SetSelection(wxNOT_FOUND);
+    }
 }
 
 void StartChannelDialog::Set(const wxString& s, const ModelManager& models, const std::string& preview, Model* model) {
@@ -152,6 +155,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
     for (const auto& it : _outputManager->GetControllers()) {
         _controller->Append(it->GetName());
     }
+    _controller->SetSelection(wxNOT_FOUND);
 
     auto setStartFrom = [this](StartFrom startFrom) { _startFrom->SetSelection(static_cast<int>(startFrom)); };
 
@@ -272,13 +276,18 @@ void StartChannelDialog::ValidateWindow() {
             problem = what;
         }
     };
+    auto checkChannel = [&](const std::string& name, int channels) {
+        if (_channel->GetValue() > channels) {
+            problem = wxString::Format(wxPLURAL("Warning: %s has only %d channel.", "Warning: %s has only %d channels.", channels), name, channels);
+        }
+    };
 
     if (GetStartFrom() == StartFrom::CONTROLLER) {
         choose(_controller, _("No controllers are set up."), _("Choose a controller."));
         if (ok) {
             const auto* controller = _outputManager->GetController(_controller->GetStringSelection().ToStdString());
-            if (controller != nullptr && _channel->GetValue() > controller->GetChannels()) {
-                problem = wxString::Format(_("%s has only %d channels."), controller->GetName(), (int)controller->GetChannels());
+            if (controller != nullptr) {
+                checkChannel(controller->GetName(), (int)controller->GetChannels());
             }
         }
     } else if (GetStartFrom() == StartFrom::UNIVERSE) {
@@ -287,8 +296,8 @@ void StartChannelDialog::ValidateWindow() {
         choose(_otherModel, _("This preview has no other models."), _("Choose a model."));
         if (ok && _model != nullptr) {
             const auto* other = _model->GetModelManager()[_otherModel->GetStringSelection().ToStdString()];
-            if (other != nullptr && _channel->GetValue() > (long)other->GetChanCount()) {
-                problem = wxString::Format(_("%s has only %d channels."), other->GetName(), (int)other->GetChanCount());
+            if (other != nullptr) {
+                checkChannel(other->GetName(), (int)other->GetChanCount());
             }
         }
     }

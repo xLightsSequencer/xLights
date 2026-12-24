@@ -38,6 +38,7 @@ class PositionZoneDialog: public wxDialog
         // this dialog's modal session has fully ended (see the destructor).
         std::vector<DmxMovingHeadAdv*> _pendingExportNotifyTargets;
 
+        bool _valueRefused = false;
         wxGrid* Grid_Zones;
         wxButton* Button_DeleteZone;
         wxButton* Button_ExportZones;

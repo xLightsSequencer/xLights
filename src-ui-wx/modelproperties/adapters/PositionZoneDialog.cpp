@@ -58,13 +58,16 @@ PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<Posi
     addButton(_("Import Zones..."), &PositionZoneDialog::OnButton_ImportZonesClick);
     Button_ExportZones = addButton(_("Export Zones..."), &PositionZoneDialog::OnButton_ExportZonesClick);
     sizer->Add(buttons, 0, wxALL, gap);
-    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    auto* outer = new wxBoxSizer(wxVERTICAL);
+    outer->Add(sizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+    outer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
     Grid_Zones->Bind(wxEVT_GRID_CELL_CHANGED, &PositionZoneDialog::OnGrid_ZonesCellChanged, this);
     Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
-        // A value still being typed is not in the zones yet.
+        // A value still being typed is not in the zones yet, and may be refused.
+        _valueRefused = false;
         Grid_Zones->DisableCellEditControl();
-        event.Skip();
+        event.Skip(!_valueRefused);
     }, wxID_OK);
 
     // per-column spin editors with min/max ranges
@@ -86,7 +89,7 @@ PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<Posi
     }
     ZonesChanged();
 
-    SetSizerAndFit(sizer);
+    SetSizerAndFit(outer);
     wxSize size = FromDIP(wxSize(680, 420));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
@@ -375,6 +378,7 @@ void PositionZoneDialog::OnGrid_ZonesCellChanged(wxGridEvent& event)
     }
 
     if (!errMsg.empty()) {
+        _valueRefused = true;
         wxMessageBox(errMsg, "Invalid Value", wxOK | wxICON_WARNING, this);
         // revert the cell to the current stored value
         switch (col) {

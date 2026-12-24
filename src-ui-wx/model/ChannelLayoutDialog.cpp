@@ -62,8 +62,10 @@ ChannelLayoutDialog::ChannelLayoutDialog(wxWindow* parent) :
     HtmlWindow1->SetMinSize(FromDIP(wxSize(300, 200)));
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
-    sizer->Add(tools, 0, wxEXPAND | wxALL, gap);
-    sizer->Add(HtmlWindow1, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+    const int margin = FromDIP(12);
+    sizer->Add(tools, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->AddSpacer(gap);
+    sizer->Add(HtmlWindow1, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
     sizer->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxEXPAND | wxALL, gap);
     SetSizerAndFit(sizer);
     SetAffirmativeId(wxID_CLOSE);

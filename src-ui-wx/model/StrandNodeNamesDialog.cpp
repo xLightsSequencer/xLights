@@ -184,7 +184,7 @@ wxString StrandNodeNamesDialog::CheckNames(wxGrid* grid, const wxString& what) {
             wrong[i] = true;
             wrong[first->second] = true;
             if (problem.empty()) {
-                problem = wxString::Format(_("%s %d and %d have the same name."), what, first->second + 1, i + 1);
+                problem = wxString::Format(_("%s %d and %s %d have the same name."), what, first->second + 1, what.Lower(), i + 1);
             }
         }
     }
