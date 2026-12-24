@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
+                                 next one, doubling in size until the iPad ran out of storage (#7760)
 
 2026.24  December 24, 2026
 
