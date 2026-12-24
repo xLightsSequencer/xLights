@@ -154,6 +154,7 @@ static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
 static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
+static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -163,8 +164,6 @@ static inline handles::Modifier ModsFromEvent(const wxKeyboardState& event) {
     if (event.ControlDown()) mods = mods | handles::Modifier::Control;
     return mods;
 }
-// Left-panel target width is computed dynamically in UpdateLayoutSplitter() as
-// 18% of the splitter width (floor kMinPaneWidth) so it scales with screen resolution.
 
 // Custom AUI dock art to draw a modern, clean, subtle gripper instead of cluttered dots.
 class LayoutDockArt : public wxAuiDefaultDockArt {
@@ -999,10 +998,25 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         if (objPage >= 0) Notebook_Objects->RemovePage(objPage);
     }
 
+    // Whatever size the window gets, the preview takes the difference.
+    SplitterWindow2->SetSashGravity(0.0);
     if (sp != -1) {
-        SplitterWindow2->SetSashGravity(0.0);
         SplitterWindow2->SetSashPosition(sp);
+    } else {
+        _defaultSash = true;
     }
+    // The splitter has no real size yet, so the default is applied as it gets one.
+    SplitterWindow2->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (_defaultSash && SplitterWindow2->IsSplit()) {
+            SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth(), false);
+        }
+    });
+    // Only sent while the user drags the sash.
+    SplitterWindow2->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, [this](wxSplitterEvent& event) {
+        event.Skip();
+        _defaultSash = false;
+    });
     // Replace ModelSplitter with an AUI-managed container.
     wxSizer* lps = LeftPanel->GetSizer();
 
@@ -1053,7 +1067,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
     FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
-    int listHeight = (msp > 0) ? msp : kListHeightFallback;
+    int listHeight = (msp > 0) ? msp : FromDIP(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
         .Caption("")
@@ -1847,7 +1861,7 @@ void LayoutPanel::ClearSelectedModelGroup()
     if (model_grp_panel != nullptr) model_grp_panel->UpdatePanel("");
 }
 
-void LayoutPanel::resetPropertyGrid() {
+void LayoutPanel::resetPropertyGrid(bool showBackground) {
     spdlog::debug("        resetPropertyGrid.");
 
     // On the Controllers page the equivalent refresh is the controller pane -
@@ -1856,6 +1870,11 @@ void LayoutPanel::resetPropertyGrid() {
         if (controllers_panel != nullptr) {
             controllers_panel->UpdateControllerProperties();
         }
+        return;
+    }
+
+    if (selectedBaseObject == nullptr && showBackground) {
+        showBackgroundProperties();
         return;
     }
 
@@ -2025,6 +2044,11 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
         if (w < 20) {
             w = 150;
         }
+#ifdef __WXOSX__
+        // The automatic width leaves out the gap beside the icon and the sort
+        // arrow, which shortens the longest name, or the heading of an empty list.
+        w += tree->FromDIP(24);
+#endif
         tree->SetColumnWidth(0, w);
     }
     tree->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
@@ -10290,6 +10314,10 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         //event during creation
         return;
     }
+    if (_defaultSash) {
+        // moved by a window that got smaller, not by the user
+        return;
+    }
     auto* config = GetXLightsConfig();
     config->Write("LayoutMainSplitterSash", event.GetSashPosition());
 }
@@ -13291,17 +13319,15 @@ void LayoutPanel::ResetToDefaults() {
         .MinSize(0, kPaneMinHeight));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
-    // Also discard any saved sash position so the default 18% width is used on the
+    // Also discard any saved sash position so the default width is used on the
     // next float/dock cycle (UpdateLayoutSplitter reads _savedSashPos).
     _savedSashPos = -1;
     UpdateLayoutSplitter();
     layout_mgr->Update();
 
-    // Reset the vertical sash to the default 18% position with proportional
-    // gravity (same behaviour as first launch with no saved config).
-    int targetW = LeftPanelMinWidth();
-    SplitterWindow2->SetSashGravity(0.5);
-    SplitterWindow2->SetSashPosition(targetW);
+    // Same as a first launch with no saved config.
+    _defaultSash = true;
+    SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
     SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
 
     // Clear saved state so the defaults persist across restarts.
@@ -13415,9 +13441,13 @@ wxString LayoutPanel::GetLayoutPerspective() {
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     if (layout_mgr == nullptr || perspective.empty()) return;
 
+    // The title names what the pane shows now, not what it showed when the
+    // perspective was saved.
+    const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
     if (!layout_mgr->LoadPerspective(perspective, false)) {
         return;
     }
+    layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);
     _savedFloatingPerspective.clear();
     ReapplyPaneAttributes();
     DockPanesOnMissingDisplays();
@@ -13469,10 +13499,10 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
-int LayoutPanel::LeftPanelMinWidth() const
+int LayoutPanel::LeftPanelDefaultWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(totalW * 18 / 100, kMinPaneWidth);
+    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), kMinPaneWidth);
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13501,11 +13531,11 @@ void LayoutPanel::UpdateLayoutSplitter() {
             if (modelPreview) modelPreview->Refresh();
         }
     } else {
-        // Target width: 18% of splitter width, floor kMinPaneWidth.  This is where the
+        // Target width: LeftPanelDefaultWidth().  This is where the
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelMinWidth();
+        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
@@ -13962,7 +13992,7 @@ void LayoutPanel::HandleSelectionChanged() {
     ActiveModelTree()->GetSelections(selectedItems);
 
     UnSelectAllModels(false);
-    resetPropertyGrid();
+    resetPropertyGrid(false); // filled for the new selection below
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::HandleSelectionChanged after reset of property grid {}ms", sw.Time());

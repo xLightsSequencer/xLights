@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          Layout: on a new installation and after Reset to Defaults the model
+                                 list no longer takes half of the window, also after a restart
+    -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
 
 2026.24  December 24, 2026
 

@@ -195,11 +195,12 @@ class LayoutPanel: public wxPanel
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
         int _savedSashPos = -1;
+        bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();
         void ReapplyPaneAttributes();
         void DockPanesOnMissingDisplays();
-        int LeftPanelMinWidth() const; // 18% of splitter width, floor kMinPaneWidth
+        int LeftPanelDefaultWidth() const;
 		wxTreeListCtrl* TreeListViewModels = nullptr;
         wxDataViewModel* TreeListMiewInternalModel = nullptr;
         wxTreeListCtrl* TreeListViewGroups = nullptr;
@@ -504,7 +505,8 @@ class LayoutPanel: public wxPanel
         void ReloadModelList();
         void refreshModelList();
         void refreshObjectList();
-        void resetPropertyGrid();
+        // With nothing selected it shows the background properties, unless told not to.
+        void resetPropertyGrid(bool showBackground = true);
         void updatePropertyGrid();
         void ClearSelectedModelGroup();
 
