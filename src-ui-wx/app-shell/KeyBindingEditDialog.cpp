@@ -397,7 +397,9 @@ void KeyBindingEditDialog::ShowProblem(const KeyBinding* binding) {
             }
         }
         if (binding->GetType() == "PRESET" && Choice_Preset->IsEmpty()) {
-            problem = _("There are no effect presets yet. Save one in the Presets panel of the sequencer first.");
+            problem = _("There are no effect presets yet. Save one in the Effect Presets panel of the sequencer first.");
+        } else if (binding->GetType() == "PRESET" && Choice_Preset->GetSelection() == wxNOT_FOUND) {
+            problem = _("Choose a preset, or this shortcut does nothing.");
         } else if (binding->GetType() == "APPLYSETTING" && binding->GetEffectString().empty()) {
             problem = _("Enter at least one setting, or this shortcut is not kept.");
         }
