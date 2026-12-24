@@ -276,7 +276,7 @@ TEST_CASE("Vendor catalog Model categories", "[impexp2][catalog]") {
 TEST_CASE("Vendor catalog Model description layout", "[impexp2][catalog]") {
     auto doc = Parse(ModelXml("<name>Tree</name><type>Mega</type><width>30cm</width><pixelcount>100</pixelcount><notes>Note</notes>"));
     Model m(doc.document_element(), nullptr);
-    CHECK(m.GetDescription() == Pad("Name:") + "Tree\n\n" + Pad("Type:") + "Mega\n" + Pad("Width:") + "30cm\n" + Pad("Pixel Count:") + "100\n\nNote\n");
+    CHECK(m.GetDescription() == "Name: Tree\n\nType: Mega\nWidth: 30cm\nPixel count: 100\n\nNote\n");
 }
 
 TEST_CASE("Vendor catalog wiring description combines model and wiring", "[impexp2][catalog]") {
@@ -284,7 +284,7 @@ TEST_CASE("Vendor catalog wiring description combines model and wiring", "[impex
     Model m(doc.document_element(), nullptr);
     REQUIRE(m._wiring.size() == 2);
     auto d1 = m._wiring.front()->GetDescription();
-    CHECK(d1.find(Pad("Name:") + "Tree") == 0);
+    CHECK(d1.find("Name: Tree") == 0);
     CHECK(d1.find("Wiring Option: Option A\n\nWire it up") != std::string::npos);
     auto d2 = m._wiring.back()->GetDescription();
     CHECK(d2.find("Wiring Option") == std::string::npos);
@@ -394,7 +394,7 @@ TEST_CASE("Vendor catalog suppressed vendor only has a name", "[impexp2][catalog
     CHECK(v._name == "Hidden");
     CHECK(v._models.empty());
     CHECK(v._maxModels == -1);
-    CHECK(v.GetDescription() == "Name:    Hidden\n\n");
+    CHECK(v.GetDescription() == "Name: Hidden\n\n");
 }
 
 TEST_CASE("Vendor catalog model count limit", "[impexp2][catalog]") {
@@ -453,7 +453,7 @@ TEST_CASE("Vendor catalog models inside the vendor element are ignored", "[impex
 TEST_CASE("Vendor catalog description", "[impexp2][catalog]") {
     auto doc = Parse(Inv("<vendor><name>Acme</name><contact>Bob</contact><phone>1</phone><email>e</email><twitter>t</twitter><notes>N</notes><website>w</website></vendor>"));
     vendor_catalog::Vendor v(doc, -1);
-    CHECK(v.GetDescription() == "Name:    Acme\n\nContact: Bob\nPhone:   1\nEmail:   e\nTwitter: t\n\nN\n");
+    CHECK(v.GetDescription() == "Name: Acme\n\nContact: Bob\nPhone: 1\nEmail: e\nTwitter: t\n\nN\n");
 }
 
 TEST_CASE("Vendor catalog large inventory", "[impexp2][catalog]") {

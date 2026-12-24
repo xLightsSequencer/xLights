@@ -110,29 +110,22 @@ std::string MSLSequenceLyric::GetType() const
 	}
 }
 
-std::string MSLSequenceLyric::PadTitle(std::string t) const
-{
-	std::string res = t;
-	while (res.size() < 18) res += " ";
-	return res;
-}
-
 std::string MSLSequenceLyric::GetDescription() const
 {
 	std::string desc;
 
 	if (_title != "")
 	{
-		desc += PadTitle("Song:") + _title + "\n\n";
+		desc += "Song: " + _title + "\n\n";
 	}
 	if (_artist != "")
 	{
-		desc += PadTitle("Artist:") + _artist + "\n\n";
+		desc += "Artist: " + _artist + "\n\n";
 	}
-	desc += PadTitle("Type:") + GetType() + "\n";
+	desc += "Type: " + GetType() + "\n";
 	if (_creator != "")
 	{
-		desc += PadTitle("Creator:") + _creator + "\n";
+		desc += "Creator: " + _creator + "\n";
 	}
 	if (_notes != "")
 	{
@@ -165,7 +158,7 @@ std::string MSLSequenceLyric::Download(std::string folder)
 		FileCacheItem::DownloadURL(_download.BuildURI().ToStdString(), _downloadFile.GetFullPath().ToStdString());
 	}
 
-	return _downloadFile.GetFullPath().ToStdString();
+	return _downloadFile.FileExists() ? _downloadFile.GetFullPath().ToStdString() : std::string();
 }
 
 std::list<MSLSequenceLyric*> MSLVendor::GetSequenceLyricsForCategory(std::string categoryId)
@@ -198,36 +191,29 @@ std::list<MSLSequenceLyric*> MSLVendor::GetSequenceLyrics(std::string hash)
 	return res;
 }
 
-std::string MSLVendor::PadTitle(std::string t) const
-{
-	std::string res = t;
-	while (res.size() < 9) res += " ";
-	return res;
-}
-
 std::string MSLVendor::GetDescription() const
 {
 	std::string desc;
 
 	if (_name != "")
 	{
-		desc += PadTitle("Name:") + _name + "\n\n";
+		desc += "Name: " + _name + "\n\n";
 	}
 	if (_contact != "")
 	{
-		desc += PadTitle("Contact:") + _contact + "\n";
+		desc += "Contact: " + _contact + "\n";
 	}
 	if (_phone != "")
 	{
-		desc += PadTitle("Phone:") + _phone + "\n";
+		desc += "Phone: " + _phone + "\n";
 	}
 	if (_email != "")
 	{
-		desc += PadTitle("Email:") + _email + "\n";
+		desc += "Email: " + _email + "\n";
 	}
 	if (_twitter != "")
 	{
-		desc += PadTitle("Twitter:") + _twitter + "\n";
+		desc += "Twitter: " + _twitter + "\n";
 	}
 	if (_notes != "")
 	{

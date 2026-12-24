@@ -158,6 +158,7 @@ private:
     xLightsFrame* _xlFrame = nullptr;
     std::string _showDirectory;
     std::optional<MediaType> _filterType;
+    bool _singleSelect = false;
 
     wxDataViewCtrl* _mediaTree = nullptr;
     wxObjectDataPtr<MediaViewModel> _model;
@@ -177,6 +178,7 @@ private:
     // Animated preview
     void OnPreviewTimer(wxTimerEvent& event);
     void ShowPreviewFrame(size_t index);
+    void SetPreviewBitmap(const wxBitmap& bitmap);
     wxTimer _previewTimer;
     std::vector<std::shared_ptr<xlImage>> _previewFrames;
     std::vector<long> _previewFrameTimes;

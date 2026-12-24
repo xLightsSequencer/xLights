@@ -29,12 +29,19 @@
 //
 // You also need a xxx.png file to preview the face ... this is typically the xxx_AI_EO.png file renamed
 
-//(*InternalHeaders(MatrixFaceDownloadDialog)
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/display.h>
+#include <wx/generic/statbmpg.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include <wx/msgdlg.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/splitter.h>
+#include <wx/srchctrl.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/utils.h>
 #include <wx/stopwatch.h>
 #include "CachedFileDownloader.h"
 #include <wx/log.h>
@@ -184,48 +191,41 @@ public:
         return false;
     }
 
-    std::string PadTitle(std::string t) const
-    {
-        std::string res = t;
-        while (res.size() < 18) res += " ";
-        return res;
-    }
-
     std::string GetDescription() const
     {
         std::string desc;
 
         if (_name != "")
         {
-            desc += PadTitle("Name:") + _name + "\n\n";
+            desc += "Name: " + _name + "\n\n";
         }
         if (_description != "")
         {
-            desc += PadTitle("Description:") + _description + "\n\n";
+            desc += "Description: " + _description + "\n\n";
         }
         if (_artist != "")
         {
-            desc += PadTitle("Artist:") + _artist + "\n\n";
+            desc += "Artist: " + _artist + "\n\n";
         }
         if (_copyright != "")
         {
-            desc += PadTitle("Copyright:") + _copyright + "\n\n";
+            desc += "Copyright: " + _copyright + "\n\n";
         }
 		if (_width > 0)
 		{
-			desc += PadTitle("Width:") + wxString::Format("%d", _width) + "\n";
+			desc += "Width: " + wxString::Format("%d", _width) + "\n";
 		}
 		if (_height > 0)
 		{
-			desc += PadTitle("Height:") + wxString::Format("%d", _height) + "\n";
+			desc += "Height: " + wxString::Format("%d", _height) + "\n";
 		}
 		if (_minwidth > 0)
 		{
-			desc += PadTitle("Minimum Width:") + wxString::Format("%d", _minwidth) + "\n";
+			desc += "Minimum width: " + wxString::Format("%d", _minwidth) + "\n";
 		}
 		if (_minheight > 0)
 		{
-			desc += PadTitle("Minimum Height:") + wxString::Format("%d", _minheight) + "\n";
+			desc += "Minimum height: " + wxString::Format("%d", _minheight) + "\n";
 		}
         if (_notes != "")
         {
@@ -342,88 +342,73 @@ private:
     MFace * _face;
 };
 
-//(*IdInit(MatrixFaceDownloadDialog)
-const long MatrixFaceDownloadDialog::ID_TREECTRL1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_CHECKBOX1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_SEARCHCTRL_FACES = wxNewId();
-const long MatrixFaceDownloadDialog::ID_PANEL3 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_STATICBITMAP1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_TEXTCTRL1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_BUTTON1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_PANEL1 = wxNewId();
-const long MatrixFaceDownloadDialog::ID_SPLITTERWINDOW1 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(MatrixFaceDownloadDialog,wxDialog)
-	//(*EventTable(MatrixFaceDownloadDialog)
-	//*)
-END_EVENT_TABLE()
-
-MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent, wxWindowID id,const wxPoint& pos,const wxSize& size)
+MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Download a Matrix Face"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-    _width = -1;
-    _height = -1;
+    const int gap = FromDIP(10);
+    const int small = FromDIP(5);
 
-	//(*Initialize(MatrixFaceDownloadDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(220));
 
-	Create(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	SetClientSize(wxSize(800,600));
-	SetMinSize(wxSize(800,400));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
-	SplitterWindow1->SetMinimumPaneSize(10);
-	SplitterWindow1->SetSashGravity(0.5);
-	Panel3 = new wxPanel(SplitterWindow1, ID_PANEL3, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL3"));
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	FlexGridSizer2->AddGrowableRow(0);
-	TreeCtrl_Navigator = new wxTreeCtrl(Panel3, ID_TREECTRL1, wxDefaultPosition, wxSize(200,-1), wxTR_FULL_ROW_HIGHLIGHT|wxTR_HIDE_ROOT|wxTR_ROW_LINES|wxTR_SINGLE|wxTR_DEFAULT_STYLE|wxVSCROLL|wxHSCROLL, wxDefaultValidator, _T("ID_TREECTRL1"));
-	FlexGridSizer2->Add(TreeCtrl_Navigator, 1, wxALL|wxEXPAND, 5);
-	CheckBox_FilterUnsuitable = new wxCheckBox(Panel3, ID_CHECKBOX1, _("Filter Unsuitable Faces"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_FilterUnsuitable->SetValue(true);
-	FlexGridSizer2->Add(CheckBox_FilterUnsuitable, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SearchCtrlFaces = new wxSearchCtrl(Panel3, ID_SEARCHCTRL_FACES, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SEARCHCTRL_FACES"));
-	FlexGridSizer2->Add(SearchCtrlFaces, 1, wxALL|wxEXPAND, 5);
-	Panel3->SetSizer(FlexGridSizer2);
-	Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-	FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer3->AddGrowableCol(0);
-	FlexGridSizer3->AddGrowableRow(0);
-	StaticBitmap_FaceImage = new wxStaticBitmap(Panel1, ID_STATICBITMAP1, wxNullBitmap, wxDefaultPosition, wxSize(256,128), 0, _T("ID_STATICBITMAP1"));
-	StaticBitmap_FaceImage->SetMinSize(wxSize(256,128));
-	FlexGridSizer3->Add(StaticBitmap_FaceImage, 1, wxALL|wxEXPAND, 5);
-	TextCtrl_FaceDetails = new wxTextCtrl(Panel1, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxSize(-1,170), wxTE_MULTILINE|wxTE_READONLY|wxTE_LEFT, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer3->Add(TextCtrl_FaceDetails, 1, wxALL|wxEXPAND, 5);
-	Button_InsertFace = new wxButton(Panel1, ID_BUTTON1, _("Insert Face"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer3->Add(Button_InsertFace, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Panel1->SetSizer(FlexGridSizer3);
-	SplitterWindow1->SplitVertically(Panel3, Panel1);
-	FlexGridSizer1->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizer1);
-	Layout();
+    Panel3 = new wxPanel(SplitterWindow1);
+    SearchCtrlFaces = new wxSearchCtrl(Panel3, wxID_ANY);
+    SearchCtrlFaces->SetDescriptiveText(_("Search faces"));
+    SearchCtrlFaces->ShowCancelButton(true);
+    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_SINGLE | wxTR_DEFAULT_STYLE);
+    CheckBox_FilterUnsuitable = new wxCheckBox(Panel3, wxID_ANY, _("Only faces that fit this matrix"));
+    CheckBox_FilterUnsuitable->SetValue(true);
+    auto* left = new wxBoxSizer(wxVERTICAL);
+    left->Add(SearchCtrlFaces, 0, wxEXPAND | wxRIGHT | wxBOTTOM, small);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, small);
+    left->Add(CheckBox_FilterUnsuitable, 0, wxTOP, gap);
+    Panel3->SetSizer(left);
 
-	Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_ITEM_ACTIVATED, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorItemActivated);
-	Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_SEL_CHANGED, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged);
-	Connect(ID_CHECKBOX1, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnCheckBox_FilterUnsuitableClick);
-	Connect(ID_SEARCHCTRL_FACES, wxEVT_COMMAND_TEXT_ENTER, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnSearchCtrlFacesTextEnter);
-	Connect(ID_SEARCHCTRL_FACES, wxEVT_COMMAND_SEARCHCTRL_SEARCH_BTN, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnSearchCtrlFacesSearchClicked);
-	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnButton_InsertFaceClick);
-	Connect(wxID_ANY, wxEVT_CLOSE_WINDOW, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnClose);
-	Connect(wxEVT_SIZE, (wxObjectEventFunction)&MatrixFaceDownloadDialog::OnResize);
-	//*)
+    Panel1 = new wxPanel(SplitterWindow1);
+    StaticText_Hint = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
+    StaticBitmap_FaceImage = new wxGenericStaticBitmap(Panel1, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
+    StaticBitmap_FaceImage->SetScaleMode(wxStaticBitmapBase::Scale_AspectFit);
+    StaticBitmap_FaceImage->SetMinSize(FromDIP(wxSize(160, 80)));
+    TextCtrl_FaceDetails = new wxTextCtrl(Panel1, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrl_FaceDetails->SetMinSize(FromDIP(wxSize(160, 80)));
+    auto* right = new wxBoxSizer(wxVERTICAL);
+    right->Add(StaticText_Hint, 0, wxLEFT, small);
+    right->Add(StaticBitmap_FaceImage, 3, wxEXPAND | wxLEFT | wxBOTTOM, small);
+    right->Add(TextCtrl_FaceDetails, 2, wxEXPAND | wxLEFT, small);
+    Panel1->SetSizer(right);
+    SplitterWindow1->SplitVertically(Panel3, Panel1);
 
-    SetSize(800, 600);
+    auto* buttons = new wxStdDialogButtonSizer();
+    Button_InsertFace = new wxButton(this, wxID_OK, _("Insert Face"));
+    Button_InsertFace->SetDefault();
+    buttons->AddButton(Button_InsertFace);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(SplitterWindow1, 1, wxEXPAND | wxALL, gap);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(sizer);
+
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_ITEM_ACTIVATED, &MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorItemActivated, this);
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
+    CheckBox_FilterUnsuitable->Bind(wxEVT_CHECKBOX, &MatrixFaceDownloadDialog::OnFilterChanged, this);
+    SearchCtrlFaces->Bind(wxEVT_TEXT, &MatrixFaceDownloadDialog::OnFilterChanged, this);
+    Button_InsertFace->Bind(wxEVT_BUTTON, &MatrixFaceDownloadDialog::OnButton_InsertFaceClick, this);
 
     spdlog::debug("File cache size: {}", GetCache().size());
 
-    PopulateFacePanel((MFace*)nullptr);
-
+    PopulateFacePanel(nullptr);
     ValidateWindow();
+
+    SetMinSize(FromDIP(wxSize(500, 360)));
+    wxSize size = FromDIP(wxSize(760, 540));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    Layout();
+    SplitterWindow1->SetSashPosition(FromDIP(300));
+    CenterOnParent();
+    SearchCtrlFaces->SetFocus();
 }
 
 bool MatrixFaceDownloadDialog::DlgInit(int width, int height)
@@ -486,15 +471,7 @@ bool MatrixFaceDownloadDialog::LoadTree()
         {
             if (::Lower(v.name()) == "face")
             {
-                MFace* f = new MFace(v);
-                if (!CheckBox_FilterUnsuitable->IsChecked() || f->IsMinimumSizeOK(_width, _height))
-                {
-                    _faces.push_back(f);
-                }
-                else
-                {
-                    delete f;
-                }
+                _faces.push_back(new MFace(v));
             }
 			else if (::Lower(v.name()) == "categories")
 			{
@@ -514,8 +491,7 @@ bool MatrixFaceDownloadDialog::LoadTree()
         delete vd;
     }
 
-    wxTreeItemId root = TreeCtrl_Navigator->AddRoot("Faces");
-	AddHierachy(root, _categories);
+    FillTree();
 
     if (_faces.size() == 0)
     {
@@ -526,6 +502,29 @@ bool MatrixFaceDownloadDialog::LoadTree()
     return true;
 }
 
+void MatrixFaceDownloadDialog::FillTree()
+{
+    _filling = true;
+    TreeCtrl_Navigator->Freeze();
+    TreeCtrl_Navigator->DeleteAllItems();
+    AddHierachy(TreeCtrl_Navigator->AddRoot("Faces"), _categories);
+    if (!SearchCtrlFaces->IsEmpty())
+    {
+        TreeCtrl_Navigator->ExpandAll();
+    }
+    TreeCtrl_Navigator->Thaw();
+    _filling = false;
+
+    PopulateFacePanel(nullptr);
+    ValidateWindow();
+}
+
+bool MatrixFaceDownloadDialog::IsFaceWanted(const MFace* face) const
+{
+    return (!CheckBox_FilterUnsuitable->IsChecked() || face->IsMinimumSizeOK(_width, _height)) &&
+        wxFilterQuery(SearchCtrlFaces->GetValue()).Matches(face->_name);
+}
+
 void MatrixFaceDownloadDialog::AddHierachy(wxTreeItemId id, std::list<MFaceCategory*> categories)
 {
     for (auto it = categories.begin(); it != categories.end(); ++it)
@@ -534,6 +533,10 @@ void MatrixFaceDownloadDialog::AddHierachy(wxTreeItemId id, std::list<MFaceCateg
         AddHierachy(tid, (*it)->_categories);
         TreeCtrl_Navigator->Expand(tid);
         AddFaces(tid, (*it)->_id);
+        if (!TreeCtrl_Navigator->HasChildren(tid))
+        {
+            TreeCtrl_Navigator->Delete(tid);
+        }
     }
 }
 
@@ -549,9 +552,6 @@ void MatrixFaceDownloadDialog::AddFaces(wxTreeItemId v, std::string categoryId)
 
 MatrixFaceDownloadDialog::~MatrixFaceDownloadDialog()
 {
-	//(*Destroy(MatrixFaceDownloadDialog)
-	//*)
-
     GetCache().Save();
 
     while (_faces.size() > 0)
@@ -567,32 +567,56 @@ MatrixFaceDownloadDialog::~MatrixFaceDownloadDialog()
     }
 }
 
+MFace* MatrixFaceDownloadDialog::GetSelectedFace() const
+{
+    const wxTreeItemId selected = TreeCtrl_Navigator->GetSelection();
+    auto* data = selected.IsOk() ? dynamic_cast<MFaceTreeItemData*>(TreeCtrl_Navigator->GetItemData(selected)) : nullptr;
+    return data == nullptr ? nullptr : data->GetFace();
+}
+
+void MatrixFaceDownloadDialog::InsertSelectedFace()
+{
+    MFace* face = GetSelectedFace();
+    if (face == nullptr)
+    {
+        return;
+    }
+    {
+        wxBusyCursor busy;
+        face->DownloadFace();
+    }
+    if (!FileExists(face->_faceFile))
+    {
+        wxMessageBox(_("This face could not be downloaded. Try again later or choose another one."), _("Download a Matrix Face"), wxOK | wxICON_WARNING, this);
+        return;
+    }
+    _faceFile = face->_faceFile.GetFullPath();
+    EndDialog(wxID_OK);
+}
+
 void MatrixFaceDownloadDialog::OnButton_InsertFaceClick(wxCommandEvent& event)
 {
-    if (TreeCtrl_Navigator->GetSelection().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(TreeCtrl_Navigator->GetSelection());
-
-        if (tid != nullptr && ((FaceBaseTreeItemData*)tid)->GetType() == "Face")
-        {
-            ((MFaceTreeItemData*)tid)->GetFace()->DownloadFace();
-            _faceFile = ((MFaceTreeItemData*)tid)->GetFace()->_faceFile.GetFullPath();
-        }
-    }
-
-    EndDialog(wxID_OK);
+    InsertSelectedFace();
 }
 
 void MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event)
 {
     ValidateWindow();
+    if (Button_InsertFace->IsEnabled())
+    {
+        InsertSelectedFace();
+    }
+    else
+    {
+        event.Skip();
+    }
 }
 
 void MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
 {
     static bool busy = false;
 
-    if (busy)
+    if (busy || _filling)
     {
         return;
     }
@@ -647,41 +671,16 @@ void MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent&
 
 void MatrixFaceDownloadDialog::ValidateWindow()
 {
-    if (TreeCtrl_Navigator->GetSelection().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(TreeCtrl_Navigator->GetSelection());
-
-        if (tid != nullptr)
-        {
-            std::string type = ((FaceBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Face")
-            {
-                Button_InsertFace->Enable();
-            }
-            else
-            {
-                Button_InsertFace->Disable();
-            }
-        }
-    }
-    else
-    {
-        Button_InsertFace->Disable();
-    }
+    const MFace* face = GetSelectedFace();
+    Button_InsertFace->Enable(face != nullptr && face->_faceLink.BuildURI() != "");
 }
 
-void MatrixFaceDownloadDialog::LoadImage(wxStaticBitmap* sb, wxImage* image) const
+void MatrixFaceDownloadDialog::LoadImage(wxGenericStaticBitmap* sb, wxImage* image) const
 {
     if (image->GetWidth() == 0 || image->GetHeight() == 0) return;
 
-    wxImage disp = image->Copy();
-
-    float x = (float)sb->GetSize().GetWidth() / (float)disp.GetWidth();
-    float y = (float)sb->GetSize().GetHeight() / (float)disp.GetHeight();
-    float scale = std::min(x, y);
-
-    sb->SetBitmap(disp.Rescale((float)disp.GetWidth() * scale, (float)disp.GetHeight() * scale));
+    sb->SetBitmap(wxBitmap(*image));
+    sb->GetParent()->Layout();
 }
 
 std::list<MFace*> MatrixFaceDownloadDialog::GetFaces(const std::string& categoryId)
@@ -690,7 +689,7 @@ std::list<MFace*> MatrixFaceDownloadDialog::GetFaces(const std::string& category
 
     for (auto it = _faces.begin(); it != _faces.end(); ++it)
     {
-        if ((*it)->InCategory(categoryId))
+        if ((*it)->InCategory(categoryId) && IsFaceWanted(*it))
         {
             res.push_back(*it);
         }
@@ -699,147 +698,36 @@ std::list<MFace*> MatrixFaceDownloadDialog::GetFaces(const std::string& category
     return res;
 }
 
-void MatrixFaceDownloadDialog::LoadFaceImage(wxFileName imageFile)
-{
-    if (FileExists(imageFile))
-    {
-        _faceImage.LoadFile(imageFile.GetFullPath());
-        if (_faceImage.IsOk())
-        {
-            LoadImage(StaticBitmap_FaceImage, &_faceImage);
-        }
-    }
-}
-
 void MatrixFaceDownloadDialog::PopulateFacePanel(MFace* face)
 {
     wxLogNull logNo; //kludge: avoid log dialog
+    StaticText_Hint->Show(face == nullptr);
     if (face == nullptr)
     {
+        const bool nothingFound = !_faces.empty() && TreeCtrl_Navigator->GetCount() <= 1;
+        StaticText_Hint->SetLabel(nothingFound ? _("No faces found. Change the search or show faces of every size.") : _("Choose a face to see it here."));
         StaticBitmap_FaceImage->Hide();
         TextCtrl_FaceDetails->Hide();
+        Panel1->Layout();
         return;
     }
 
     face->DownloadImages();
-    if (FileExists(face->_imageFile))
+    const bool hasImage = FileExists(face->_imageFile) && _faceImage.LoadFile(face->_imageFile.GetFullPath());
+    StaticBitmap_FaceImage->Show(hasImage);
+    if (hasImage)
     {
-        StaticBitmap_FaceImage->Show();
-        LoadFaceImage(face->_imageFile);
-    }
-    else
-    {
-        StaticBitmap_FaceImage->Hide();
+        LoadImage(StaticBitmap_FaceImage, &_faceImage);
     }
 
     TextCtrl_FaceDetails->Show();
     TextCtrl_FaceDetails->SetValue(face->GetDescription());
 
-    if (face->_faceLink.BuildURI() == "")
-    {
-        Button_InsertFace->Hide();
-    }
-    else
-    {
-        Button_InsertFace->Show();
-    }
-
     Panel1->Layout();
-}
-
-void MatrixFaceDownloadDialog::OnClose(wxCloseEvent& event)
-{
-    EndDialog(wxID_CLOSE);
-}
-
-void MatrixFaceDownloadDialog::OnResize(wxSizeEvent& event)
-{
-    wxDialog::OnSize(event);
-
-	if (StaticBitmap_FaceImage->IsShown() && _faceImage.IsOk())
-	{
-		if (_faceImage.GetSize() != StaticBitmap_FaceImage->GetSize())
-		{
-			LoadImage(StaticBitmap_FaceImage, &_faceImage);
-		}
-	}
-
     Panel1->Refresh();
 }
 
-void MatrixFaceDownloadDialog::OnCheckBox_FilterUnsuitableClick(wxCommandEvent& event)
+void MatrixFaceDownloadDialog::OnFilterChanged(wxCommandEvent& event)
 {
-    LoadTree();
-    ValidateWindow();
-}
-
-void MatrixFaceDownloadDialog::OnSearchCtrlFacesSearchClicked(wxCommandEvent& event)
-{
-    // cant search if tree is empty
-    if (TreeCtrl_Navigator->GetChildrenCount(TreeCtrl_Navigator->GetRootItem()) == 0) {
-        wxBell();
-        return;
-    }
-
-    wxFilterQuery const searchQuery(SearchCtrlFaces->GetValue());
-    wxTreeItemId current = TreeCtrl_Navigator->GetSelection();
-    if (!current.IsOk() ) {
-        current = TreeCtrl_Navigator->GetRootItem();
-    }
-
-    wxTreeItemId start = current;
-    if (current.IsOk()) {
-        do {
-            // if this node has children got to the first child
-            if (TreeCtrl_Navigator->GetChildrenCount(current, false) > 0) {
-                wxTreeItemIdValue cookie;
-                current = TreeCtrl_Navigator->GetFirstChild(current, cookie);
-            } else {
-                // no child ... so go to the sibling
-                auto sibling = TreeCtrl_Navigator->GetNextSibling(current);
-                if (sibling.IsOk()) {
-                    current = sibling;
-                } else {
-                    // no sibling so we need to move up until a sibling exists and then get the next one.
-                    for (;;) {
-                        auto parent = TreeCtrl_Navigator->GetItemParent(current);
-                        if (parent == TreeCtrl_Navigator->GetRootItem()) {
-                            current = parent;
-                            break;
-                        } else if (parent.IsOk()) {
-                            sibling = TreeCtrl_Navigator->GetNextSibling(parent);
-                            if (sibling.IsOk()) {
-                                current = sibling;
-                                break;
-                            } else {
-                                current = parent;
-                                if (current == TreeCtrl_Navigator->GetRootItem()) {
-                                    break;
-                                }
-                            }
-                        } else {
-                            wxBell();
-                            return;
-                        }
-                    }
-                }
-            }
-
-            if (current != TreeCtrl_Navigator->GetRootItem() && searchQuery.Matches(TreeCtrl_Navigator->GetItemText(current))) {
-                TreeCtrl_Navigator->SelectItem(current);
-                TreeCtrl_Navigator->EnsureVisible(current);
-                if (current == start) {
-                    wxBell();
-                }
-                return;
-            }
-
-        } while (current != start);
-        wxBell();
-    }
-}
-
-void MatrixFaceDownloadDialog::OnSearchCtrlFacesTextEnter(wxCommandEvent& event)
-{
-
+    FillTree();
 }

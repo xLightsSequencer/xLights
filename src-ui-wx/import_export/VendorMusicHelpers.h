@@ -59,7 +59,6 @@ public:
     virtual ~MSLSequenceLyric() { }
 
     std::string GetType() const;
-    std::string PadTitle(std::string t) const;
     std::string GetDescription() const;
     std::string Download(std::string folder);
     bool InCategory(std::string category);
@@ -84,7 +83,6 @@ public:
 
     std::list<MSLSequenceLyric*> GetSequenceLyricsForCategory(std::string categoryId);
     std::list<MSLSequenceLyric*> GetSequenceLyrics(std::string hash = "");
-    std::string PadTitle(std::string t) const;
     std::string GetDescription() const;
     MSLVendor(pugi::xml_document& doc, int max, CachedFileDownloader* cache);
     virtual ~MSLVendor();

@@ -10,72 +10,86 @@
 
 #include "ResizeImageDialog.h"
 
-//(*InternalHeaders(ResizeImageDialog)
-#include <wx/button.h>
+#include <algorithm>
+#include <cmath>
+
+#include <wx/checkbox.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
-//(*IdInit(ResizeImageDialog)
-const wxWindowID ResizeImageDialog::ID_STATICTEXT1 = wxNewId();
-const wxWindowID ResizeImageDialog::ID_SPINCTRL1 = wxNewId();
-const wxWindowID ResizeImageDialog::ID_STATICTEXT2 = wxNewId();
-const wxWindowID ResizeImageDialog::ID_SPINCTRL2 = wxNewId();
-const wxWindowID ResizeImageDialog::ID_STATICTEXT3 = wxNewId();
-const wxWindowID ResizeImageDialog::ID_CHOICE1 = wxNewId();
-//*)
+#include "preferences/PreferencesLayout.h"
 
-BEGIN_EVENT_TABLE(ResizeImageDialog,wxDialog)
-	//(*EventTable(ResizeImageDialog)
-	//*)
-END_EVENT_TABLE()
-
-ResizeImageDialog::ResizeImageDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Resize Image"))
 {
-	//(*Initialize(ResizeImageDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    auto* page = new wxPanel(this);
+    StaticText_CurrentSize = new wxStaticText(page, wxID_ANY, wxEmptyString);
+    WidthSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 10000, 1);
+    HeightSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 10000, 1);
+    CheckBox_KeepProportions = new wxCheckBox(page, wxID_ANY, _("Keep proportions"));
+    CheckBox_KeepProportions->SetValue(true);
+    // The callers use the position in this list.
+    ResizeChoice = new wxChoice(page, wxID_ANY);
+    ResizeChoice->Append(_("Sharp pixels (nearest)"));
+    ResizeChoice->Append(_("Smooth (bilinear)"));
+    ResizeChoice->Append(_("Smoother (bicubic)"));
+    ResizeChoice->Append(_("Average, for making smaller (box)"));
+    ResizeChoice->Append(_("No scaling, crop or add a border"));
+    ResizeChoice->SetSelection(0);
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Width"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	WidthSpinCtrl = new wxSpinCtrl(this, ID_SPINCTRL1, _T("0"), wxDefaultPosition, wxDefaultSize, 0, 0, 100, 0, _T("ID_SPINCTRL1"));
-	WidthSpinCtrl->SetValue(_T("0"));
-	FlexGridSizer2->Add(WidthSpinCtrl, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Height"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	HeightSpinCtrl = new wxSpinCtrl(this, ID_SPINCTRL2, _T("0"), wxDefaultPosition, wxDefaultSize, 0, 0, 100, 0, _T("ID_SPINCTRL2"));
-	HeightSpinCtrl->SetValue(_T("0"));
-	FlexGridSizer2->Add(HeightSpinCtrl, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Scaling Type"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	ResizeChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	ResizeChoice->SetSelection( ResizeChoice->Append(_("Normal")) );
-	ResizeChoice->Append(_("Bilinear"));
-	ResizeChoice->Append(_("Bicubic"));
-	ResizeChoice->Append(_("Box Average"));
-	ResizeChoice->Append(_("Crop/Border"));
-	FlexGridSizer2->Add(ResizeChoice, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-    SetEscapeId(wxID_CANCEL);
+    PreferencesLayout layout(page);
+    layout.AddRow(_("Current size"), StaticText_CurrentSize);
+    layout.AddRow(_("Width (pixels)"), WidthSpinCtrl);
+    layout.AddRow(_("Height (pixels)"), HeightSpinCtrl);
+    layout.AddCheckBox(CheckBox_KeepProportions);
+    layout.AddRow(_("Method"), ResizeChoice);
+    layout.Finish();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(10));
+    SetSizerAndFit(sizer);
+
+    Bind(wxEVT_INIT_DIALOG, &ResizeImageDialog::OnInit, this);
+    // The text event as well: a size that is being typed has not been sent as a spin event yet.
+    for (auto* spin : { WidthSpinCtrl, HeightSpinCtrl }) {
+        spin->Bind(wxEVT_SPINCTRL, [this, spin](wxSpinEvent&) { OnSizeChanged(spin); });
+        spin->Bind(wxEVT_TEXT, [this, spin](wxCommandEvent&) { OnSizeChanged(spin); });
+    }
+    CheckBox_KeepProportions->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        OnSizeChanged(_lastChanged == nullptr ? WidthSpinCtrl : _lastChanged);
+    });
+    WidthSpinCtrl->SetFocus();
 }
 
 ResizeImageDialog::~ResizeImageDialog()
 {
-	//(*Destroy(ResizeImageDialog)
-	//*)
 }
 
+void ResizeImageDialog::OnInit(wxInitDialogEvent& event)
+{
+    event.Skip();
+    _original = wxSize(WidthSpinCtrl->GetValue(), HeightSpinCtrl->GetValue());
+    StaticText_CurrentSize->SetLabel(wxString::Format(_("%d x %d pixels"), _original.x, _original.y));
+    Fit();
+    CenterOnParent();
+}
+
+void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed)
+{
+    if (_updating || _original.x <= 0 || _original.y <= 0) {
+        return;
+    }
+    _lastChanged = changed;
+    if (!CheckBox_KeepProportions->GetValue()) {
+        return;
+    }
+    const bool width = changed == WidthSpinCtrl;
+    auto* other = width ? HeightSpinCtrl : WidthSpinCtrl;
+    const double ratio = width ? (double)_original.y / _original.x : (double)_original.x / _original.y;
+    _updating = true;
+    other->SetValue(std::clamp((int)std::lround(changed->GetValue() * ratio), other->GetMin(), other->GetMax()));
+    _updating = false;
+}

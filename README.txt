@@ -32,6 +32,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
+                                 scaling, and Resize Image can keep the proportions
+    -enh (ryanbuzzanca)          Rename, Embed and Extract are no longer in the media chooser of an effect, only in Sequence
+                                 Settings, Media
+    -enh (ryanbuzzanca)          Shape effect, Choose a Character: jump to emoji, arrows or symbols, and see the chosen one large
+    -bug (ryanbuzzanca)          Resize Image showed 100 as the size of larger pictures and could not go above it, and
+                                 Crop/Border in the AI image window scaled the picture instead
+    -bug (ryanbuzzanca)          A failed download of a shader, matrix face, model, sequence or lyrics gave no message or was
+                                 treated as if it had worked
+    -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix
+    -bug (ryanbuzzanca)          Import options: Cancel did not undo Restore Defaults
+    -bug (ryanbuzzanca)          The picture of a media file was drawn too large and cut off on Windows at a display scale of 200%
+    -bug (ryanbuzzanca)          macOS dark mode: the selected row of a list or tree was black on dark grey while another
+                                 control had the focus
     -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
                                  windows are clearer: they say how to use them, show only the settings that apply, and fit
                                  small and high resolution screens

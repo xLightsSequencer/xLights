@@ -10,12 +10,14 @@
 
 #include "ShowFolderSearchDialog.h"
 
-//(*InternalHeaders(ShowFolderSearchDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/button.h>
 #include <wx/dir.h>
+#include <wx/display.h>
+#include <wx/intl.h>
+#include <wx/listctrl.h>
+#include <wx/progdlg.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/wfstream.h>
 #include <wx/txtstrm.h>
 #include "utils/ExternalHooks.h"
@@ -25,83 +27,82 @@
 #include <log.h>
 #include <wx/regex.h>
 
+#include <algorithm>
+#include <map>
 #include <set>
 
-//(*IdInit(ShowFolderSearchDialog)
-const wxWindowID ShowFolderSearchDialog::ID_LISTCTRL_FOLDERS = wxNewId();
-const wxWindowID ShowFolderSearchDialog::ID_STATICTEXT_BACKUPFOLDER = wxNewId();
-const wxWindowID ShowFolderSearchDialog::ID_BUTTON_TEMP = wxNewId();
-const wxWindowID ShowFolderSearchDialog::ID_BUTTON_PERMANENT = wxNewId();
-const wxWindowID ShowFolderSearchDialog::ID_BUTTON_OPEN = wxNewId();
-//*)
+#if defined(__WXMSW__)
+static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in Explorer";
+#elif defined(__WXOSX__)
+static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in Finder";
+#else
+static constexpr const char* SHOW_IN_FILE_MANAGER = "Show in File Manager";
+#endif
 
-BEGIN_EVENT_TABLE(ShowFolderSearchDialog,wxDialog)
-	//(*EventTable(ShowFolderSearchDialog)
-	//*)
-
-END_EVENT_TABLE()
-
-ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent)
+ShowFolderSearchDialog::ShowFolderSearchDialog(xLightsFrame* parent) :
+    wxDialog(parent, wxID_ANY, _("Search for Show Folders"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    _xLights(parent)
 {
-	//(*Initialize(ShowFolderSearchDialog)
-	wxBoxSizer* BoxSizer1;
-	wxFlexGridSizer* FlexGridSizer1;
+    const int gap = FromDIP(10);
+    StaticText_Info = new wxStaticText(this, wxID_ANY, wxEmptyString);
 
-	Create(parent, wxID_ANY, _("Find Show Folder Dialog"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX|wxMINIMIZE_BOX, _T("wxID_ANY"));
-	SetClientSize(wxDLG_UNIT(parent,wxSize(400,400)));
-	SetMinSize(wxSize(800,400));
-	FlexGridSizer1 = new wxFlexGridSizer(3, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	ListCtrl_Folders = new wxListCtrl(this, ID_LISTCTRL_FOLDERS, wxDefaultPosition, wxDefaultSize, wxLC_REPORT|wxLC_SINGLE_SEL, wxDefaultValidator, _T("ID_LISTCTRL_FOLDERS"));
-	FlexGridSizer1->Add(ListCtrl_Folders, 0, wxEXPAND, 5);
-	StaticTextBackUpFolder = new wxStaticText(this, ID_STATICTEXT_BACKUPFOLDER, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT_BACKUPFOLDER"));
-	FlexGridSizer1->Add(StaticTextBackUpFolder, 1, wxALL|wxEXPAND, 5);
-	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-	ButtonTemp = new wxButton(this, ID_BUTTON_TEMP, _("Change Temporary"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_TEMP"));
-	BoxSizer1->Add(ButtonTemp, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonPermanent = new wxButton(this, ID_BUTTON_PERMANENT, _("Change Permanently"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_PERMANENT"));
-	BoxSizer1->Add(ButtonPermanent, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonOpen = new wxButton(this, ID_BUTTON_OPEN, _("Open in Explorer"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_OPEN"));
-	BoxSizer1->Add(ButtonOpen, 0, wxALL, 5);
-	BoxSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(BoxSizer1, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizer1);
-	Layout();
+    ListCtrl_Folders = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+    ListCtrl_Folders->SetMinSize(FromDIP(wxSize(300, 120)));
+    ListCtrl_Folders->AppendColumn(_("Folder"), wxLIST_FORMAT_LEFT, FromDIP(460));
+    ListCtrl_Folders->AppendColumn(_("Times Opened"), wxLIST_FORMAT_LEFT, FromDIP(110));
 
-	Connect(ID_LISTCTRL_FOLDERS, wxEVT_COMMAND_LIST_ITEM_SELECTED, (wxObjectEventFunction)&ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect);
-	Connect(ID_BUTTON_TEMP, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ShowFolderSearchDialog::OnButtonTempClick);
-	Connect(ID_BUTTON_PERMANENT, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ShowFolderSearchDialog::OnButtonPermanentClick);
-	Connect(ID_BUTTON_OPEN, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ShowFolderSearchDialog::OnButtonOpenClick);
-	//*)
+    ButtonOpen = new wxButton(this, wxID_ANY, SHOW_IN_FILE_MANAGER);
+    ButtonTemp = new wxButton(this, wxID_ANY, _("Switch for This Session"));
+    ButtonTemp->SetToolTip(_("Use the folder until xLights closes"));
+    ButtonPermanent = new wxButton(this, wxID_ANY, _("Switch to Folder"));
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    buttons->Add(ButtonPermanent, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(8));
+    buttons->Add(ButtonTemp, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(8));
+    buttons->Add(ButtonOpen, 0, wxALIGN_CENTER_VERTICAL);
+    buttons->AddStretchSpacer();
+    buttons->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxALIGN_CENTER_VERTICAL);
+    ButtonTemp->MoveAfterInTabOrder(ButtonPermanent);
+    ButtonOpen->MoveAfterInTabOrder(ButtonTemp);
+    ButtonPermanent->SetDefault();
+    SetEscapeId(wxID_CLOSE);
 
-    ListCtrl_Folders->AppendColumn("Folder", wxLIST_FORMAT_LEFT,
-                                   wxLIST_AUTOSIZE);
-    ListCtrl_Folders->AppendColumn("Opens", wxLIST_FORMAT_CENTRE);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(StaticText_Info, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(ListCtrl_Folders, 1, wxEXPAND | wxALL, gap);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
-    _xLights = parent;
-    auto const& files = FindLogFiles(FindLogFolders());
-    FindShowFolders(files);
+    ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_SELECTED, &ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect, this);
+    ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_DESELECTED, &ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect, this);
+    ListCtrl_Folders->Bind(wxEVT_LIST_ITEM_ACTIVATED, &ShowFolderSearchDialog::OnButtonPermanentClick, this);
+    ButtonTemp->Bind(wxEVT_BUTTON, &ShowFolderSearchDialog::OnButtonTempClick, this);
+    ButtonPermanent->Bind(wxEVT_BUTTON, &ShowFolderSearchDialog::OnButtonPermanentClick, this);
+    ButtonOpen->Bind(wxEVT_BUTTON, &ShowFolderSearchDialog::OnButtonOpenClick, this);
+
+    FindShowFolders(FindLogFiles(FindLogFolders()));
     ValidateWindow();
-}
 
+    SetSizerAndFit(sizer);
+    wxSize size = FromDIP(wxSize(700, 400));
+    size.IncTo(GetSize());
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CenterOnParent();
+    ListCtrl_Folders->SetFocus();
+}
 
 ShowFolderSearchDialog::~ShowFolderSearchDialog()
 {
-	//(*Destroy(ShowFolderSearchDialog)
-	//*)
-}
-
-void ShowFolderSearchDialog::OnInit(wxInitDialogEvent& event)
-{
-    Layout();
 }
 
 void ShowFolderSearchDialog::ValidateWindow()
 {
-    ButtonOpen->Enable(ListCtrl_Folders->GetSelectedItemCount() > 0);
-    ButtonPermanent->Enable(ListCtrl_Folders->GetSelectedItemCount() > 0);
-    ButtonTemp->Enable(ListCtrl_Folders->GetSelectedItemCount() > 0);
+    const bool selected = ListCtrl_Folders->GetSelectedItemCount() > 0;
+    ButtonOpen->Enable(selected);
+    ButtonPermanent->Enable(selected);
+    ButtonTemp->Enable(selected);
+    StaticText_Info->SetLabel(ListCtrl_Folders->GetItemCount() == 0 ?
+        _("No show folders found in the xLights log files on this computer.") :
+        _("Show folders opened on this computer before, found in the xLights log files."));
 }
 
 std::vector<ShowFolderSearchDialog::LogFolder> ShowFolderSearchDialog::FindLogFolders() const
@@ -197,14 +198,17 @@ void ShowFolderSearchDialog::FindShowFolders(wxArrayString const& logs) {
         auto item = ListCtrl_Folders->InsertItem(ListCtrl_Folders->GetItemCount(), folder);
         ListCtrl_Folders->SetItem(item, 1, wxString::Format("%i", opens));
     }
-    ListCtrl_Folders->SetColumnWidth(0, wxLIST_AUTOSIZE);
+    if (!showFolders.empty()) {
+        ListCtrl_Folders->SetColumnWidth(0, wxLIST_AUTOSIZE);
+        ListCtrl_Folders->SetColumnWidth(0, std::max(ListCtrl_Folders->GetColumnWidth(0), FromDIP(460)));
+    }
     ListCtrl_Folders->Thaw();
 }
 
 void ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect(wxListEvent& event)
 {
-    StaticTextBackUpFolder->SetLabelText(event.GetLabel());
-    _selectedFolder = event.GetLabel();
+    const long selected = ListCtrl_Folders->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+    _selectedFolder = selected == wxNOT_FOUND ? wxString() : ListCtrl_Folders->GetItemText(selected);
     ValidateWindow();
 }
 
