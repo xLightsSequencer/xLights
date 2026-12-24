@@ -430,6 +430,7 @@ public:
     #else
     TipOfTheDayDialog* _tod = nullptr;
     #endif
+    bool _fetchTips = false;       // Help > Tip of the Day needs the list even when no startup tip is due
     bool _showStartupTip = false;  // somebody launched xLights to use it, not a script
     bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
     int _startupTipRetries = 0;

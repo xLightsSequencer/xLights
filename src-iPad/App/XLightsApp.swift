@@ -589,12 +589,9 @@ struct ContentView: View {
             _ = viewModel.restorePersistedShowFolder()
             LaunchTiming.flushSidecar()
         }
-        // Help → Tip of the Day at startup, once per launch when the
-        // pref is on and the show has loaded (mirrors desktop's startup
-        // TipOfTheDayDialog). It waits its turn behind anything else on
-        // screen and any playback or drag; if something starts loading
-        // meanwhile, the task is cancelled and runs again when that is
-        // done. After two minutes it is left for the next launch.
+        // Mirrors desktop's startup TipOfTheDayDialog. Loading that starts
+        // meanwhile cancels the task, and it runs again when that is done.
+        // After two minutes it is no longer a startup tip.
         .task(id: isReadyForStartupTip) {
             guard isReadyForStartupTip else { return }
             repeat {

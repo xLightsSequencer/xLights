@@ -1565,6 +1565,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _tod = new TipOfTheDayDialog("", this);
 #endif
 #if !defined(_DEBUG)
+    _fetchTips = !renderOnlyMode && !checkSequenceMode;
     _showStartupTip = !renderOnlyMode && !unattended;
     _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
 #endif
@@ -2926,14 +2927,14 @@ void xLightsFrame::DoPostStartupCommands()
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
-        // Not from the constructor: it exits if no show folder is chosen, and
-        // nothing waits for the download thread.
-#if !defined(_DEBUG)
+    }
+    // Not from the constructor: it exits if no show folder is chosen, and
+    // nothing waits for the download thread.
+    if (_fetchTips) {
 #ifdef __WXMSW__
         _tod.PrepTipOfDay(this);
 #else
         _tod->PrepTipOfDay(this);
-#endif
 #endif
     }
 }
