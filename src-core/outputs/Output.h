@@ -108,6 +108,7 @@ public:
     virtual ~Output();
     virtual pugi::xml_node Save(pugi::xml_node parent);
     virtual Output* Copy() = 0;
+    bool HasSameSettings(Output& other); // compares what is saved, except what belongs to this show or computer
     #pragma endregion 
 
     #pragma region Static Functions

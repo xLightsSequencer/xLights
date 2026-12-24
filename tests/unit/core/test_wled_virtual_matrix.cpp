@@ -291,6 +291,73 @@ TEST_CASE("Choosing a DDP controller on a controller already on DDP keeps its DD
     CHECK(f.ctl->GetId() == id);
 }
 
+TEST_CASE("Keep Channel Numbers only changes with a controller whose default is different", "[controllers][ddp]") {
+    WledFixture f("Generic ESP32");
+    // the order and the blanks in between are those of the Controllers tab
+    auto choose = [&f](const std::string& vendor, const std::string& model, const std::string& variant) {
+        if (vendor != f.ctl->GetVendor()) {
+            f.ctl->SetVendor(vendor);
+            f.ctl->SetModel("");
+            f.ctl->SetVariant("");
+        }
+        f.ctl->SetModel(model);
+        f.ctl->SetVariant(variant);
+        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl) != nullptr);
+        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl)->GetPreferredInputProtocol() == OUTPUT_DDP);
+        REQUIRE(f.Ddp() != nullptr);
+    };
+    SECTION("turned off on a Falcon, where the default is on") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(false);
+        choose("Falcon", "F16V4", "16 + 16 Local Ports");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("Falcon", "F48V4", "4 + 4 Smart Receiver Chains");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("FPP", "LED Panels", "");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("turned on on an ESPixelStick, where the default is off") {
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        // this one only works with it off
+        choose("WLED", "WLED", VARIANT);
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("from a default of on to off and back") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("Falcon", "F16V4", "16 Local Ports");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("a controller loaded or copied from one") {
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        f.Ddp()->SetKeepChannelNumber(true);
+        pugi::xml_document doc;
+        f.ctl->Save(doc);
+        ControllerEthernet loaded(&f.om, doc.first_child(), "");
+        ControllerEthernet copied(&f.om, *f.ctl);
+        for (auto* c : { &loaded, &copied }) {
+            auto* ddp = dynamic_cast<DDPOutput*>(c->GetFirstOutput());
+            REQUIRE(ddp != nullptr);
+            c->SetVariant("ESP32");
+            CHECK(ddp->IsKeepChannelNumbers());
+            c->SetVendor("Falcon");
+            c->SetModel("F16V4");
+            c->SetVariant("16 Local Ports");
+            ddp->SetKeepChannelNumber(false);
+            c->SetVendor("ForkInEye");
+            c->SetModel("ESPixelStickV4");
+            c->SetVariant("ESP32");
+            CHECK_FALSE(ddp->IsKeepChannelNumbers());
+        }
+    }
+}
+
 TEST_CASE("Updating from the base show takes its DDP settings along with a new variant", "[controllers][wled]") {
     WledFixture f("Generic ESP32");
     f.ctl->SetProtocol(OUTPUT_DDP);

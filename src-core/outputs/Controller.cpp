@@ -296,8 +296,7 @@ bool Controller::UpdateFrom(Controller* from)
 
         while (itto != _outputs.end() && outputsSame)
         {
-            // this is probably not a great shortcut but it should catch most changes ... we can enhance it later
-            if ((*itto)->GetLongDescription() != (*itfrom)->GetLongDescription())
+            if (!(*itto)->HasSameSettings(**itfrom))
             {
                 outputsSame = false;
             }

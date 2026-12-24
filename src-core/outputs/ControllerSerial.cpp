@@ -232,7 +232,7 @@ bool ControllerSerial::UpdateFrom(Controller* from)
     }
 
     if (fromSerial->_serialOutput != nullptr &&
-        (_serialOutput == nullptr || _serialOutput->GetLongDescription() != fromSerial->_serialOutput->GetLongDescription()))
+        (_serialOutput == nullptr || !_serialOutput->HasSameSettings(*fromSerial->_serialOutput)))
     {
         changed = true;
         if (_serialOutput != nullptr && (_outputs.empty() || _outputs.front() != _serialOutput)) {

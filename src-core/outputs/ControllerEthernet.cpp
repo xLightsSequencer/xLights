@@ -72,6 +72,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, pugi::xml_node node, c
     _universePerString = std::string_view(node.attribute("UPS").as_string("FALSE")) == "TRUE";
     SetForceLocalIP(node.attribute("ForceLocalIP").as_string(""));
     _uuid = node.attribute("UUID").as_string("");
+    if (auto c = ControllerCaps::GetControllerConfig(_vendor, _model, _variant)) _ddpStartsAtOne = c->DDPStartsAtOne();
     _dirty = false;
 }
 
@@ -98,6 +99,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, const ControllerEthern
     _universePerString = from._universePerString;
     _forceLocalIP = from._forceLocalIP;
     _uuid = from._uuid;
+    _ddpStartsAtOne = from._ddpStartsAtOne;
 }
 
 ControllerEthernet::~ControllerEthernet() {
@@ -741,6 +743,9 @@ void ControllerEthernet::VMVChanged()
     if (c != nullptr) {
         auto const& prefer = c->GetPreferredInputProtocol();
         bool const autoLayout = IsAutoLayout();
+        bool const ddpStartsAtOne = c->DDPStartsAtOne();
+        bool const ddpDefaultChanged = ddpStartsAtOne != _ddpStartsAtOne;
+        _ddpStartsAtOne = ddpStartsAtOne;
         auto const& disable_monitor = c->DisableMonitoring();
         if (disable_monitor) {
             SetMonitoring(false);
@@ -749,8 +754,11 @@ void ControllerEthernet::VMVChanged()
             if (!prefer.empty()) {
                 auto* ddp = (_type == prefer && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
                 if (ddp != nullptr) {
-                    // already on DDP: a new output would lose the user's other settings
-                    ddp->SetKeepChannelNumber(!c->DDPStartsAtOne());
+                    // already on DDP: a new output would lose the user's settings. Keep Channel Numbers only
+                    // changes with its default, or when the upload check refuses it (UDController::Check)
+                    if (ddpDefaultChanged || (ddpStartsAtOne && c->GetDDPChannelsPerPixel() > 0)) {
+                        ddp->SetKeepChannelNumber(!ddpStartsAtOne);
+                    }
                 } else {
                     SetProtocol(prefer);
                 }

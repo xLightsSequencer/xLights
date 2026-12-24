@@ -41,6 +41,7 @@ protected:
     std::string _uuid;
     bool _expanded = false;
     bool _universePerString = false;
+    bool _ddpStartsAtOne = false; // of the last vendor, model and variant that were a known controller
     std::future<Output::PINGSTATE> _asyncPing;
 
     void PassForceLocalIPs(Output* output) const;

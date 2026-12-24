@@ -81,6 +81,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  using both get new start channels: render again and update the controller
     -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
                                  a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Keep Channel Numbers
+                                 even when both have the same default
+    -bug (ryanbuzzanca)          A base show update missed changes to only Channels Per Packet, Keep Channel Numbers
+                                 and some ArtNet, ZCPP and LOR settings, and could report changes when there were none
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
