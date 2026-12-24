@@ -867,6 +867,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuItemPreviews = nullptr;
     _renderMode = renderOnlyMode;
     _checkSequenceMode = checkSequenceMode;
+    _unattended = unattended;
     if (checkSequenceMode) {
         // Before the show loads, which can have messages of its own.
         DisablePromptBatchRenderIssues();
@@ -2391,16 +2392,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsLayoutDoubleClickAction", &_layoutDoubleClickAction, "Faces/States/Submodels");
     spdlog::debug("Layout double-click action: {}.", (const char*)_layoutDoubleClickAction.c_str());
 
-    std::thread th([this]() {
-        try {
-            xlCrashHandler::SetupCrashHandlerForNonWxThread();
-            std::this_thread::sleep_for(std::chrono::seconds(3));
-            this->CallAfter(&xLightsFrame::DoPostStartupCommands);
-        } catch (...) {
-            wxTheApp->OnUnhandledException();
-        }
-    });
-    th.detach();
+    _postStartupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DoPostStartupCommands(); });
+    _postStartupTimer.StartOnce(3000);
     wxIdleEvent::SetMode(wxIDLE_PROCESS_SPECIFIED);
 
     UpdateLayoutSave();
@@ -2442,6 +2435,7 @@ xLightsFrame::~xLightsFrame()
     OutputTimer.Stop();
     RenderStatusTimer.Stop();
     _presenceTimer.Stop();
+    _postStartupTimer.Stop();
     _startupTipTimer.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
@@ -2899,7 +2893,7 @@ void xLightsFrame::DoPostStartupCommands()
         }
 #endif
 #endif
-        if (_userEmail == "")
+        if (_userEmail == "" && !_unattended)
             CollectUserEmail();
         if (_userEmail != "noone@nowhere.xlights.org")
             spdlog::debug("User email address: <email>{}</email>", (const char*)_userEmail.c_str());
@@ -2909,7 +2903,7 @@ void xLightsFrame::DoPostStartupCommands()
         int verMin = -1;
         wxOperatingSystemId o = wxGetOsVersion(&verMaj, &verMin);
         static bool hasWarned = false;
-        if (verMaj < 8 && !hasWarned) {
+        if (verMaj < 8 && !hasWarned && !_unattended) {
             hasWarned = true;
             wxMessageBox("Windows 7 has known issues rendering some effects.  Support for Windows 7 may be removed entirely soon.",
                          "Windows Version",
@@ -2917,7 +2911,7 @@ void xLightsFrame::DoPostStartupCommands()
         }
 #endif
 #ifdef __WXOSX__
-        if (hasFullDiskAccess()) {
+        if (!_unattended && hasFullDiskAccess()) {
             wxMessageBox("xLights has been granted \"Full Disk Access\" in System settings.  This is strongly discouraged.",
                          "Full Disk Access Detected",
                          wxICON_INFORMATION | wxCENTER | wxOK);

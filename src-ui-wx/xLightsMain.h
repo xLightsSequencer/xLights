@@ -435,6 +435,8 @@ public:
     bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
     int _startupTipRetries = 0;
     wxTimer _startupTipTimer;
+    wxTimer _postStartupTimer;
+    bool _unattended = false;      // nobody is there to answer a startup prompt
 
     PhonemeDictionary dictionary;
     void LoadPhonemeDictionaries();
