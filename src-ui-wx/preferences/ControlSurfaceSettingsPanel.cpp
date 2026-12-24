@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "ControlSurfaceSettingsPanel.h"
+#include "PreferencesLayout.h"
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -55,39 +56,33 @@ std::string PortFromLabel(const wxString& label) {
 
 ControlSurfaceSettingsPanel::ControlSurfaceSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindowID id) :
     wxPanel(parent, id), frame(f) {
-    auto* sizer = new wxBoxSizer(wxVERTICAL);
-
     CheckBox_Enable = new wxCheckBox(this, wxID_ANY, _("Enable Mackie Control (MCU) surface"));
-    sizer->Add(CheckBox_Enable, 0, wxALL, 5);
-
-    auto* grid = new wxFlexGridSizer(0, 3, 0, 0);
-    grid->AddGrowableCol(1);
-    grid->Add(new wxStaticText(this, wxID_ANY, _("MIDI Input")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
     Choice_Input = new wxChoice(this, wxID_ANY);
-    grid->Add(Choice_Input, 1, wxALL | wxEXPAND, 5);
-    Button_Refresh = new wxButton(this, wxID_ANY, _("Refresh"));
-    grid->Add(Button_Refresh, 0, wxALL, 5);
-    grid->Add(new wxStaticText(this, wxID_ANY, _("MIDI Output")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
     Choice_Output = new wxChoice(this, wxID_ANY);
-    grid->Add(Choice_Output, 1, wxALL | wxEXPAND, 5);
-    grid->AddSpacer(0);
-    sizer->Add(grid, 0, wxEXPAND);
-
     StaticText_Status = new wxStaticText(this, wxID_ANY, wxEmptyString);
-    sizer->Add(StaticText_Status, 0, wxALL, 5);
+    Button_Refresh = new wxButton(this, wxID_ANY, _("Refresh"));
 
-    sizer->Add(new wxStaticText(this, wxID_ANY, HELP_TEXT), 0, wxALL, 5);
+    // The layout sizes the choices to the port names, so fill them first.
+    TransferDataToWindow();
 
-    SetSizer(sizer);
-    sizer->Fit(this);
-    sizer->SetSizeHints(this);
+    auto* statusRow = new wxBoxSizer(wxHORIZONTAL);
+    statusRow->Add(StaticText_Status, 1, wxALIGN_CENTER_VERTICAL);
+    statusRow->Add(Button_Refresh, 0, wxALIGN_CENTER_VERTICAL);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Connection"));
+    layout.AddCheckBox(CheckBox_Enable);
+    layout.AddRow(_("MIDI Input"), Choice_Input);
+    layout.AddRow(_("MIDI Output"), Choice_Output);
+    layout.AddWide(statusRow);
+    layout.AddHeading(_("Controls"));
+    layout.AddText(HELP_TEXT);
+    layout.Finish();
 
     CheckBox_Enable->Bind(wxEVT_CHECKBOX, &ControlSurfaceSettingsPanel::OnChanged, this);
     Choice_Input->Bind(wxEVT_CHOICE, &ControlSurfaceSettingsPanel::OnChanged, this);
     Choice_Output->Bind(wxEVT_CHOICE, &ControlSurfaceSettingsPanel::OnChanged, this);
     Button_Refresh->Bind(wxEVT_BUTTON, &ControlSurfaceSettingsPanel::OnRefresh, this);
-
-    TransferDataToWindow();
 }
 
 void ControlSurfaceSettingsPanel::PopulatePorts(const std::string& inPort, const std::string& outPort) {
@@ -154,6 +149,7 @@ void ControlSurfaceSettingsPanel::UpdateStatus() {
         status = _("Status: waiting for the surface to be connected");
     }
     StaticText_Status->SetLabel(status);
+    Layout();
 }
 
 void ControlSurfaceSettingsPanel::UpdateEnabledState() {

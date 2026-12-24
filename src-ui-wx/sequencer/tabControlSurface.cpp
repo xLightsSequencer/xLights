@@ -17,7 +17,6 @@
 #include "sequencer/EffectsGrid.h"
 #include "sequencer/MainSequencer.h"
 #include "sequencer/TimeLine.h"
-#include "sequencer/Waveform.h"
 
 namespace {
 constexpr int SKIP_MS = 10000;
@@ -44,40 +43,25 @@ mcu::Status xLightsFrame::GetControlSurfaceStatus() const {
     return s;
 }
 
-// Moves the stopped/paused play position and shows that frame, as dragging
-// on the waveform with Ctrl held does.
+// Moves the stopped/paused playhead and shows that frame.
 void xLightsFrame::MoveControlSurfaceCursor(int deltaMS, bool scrubAudio) {
     TimeLine* timeline = mainSequencer->PanelTimeLine;
-    int pos;
-    if (playType == PLAY_TYPE_MODEL_PAUSED) {
-        pos = timeline->GetCurrentPlayMarkerMS();
+    const bool paused = playType == PLAY_TYPE_MODEL_PAUSED;
+    const int markerMS = timeline->GetCurrentPlayMarkerMS();
+    const int currentMS = paused && markerMS >= 0 ? markerMS : timeline->GetSelectedPositionStartMS();
+    const int targetMS = std::max(0, std::max(0, currentMS) + deltaMS);
+
+    if (paused && scrubAudio) {
+        // Scrubbing plays the paused audio, which would leave nothing to resume.
         DoStopSequence();
-    } else {
-        pos = timeline->GetSelectedPositionStartMS();
     }
-    pos = std::max(0, pos);
-
-    int frameMS = std::max(1, CurrentSeqXmlFile->GetFrameMS());
-    int lastFrameMS = std::max(0, CurrentSeqXmlFile->GetSequenceDurationMS() - frameMS);
-    pos = std::clamp(pos + deltaMS, 0, lastFrameMS);
-    pos -= pos % frameMS;
-
-    timeline->SetSelectedPositionStartMS(pos);
-    timeline->EnsureTimeVisible(pos, pos);
-    mainSequencer->PanelWaveForm->Refresh(false);
-    mainSequencer->PanelEffectGrid->ForceRefresh();
+    SeekToFrame(targetMS, false);
 
     if (scrubAudio) {
         AudioManager* audio = GetPlaybackAudio();
-        if (audio != nullptr) {
-            audio->Play(pos, std::max(50, std::abs(deltaMS)));
+        if (audio != nullptr && targetMS < audio->LengthMS()) {
+            audio->Play(targetMS, std::max(50, std::abs(deltaMS)));
         }
-    }
-
-    if (_seqData.NumFrames() > 0) {
-        wxCommandEvent scrub(EVT_SCRUB);
-        scrub.SetInt(pos);
-        Scrub(scrub);
     }
 }
 
