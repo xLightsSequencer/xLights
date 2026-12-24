@@ -52,6 +52,8 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     uses: ./.github/workflows/Unit_Tests_Windows.yml
+    secrets:
+      CCACHE_REMOTE_URL: ${{ secrets.CCACHE_REMOTE_URL }}
 
   render-tests:
     needs: gate
