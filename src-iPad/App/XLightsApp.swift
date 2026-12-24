@@ -593,11 +593,10 @@ struct ContentView: View {
         // done. After two minutes it is left for the next launch.
         .task(id: isReadyForStartupTip) {
             guard isReadyForStartupTip else { return }
-            var tries = 0
             repeat {
                 guard !TipOfDayPrefs.shownThisLaunch else { return }
-                tries += 1
-                guard tries <= 200 else {
+                TipOfDayPrefs.startupTries += 1
+                guard TipOfDayPrefs.startupTries <= 200 else {
                     TipOfDayPrefs.shownThisLaunch = true
                     return
                 }
