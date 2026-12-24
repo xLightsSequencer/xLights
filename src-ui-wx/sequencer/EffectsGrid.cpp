@@ -7539,7 +7539,7 @@ void EffectsGrid::EstablishSelectionRectangle() {
     if (mRangeStartCol >= 0 && mRangeStartRow >= 0) {
         UpdateSelectedEffects();
     } else {
-        mSequenceElements->SelectEffectsInRowAndTimeRange(row1 - first_row, row2 - first_row, startTime, endTime);
+        mSequenceElements->SelectEffectsInRowAndTimeRange(row1, row2, startTime, endTime);
         RestoreAdditiveDragBaseSelection();
     }
     SetRCToolTip();
