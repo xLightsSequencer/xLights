@@ -2634,6 +2634,8 @@ class SequencerViewModel {
     func applyAutosaveBackup(keepingCurrent: Bool) async -> Bool {
         let xsqPath = document.currentSequencePath()
         if xsqPath.isEmpty { return false }
+        // Busy from here on; the openSequence below ends it.
+        prepareToOpen(xsqPath)
         if let show = showFolderPath, !show.isEmpty {
             _ = XLSequenceDocument.obtainAccess(toPath: show, enforceWritable: true)
             _ = await Task.detached {

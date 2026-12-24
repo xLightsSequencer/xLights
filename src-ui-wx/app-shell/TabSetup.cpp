@@ -360,6 +360,7 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
 
 bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 {
+    wxRecursionGuard inSetDir(_inSetDir);
     if (readOnlyMode) {
         wxMessageBox("Show directory cannot be changed in read only mode.", "Read Only Mode", wxICON_INFORMATION | wxOK);
         return false;

@@ -1067,6 +1067,7 @@ void xLightsFrame::DiscardSequenceChanges(const wxString& autosaveToKeep)
 
 bool xLightsFrame::CloseSequence()
 {
+    wxRecursionGuard inCloseSequence(_inCloseSequence);
     spdlog::debug("Closing sequence.");
 
     // For this close only, whether or not it goes ahead.

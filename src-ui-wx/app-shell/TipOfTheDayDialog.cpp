@@ -25,6 +25,7 @@
 #include "CachedFileDownloader.h"
 
 #include <log.h>
+#include <mutex>
 
 #ifdef USE_WEBVIEW_FOR_TOD
 #include <wx/webview.h>
@@ -74,14 +75,20 @@ public:
     }
 };
 
+// The download can outlast the window it reports to.
+struct TipOfDayLink {
+    std::mutex lock;
+    wxWindow* notify = nullptr;
+};
+
 class TipOfDayThread : public wxThread
 {
-    wxWindow* _notify = nullptr;
+    std::shared_ptr<TipOfDayLink> _link;
     std::string _downloadTo;
 
 public:
-    TipOfDayThread(wxWindow* notify) :
-        _notify(notify)
+    TipOfDayThread(std::shared_ptr<TipOfDayLink> link) :
+        _link(std::move(link))
     {}
 
     virtual void* Entry() override
@@ -92,7 +99,10 @@ public:
 
         wxCommandEvent e(EVT_TIPOFDAY_READY);
         e.SetString(file);
-        wxPostEvent(_notify, e);
+        std::lock_guard<std::mutex> l(_link->lock);
+        if (_link->notify != nullptr) {
+            wxPostEvent(_link->notify, e);
+        }
 
         return nullptr;
     }
@@ -417,7 +427,9 @@ void TipOfTheDayDialog::PrepTipOfDay(wxWindow* notify)
 {
     // if we want to now we can spin up a thread and download any tip of day content. When done we should send to the notify within a EVT_TIPOFDAY_READY message
 #ifdef USE_GITHUB_HOSTED_TOD
-    _thread = new TipOfDayThread(notify);
+    _link = std::make_shared<TipOfDayLink>();
+    _link->notify = notify;
+    _thread = new TipOfDayThread(_link);
     _thread->Run();
 #else
     // exe location/TipOfDay/tod.xml
@@ -434,6 +446,10 @@ TipOfTheDayDialog::~TipOfTheDayDialog()
 {
 	//(*Destroy(TipOfTheDayDialog)
 	//*)
+    if (_link != nullptr) {
+        std::lock_guard<std::mutex> l(_link->lock);
+        _link->notify = nullptr;
+    }
     SaveWindowPosition("xLightsTipOfTheDay", this);
 }
 

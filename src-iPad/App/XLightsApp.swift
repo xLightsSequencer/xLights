@@ -243,6 +243,23 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
+    private var isReadyForStartupTip: Bool {
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
+    }
+
+    private var isUserBusy: Bool {
+        viewModel.isPlaying || viewModel.isPaused || viewModel.isOutputting || viewModel.isScrubbing || viewModel.activeDrag != nil ||
+            viewModel.layoutEditorOpen || viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
+    }
+
+    private static var isPresentingAnything: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState != .background }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
     /// User-facing error when an incoming package (`.xsqz` tapped
     /// in Files) can't be copied into the app sandbox. Non-nil
     /// values surface an alert; the caller sets this from the
@@ -573,9 +590,22 @@ struct ContentView: View {
             _ = viewModel.restorePersistedShowFolder()
             LaunchTiming.flushSidecar()
         }
-        // Help → Tip of the Day at startup. Show once per launch when
-        // the pref is on (mirrors desktop's startup TipOfTheDayDialog).
-        .task {
+        // Mirrors desktop's startup TipOfTheDayDialog. Loading that starts
+        // meanwhile cancels the task, and it runs again when that is done.
+        // After two minutes it is no longer a startup tip.
+        .task(id: isReadyForStartupTip) {
+            guard isReadyForStartupTip else { return }
+            let deadline = TipOfDayPrefs.startupDeadline ?? ContinuousClock.now + .seconds(120)
+            TipOfDayPrefs.startupDeadline = deadline
+            repeat {
+                guard !TipOfDayPrefs.shownThisLaunch else { return }
+                guard ContinuousClock.now < deadline else {
+                    TipOfDayPrefs.shownThisLaunch = true
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            } while !isReadyForStartupTip || isUserBusy || Self.isPresentingAnything
             guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {

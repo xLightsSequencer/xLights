@@ -3537,14 +3537,47 @@ void xLightsFrame::SetEffectChoice(wxCommandEvent& event)
 
 void xLightsFrame::TipOfDayReady(wxCommandEvent& event)
 {
+    // Any nested event loop can deliver this, so only note that the content is
+    // here; ShowStartupTip decides when it goes up.
+#ifdef __WXMSW__
+    _tod.SetTODXMLFile(event.GetString());
+#else
+    _tod->SetTODXMLFile(event.GetString());
+#endif
+    _startupTipReady = true;
+    ShowStartupTip();
+}
+
+void xLightsFrame::ShowStartupTip()
+{
+    if (!_startupTipReady || !_showStartupTip) {
+        return;
+    }
+    // A show or sequence may be loading, or a question may be up.
+    // Quitting can be cancelled and a batch render ends, so those wait too.
+    // A progress dialog disables the frame without being modal. The tip page downloads
+    // on this thread, which would stall the lights during playback or output.
+    // Drag and drop does not capture the mouse, hence the button check. The tip takes
+    // the keyboard focus, so not while somebody types or draws a model either. An empty
+    // text field may just have the focus since startup.
+    auto* text = dynamic_cast<wxTextEntry*>(wxWindow::FindFocus());
+    if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _inCloseSequence > 0 || _renderMode || IsExiting() || IsModalDialogOpen() ||
+        wxGetMouseState().LeftIsDown() || LayoutEditInProgress() || (text != nullptr && text->IsEditable() && !text->IsEmpty()) ||
+        playType != PLAY_TYPE_STOPPED || _outputManager.IsOutputting()) {
+        // After two minutes it is no longer a startup tip; leave it for the next launch.
+        if (++_startupTipRetries < 240) {
+            _startupTipTimer.StartOnce(500);
+        } else {
+            _startupTipReady = false;
+        }
+        return;
+    }
+    _startupTipReady = false;
     // only show tip of the day if show directory is set
     if (CurrentDir != "") {
-        // at this point if we are downloading tip of day content then the tip of day content is downloaded and ready to go
 #ifdef __WXMSW__
-        _tod.SetTODXMLFile(event.GetString());
         _tod.DoTipOfDay(false);
 #else
-        _tod->SetTODXMLFile(event.GetString());
         _tod->DoTipOfDay(false);
 #endif
     }

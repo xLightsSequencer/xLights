@@ -1561,15 +1561,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     spdlog::debug("Show directory {}.", (const char*)dir.c_str());
 
-#if !defined(_DEBUG)
-    if (dir != "") {
-#ifdef __WXMSW__
-        _tod.PrepTipOfDay(this);
-#else
-        _tod = new TipOfTheDayDialog("", this);
-        _tod->PrepTipOfDay(this);
+#ifndef __WXMSW__
+    _tod = new TipOfTheDayDialog("", this);
 #endif
-    }
+#if !defined(_DEBUG)
+    _fetchTips = !renderOnlyMode && !checkSequenceMode;
+    _showStartupTip = !renderOnlyMode && !unattended;
+    _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
 #endif
     Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp);
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
@@ -2448,6 +2446,7 @@ xLightsFrame::~xLightsFrame()
     OutputTimer.Stop();
     RenderStatusTimer.Stop();
     _presenceTimer.Stop();
+    _startupTipTimer.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
     EffectIconCache::Clear();
@@ -2927,6 +2926,15 @@ void xLightsFrame::DoPostStartupCommands()
                          "Full Disk Access Detected",
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
+#endif
+    }
+    // Not from the constructor: it exits if no show folder is chosen, and
+    // nothing waits for the download thread.
+    if (_fetchTips) {
+#ifdef __WXMSW__
+        _tod.PrepTipOfDay(this);
+#else
+        _tod->PrepTipOfDay(this);
 #endif
     }
 }
@@ -9819,6 +9827,8 @@ void xLightsFrame::OnMenuItem_SilentVolSelected(wxCommandEvent& event)
 
 void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
 {
+    // The startup tip, if it is still waiting, would replace this one.
+    _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
 #else

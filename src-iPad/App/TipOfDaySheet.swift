@@ -122,9 +122,10 @@ enum TipOfDayPrefs {
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
-    /// Whether the startup tip has already been shown this launch —
-    /// prevents re-showing on every ContentView `.task` re-invocation.
+    /// No startup tip is due any more this launch: it was shown, it is
+    /// turned off, it waited too long, or the user opened one from Help.
     @MainActor static var shownThisLaunch = false
+    @MainActor static var startupDeadline: ContinuousClock.Instant?
 }
 
 private struct TipWebView: UIViewRepresentable {
