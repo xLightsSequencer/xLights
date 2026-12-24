@@ -116,8 +116,9 @@ BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputMana
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(page, 1, wxEXPAND);
     sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
-    SetSizerAndFit(sizer);
     Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
+    Button_Ok->SetLabel(_("Render"));
+    SetSizerAndFit(sizer);
 
     auto* config = GetXLightsConfig();
     auto seqSortCol = config->ReadLong("BatchRendererSortCol", SORT_SEQ_NAME_COL);

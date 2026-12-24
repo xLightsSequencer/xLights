@@ -723,7 +723,7 @@ void BulkEditColourPickerCtrl::OnColourPickerPopup(wxCommandEvent& event)
     if (event.GetId() == ID_COLOURPICKER_BULKEDIT)
     {
         // Get the label
-        std::string label = "Colour";
+        std::string label = "Color";
         wxStaticText* l = GetSettingLabelControl(GetParent(), GetName().ToStdString(), "COLOURPICKERCTRL");
         if (l != nullptr) {
             label = l->GetLabel();

@@ -298,12 +298,25 @@ bool BufferSizeDialog::SaveBufferPreset(wxString const& name)
     n.append_attribute("Bottom").set_value(SpinCtrl_Bottom->GetValue(), 6);
     n.append_attribute("XC").set_value(SpinCtrl_XC->GetValue(), 6);
     n.append_attribute("YC").set_value(SpinCtrl_YC->GetValue(), 6);
-    n.append_attribute("VCLeft") = ValueCurve_Left->GetValue()->Serialise();
-    n.append_attribute("VCRight") = ValueCurve_Right->GetValue()->Serialise();
-    n.append_attribute("VCTop") = ValueCurve_Top->GetValue()->Serialise();
-    n.append_attribute("VCBottom") = ValueCurve_Bottom->GetValue()->Serialise();
-    n.append_attribute("VCX") = ValueCurve_XC->GetValue()->Serialise();
-    n.append_attribute("VCY") = ValueCurve_YC->GetValue()->Serialise();
+
+    // Without value curves the buttons are hidden, so a replaced preset keeps the curves it has.
+    pugi::xml_document replaced;
+    if (!_usevc) {
+        replaced.load_file(filename.ToStdString().c_str());
+    }
+    auto addCurve = [&](const char* name, ValueCurveButton* curve) {
+        if (const auto kept = replaced.document_element().attribute(name)) {
+            n.append_copy(kept);
+        } else {
+            n.append_attribute(name) = curve->GetValue()->Serialise();
+        }
+    };
+    addCurve("VCLeft", ValueCurve_Left);
+    addCurve("VCRight", ValueCurve_Right);
+    addCurve("VCTop", ValueCurve_Top);
+    addCurve("VCBottom", ValueCurve_Bottom);
+    addCurve("VCX", ValueCurve_XC);
+    addCurve("VCY", ValueCurve_YC);
 
     if (!doc.save_file(filename.ToStdString().c_str())) {
         DisplayError(("Unable to save " + filename).ToStdString(), this);
