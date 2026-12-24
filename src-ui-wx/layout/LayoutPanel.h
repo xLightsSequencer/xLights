@@ -796,14 +796,16 @@ class LayoutPanel: public wxPanel
         TreeChanColumns groupsTreeCols;
 
         struct TreeColumnWidths {
-            int measured[4] = {}; // in the order the columns were added, 0 until measured
-            int last = 0;         // the last visible column, which the control stretches
+            // in the order the columns were added
+            int wanted[4] = {}; // for the contents, 0 until measured
+            int given[4] = {};  // the part of it the list has room for, 0 until set
+            int last = 0;       // the last visible column, which the control stretches
         };
         TreeColumnWidths modelsTreeWidths;
         TreeColumnWidths groupsTreeWidths;
         TreeColumnWidths& TreeWidths(const wxTreeListCtrl* tree) { return tree == TreeListViewGroups ? groupsTreeWidths : modelsTreeWidths; }
         void MeasureTreeColumns(wxTreeListCtrl* tree);
-        void FitTreeNameColumn(wxTreeListCtrl* tree);
+        void FitTreeColumns(wxTreeListCtrl* tree);
 
         ModelPreview *modelPreview = nullptr;
         wxImage *background = nullptr;
