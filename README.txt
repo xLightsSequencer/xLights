@@ -12,6 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          The window buttons in the toolbar show which panels are open. The AC
+                                 toolbar shows only the AC button until AC mode is on
+    -bug (ryanbuzzanca)          Toolbar: Select Effects has its own icon again, and the On tooltip in
+                                 the AC toolbar names the right key (N)
 
 2026.24  December 24, 2026
 
