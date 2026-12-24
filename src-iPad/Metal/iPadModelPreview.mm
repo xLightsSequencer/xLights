@@ -70,6 +70,11 @@ std::optional<ViewCube::Region> iPadModelPreview::HitTestViewCube(float x, float
     return ViewCube::HitTest(GetViewCubeAngles(), *placement, x, y);
 }
 
+void iPadModelPreview::Fit2DViewToCanvas() {
+    _camera2d.SetWindow2D((float)_canvas->getWidth(), (float)_canvas->getHeight(),
+                          (float)_virtualW, (float)_virtualH, _center2D0);
+}
+
 bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
     _lastStartDrawingFailure.clear();
     if (_isDrawing) {
@@ -132,6 +137,7 @@ bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
         // pixel space — that's the Model Preview single-model fit-to-window
         // case, where Model::DisplayEffectOnWindow already produces geometry
         // in the (0..w, 0..h) range via its ctx->Translate/Scale steps.
+        Fit2DViewToCanvas();
         float scale2d = 1.0f;
         float scale_corrx = 0.0f;
         float scale_corry = 0.0f;

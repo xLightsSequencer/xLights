@@ -130,7 +130,8 @@ public:
 
 	void SetCameraView(int camerax, int cameray, bool latch, bool reset = false);
 	void SetCameraPos(int camerax, int cameray, bool latch, bool reset = false);
-    void SetZoomDelta(float delta);
+    // Under 1 zooms in. Holds still what is cursorDx, cursorDy pixels (y down) from the window's centre.
+    void ZoomBy(float factor, float cursorDx = 0.0f, float cursorDy = 0.0f);
     float GetCameraZoomForHandles() const override;
 
     void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
@@ -211,12 +212,9 @@ public:
     float GetCameraRotationX() const override { return (is3d ? camera3d->GetAngleX() : camera2d->GetAngleX()); }
     float GetCameraRotationY() const override { return (is3d ? camera3d->GetAngleY() : camera2d->GetAngleY()); }
     void SetPan(float deltax, float deltay, float deltaz);
-    struct View2DOffset { float panX, panY, zoomCorrX, zoomCorrY; };
-    View2DOffset Get2DViewOffset() const { return { camera2d->GetPanX(), camera2d->GetPanY(), camera2d->GetZoomCorrX(), camera2d->GetZoomCorrY() }; }
-    // The 2D offset is in window pixels: this is it for a window of another size,
-    // so that both frame the same part of the layout.
-    View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
-    void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
+    // The 2D view's pan is in window pixels. Drawing keeps it right when the window changes size; call this
+    // before drawing at another size than the window's, so that a loaded viewpoint is taken to be for the window.
+    void Fit2DViewToWindow();
     // The camera of the current mode, 2D or 3D.
     PreviewCamera GetActiveCamera() const { return is3d ? *camera3d : *camera2d; }
     void SetActiveCamera(const PreviewCamera& camera) { *(is3d ? camera3d : camera2d) = camera; }
@@ -373,6 +371,7 @@ private:
     bool m_mouse_down = false;
     bool m_wheel_down = false;
     int m_last_mouse_x = 0;
+    double _lastGestureZoom = 1.0;
     int m_last_mouse_y = 0;
     CameraNavigation::NavigationTracker _navTracker;
     bool _navRightPending = false;
