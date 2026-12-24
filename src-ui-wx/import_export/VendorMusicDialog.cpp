@@ -41,17 +41,17 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Download Sequences and Lyrics"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
     const int gap = FromDIP(10);
-    const int small = FromDIP(5);
+    const int halfGap = FromDIP(5);
 
     auto addDetails = [this](wxWindow* panel) {
         auto* text = new wxTextCtrl(panel, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
         text->SetMinSize(FromDIP(wxSize(160, 80)));
         return text;
     };
-    auto addLink = [small](wxWindow* panel, wxSizer* sizer, const wxString& label) {
+    auto addLink = [halfGap](wxWindow* panel, wxSizer* sizer, const wxString& label) {
         auto* link = new wxHyperlinkCtrl(panel, wxID_ANY, label, "https://xlights.org");
         link->SetNormalColour(CyanOrBlue());
-        sizer->Add(link, 0, wxTOP, small);
+        sizer->Add(link, 0, wxTOP, halfGap);
         return link;
     };
 
@@ -64,8 +64,8 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     TextCtrl_Search->ShowCancelButton(true);
     TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_ROW_LINES | wxTR_SINGLE | wxTR_DEFAULT_STYLE);
     auto* left = new wxBoxSizer(wxVERTICAL);
-    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, small);
-    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, small);
+    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
     Panel3->SetSizer(left);
 
     Panel1 = new wxPanel(SplitterWindow1);
@@ -77,7 +77,7 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     StaticBitmap_VendorImage->SetMinSize(FromDIP(wxSize(160, 100)));
     TextCtrl_VendorDetails = addDetails(PanelVendor);
     auto* vendorSizer = new wxBoxSizer(wxVERTICAL);
-    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, small);
+    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, halfGap);
     vendorSizer->Add(TextCtrl_VendorDetails, 1, wxEXPAND);
     HyperlinkCtrl_Website = addLink(PanelVendor, vendorSizer, _("Open the website"));
     HyperlinkCtrl_Facebook = addLink(PanelVendor, vendorSizer, _("Open the Facebook page"));
@@ -93,9 +93,9 @@ VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
     Panel_Item->SetSizer(itemSizer);
 
     auto* right = new wxBoxSizer(wxVERTICAL);
-    right->Add(StaticText_Hint, 0, wxLEFT, small);
-    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, small);
-    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, small);
+    right->Add(StaticText_Hint, 0, wxLEFT, halfGap);
+    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, halfGap);
+    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, halfGap);
     Panel1->SetSizer(right);
     SplitterWindow1->SplitVertically(Panel3, Panel1);
 

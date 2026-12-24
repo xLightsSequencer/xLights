@@ -228,7 +228,7 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Download a Shader"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
     const int gap = FromDIP(10);
-    const int small = FromDIP(5);
+    const int halfGap = FromDIP(5);
 
     SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(200));
@@ -239,13 +239,13 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     SearchCtrl_Filter->ShowCancelButton(true);
     TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_NO_LINES | wxTR_SINGLE);
     auto* left = new wxBoxSizer(wxVERTICAL);
-    left->Add(SearchCtrl_Filter, 0, wxEXPAND | wxRIGHT | wxBOTTOM, small);
-    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, small);
+    left->Add(SearchCtrl_Filter, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
     left->Add(new wxStaticText(Panel3, wxID_ANY, _("Find more shaders on these websites")), 0, wxTOP, gap);
     for (const char* site : { "interactiveshaderformat.com", "shadertoy.com", "glslsandbox.com" }) {
         auto* link = new wxHyperlinkCtrl(Panel3, wxID_ANY, site, wxString("https://") + site);
         link->SetNormalColour(CyanOrBlue());
-        left->Add(link, 0, wxTOP, small);
+        left->Add(link, 0, wxTOP, halfGap);
     }
     Panel3->SetSizer(left);
 
@@ -260,11 +260,11 @@ ShaderDownloadDialog::ShaderDownloadDialog(wxWindow* parent) :
     StaticBitmap_VendorImage->SetScaleMode(wxStaticBitmapBase::Scale_AspectFit);
     StaticBitmap_VendorImage->SetMinSize(FromDIP(wxSize(160, 100)));
     auto* right = new wxBoxSizer(wxVERTICAL);
-    right->Add(StaticText_Hint, 0, wxLEFT | wxBOTTOM, small);
-    right->Add(StaticText_Name, 0, wxEXPAND | wxLEFT | wxBOTTOM, small);
-    right->Add(StaticText_Rating, 0, wxLEFT | wxBOTTOM, small);
-    right->Add(HyperlinkCtrl_Website, 0, wxLEFT | wxBOTTOM, small);
-    right->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxLEFT | wxTOP, small);
+    right->Add(StaticText_Hint, 0, wxLEFT | wxBOTTOM, halfGap);
+    right->Add(StaticText_Name, 0, wxEXPAND | wxLEFT | wxBOTTOM, halfGap);
+    right->Add(StaticText_Rating, 0, wxLEFT | wxBOTTOM, halfGap);
+    right->Add(HyperlinkCtrl_Website, 0, wxLEFT | wxBOTTOM, halfGap);
+    right->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxLEFT | wxTOP, halfGap);
     Panel1->SetSizer(right);
     SplitterWindow1->SplitVertically(Panel3, Panel1);
 

@@ -346,7 +346,7 @@ MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Download a Matrix Face"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
     const int gap = FromDIP(10);
-    const int small = FromDIP(5);
+    const int halfGap = FromDIP(5);
 
     SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
     SplitterWindow1->SetMinimumPaneSize(FromDIP(220));
@@ -359,8 +359,8 @@ MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
     CheckBox_FilterUnsuitable = new wxCheckBox(Panel3, wxID_ANY, _("Only faces that fit this matrix"));
     CheckBox_FilterUnsuitable->SetValue(true);
     auto* left = new wxBoxSizer(wxVERTICAL);
-    left->Add(SearchCtrlFaces, 0, wxEXPAND | wxRIGHT | wxBOTTOM, small);
-    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, small);
+    left->Add(SearchCtrlFaces, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
     left->Add(CheckBox_FilterUnsuitable, 0, wxTOP, gap);
     Panel3->SetSizer(left);
 
@@ -372,9 +372,9 @@ MatrixFaceDownloadDialog::MatrixFaceDownloadDialog(wxWindow* parent) :
     TextCtrl_FaceDetails = new wxTextCtrl(Panel1, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
     TextCtrl_FaceDetails->SetMinSize(FromDIP(wxSize(160, 80)));
     auto* right = new wxBoxSizer(wxVERTICAL);
-    right->Add(StaticText_Hint, 0, wxLEFT, small);
-    right->Add(StaticBitmap_FaceImage, 3, wxEXPAND | wxLEFT | wxBOTTOM, small);
-    right->Add(TextCtrl_FaceDetails, 2, wxEXPAND | wxLEFT, small);
+    right->Add(StaticText_Hint, 0, wxLEFT, halfGap);
+    right->Add(StaticBitmap_FaceImage, 3, wxEXPAND | wxLEFT | wxBOTTOM, halfGap);
+    right->Add(TextCtrl_FaceDetails, 2, wxEXPAND | wxLEFT, halfGap);
     Panel1->SetSizer(right);
     SplitterWindow1->SplitVertically(Panel3, Panel1);
 

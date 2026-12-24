@@ -137,7 +137,7 @@ VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFo
     _showFolder(showFolder), _insertLabel(_("Insert Model"))
 {
     const int gap = FromDIP(10);
-    const int small = FromDIP(5);
+    const int halfGap = FromDIP(5);
 
     auto addImage = [this](wxWindow* panel) {
         auto* image = new wxGenericStaticBitmap(panel, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
@@ -167,9 +167,9 @@ VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFo
     auto* legend = new wxStaticText(Panel3, wxID_ANY, _("Orange models cannot be downloaded"));
     legend->SetForegroundColour(NotDownloadableColour());
     auto* left = new wxBoxSizer(wxVERTICAL);
-    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, small);
-    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, small);
-    left->Add(legend, 0, wxTOP, small);
+    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
+    left->Add(legend, 0, wxTOP, halfGap);
     Panel3->SetSizer(left);
 
     Panel1 = new wxPanel(SplitterWindow1);
@@ -182,10 +182,10 @@ VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFo
     HyperlinkCtrl_Facebook = addLink(PanelVendor, _("Open the vendor's Facebook page"));
     CheckBox_DontDownload = new wxCheckBox(PanelVendor, wxID_ANY, _("Don't download this vendor's list of models"));
     auto* vendorSizer = new wxBoxSizer(wxVERTICAL);
-    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, small);
+    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, halfGap);
     vendorSizer->Add(TextCtrl_VendorDetails, 1, wxEXPAND);
-    vendorSizer->Add(HyperlinkCtrl_Website, 0, wxTOP, small);
-    vendorSizer->Add(HyperlinkCtrl_Facebook, 0, wxTOP, small);
+    vendorSizer->Add(HyperlinkCtrl_Website, 0, wxTOP, halfGap);
+    vendorSizer->Add(HyperlinkCtrl_Facebook, 0, wxTOP, halfGap);
     vendorSizer->Add(CheckBox_DontDownload, 0, wxTOP, gap);
     PanelVendor->SetSizer(vendorSizer);
 
@@ -199,25 +199,25 @@ VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFo
     Button_Next = new wxButton(ItemImagePanel, wxID_ANY, ">", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     Button_Next->SetToolTip(_("Next picture"));
     auto* imageSizer = new wxBoxSizer(wxHORIZONTAL);
-    imageSizer->Add(Button_Prior, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, small);
+    imageSizer->Add(Button_Prior, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
     imageSizer->Add(StaticBitmap_ModelImage, 1, wxEXPAND);
     imageSizer->Add(AnimationCtrl1, 1, wxEXPAND);
-    imageSizer->Add(Button_Next, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, small);
+    imageSizer->Add(Button_Next, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, halfGap);
     ItemImagePanel->SetSizer(imageSizer);
     TextCtrl_ModelDetails = addDetails(Panel_Item);
     StaticText_Note = new wxStaticText(Panel_Item, wxID_ANY, wxEmptyString);
     HyperlinkCtrl_ModelWebLink = addLink(Panel_Item, "https://xlights.org");
     auto* itemSizer = new wxBoxSizer(wxVERTICAL);
-    itemSizer->Add(ItemImagePanel, 3, wxEXPAND | wxBOTTOM, small);
+    itemSizer->Add(ItemImagePanel, 3, wxEXPAND | wxBOTTOM, halfGap);
     itemSizer->Add(TextCtrl_ModelDetails, 2, wxEXPAND);
-    itemSizer->Add(StaticText_Note, 0, wxTOP, small);
-    itemSizer->Add(HyperlinkCtrl_ModelWebLink, 0, wxTOP, small);
+    itemSizer->Add(StaticText_Note, 0, wxTOP, halfGap);
+    itemSizer->Add(HyperlinkCtrl_ModelWebLink, 0, wxTOP, halfGap);
     Panel_Item->SetSizer(itemSizer);
 
     auto* right = new wxBoxSizer(wxVERTICAL);
-    right->Add(StaticText_Hint, 0, wxLEFT, small);
-    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, small);
-    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, small);
+    right->Add(StaticText_Hint, 0, wxLEFT, halfGap);
+    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, halfGap);
+    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, halfGap);
     Panel1->SetSizer(right);
     SplitterWindow1->SplitVertically(Panel3, Panel1);
 

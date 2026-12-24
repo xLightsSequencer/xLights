@@ -192,19 +192,19 @@ CharMapDialog::CharMapDialog(wxWindow* parent, wxFont font, int charCode) :
     _charCode(charCode)
 {
     const int gap = FromDIP(10);
-    const int small = FromDIP(5);
+    const int halfGap = FromDIP(5);
 
     auto* top = new wxBoxSizer(wxHORIZONTAL);
-    top->Add(new wxStaticText(this, wxID_ANY, _("Go to")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, small);
+    top->Add(new wxStaticText(this, wxID_ANY, _("Go to")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
     Choice_Block = new wxChoice(this, wxID_ANY);
     for (const auto& block : BLOCKS) {
         Choice_Block->Append(wxGetTranslation(block.name));
     }
     top->Add(Choice_Block, 0, wxALIGN_CENTER_VERTICAL);
     top->AddStretchSpacer();
-    top->Add(new wxStaticText(this, wxID_ANY, _("Page")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, small);
+    top->Add(new wxStaticText(this, wxID_ANY, _("Page")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, halfGap);
     SpinCtrl_Page = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS | wxTE_PROCESS_ENTER, 1, LAST_PAGE, 1);
-    top->Add(SpinCtrl_Page, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, small);
+    top->Add(SpinCtrl_Page, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
     top->Add(new wxStaticText(this, wxID_ANY, wxString::Format(_("of %d"), LAST_PAGE)), 0, wxALIGN_CENTER_VERTICAL);
 
     _grid = new CharMapGrid(this, font);
@@ -215,7 +215,7 @@ CharMapDialog::CharMapDialog(wxWindow* parent, wxFont font, int charCode) :
     large.SetPixelSize(wxSize(0, FromDIP(32)));
     StaticText_Character->SetFont(large);
     StaticText_Character->SetMinSize(FromDIP(wxSize(56, 48)));
-    bottom->Add(StaticText_Character, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, small);
+    bottom->Add(StaticText_Character, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
     StaticText_Code = new wxStaticText(this, wxID_ANY, "U+10FFFF (1114111)");
     StaticText_Code->SetMinSize(StaticText_Code->GetBestSize());
     bottom->Add(StaticText_Code, 0, wxALIGN_CENTER_VERTICAL);
