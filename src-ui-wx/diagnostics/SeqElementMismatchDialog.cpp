@@ -30,7 +30,7 @@ SeqElementMismatchDialog::SeqElementMismatchDialog(wxWindow* parent)
     StaticTextMessage = new wxStaticText(this, wxID_ANY, wxEmptyString);
     top->Add(StaticTextMessage, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
-    RadioButtonRename = new wxRadioButton(this, wxID_ANY, _("Move them to this model:"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+    RadioButtonRename = new wxRadioButton(this, wxID_ANY, _("Move its effects to this model:"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
     RadioButtonRename->SetValue(true);
     top->Add(RadioButtonRename, 0, wxLEFT | wxRIGHT | wxTOP, margin);
     ChoiceModels = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxCB_SORT);
@@ -46,9 +46,9 @@ SeqElementMismatchDialog::SeqElementMismatchDialog(wxWindow* parent)
     targetRow->Add(target, 1);
     top->Add(targetRow, 0, wxLEFT | wxRIGHT | wxEXPAND, margin);
 
-    RadioButtonMap = new wxRadioButton(this, wxID_ANY, _("Choose where they go in the next step"));
+    RadioButtonMap = new wxRadioButton(this, wxID_ANY, _("Choose where its effects go in the next step"));
     top->Add(RadioButtonMap, 0, wxLEFT | wxRIGHT | wxTOP, margin);
-    RadioButtonDelete = new wxRadioButton(this, wxID_ANY, _("Delete them"));
+    RadioButtonDelete = new wxRadioButton(this, wxID_ANY, _("Delete its effects"));
     top->Add(RadioButtonDelete, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
     auto* ok = new wxButton(this, wxID_OK);

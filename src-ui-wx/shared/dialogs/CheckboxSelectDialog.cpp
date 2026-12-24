@@ -11,6 +11,7 @@
 #include "CheckboxSelectDialog.h"
 
 #include <wx/button.h>
+#include <wx/display.h>
 #include <wx/font.h>
 #include <wx/intl.h>
 #include <wx/listbox.h>
@@ -92,7 +93,9 @@ CheckboxSelectDialog::CheckboxSelectDialog(wxWindow* parent, const wxString &tit
 
     SetEscapeId(wxID_CANCEL);
     SetMinSize(minSize);
-    SetSize(FromDIP(wxSize(440, 500)));
+    wxSize size = FromDIP(wxSize(440, 500));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
     CentreOnParent();
     CheckListBox_Items->SetFocus();
 

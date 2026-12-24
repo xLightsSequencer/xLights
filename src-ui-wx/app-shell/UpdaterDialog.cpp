@@ -62,8 +62,9 @@ UpdaterDialog::UpdaterDialog(wxWindow* parent, const wxString& currentVersion, c
     SetSizerAndFit(top);
     Center();
     SetEscapeId(wxID_CANCEL);
-    download->SetDefault();
-    download->SetFocus();
+    // This opens by itself after startup, so a stray Enter or Space must not start the download.
+    later->SetDefault();
+    later->SetFocus();
 }
 
 UpdaterDialog::~UpdaterDialog()
