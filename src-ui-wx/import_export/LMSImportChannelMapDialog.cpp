@@ -8,11 +8,14 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*InternalHeaders(LMSImportChannelMapDialog)
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
+#include <wx/display.h>
+#include <wx/grid.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/wfstream.h>
 #include <wx/txtstrm.h>
 #include <wx/msgdlg.h>
@@ -25,138 +28,91 @@
 #include "color/xlColourData.h"
 #include "shared/utils/wxUtilities.h"
 
-//(*IdInit(LMSImportChannelMapDialog)
-const long LMSImportChannelMapDialog::ID_CHOICE1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_BUTTON_ADDMODEL = wxNewId();
-const long LMSImportChannelMapDialog::ID_SPINCTRL1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_PANEL1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_CHECKBOX1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_GRID1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_BUTTON3 = wxNewId();
-const long LMSImportChannelMapDialog::ID_BUTTON4 = wxNewId();
-const long LMSImportChannelMapDialog::ID_BUTTON1 = wxNewId();
-const long LMSImportChannelMapDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(LMSImportChannelMapDialog,wxDialog)
-	//(*EventTable(LMSImportChannelMapDialog)
-	//*)
-END_EVENT_TABLE()
-
-
-#ifndef wxEVT_GRID_CELL_CHANGE
-//until CodeBlocks is updated to wxWidgets 3.x
-#define wxEVT_GRID_CELL_CHANGE wxEVT_GRID_CELL_CHANGED
-#endif
-
-LMSImportChannelMapDialog::LMSImportChannelMapDialog(wxWindow* parent, const wxFileName &filename,wxWindowID id,const wxPoint& pos,const wxSize& size)
+LMSImportChannelMapDialog::LMSImportChannelMapDialog(wxWindow* parent, const wxFileName &filename) :
+    wxDialog(parent, wxID_ANY, _("Import Sequence"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
     _filename = filename;
-
-	//(*Initialize(LMSImportChannelMapDialog)
-	wxButton* Button01;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxStaticText* StaticText1;
-	wxButton* Button02;
-
-	Create(parent, wxID_ANY, _("Map Channels"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, _T("wxID_ANY"));
-	SetMaxSize(wxDLG_UNIT(parent,wxSize(-1,500)));
-	Sizer = new wxFlexGridSizer(0, 1, 0, 0);
-	Sizer->AddGrowableCol(0);
-	Sizer->AddGrowableRow(2);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 3, 0, 0);
-	ModelsChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	FlexGridSizer1->Add(ModelsChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	AddModelButton = new wxButton(this, ID_BUTTON_ADDMODEL, _("Add Model For Import"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ADDMODEL"));
-	FlexGridSizer1->Add(AddModelButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TimeAdjustPanel = new wxPanel(this, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-	TimeAdjustPanel->Hide();
-	FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText1 = new wxStaticText(TimeAdjustPanel, wxID_ANY, _("Time Adjust (ms)"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer3->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TimeAdjustSpinCtrl = new wxSpinCtrl(TimeAdjustPanel, ID_SPINCTRL1, _T("0"), wxDefaultPosition, wxDefaultSize, 0, -10000, 600000, 0, _T("ID_SPINCTRL1"));
-	TimeAdjustSpinCtrl->SetValue(_T("0"));
-	FlexGridSizer3->Add(TimeAdjustSpinCtrl, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TimeAdjustPanel->SetSizer(FlexGridSizer3);
-	FlexGridSizer3->Fit(TimeAdjustPanel);
-	FlexGridSizer3->SetSizeHints(TimeAdjustPanel);
-	FlexGridSizer1->Add(TimeAdjustPanel, 1, wxALL|wxEXPAND, 1);
-	Sizer->Add(FlexGridSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SizerMap = new wxFlexGridSizer(0, 1, 0, 0);
-	MapByStrand = new wxCheckBox(this, ID_CHECKBOX1, _("Map by Strand/CCR"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	MapByStrand->SetValue(false);
-	SizerMap->Add(MapByStrand, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ChannelMapGrid = new wxGrid(this, ID_GRID1, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxHSCROLL, _T("ID_GRID1"));
-	ChannelMapGrid->CreateGrid(18,9);
-	ChannelMapGrid->SetMaxSize(wxDLG_UNIT(this,wxSize(-1,440)));
-	ChannelMapGrid->EnableEditing(true);
-	ChannelMapGrid->EnableGridLines(true);
-	ChannelMapGrid->SetColLabelValue(0, _("Model"));
-	ChannelMapGrid->SetColLabelValue(1, _("Strand"));
-	ChannelMapGrid->SetColLabelValue(2, _("Node"));
-	ChannelMapGrid->SetColLabelValue(3, _("Channel"));
-	ChannelMapGrid->SetColLabelValue(4, _("Color"));
-	ChannelMapGrid->SetDefaultCellFont( ChannelMapGrid->GetFont() );
-	ChannelMapGrid->SetDefaultCellTextColour( ChannelMapGrid->GetForegroundColour() );
-	SizerMap->Add(ChannelMapGrid, 1, wxALL|wxEXPAND, 5);
-	Sizer->Add(SizerMap, 0, wxEXPAND, 0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 5, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON3, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON4, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-	FlexGridSizer2->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button01 = new wxButton(this, ID_BUTTON1, _("Load Mapping"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer2->Add(Button01, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button02 = new wxButton(this, ID_BUTTON2, _("Save Mapping"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button02, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer->Add(FlexGridSizer2, 1, wxALL|wxALIGN_BOTTOM|wxALIGN_CENTER_HORIZONTAL, 5);
-	SetSizer(Sizer);
-	Sizer->Fit(this);
-	Sizer->SetSizeHints(this);
-
-	Connect(ID_BUTTON_ADDMODEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnAddModelButtonClick);
-	Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnMapByStrandClick);
-	Connect(ID_GRID1,wxEVT_GRID_CELL_LEFT_DCLICK,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnChannelMapGridCellLeftDClick);
-	Connect(ID_GRID1,wxEVT_GRID_CELL_CHANGE,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnChannelMapGridCellChange);
-	Connect(ID_GRID1,wxEVT_GRID_EDITOR_HIDDEN,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnChannelMapGridEditorHidden);
-	Connect(ID_GRID1,wxEVT_GRID_EDITOR_SHOWN,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnChannelMapGridEditorShown);
-	Connect(ID_BUTTON3,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnButton_OkClick);
-	Connect(ID_BUTTON4,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnButton_CancelClick);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::LoadMapping);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&LMSImportChannelMapDialog::SaveMapping);
-	Connect(wxEVT_SIZE,(wxObjectEventFunction)&LMSImportChannelMapDialog::OnResize);
-	//*)
-
+    _dirty = false;
     if (_filename != "")
     {
-        SetLabel(GetLabel() + " - " + _filename.GetFullName());
+        SetTitle(GetTitle() + " - " + _filename.GetFullName());
     }
 
-    _dirty = false;
+    const int gap = FromDIP(8);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    auto* text = new wxStaticText(this, wxID_ANY, _("Add the models to import to, then choose a channel for each row. Double-click a color to change it."));
+    text->Wrap(FromDIP(620));
+    sizer->Add(text, 0, wxALL, gap);
 
-    SetEscapeId(Button_Cancel->GetId());
+    auto* top = new wxBoxSizer(wxHORIZONTAL);
+    ModelsChoice = new wxChoice(this, wxID_ANY);
+    ModelsChoice->SetMinSize(FromDIP(wxSize(220, -1)));
+    AddModelButton = new wxButton(this, wxID_ANY, _("Add Model"));
+    MapByStrand = new wxCheckBox(this, wxID_ANY, _("Map whole strands (CCR ribbons)"));
+    top->Add(ModelsChoice, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    top->Add(AddModelButton, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(16));
+    top->Add(MapByStrand, 0, wxALIGN_CENTER_VERTICAL);
+    sizer->Add(top, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
-    SetSize(1200, 800);
-    wxPoint loc;
+    ChannelMapGrid = new wxGrid(this, wxID_ANY);
+    ChannelMapGrid->CreateGrid(0, 5);
+    ChannelMapGrid->SetColLabelValue(0, _("Model"));
+    ChannelMapGrid->SetColLabelValue(1, _("Strand"));
+    ChannelMapGrid->SetColLabelValue(2, _("Node"));
+    ChannelMapGrid->SetColLabelValue(3, _("Channel"));
+    ChannelMapGrid->SetColLabelValue(4, _("Color"));
+    ChannelMapGrid->SetDefaultCellFont( ChannelMapGrid->GetFont() );
+    ChannelMapGrid->SetDefaultCellTextColour( ChannelMapGrid->GetForegroundColour() );
+    ChannelMapGrid->SetMinSize(FromDIP(wxSize(500, 160)));
+    sizer->Add(ChannelMapGrid, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+
+    auto* load = new wxButton(this, wxID_ANY, _("Load Mapping..."));
+    auto* save = new wxButton(this, wxID_ANY, _("Save Mapping..."));
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    buttons->Add(load, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    buttons->Add(save, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    buttons->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 1, wxALIGN_CENTER_VERTICAL);
+    Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
+    Button_Ok->SetLabel(_("Import"));
+    sizer->Add(buttons, 0, wxEXPAND | wxALL, gap);
+    SetSizerAndFit(sizer);
+
+    ModelsChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { UpdateAddButton(); });
+    AddModelButton->Bind(wxEVT_BUTTON, &LMSImportChannelMapDialog::OnAddModelButtonClick, this);
+    MapByStrand->Bind(wxEVT_CHECKBOX, &LMSImportChannelMapDialog::OnMapByStrandClick, this);
+    ChannelMapGrid->Bind(wxEVT_GRID_CELL_LEFT_DCLICK, &LMSImportChannelMapDialog::OnChannelMapGridCellLeftDClick, this);
+    ChannelMapGrid->Bind(wxEVT_GRID_CELL_CHANGED, &LMSImportChannelMapDialog::OnChannelMapGridCellChange, this);
+    ChannelMapGrid->Bind(wxEVT_GRID_EDITOR_HIDDEN, &LMSImportChannelMapDialog::OnChannelMapGridEditorHidden, this);
+    ChannelMapGrid->Bind(wxEVT_GRID_EDITOR_SHOWN, &LMSImportChannelMapDialog::OnChannelMapGridEditorShown, this);
+    Button_Ok->Bind(wxEVT_BUTTON, &LMSImportChannelMapDialog::OnButton_OkClick, this);
+    FindWindow(wxID_CANCEL)->Bind(wxEVT_BUTTON, &LMSImportChannelMapDialog::OnButton_CancelClick, this);
+    load->Bind(wxEVT_BUTTON, &LMSImportChannelMapDialog::LoadMapping, this);
+    save->Bind(wxEVT_BUTTON, &LMSImportChannelMapDialog::SaveMapping, this);
+    UpdateAddButton();
+    ModelsChoice->SetFocus();
+
+    wxSize s = FromDIP(wxSize(900, 700));
+    s.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(s);
+    wxPoint loc = wxDefaultPosition;
     wxSize sz;
     LoadWindowPosition("xLightsImportDialogPosition", sz, loc);
     if (loc.x != -1)
     {
-        if (sz.GetWidth() < 400) sz.SetWidth(400);
-        if (sz.GetHeight() < 300) sz.SetHeight(300);
+        sz.IncTo(GetMinSize());
         SetPosition(loc);
         SetSize(sz);
         Layout();
+    }
+    else
+    {
+        CentreOnParent();
     }
     EnsureWindowHeaderIsOnScreen(this);
 }
 
 LMSImportChannelMapDialog::~LMSImportChannelMapDialog()
 {
-	//(*Destroy(LMSImportChannelMapDialog)
-	//*)
-
     SaveWindowPosition("xLightsImportDialogPosition", this);
 }
 
@@ -181,9 +137,6 @@ void LMSImportChannelMapDialog::Init(bool allModels) {
             }
         }
     }
-    int sz = ChannelMapGrid->GetColSize(3);
-    ChannelMapGrid->DeleteCols(5, 4);
-
     wxGridCellAttr *ca = new wxGridCellAttr();
     ca->SetKind(wxGridCellAttr::wxAttrKind::Col);
     ca->SetReadOnly();
@@ -201,13 +154,12 @@ void LMSImportChannelMapDialog::Init(bool allModels) {
     ca->SetReadOnly();
     ChannelMapGrid->SetColAttr(4, ca);
 
-    ChannelMapGrid->SetColSize(0, sz * 1.5);
-    ChannelMapGrid->SetColSize(1, sz * 1.5);
-    ChannelMapGrid->SetColSize(2, sz * 1.5);
-    ChannelMapGrid->SetColSize(3, sz * 4.5);
-    ChannelMapGrid->SetColSize(4, sz / 2);
+    ChannelMapGrid->SetColSize(0, FromDIP(170));
+    ChannelMapGrid->SetColSize(1, FromDIP(150));
+    ChannelMapGrid->SetColSize(2, FromDIP(120));
+    ChannelMapGrid->SetColSize(3, FromDIP(330));
+    ChannelMapGrid->SetColSize(4, FromDIP(60));
 
-    ChannelMapGrid->DeleteRows(0, ChannelMapGrid->GetNumberRows());
     ChannelMapGrid->SetRowLabelSize(0);
     wxGridCellChoiceEditor *editor = new wxGridCellChoiceEditor(Convert(MapByStrand->GetValue() ? ccrNames : channelNames));
     ChannelMapGrid->SetDefaultEditor(editor);
@@ -241,8 +193,21 @@ void LMSImportChannelMapDialog::SetupByStrand() {
 }
 
 
+void LMSImportChannelMapDialog::UpdateAddButton()
+{
+    AddModelButton->Enable(ModelsChoice->GetSelection() != wxNOT_FOUND);
+}
+
 void LMSImportChannelMapDialog::OnMapByStrandClick(wxCommandEvent& event)
 {
+    bool mapped = false;
+    for (int row = 0; row < ChannelMapGrid->GetNumberRows() && !mapped; row++) {
+        mapped = !ChannelMapGrid->GetCellValue(row, 3).empty();
+    }
+    if (mapped && wxMessageBox("This removes the channels you have chosen.\n\nContinue?", MapByStrand->GetLabel(), wxYES_NO | wxCENTER, this) == wxNO) {
+        MapByStrand->SetValue(!MapByStrand->GetValue());
+        return;
+    }
     ChannelMapGrid->BeginBatch();
     wxGridCellChoiceEditor *editor = new wxGridCellChoiceEditor(Convert(MapByStrand->GetValue() ? ccrNames : channelNames));
     ChannelMapGrid->SetDefaultEditor(editor);
@@ -300,6 +265,7 @@ void LMSImportChannelMapDialog::OnAddModelButtonClick(wxCommandEvent& event)
         return;
     }
     ModelsChoice->Delete(ModelsChoice->GetSelection());
+    UpdateAddButton();
     Element * model = nullptr;
     for (size_t i=0;i<mSequenceElements->GetElementCount();i++) {
         if (mSequenceElements->GetElement(i)->GetType() == ElementType::ELEMENT_TYPE_MODEL
@@ -330,7 +296,6 @@ void LMSImportChannelMapDialog::OnChannelMapGridCellChange(wxGridEvent& event)
     int col = event.GetCol();
     std::string s = ChannelMapGrid->GetCellValue(row, col).ToStdString();
     ChannelMapGrid->SetCellBackgroundColour(row, 4, xlColorToWxColour(channelColors[s]));
-    MapByStrand->Enable(false);
     ChannelMapGrid->Refresh();
     _dirty = true;
 }
@@ -346,6 +311,8 @@ void LMSImportChannelMapDialog::OnChannelMapGridCellLeftDClick(wxGridEvent& even
             ChannelMapGrid->Refresh();
             _dirty = true;
         }
+    } else {
+        event.Skip();
     }
 }
 
@@ -359,7 +326,7 @@ void LMSImportChannelMapDialog::OnChannelMapGridEditorShown(wxGridEvent& event)
 void LMSImportChannelMapDialog::OnChannelMapGridEditorHidden(wxGridEvent& event)
 {
     ModelsChoice->Enable(true);
-    AddModelButton->Enable(true);
+    UpdateAddButton();
     MapByStrand->Enable(true);
 }
 
@@ -380,13 +347,13 @@ void LMSImportChannelMapDialog::LoadMapping(wxCommandEvent& event)
     bool modelwarning = false;
     if (_dirty)
     {
-        if (wxMessageBox("Are you sure you want to leave WITHOUT saving your mapping changes for future imports?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO)
+        if (wxMessageBox("Your mapping changes are not saved in a mapping file.\n\nLoad another mapping anyway?", "Load Mapping", wxYES_NO | wxCENTER, this) == wxNO)
         {
             return;
         }
     }
 
-    wxFileDialog dlg(this, "Load mapping", wxEmptyString, wxEmptyString, "Mapping Files (*.xmap)|*.xmap|All Files (*.)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog dlg(this, "Load Mapping", wxEmptyString, wxEmptyString, "Mapping Files (*.xmap)|*.xmap|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dlg.ShowModal() == wxID_OK) {
         for (size_t x = 0; x <  modelNames.size(); x++) {
             ModelsChoice->Append(modelNames[x]);
@@ -401,10 +368,9 @@ void LMSImportChannelMapDialog::LoadMapping(wxCommandEvent& event)
             std::string mn = text.ReadLine().ToStdString();
             int idx = ModelsChoice->FindString(mn);
             if (idx == wxNOT_FOUND) {
-                //wxMessageBox("Model " + mn + " not part of sequence.  Not mapping channels to this model.", "", wxICON_WARNING | wxOK , this);
                 if (!modelwarning)
                 {
-                    if (wxMessageBox("Model " + mn + " not part of sequence.  Not mapping channels to this model. Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+                    if (wxMessageBox("The model " + mn + " is not in this sequence, so its channels are not mapped.\n\nShow this message for other models too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
                     {
                         modelwarning = true;
                     }
@@ -445,7 +411,7 @@ void LMSImportChannelMapDialog::LoadMapping(wxCommandEvent& event)
                     || node !=  ChannelMapGrid->GetCellValue(r, 2)) {
                     if (!strandwarning)
                     {
-                        if (wxMessageBox(model + "/" + strand + "/" + node + " not found.  Has the models changed? Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+                        if (wxMessageBox(model + "/" + strand + "/" + node + " was not found. The model may have changed since the mapping was saved.\n\nShow this message for other rows too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
                         {
                             strandwarning = true;
                         }
@@ -459,13 +425,14 @@ void LMSImportChannelMapDialog::LoadMapping(wxCommandEvent& event)
             line = text.ReadLine();
         }
         ChannelMapGrid->EndBatch();
+        UpdateAddButton();
         _dirty = false;
     }
 }
 
 void LMSImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
 {
-    wxFileDialog dlg(this, "Save mapping", wxEmptyString, "mapping", "Mapping Files (*.xmap)|*.xmap|All Files (*.)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    wxFileDialog dlg(this, "Save Mapping", wxEmptyString, "mapping", "Mapping Files (*.xmap)|*.xmap|All Files (*.*)|*.*", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     if (dlg.ShowModal() == wxID_OK) {
         wxFileOutputStream output(dlg.GetPath());
         wxTextOutputStream text(output);
@@ -487,31 +454,11 @@ void LMSImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
     }
 }
 
-void LMSImportChannelMapDialog::OnResize(wxSizeEvent& event)
-{
-    wxSize s = GetSize();
-    s.SetWidth(s.GetWidth()-15);
-    s.SetHeight(s.GetHeight()-75);
-
-    wxSize s1 = FlexGridSizer1->GetSize();
-    wxSize s2 = FlexGridSizer2->GetSize();
-
-    s.SetHeight(s.GetHeight()-s1.GetHeight()-s2.GetHeight());
-
-    ChannelMapGrid->SetSize(s);
-    ChannelMapGrid->SetMinSize(s);
-    ChannelMapGrid->SetMaxSize(s);
-
-    ChannelMapGrid->FitInside();
-    ChannelMapGrid->Refresh();
-    Layout();
-}
-
 void LMSImportChannelMapDialog::OnButton_OkClick(wxCommandEvent& event)
 {
     if (_dirty)
     {
-        if (wxMessageBox("Are you sure you want to leave WITHOUT saving your mapping changes for future imports?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxYES)
+        if (wxMessageBox("Your mapping is not saved in a mapping file for future imports.\n\nImport anyway?", "Import", wxYES_NO | wxCENTER, this) == wxYES)
         {
             EndDialog(wxID_OK);
         }
@@ -527,7 +474,7 @@ void LMSImportChannelMapDialog::OnButton_CancelClick(wxCommandEvent& event)
 {
     if (_dirty)
     {
-        if (wxMessageBox("Are you sure you want to cancel WITHOUT saving your mapping changes for future imports?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxYES)
+        if (wxMessageBox("Your mapping is not saved in a mapping file for future imports.\n\nClose without importing?", "Cancel Import", wxYES_NO | wxCENTER, this) == wxYES)
         {
             EndDialog(wxID_CANCEL);
         }

@@ -1,83 +1,59 @@
 #include "ModelRemap.h"
 
-//(*InternalHeaders(ModelRemap)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/button.h>
+#include <wx/display.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
+#include <wx/filepicker.h>
+#include <wx/intl.h>
 #include <wx/msgdlg.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/textctrl.h>
 
+#include "preferences/PreferencesLayout.h"
 #include "utils/ExternalHooks.h"
 
-//(*IdInit(ModelRemap)
-const long ModelRemap::ID_STATICTEXT1 = wxNewId();
-const long ModelRemap::ID_STATICTEXT2 = wxNewId();
-const long ModelRemap::ID_FILEPICKERCTRL1 = wxNewId();
-const long ModelRemap::ID_STATICTEXT3 = wxNewId();
-const long ModelRemap::ID_FILEPICKERCTRL2 = wxNewId();
-const long ModelRemap::ID_TEXTCTRL1 = wxNewId();
-const long ModelRemap::ID_BUTTON1 = wxNewId();
-//*)
+ModelRemap::ModelRemap(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Remap Custom Model"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
+    auto* page = new wxPanel(this);
+    auto newPicker = [page]() {
+        return new wxFilePickerCtrl(page, wxID_ANY, wxEmptyString, _("Select a file"), "*.xmodel", wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST | wxFLP_OPEN | wxFLP_USE_TEXTCTRL);
+    };
+    FilePickerCtrl_Original = newPicker();
+    FilePickerCtrl_NewWiring = newPicker();
+    TextCtrl_Messages = new wxTextCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrl_Messages->SetMinSize(FromDIP(wxSize(-1, 120)));
 
-BEGIN_EVENT_TABLE(ModelRemap,wxDialog)
-	//(*EventTable(ModelRemap)
-	//*)
-END_EVENT_TABLE()
+    PreferencesLayout layout(page);
+    layout.AddText(_("Creates a new xmodel file with the wiring of one custom model and the faces, states and submodels of another. "
+                     "Both models must have the same size, with their pixels in the same places."));
+    layout.AddRow(_("Faces, states and submodels from"), FilePickerCtrl_Original);
+    layout.AddRow(_("Wiring from"), FilePickerCtrl_NewWiring);
+    layout.AddText(_("Faces, states and submodels in the wiring file are not kept."));
+    layout.AddWide(TextCtrl_Messages, true);
+    layout.Finish();
 
-ModelRemap::ModelRemap(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(ModelRemap)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
+    Button_Generate = new wxButton(this, wxID_ANY, _("Generate"));
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->SetAffirmativeButton(Button_Generate);
+    buttons->SetCancelButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+    Button_Generate->SetDefault();
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Set in code"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 2);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Custom xModel File With the faces/states/submodels:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FilePickerCtrl_Original = new wxFilePickerCtrl(this, ID_FILEPICKERCTRL1, wxEmptyString, _("Select a file"), _T("*.xmodel"), wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
-	FlexGridSizer2->Add(FilePickerCtrl_Original, 1, wxALL|wxEXPAND, 5);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Custom xModel File with the correct wiring layout:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FilePickerCtrl_NewWiring = new wxFilePickerCtrl(this, ID_FILEPICKERCTRL2, wxEmptyString, _("Select a file"), _T("*.xmodel"), wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL2"));
-	FlexGridSizer2->Add(FilePickerCtrl_NewWiring, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	TextCtrl_Messages = new wxTextCtrl(this, ID_TEXTCTRL1, _("Select xModel files."), wxDefaultPosition, wxSize(0,200), wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer1->Add(TextCtrl_Messages, 1, wxALL|wxEXPAND, 5);
-	Button_Generate = new wxButton(this, ID_BUTTON1, _("Generate xModel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer1->Add(Button_Generate, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+    wxSize s = FromDIP(wxSize(700, 480));
+    s.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(s);
+    CentreOnParent();
 
-	Connect(ID_FILEPICKERCTRL1,wxEVT_COMMAND_FILEPICKER_CHANGED,(wxObjectEventFunction)&ModelRemap::OnFilePickerCtrl_OriginalFileChanged);
-	Connect(ID_FILEPICKERCTRL2,wxEVT_COMMAND_FILEPICKER_CHANGED,(wxObjectEventFunction)&ModelRemap::OnFilePickerCtrl_NewWiringFileChanged);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ModelRemap::OnButton_GenerateClick);
-	//*)
-
-    StaticText1->SetLabelText("This tool is used to take a model with valid/useful face definitions, state definitions and submodels and remap them onto a model with a reordered wiring layout.\n\n"
-                              "To use the tool you must have 2 xmodel files.\n\n"
-                              "The first xmodel is the custom model with the original wiring layout but the faces/states/submodels you want.\n"
-                              "The second is an identically dimensioned custom model with pixels in all the same positions but renumbered that you want to load the submodels into.\n\n"
-                              "As part of this process all existing faces/states/submodels on the second xmodel file will be removed.\n\n"
-                              "When you click generate a new xmodel file will be created combining the second models wiring layout with the faces/states/submodels of the first model.");
-
-    Fit();
+    FilePickerCtrl_Original->Bind(wxEVT_FILEPICKER_CHANGED, [this](wxFileDirPickerEvent&) { ValidateWindow(); });
+    FilePickerCtrl_NewWiring->Bind(wxEVT_FILEPICKER_CHANGED, [this](wxFileDirPickerEvent&) { ValidateWindow(); });
+    Button_Generate->Bind(wxEVT_BUTTON, &ModelRemap::OnButton_GenerateClick, this);
     ValidateWindow();
-}
-
-ModelRemap::~ModelRemap()
-{
-	//(*Destroy(ModelRemap)
-	//*)
 }
 
 void ModelRemap::OnButton_GenerateClick(wxCommandEvent& event) {
@@ -87,42 +63,30 @@ void ModelRemap::OnButton_GenerateClick(wxCommandEvent& event) {
     }
 }
 
-void ModelRemap::OnFilePickerCtrl_OriginalFileChanged(wxFileDirPickerEvent& event) {
-    ValidateWindow();
-}
-
-void ModelRemap::OnFilePickerCtrl_NewWiringFileChanged(wxFileDirPickerEvent& event) {
-    ValidateWindow();
-}
-
 void ModelRemap::ValidateWindow() {
     std::string message;
     originalProperties.Load(FilePickerCtrl_Original->GetFileName().GetFullPath());
     newWiringProperties.Load(FilePickerCtrl_NewWiring->GetFileName().GetFullPath());
 
     if (!originalProperties.IsOk() && !newWiringProperties.IsOk()) {
-        message = "Select valid xmodel files.";
+        message = "Choose the two xmodel files.";
     } else if (!originalProperties.IsOk()) {
         message = newWiringProperties.Message();
-        message += "\n\nSelect valid original xmodel.";
+        message += "\n\nChoose a valid file for the faces, states and submodels.";
     } else if (!newWiringProperties.IsOk()) {
         message = originalProperties.Message();
-        message += "\n\nSelect valid new wiring xmodel.";
+        message += "\n\nChoose a valid file for the wiring.";
     } else {
         newWiringProperties.Compare(originalProperties);
         message = originalProperties.Message() + "\n\n" + newWiringProperties.Message();
         if (!originalProperties.ContainsFSSM()) {
-            message += "\n\nOriginal model contains no faces/states/submodels to import.";
+            message += "\n\nThe first model has no faces, states or submodels to copy.";
         }
     }
 
     TextCtrl_Messages->SetValue(message);
 
-    if (originalProperties.IsOk() && newWiringProperties.IsOk()) {
-        Button_Generate->Enable();
-    } else {
-        Button_Generate->Disable();
-    }
+    Button_Generate->Enable(originalProperties.IsOk() && newWiringProperties.IsOk());
 }
 
 void RemapModelProperties::RemapNodes(pugi::xml_node n, const std::string& attr, const std::map<uint32_t, uint32_t>& mapping) {

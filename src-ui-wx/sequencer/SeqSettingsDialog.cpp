@@ -1426,7 +1426,14 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
     wxFileDialog* ImportDialog = new wxFileDialog( this, "Choose file to import as data layer", wxEmptyString, wxEmptyString, filetypes, wxFD_OPEN, wxDefaultPosition);
     Button_Close->Enable(false);
     Button_Layer_Import->Enable(false);
-    if (ImportDialog->ShowModal() == wxID_OK)
+    bool proceed = ImportDialog->ShowModal() == wxID_OK;
+    const wxString ext = wxFileName(ImportDialog->GetFilename()).GetExt();
+    const bool isLor = ext == "lms" || ext == "las";
+    LorConvertDialog lorDialog(this);
+    if (proceed && isLor) {
+        proceed = lorDialog.ShowModal() == wxID_OK;
+    }
+    if (proceed)
     {
         _plog->Show(true);
         int x, y, w, h;
@@ -1477,13 +1484,11 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
                                       false,                                                    // map empty channels (mainly LOR)
                                       false );                                                  // map no network channels (mainly LOR)
 
-        if( full_name.GetExt() == "lms" || full_name.GetExt() == "las" )
+        if( isLor )
         {
-            LorConvertDialog* lor_dialog = new LorConvertDialog(this);
-            lor_dialog->ShowModal();
-            conv_params.channels_off_at_end = lor_dialog->CheckBoxOffAtEnd->IsChecked();
-            conv_params.map_empty_channels = lor_dialog->CheckBoxMapEmptyChannels->IsChecked();
-            conv_params.map_no_network_channels = lor_dialog->MapLORChannelsWithNoNetwork->IsChecked();
+            conv_params.channels_off_at_end = lorDialog.CheckBoxOffAtEnd->IsChecked();
+            conv_params.map_empty_channels = lorDialog.CheckBoxMapEmptyChannels->IsChecked();
+            conv_params.map_no_network_channels = lorDialog.MapLORChannelsWithNoNetwork->IsChecked();
             new_data_layer->SetLORConvertParams( (int)conv_params.channels_off_at_end | ((int)conv_params.map_empty_channels << 1) | ((int)conv_params.map_no_network_channels << 2) );
             FileConverter::ReadLorFile(conv_params);
         }

@@ -15,14 +15,22 @@
 #include <pugixml.hpp>
 #include <wx/filename.h>
 
-//(*InternalHeaders(ConvertDialog)
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
+#include <wx/display.h>
+#include <wx/filedlg.h>
 #include <wx/intl.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
+#include <wx/textctrl.h>
 
 #include "ConvertDialog.h"
 #include "import_export/FileConverter.h"
 #include "xLightsMain.h"
+#include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "outputs/Output.h"
 #include "UtilFunctions.h"
@@ -36,147 +44,100 @@
 
 #include <log.h>
 
-//(*IdInit(ConvertDialog)
-const long ConvertDialog::ID_STATICTEXT2 = wxNewId();
-const long ConvertDialog::ID_STATICTEXT3 = wxNewId();
-const long ConvertDialog::ID_STATICTEXT6 = wxNewId();
-const long ConvertDialog::ID_BUTTON_CHOOSE_FILE = wxNewId();
-const long ConvertDialog::ID_TEXTCTRL_FILENAME = wxNewId();
-const long ConvertDialog::ID_STATICTEXT7 = wxNewId();
-const long ConvertDialog::ID_CHOICE_OUTPUT_FORMAT = wxNewId();
-const long ConvertDialog::ID_STATICTEXT8 = wxNewId();
-const long ConvertDialog::ID_CHECKBOX_OFF_AT_END = wxNewId();
-const long ConvertDialog::ID_STATICTEXT9 = wxNewId();
-const long ConvertDialog::ID_CHECKBOX_MAP_EMPTY_CHANNELS = wxNewId();
-const long ConvertDialog::ID_STATICTEXT10 = wxNewId();
-const long ConvertDialog::ID_CHECKBOX_LOR_WITH_NO_CHANNELS = wxNewId();
-const long ConvertDialog::ID_STATICTEXT11 = wxNewId();
-const long ConvertDialog::ID_CHECKBOX_ShowChannelMapping = wxNewId();
-const long ConvertDialog::ID_STATICTEXT12 = wxNewId();
-const long ConvertDialog::ID_CHOICE1 = wxNewId();
-const long ConvertDialog::ID_BUTTON_START_CONVERSION = wxNewId();
-const long ConvertDialog::ID_STATICTEXT4 = wxNewId();
-const long ConvertDialog::ID_TEXTCTRL_CONVERSION_STATUS = wxNewId();
-const long ConvertDialog::ID_STATICTEXT_STATUS = wxNewId();
-const long ConvertDialog::ID_BUTTON_CLOSE = wxNewId();
-//*)
+namespace {
+    // DoConversion picks the writer by the key.
+    struct OutputFormat {
+        const char* key;
+        const char* name;
+    };
+    constexpr OutputFormat OUTPUT_FORMATS[] = {
+        { "xLi", wxTRANSLATE("xLights and FPP sequence (.fseq)") },
+        { "Lyn", wxTRANSLATE("Lynx Conductor sequence (.seq)") },
+        { "Vix", wxTRANSLATE("Vixen 2.1 sequence (.vix)") },
+        { "Vir", wxTRANSLATE("Vixen 2.1 routine (.vir)") },
+        { "LOR", wxTRANSLATE("LOR sequence (.lms or .las)") },
+        { "Lcb", wxTRANSLATE("LOR clipboard (.lcb)") },
+        { "HLS", wxTRANSLATE("HLS sequence (.hlsnc)") },
+        { "Led", wxTRANSLATE("LedBlinky animation (.lwax)") },
+    };
+}
 
-BEGIN_EVENT_TABLE(ConvertDialog,wxDialog)
-	//(*EventTable(ConvertDialog)
-	//*)
-END_EVENT_TABLE()
-
-ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputManager* outputManager_, std::string& mediaFilename_, wxArrayString& ChannelNames_, wxArrayInt& ChannelColors_, wxArrayString& ChNames_, wxWindowID id,const wxPoint& pos,const wxSize& size) : SeqData(SeqData_), _outputManager(outputManager_), mediaFilename(mediaFilename_), ChannelNames(ChannelNames_), ChannelColors(ChannelColors_), ChNames(ChNames_)
+ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputManager* outputManager_, std::string& mediaFilename_, wxArrayString& ChannelNames_, wxArrayInt& ChannelColors_, wxArrayString& ChNames_) :
+    wxDialog(parent, wxID_ANY, _("Convert Sequence Files"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    SeqData(SeqData_), _outputManager(outputManager_), mediaFilename(mediaFilename_), ChannelNames(ChannelNames_), ChannelColors(ChannelColors_), ChNames(ChNames_)
 {
     _parent = (xLightsFrame*)parent;
 
-	//(*Initialize(ConvertDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer4;
-	wxFlexGridSizer* FlexGridSizer5;
-	wxFlexGridSizer* FlexGridSizer6;
-	wxFlexGridSizer* FlexGridSizer7;
-	wxFlexGridSizer* FlexGridSizerConvert;
-	wxStaticBoxSizer* StaticBoxSizer1;
+    auto* page = new wxPanel(this);
+    ButtonChooseFile = new wxButton(page, wxID_ANY, _("Choose Files..."));
+    TextCtrlFilename = new wxTextCtrl(page, wxID_ANY, _("No files chosen."), wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrlFilename->SetMinSize(FromDIP(wxSize(-1, 48)));
+    ChoiceOutputFormat = new wxChoice(page, wxID_ANY);
+    for (const auto& format : OUTPUT_FORMATS) {
+        ChoiceOutputFormat->Append(wxGetTranslation(format.name));
+    }
+    ChoiceOutputFormat->SetSelection(0);
+    CheckBoxOffAtEnd = new wxCheckBox(page, wxID_ANY, _("Turn all channels off at the end"));
+    CheckBoxMapEmptyChannels = new wxCheckBox(page, wxID_ANY, _("Include channels without effects"));
+    MapLORChannelsWithNoNetwork = new wxCheckBox(page, wxID_ANY, _("Include channels without a network"));
+    MapLORChannelsWithNoNetwork->SetValue(true);
+    CheckBoxShowChannelMapping = new wxCheckBox(page, wxID_ANY, _("List every channel in the messages"));
+    LORImportTimeResolution = new wxChoice(page, wxID_ANY);
+    LORImportTimeResolution->Append(_("25 ms"));
+    LORImportTimeResolution->SetSelection(LORImportTimeResolution->Append(_("50 ms")));
+    LORImportTimeResolution->Append(_("100 ms"));
+    TextCtrlConversionStatus = new wxTextCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrlConversionStatus->SetMinSize(FromDIP(wxSize(-1, 64)));
+    StaticTextStatus = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
 
-	Create(parent, id, _("xLights File Conversion"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizerConvert = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizerConvert->AddGrowableCol(0);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Entries on the Setup tab will guide the conversion. Make sure you have your lighting networks defined accurately before you start a conversion."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizerConvert->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("For LMS imports, LOR networks should be first followed by DMX starting at universe 1."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizerConvert->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(1);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	StaticText5 = new wxStaticText(this, ID_STATICTEXT6, _("Sequence files to convert:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT6"));
-	FlexGridSizer2->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	ButtonChooseFile = new wxButton(this, ID_BUTTON_CHOOSE_FILE, _("Choose Files"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CHOOSE_FILE"));
-	FlexGridSizer2->Add(ButtonChooseFile, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	TextCtrlFilename = new wxTextCtrl(this, ID_TEXTCTRL_FILENAME, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_FILENAME"));
-	FlexGridSizer2->Add(TextCtrlFilename, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText6 = new wxStaticText(this, ID_STATICTEXT7, _("Output Format:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
-	FlexGridSizer4->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	ChoiceOutputFormat = new wxChoice(this, ID_CHOICE_OUTPUT_FORMAT, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_OUTPUT_FORMAT"));
-	ChoiceOutputFormat->SetSelection( ChoiceOutputFormat->Append(_("xLights/FPP, *.fseq")) );
-	ChoiceOutputFormat->Append(_("Lynx Conductor, *.seq"));
-	ChoiceOutputFormat->Append(_("Vix,Vixen 2.1 *.vix sequence file"));
-	ChoiceOutputFormat->Append(_("Vir, Vixen 2.1 *.vir routine file"));
-	ChoiceOutputFormat->Append(_("LOR Sequence *.las or *.lms"));
-	ChoiceOutputFormat->Append(_("Glediator Record File *.gled"));
-	ChoiceOutputFormat->Append(_("Lcb, LOR clipboard *.lcb"));
-	ChoiceOutputFormat->Append(_("HLS *.hlsnc"));
-	ChoiceOutputFormat->Append(_("LedBlinky Animation *.lwax"));
-	FlexGridSizer4->Add(ChoiceOutputFormat, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText7 = new wxStaticText(this, ID_STATICTEXT8, _("All channels off at end:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-	FlexGridSizer4->Add(StaticText7, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	CheckBoxOffAtEnd = new wxCheckBox(this, ID_CHECKBOX_OFF_AT_END, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_OFF_AT_END"));
-	CheckBoxOffAtEnd->SetValue(false);
-	FlexGridSizer4->Add(CheckBoxOffAtEnd, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer2->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 2);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("LOR Import Options"));
-	FlexGridSizer6 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer6->AddGrowableCol(1);
-	StaticText8 = new wxStaticText(this, ID_STATICTEXT9, _("Map Empty LMS Channels:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT9"));
-	FlexGridSizer6->Add(StaticText8, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	CheckBoxMapEmptyChannels = new wxCheckBox(this, ID_CHECKBOX_MAP_EMPTY_CHANNELS, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_MAP_EMPTY_CHANNELS"));
-	CheckBoxMapEmptyChannels->SetValue(false);
-	FlexGridSizer6->Add(CheckBoxMapEmptyChannels, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText9 = new wxStaticText(this, ID_STATICTEXT10, _("Map LMS Channels with no network"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT10"));
-	FlexGridSizer6->Add(StaticText9, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	MapLORChannelsWithNoNetwork = new wxCheckBox(this, ID_CHECKBOX_LOR_WITH_NO_CHANNELS, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_LOR_WITH_NO_CHANNELS"));
-	MapLORChannelsWithNoNetwork->SetValue(true);
-	FlexGridSizer6->Add(MapLORChannelsWithNoNetwork, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText10 = new wxStaticText(this, ID_STATICTEXT11, _("Show Verbose Channel Map:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT11"));
-	FlexGridSizer6->Add(StaticText10, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	CheckBoxShowChannelMapping = new wxCheckBox(this, ID_CHECKBOX_ShowChannelMapping, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_ShowChannelMapping"));
-	CheckBoxShowChannelMapping->SetValue(false);
-	FlexGridSizer6->Add(CheckBoxShowChannelMapping, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText11 = new wxStaticText(this, ID_STATICTEXT12, _("Time Resolution"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT12"));
-	FlexGridSizer6->Add(StaticText11, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	LORImportTimeResolution = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	LORImportTimeResolution->Append(_("25 ms"));
-	LORImportTimeResolution->SetSelection( LORImportTimeResolution->Append(_("50 ms")) );
-	LORImportTimeResolution->Append(_("100 ms"));
-	FlexGridSizer6->Add(LORImportTimeResolution, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	StaticBoxSizer1->Add(FlexGridSizer6, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer2->Add(StaticBoxSizer1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer5 = new wxFlexGridSizer(0, 3, 0, 0);
-	ButtonStartConversion = new wxButton(this, ID_BUTTON_START_CONVERSION, _("Start Conversion"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_START_CONVERSION"));
-	FlexGridSizer5->Add(ButtonStartConversion, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer3->AddGrowableCol(0);
-	FlexGridSizer3->AddGrowableRow(1);
-	StaticText4 = new wxStaticText(this, ID_STATICTEXT4, _("Conversion Messages:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-	FlexGridSizer3->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	TextCtrlConversionStatus = new wxTextCtrl(this, ID_TEXTCTRL_CONVERSION_STATUS, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_CONVERSION_STATUS"));
-	FlexGridSizer3->Add(TextCtrlConversionStatus, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizerConvert->Add(FlexGridSizer1, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer7 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer7->AddGrowableCol(0);
-	StaticTextStatus = new wxStaticText(this, ID_STATICTEXT_STATUS, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_STATUS"));
-	FlexGridSizer7->Add(StaticTextStatus, 1, wxALL|wxEXPAND, 2);
-	ButtonClose = new wxButton(this, ID_BUTTON_CLOSE, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CLOSE"));
-	FlexGridSizer7->Add(ButtonClose, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizerConvert->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizerConvert);
-	FileDialogConvert = new wxFileDialog(this, _("Select file"), wxEmptyString, wxEmptyString, _("xLights/FPP Sequences(*.fseq)|*.fseq|\n\n\t\t\tLOR Music Sequences (*.lms)|*.lms|\n\n\t\t\tLOR Animation Sequences (*.las)|*.las|\n\n\t\t\tVixen Sequences (*.vix)|*.vix|\n\n\t\t\tGlediator Record File (*.gled)|*.gled)|\n\n\t\t\tLynx Conductor Sequences (*.seq)|*.seq|\n\n\t\t\tHLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata"), wxFD_OPEN|wxFD_FILE_MUST_EXIST|wxFD_MULTIPLE, wxDefaultPosition, wxDefaultSize, _T("wxFileDialog"));
-	FlexGridSizerConvert->Fit(this);
-	FlexGridSizerConvert->SetSizeHints(this);
+    PreferencesLayout layout(page);
+    layout.AddText(_("Set up your controllers first: the channels are placed according to the Controllers tab. The converted files are saved in the show folder."));
+    layout.AddRow(_("Files to convert"), ButtonChooseFile);
+    layout.AddWide(TextCtrlFilename);
+    layout.AddRow(_("Output format"), ChoiceOutputFormat);
+    layout.AddCheckBox(CheckBoxOffAtEnd);
+    layout.AddHeading(_("LOR Files (.lms and .las)"));
+    layout.AddText(_("On the Controllers tab, put the LOR networks first, then DMX starting at universe 1."));
+    layout.AddCheckBox(CheckBoxMapEmptyChannels);
+    layout.AddCheckBox(MapLORChannelsWithNoNetwork);
+    layout.AddCheckBox(CheckBoxShowChannelMapping);
+    layout.AddRow(_("Time resolution"), LORImportTimeResolution);
+    layout.AddHeading(_("Messages"));
+    layout.AddWide(TextCtrlConversionStatus, true);
+    layout.AddWide(StaticTextStatus);
+    layout.Finish();
 
-	Connect(ID_BUTTON_CHOOSE_FILE,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ConvertDialog::OnButtonChooseFileClick);
-	Connect(ID_BUTTON_START_CONVERSION,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ConvertDialog::OnButtonStartConversionClick);
-	Connect(ID_BUTTON_CLOSE,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ConvertDialog::OnButtonCloseClick);
-	//*)
+    ButtonStartConversion = new wxButton(this, wxID_ANY, _("Convert"));
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->SetAffirmativeButton(ButtonStartConversion);
+    buttons->SetCancelButton(new wxButton(this, wxID_CLOSE));
+    buttons->Realize();
+    ButtonStartConversion->SetDefault();
+    SetEscapeId(wxID_CLOSE);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+    wxSize s = FromDIP(wxSize(700, 640));
+    s.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(s);
+
+    FileDialogConvert = new wxFileDialog(this, _("Choose files to convert"), wxEmptyString, wxEmptyString,
+                                         _("All supported sequences|*.fseq;*.lms;*.las;*.vix;*.gled;*.seq;*.hlsIdata|"
+                                           "xLights and FPP sequences (*.fseq)|*.fseq|"
+                                           "LOR music sequences (*.lms)|*.lms|"
+                                           "LOR animation sequences (*.las)|*.las|"
+                                           "Vixen sequences (*.vix)|*.vix|"
+                                           "Glediator recordings (*.gled)|*.gled|"
+                                           "Lynx Conductor sequences (*.seq)|*.seq|"
+                                           "HLS sequences (*.hlsIdata)|*.hlsIdata"),
+                                         wxFD_OPEN | wxFD_FILE_MUST_EXIST | wxFD_MULTIPLE);
+
+    ButtonChooseFile->Bind(wxEVT_BUTTON, &ConvertDialog::OnButtonChooseFileClick, this);
+    ButtonStartConversion->Bind(wxEVT_BUTTON, &ConvertDialog::OnButtonStartConversionClick, this);
+    ValidateWindow();
+    ButtonChooseFile->SetFocus();
 
     auto* config = GetXLightsConfig();
     wxString dir;
@@ -188,14 +149,20 @@ ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputMana
         ConvertDir = dir;
     }
     FileDialogConvert->SetDirectory(ConvertDir);
-
-    SetEscapeId(ButtonClose->GetId());
 }
 
-ConvertDialog::~ConvertDialog()
+void ConvertDialog::ValidateWindow()
 {
-	//(*Destroy(ConvertDialog)
-	//*)
+    bool lor = false;
+    for (const auto& file : FileNames) {
+        const wxString ext = wxFileName(file).GetExt();
+        lor = lor || ext == "lms" || ext == "las";
+    }
+    CheckBoxMapEmptyChannels->Enable(lor);
+    MapLORChannelsWithNoNetwork->Enable(lor);
+    CheckBoxShowChannelMapping->Enable(lor);
+    LORImportTimeResolution->Enable(lor);
+    ButtonStartConversion->Enable(!FileNames.empty());
 }
 
 void ConvertDialog::PlayerError(const wxString& msg)
@@ -226,6 +193,7 @@ void ConvertDialog::OnButtonChooseFileClick(wxCommandEvent& event)
         auto* config = GetXLightsConfig();
         config->Write("ConvertDir", ConvertDir);
         //delete config;
+        ValidateWindow();
     }
 }
 
@@ -234,35 +202,20 @@ void ConvertDialog::OnButtonStartConversionClick(wxCommandEvent& event)
     spdlog::info("Conversion starting.");
 
     ButtonStartConversion->Enable(false);
-    wxString OutputFormat = ChoiceOutputFormat->GetStringSelection();
+    ButtonChooseFile->Enable(false);
+    const wxString format = OUTPUT_FORMATS[ChoiceOutputFormat->GetSelection()].key;
     TextCtrlConversionStatus->Clear();
 
-    // check inputs
-    if (FileNames.size() == 0)
+    for (size_t i = 0; i < FileNames.GetCount(); i++)
     {
-        DisplayError("Please select one or more sequence files");
+        DoConversion(FileNames[i], format);
     }
-    else if (OutputFormat.IsEmpty())
-    {
-        DisplayError("Please select an output format");
-    }
-    else
-    {
-        for (size_t i = 0; i < FileNames.GetCount(); i++)
-        {
-            DoConversion(FileNames[i], OutputFormat);
-        }
-        AppendConvertStatus(wxString("Finished converting all files\n"));
-    }
+    AppendConvertStatus(wxString("Finished converting all files\n"));
 
+    ButtonChooseFile->Enable(true);
     ButtonStartConversion->Enable(true);
 
     spdlog::info("Conversion complete.");
-}
-
-void ConvertDialog::OnButtonCloseClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CLOSE);
 }
 
 void ConvertDialog::AppendConvertStatus(const wxString &msg, bool flushBuffer) {
@@ -1659,10 +1612,8 @@ void ConvertDialog::ReadLorFile(const wxString& filename, int LORImportInterval)
     SetStatusText(wxString("LOR sequence loaded successfully"));
 }
 
-void ConvertDialog::DoConversion(const wxString& Filename, const wxString& OutputFormat)
+void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
 {
-    wxString Out3 = Left(OutputFormat, 3);
-
     // read sequence file
     AppendConvertStatus(wxString("\nReading: ") + Filename + "\n");
     wxYield();

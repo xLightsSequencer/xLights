@@ -1919,7 +1919,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ColoursPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ConvertDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CustomModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CustomTimingDialog.wxs" />
@@ -1944,11 +1943,9 @@
 		<Unit filename="../src-ui-wx/wxsmith/ImportPreviewsModelsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/JukeboxPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/KeyBindingEditDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/LMSImportChannelMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LayerSelectDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LayoutPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LinkJukeboxButtonDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/LorConvertDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LyricUserDictDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LyricsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/MainSequencer.wxs" />
@@ -1958,7 +1955,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ModelChainDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ModelDimmingCurveDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ModelGroupPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ModelRemap.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/MovingHeadPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/MultiControllerUploadDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/NewTimingDialog.wxs" />
@@ -1982,7 +1978,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/SelectPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SelectTimingsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SeqElementMismatchDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/SeqExportDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SeqSettingsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SequenceVideoPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ServoConfigDialog.wxs" />
@@ -1993,7 +1988,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/SplashDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/StartChannelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SubModelGenerateDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/SuperStarImportDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/TipOfTheDayDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/TopEffectsPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/UpdaterDialog.wxs" />
@@ -2005,7 +1999,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ViewObjectPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewpointDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewsModelsPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/VsaImportDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/WiringDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/xLightsImportChannelMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/xLightsframe.wxs" />
@@ -2082,7 +2075,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/ColorCurveDialog.wxs" src="../src-ui-wx/color/ColorCurveDialog.cpp" hdr="../src-ui-wx/color/ColorCurveDialog.h" fwddecl="0" i18n="1" name="ColorCurveDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" src="../src-ui-wx/setup/ControllerConnectionDialog.cpp" hdr="../src-ui-wx/setup/ControllerConnectionDialog.h" fwddecl="0" i18n="1" name="ControllerConnectionDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" src="../src-ui-wx/setup/ControllerModelDialog.cpp" hdr="../src-ui-wx/setup/ControllerModelDialog.h" fwddecl="0" i18n="1" name="ControllerModelDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertDialog.wxs" src="../src-ui-wx/import_export/ConvertDialog.cpp" hdr="../src-ui-wx/import_export/ConvertDialog.h" fwddecl="0" i18n="1" name="ConvertDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" src="../src-ui-wx/import_export/ConvertLogDialog.cpp" hdr="../src-ui-wx/import_export/ConvertLogDialog.h" fwddecl="0" i18n="1" name="ConvertLogDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CustomModelDialog.wxs" src="../src-ui-wx/model/CustomModelDialog.cpp" hdr="../src-ui-wx/model/CustomModelDialog.h" fwddecl="1" i18n="1" name="CustomModelDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CustomTimingDialog.wxs" src="../src-ui-wx/sequencer/CustomTimingDialog.cpp" hdr="../src-ui-wx/sequencer/CustomTimingDialog.h" fwddecl="0" i18n="1" name="CustomTimingDialog" language="CPP" />
@@ -2098,8 +2090,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/IPEntryDialog.wxs" src="../src-ui-wx/setup/IPEntryDialog.cpp" hdr="../src-ui-wx/setup/IPEntryDialog.h" fwddecl="0" i18n="1" name="IPEntryDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/LayerSelectDialog.wxs" src="../src-ui-wx/sequencer/LayerSelectDialog.cpp" hdr="../src-ui-wx/sequencer/LayerSelectDialog.h" fwddecl="0" i18n="1" name="LayerSelectDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/LinkJukeboxButtonDialog.wxs" src="../src-ui-wx/sequencer/LinkJukeboxButtonDialog.cpp" hdr="../src-ui-wx/sequencer/LinkJukeboxButtonDialog.h" fwddecl="0" i18n="1" name="LinkJukeboxButtonDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/LMSImportChannelMapDialog.wxs" src="../src-ui-wx/import_export/LMSImportChannelMapDialog.cpp" hdr="../src-ui-wx/import_export/LMSImportChannelMapDialog.h" fwddecl="0" i18n="1" name="LMSImportChannelMapDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/LorConvertDialog.wxs" src="../src-ui-wx/import_export/LorConvertDialog.cpp" hdr="../src-ui-wx/import_export/LorConvertDialog.h" fwddecl="0" i18n="1" name="LorConvertDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/LyricsDialog.wxs" src="../src-ui-wx/sequencer/LyricsDialog.cpp" hdr="../src-ui-wx/sequencer/LyricsDialog.h" fwddecl="0" i18n="1" name="LyricsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/LyricUserDictDialog.wxs" src="../src-ui-wx/sequencer/LyricUserDictDialog.cpp" hdr="../src-ui-wx/sequencer/LyricUserDictDialog.h" fwddecl="0" i18n="1" name="LyricUserDictDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/MatrixFaceDownloadDialog.wxs" src="../src-ui-wx/model/MatrixFaceDownloadDialog.cpp" hdr="../src-ui-wx/model/MatrixFaceDownloadDialog.h" fwddecl="0" i18n="1" name="MatrixFaceDownloadDialog" language="CPP" />
@@ -2122,7 +2112,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/SaveChangesDialog.wxs" src="../src-ui-wx/app-shell/SaveChangesDialog.cpp" hdr="../src-ui-wx/app-shell/SaveChangesDialog.h" fwddecl="0" i18n="1" name="SaveChangesDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/SelectTimingsDialog.wxs" src="../src-ui-wx/sequencer/SelectTimingsDialog.cpp" hdr="../src-ui-wx/sequencer/SelectTimingsDialog.h" fwddecl="0" i18n="1" name="SelectTimingsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SeqElementMismatchDialog.wxs" src="../src-ui-wx/diagnostics/SeqElementMismatchDialog.cpp" hdr="../src-ui-wx/diagnostics/SeqElementMismatchDialog.h" fwddecl="0" i18n="1" name="SeqElementMismatchDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/SeqExportDialog.wxs" src="../src-ui-wx/import_export/SeqExportDialog.cpp" hdr="../src-ui-wx/import_export/SeqExportDialog.h" fwddecl="0" i18n="1" name="SeqExportDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SeqSettingsDialog.wxs" src="../src-ui-wx/sequencer/SeqSettingsDialog.cpp" hdr="../src-ui-wx/sequencer/SeqSettingsDialog.h" fwddecl="0" i18n="1" name="SeqSettingsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ServoConfigDialog.wxs" src="../src-ui-wx/modelproperties/adapters/ServoConfigDialog.cpp" hdr="../src-ui-wx/modelproperties/adapters/ServoConfigDialog.h" fwddecl="0" i18n="1" name="ServoConfigDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SkullConfigDialog.wxs" src="../src-ui-wx/modelproperties/adapters/SkullConfigDialog.cpp" hdr="../src-ui-wx/modelproperties/adapters/SkullConfigDialog.h" fwddecl="0" i18n="1" name="SkullConfigDialog" language="CPP" />
@@ -2132,13 +2121,11 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/StartChannelDialog.wxs" src="../src-ui-wx/model/StartChannelDialog.cpp" hdr="../src-ui-wx/model/StartChannelDialog.h" fwddecl="0" i18n="1" name="StartChannelDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/StrandNodeNamesDialog.wxs" src="../src-ui-wx/model/StrandNodeNamesDialog.cpp" hdr="../src-ui-wx/model/StrandNodeNamesDialog.h" fwddecl="0" i18n="1" name="StrandNodeNamesDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SubModelGenerateDialog.wxs" src="../src-ui-wx/model/SubModelGenerateDialog.cpp" hdr="../src-ui-wx/model/SubModelGenerateDialog.h" fwddecl="0" i18n="1" name="SubModelGenerateDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/SuperStarImportDialog.wxs" src="../src-ui-wx/import_export/SuperStarImportDialog.cpp" hdr="../src-ui-wx/import_export/SuperStarImportDialog.h" fwddecl="0" i18n="1" name="SuperStarImportDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/UpdaterDialog.wxs" src="../src-ui-wx/app-shell/UpdaterDialog.cpp" hdr="../src-ui-wx/app-shell/UpdaterDialog.h" fwddecl="0" i18n="1" name="UpdaterDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ValueCurveDialog.wxs" src="../src-ui-wx/shared/dialogs/ValueCurveDialog.cpp" hdr="../src-ui-wx/shared/dialogs/ValueCurveDialog.h" fwddecl="0" i18n="1" name="ValueCurveDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VAMPPluginDialog.wxs" src="../src-ui-wx/sequencer/VAMPPluginDialog.cpp" hdr="../src-ui-wx/sequencer/VAMPPluginDialog.h" fwddecl="0" i18n="1" name="VAMPPluginDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VendorModelDialog.wxs" src="../src-ui-wx/import_export/VendorModelDialog.cpp" hdr="../src-ui-wx/import_export/VendorModelDialog.h" fwddecl="0" i18n="1" name="VendorModelDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/VendorMusicDialog.wxs" src="../src-ui-wx/import_export/VendorMusicDialog.cpp" hdr="../src-ui-wx/import_export/VendorMusicDialog.h" fwddecl="0" i18n="1" name="VendorMusicDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/VsaImportDialog.wxs" src="../src-ui-wx/import_export/VsaImportDialog.cpp" hdr="../src-ui-wx/import_export/VsaImportDialog.h" fwddecl="0" i18n="1" name="VsaImportDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/WiringDialog.wxs" src="../src-ui-wx/model/WiringDialog.cpp" hdr="../src-ui-wx/model/WiringDialog.h" fwddecl="0" i18n="1" name="WiringDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/xLightsImportChannelMapDialog.wxs" src="../src-ui-wx/import_export/xLightsImportChannelMapDialog.cpp" hdr="../src-ui-wx/import_export/xLightsImportChannelMapDialog.h" fwddecl="0" i18n="1" name="xLightsImportChannelMapDialog" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/EffectsPanel.wxs" src="../src-ui-wx/sequencer/EffectsPanel.cpp" hdr="../src-ui-wx/sequencer/EffectsPanel.h" fwddecl="0" i18n="1" name="EffectsPanel" language="CPP" />
@@ -2170,7 +2157,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/ScriptsDialog.wxs" src="../src-ui-wx/automation/ScriptsDialog.cpp" hdr="../src-ui-wx/automation/ScriptsDialog.h" fwddecl="0" i18n="1" name="ScriptsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ColourReplaceDialog.wxs" src="../src-ui-wx/color/ColourReplaceDialog.cpp" hdr="../src-ui-wx/color/ColourReplaceDialog.h" fwddecl="0" i18n="1" name="ColourReplaceDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/TipOfTheDayDialog.wxs" src="../src-ui-wx/app-shell/TipOfTheDayDialog.cpp" hdr="../src-ui-wx/app-shell/TipOfTheDayDialog.h" fwddecl="0" i18n="1" name="TipOfTheDayDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ModelRemap.wxs" src="../src-ui-wx/import_export/ModelRemap.cpp" hdr="../src-ui-wx/import_export/ModelRemap.h" fwddecl="0" i18n="1" name="ModelRemap" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RestoreBackupDialog.wxs" src="../src-ui-wx/app-shell/RestoreBackupDialog.cpp" hdr="../src-ui-wx/app-shell/RestoreBackupDialog.h" fwddecl="0" i18n="1" name="RestoreBackupDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/BulkEditComboDialog.wxs" src="../src-ui-wx/sequencer/BulkEditComboDialog.cpp" hdr="../src-ui-wx/sequencer/BulkEditComboDialog.h" fwddecl="0" i18n="1" name="BulkEditComboDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/DuplicateDialog.wxs" src="../src-ui-wx/sequencer/DuplicateDialog.cpp" hdr="../src-ui-wx/sequencer/DuplicateDialog.h" fwddecl="0" i18n="1" name="DuplicateDialog" language="CPP" />

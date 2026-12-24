@@ -3179,7 +3179,7 @@ bool xLightsFrame::ImportS5(pugi::xml_document& input_xml, const wxFileName& fil
 
     dlg.SortChannels();
 
-    dlg.InitImport("Stands and Channels");
+    dlg.InitImport("Map strands and channels");
 
     if (!mapFile.empty()) {
         dlg.LoadMappingFile(mapFile, true);

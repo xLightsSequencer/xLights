@@ -588,13 +588,7 @@ private:
         xLightsImportTreeModel *_dataModel;
 
 		//(*Declarations(xLightsImportChannelMapDialog)
-		wxBitmapButton* StashWarningButton;
 		wxButton* ButtonImportOptions;
-		wxButton* Button_AIMap;
-		wxButton* Button_AutoMap;
-		wxButton* Button_Cancel;
-		wxButton* Button_Ok;
-		wxButton* Button_UpdateAliases;
 		wxCheckBox* CheckBoxImportMedia;
 		wxCheckBox* CheckBox_RecordDonor;
 		wxCheckBox* CheckBox_ConvertRenderStyle;
@@ -628,6 +622,13 @@ private:
 		wxTextCtrl* TextCtrl_FindTo;
 		//*)
 
+        wxBitmapButton* StashWarningButton;
+        wxButton* Button_AIMap;
+        wxButton* Button_AutoMap;
+        wxButton* Button_Cancel;
+        wxButton* Button_Ok;
+        wxButton* Button_UpdateAliases;
+
         SequenceElements *mSequenceElements = nullptr;
         xLightsFrame * xlights = nullptr;
         wxDataViewCtrl* TreeListCtrl_Mapping = nullptr;
@@ -641,7 +642,6 @@ private:
 protected:
 
 		//(*Identifiers(xLightsImportChannelMapDialog)
-		static const wxWindowID ID_BITMAPBUTTON_STASH;
 		static const wxWindowID ID_SPINCTRL1;
 		static const wxWindowID ID_CHECKBOX1;
 		static const wxWindowID ID_CHECKBOX11;
@@ -655,13 +655,6 @@ protected:
 		static const wxWindowID ID_CHECKLISTBOX1;
 		static const wxWindowID ID_STATICTEXT2;
 		static const wxWindowID ID_TEXTCTRL2;
-		static const wxWindowID ID_BUTTON3;
-		static const wxWindowID ID_BUTTON4;
-		static const wxWindowID ID_BUTTON5;
-		static const wxWindowID ID_BUTTON7;
-		static const wxWindowID ID_BUTTON6;
-		static const wxWindowID ID_BUTTON2;
-		static const wxWindowID ID_BUTTON1;
 		static const wxWindowID ID_PANEL1;
 		static const wxWindowID ID_STATICTEXT1;
 		static const wxWindowID ID_TEXTCTRL1;
@@ -693,28 +686,28 @@ protected:
         void AddModel(Model *model, int &cnt);
 
 		//(*Handlers(xLightsImportChannelMapDialog)
-		void LoadMapping(wxCommandEvent& event);
-		void SaveMapping(wxCommandEvent& event);
-		void OnResize(wxSizeEvent& event);
-		void OnButton_OkClick(wxCommandEvent& event);
-		void OnButton_CancelClick(wxCommandEvent& event);
 		void OnListCtrl_AvailableBeginDrag(wxListEvent& event);
 		void OnListCtrl_AvailableItemSelect(wxListEvent& event);
 		void OnListCtrl_AvailableColumnClick(wxListEvent& event);
 		void OnCheckBox_MapCCRStrandClick(wxCommandEvent& event);
-		void OnButton_AutoMapClick(wxCommandEvent& event);
 		void OnButton_AutoMapSelClick(wxCommandEvent& event);
 		void OnListCtrl_AvailableItemActivated(wxListEvent& event);
 		void OnButtonImportOptionsClick(wxCommandEvent& event);
 		void OnCheckBoxImportMediaClick(wxCommandEvent& event);
 		void OnTextCtrl_FindFromText(wxCommandEvent& event);
 		void OnTextCtrl_FindToText(wxCommandEvent& event);
-		void OnButton_UpdateAliasesClick(wxCommandEvent& event);
 		void OnClose(wxCloseEvent& event);
 		void OnInit(wxInitDialogEvent& event);
-		void OnButton_AIMapClick(wxCommandEvent& event);
 		void OnTimingTrackListBoxToggled(wxCommandEvent& event);
 		//*)
+
+        void LoadMapping(wxCommandEvent& event);
+        void SaveMapping(wxCommandEvent& event);
+        void OnButton_OkClick(wxCommandEvent& event);
+        void OnButton_CancelClick(wxCommandEvent& event);
+        void OnButton_AutoMapClick(wxCommandEvent& event);
+        void OnButton_AIMapClick(wxCommandEvent& event);
+        void OnButton_UpdateAliasesClick(wxCommandEvent& event);
 
         void RightClickTimingTracks(wxContextMenuEvent& event);
         void RightClickModels(wxDataViewEvent& event);
@@ -760,7 +753,7 @@ protected:
         void UpdateMasterViewIndexes();
         void UpdateAvailFilterCount();
         // Confirms leaving without Ok: unsaved mapping changes, and groups added here that Cancel removes.
-        bool ConfirmDiscard(bool closingWindow);
+        bool ConfirmDiscard();
         void EditDisplayElements();
         void AddNewMasterViewItems(std::set<std::string>& snapshot);
         void ShowAllMapped();

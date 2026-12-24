@@ -1,18 +1,18 @@
 #ifndef MODELREMAP_H
 #define MODELREMAP_H
 
-//(*Headers(ModelRemap)
-#include <wx/button.h>
 #include <wx/dialog.h>
-#include <wx/filepicker.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-#include <wx/textctrl.h>
-//*)
+#include <wx/string.h>
 
 #include <pugixml.hpp>
 
 #include <map>
+#include <string>
+#include <vector>
+
+class wxButton;
+class wxFilePickerCtrl;
+class wxTextCtrl;
 
 class RemapModelProperties
 {
@@ -88,43 +88,18 @@ class ModelRemap: public wxDialog
     RemapModelProperties originalProperties;
     RemapModelProperties newWiringProperties;
 
-	public:
 
-		ModelRemap(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~ModelRemap();
-        void ValidateWindow();
+public:
+    explicit ModelRemap(wxWindow* parent);
+    void ValidateWindow();
 
-		//(*Declarations(ModelRemap)
-		wxButton* Button_Generate;
-		wxFilePickerCtrl* FilePickerCtrl_NewWiring;
-		wxFilePickerCtrl* FilePickerCtrl_Original;
-		wxStaticText* StaticText1;
-		wxStaticText* StaticText2;
-		wxStaticText* StaticText3;
-		wxTextCtrl* TextCtrl_Messages;
-		//*)
+    wxButton* Button_Generate;
+    wxFilePickerCtrl* FilePickerCtrl_NewWiring;
+    wxFilePickerCtrl* FilePickerCtrl_Original;
+    wxTextCtrl* TextCtrl_Messages;
 
-	protected:
-
-		//(*Identifiers(ModelRemap)
-		static const long ID_STATICTEXT1;
-		static const long ID_STATICTEXT2;
-		static const long ID_FILEPICKERCTRL1;
-		static const long ID_STATICTEXT3;
-		static const long ID_FILEPICKERCTRL2;
-		static const long ID_TEXTCTRL1;
-		static const long ID_BUTTON1;
-		//*)
-
-	private:
-
-		//(*Handlers(ModelRemap)
-		void OnButton_GenerateClick(wxCommandEvent& event);
-		void OnFilePickerCtrl_OriginalFileChanged(wxFileDirPickerEvent& event);
-		void OnFilePickerCtrl_NewWiringFileChanged(wxFileDirPickerEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
+private:
+    void OnButton_GenerateClick(wxCommandEvent& event);
 };
 
 #endif
