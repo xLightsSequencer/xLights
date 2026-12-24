@@ -13,6 +13,7 @@
 #include <chrono>
 #include <thread>
 
+#include "support/PromptFreeScope.h"
 #include "support/TempDir.h"
 #include "render/DimmingCurve.h"
 #include "render/Effect.h"
@@ -2769,6 +2770,7 @@ const char* const kMarquee = "E_SLIDER_Marquee_Band_Size=2,E_SLIDER_Marquee_Skip
 } // namespace
 
 TEST_CASE("A layer with no effect holds no nodes or pixels", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     Show show(TwoModels());
     REQUIRE(show.result.rendered);
     Model* m = show.ctx->GetModel("A");
@@ -3175,6 +3177,7 @@ TEST_CASE("A layer is released only once the GPU work on it has finished", "[ren
 }
 
 TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     ShowSpec s = DeferralShow(8);
     s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
     Show show(s);
@@ -3215,6 +3218,7 @@ TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idl
 }
 
 TEST_CASE("A released layer remembers its own size", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     ShowSpec s = DeferralShow(8);
     s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
     Show show(s);
