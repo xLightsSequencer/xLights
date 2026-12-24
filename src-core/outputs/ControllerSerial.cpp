@@ -144,6 +144,7 @@ ControllerSerial::ControllerSerial(OutputManager* om) : Controller(om) {
 ControllerSerial::ControllerSerial(OutputManager* om, const ControllerSerial& from) :
     Controller(om, from)
 {
+    _type = from._type;
     auto itfrom = from._outputs.begin();
     for (auto itto = _outputs.begin(); itto != _outputs.end() && itfrom != from._outputs.end(); ++itto, ++itfrom) {
         if (*itfrom == from._serialOutput) {
@@ -152,8 +153,9 @@ ControllerSerial::ControllerSerial(OutputManager* om, const ControllerSerial& fr
         }
     }
     if (_serialOutput == nullptr) {
+        // sent through an FPP: only the DDP output is in _outputs, see VMVChanged()
         _serialOutput = static_cast<SerialOutput*>(from._serialOutput->Copy());
-        _outputs.push_back(_serialOutput);
+        _outputs.front()->SetFPPProxyIP(_outputManager->GetGlobalFPPProxy());
     }
     SetSpeed(from._speed);
     SetPrefix(from._saveablePrefix);
@@ -239,6 +241,10 @@ bool ControllerSerial::UpdateFrom(Controller* from)
             delete _serialOutput;
         }
         _serialOutput = static_cast<SerialOutput*>(fromSerial->_serialOutput->Copy());
+    }
+
+    if (!_outputs.empty() && _outputs.front() != _serialOutput) {
+        _outputs.front()->SetFPPProxyIP(GetFPPProxy());
     }
 
     return changed;

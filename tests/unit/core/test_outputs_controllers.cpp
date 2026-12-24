@@ -575,6 +575,26 @@ TEST_CASE("Controller UpdateFrom reports changes", "[outputs]") {
     CHECK_FALSE(a->UpdateFrom(b.get()));
 }
 
+TEST_CASE("Controller UpdateFrom takes over the resolved address with a new IP", "[outputs]") {
+    OutputManager om;
+    auto a = Load(om, kEthPlain);
+    auto b = Load(om, kEthPlain);
+    a->SetActive("Active");
+    b->SetActive("Active");
+    REQUIRE(a->GetResolvedIP(false) == a->GetIP());
+    dynamic_cast<ControllerEthernet*>(b.get())->SetIP("10.9.9.9");
+    SECTION("active") {}
+    SECTION("inactive in the base show, then activated") {
+        b->SetActive("Inactive");
+    }
+    CHECK(a->UpdateFrom(b.get()));
+    CHECK(a->GetResolvedIP(true) == "10.9.9.9");
+    a->SetActive("Inactive");
+    a->SetActive("Active");
+    CHECK(a->GetResolvedIP(false) == "10.9.9.9");
+    CHECK(a->GetFirstOutput()->GetResolvedIP() == "10.9.9.9");
+}
+
 TEST_CASE("Ethernet UpdateFrom marks the controller dirty", "[outputs]") {
     // ControllerEthernet::UpdateFrom only sets its own fields; _dirty is set solely by the base
     // class when a base field differs, so an IP-only change is never flagged for saving.
@@ -671,6 +691,75 @@ TEST_CASE("A base show update without changes reports none", "[outputs]") {
     bool acceptAll = false, rejectAll = false, changed = false;
     REQUIRE(om.MergeFromBase(false, acceptAll, rejectAll, nullptr, &changed));
     CHECK_FALSE(changed);
+}
+
+TEST_CASE("Controllers added by a base show update are the same in the next one", "[outputs]") {
+    std::string controller;
+    SECTION("DDP") {
+        controller = R"(<Controller Id="5" Name="c" Type="Ethernet" Protocol="DDP" IP="10.1.2.3" FPPProxy="10.0.0.8" ActiveState="Inactive"><network NetworkType="DDP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="3000"/></Controller>)";
+    }
+    SECTION("LOR") {
+        controller = R"(<Controller Id="5" Name="c" Type="Serial" Protocol="LOR" Port="COM3" Speed="57600" ActiveState="Inactive"><network NetworkType="LOR" ComPort="COM3" BaudRate="57600" MaxChannels="32"/></Controller>)";
+    }
+    SECTION("a serial port on an FPP") {
+        controller = R"(<Controller Id="5" Name="c" Type="Serial" Vendor="FPP" Model="FPP" Protocol="Renard" Port="10.0.0.30:ttyUSB0" Speed="57600" ActiveState="Inactive"><network NetworkType="Renard" ComPort="ttyUSB0" BaudRate="57600" MaxChannels="100"/></Controller>)";
+    }
+    // the steps of OutputManager::MergeFromBase, which would ping the FPP
+    OutputManager om, baseOm;
+    om.SetGlobalFPPProxy("10.0.0.7");
+    baseOm.SetGlobalFPPProxy("10.0.0.9");
+    auto from = Load(baseOm, controller);
+    Controller* c = from->Copy(&om);
+    om.AddController(c);
+    CHECK_FALSE(c->UpdateFrom(from.get()));
+
+    auto loaded = Load(om, controller);
+    CHECK(c->GetProtocol() == loaded->GetProtocol());
+    CHECK(c->GetOutputCount() == 1);
+    CHECK(c->GetFirstOutput()->GetType() == loaded->GetFirstOutput()->GetType());
+    CHECK(c->GetFirstOutput()->GetFPPProxyIP() == loaded->GetFirstOutput()->GetFPPProxyIP());
+    CHECK(c->GetChannels() == loaded->GetChannels());
+}
+
+TEST_CASE("Controller UpdateFrom takes the FPP proxy to the outputs", "[outputs]") {
+    auto ethernet = [](const std::string& proxy) {
+        return "<Controller Id=\"5\" Name=\"e\" Type=\"Ethernet\" Protocol=\"E131\" IP=\"10.1.2.3\" FPPProxy=\"" + proxy + "\" ActiveState=\"Inactive\">" +
+               R"(<network NetworkType="E131" ComPort="10.1.2.3" BaudRate="1" MaxChannels="510"/><network NetworkType="E131" ComPort="10.1.2.3" BaudRate="2" MaxChannels="510"/></Controller>)";
+    };
+    auto viaFPP = [](const std::string& proxy) {
+        return "<Controller Id=\"1\" Name=\"s\" Type=\"Serial\" Vendor=\"FPP\" Model=\"FPP\" Protocol=\"DMX\" Port=\"10.0.0.30:ttyUSB0\" Speed=\"250000\" FPPProxy=\"" + proxy + "\" ActiveState=\"Inactive\">" +
+               R"(<network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    };
+    std::string was, now;
+    SECTION("added") {
+        now = "10.0.0.8";
+    }
+    SECTION("changed") {
+        was = "10.0.0.8";
+        now = "10.0.0.9";
+    }
+    SECTION("removed") {
+        was = "10.0.0.8";
+    }
+    OutputManager om, baseOm;
+    om.SetGlobalFPPProxy("10.0.0.7");
+    baseOm.SetGlobalFPPProxy("10.0.0.6");
+    auto check = [&](const std::string& before, const std::string& after, const std::string& outputProxy) {
+        auto c = Load(om, before);
+        auto from = Load(baseOm, after);
+        CHECK(c->UpdateFrom(from.get()));
+        auto reloaded = Load(om, SaveToString(*c));
+        for (auto* it : { c.get(), reloaded.get() }) {
+            CHECK(it->GetControllerFPPProxy() == now);
+            CHECK(it->GetOutputCount() == from->GetOutputCount());
+            for (auto* o : it->GetOutputs()) {
+                CHECK(o->GetFPPProxyIP() == outputProxy);
+            }
+            CHECK_FALSE(it->UpdateFrom(from.get()));
+        }
+    };
+    check(ethernet(was), ethernet(now), now);
+    check(viaFPP(was), viaFPP(now), now.empty() ? "10.0.0.7" : now);
 }
 
 TEST_CASE("Controller UpdateFrom takes no change from the FPP proxy of the show", "[outputs]") {

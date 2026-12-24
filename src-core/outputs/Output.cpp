@@ -110,10 +110,10 @@ pugi::xml_node Output::Save(pugi::xml_node parent) {
     return node;
 }
 
-bool Output::HasSameSettings(Output& other) {
-    auto settings = [](Output& output) {
+bool Output::HasSameSettings(Output& other, bool ignoreFPPProxy) {
+    auto settings = [ignoreFPPProxy](Output& output) {
         std::unique_ptr<Output> copy(output.Copy()); // Save() clears the dirty flags
-        copy->SetFPPProxyIP(""); // the controller has its own, but on an FPP's serial port this can be the show's global one
+        if (ignoreFPPProxy) copy->SetFPPProxyIP("");
         pugi::xml_document doc;
         pugi::xml_node node = copy->Save(doc);
         for (auto device : node.child("controllers")) {

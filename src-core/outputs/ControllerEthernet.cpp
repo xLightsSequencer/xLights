@@ -140,7 +140,7 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
 
     if (_ip != fromEth->_ip) {
         changed = true;
-        _ip = fromEth->_ip;
+        SetIP(fromEth->_ip);
     }
     if (_type != fromEth->_type) {
         changed = true;
@@ -174,6 +174,7 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
         changed = true;
         _uuid = fromEth->_uuid;
     }
+    _ddpStartsAtOne = fromEth->_ddpStartsAtOne;
 
     // outputs copied from the base show hold its global Force Local IP, not this show's
     if (_outputManager != nullptr) SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
@@ -209,6 +210,9 @@ void ControllerEthernet::SetIP(const std::string& ip) {
                     it->SetResolvedIP(_resolvedIp);
                 }
             }));
+        } else {
+            std::unique_lock<std::shared_mutex> lock(_resolveMutex);
+            _resolvedIp.clear(); // of the old address; PostSetActive() resolves the new one
         }
         _dirty = true;
         if (_outputManager != nullptr) _outputManager->UpdateUnmanaged();
@@ -316,7 +320,8 @@ void ControllerEthernet::SetProtocol(const std::string& protocol) {
             SetId(ddpo->GetId());
             
             auto c = ControllerCaps::GetControllerConfig(_vendor, _model, _variant);
-            if( c && c->DDPStartsAtOne() )
+            _ddpStartsAtOne = c && c->DDPStartsAtOne();
+            if (_ddpStartsAtOne)
                 ddpo->SetKeepChannelNumber(false);
             
         } else if (_type == OUTPUT_TWINKLY) {
@@ -743,25 +748,22 @@ void ControllerEthernet::VMVChanged()
     if (c != nullptr) {
         auto const& prefer = c->GetPreferredInputProtocol();
         bool const autoLayout = IsAutoLayout();
-        bool const ddpStartsAtOne = c->DDPStartsAtOne();
-        bool const ddpDefaultChanged = ddpStartsAtOne != _ddpStartsAtOne;
-        _ddpStartsAtOne = ddpStartsAtOne;
         auto const& disable_monitor = c->DisableMonitoring();
         if (disable_monitor) {
             SetMonitoring(false);
         }
         if (autoLayout) {
-            if (!prefer.empty()) {
-                auto* ddp = (_type == prefer && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
-                if (ddp != nullptr) {
-                    // already on DDP: a new output would lose the user's settings. Keep Channel Numbers only
-                    // changes with its default, or when the upload check refuses it (UDController::Check)
-                    if (ddpDefaultChanged || (ddpStartsAtOne && c->GetDDPChannelsPerPixel() > 0)) {
-                        ddp->SetKeepChannelNumber(!ddpStartsAtOne);
-                    }
-                } else {
-                    SetProtocol(prefer);
+            auto* ddp = ((prefer.empty() || _type == prefer) && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
+            if (ddp != nullptr) {
+                // already on DDP: a new output would lose the user's settings. Keep Channel Numbers only
+                // changes with its default, or when the upload check refuses it (UDController::Check)
+                bool const ddpStartsAtOne = c->DDPStartsAtOne();
+                if (ddpStartsAtOne != _ddpStartsAtOne || (ddpStartsAtOne && c->GetDDPChannelsPerPixel() > 0)) {
+                    ddp->SetKeepChannelNumber(!ddpStartsAtOne);
                 }
+                _ddpStartsAtOne = ddpStartsAtOne;
+            } else if (!prefer.empty()) {
+                SetProtocol(prefer);
             }
             auto const& state = c->GetPreferredState();
             if (!state.empty()) {

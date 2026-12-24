@@ -303,7 +303,6 @@ TEST_CASE("Keep Channel Numbers only changes with a controller whose default is 
         f.ctl->SetModel(model);
         f.ctl->SetVariant(variant);
         REQUIRE(ControllerCaps::GetControllerConfig(f.ctl) != nullptr);
-        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl)->GetPreferredInputProtocol() == OUTPUT_DDP);
         REQUIRE(f.Ddp() != nullptr);
     };
     SECTION("turned off on a Falcon, where the default is on") {
@@ -332,6 +331,53 @@ TEST_CASE("Keep Channel Numbers only changes with a controller whose default is 
         choose("ForkInEye", "ESPixelStickV4", "ESP32");
         CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
         choose("Falcon", "F16V4", "16 Local Ports");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("through a WLED, which has no preferred protocol") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        choose("WLED", "WLED", "Generic ESP32");
+        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl)->GetPreferredInputProtocol().empty());
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        choose("WLED", "WLED", "Generic ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        choose("WLED", "WLED", "Generic ESP8266");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("changed with auto layout off, which leaves the outputs alone") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        f.ctl->SetAutoLayout(false);
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("switched to DDP with auto layout off") {
+        f.ctl->SetAutoLayout(false);
+        f.ctl->SetProtocol(OUTPUT_DDP);
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("taken from the base show with auto layout off") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        f.ctl->SetAutoLayout(false);
+        ControllerEthernet base(&f.om, *f.ctl);
+        base.SetVendor("ForkInEye");
+        base.SetModel("ESPixelStickV4");
+        base.SetVariant("ESP8266");
+        pugi::xml_document doc;
+        base.Save(doc);
+        ControllerEthernet loaded(&f.om, doc.first_child(), "");
+        CHECK(f.ctl->UpdateFrom(&loaded));
+        REQUIRE(f.Ddp()->IsKeepChannelNumbers());
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
         CHECK(f.Ddp()->IsKeepChannelNumbers());
     }
     SECTION("a controller loaded or copied from one") {
