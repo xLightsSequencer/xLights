@@ -522,6 +522,7 @@
 		<Unit filename="../src-ui-wx/sequencer/LRCLIBSearchDialog.h" />
 		<Unit filename="../src-ui-wx/sequencer/LyricUserDictDialog.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/LyricUserDictDialog.h" />
+		<Unit filename="../src-ui-wx/sequencer/LyricLanguageMenu.h" />
 		<Unit filename="../src-ui-wx/sequencer/LyricsDialog.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/LyricsDialog.h" />
 		<Unit filename="../dependencies/midifile/src/Binasc.cpp" />
@@ -1617,7 +1618,9 @@
 		<Unit filename="../src-ui-wx/sequencer/MainSequencer.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/MainSequencer.h" />
 		<Unit filename="../src-core/lyrics/LyricBreakdown.cpp" />
+		<Unit filename="../src-core/lyrics/LyricLanguage.cpp" />
 		<Unit filename="../src-core/lyrics/LyricBreakdown.h" />
+		<Unit filename="../src-core/lyrics/LyricLanguage.h" />
 		<Unit filename="../src-ui-wx/sequencer/RowHeading.cpp" />
 		<Unit filename="../src-ui-wx/sequencer/RowHeading.h" />
 		<Unit filename="../src-core/render/SequenceElements.cpp" />
