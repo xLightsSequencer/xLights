@@ -917,6 +917,8 @@ void xLightsFrame::CheckForValidModels()
             }
         }
     } while (!toMap.empty());
+
+    _matchedChangeCount = _sequenceElements.GetChangeCount();
 }
 
 void xLightsFrame::LoadAudioData(SequenceFile& xml_file)

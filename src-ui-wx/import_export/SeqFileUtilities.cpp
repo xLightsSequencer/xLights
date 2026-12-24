@@ -701,6 +701,13 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
 
+        // Opening adds rows for models the saved view lists but the sequence lacks.
+        // Nobody edited anything, so that alone is not an unsaved change.
+        if (loaded_xml && mSavedChangeCount == _matchedChangeCount) {
+            mSavedChangeCount = _sequenceElements.GetChangeCount();
+            mLastAutosaveCount = mSavedChangeCount;
+        }
+
         // Check media compatibility with AVFoundation/AudioToolbox
         if (loaded_xml && !_renderMode && !_checkSequenceMode) {
             CheckMediaCompatibility(false);

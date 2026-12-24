@@ -720,6 +720,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     EnableSequenceControls(true);
 
     Notebook1->ChangeSelection(LAYOUTTAB);
+    UpdateSaveCommands(); // ChangeSelection sends no page changed event
     SetStatusText("");
     FileNameText->SetLabel(nd);
 
@@ -1041,7 +1042,7 @@ void xLightsFrame::SetDirtyWorkReason(uint32_t work, xlUnsavedFlag& flag) {
 }
 
 void xLightsFrame::UpdateLayoutSave() {
-    if (UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges) {
+    if (HasUnsavedLayoutChanges()) {
 #ifdef __WXOSX__
         SetButtonBackground(layoutPanel->ButtonSavePreview, wxColour(255, 0, 0), 2);
 #else
@@ -1054,6 +1055,7 @@ void xLightsFrame::UpdateLayoutSave() {
         layoutPanel->ButtonSavePreview->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
 #endif
     }
+    UpdateUnsavedMarks();
 }
 
 void xLightsFrame::SetSyncUniverse(int syncUniverse) {

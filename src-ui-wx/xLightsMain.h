@@ -1287,6 +1287,10 @@ public:
     xlUnsavedFlag UnsavedNetworkChanges{ "Network Setup" };
     unsigned int mSavedChangeCount = 0;
     unsigned int mLastAutosaveCount = 0;
+    // The change count once the opening sequence was matched to the layout.
+    unsigned int _matchedChangeCount = 0;
+    bool _layoutMarkedUnsaved = false;
+    bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
     ModelPreview* modelPreview = nullptr;
     EffectPanelManager effectPanelManager{&effectManager};
@@ -1389,6 +1393,8 @@ public:
 
     void CollectUserEmail();
     void UpdateLayoutSave();
+    bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
     void UpdateToolbarsMenu();
@@ -1567,7 +1573,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
-    void UpdateSaveToolTips();
+    void UpdateSaveCommands();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
