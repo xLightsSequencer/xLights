@@ -3537,8 +3537,8 @@ void xLightsFrame::SetEffectChoice(wxCommandEvent& event)
 
 void xLightsFrame::TipOfDayReady(wxCommandEvent& event)
 {
-    // Any nested event loop while the show loads can deliver this, so only note
-    // that the content is here; ShowStartupTip decides when it goes up.
+    // Any nested event loop can deliver this, so only note that the content is
+    // here; ShowStartupTip decides when it goes up.
 #ifdef __WXMSW__
     _tod.SetTODXMLFile(event.GetString());
 #else
@@ -3550,16 +3550,15 @@ void xLightsFrame::TipOfDayReady(wxCommandEvent& event)
 
 void xLightsFrame::ShowStartupTip()
 {
-    // Called when the tip content arrives and when startup finishes, in either order.
-    if (!_startupTipReady || !_startupDone || !_showStartupTip) {
+    if (!_startupTipReady || !_showStartupTip) {
         return;
     }
-    // A show or sequence opened at launch may still be loading, or a question may be up.
+    // A show or sequence may be loading, or a question may be up.
     // Quitting can be cancelled and a batch render ends, so those wait too.
     // A progress dialog disables the frame without being modal. The tip page downloads
     // on this thread, which would stall the lights during playback or output.
     if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _renderMode || IsExiting() || IsModalDialogOpen() || wxWindow::GetCapture() != nullptr ||
-        playType == PLAY_TYPE_MODEL || playType == PLAY_TYPE_EFFECT || _outputManager.IsOutputting()) {
+        playType != PLAY_TYPE_STOPPED || _outputManager.IsOutputting()) {
         // After two minutes it is no longer a startup tip; leave it for the next launch.
         if (++_startupTipRetries < 240) {
             _startupTipTimer.StartOnce(500);

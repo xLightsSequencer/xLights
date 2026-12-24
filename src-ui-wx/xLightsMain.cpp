@@ -1567,13 +1567,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 #if !defined(_DEBUG)
     _showStartupTip = !renderOnlyMode && !unattended;
     _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
-    if (!renderOnlyMode && !checkSequenceMode) {
-#ifdef __WXMSW__
-        _tod.PrepTipOfDay(this);
-#else
-        _tod->PrepTipOfDay(this);
-#endif
-    }
 #endif
     Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp);
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
@@ -2933,9 +2926,16 @@ void xLightsFrame::DoPostStartupCommands()
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
+        // Not from the constructor: it exits if no show folder is chosen, and
+        // nothing waits for the download thread.
+#if !defined(_DEBUG)
+#ifdef __WXMSW__
+        _tod.PrepTipOfDay(this);
+#else
+        _tod->PrepTipOfDay(this);
+#endif
+#endif
     }
-    _startupDone = true;
-    ShowStartupTip();
 }
 
 void xLightsFrame::DoMenuAction(wxMenuEvent& evt)
