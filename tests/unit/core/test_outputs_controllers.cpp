@@ -12,6 +12,7 @@
 #include "outputs/ControllerNull.h"
 #include "outputs/ControllerSerial.h"
 #include "outputs/DDPOutput.h"
+#include "outputs/DMXOutput.h"
 #include "outputs/E131Output.h"
 #include "outputs/NullOutput.h"
 #include "outputs/OutputManager.h"
@@ -595,6 +596,55 @@ TEST_CASE("Controller UpdateFrom takes over the resolved address with a new IP",
     CHECK(a->GetFirstOutput()->GetResolvedIP() == "10.9.9.9");
 }
 
+TEST_CASE("A lookup of the old address doesn't replace a new one", "[outputs]") {
+    OutputManager om;
+    const std::string was = "10.1.2.3", now = "10.9.9.9";
+    SECTION("controller") {
+        struct Probe : ControllerEthernet {
+            using ControllerEthernet::ControllerEthernet;
+            using ControllerEthernet::_resolveGuard;
+        } c(&om);
+        c.SetIP(was);
+        bool replaced = false;
+        auto lookup = c._resolveGuard.Wrap([&](const std::string&) { replaced = true; });
+        SECTION("the same address keeps the lookup") {
+            c.SetIP(was);
+            lookup("10.0.0.1");
+            CHECK(replaced);
+        }
+        SECTION("new address") {
+            c.SetIP(now);
+            lookup("10.0.0.1");
+            CHECK_FALSE(replaced);
+        }
+        SECTION("new address while inactive") {
+            c.SetActive("Inactive");
+            c.SetIP(now);
+            lookup("10.0.0.1");
+            CHECK_FALSE(replaced);
+            c.SetActive("Active");
+            CHECK(c.GetResolvedIP(false) == now);
+        }
+    }
+    SECTION("output") {
+        struct Probe : DDPOutput {
+            using IPOutput::_resolveGuard;
+        } o;
+        o.SetIP(was, true);
+        auto lookup = o._resolveGuard.Wrap([&o](const std::string& r) { o.SetResolvedIP(r); });
+        SECTION("the same address keeps the lookup") {
+            o.SetIP(was, true);
+            lookup("10.0.0.1");
+            CHECK(o.GetResolvedIP() == "10.0.0.1");
+        }
+        SECTION("new address") {
+            o.SetIP(now, true);
+            lookup("10.0.0.1");
+            CHECK(o.GetResolvedIP() == now);
+        }
+    }
+}
+
 TEST_CASE("Ethernet UpdateFrom marks the controller dirty", "[outputs]") {
     // ControllerEthernet::UpdateFrom only sets its own fields; _dirty is set solely by the base
     // class when a base field differs, so an IP-only change is never flagged for saving.
@@ -958,6 +1008,76 @@ TEST_CASE("Serial controller that stops being an FPP sends to its own port again
     CHECK(u->GetFirstOutput() == u->GetSerialOutput());
     CHECK(u->GetPort() == "COM3");
     CHECK(u->GetChannels() == 50);
+}
+
+TEST_CASE("Serial controller deletes its serial output once", "[outputs]") {
+    struct CountedOutput : DMXOutput {
+        int& deleted;
+        CountedOutput(const DMXOutput& from, int& d) : DMXOutput(from), deleted(d) {}
+        ~CountedOutput() override { ++deleted; }
+    };
+    struct Probe : ControllerSerial {
+        using ControllerSerial::ControllerSerial;
+        void Count(int& deleted) {
+            auto* o = new CountedOutput(dynamic_cast<DMXOutput&>(*_serialOutput), deleted);
+            if (_outputs.front() == _serialOutput) _outputs.front() = o;
+            delete _serialOutput;
+            _serialOutput = o;
+        }
+    };
+    const std::string viaFPP = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    const std::string otherFPP = Replaced(viaFPP, "MaxChannels=\"100\"", "MaxChannels=\"50\"");
+    const std::string direct = Replaced(Replaced(viaFPP, "Vendor=\"FPP\" Model=\"FPP\"", ""), "10.0.0.30:", "");
+    const std::string otherDirect = Replaced(direct, "MaxChannels=\"100\"", "MaxChannels=\"50\"");
+    std::string xml, base;
+    SECTION("on an FPP") {
+        xml = viaFPP;
+        SECTION("deleted") {}
+        SECTION("updated from the same one") { base = viaFPP; }
+        SECTION("updated from another one") { base = otherFPP; }
+        SECTION("no longer on it after an update") { base = direct; }
+    }
+    SECTION("direct") {
+        xml = direct;
+        SECTION("deleted") {}
+        SECTION("updated from another one") { base = otherDirect; }
+        SECTION("on an FPP after an update") { base = viaFPP; }
+        SECTION("on another FPP after an update") { base = otherFPP; }
+    }
+    OutputManager om;
+    int deleted = 0;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(xml.c_str()));
+    {
+        Probe c(&om, doc.first_child(), "");
+        c.Count(deleted);
+        if (!base.empty()) {
+            auto from = Load(om, base);
+            CHECK(c.UpdateFrom(from.get()) == (base != xml));
+            CHECK(SaveToString(c) == SaveToString(*from));
+            CHECK_FALSE(c.UpdateFrom(from.get()));
+        }
+    }
+    CHECK(deleted == 1);
+}
+
+TEST_CASE("Serial controller UpdateFrom marks the controller dirty", "[outputs]") {
+    OutputManager om;
+    std::string xml, changed;
+    SECTION("speed, which a DMX output doesn't have") {
+        xml = R"(<Controller Id="1" Name="s" Type="Serial" Protocol="DMX" Port="COM3" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="COM3" BaudRate="250000" MaxChannels="100"/></Controller>)";
+        changed = Replaced(xml, "Speed=\"250000\"", "Speed=\"9600\"");
+    }
+    SECTION("the serial port on an FPP") {
+        xml = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+        changed = Replaced(xml, ":ttyUSB0", ":ttyUSB1");
+    }
+    auto a = Load(om, xml);
+    a->ClearDirty();
+    CHECK_FALSE(a->UpdateFrom(Load(om, xml).get()));
+    CHECK_FALSE(a->IsDirty());
+    CHECK(a->UpdateFrom(Load(om, changed).get()));
+    CHECK(a->IsDirty());
 }
 
 TEST_CASE("Serial controller Copy and UpdateFrom", "[outputs]") {

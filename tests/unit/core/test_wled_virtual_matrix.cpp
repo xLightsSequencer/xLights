@@ -421,6 +421,21 @@ TEST_CASE("Updating from the base show takes its DDP settings along with a new v
     CHECK(f.Ddp()->GetChannelsPerPacket() == 480);
 }
 
+TEST_CASE("Updating from the base show takes its Id along with a new controller type", "[controllers][ddp]") {
+    WledFixture f("Generic ESP32");
+    REQUIRE(f.ctl->GetProtocol() == OUTPUT_E131);
+    std::unique_ptr<Controller> base(f.ctl->Copy(&f.om));
+    base->SetVendor("Falcon");
+    base->SetModel("F16V4");
+    base->SetVariant("16 Local Ports");
+    REQUIRE(base->GetProtocol() == OUTPUT_DDP);
+    f.ctl->SetId(5);
+    base->SetId(7);
+    CHECK(f.ctl->UpdateFrom(base.get()));
+    CHECK(f.ctl->GetId() == 7);
+    CHECK_FALSE(f.ctl->UpdateFrom(base.get()));
+}
+
 TEST_CASE("The WLED virtual matrix has nothing to upload and counts channels from one", "[controllers][wled]") {
     WledFixture f(VARIANT);
     auto* caps = ControllerCaps::GetControllerConfig(f.ctl);

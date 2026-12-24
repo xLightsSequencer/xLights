@@ -197,6 +197,7 @@ void ControllerEthernet::SetIP(const std::string& ip) {
     auto const& iip = ip_utils::CleanupIP(ip);
     if (_ip != iip) {
         _ip = iip;
+        _resolveGuard.Reset(); // a lookup of the old address may still be running
         if (IsActive()) {
             std::unique_lock<std::shared_mutex> lock(_resolveMutex);
             _resolvedIp = _ip;
@@ -756,7 +757,7 @@ void ControllerEthernet::VMVChanged()
             auto* ddp = ((prefer.empty() || _type == prefer) && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
             if (ddp != nullptr) {
                 // already on DDP: a new output would lose the user's settings. Keep Channel Numbers only
-                // changes with its default, or when the upload check refuses it (UDController::Check)
+                // changes with its default, or on a type that UDController::Check refuses it on
                 bool const ddpStartsAtOne = c->DDPStartsAtOne();
                 if (ddpStartsAtOne != _ddpStartsAtOne || (ddpStartsAtOne && c->GetDDPChannelsPerPixel() > 0)) {
                     ddp->SetKeepChannelNumber(!ddpStartsAtOne);
