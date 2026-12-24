@@ -594,8 +594,9 @@ public:
     wxAuiToolBarArt* Clone() override { return new xlAuiToolBarArt(); }
 
     void DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect) override {
+        // Not IsDarkMode(): it follows the suppress dark mode preference at once, the toolbars only after a restart.
         if ((item.GetState() & wxAUI_BUTTON_STATE_DISABLED) && item.GetBitmapBundle().IsOk() &&
-            !item.GetDisabledBitmapBundle().IsOk() && IsDarkMode()) {
+            !item.GetDisabledBitmapBundle().IsOk() && wxSystemSettings::GetAppearance().IsDark()) {
             wxAuiToolBarItem faded(item);
             faded.SetDisabledBitmap(wxBitmapBundle::FromImpl(new DarkDisabledBundleImpl(item.GetBitmapBundle())));
             wxAuiDefaultToolBarArt::DrawButton(dc, wnd, faded, rect);
