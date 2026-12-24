@@ -132,6 +132,7 @@ bool ViewSettingsPanel::TransferDataToWindow()
 {
     HousePreviewCheckBox->SetValue(frame->AutoShowHousePreview());
     PlayControlsCheckBox->SetValue(frame->PlayControlsOnPreview());
+    CheckBox_ZoomMethod->SetValue(frame->ZoomMethodToCursor());
     CheckBox_BaseShowFolder->SetValue(frame->IsShowBaseShowFolder());
     int i = frame->EffectAssistMode();
     if (i >= 3) {

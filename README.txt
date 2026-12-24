@@ -30,6 +30,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Preferences, Output: saving cleared Force Local IP while its network adapter was unplugged
     -bug (dkulp)                 macOS Preferences: after changing shows, pages could still hold the previous show's settings and
                                  save its Force Local IP into the new show
+    -bug (dkulp)                 Preferences, View: Zoom To Cursor turned itself back on
     -bug (dkulp)                 Playing from a point after the end of the music started somewhere else in the song
     -bug (dkulp)                 Resuming a paused sequence that has no music skipped ahead by the length of the pause
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50

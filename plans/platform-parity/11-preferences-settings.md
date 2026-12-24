@@ -236,7 +236,7 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 **Two desktop-side bugs found while auditing (not parity issues)**
 
 - ~~`OtherSettingsPanel::TransferDataFromWindow` never calls `SetLinkedControllerUpload`~~ — fixed: the setter is defined again and called from `TransferDataFromWindow`, so the "Link controller upload" choice persists (`xLightsLinkedControllerUpload`).
-- `ViewSettingsPanel::TransferDataToWindow` never restores `CheckBox_ZoomMethod` — it is written on OK (`ViewSettingsPanel.cpp:176`) but always reopens showing its constructor default of `true` (`:72`), so a user who turned "Zoom To Cursor" off silently turns it back on the next time they open Preferences and press OK.
+- ~~`ViewSettingsPanel::TransferDataToWindow` never restores `CheckBox_ZoomMethod`~~ — fixed: it loads the saved value, so "Zoom To Cursor" stays off.
 
 **Suggested porting order within this theme**
 
