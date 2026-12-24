@@ -638,8 +638,6 @@ class LayoutPanel: public wxPanel
         void PreviewModelFlipH();
         Model *CreateNewModel(const std::string &type) const;
 
-        bool _firstTreeLoadModels = true;
-        bool _firstTreeLoadGroups = true;
         bool m_dragging = false;
         bool _dragUndoTaken = false;
         bool m_creating_bound_rect = false;
@@ -797,17 +795,15 @@ class LayoutPanel: public wxPanel
         TreeChanColumns modelsTreeCols;
         TreeChanColumns groupsTreeCols;
 
-        // Per column, in the order they were added.
         struct TreeColumnWidths {
-            int wanted[4] = {}; // enough for the contents, 0 until measured
-            int given[4] = {};  // last set by FitTreeColumns
-            int seen[4] = {};   // what the column reported right after that
+            int measured[4] = {}; // in the order the columns were added, 0 until measured
+            int last = 0;         // the last visible column, which the control stretches
         };
         TreeColumnWidths modelsTreeWidths;
         TreeColumnWidths groupsTreeWidths;
         TreeColumnWidths& TreeWidths(const wxTreeListCtrl* tree) { return tree == TreeListViewGroups ? groupsTreeWidths : modelsTreeWidths; }
-        bool TreeColumnSetByUser(wxTreeListCtrl* tree, int col);
-        void FitTreeColumns(wxTreeListCtrl* tree);
+        void MeasureTreeColumns(wxTreeListCtrl* tree);
+        void FitTreeNameColumn(wxTreeListCtrl* tree);
 
         ModelPreview *modelPreview = nullptr;
         wxImage *background = nullptr;
