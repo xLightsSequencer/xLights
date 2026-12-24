@@ -31,8 +31,7 @@ public:
     void Update(std::map<std::string, std::map<std::string, std::string>>& dimmingInfo);
 
 private:
-    // The pages of _type.
-    enum {
+    enum TypePage {
         VALUES,
         CURVE_FILE,
         RGB_VALUES,
@@ -50,7 +49,6 @@ private:
     static void SetValues(const Values& values, std::map<std::string, std::string>& info);
     static void GetValues(const Values& values, std::map<std::string, std::string>& info);
     bool IsRgb() const;
-    // Shows the curves of the chosen type and fits the window to it.
     void UpdateType();
     void UpdateCurves();
 

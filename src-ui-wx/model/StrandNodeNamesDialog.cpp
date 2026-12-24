@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include <wx/button.h>
 #include <wx/display.h>
@@ -164,7 +165,7 @@ std::string StrandNodeNamesDialog::GetStrandNames() {
     return JoinNames(StrandsGrid);
 }
 
-wxString StrandNodeNamesDialog::CheckNames(wxGrid* grid, const wxString& what) {
+wxString StrandNodeNamesDialog::MarkWrongNames(wxGrid* grid, const wxString& what) {
     const int rows = grid->GetNumberRows();
     std::vector<bool> wrong(rows);
     std::map<std::string, int> firstRow;
@@ -199,8 +200,8 @@ wxString StrandNodeNamesDialog::CheckNames(wxGrid* grid, const wxString& what) {
 }
 
 void StrandNodeNamesDialog::ValidateWindow() {
-    const wxString strandProblem = CheckNames(StrandsGrid, _("Strand"));
-    const wxString nodeProblem = CheckNames(NodesGrid, _("Node"));
+    const wxString strandProblem = MarkWrongNames(StrandsGrid, _("Strand"));
+    const wxString nodeProblem = MarkWrongNames(NodesGrid, _("Node"));
     const wxString problem = strandProblem.empty() ? nodeProblem : strandProblem;
     _problem->SetLabelText(problem);
     _problem->SetToolTip(problem);
@@ -211,8 +212,15 @@ void StrandNodeNamesDialog::OnButtonGenNamesClick(wxCommandEvent& event) {
     if (m->IsDMXModel()) {
         DmxModel* dmx = (DmxModel*)m;
         auto names = dmx->GenerateNodeNames();
+        std::set<std::string> used;
         for (int x = 0; x < std::min((int)names.size(), NodesGrid->GetNumberRows()); x++) {
-            NodesGrid->SetCellValue(x, 0, names[x]);
+            // The description of a preset is free text: it can hold characters a name cannot, or be used twice.
+            const std::string base = Trim(Model::SafeModelName(names[x]));
+            std::string name = base;
+            for (int n = 2; !name.empty() && !used.insert(name).second; n++) {
+                name = base + " " + std::to_string(n);
+            }
+            NodesGrid->SetCellValue(x, 0, name);
         }
         ValidateWindow();
     }

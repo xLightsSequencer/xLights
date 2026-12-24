@@ -67,7 +67,7 @@ StartChannelDialog::StartChannelDialog(wxWindow* parent) :
     SetSizer(sizer);
 
     _startFrom->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-        _refused.clear();
+        _unavailableReason.clear();
         if (UsesModel()) {
             _channel->SetValue(1);
         }
@@ -166,7 +166,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         if (sNet[0] == '!') {
             setStartFrom(StartFrom::CONTROLLER);
             if (!_controller->SetStringSelection(sNet.substr(1))) {
-                _refused = wxString::Format(_("%s no longer exists."), sNet.substr(1));
+                _unavailableReason = wxString::Format(_("%s no longer exists."), sNet.substr(1));
             }
         } else if (sNet[0] == '#') {
             setStartFrom(StartFrom::UNIVERSE);
@@ -180,9 +180,9 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
             if (!_otherModel->SetStringSelection(other)) {
                 const Model* existing = models[other.ToStdString()];
                 if (existing == nullptr) {
-                    _refused = wxString::Format(_("%s no longer exists."), other);
+                    _unavailableReason = wxString::Format(_("%s no longer exists."), other);
                 } else if (existing->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    _refused = wxString::Format(_("%s is a group, which has no start channel."), other);
+                    _unavailableReason = wxString::Format(_("%s is a group, which has no start channel."), other);
                 } else {
                     // A model of another preview, or a submodel, which UpdateModels lists only when it is known here.
                     _modelsPreview.try_emplace(other.ToStdString(), existing->GetLayoutGroup());
@@ -199,7 +199,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         const wxString number = universe[universe.size() - 2].Strip(wxString::both);
         if (!_universe->SetStringSelection(number)) {
             _universe->SetSelection(wxNOT_FOUND);
-            _refused = wxString::Format(_("%s no longer exists."), number);
+            _unavailableReason = wxString::Format(_("%s no longer exists."), number);
         }
     }
     _channel->SetValue(wxAtoi(start));
@@ -275,8 +275,8 @@ void StartChannelDialog::ValidateWindow() {
         ok = false;
         if (choice->IsEmpty()) {
             problem = none;
-        } else if (!_refused.empty()) {
-            problem = _refused + " " + what;
+        } else if (!_unavailableReason.empty()) {
+            problem = _unavailableReason + " " + what;
         } else {
             problem = what;
         }

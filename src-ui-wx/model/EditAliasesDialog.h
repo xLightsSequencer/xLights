@@ -25,7 +25,7 @@ public:
 
 private:
     void ValidateWindow();
-    // Asks for a name that is not in the list yet. row is the one it will replace, or -1.
+    // row is the alias to replace, or -1 for a new one.
     wxString AskForAlias(const wxString& title, int row);
     void AddAlias();
     void EditAlias();

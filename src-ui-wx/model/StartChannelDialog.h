@@ -47,7 +47,6 @@ private:
     wxChoice* AddChoice(const wxString& label);
     void UpdateModels();
     void UpdateUniverses();
-    // Shows the fields of the chosen kind of start.
     void UpdateFields();
     void ValidateWindow();
 
@@ -55,7 +54,7 @@ private:
     std::map<std::string, std::string> _modelsPreview;
     std::string _preview;
     Model* _model = nullptr;
-    wxString _refused; // why what the start channel refers to cannot be chosen, when it cannot
+    wxString _unavailableReason;
 
     wxFlexGridSizer* _form;
     wxChoice* _startFrom;

@@ -30,8 +30,7 @@ public:
 private:
     wxGrid* CreateNamesGrid();
     void FillGrid(wxGrid* grid, const std::vector<wxString>& names);
-    // Marks the wrong names in the grid and returns what is wrong with the first of them.
-    wxString CheckNames(wxGrid* grid, const wxString& what);
+    wxString MarkWrongNames(wxGrid* grid, const wxString& what);
     void ValidateWindow();
     void OnButtonGenNamesClick(wxCommandEvent& event);
 
