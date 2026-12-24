@@ -404,7 +404,7 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
         LogPerspective(perspective);
         _perspectives.push_back(pv);
         mCurrentPerpective = &_perspectives.back();
-        UnsavedRgbEffectsChanges = { true, "default perspective created" };
+        MarkPerspectivesUnsaved("default perspective created");
         UpdateLayoutSave();
     } else {
         RepointCurrentPerspective();
@@ -3999,7 +3999,7 @@ void xLightsFrame::LoadPerspective(wxCommandEvent& event)
 void xLightsFrame::OnMenuItemViewSavePerspectiveSelected(wxCommandEvent& event)
 {
     // Perspectives are kept in the layout file, which is not written during a session.
-    if (RefuseIfLayoutLocked()) {
+    if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
         return;
     }
 
@@ -4029,7 +4029,7 @@ void xLightsFrame::SaveCurrentPerspective()
 
 void xLightsFrame::OnMenuItemViewSaveAsPerspectiveSelected(wxCommandEvent& event)
 {
-    if (RefuseIfLayoutLocked()) {
+    if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
         return;
     }
     wxString name = wxGetTextFromUser("Enter name of perspective", "Perspective Name");

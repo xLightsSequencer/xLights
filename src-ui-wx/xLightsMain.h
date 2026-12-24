@@ -2003,7 +2003,10 @@ public:
     void RepointCurrentPerspective();
     // UnsavedRgbEffectsChanges.Generation() while perspectives are the only unsaved layout change.
     uint64_t _perspectivesOnlyGeneration = 0;
-    void MarkPerspectivesUnsaved();
+    void MarkPerspectivesUnsaved(const std::string& reason = "perspective changed");
+    // Perspectives in a layout file changed by someone else that are ours or
+    // that the user agreed to replace.
+    std::set<std::string> _replaceablePerspectives;
     void SaveCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);

@@ -1609,18 +1609,39 @@ bool xLightsFrame::SaveEffectsFile(bool backup)
     return true;
 }
 
-void xLightsFrame::MarkPerspectivesUnsaved()
+void xLightsFrame::MarkPerspectivesUnsaved(const std::string& reason)
 {
     const bool only = !UnsavedRgbEffectsChanges || UnsavedRgbEffectsChanges.Generation() == _perspectivesOnlyGeneration;
-    UnsavedRgbEffectsChanges = { true, "perspective changed" };
+    UnsavedRgbEffectsChanges = { true, reason };
     if (only) {
         _perspectivesOnlyGeneration = UnsavedRgbEffectsChanges.Generation();
     }
 }
 
+static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id, const std::string& name)
+{
+    pugi::xml_node found;
+    if (!id.empty()) {
+        found = list.find_child_by_attribute("perspective", LayoutObjectId::ATTRIBUTE, id.c_str());
+    }
+    return found ? found : list.find_child_by_attribute("perspective", "name", name.c_str());
+}
+
+// What the user would lose; ids and the format version do not count.
+static std::string PerspectiveContent(pugi::xml_node perspective)
+{
+    std::string content;
+    for (const char* attr : { "name", "settings", "gridSpacing", "iconSize" }) {
+        content += perspective.attribute(attr).as_string();
+        content += '\n';
+    }
+    return content;
+}
+
 bool xLightsFrame::SavePerspectives()
 {
     if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
+        UpdateLayoutSave();
         return false;
     }
 
@@ -1660,19 +1681,34 @@ bool xLightsFrame::SavePerspectives()
             // Someone else saved the layout since it was loaded here: add only
             // this perspective, so that theirs are not undone.
             const pugi::xml_node my = myList.find_child_by_attribute("perspective", "name", mCurrentPerpective->name.c_str());
-            pugi::xml_node theirs;
-            if (!mCurrentPerpective->objectId.empty()) {
-                theirs = list.find_child_by_attribute("perspective", LayoutObjectId::ATTRIBUTE, mCurrentPerpective->objectId.c_str());
-            }
-            if (!theirs) {
-                theirs = list.find_child_by_attribute("perspective", "name", mCurrentPerpective->name.c_str());
-            }
+            const pugi::xml_node theirs = FindPerspective(list, mCurrentPerpective->objectId, mCurrentPerpective->name);
             if (theirs) {
+                const std::string content = PerspectiveContent(theirs);
+                pugi::xml_document base;
+                base.load_string(guard.RecordedText(realPath).value_or("").c_str());
+                const pugi::xml_node before = FindPerspective(base.child("xrgb").child("perspectives"), LayoutObjectId::Read(theirs), theirs.attribute("name").as_string());
+                if (content != PerspectiveContent(my) && !_replaceablePerspectives.contains(content) && (!before || content != PerspectiveContent(before))) {
+                    wxMessageDialog ask(this,
+                                        wxString::Format(_("Someone else saved the perspective \"%s\" in this show folder since you opened it. "
+                                                           "Replace theirs with yours?\n\n"
+                                                           "If you keep theirs, yours stays open here and is marked as unsaved."),
+                                                         wxString(theirs.attribute("name").as_string())),
+                                        _("Perspective Changed by Someone Else"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+                    ask.SetYesNoLabels(_("Replace"), _("Keep Theirs"));
+                    if (ask.ShowModal() != wxID_YES) {
+                        UpdateLayoutSave();
+                        return false;
+                    }
+                    // The file may have changed again while the question was open.
+                    _replaceablePerspectives.insert(content);
+                    return SavePerspectives();
+                }
                 list.insert_copy_before(my, theirs);
                 list.remove_child(theirs);
             } else {
                 list.append_copy(my);
             }
+            _replaceablePerspectives.insert(PerspectiveContent(my));
         }
 
         std::ostringstream out;
