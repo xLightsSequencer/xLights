@@ -132,8 +132,9 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, newSequence, openSequence, saveSequence,
-    closeSequence, renderAll, batchRender, checkSequence, exportVideoPreview, getModels,
-    getControllers, get/set/add/deleteEffect, lightsOn/lightsOff), and every live sequence-editing command below. The
+    closeSequence, renderAll, batchRender, checkSequence, resetHousePreview, resetModelPreview,
+    exportVideoPreview, getModels, getControllers, get/set/add/deleteEffect, lightsOn/lightsOff),
+    and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
 
@@ -381,7 +382,7 @@ Response
     {"res":200, "output": "xLightsProblem.zip"}
 
 Export Video Preview
-    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)"}
+    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)", "wholeLayout":"Optional true|false"}
     "width"/"height" are optional, but give both or neither (16-7680 and 16-4320 pixels, as in the export dialog);
     when omitted, the export uses the House Preview pane's current on-screen size.
     "start"/"end" are optional times in milliseconds; when omitted, the export starts at the start of the sequence
@@ -389,11 +390,29 @@ Export Video Preview
     either end of the sequence is clamped to it (the end of the sequence is the end of its last whole frame). An end
     at or before the start (compared before rounding), a range entirely outside the sequence, or a value that isn't a
     number is refused with res 400.
+    The video shows what the House Preview shows, with its current zoom and pan. "wholeLayout":true shows the whole
+    layout instead: in 2D the whole preview area, in 3D the camera angle that Reset gives, moved to fit all the
+    models. That fit includes light beams, and takes props on a moving DMX part at their rest position; 3D objects such
+    as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture. The
+    House Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
+    with res 400.
 Response
     {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
     "start"/"end" are the times the video covers, rounded out to whole frames.
     If the export fails (e.g. the file can't be written) or is canceled, res is 503 and "msg" says why; no message box
     is shown. While an export runs, other automation requests (except getVersion) get res 503 (xLights is busy).
+
+Reset House Preview
+    {"cmd":"resetHousePreview"}
+    Resets the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.
+Response
+    {"res":200, "msg":"House Preview reset."}
+
+Reset Model Preview
+    {"cmd":"resetModelPreview"}
+    The same for the Model Preview pane.
+Response
+    {"res":200, "msg":"Model Preview reset."}
 
 Run Lua Script
     {"cmd":"runScript", "filename":"Lua File Name"}
@@ -893,7 +912,8 @@ Seeing the show (these need no edit session)
             "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
-        "All Models" for every model; "All Previews" models are always included), "height",
+        "All Models" for every model; "All Previews" models are always included; inactive models
+        are left out unless named in "models" or "model"), "height",
         "pointSize" (1-64; default each model's own pixel size, at the size the house preview
         would draw it in a window this big), "view":"buffer" (one model's lights on its render
         grid), "file" (write the PNG there instead; only programs on this computer).

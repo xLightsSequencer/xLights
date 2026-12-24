@@ -30,6 +30,7 @@
 #include "DmxGoboAbility.h"
 #include "DmxGoboImages.h"
 #include "DmxPrismAbility.h"
+#include "Mesh.h"
 #include "../SubModel.h"
 #include "../ModelScreenLocation.h"
 #include "../../graphics/IModelPreview.h"
@@ -209,6 +210,14 @@ void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
             }
         }
     }
+    std::vector<glm::vec3> corners;
+    for (const Mesh* m : GetMeshes()) {
+        m->AppendCorners(corners);
+    }
+    const glm::mat4 place = GetMeshPlacement();
+    for (const glm::vec3& p : corners) {
+        local.emplace_back(place * glm::vec4(p, 1.0f));
+    }
     AppendPreviewReach(local);
     for (const glm::vec3& p : local) {
         float x = p.x;
@@ -217,6 +226,12 @@ void DmxModel::GetPreviewExtent(std::vector<glm::vec3>& points) const
         loc.TranslatePoint(x, y, z);
         points.emplace_back(x, y, z);
     }
+}
+
+bool DmxModel::IsWaitingForFiles() const
+{
+    const auto meshes = GetMeshes();
+    return std::any_of(meshes.begin(), meshes.end(), [](const Mesh* m) { return m->IsWaitingForFile(); });
 }
 
 bool DmxModel::GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const

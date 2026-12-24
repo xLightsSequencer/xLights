@@ -339,8 +339,7 @@ extension SequencerViewModel {
                 selectedEffect = only
                 selectedEffects = found
             } else {
-                setMultiSelection(found)
-                if selectedEffect != nil, let p = current(primary), found.contains(p) { selectedEffect = p }
+                setMultiSelection(found, preferredAnchor: current(primary))
             }
         }
         if let sel = selectedEffect {

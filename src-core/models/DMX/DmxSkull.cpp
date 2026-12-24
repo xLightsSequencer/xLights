@@ -532,6 +532,23 @@ std::vector<std::string> DmxSkull::GetMotionParts() const
     return { "Head", "Jaw" };
 }
 
+std::vector<const Mesh*> DmxSkull::GetMeshes() const
+{
+    std::vector<const Mesh*> res;
+    for (const Mesh* m : { head_mesh.get(), jaw_mesh.get(), eye_l_mesh.get(), eye_r_mesh.get() }) {
+        if (m != nullptr) {
+            res.push_back(m);
+        }
+    }
+    return res;
+}
+
+glm::mat4 DmxSkull::GetMeshPlacement() const
+{
+    // As DisplayModelOnWindow scales and shifts them in 3D
+    return glm::translate(glm::scale(glm::mat4(1.0f), glm::vec3(0.7f)), glm::vec3(0.0f, -0.7f, 0.0f));
+}
+
 bool DmxSkull::GetPartLocalMotion(int index, bool is_3d, const std::string& preview, glm::mat4& motion) const
 {
     if (index < 0 || index > 1 || !HasValidServoChannels()) {

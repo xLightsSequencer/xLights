@@ -147,6 +147,7 @@ void xLightsFrame::CreateSequencer()
     effectsPnl->BitmapButtonSelectedEffect->SetEffect(effectManager[0], mIconSize);
 
     spdlog::debug("        Effect settings.");
+    ReportLoadStatus(_("Creating effect panels..."), 20);
     // This step takes about 5 seconds to create all the effects panels
     EffectsPanel1 = new EffectsPanel(effectsPnl, &effectManager, &effectPanelManager, &EffectSettingsTimer);
     EffectsPanel1->SetSequenceElements(&_sequenceElements);
@@ -1131,11 +1132,7 @@ void xLightsFrame::RenderScrubFrame(int ms, int frame, bool sendOutput)
         playModel = nullptr;
     }
     if (playModel != nullptr) {
-        int nn = playModel->GetNodeCount();
-        for (int node = 0; node < nn; node++) {
-            int start = playModel->NodeStartChannel(node);
-            playModel->SetNodeChannelValues(node, &_seqData[frame][start]);
-        }
+        playModel->SetNodeColorsFromFrame(&_seqData[frame][0], _seqData.NumChannels());
         _modelPreviewPanel->setCurrentFrameTime(ms);
         ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, ms,
                             [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
@@ -3219,12 +3216,7 @@ bool xLightsFrame::TimerRgbSeq(long msec)
             playModel = nullptr;
         }
         if (playModel != nullptr && NeedToRenderFrame(_modelPreviewPanel, OutputTimer, didRender)) {
-            int nn = playModel->GetNodeCount();
-            for (int node = 0; node < nn; node++) {
-                int start = playModel->NodeStartChannel(node);
-                wxASSERT(start < (int)_seqData.NumChannels());
-                playModel->SetNodeChannelValues(node, &_seqData[frame][start]);
-            }
+            playModel->SetNodeColorsFromFrame(&_seqData[frame][0], _seqData.NumChannels());
             _modelPreviewPanel->setCurrentFrameTime(curt);
             ReplayPreviewFrames(*playModel, *_modelPreviewPanel, _seqData, curt,
                                 [this](uint32_t t) { _modelPreviewPanel->setCurrentFrameTime(t); });
@@ -4677,7 +4669,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                         ssModel->Reset(1, *model, i, j);
 
                         for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                            ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                            ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                             xlColor c = ssModel->GetNodeColor(0);
                             colors.push_back(c);
                         }
@@ -4705,7 +4697,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                     ssModel->Reset(1, *model, strand, i);
 
                     for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                        ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                        ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                         xlColor c = ssModel->GetNodeColor(0);
                         colors.push_back(c);
                     }
@@ -4723,7 +4715,7 @@ void xLightsFrame::ConvertDataRowToEffects(wxCommandEvent& event)
                 ssModel->Reset(1, *model, strand, node);
 
                 for (size_t f = 0; f < _seqData.NumFrames(); ++f) {
-                    ssModel->SetNodeChannelValues(0, &_seqData[f][ssModel->NodeStartChannel(0)]);
+                    ssModel->SetNodeColorsFromFrame(&_seqData[f][0], _seqData.NumChannels());
                     xlColor c = ssModel->GetNodeColor(0);
                     colors.push_back(c);
                 }

@@ -624,17 +624,23 @@ void BoxedScreenLocation::GetWorldZExtent(float& zMin, float& zMax) const {
         zMax = worldPos_z + (RenderWi * scalez / 2.0f);
         return;
     }
-    zMin = std::numeric_limits<float>::max();
-    zMax = std::numeric_limits<float>::lowest();
-    for (int i = 0; i < 8; ++i) {
-        glm::vec3 corner((i & 1) ? nodeMax.x : nodeMin.x,
-                         (i & 2) ? nodeMax.y : nodeMin.y,
-                         (i & 4) ? nodeMax.z : nodeMin.z);
-        corner *= glm::vec3(scalex, scaley, scalez);
-        const float z = (rotate_quat * corner).z + worldPos_z;
-        zMin = std::min(zMin, z);
-        zMax = std::max(zMax, z);
-    }
+    glm::vec3 worldMin, worldMax;
+    GetRotatedBounds(nodeMin, nodeMax, worldMin, worldMax);
+    zMin = worldMin.z;
+    zMax = worldMax.z;
+}
+void BoxedScreenLocation::GetRotatedBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    const glm::vec3 scale(scalex, scaley, scalez);
+    const glm::vec3 pos(worldPos_x, worldPos_y, worldPos_z);
+    GetCornerBounds(localMin, localMax, [&](const glm::vec3& corner) { return rotate_quat * (corner * scale) + pos; }, worldMin, worldMax);
+}
+void BoxedScreenLocation::GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    // The render box too, as GetLeft and the others have it: the nodes needn't reach its edges.
+    const float w = RenderWi / 2.0f;
+    const float h = RenderHt / 2.0f;
+    GetRotatedBounds(glm::vec3(std::min(localMin.x, -w), std::min(localMin.y, -h), localMin.z),
+                     glm::vec3(std::max(localMax.x, w), std::max(localMax.y, h), localMax.z),
+                     worldMin, worldMax);
 }
 float BoxedScreenLocation::GetFront() const {
     float zMin, zMax;

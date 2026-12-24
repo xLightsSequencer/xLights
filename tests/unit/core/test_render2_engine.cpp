@@ -460,6 +460,35 @@ TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
 #endif
 }
 
+TEST_CASE("ExportModelData exports black for nodes past the end of the data", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    // B's first node (channels 6-8) is in the data; its second (9-11) only partly.
+    SequenceData source;
+    source.init(10, 2, 50, false);
+    REQUIRE(source.NumChannels() == 10);
+    for (unsigned f = 0; f < 2; ++f) {
+        for (unsigned c = 0; c < 10; ++c) {
+            source[f][c] = 0x33;
+        }
+        // the bytes after the frame's channels, which the second node would read
+        std::fill_n(&source[f][0] + 10, 2, 0x77);
+    }
+    auto exp = eng->ExportModelData("B", source);
+    REQUIRE(exp.data != nullptr);
+    REQUIRE(exp.data->NumChannels() == 6);
+    for (unsigned f = 0; f < 2; ++f) {
+        INFO(f);
+        for (unsigned c = 0; c < 3; ++c) {
+            CHECK((*exp.data)[f][c] == 0x33);
+        }
+        for (unsigned c = 3; c < 6; ++c) {
+            CHECK((*exp.data)[f][c] == 0);
+        }
+    }
+}
+
 TEST_CASE("Render tree lists every model and rebuilds on change", "[render2][engine]") {
     ShowSpec s;
     s.models = SingleLine("A", 1, 2) + SingleLine("B", 7, 2);

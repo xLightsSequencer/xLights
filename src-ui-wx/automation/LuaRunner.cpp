@@ -244,9 +244,28 @@ void LuaRunner::SendObjResponse(sol::object const& val, std::function<void(std::
     SendResponse("UnkownType");
 }
 
-sol::object LuaRunner::RunCommand(std::string const& cmd, std::map<std::string, std::string> parms, sol::this_state thislua)
+sol::object LuaRunner::RunCommand(std::string const& cmd, sol::object const& parms, sol::this_state thislua)
 {
-    return JSONToTable(_frame->ProcessxlDoAutomation(CommandtoString(cmd, parms)), thislua);
+    // Strings and numbers; "" for anything else
+    auto text = [](sol::object const& o) {
+        lua_State* L = o.lua_state();
+        o.push();
+        size_t len = 0;
+        const char* s = lua_tolstring(L, -1, &len);
+        std::string res = s != nullptr ? std::string(s, len) : std::string();
+        lua_pop(L, 1);
+        return res;
+    };
+    std::map<std::string, std::string> values;
+    if (parms.get_type() == sol::type::table) {
+        for (auto const& [key, value] : parms.as<sol::table>()) {
+            // lua_tolstring gives nothing for a boolean
+            values[text(key)] = value.get_type() == sol::type::boolean ? std::string(value.as<bool>() ? "true" : "false") : text(value);
+        }
+    } else if (parms.is<std::map<std::string, std::string>>()) {
+        values = parms.as<std::map<std::string, std::string>>();
+    }
+    return JSONToTable(_frame->ProcessxlDoAutomation(CommandtoString(cmd, values)), thislua);
 }
 
 std::string LuaRunner::JSONtoString(nlohmann::json const& json) const {

@@ -445,6 +445,8 @@ private:
     // Effects someone else just changed, until when to highlight them.
     std::unordered_map<SeqObjectId, uint64_t> _flashUntil;
     Collab::PresenceInfo _localPresence;
+    // The effect the inspector shows; kept here only, not sent.
+    SeqObjectId _localAnchor;
     bool _holdsLayoutLock;
     dispatch_source_t _groupTimer;
     std::string _groupOfferId;
@@ -653,6 +655,7 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
     std::string code, err;
     _flashUntil.clear();
     _localPresence = {};
+    _localAnchor = kNoSeqObjectId;
     if (!_controller->Host(Std(displayName), sf->GetFullName(), code, err)) {
         if (error) *error = NS(err);
         [self updateTickTimer];
@@ -673,6 +676,7 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
     std::string err;
     _flashUntil.clear();
     _localPresence = {};
+    _localAnchor = kNoSeqObjectId;
     _pairingCode.clear();
     const bool ok = _controller->HostGroup(Std(displayName), sf->GetFullName(), err);
     if (!ok && error) *error = NS(err);
@@ -725,6 +729,7 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
                                  ("join-" + std::to_string(NowMs())) / seqName).string();
     _flashUntil.clear();
     _localPresence = {};
+    _localAnchor = kNoSeqObjectId;
     _pairingCode.clear();
 }
 
@@ -760,8 +765,15 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
                           endMS:(NSInteger)endMS
                     focusedRows:(NSArray<NSNumber*>*)focusedRows
                 selectedEffects:(NSArray<XLCollabEffectRef*>*)selectedEffects
+                         anchor:(nullable XLCollabEffectRef*)anchor
                        softLock:(nullable XLCollabEffectRef*)softLock {
     if (!_app->Ctx()->IsSequenceLoaded()) return;
+    _localAnchor = kNoSeqObjectId;
+    if (anchor) {
+        if (Effect* e = [self effectForRow:anchor.rowIndex index:anchor.effectIndex]) {
+            _localAnchor = e->GetUid();
+        }
+    }
     auto& se = _app->Ctx()->GetSequenceElements();
     Collab::PresenceInfo p;
     p.startMS = (int)startMS;
@@ -807,6 +819,22 @@ static XLCollabAdvert* WrapAdvert(const Collab::SessionAdvert& s) {
         }
     }
     return out;
+}
+
+- (nullable XLCollabEffectRef*)currentLocationOfLocalAnchor {
+    if (_localAnchor == kNoSeqObjectId || !_app->Ctx()->IsSequenceLoaded()) return nil;
+    auto& se = _app->Ctx()->GetSequenceElements();
+    const int rows = se.GetRowInformationSize();
+    for (int r = 0; r < rows; ++r) {
+        EffectLayer* layer = [self layerForRow:r];
+        if (!layer) continue;
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            if (layer->GetEffect(i)->GetUid() == _localAnchor) {
+                return [[XLCollabEffectRef alloc] initWithRow:r effect:i];
+            }
+        }
+    }
+    return nil;
 }
 
 - (XLCollabOverlay*)overlay {

@@ -340,7 +340,7 @@ void xLightsFrame::LoadEffectsFile()
     }
 
     // Load presets: try separate JSON file first, fall back to XML for migration
-    ReportLoadStatus(_("Loading effect presets..."));
+    ReportLoadStatus(_("Loading effect presets..."), 52);
     {
         wxFileName presetsFile;
         presetsFile.AssignDir(CurrentDir);
@@ -731,7 +731,7 @@ void xLightsFrame::LoadEffectsFile()
             }
         }
     }
-    ReportLoadStatus(_("Loading models..."));
+    ReportLoadStatus(_("Loading models..."), 56);
     LoadModels(modelsNode, modelGroupsNode, viewObjectsNode);
 
     mSequencerInitialize = false;
@@ -1941,6 +1941,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
             e = nextE;
         }
     }
+    ReportLoadStatus(_("Loading model groups..."), 70);
     AllModels.LoadGroups(modelGroupsNode,
         modelPreview->GetVirtualCanvasWidth(),
         modelPreview->GetVirtualCanvasHeight());
@@ -1972,6 +1973,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
     }
     PreviewModelsGeneration = AllModels.GetModelGeneration();
 
+    ReportLoadStatus(_("Building the model list..."), 80);
     layoutPanel->UpdateModelList(true);
     displayElementsPanel->UpdateModelsForSelectedView();
 

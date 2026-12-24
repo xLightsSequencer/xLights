@@ -110,3 +110,14 @@ std::optional<ExportFrameRange> ResolveExportFrameRange(const std::string& start
     r.frameCount = std::max(1, endFrame - r.startFrame);
     return r;
 }
+
+std::optional<bool> ReadExportFlag(const std::string& value, const char* name, std::string& error) {
+    error.clear();
+    const std::string s = Trim(value);
+    // A JSON 1.0 arrives as "1.000000".
+    const std::string n = s.size() > 2 && s[1] == '.' && s.find_first_not_of('0', 2) == std::string::npos ? s.substr(0, 1) : s;
+    if (s.empty() || s == "null" || s == "false" || n == "0") return false;
+    if (s == "true" || n == "1") return true;
+    error = std::string("'") + name + "' must be true or false, not \"" + s + "\".";
+    return std::nullopt;
+}

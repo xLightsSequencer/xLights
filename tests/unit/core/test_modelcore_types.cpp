@@ -418,6 +418,34 @@ TEST_CASE("Custom model compressed form round trips sparse models", "[modelcore]
     CHECK(CustomModel::CustomModelToCompressed("1,2;3,4").empty());
 }
 
+TEST_CASE("Custom model node names follow the node number and change at once", "[modelcore][custom]") {
+    ShowFixture f;
+    Model* m = f.Add(R"(<model name="G" DisplayAs="Custom" StartChannel="1" CustomWidth="5" CustomHeight="1" CustomModel="5,,3,,1"/>)");
+    REQUIRE(m->GetNodeCount() == 3);
+    CHECK(m->GetNodeName(2) == "Node 5");
+
+    auto names = m->GetNodeNameList();
+    REQUIRE(names == std::vector<std::string>(5));
+    names[0] = "A";
+    names[2] = "B";
+    names[4] = "C";
+    m->SetNodeNames(Model::JoinNameList(names));
+    CHECK(m->GetNodeNames() == "A,,B,,C");
+    CHECK(m->GetNodeNameList() == names);
+
+    auto check = [&] {
+        CHECK(m->GetNodeName(0) == "A");
+        CHECK(m->GetNodeName(1) == "B");
+        CHECK(m->GetNodeName(2) == "C");
+    };
+    check();
+    m->Setup();
+    check();
+
+    m->SetNodeNames("");
+    CHECK(m->GetNodeName(1) == "Node 3");
+}
+
 TEST_CASE("Custom model settings check finds missing and duplicate nodes", "[modelcore][custom]") {
     ShowFixture f;
     Model* gaps = f.Add(R"(<model name="G" DisplayAs="Custom" StartChannel="1" CustomWidth="7" CustomHeight="1" CustomModel="1,,3,,,6,7"/>)");
