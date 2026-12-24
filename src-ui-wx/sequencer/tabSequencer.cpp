@@ -1020,11 +1020,10 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
     }
 
     // Loading adds rows for models the saved view lists but the sequence lacks.
-    // Nobody edited anything, so that alone is not an unsaved change. Set here,
-    // because the dialogs below can edit the sequence.
+    // Nobody edited anything, so that alone does not show the unsaved dot. Set
+    // here, because the dialogs below can edit the sequence.
     if (mSavedChangeCount == _matchedChangeCount) {
-        mSavedChangeCount = _sequenceElements.GetChangeCount();
-        mLastAutosaveCount = mSavedChangeCount;
+        _selectionChangeCount = _sequenceElements.GetChangeCount();
     }
 
     // Desktop UI on top of the shared load:

@@ -1289,8 +1289,9 @@ public:
     unsigned int mLastAutosaveCount = 0;
     // The change count once the opening sequence was matched to the layout.
     unsigned int _matchedChangeCount = 0;
-    // The change count after the last write that came only from selecting an
-    // effect. Only for the dot on the tab: saving goes by mSavedChangeCount.
+    // The change count after the last change nobody made: rows added while
+    // opening, or a write that came only from selecting an effect. Only for the
+    // dot on the tab: saving goes by mSavedChangeCount.
     unsigned int _selectionChangeCount = 0;
     bool _layoutMarkedUnsaved = false;
     bool _sequenceMarkedUnsaved = false;

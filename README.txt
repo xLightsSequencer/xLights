@@ -14,6 +14,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 
     -enh (ryanbuzzanca)          Save in the main toolbar saves the tab in front, as Ctrl+S does. A
                                  dot before a tab's name shows edits that are not saved yet
+    -bug (ryanbuzzanca)          Locking, disabling or describing an effect, Convert Effects to Per
+                                 Model and color replace did not count as unsaved changes
 
 2026.24  December 24, 2026
 
