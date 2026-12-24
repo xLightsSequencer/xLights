@@ -4497,7 +4497,7 @@ void xLightsFrame::UpdateSaveCommands()
     MainToolBar->Refresh();
 }
 
-// Whether the sequence has unsaved changes that didn't come only from selecting effects.
+// Whether the sequence has unsaved changes that didn't come only from opening it or selecting effects.
 bool xLightsFrame::HasSequenceEdits() const
 {
     const unsigned int count = _sequenceElements.GetChangeCount();
