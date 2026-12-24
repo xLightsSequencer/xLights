@@ -18,7 +18,10 @@
 #include <thread>
 
 #include <wx/progdlg.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/choicdlg.h>
+#include <wx/radiobut.h>
 #include <wx/utils.h>
 #include <wx/tokenzr.h>
 #include <wx/clipbrd.h>
@@ -662,7 +665,7 @@ void xLightsFrame::CheckForValidModels()
                                 wxBell();
                             }
                         }
-                        dialog.StaticTextMessage->SetLabel("Model '" + name + "'\ndoes not exist in your list of models");
+                        dialog.SetMessage("'" + name + "' is not in your layout. What should happen to its effects?");
                         dialog.ChoiceModels->Set(ToArrayString(AllNames));
                         bool renameAlias = false;
                         if (AllNames.size() > 0) {
@@ -681,21 +684,24 @@ void xLightsFrame::CheckForValidModels()
                                 }
                             }
 
-                            if (mapto == "") {
-                                dialog.ChoiceModels->SetSelection(0);
-                            } else {
+                            if (mapto != "") {
                                 dialog.ChoiceModels->SetStringSelection(mapto);
+                            }
+                            // Deleting is never the answer that a stray Enter gives.
+                            if (mapto != "" || dialog.RadioButtonDelete->GetValue()) {
                                 dialog.RadioButtonRename->SetValue(true);
-                                dialog.CheckBoxAddAlias->Enable(true);
                             }
                         }
                         else {
+                            dialog.RadioButtonMap->SetValue(true);
+                            dialog.RadioButtonMap->SetFocus();
                             dialog.ChoiceModels->Hide();
                             dialog.RadioButtonRename->Hide();
                             dialog.CheckBoxAddAlias->Hide();
                             dialog.Layout();
                         }
-                        dialog.Fit();
+                        dialog.GetSizer()->SetSizeHints(&dialog);
+                        dialog.CentreOnParent();
 
                         // if mapto is not blank then we can use an oldname alias to remap automagically
                         if (!renameAlias && ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) && !cancelled && HasEffects(me)) {
@@ -705,7 +711,14 @@ void xLightsFrame::CheckForValidModels()
                                     wxBell();
                                 }
                             }
-                            cancelled = (dialog.ShowModal() == wxID_CANCEL);
+                            while (dialog.ShowModal() == wxID_CANCEL) {
+                                if (wxMessageBox("Open the sequence without the effects of its missing models?\n\n"
+                                                 "All missing models are removed from the open sequence. The file changes only when you save it.",
+                                                 "Missing Model", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
+                                    cancelled = true;
+                                    break;
+                                }
+                            }
                         }
                     }
 

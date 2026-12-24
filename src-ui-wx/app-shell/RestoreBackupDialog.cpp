@@ -10,17 +10,23 @@
 
 #include "RestoreBackupDialog.h"
 
-//(*InternalHeaders(RestoreBackupDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/button.h>
+#include <wx/checklst.h>
 #include <wx/dir.h>
+#include <wx/display.h>
 #include <wx/file.h>
 #include <wx/filename.h>
+#include <wx/intl.h>
+#include <wx/listbox.h>
 #include <wx/log.h>
 #include <wx/msgdlg.h>
+#include <wx/notebook.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/splitter.h>
+#include <wx/stattext.h>
 #include <wx/string.h>
+#include <wx/treectrl.h>
 #include <pugixml.hpp>
 
 #include <log.h>
@@ -91,92 +97,68 @@ struct BModel {
     }
 };
 
-//(*IdInit(RestoreBackupDialog)
-const wxWindowID RestoreBackupDialog::ID_STATICTEXT1 = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_LISTBOX_BACKUPS = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_PANEL1 = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_CHECKLISTBOX_LAYOUT = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_TREECTRL_LAYOUT = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_SPLITTERWINDOW2 = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_CHECKLISTBOX_SEQUENCES = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_NOTEBOOK1 = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_SPLITTERWINDOW1 = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_STATICTEXT_BACKUPFOLDER = wxNewId();
-const wxWindowID RestoreBackupDialog::ID_BUTTON_RUN = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(RestoreBackupDialog,wxDialog)
-	//(*EventTable(RestoreBackupDialog)
-	//*)
-END_EVENT_TABLE()
-
-RestoreBackupDialog::RestoreBackupDialog(wxString const& showDir, wxString const& backupDir, wxWindow* parent, wxWindowID id):
+RestoreBackupDialog::RestoreBackupDialog(wxString const& showDir, wxString const& backupDir, wxWindow* parent):
+    wxDialog(parent, wxID_ANY, _("Restore Backup"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _showDir(showDir), _backupDir(backupDir + wxFileName::GetPathSeparator() + "Backup")
 {
-	//(*Initialize(RestoreBackupDialog)
-	wxBoxSizer* BoxSizer1;
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
+    const int margin = FromDIP(12);
+    const int gap = FromDIP(5);
+    auto* top = new wxBoxSizer(wxVERTICAL);
 
-	Create(parent, wxID_ANY, _("Restore Dialog"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX|wxMINIMIZE_BOX, _T("wxID_ANY"));
-	SetClientSize(wxSize(900,500));
-	SetMinSize(wxSize(800,400));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxSize(602,134), wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
-	SplitterWindow1->SetMinimumPaneSize(200);
-	SplitterWindow1->SetSashGravity(0.3);
-	Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-	FlexGridSizer2 = new wxFlexGridSizer(2, 1, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	FlexGridSizer2->AddGrowableRow(1);
-	StaticText1 = new wxStaticText(Panel1, ID_STATICTEXT1, _("Backups:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
-	ListBoxBackups = new wxListBox(Panel1, ID_LISTBOX_BACKUPS, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_LISTBOX_BACKUPS"));
-	ListBoxBackups->SetMinSize(wxSize(150,400));
-	FlexGridSizer2->Add(ListBoxBackups, 0, wxEXPAND, 0);
-	Panel1->SetSizer(FlexGridSizer2);
-	Notebook1 = new wxNotebook(SplitterWindow1, ID_NOTEBOOK1, wxPoint(545,100), wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
-	Notebook1->SetMinSize(wxSize(600,400));
-	SplitterWindow2 = new wxSplitterWindow(Notebook1, ID_SPLITTERWINDOW2, wxPoint(57,24), wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW2"));
-	SplitterWindow2->SetSashGravity(0.6);
-	CheckListBoxLayout = new wxCheckListBox(SplitterWindow2, ID_CHECKLISTBOX_LAYOUT, wxPoint(42,42), wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHECKLISTBOX_LAYOUT"));
-	CheckListBoxLayout->SetMinSize(wxSize(0,300));
-	TreeCtrlBackupLayout = new wxTreeCtrl(SplitterWindow2, ID_TREECTRL_LAYOUT, wxPoint(412,61), wxDefaultSize, wxTR_DEFAULT_STYLE, wxDefaultValidator, _T("ID_TREECTRL_LAYOUT"));
-	TreeCtrlBackupLayout->SetMinSize(wxSize(0,300));
-	SplitterWindow2->SplitVertically(CheckListBoxLayout, TreeCtrlBackupLayout);
-	CheckListBoxSequences = new wxCheckListBox(Notebook1, ID_CHECKLISTBOX_SEQUENCES, wxPoint(150,7), wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHECKLISTBOX_SEQUENCES"));
-	Notebook1->AddPage(SplitterWindow2, _("Controllers/Layout"), true);
-	Notebook1->AddPage(CheckListBoxSequences, _("Sequences"), false);
-	SplitterWindow1->SplitVertically(Panel1, Notebook1);
-	SplitterWindow1->SetSashPosition(200);
-	FlexGridSizer1->Add(SplitterWindow1, 2, wxALL|wxEXPAND, 5);
-	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-	StaticTextBackUpFolder = new wxStaticText(this, ID_STATICTEXT_BACKUPFOLDER, _("Label"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_BACKUPFOLDER"));
-	BoxSizer1->Add(StaticTextBackUpFolder, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonRun = new wxButton(this, ID_BUTTON_RUN, _("Restore Files"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_RUN"));
-	BoxSizer1->Add(ButtonRun, 0, wxALL, 5);
-	BoxSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(BoxSizer1, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizer1);
-	Layout();
+    auto* backupsAndFiles = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    backupsAndFiles->SetMinimumPaneSize(FromDIP(150));
+    auto* backups = new wxPanel(backupsAndFiles);
+    auto* backupsSizer = new wxBoxSizer(wxVERTICAL);
+    backupsSizer->Add(new wxStaticText(backups, wxID_ANY, _("Backups, newest first")), 0, wxBOTTOM, gap);
+    ListBoxBackups = new wxListBox(backups, wxID_ANY);
+    backupsSizer->Add(ListBoxBackups, 1, wxEXPAND);
+    backups->SetSizer(backupsSizer);
 
-	Connect(ID_LISTBOX_BACKUPS, wxEVT_COMMAND_LISTBOX_SELECTED, (wxObjectEventFunction)&RestoreBackupDialog::OnListBoxBackupsSelect);
-	Connect(ID_CHECKLISTBOX_LAYOUT, wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, (wxObjectEventFunction)&RestoreBackupDialog::OnCheckListBoxLayoutToggled);
-	Connect(ID_CHECKLISTBOX_SEQUENCES, wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, (wxObjectEventFunction)&RestoreBackupDialog::OnCheckListBoxSequencesToggled);
-	Connect(ID_BUTTON_RUN, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&RestoreBackupDialog::OnButtonRunClick);
-	//*)
+    auto* pages = new wxNotebook(backupsAndFiles, wxID_ANY);
+    auto* layoutPage = new wxSplitterWindow(pages, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    layoutPage->SetMinimumPaneSize(FromDIP(80));
+    CheckListBoxLayout = new wxCheckListBox(layoutPage, wxID_ANY);
+    TreeCtrlBackupLayout = new wxTreeCtrl(layoutPage, wxID_ANY);
+    layoutPage->SplitVertically(CheckListBoxLayout, TreeCtrlBackupLayout, FromDIP(220));
+    CheckListBoxSequences = new wxCheckListBox(pages, wxID_ANY);
+    pages->AddPage(layoutPage, _("Controllers and Layout"), true);
+    pages->AddPage(CheckListBoxSequences, _("Sequences"));
+    backupsAndFiles->SplitVertically(backups, pages, FromDIP(220));
+    top->Add(backupsAndFiles, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
+
+    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    StaticTextBackUpFolder = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE | wxST_NO_AUTORESIZE);
+    StaticTextBackUpFolder->SetMinSize(wxSize(FromDIP(100), -1));
+    bottom->Add(StaticTextBackUpFolder, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    ButtonRun = new wxButton(this, wxID_OK, _("Restore"));
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->AddButton(ButtonRun);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+    bottom->Add(buttons, 0, wxALIGN_CENTER_VERTICAL);
+    top->Add(bottom, 0, wxALL | wxEXPAND, margin);
+    SetSizer(top);
+
+    ListBoxBackups->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { ShowSelectedBackup(); });
+    CheckListBoxLayout->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { ValidateWindow(); });
+    CheckListBoxSequences->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { ValidateWindow(); });
+    ButtonRun->Bind(wxEVT_BUTTON, &RestoreBackupDialog::OnButtonRunClick, this);
+    ButtonRun->SetDefault();
     SetEscapeId(wxID_CANCEL);
 
+    SetMinSize(FromDIP(wxSize(600, 320)));
+    wxSize size = FromDIP(wxSize(900, 520));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CentreOnParent();
+
     ListBackupDir();
-    ValidateWindow();
+    ShowSelectedBackup();
+    ListBoxBackups->SetFocus();
 }
 
 RestoreBackupDialog::~RestoreBackupDialog()
 {
-	//(*Destroy(RestoreBackupDialog)
-	//*)
 }
 
 void RestoreBackupDialog::ValidateWindow()
@@ -212,16 +194,18 @@ void RestoreBackupDialog::OnButtonRunClick(wxCommandEvent& event)
     if (_restoreFiles.empty()) {
         return;
     }
-    if (wxMessageBox("This will override any open file.\nAre you sure you want do this?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+    if (wxMessageBox(wxString::Format("Replace the current versions in your show folder with these files from the backup? (%d selected)\n\nThis cannot be undone.", (int)_restoreFiles.size()),
+                     "Restore Backup", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES) {
         return;
     }
     EndDialog(wxID_OK);
 }
 
-void RestoreBackupDialog::OnListBoxBackupsSelect(wxCommandEvent& event)
+void RestoreBackupDialog::ShowSelectedBackup()
 {
     int sel = ListBoxBackups->GetSelection();
     if (sel == wxNOT_FOUND) {
+        ValidateWindow();
         return;
     }
     auto const name = ListBoxBackups->GetString(sel);
@@ -241,16 +225,12 @@ void RestoreBackupDialog::ListBackupDir()
     wxLogNull logNo; // kludge: avoid "error 0" message from wxWidgets
     
 
-    StaticTextBackUpFolder->SetLabel("Backup Folder: " + _backupDir);
-
+    StaticTextBackUpFolder->SetToolTip(_backupDir);
     if (!wxDir::Exists(_backupDir)) {
         spdlog::info("Backup folder doesnt exist: {}", (const char*)_backupDir.c_str());
-        StaticTextBackUpFolder->SetLabel(_backupDir + " Not Found");
-        StaticTextBackUpFolder->SetForegroundColour(wxColor(*wxRED));
-    }
-
-    while ((int)ListBoxBackups->GetCount() > 0) {
-        ListBoxBackups->Delete(0);
+        StaticTextBackUpFolder->SetLabelText("Backup folder not found: " + _backupDir);
+        StaticTextBackUpFolder->SetForegroundColour(RedOrLightRed());
+        return;
     }
 
     spdlog::info("Scanning Backup folder: {}", (const char*)_backupDir.c_str());
@@ -259,7 +239,7 @@ void RestoreBackupDialog::ListBackupDir()
     directory.Open(_backupDir);
 
     wxString folder;
-    bool fcont = directory.GetFirst(&folder, "*");
+    bool fcont = directory.IsOpened() && directory.GetFirst(&folder, wxEmptyString, wxDIR_DIRS);
 
     wxArrayString dirList;
     while (fcont) {
@@ -268,6 +248,13 @@ void RestoreBackupDialog::ListBackupDir()
     }
     dirList.Sort(true);
     ListBoxBackups->Append(dirList);
+
+    if (dirList.empty()) {
+        StaticTextBackUpFolder->SetLabelText("No backups yet in " + _backupDir);
+    } else {
+        StaticTextBackUpFolder->SetLabelText("Backup folder: " + _backupDir);
+        ListBoxBackups->SetSelection(0);
+    }
 }
 
 void RestoreBackupDialog::PopulateLayoutDataBox(wxString const& folder)
@@ -279,26 +266,26 @@ void RestoreBackupDialog::PopulateLayoutDataBox(wxString const& folder)
     auto const models = LoadRGBEffectsFile(folder);
 
     auto curGroupID = TreeCtrlBackupLayout->AppendItem(treeRootID,
-        wxString::Format("Controllers [%zu Found]", controllers.size()));
+        wxString::Format("Controllers (%zu)", controllers.size()));
     TreeCtrlBackupLayout->SetItemHasChildren(curGroupID);
     for (auto const& c : controllers) {
         auto item = TreeCtrlBackupLayout->AppendItem(curGroupID, c.Name);
         TreeCtrlBackupLayout->SetItemHasChildren(item);
-        TreeCtrlBackupLayout->AppendItem(item, "IP/Com:" + c.IPCom);
-        TreeCtrlBackupLayout->AppendItem(item, "Type:" + c.Type);
-        TreeCtrlBackupLayout->AppendItem(item, "Protocol:" + c.Protocol);
+        TreeCtrlBackupLayout->AppendItem(item, "IP/Com: " + c.IPCom);
+        TreeCtrlBackupLayout->AppendItem(item, "Type: " + c.Type);
+        TreeCtrlBackupLayout->AppendItem(item, "Protocol: " + c.Protocol);
     }
 
     curGroupID = TreeCtrlBackupLayout->AppendItem(treeRootID,
-        wxString::Format("Models [%zu Found]", models.size()));
+        wxString::Format("Models (%zu)", models.size()));
     TreeCtrlBackupLayout->SetItemHasChildren(curGroupID);
 
     for (auto const& m : models) {
         wxTreeItemId item = TreeCtrlBackupLayout->AppendItem(curGroupID, m.Name);
         TreeCtrlBackupLayout->SetItemHasChildren(item);
-        TreeCtrlBackupLayout->AppendItem(item, "Type:" + m.Type);
-        TreeCtrlBackupLayout->AppendItem(item, "StartChanel:" + m.StartChanel);
-        TreeCtrlBackupLayout->AppendItem(item, "Preview:" + m.Layout);
+        TreeCtrlBackupLayout->AppendItem(item, "Type: " + m.Type);
+        TreeCtrlBackupLayout->AppendItem(item, "Start channel: " + m.StartChanel);
+        TreeCtrlBackupLayout->AppendItem(item, "Preview: " + m.Layout);
     }
 
     TreeCtrlBackupLayout->Expand(treeRootID);
@@ -428,16 +415,4 @@ wxArrayString RestoreBackupDialog::GetSeqList(wxString const& folder) const
         }
     }
     return returnList;
-}
-
-
-
-void RestoreBackupDialog::OnCheckListBoxLayoutToggled(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void RestoreBackupDialog::OnCheckListBoxSequencesToggled(wxCommandEvent& event)
-{
-    ValidateWindow();
 }

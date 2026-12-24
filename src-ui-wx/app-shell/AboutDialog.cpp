@@ -72,6 +72,8 @@ AboutDialog::AboutDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const
 	// Outside the wxSmith guard so the mark survives a regeneration from the
 	// .wxs, and so the escape isn't replaced by a literal wxSmith would write.
 	StaticText1->SetLabel(L"xLights\u2122");
+	IconBitmap->SetMinSize(FromDIP(wxSize(64, 64)));
+	LegalTextLabel->SetMaxSize(FromDIP(wxSize(700, -1)));
 }
 
 AboutDialog::~AboutDialog()

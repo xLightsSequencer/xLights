@@ -24,6 +24,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  highlight on the selected page (#7721)
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
                                  (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
+    -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
+                                 have clear titles and wording, fit small screens and follow the display scaling
+    -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
+                                 without saying so. It now asks first, and Delete is no longer the choice Enter makes
+    -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
+                                 could not be made smaller than 1000 by 800
     -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
     -bug (dkulp)                 iPad - A base show folder picked together with a new show folder was lost, and Update From Base
                                  Now could merge into the open show while another one was selected

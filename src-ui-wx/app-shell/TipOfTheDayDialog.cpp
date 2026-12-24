@@ -10,11 +10,10 @@
 
 #include "TipOfTheDayDialog.h"
 
-//(*InternalHeaders(TipOfTheDayDialog)
+#include <wx/display.h>
 #include <wx/intl.h>
+#include <wx/sizer.h>
 #include <wx/string.h>
-//*)
-
 #include <wx/stdpaths.h>
 
 #include "UtilFunctions.h"
@@ -37,18 +36,6 @@ static const std::string TOD_BASE_URL = "https://raw.githubusercontent.com/xLigh
 #endif
 
 #define USE_GITHUB_HOSTED_TOD
-
-//(*IdInit(TipOfTheDayDialog)
-const long TipOfTheDayDialog::ID_HTMLWINDOW1 = wxNewId();
-const long TipOfTheDayDialog::ID_ShowTips_CHECKBOX = wxNewId();
-const long TipOfTheDayDialog::ID_BUTTON1 = wxNewId();
-const long TipOfTheDayDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(TipOfTheDayDialog,wxDialog)
-	//(*EventTable(TipOfTheDayDialog)
-	//*)
-END_EVENT_TABLE()
 
 class TODTracker
 {
@@ -148,60 +135,54 @@ public:
     mutable std::string baseFileLocation;
 };
 
-TipOfTheDayDialog::TipOfTheDayDialog(const std::string& url, wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size)
+TipOfTheDayDialog::TipOfTheDayDialog(const std::string& url, wxWindow* parent)
 {
-    //(*Initialize(TipOfTheDayDialog)
-    wxFlexGridSizer* FlexGridSizer2;
-
-    Create(parent, id, _("Tip of the day"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX, _T("id"));
-    SetClientSize(wxSize(1000,800));
-    Move(wxDefaultPosition);
-    SetMinSize(wxSize(1000,800));
-    FlexGridSizer1 = new wxFlexGridSizer(2, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    HtmlWindow1 = new xlCachedHtmlWindow(this, ID_HTMLWINDOW1, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO, _T("ID_HTMLWINDOW1"));
+    Create(parent, wxID_ANY, _("Tip of the Day"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    const int gap = FromDIP(8);
+    auto* top = new wxBoxSizer(wxVERTICAL);
+    HtmlWindow1 = new xlCachedHtmlWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO);
     HtmlWindow1->SetPage(_("<html><body><p>Loading...</p></body></html>"));
-    FlexGridSizer1->Add(HtmlWindow1, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer2 = new wxFlexGridSizer(1, 3, 0, 0);
-    FlexGridSizer2->AddGrowableCol(0);
-    ShowTipsCheckbox = new wxCheckBox(this, ID_ShowTips_CHECKBOX, _("Show Tips on Startup"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_ShowTips_CHECKBOX"));
-    ShowTipsCheckbox->SetValue(true);
-    FlexGridSizer2->Add(ShowTipsCheckbox, 1, wxALL|wxEXPAND, 5);
-    Button_Next = new wxButton(this, ID_BUTTON1, _("Give me another one"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer2->Add(Button_Next, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-    CloseButton = new wxButton(this, ID_BUTTON2, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    CloseButton->SetDefault();
-    FlexGridSizer2->Add(CloseButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    Layout();
+    top->Add(HtmlWindow1, 1, wxEXPAND);
 
-    Connect(ID_ShowTips_CHECKBOX,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&TipOfTheDayDialog::OnShowTipsCheckboxClick);
-    Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&TipOfTheDayDialog::OnButton_NextClick);
-    Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&TipOfTheDayDialog::OnCloseButtonClick);
-    //*)
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    ShowTipsCheckbox = new wxCheckBox(this, wxID_ANY, _("Show tips at startup"));
+    ShowTipsCheckbox->SetValue(true);
+    row->Add(ShowTipsCheckbox, 0, wxALIGN_CENTER_VERTICAL);
+    row->AddStretchSpacer();
+    Button_Next = new wxButton(this, wxID_ANY, _("Next Tip"));
+    row->Add(Button_Next, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    CloseButton = new wxButton(this, wxID_CLOSE);
+    row->Add(CloseButton, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    top->Add(row, 0, wxEXPAND | wxALL, FromDIP(12));
+    SetSizer(top);
+
+    SetEscapeId(wxID_CLOSE);
+    CloseButton->SetDefault();
+
+    ShowTipsCheckbox->Bind(wxEVT_CHECKBOX, &TipOfTheDayDialog::OnShowTipsCheckboxClick, this);
+    Button_Next->Bind(wxEVT_BUTTON, &TipOfTheDayDialog::OnButton_NextClick, this);
 
 #ifdef USE_WEBVIEW_FOR_TOD
     webView = wxWebView::New(this, wxID_ANY);
-    FlexGridSizer1->Replace(HtmlWindow1, webView);
+    top->Replace(HtmlWindow1, webView);
 #endif
-    
-    SetSize(1200, 800);
-    Layout();
-    
-    wxPoint loc;
+
+    SetMinSize(FromDIP(wxSize(400, 300)));
+    wxPoint loc = wxDefaultPosition;
     wxSize sz;
     LoadWindowPosition("xLightsTipOfTheDay", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 400)
-            sz.SetWidth(400);
-        if (sz.GetHeight() < 300)
-            sz.SetHeight(300);
         SetPosition(loc);
-        SetSize(sz);
-        Layout();
+        sz.IncTo(GetMinSize());
+    } else {
+        sz = FromDIP(wxSize(800, 560));
     }
+    sz.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(sz);
+    if (loc.x == -1) {
+        CentreOnScreen();
+    }
+    Layout();
     EnsureWindowHeaderIsOnScreen(this);
 
     LoadURL(url);
@@ -358,6 +339,7 @@ TipOfTheDayDialog::TipResult TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document
 bool TipOfTheDayDialog::DoTipOfDay(bool force)
 {
     spdlog::debug("Getting tip of the day");
+    Button_Next->Enable();
 
     pugi::xml_document doc;
 #ifdef USE_GITHUB_HOSTED_TOD
@@ -420,6 +402,20 @@ bool TipOfTheDayDialog::DoTipOfDay(bool force)
     return false;
 }
 
+void TipOfTheDayDialog::ShowNoTip()
+{
+    const wxString text = wxFile::Exists(GetTODXMLFile())
+                              ? _("You have seen all the tips. To see them again, turn on \"Recycle tips once all seen\" in Preferences.")
+                              : _("The tips could not be downloaded. Check your network connection, then restart xLights.");
+    HtmlWindow1->SetPage("<html><body><p>" + text + "</p></body></html>");
+    CloseButton->SetFocus();
+    Button_Next->Disable();
+    if (!IsShown()) {
+        Show();
+        Raise();
+    }
+}
+
 void TipOfTheDayDialog::ClearVisited()
 {
     TODTracker tracker;
@@ -447,8 +443,6 @@ void TipOfTheDayDialog::PrepTipOfDay(wxWindow* notify)
 
 TipOfTheDayDialog::~TipOfTheDayDialog()
 {
-	//(*Destroy(TipOfTheDayDialog)
-	//*)
     if (_link != nullptr) {
         std::lock_guard<std::mutex> l(_link->lock);
         _link->notify = nullptr;
@@ -459,14 +453,8 @@ TipOfTheDayDialog::~TipOfTheDayDialog()
 void TipOfTheDayDialog::OnButton_NextClick(wxCommandEvent& event)
 {
     if (!DoTipOfDay(true)) {
-        wxBell();
-        Button_Next->Disable();
+        ShowNoTip();
     }
-}
-
-void TipOfTheDayDialog::OnCloseButtonClick(wxCommandEvent& event)
-{
-    Close();
 }
 
 void TipOfTheDayDialog::OnShowTipsCheckboxClick(wxCommandEvent& event)

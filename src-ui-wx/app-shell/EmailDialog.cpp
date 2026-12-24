@@ -9,102 +9,74 @@
  **************************************************************/
 
 #include "EmailDialog.h"
-#include "UtilFunctions.h"
-#include "shared/utils/wxUtilities.h"
 
-//(*InternalHeaders(EmailDialog)
+#include <wx/button.h>
 #include <wx/intl.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
+#include <wx/textctrl.h>
 
-//(*IdInit(EmailDialog)
-const long EmailDialog::ID_STATICTEXT1 = wxNewId();
-const long EmailDialog::ID_STATICTEXT2 = wxNewId();
-const long EmailDialog::ID_TEXTCTRL1 = wxNewId();
-const long EmailDialog::ID_BUTTON1 = wxNewId();
-const long EmailDialog::ID_BUTTON2 = wxNewId();
-//*)
+#include "UtilFunctions.h"
 
-BEGIN_EVENT_TABLE(EmailDialog,wxDialog)
-	//(*EventTable(EmailDialog)
-	//*)
-END_EVENT_TABLE()
-
-EmailDialog::EmailDialog(wxWindow* parent, const std::string& email, wxWindowID id,const wxPoint& pos,const wxSize& size)
+EmailDialog::EmailDialog(wxWindow* parent, const std::string& email)
+: wxDialog(parent, wxID_ANY, _("Crash Report Email"))
 {
-	//(*Initialize(EmailDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
+    const int margin = FromDIP(16);
+    const int textWidth = FromDIP(440);
+    auto* top = new wxBoxSizer(wxVERTICAL);
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("From time to time xLights has been known to crash and sometimes we need more information from users when that happens to fix the problem.\nTo facilitate this, we would like you to set your email address here.\n\nOur policy regarding this is:\n\n1. Your email address will be stored on your machine ... not ours.\n2. Your email address will be written to the log file each time xLights starts.\n3. If you submit a crash report it will include the logs which will contain your email address.\n4. When xLights crashes and you click the OK button your email address will be included in the upload to our secure crash server.\n5. We won't use your email address for any other reason than contacting you about crashes and that won't be often.\n\nThank you for helping us improve xLights."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer3->AddGrowableCol(1);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Email Address:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer3->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_Email = new wxTextCtrl(this, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer3->Add(TextCtrl_Email, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	Button_Ok->SetDefault();
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_No = new wxButton(this, ID_BUTTON2, _("No Thanks"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button_No, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    auto* why = new wxStaticText(this, wxID_ANY, _("If xLights crashes, the developers sometimes need to ask what happened. Where can they reach you? This is optional."));
+    why->Wrap(textWidth);
+    top->Add(why, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
-	Connect(ID_TEXTCTRL1,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&EmailDialog::OnTextCtrl_EmailText);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&EmailDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&EmailDialog::OnButton_NoClick);
-	//*)
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxStaticText(this, wxID_ANY, _("Email address:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    TextCtrl_Email = new wxTextCtrl(this, wxID_ANY);
+    TextCtrl_Email->SetHint("name@example.com");
+    row->Add(TextCtrl_Email, 1, wxALIGN_CENTER_VERTICAL);
+    top->Add(row, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    SetEscapeId(ID_BUTTON2);
-    TextCtrl_Email->SetValue(email);
+    StaticText_Problem = new wxStaticText(this, wxID_ANY, _("Enter a full address, such as name@example.com."));
+    top->AddSpacer(margin / 2);
+    top->Add(StaticText_Problem, 0, wxLEFT | wxRIGHT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, margin);
 
-	ValidateWindow();
+    auto* policy = new wxStaticText(this, wxID_ANY, _("The address is kept on this computer, in the settings and in the log file. The log goes with every crash report you send, and the xLights developers use the address only to contact you about crashes. You can change it at any time in Preferences."));
+    policy->SetWindowVariant(wxWINDOW_VARIANT_SMALL);
+    policy->Wrap(textWidth);
+    top->AddSpacer(margin / 2);
+    top->Add(policy, 0, wxLEFT | wxRIGHT, margin);
+
+    Button_Ok = new wxButton(this, wxID_OK, _("Save"));
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->AddButton(Button_Ok);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL, _("No Thanks")));
+    buttons->Realize();
+    top->Add(buttons, 0, wxALL | wxEXPAND, FromDIP(12));
+    Button_Ok->SetDefault();
+
+    SetSizerAndFit(top);
+    CentreOnParent();
+
+    // What is stored when somebody did not want to give an address.
+    if (email != "noone@nowhere.xlights.org") {
+        TextCtrl_Email->ChangeValue(email);
+    }
+    TextCtrl_Email->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { ValidateWindow(); });
+    TextCtrl_Email->SetFocus();
+
+    ValidateWindow();
 }
 
 EmailDialog::~EmailDialog()
 {
-	//(*Destroy(EmailDialog)
-	//*)
-}
-
-
-void EmailDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void EmailDialog::OnButton_NoClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
-void EmailDialog::OnTextCtrl_EmailText(wxCommandEvent& event)
-{
-    ValidateWindow();
 }
 
 void EmailDialog::ValidateWindow()
 {
-    if (IsEmailValid(TextCtrl_Email->GetValue().ToStdString()))
-    {
-        Button_Ok->Enable();
-    }
-    else
-    {
-        Button_Ok->Disable();
-    }
+    const bool valid = IsEmailValid(GetEmail());
+    Button_Ok->Enable(valid);
+    StaticText_Problem->Show(!valid && !TextCtrl_Email->IsEmpty());
 }
 
 std::string EmailDialog::GetEmail() const

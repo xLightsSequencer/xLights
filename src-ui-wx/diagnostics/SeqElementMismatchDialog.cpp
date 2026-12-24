@@ -10,94 +10,80 @@
 
 #include "SeqElementMismatchDialog.h"
 
-//(*InternalHeaders(SeqElementMismatchDialog)
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/intl.h>
+#include <wx/radiobut.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
-//(*IdInit(SeqElementMismatchDialog)
-const long SeqElementMismatchDialog::ID_STATICTEXT1 = wxNewId();
-const long SeqElementMismatchDialog::ID_RADIOBUTTON2 = wxNewId();
-const long SeqElementMismatchDialog::ID_RADIOBUTTON1 = wxNewId();
-const long SeqElementMismatchDialog::ID_RADIOBUTTON3 = wxNewId();
-const long SeqElementMismatchDialog::ID_CHOICE1 = wxNewId();
-const long SeqElementMismatchDialog::ID_CHECKBOX1 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(SeqElementMismatchDialog,wxDialog)
-    //(*EventTable(SeqElementMismatchDialog)
-    //*)
-END_EVENT_TABLE()
-
-SeqElementMismatchDialog::SeqElementMismatchDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+SeqElementMismatchDialog::SeqElementMismatchDialog(wxWindow* parent)
+: wxDialog(parent, wxID_ANY, _("Missing Model"))
 {
-    //(*Initialize(SeqElementMismatchDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxStaticText* StaticText1;
-    wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    const int margin = FromDIP(16);
+    const int gap = FromDIP(8);
+    const int indent = FromDIP(20);
+    auto* top = new wxBoxSizer(wxVERTICAL);
 
-    Create(parent, id, _("Sequence Element Mismatch"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-    SetClientSize(wxDefaultSize);
-    Move(wxDefaultPosition);
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    StaticTextMessage = new wxStaticText(this, ID_STATICTEXT1, _("Message"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer1->Add(StaticTextMessage, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 10);
-    StaticText1 = new wxStaticText(this, wxID_ANY, _("What action do you want to take\?"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-    FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    RadioButtonDelete = new wxRadioButton(this, ID_RADIOBUTTON2, _("Delete this element from the sequence"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
-    RadioButtonDelete->SetValue(true);
-    FlexGridSizer1->Add(RadioButtonDelete, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    RadioButtonMap = new wxRadioButton(this, ID_RADIOBUTTON1, _("Map effects to other elements"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
-    FlexGridSizer1->Add(RadioButtonMap, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    RadioButtonRename = new wxRadioButton(this, ID_RADIOBUTTON3, _("Rename this element to:"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON3"));
-    FlexGridSizer1->Add(RadioButtonRename, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    ChoiceModels = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, wxCB_SORT, wxDefaultValidator, _T("ID_CHOICE1"));
-    FlexGridSizer1->Add(ChoiceModels, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CheckBoxAddAlias = new wxCheckBox(this, ID_CHECKBOX1, _("Also add alias to model (auto-remap future sequences)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    StaticTextMessage = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    top->Add(StaticTextMessage, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+
+    RadioButtonRename = new wxRadioButton(this, wxID_ANY, _("Move them to this model:"), wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+    RadioButtonRename->SetValue(true);
+    top->Add(RadioButtonRename, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    ChoiceModels = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxCB_SORT);
+    auto* target = new wxBoxSizer(wxVERTICAL);
+    target->Add(ChoiceModels, 0, wxTOP | wxEXPAND, gap);
+    CheckBoxAddAlias = new wxCheckBox(this, wxID_ANY, _("Do the same in other sequences"));
+    CheckBoxAddAlias->SetToolTip(_("Adds the old name to the model as an alias, so other sequences that use it follow without asking."));
     CheckBoxAddAlias->SetValue(true);
-    CheckBoxAddAlias->Enable(false);
-    FlexGridSizer1->Add(CheckBoxAddAlias, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-    StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-    StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-    StdDialogButtonSizer1->Realize();
-    FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    target->Add(CheckBoxAddAlias, 0, wxTOP, gap);
+    target->SetMinSize(FromDIP(wxSize(300, -1)));
+    auto* targetRow = new wxBoxSizer(wxHORIZONTAL);
+    _indent = targetRow->AddSpacer(indent);
+    targetRow->Add(target, 1);
+    top->Add(targetRow, 0, wxLEFT | wxRIGHT | wxEXPAND, margin);
 
-    Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&SeqElementMismatchDialog::OnChoiceModelsSelect);
-    Connect(ID_RADIOBUTTON1,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&SeqElementMismatchDialog::OnRadioButtonSelect);
-    Connect(ID_RADIOBUTTON2,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&SeqElementMismatchDialog::OnRadioButtonSelect);
-    Connect(ID_RADIOBUTTON3,wxEVT_COMMAND_RADIOBUTTON_SELECTED,(wxObjectEventFunction)&SeqElementMismatchDialog::OnRadioButtonSelect);
-    //*)
+    RadioButtonMap = new wxRadioButton(this, wxID_ANY, _("Choose where they go in the next step"));
+    top->Add(RadioButtonMap, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    RadioButtonDelete = new wxRadioButton(this, wxID_ANY, _("Delete them"));
+    top->Add(RadioButtonDelete, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+
+    top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, FromDIP(12));
+    // The callers fit the window once they have set the text and hidden
+    // what does not apply: a fit here would keep it from getting smaller.
+    SetSizer(top);
+    // The button sizer gives the focus to OK, which is grey until a model is chosen.
+    RadioButtonRename->SetFocus();
     SetEscapeId(wxID_CANCEL);
+
+    // The callers set the controls directly, which sends no other event.
+    ChoiceModels->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) { e.Enable(RadioButtonRename->GetValue()); });
+    CheckBoxAddAlias->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) { e.Enable(RadioButtonRename->GetValue()); });
+    FindWindow(wxID_OK)->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) {
+        e.Enable(!RadioButtonRename->GetValue() || ChoiceModels->GetSelection() != wxNOT_FOUND);
+    });
 }
 
 SeqElementMismatchDialog::~SeqElementMismatchDialog()
 {
-    //(*Destroy(SeqElementMismatchDialog)
-    //*)
 }
-/*
+
 void SeqElementMismatchDialog::SetMessage(const wxString& message)
 {
-    StaticTextMessage=message;
+    StaticTextMessage->SetLabelText(message);
+    StaticTextMessage->Wrap(FromDIP(400));
 }
 
-*/
-
-void SeqElementMismatchDialog::OnChoiceModelsSelect(wxCommandEvent& event)
+void SeqElementMismatchDialog::ShowModelListOnly()
 {
     RadioButtonRename->SetValue(true);
-    CheckBoxAddAlias->Enable(true);
-}
-
-void SeqElementMismatchDialog::OnRadioButtonSelect(wxCommandEvent& event)
-{
-    CheckBoxAddAlias->Enable(RadioButtonRename->GetValue());
+    RadioButtonRename->Hide();
+    RadioButtonDelete->Hide();
+    RadioButtonMap->Hide();
+    CheckBoxAddAlias->Hide();
+    _indent->Show(false);
+    ChoiceModels->SetFocus();
 }

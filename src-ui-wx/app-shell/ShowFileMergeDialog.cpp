@@ -11,11 +11,15 @@
 #include "ShowFileMergeDialog.h"
 
 #include <wx/button.h>
+#include <wx/choice.h>
+#include <wx/display.h>
 #include <wx/listctrl.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
+
+#include <algorithm>
 
 #include "diagnostics/SeqElementMismatchDialog.h"
 
@@ -39,7 +43,7 @@ wxString ChoiceText(const ShowFileMerge::Conflict& c, const ShowFileMergeDialog:
 }
 
 wxTextCtrl* ValueBox(wxWindow* parent) {
-    return new wxTextCtrl(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(220, 90),
+    return new wxTextCtrl(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, parent->FromDIP(wxSize(190, 80)),
                           wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
 }
 
@@ -49,58 +53,73 @@ ShowFileMergeDialog::ShowFileMergeDialog(wxWindow* parent, ShowSaveMerge::Plan& 
     wxDialog(parent, wxID_ANY, "Merge Changes", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
     _plan(plan),
     _labels(labels) {
+    const int margin = FromDIP(12);
+    const int gap = FromDIP(8);
     auto* top = new wxBoxSizer(wxVERTICAL);
-    top->Add(new wxStaticText(this, wxID_ANY, wxString::FromUTF8(_labels.intro)), 0, wxALL | wxEXPAND, 8);
+    auto* intro = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(_labels.intro));
+    intro->Wrap(FromDIP(600));
+    top->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    _list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxSize(720, 220), wxLC_REPORT | wxLC_SINGLE_SEL);
-    _list->AppendColumn("File", wxLIST_FORMAT_LEFT, 150);
-    _list->AppendColumn("Item", wxLIST_FORMAT_LEFT, 170);
-    _list->AppendColumn("What changed", wxLIST_FORMAT_LEFT, 310);
-    _list->AppendColumn("Keep", wxLIST_FORMAT_LEFT, 80);
-    top->Add(_list, 1, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    _list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+    _list->SetMinSize(FromDIP(wxSize(400, 80)));
+    _list->AppendColumn("File", wxLIST_FORMAT_LEFT, FromDIP(150));
+    _list->AppendColumn("Item", wxLIST_FORMAT_LEFT, FromDIP(170));
+    _list->AppendColumn("What changed", wxLIST_FORMAT_LEFT, FromDIP(300));
+    _list->AppendColumn("Keep", wxLIST_FORMAT_LEFT, FromDIP(90));
+    top->Add(_list, 3, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    auto* values = new wxFlexGridSizer(2, 3, 4, 8);
-    values->AddGrowableCol(0);
-    values->AddGrowableCol(1);
-    values->AddGrowableCol(2);
+    auto* pickAll = new wxBoxSizer(wxHORIZONTAL);
+    auto* allMine = new wxButton(this, wxID_ANY, wxString::FromUTF8("Keep " + _labels.mine + " for All"));
+    auto* allTheirs = new wxButton(this, wxID_ANY, wxString::FromUTF8("Keep " + _labels.theirs + " for All"));
+    pickAll->AddStretchSpacer();
+    pickAll->Add(allMine, 0, wxRIGHT, gap);
+    pickAll->Add(allTheirs);
+    top->Add(pickAll, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
+
+    // Each button sits below the version it keeps.
+    auto* values = new wxFlexGridSizer(3, 3, FromDIP(4), gap);
+    values->AddGrowableCol(0, 1);
+    values->AddGrowableCol(1, 1);
+    values->AddGrowableCol(2, 1);
     values->AddGrowableRow(1);
-    values->Add(new wxStaticText(this, wxID_ANY, "Before either change"));
     values->Add(new wxStaticText(this, wxID_ANY, wxString::FromUTF8(_labels.mineColumn)));
     values->Add(new wxStaticText(this, wxID_ANY, wxString::FromUTF8(_labels.theirsColumn)));
-    _base = ValueBox(this);
+    values->Add(new wxStaticText(this, wxID_ANY, "Before either change"));
     _mine = ValueBox(this);
     _theirs = ValueBox(this);
-    values->Add(_base, 1, wxEXPAND);
+    _base = ValueBox(this);
     values->Add(_mine, 1, wxEXPAND);
     values->Add(_theirs, 1, wxEXPAND);
-    top->Add(values, 0, wxALL | wxEXPAND, 8);
-
-    auto* pick = new wxBoxSizer(wxHORIZONTAL);
+    values->Add(_base, 1, wxEXPAND);
     _useMine = new wxButton(this, wxID_ANY, wxString::FromUTF8("Keep " + _labels.mine));
     _useTheirs = new wxButton(this, wxID_ANY, wxString::FromUTF8("Keep " + _labels.theirs));
     _keepBoth = new wxButton(this, wxID_ANY, "Keep Both");
-    auto* allMine = new wxButton(this, wxID_ANY, wxString::FromUTF8("All " + _labels.mine));
-    auto* allTheirs = new wxButton(this, wxID_ANY, wxString::FromUTF8("All " + _labels.theirs));
-    pick->Add(_useMine, 0, wxRIGHT, 4);
-    pick->Add(_useTheirs, 0, wxRIGHT, 4);
-    pick->Add(_keepBoth, 0, wxRIGHT, 16);
-    pick->AddStretchSpacer();
-    pick->Add(allMine, 0, wxRIGHT, 4);
-    pick->Add(allTheirs, 0);
-    top->Add(pick, 0, wxLEFT | wxRIGHT | wxEXPAND, 8);
+    values->Add(_useMine);
+    values->Add(_useTheirs);
+    values->Add(_keepBoth);
+    top->Add(values, 2, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
     auto* bottom = new wxBoxSizer(wxHORIZONTAL);
     _status = new wxStaticText(this, wxID_ANY, wxEmptyString);
     bottom->Add(_status, 1, wxALIGN_CENTER_VERTICAL);
     _save = new wxButton(this, wxID_OK, wxString::FromUTF8(_labels.ok));
-    bottom->Add(new wxButton(this, wxID_CANCEL, "Cancel"), 0, wxRIGHT, 4);
-    bottom->Add(_save, 0);
-    top->Add(bottom, 0, wxALL | wxEXPAND, 8);
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->AddButton(_save);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+    bottom->Add(buttons, 0, wxALIGN_CENTER_VERTICAL);
+    top->Add(bottom, 0, wxALL | wxEXPAND, margin);
+    _save->SetDefault();
 
     SetSizerAndFit(top);
+    wxSize size = FromDIP(wxSize(780, 600));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
     CentreOnParent();
+    _list->SetFocus();
 
     _list->Bind(wxEVT_LIST_ITEM_SELECTED, &ShowFileMergeDialog::OnSelect, this);
+    _list->Bind(wxEVT_SIZE, &ShowFileMergeDialog::OnListSize, this);
     _useMine->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Choose(Resolution::Mine); });
     _useTheirs->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Choose(Resolution::Theirs); });
     _keepBoth->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
@@ -202,22 +221,18 @@ void ShowFileMergeDialog::ChooseMapTarget() {
     }
     SeqElementMismatchDialog dialog(this);
     dialog.SetTitle("Map Effects");
-    dialog.StaticTextMessage->SetLabel(wxString::FromUTF8("Someone else deleted '" + c.mineName + "'.\nIts effects in the open sequence can move to:"));
+    dialog.SetMessage(wxString::FromUTF8("Someone else deleted '" + c.mineName + "'. Choose the model that gets its effects in the open sequence."));
     wxArrayString names;
     for (const auto& t : targets) {
         names.push_back(wxString::FromUTF8(t));
     }
     dialog.ChoiceModels->Set(names);
-    dialog.ChoiceModels->SetSelection(0);
     if (!c.mapTarget.empty()) {
         dialog.ChoiceModels->SetStringSelection(wxString::FromUTF8(c.mapTarget));
     }
-    dialog.RadioButtonRename->SetValue(true);
-    dialog.RadioButtonDelete->Hide();
-    dialog.RadioButtonMap->Hide();
-    dialog.CheckBoxAddAlias->Hide();
-    dialog.Layout();
-    dialog.Fit();
+    dialog.ShowModelListOnly();
+    dialog.GetSizer()->SetSizeHints(&dialog);
+    dialog.CentreOnParent();
     if (dialog.ShowModal() != wxID_OK) {
         return;
     }
@@ -245,7 +260,7 @@ void ShowFileMergeDialog::UpdateButtons() {
         if (_plan.GetConflict(r).resolution == Resolution::Unresolved) ++open;
     }
     _save->Enable(open == 0);
-    _status->SetLabel(open == 0 ? wxString("Every conflict has a choice.")
+    _status->SetLabel(open == 0 ? wxString("Every item has a choice.")
                                 : wxString::Format("%d of %d still to choose.", (int)open, (int)refs.size()));
 }
 
@@ -254,15 +269,27 @@ void ShowFileMergeDialog::OnSelect(wxListEvent&) {
     UpdateButtons();
 }
 
+void ShowFileMergeDialog::OnListSize(wxSizeEvent& event) {
+    event.Skip();
+    const int others = _list->GetColumnWidth(0) + _list->GetColumnWidth(1) + _list->GetColumnWidth(3);
+    _list->SetColumnWidth(2, std::max(FromDIP(200), _list->GetClientSize().x - others));
+}
+
 void ShowShowFileSaveReport(wxWindow* parent, const std::string& text) {
     wxDialog dlg(parent, wxID_ANY, "Saved with Someone Else's Changes", wxDefaultPosition, wxDefaultSize,
                  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
-    auto* body = new wxTextCtrl(&dlg, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, wxSize(620, 300),
+    auto* body = new wxTextCtrl(&dlg, wxID_ANY, wxString::FromUTF8(text), wxDefaultPosition, dlg.FromDIP(wxSize(620, 300)),
                                 wxTE_MULTILINE | wxTE_READONLY);
-    sizer->Add(body, 1, wxALL | wxEXPAND, 8);
-    sizer->Add(dlg.CreateStdDialogButtonSizer(wxOK), 0, wxALL | wxEXPAND, 8);
+    sizer->Add(body, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, dlg.FromDIP(12));
+    sizer->Add(dlg.CreateStdDialogButtonSizer(wxCLOSE), 0, wxALL | wxEXPAND, dlg.FromDIP(12));
+    dlg.SetEscapeId(wxID_CLOSE);
+    if (auto* close = wxDynamicCast(dlg.FindWindow(wxID_CLOSE), wxButton)) {
+        close->SetDefault();
+        close->SetFocus();
+    }
     dlg.SetSizerAndFit(sizer);
+    dlg.SetMinSize(dlg.FromDIP(wxSize(360, 240)));
     dlg.CentreOnParent();
     dlg.ShowModal();
 }

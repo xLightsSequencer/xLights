@@ -10,17 +10,15 @@
 
 #include "CheckboxSelectDialog.h"
 
-//(*InternalHeaders(CheckboxSelectDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/button.h>
 #include <wx/font.h>
+#include <wx/intl.h>
 #include <wx/listbox.h>
 #include <wx/menu.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
 #include <wx/stattext.h>
+#include <wx/string.h>
 #include <wx/tokenzr.h>
 
 #include <algorithm>
@@ -29,85 +27,58 @@
 #include "utils/UtilFunctions.h"
 #include "shared/utils/wxFilterQuery.h"
 
-//(*IdInit(CheckboxSelectDialog)
-const wxWindowID CheckboxSelectDialog::ID_CHECKLISTBOXITEMS = wxNewId();
-const wxWindowID CheckboxSelectDialog::ID_BUTTONOK = wxNewId();
-const wxWindowID CheckboxSelectDialog::ID_BUTTONCANCEL = wxNewId();
-//*)
-
 const long CheckboxSelectDialog::ID_MCU_SELECTALL = wxNewId();
 const long CheckboxSelectDialog::ID_MCU_SELECTNONE = wxNewId();
 const long CheckboxSelectDialog::ID_MCU_SELECT_HIGH = wxNewId();
 const long CheckboxSelectDialog::ID_MCU_DESELECT_HIGH = wxNewId();
 const long CheckboxSelectDialog::ID_FILTERTIMER = wxNewId();
 
-BEGIN_EVENT_TABLE(CheckboxSelectDialog,wxDialog)
-	//(*EventTable(CheckboxSelectDialog)
-	//*)
-END_EVENT_TABLE()
-
-CheckboxSelectDialog::CheckboxSelectDialog(wxWindow* parent, const wxString &title, const wxArrayString& items, const wxArrayString& itemsSelected, const wxString& header, const wxString& headerBold, wxWindowID id,const wxPoint& pos,const wxSize& size)
+CheckboxSelectDialog::CheckboxSelectDialog(wxWindow* parent, const wxString &title, const wxArrayString& items, const wxArrayString& itemsSelected, const wxString& header)
+: wxDialog(parent, wxID_ANY, title, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-	//(*Initialize(CheckboxSelectDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-
-	Create(parent, id, _("Choose Items..."), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	CheckListBox_Items = new wxCheckListBox(this, ID_CHECKLISTBOXITEMS, wxDefaultPosition, wxSize(-1,300), 0, 0, wxLB_EXTENDED, wxDefaultValidator, _T("ID_CHECKLISTBOXITEMS"));
-	FlexGridSizer1->Add(CheckListBox_Items, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTONOK, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTONOK"));
-	Button_Ok->SetDefault();
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTONCANCEL, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTONCANCEL"));
-	FlexGridSizer2->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_CHECKLISTBOXITEMS, wxEVT_COMMAND_CHECKLISTBOX_TOGGLED, (wxObjectEventFunction)&CheckboxSelectDialog::OnCheckListBox_ItemsToggled);
-	Connect(ID_BUTTONOK, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CheckboxSelectDialog::OnButton_OkClick);
-	Connect(ID_BUTTONCANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CheckboxSelectDialog::OnButton_CancelClick);
-	//*)
-
-	Connect(ID_CHECKLISTBOXITEMS, wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& CheckboxSelectDialog::OnListRClick);
-
     _allItems = items;
     for (const auto& item : itemsSelected) {
         _checked.insert(item);
     }
 
-    int insertRow = 0;
-    if (!header.IsEmpty() || !headerBold.IsEmpty()) {
-        wxBoxSizer* headerSizer = new wxBoxSizer(wxHORIZONTAL);
-        if (!header.IsEmpty()) {
-            wxStaticText* normalLabel = new wxStaticText(this, wxID_ANY, header);
-            headerSizer->Add(normalLabel, 0, wxALIGN_CENTER_VERTICAL, 0);
-        }
-        if (!headerBold.IsEmpty()) {
-            wxStaticText* boldLabel = new wxStaticText(this, wxID_ANY, headerBold);
-            wxFont f = boldLabel->GetFont();
-            f.SetWeight(wxFONTWEIGHT_BOLD);
-            boldLabel->SetFont(f);
-            headerSizer->Add(boldLabel, 0, wxALIGN_CENTER_VERTICAL, 0);
-        }
-        FlexGridSizer1->Insert(insertRow++, headerSizer, 0, wxALL, 5);
+    const int margin = FromDIP(12);
+    const int gap = FromDIP(8);
+    const wxSize minSize = FromDIP(wxSize(420, 360));
+    auto* top = new wxBoxSizer(wxVERTICAL);
+
+    if (!header.IsEmpty()) {
+        auto* question = new wxStaticText(this, wxID_ANY, wxControl::EscapeMnemonics(header));
+        question->Wrap(minSize.x - 5 * margin);
+        top->Add(question, 0, wxLEFT | wxRIGHT | wxTOP, margin);
     }
 
     _filterCtrl = new wxSearchCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
     _filterCtrl->ShowCancelButton(true);
     _filterCtrl->SetDescriptiveText(_("Filter"));
     _filterCtrl->SetToolTip(wxFilterQuery::Hint());
-    FlexGridSizer1->Insert(insertRow++, _filterCtrl, 0, wxALL | wxEXPAND, 5);
+    top->Add(_filterCtrl, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    // The checklist has shifted down by the rows we inserted; keep it the growable one.
-    FlexGridSizer1->RemoveGrowableRow(0);
-    FlexGridSizer1->AddGrowableRow(insertRow);
+    CheckListBox_Items = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_EXTENDED);
+    top->Add(CheckListBox_Items, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
+
+    auto* selection = new wxBoxSizer(wxHORIZONTAL);
+    _countText = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    selection->Add(_countText, 1, wxALIGN_CENTER_VERTICAL);
+    auto* selectAll = new wxButton(this, wxID_ANY, _("Select All"));
+    selection->Add(selectAll, 0, wxLEFT, gap);
+    auto* selectNone = new wxButton(this, wxID_ANY, _("Select None"));
+    selection->Add(selectNone, 0, wxLEFT, gap);
+    top->Add(selection, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
+
+    top->Add(CreateSeparatedButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, margin);
+    SetSizer(top);
+
+    CheckListBox_Items->Bind(wxEVT_CHECKLISTBOX, &CheckboxSelectDialog::OnCheckListBox_ItemsToggled, this);
+    CheckListBox_Items->Bind(wxEVT_CONTEXT_MENU, &CheckboxSelectDialog::OnListRClick, this);
+    selectAll->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SelectAllLayers(); });
+    selectNone->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { SelectAllLayers(false); });
+    Bind(wxEVT_BUTTON, &CheckboxSelectDialog::OnButton_OkClick, this, wxID_OK);
+    Bind(wxEVT_BUTTON, &CheckboxSelectDialog::OnButton_CancelClick, this, wxID_CANCEL);
 
     _filterCtrl->Bind(wxEVT_TEXT, &CheckboxSelectDialog::OnFilterText, this);
     _filterCtrl->Bind(wxEVT_TEXT_ENTER, &CheckboxSelectDialog::OnFilterEnter, this);
@@ -119,22 +90,17 @@ CheckboxSelectDialog::CheckboxSelectDialog(wxWindow* parent, const wxString &tit
 
     PopulateList();
 
-	SetTitle(title);
-
-    SetEscapeId(Button_Cancel->GetId());
-
-    // Recompute the layout hints now that the header/filter rows exist, otherwise
-    // the min size (set by the generated code before these inserts) clips the buttons.
-    Layout();
-    FlexGridSizer1->SetSizeHints(this);
+    SetEscapeId(wxID_CANCEL);
+    SetMinSize(minSize);
+    SetSize(FromDIP(wxSize(440, 500)));
+    CentreOnParent();
+    CheckListBox_Items->SetFocus();
 
     ValidateWindow();
 }
 
 CheckboxSelectDialog::~CheckboxSelectDialog()
 {
-	//(*Destroy(CheckboxSelectDialog)
-	//*)
 }
 
 wxArrayString CheckboxSelectDialog::GetSelectedItems() const
@@ -286,14 +252,18 @@ void CheckboxSelectDialog::ApplyFilter()
 
 void CheckboxSelectDialog::ValidateWindow()
 {
-    Button_Ok->Enable(true);
+    if (CheckListBox_Items->IsEmpty() && !_allItems.IsEmpty()) {
+        _countText->SetLabel(_("Nothing matches the filter"));
+    } else {
+        _countText->SetLabel(wxString::Format(_("%d of %d selected"), (int)GetSelectedItems().size(), (int)_allItems.size()));
+    }
 }
 
 void CheckboxSelectDialog::OnListRClick(wxContextMenuEvent& event)
 {
 	wxMenu mnu;
 	mnu.Append(ID_MCU_SELECTALL, "Select All");
-	mnu.Append(ID_MCU_SELECTNONE, "Deselect All");
+	mnu.Append(ID_MCU_SELECTNONE, "Select None");
     mnu.Append(ID_MCU_SELECT_HIGH, "Select Highlighted");
     mnu.Append(ID_MCU_DESELECT_HIGH, "Deselect Highlighted");
 
@@ -349,16 +319,17 @@ wxString ChooseModelWithFilter(wxWindow* parent, const wxArrayString& choices, c
     wxDialog dlg(parent, wxID_ANY, title.IsEmpty() ? _("Select Model") : title,
                  wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 
+    const int margin = dlg.FromDIP(8);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     auto* filterCtrl = new wxSearchCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
     filterCtrl->SetDescriptiveText(_("Filter models..."));
     filterCtrl->ShowCancelButton(true);
     filterCtrl->SetToolTip(wxFilterQuery::Hint());
-    sizer->Add(filterCtrl, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
+    sizer->Add(filterCtrl, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
 
     auto* list = new wxListBox(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_SINGLE);
-    sizer->Add(list, 1, wxEXPAND | wxALL, 8);
-    sizer->Add(dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    sizer->Add(list, 1, wxEXPAND | wxALL, margin);
+    sizer->Add(dlg.CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
     dlg.SetSizer(sizer);
     wxWindow* okButton = dlg.FindWindow(wxID_OK);
 
