@@ -174,7 +174,7 @@ public:
         BOOL (^handler)(BOOL) = s.undoRedoHandler;
         return handler != nil && handler(redo);
     }
-    PhonemeDictionary* Phonemes() override { return Context() != nullptr ? &Context()->GetPhonemeDictionary() : nullptr; }
+    PhonemeDictionary* Phonemes() override { return Context() != nullptr ? &Context()->GetPhonemeDictionary(false) : nullptr; }
     void ImportedVideos(const std::vector<std::string>& files) override {
         // The import sheet's GIF->Pictures rewrite, so imported GIF Video effects play now.
         if (iPadRenderContext* ctx = Context()) ctx->ConvertUnplayableGifVideoEffects(files);

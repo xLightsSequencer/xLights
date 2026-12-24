@@ -160,7 +160,10 @@ public:
         }
         return _f.GetMainSequencer()->UndoOrRedo(redo);
     }
-    PhonemeDictionary* Phonemes() override { return &_f.dictionary; }
+    PhonemeDictionary* Phonemes() override {
+        _f.LoadPhonemeDictionaries(false);
+        return &_f.dictionary;
+    }
     bool IsCollabClient() const override {
         DesktopCollab* c = _f.GetCollab();
         return c != nullptr && c->Controller().GetRole() == Collab::CollabController::Role::Client;

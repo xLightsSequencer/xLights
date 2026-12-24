@@ -12,6 +12,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <string_view>
+#include <utility>
 
 #include <log.h>
 
@@ -64,20 +66,107 @@ std::vector<std::string> SplitWhitespace(const std::string& line)
 
 } // namespace
 
-void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
-                                         const ProgressCallback& progress)
+std::string CleanLyricWord(const std::string& text)
 {
-    if (!phoneme_dict.empty()) {
-        return;
-    }
+    static const std::string strip = "/#~@$%^*,!&-_+=[]{}\":;.<>?`";
+    // UTF-8 for the typographic quotes, guillemets, ellipsis, dashes and
+    // no-break spaces that come with lyrics copied from a web page.
+    static const std::pair<std::string_view, std::string_view> typographic[] = {
+        { "\xE2\x80\x98", "'" }, { "\xE2\x80\x99", "'" },
+        { "\xE2\x80\x9C", "" }, { "\xE2\x80\x9D", "" },
+        { "\xC2\xAB", "" }, { "\xC2\xBB", "" },
+        { "\xE2\x80\xA6", "" }, { "\xE2\x80\x93", "" }, { "\xE2\x80\x94", "" },
+        { "\xC2\xA0", "" }, { "\xE2\x80\xAF", "" },
+    };
 
+    std::string word;
+    word.reserve(text.size());
+    const std::string_view in(text);
+    for (size_t i = 0; i < in.size();) {
+        if (static_cast<unsigned char>(in[i]) >= 0x80) {
+            bool replaced = false;
+            for (const auto& [from, to] : typographic) {
+                if (in.substr(i, from.size()) == from) {
+                    word.append(to);
+                    i += from.size();
+                    replaced = true;
+                    break;
+                }
+            }
+            if (replaced) {
+                continue;
+            }
+        }
+        const char c = in[i++];
+        if (c == '\t') {
+            word.push_back(' ');
+        } else if (strip.find(c) == std::string::npos) {
+            word.push_back(c);
+        }
+    }
+    return word;
+}
+
+std::string UpperLyricWord(const std::string& word)
+{
+    std::string out = word;
+    for (size_t i = 0; i < out.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(out[i]);
+        if (c >= 'a' && c <= 'z') {
+            out[i] = static_cast<char>(c - 0x20);
+        } else if (i + 1 < out.size() && (c == 0xC3 || c == 0xC5)) {
+            const unsigned char d = static_cast<unsigned char>(out[i + 1]);
+            if (c == 0xC3 && d == 0xBF) { // y with diaeresis
+                out[i] = '\xC5';
+                out[i + 1] = '\xB8';
+            } else if (c == 0xC3 && d >= 0xA0 && d != 0xB7) { // U+00E0..U+00FE, not the division sign
+                out[i + 1] = static_cast<char>(d - 0x20);
+            } else if (c == 0xC5 && d == 0x93) { // oe ligature
+                out[i + 1] = '\x92';
+            }
+            ++i;
+        }
+    }
+    return out;
+}
+
+std::string PhonemeDictionary::Key(const std::string& word)
+{
+    std::string key = word;
+    for (const std::string_view quote : { "\xE2\x80\x98", "\xE2\x80\x99" }) {
+        for (size_t pos = 0; (pos = key.find(quote, pos)) != std::string::npos; ++pos) {
+            key.replace(pos, quote.size(), "'");
+        }
+    }
+    return UpperLyricWord(key);
+}
+
+void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
+                                         const ProgressCallback& progress, bool showErrors)
+{
+    if (phoneme_dict.empty()) {
+        load_errors.clear();
+        load_errors_shown = false;
+        ReadFiles(searchDirs, progress);
+    }
+    if (showErrors && !load_errors_shown) {
+        load_errors_shown = true;
+        for (const auto& err : load_errors) {
+            DisplayError(err);
+        }
+    }
+}
+
+void PhonemeDictionary::ReadFiles(const std::vector<std::string>& searchDirs, const ProgressCallback& progress)
+{
     LoadDictionary("standard_dictionary", searchDirs, progress);
     LoadDictionary("extended_dictionary", searchDirs, progress);
     LoadDictionary("user_dictionary", searchDirs, progress); // load user last so it overrides the other dictionaries
 
     std::string mappingPath = FindFile("phoneme_mapping", searchDirs);
     if (mappingPath.empty()) {
-        DisplayError("Failed to open Phoneme Mapping file!");
+        spdlog::warn("Failed to open phoneme mapping file.");
+        load_errors.push_back("Failed to open Phoneme Mapping file!");
         return;
     }
 
@@ -107,7 +196,7 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     std::string path = FindFile(filename, searchDirs);
     if (path.empty()) {
         spdlog::warn("Failed to open phoneme dictionary. '{}'", filename);
-        DisplayError("Failed to open Phoneme dictionary!");
+        load_errors.push_back("Failed to open Phoneme dictionary '" + filename + "'!");
         return;
     }
 
@@ -130,7 +219,7 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
         }
         auto strList = SplitWhitespace(line);
         if (strList.size() > 1) {
-            phoneme_dict[strList[0]] = strList;
+            phoneme_dict[Key(strList[0])] = strList;
         }
         ++linenum;
         if (progress && totalSize > 0 && (linenum % 1000) == 0) {
@@ -148,23 +237,25 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     }
 }
 
-void PhonemeDictionary::BreakdownWord(const std::string& text, std::vector<std::string>& phonemes) const
+PhonemeDictionary::DictEntry PhonemeDictionary::FindWord(const std::string& cleanWord) const
 {
-    static const std::string strip = "/#~@$%^*,!&-_+=[]{}\":;.<>?`";
-    std::string word;
-    word.reserve(text.size());
-    for (char c : text) {
-        if (c == '\t') {
-            word.push_back(' ');
-        } else if (strip.find(c) == std::string::npos) {
-            word.push_back(c);
+    const std::string key = Key(cleanWord);
+    auto it = phoneme_dict.find(key);
+    if (it == phoneme_dict.end()) {
+        // 'hello' in single quotes; tried second because 'CAUSE is a word
+        const size_t first = key.find_first_not_of('\'');
+        if (first != std::string::npos) {
+            it = phoneme_dict.find(key.substr(first, key.find_last_not_of('\'') - first + 1));
         }
     }
+    return it;
+}
 
+void PhonemeDictionary::BreakdownWord(const std::string& text, std::vector<std::string>& phonemes) const
+{
     phonemes.clear();
 
-    std::string upper = Upper(word);
-    auto it = phoneme_dict.find(upper);
+    const auto it = FindWord(CleanLyricWord(text));
     if (it == phoneme_dict.end()) {
         return;
     }
@@ -220,12 +311,12 @@ void PhonemeDictionary::InsertPhoneme(const std::vector<std::string>& phonemes)
     if (phonemes.empty()) {
         return;
     }
-    phoneme_dict[phonemes[0]] = phonemes;
+    phoneme_dict[Key(phonemes[0])] = phonemes;
 }
 
 void PhonemeDictionary::RemovePhoneme(const std::string& text)
 {
-    phoneme_dict.erase(text);
+    phoneme_dict.erase(Key(text));
 }
 
 std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
@@ -240,7 +331,7 @@ std::vector<std::string> PhonemeDictionary::GetPhonemeList() const
 
 std::vector<std::string> PhonemeDictionary::GetPhoneme(const std::string& word) const
 {
-    auto it = phoneme_dict.find(word);
+    auto it = phoneme_dict.find(Key(word));
     if (it == phoneme_dict.end()) {
         return {};
     }

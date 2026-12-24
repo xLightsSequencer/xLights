@@ -424,7 +424,7 @@ public:
     // `dictionaries/` resource folder (+ the show dir for
     // user overrides). Thread-safe is NOT required — callers are
     // on the main thread.
-    PhonemeDictionary& GetPhonemeDictionary();
+    PhonemeDictionary& GetPhonemeDictionary(bool showErrors = true);
     // Drop the cached dictionary so the next GetPhonemeDictionary()
     // re-reads the show folder's `user_dictionary` — used after the
     // User Lyric Dictionary editor rewrites that file.

@@ -436,12 +436,31 @@ TEST_CASE("Timing: breakdownLyrics words only needs no dictionary", "[automation
         REQUIRE(r.code == 503);
         f.RequireNoChange(r, before, u);
     }
+    SECTION("a dictionary that could not be read is refused and says why") {
+        PhonemeDictionary empty;
+        empty.LoadDictionaries({}, {}, false);
+        f.host.phonemes = &empty;
+        auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" } });
+        REQUIRE(r.code == 503);
+        REQUIRE(r.body.dump().find("standard_dictionary") != std::string::npos);
+        f.RequireNoChange(r, before, u);
+    }
+    SECTION("a dictionary file that is missing is a warning") {
+        PhonemeDictionary partial;
+        partial.LoadDictionaries({}, {}, false);
+        partial.InsertPhoneme({ "ONE", "W" });
+        f.host.phonemes = &partial;
+        auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" } });
+        REQUIRE(r.code == 200);
+        REQUIRE_FALSE(r.body["warnings"].empty());
+    }
     SECTION("words only") {
         auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "phonemes", false } });
         INFO(r.body.dump());
         REQUIRE(r.code == 200);
         REQUIRE(r.body["words"] == 3);
         REQUIRE(r.body["phonemes"] == 0);
+        REQUIRE(f.host.phonemesAsked == 0);
         auto w = f.Run("getTimingMarks", { { "track", "Lyrics" }, { "layer", 1 } });
         REQUIRE(w.body["layers"][0].size() == 3);
         RequireOneUndoStep(f, before, "Breakdown Lyrics");

@@ -464,9 +464,13 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
     const long long ws = start ? *start : LLONG_MIN;
     const long long we = end ? *end : LLONG_MAX;
     if (we <= ws) return BadArgs("'end' must be after 'start'.");
-    PhonemeDictionary* dict = host.Phonemes();
-    if (doPhonemes && dict == nullptr) {
-        return Error(503, "The phoneme dictionary is not available on this host; use \"phonemes\": false to build words only.");
+    PhonemeDictionary* dict = doPhonemes ? host.Phonemes() : nullptr;
+    if (doPhonemes && (dict == nullptr || dict->IsEmpty())) {
+        std::string why;
+        if (dict != nullptr) {
+            for (const auto& e : dict->LoadErrors()) why += " " + e;
+        }
+        return Error(503, "The phoneme dictionary is not available on this host; use \"phonemes\": false to build words only." + why);
     }
 
     const std::vector<Span> phrases = SpansIn(t->GetEffectLayer(0), ws, we);
@@ -548,6 +552,9 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
         body["words"] = words;
         body["phonemes"] = phonemes;
         body["unknownWords"] = unknown;
+        if (dict != nullptr && !dict->LoadErrors().empty()) {
+            body["warnings"] = dict->LoadErrors();
+        }
         return Ok(body);
     });
 }

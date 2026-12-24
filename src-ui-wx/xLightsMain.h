@@ -439,7 +439,7 @@ public:
     bool _unattended = false;      // nobody is there to answer a startup prompt
 
     PhonemeDictionary dictionary;
-    void LoadPhonemeDictionaries();
+    void LoadPhonemeDictionaries(bool interactive = true);
 
     bool IsExiting() const { return _exiting; }
     void SetEffectControls(const std::string &modelName, const std::string &name,
