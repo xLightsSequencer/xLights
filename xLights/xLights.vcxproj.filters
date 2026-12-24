@@ -1035,6 +1035,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutControllers.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp">
       <Filter>render</Filter>
     </ClCompile>

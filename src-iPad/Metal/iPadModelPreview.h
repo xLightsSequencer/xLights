@@ -121,6 +121,8 @@ public:
     // Camera access — callers drive zoom/pan/rotate via the active camera's
     // PreviewCamera setters (see ViewpointMgr.h).
     PreviewCamera& Get2DCamera() { return _camera2d; }
+    // Converts the 2D pan, which is in canvas pixels, if the canvas or layout has changed size.
+    void Fit2DViewToCanvas();
     PreviewCamera& Get3DCamera() { return _camera3d; }
     const PreviewCamera& ActiveCamera() const { return _is3d ? _camera3d : _camera2d; }
     PreviewCamera& ActiveCamera() { return _is3d ? _camera3d : _camera2d; }

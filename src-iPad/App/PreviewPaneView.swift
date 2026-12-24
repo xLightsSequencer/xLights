@@ -44,6 +44,48 @@ final class PreviewStatus {
     }
 }
 
+/// Pans and zooms a preview's camera with a pinch.
+@MainActor
+struct CameraPinch {
+    private var scale: CGFloat = 1.0
+    private var centroid: CGPoint = .zero
+    private var touches = 0
+    private var active = false
+
+    /// While this is true a one-finger pan, which can go on once a second finger lands, must not move the camera too.
+    var ownsCamera: Bool { active && touches != 1 }
+
+    mutating func end() {
+        active = false
+    }
+
+    mutating func begin(_ recognizer: UIPinchGestureRecognizer) {
+        active = true
+        scale = recognizer.scale
+        centroid = recognizer.location(in: recognizer.view)
+        touches = recognizer.numberOfTouches
+    }
+
+    /// Pans and zooms the camera by what changed since the last call. False if that is nothing.
+    mutating func apply(_ recognizer: UIPinchGestureRecognizer, to bridge: XLMetalBridge) -> Bool {
+        // The centroid jumps when a finger goes down or lifts, so start again from there.
+        if recognizer.numberOfTouches != touches {
+            begin(recognizer)
+            return false
+        }
+        // One is a finger left behind; a trackpad pinch has none.
+        guard touches != 1, recognizer.scale > 0, scale > 0,
+              let size = recognizer.view?.bounds.size else { return false }
+        let now = recognizer.location(in: recognizer.view)
+        bridge.panCamera(byScreenDX: Float(now.x - centroid.x), dY: Float(now.y - centroid.y))
+        bridge.zoomCamera(byScale: Float(recognizer.scale / scale),
+                          dX: Float(now.x - size.width / 2),
+                          dY: Float(now.y - size.height / 2))
+        begin(recognizer)
+        return true
+    }
+}
+
 /// Shared preview pane — wraps an MTKView backed by an `XLMetalBridge` and
 /// routes gestures (pinch to zoom, drag to pan/orbit, double-tap to reset)
 /// through the bridge's PreviewCamera API. Both `HousePreviewView` and
@@ -462,12 +504,9 @@ struct PreviewPaneView: UIViewRepresentable {
         /// Runs only while the camera turns to a tapped side of the view cube.
         nonisolated(unsafe) private var viewCubeLink: CADisplayLink?
 
-        private var pinchStartZoom: Float = 1.0
-        private var panStartX: Float = 0
-        private var panStartY: Float = 0
-        private var pinchStartCentroid: CGPoint = .zero
+        private var cameraPinch = CameraPinch()
+        private var panLastTranslation: CGPoint = .zero
         private var orbitStartAngleX: Float = 0
-        private var orbitStartAngleY: Float = 0
         // nonisolated(unsafe): NSObjectProtocol isn't Sendable, but observers are
         // appended on the main thread during registerNotifications and only read
         // again in deinit.
@@ -516,8 +555,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        let z = min(max(b.cameraZoom() * step, 0.1), 50.0)
-                        b.setCameraZoom(z)
+                        b.zoomCamera(byScale: step, dX: 0, dY: 0)
                     }
                 }
             })
@@ -528,8 +566,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        let z = min(max(b.cameraZoom() / step, 0.1), 50.0)
-                        b.setCameraZoom(z)
+                        b.zoomCamera(byScale: 1 / step, dX: 0, dY: 0)
                     }
                 }
             })
@@ -540,7 +577,7 @@ struct PreviewPaneView: UIViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.applyToBridge(objectName: objectName,
                                          previewName: previewName) { b in
-                        b.setCameraZoom(1.0)
+                        b.resetCameraZoom()
                     }
                 }
             })
@@ -795,10 +832,7 @@ struct PreviewPaneView: UIViewRepresentable {
                     }
                 }
                 if !pinchingLayoutModel {
-                    pinchStartZoom = bridge.cameraZoom()
-                    panStartX = bridge.cameraPanX()
-                    panStartY = bridge.cameraPanY()
-                    pinchStartCentroid = recognizer.location(in: mtkView)
+                    cameraPinch.begin(recognizer)
                 }
             case .changed:
                 if pinchingLayoutModel, let viewModel {
@@ -807,22 +841,10 @@ struct PreviewPaneView: UIViewRepresentable {
                     mtkView?.setNeedsDisplay()
                     return
                 }
-                let z = pinchStartZoom * Float(recognizer.scale)
-                bridge.setCameraZoom(min(max(z, 0.1), 50.0))
-
-                let loc = recognizer.location(in: mtkView)
-                let dx = Float(loc.x - pinchStartCentroid.x)
-                let dy = Float(loc.y - pinchStartCentroid.y)
-                if bridge.is3D() {
-                    // Relative, as the zoom and so the pan scale changes during the pinch
-                    bridge.panCamera3D(byScreenDX: dx, dY: dy)
-                    pinchStartCentroid = loc
-                } else {
-                    bridge.setCameraPanX(panStartX + dx, panY: panStartY - dy)
-                }
-
+                guard cameraPinch.apply(recognizer, to: bridge) else { return }
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:
+                cameraPinch.end()
                 if pinchingLayoutModel {
                     bridge.endPinchScale()
                     if let name = pinchScaleModelName {
@@ -887,8 +909,7 @@ struct PreviewPaneView: UIViewRepresentable {
                         draggingLayoutModel = false
                         draggingLayoutHandle = -1
                         draggingLayoutViewObject = false
-                        orbitStartAngleX = bridge.cameraAngleX()
-                        orbitStartAngleY = bridge.cameraAngleY()
+                        panLastTranslation = .zero
                         return
                     }
                 }
@@ -1069,13 +1090,7 @@ struct PreviewPaneView: UIViewRepresentable {
                     }
                 }
                 if !draggingLayoutModel && draggingLayoutHandle < 0 && !draggingLayoutViewObject {
-                    if bridge.is3D() {
-                        orbitStartAngleX = bridge.cameraAngleX()
-                        orbitStartAngleY = bridge.cameraAngleY()
-                    } else {
-                        panStartX = bridge.cameraPanX()
-                        panStartY = bridge.cameraPanY()
-                    }
+                    panLastTranslation = .zero
                 }
             case .changed:
                 // J-13/J-15 — view-object body drag. Runs before
@@ -1146,15 +1161,17 @@ struct PreviewPaneView: UIViewRepresentable {
                     return
                 }
                 let t = recognizer.translation(in: mtkView)
+                let dx = Float(t.x - panLastTranslation.x)
+                let dy = Float(t.y - panLastTranslation.y)
+                panLastTranslation = t
+                if pinchingLayoutModel || cameraPinch.ownsCamera {
+                    return
+                }
                 if bridge.is3D() {
                     // 3D orbit: drag right -> rotate Y; drag down -> rotate X
-                    let ay = orbitStartAngleY + Float(t.x) * 0.4
-                    let ax = orbitStartAngleX + Float(t.y) * 0.4
-                    bridge.setCameraAngleX(ax, angleY: ay)
+                    bridge.offsetCameraAngleX(dy * 0.4, angleY: dx * 0.4)
                 } else {
-                    let px = panStartX + Float(t.x)
-                    let py = panStartY - Float(t.y)
-                    bridge.setCameraPanX(px, panY: py)
+                    bridge.panCamera(byScreenDX: dx, dY: dy)
                 }
                 mtkView?.setNeedsDisplay()
             case .ended, .cancelled, .failed:

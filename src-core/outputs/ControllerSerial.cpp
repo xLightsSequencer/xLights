@@ -195,7 +195,8 @@ bool ControllerSerial::UpdateFrom(Controller* from)
 
     bool changed = Controller::UpdateFrom(from);
 
-    if (ownedByOutputs) {
+    // An FPP turned into something else has its serial output back in _outputs.
+    if (ownedByOutputs || _model != "FPP") {
         _serialOutput = _outputs.empty() ? nullptr : dynamic_cast<SerialOutput*>(_outputs.front());
     }
 
@@ -282,8 +283,19 @@ void ControllerSerial::VMVChanged() {
             _outputs.push_back(out);
             _dirty = true;
         }
-    } else {
-        SetProtocol(_type);
+    } else if (_serialOutput != nullptr && !_outputs.empty() && _outputs.front()->GetType() == OUTPUT_DDP) {
+        // No longer sent through an FPP: its address leaves the port and the
+        // serial output, set aside while it was, comes back.
+        Output* ddp = _outputs.front();
+        if (const size_t colon = _port.find(':'); colon != std::string::npos) _port = _port.substr(colon + 1);
+        _serialOutput->SetCommPort(_port);
+        _serialOutput->SetChannels(ddp->GetChannels());
+        if (int32_t sc = ddp->GetStartChannel(); sc >= 0) _serialOutput->SetTransientData(sc, 0);
+        _serialOutput->Enable(IsActive());
+        _outputs.pop_front();
+        _outputs.push_front(_serialOutput);
+        delete ddp;
+        _dirty = true;
     }
 }
 

@@ -598,7 +598,7 @@ void DmxMovingHead::DrawModel(IModelPreview* preview, xlGraphicsContext* ctx, xl
             Nodes[i - 1]->GetColor(proxy);
             float val = (float)proxy.red;
             float offsetx = val / 255.0f * 0.8f;
-            if (color_ability->ApplyChannelTransparency(proxy, trans, i)) {
+            if (color_ability != nullptr && color_ability->ApplyChannelTransparency(proxy, trans, i)) {
             } else if (i == pan_motor->GetChannelCoarse()) {
                 proxy = pink;
             } else if (i == tilt_motor->GetChannelCoarse()) {

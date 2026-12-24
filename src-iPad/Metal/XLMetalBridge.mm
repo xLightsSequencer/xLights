@@ -645,50 +645,32 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
     return _viewCubeTurn.Step(_preview->Get3DCamera(), (float)((CACurrentMediaTime() - _viewCubeTurnStart) * 1000.0)) == ViewCube::Turn::State::MOVING;
 }
 
-// Visual zoom factor — > 1 = zoomed in (scene appears larger), < 1 = zoomed out.
-// The underlying PreviewCamera::zoom is a raw multiplier on the view-matrix
-// distance (3D) or an inverse on the ortho half-width (2D), with opposite
-// directions in the two modes (see ViewpointMgr.cpp GetViewMatrix and
-// ModelPreview::SetZoomDelta). Normalising through a visual factor here lets
-// the Swift gesture code stay mode-agnostic.
-- (void)setCameraZoom:(float)zoom {
-    if (!_preview) return;
-    float factor = zoom <= 0.0f ? 1.0f : zoom;
-    float raw = _preview->Is3D() ? (1.0f / factor) : factor;
-    _preview->ActiveCamera().SetZoom(raw);
+- (void)zoomCameraByScale:(float)scale dX:(float)dx dY:(float)dy {
+    if (!_preview || !_canvas || scale <= 0.0f) return;
+    const float px = _canvas->getScaleFactor() > 0 ? (float)_canvas->getScaleFactor() : 1.0f;
+    const float h = (float)_canvas->getHeight();
+    if (_preview->Is3D()) {
+        _preview->ActiveCamera().ZoomBy(1.0f / scale, dx * px, dy * px, h);
+    } else {
+        _preview->Fit2DViewToCanvas();
+        _preview->ActiveCamera().ZoomBy2D(1.0f / scale, dx * px, dy * px);
+    }
 }
 
-- (float)cameraZoom {
-    if (!_preview) return 1.0f;
-    float raw = _preview->ActiveCamera().GetZoom();
-    if (raw <= 0.0f) return 1.0f;
-    return _preview->Is3D() ? (1.0f / raw) : raw;
+- (void)resetCameraZoom {
+    if (_preview) _preview->ActiveCamera().ResetZoom();
 }
 
-- (void)setCameraPanX:(float)x panY:(float)y {
-    if (!_preview) return;
-    _preview->ActiveCamera().SetPanX(x);
-    _preview->ActiveCamera().SetPanY(y);
-}
-
-- (void)offsetCameraPanX:(float)dx panY:(float)dy {
-    if (!_preview) return;
-    auto& cam = _preview->ActiveCamera();
-    cam.SetPanX(cam.GetPanX() + dx);
-    cam.SetPanY(cam.GetPanY() + dy);
-}
-
-- (void)panCamera3DByScreenDX:(float)dx dY:(float)dy {
-    if (!_preview) return;
-    _preview->ActiveCamera().PanByScreenDelta(dx, dy);
-}
-
-- (float)cameraPanX {
-    return _preview ? _preview->ActiveCamera().GetPanX() : 0.0f;
-}
-
-- (float)cameraPanY {
-    return _preview ? _preview->ActiveCamera().GetPanY() : 0.0f;
+- (void)panCameraByScreenDX:(float)dx dY:(float)dy {
+    if (!_preview || !_canvas) return;
+    const float px = _canvas->getScaleFactor() > 0 ? (float)_canvas->getScaleFactor() : 1.0f;
+    PreviewCamera& cam = _preview->ActiveCamera();
+    if (_preview->Is3D()) {
+        cam.PanByScreenDelta(dx * px, dy * px, (float)_canvas->getHeight());
+    } else if (cam.GetZoom() > 0.0f) {
+        _preview->Fit2DViewToCanvas();
+        cam.PanBy(dx * px / cam.GetZoom(), -dy * px / cam.GetZoom(), 0.0f);
+    }
 }
 
 - (void)setCameraAngleX:(float)ax angleY:(float)ay {
@@ -941,22 +923,13 @@ static bool AccumulateModelBounds(Model* m, glm::vec3& lo, glm::vec3& hi) {
 }
 
 /// Apply a bounding-box-to-viewport fit to the active PreviewCamera.
-/// 2D sets zoom + pan so the bbox fills the virtual canvas area with
-/// a small margin; 3D keeps the current rotation and frames the box
-/// the way the desktop does. Called after the caller has accumulated
+/// Both modes frame the box the way the desktop does; 3D keeps the
+/// current rotation. Called after the caller has accumulated
 /// bounds from one or more models.
 - (void)fitToBoundsMin:(const glm::vec3&)lo max:(const glm::vec3&)hi
                    ctx:(iPadRenderContext*)rctx {
     if (!_preview) return;
     if (hi.x <= lo.x || hi.y <= lo.y) return;
-
-    const float bboxW = hi.x - lo.x;
-    const float bboxH = hi.y - lo.y;
-    const float cx = (lo.x + hi.x) * 0.5f;
-    const float cy = (lo.y + hi.y) * 0.5f;
-    // Leave ~5% margin around the fitted content so models at the
-    // bounding box edge don't render flush with the pane border.
-    constexpr float margin = 0.95f;
 
     PreviewCamera& cam = _preview->ActiveCamera();
     if (_preview->Is3D()) {
@@ -970,40 +943,26 @@ static bool AccumulateModelBounds(Model* m, glm::vec3& lo, glm::vec3& hi) {
         cam.SetPanZ(f.pan.z);
         cam.SetZoom(f.zoom);
     } else {
-        // 2D: the pane's ortho mapping applies scale2d = min(h/vH, w/vW)
-        // automatically, so we just choose a PreviewCamera zoom that
-        // makes the bbox fill the virtual canvas (after scale2d the
-        // bbox lands in the pane). Pan is in scaled pixel space
-        // pre-translation, and the 2D view matrix adds a
-        // `virtualW/2` shift when Display2DCenter0 is on — handle that
-        // here so fit is correct for both layouts.
+        // 2D: the framing the desktop uses, in the canvas's pixels.
         int virtualW = 0;
         int virtualH = 0;
         _preview->GetVirtualCanvasSize(virtualW, virtualH);
-        if (virtualW <= 0 || virtualH <= 0) {
+        if (virtualW <= 0 || virtualH <= 0 || !_canvas || _canvas->getWidth() <= 0 || _canvas->getHeight() <= 0) {
             // Fallback when the pane hasn't been sized yet — nothing
             // meaningful we can compute; reset instead.
             cam.Reset();
             return;
         }
-        float zoom = std::min((float)virtualW / bboxW,
-                              (float)virtualH / bboxH) * margin;
-        if (zoom < 0.01f) zoom = 0.01f;
-        cam.SetZoom(zoom);
-        cam.SetZoomCorrX(0.0f);
-        cam.SetZoomCorrY(0.0f);
-        // Place bbox centre at virtual canvas centre. With center2D0
-        // on, the view matrix already shifts world-X by +virtualW/2,
-        // so the pan target is -cx; otherwise we need to also recentre
-        // the virtual canvas on (virtualW/2) → pan target is
-        // (virtualW/2 - cx).
         const bool c0 = rctx ? rctx->GetDisplay2DCenter0() : false;
-        const float vhx = (float)virtualW * 0.5f;
-        const float vhy = (float)virtualH * 0.5f;
-        float panX = c0 ? (-cx) : (vhx - cx);
-        float panY = vhy - cy;
-        cam.SetPanX(panX);
-        cam.SetPanY(panY);
+        const auto f = CameraNavigation::FrameBounds2D(lo.x, lo.y, hi.x, hi.y,
+                                                       (float)_canvas->getWidth(), (float)_canvas->getHeight(),
+                                                       (float)virtualW, (float)virtualH, c0);
+        _preview->Fit2DViewToCanvas();
+        cam.SetZoom(f.zoom);
+        cam.SetZoomCorrX(f.zoomCorrX);
+        cam.SetZoomCorrY(f.zoomCorrY);
+        cam.SetPanX(f.panX);
+        cam.SetPanY(f.panY);
         cam.SetPanZ(0.0f);
     }
 }

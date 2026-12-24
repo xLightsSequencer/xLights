@@ -280,6 +280,11 @@ std::string FindGroupCycle(const std::string& rgbEffects) {
 
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
                                   const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle) {
+    return RunShowEdit(host, label, [&](pugi::xml_node root, std::string&) { return body(root); }, settle);
+}
+
+SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& label,
+                                const std::function<SeqAutomationResult(pugi::xml_node root, std::string& networks)>& body, const LayoutSettle& settle) {
     Collab::LayoutFiles before;
     if (!host.SerializeLayout(before)) {
         return Error(503, "This app can't change its layout from automation right now.");
@@ -293,21 +298,21 @@ SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& l
         return Error(500, "The layout in memory could not be read.");
     }
     SeqAutomationResult r;
+    Collab::LayoutFiles after;
+    after.networks = before.networks;
     try {
-        r = body(root);
+        r = body(root, after.networks);
     } catch (const std::exception& ex) {
         spdlog::error("Automation layout edit '{}' threw: {}", label, ex.what());
         return Error(500, label + " failed: " + ex.what());
     }
     if (r.code >= 400) return r;
 
-    Collab::LayoutFiles after;
     {
         std::ostringstream out;
         doc.save(out, "  ");
         after.rgbEffects = out.str();
     }
-    after.networks = before.networks;
     if (std::string loop = FindGroupCycle(after.rgbEffects); !loop.empty() && FindGroupCycle(before.rgbEffects).empty()) {
         return BadArgs("That would make group '" + loop + "' contain itself, directly or through other groups. Nothing was changed.");
     }
@@ -324,7 +329,12 @@ SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& l
         Collab::LayoutFiles settled = after;
         std::string settleWhy;
         if (settle(after, settled) && !Collab::LayoutDelta::Diff(after, settled).is_null()) {
-            if (host.ApplyLayout(after, settled, settleWhy)) {
+            // The settled controllers are already in memory. When the first
+            // apply reloaded (and marked) them there is no need to again: a
+            // reload waits for the pings the last one started.
+            Collab::LayoutFiles current = after;
+            if (before.networks != after.networks) current.networks = settled.networks;
+            if (host.ApplyLayout(current, settled, settleWhy)) {
                 after = std::move(settled);
             } else {
                 r.body["warnings"].push_back("The values that follow from the change (such as start channels) could not be brought up to date: " +
