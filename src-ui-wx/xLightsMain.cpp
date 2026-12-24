@@ -1562,6 +1562,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("Show directory {}.", (const char*)dir.c_str());
 
 #if !defined(_DEBUG)
+    _startupTipTimer.SetOwner(&_startupTipTimer);
+    _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
     if (dir != "") {
 #ifdef __WXMSW__
         _tod.PrepTipOfDay(this);
@@ -2928,6 +2930,8 @@ void xLightsFrame::DoPostStartupCommands()
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
 #endif
+        _startupDone = true;
+        ShowStartupTip();
     }
 }
 

@@ -3537,14 +3537,34 @@ void xLightsFrame::SetEffectChoice(wxCommandEvent& event)
 
 void xLightsFrame::TipOfDayReady(wxCommandEvent& event)
 {
+    // Any nested event loop while the show loads can deliver this, so only note
+    // that the content is here; ShowStartupTip decides when it goes up.
+#ifdef __WXMSW__
+    _tod.SetTODXMLFile(event.GetString());
+#else
+    _tod->SetTODXMLFile(event.GetString());
+#endif
+    _startupTipReady = true;
+    ShowStartupTip();
+}
+
+void xLightsFrame::ShowStartupTip()
+{
+    // Called when the tip content arrives and when startup finishes, in either order.
+    if (!_startupTipReady || !_startupDone || IsExiting()) {
+        return;
+    }
+    // A sequence opened at launch may still be loading, or a startup question may be up.
+    if (IsSequenceBusy() || IsModalDialogOpen()) {
+        _startupTipTimer.StartOnce(500);
+        return;
+    }
+    _startupTipReady = false;
     // only show tip of the day if show directory is set
     if (CurrentDir != "") {
-        // at this point if we are downloading tip of day content then the tip of day content is downloaded and ready to go
 #ifdef __WXMSW__
-        _tod.SetTODXMLFile(event.GetString());
         _tod.DoTipOfDay(false);
 #else
-        _tod->SetTODXMLFile(event.GetString());
         _tod->DoTipOfDay(false);
 #endif
     }

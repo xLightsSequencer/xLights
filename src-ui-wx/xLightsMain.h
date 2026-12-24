@@ -429,6 +429,9 @@ public:
     #else
     TipOfTheDayDialog* _tod = nullptr;
     #endif
+    bool _startupTipReady = false; // the tip content has arrived and has not been shown
+    bool _startupDone = false;     // DoPostStartupCommands has finished, with somebody there to read a tip
+    wxTimer _startupTipTimer;
 
     PhonemeDictionary dictionary;
     void LoadPhonemeDictionaries();
@@ -2038,6 +2041,7 @@ public:
         xLightsFrame* _frame;
     };
     bool IsSequenceBusy() const { return !_sequenceBusy.empty(); }
+    static bool IsModalDialogOpen();
     std::string SequenceBusyReason() const { return _sequenceBusy.empty() ? std::string() : _sequenceBusy.back(); }
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.
     void RunWhenSequenceNotBusy(std::function<void()> fn);
@@ -2339,6 +2343,7 @@ private:
     void ShowHideAllPreviewWindows(wxCommandEvent& event);
     void SetEffectChoice(wxCommandEvent& event);
     void TipOfDayReady(wxCommandEvent& event);
+    void ShowStartupTip();
     void SetEffectDuration(wxCommandEvent& event);
 
     bool isRandom_(wxControl* ctl, const char*debug);

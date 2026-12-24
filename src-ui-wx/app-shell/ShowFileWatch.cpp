@@ -51,16 +51,6 @@ namespace {
 
 constexpr long long kInfoBannerMs = 30000;
 
-bool ModalDialogOpen() {
-    for (wxWindowList::compatibility_iterator node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext()) {
-        auto* d = dynamic_cast<wxDialog*>(node->GetData());
-        if (d != nullptr && d->IsModal()) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // The keys (layout id, and name) of the model, group and view object records
 // of `from` that `to` changes or removes: the in-memory objects that applying
 // `to` replaces or frees.
@@ -120,6 +110,16 @@ std::string FileNames(const std::vector<std::string>& paths) {
 }
 
 } // namespace
+
+bool xLightsFrame::IsModalDialogOpen() {
+    for (wxWindowList::compatibility_iterator node = wxTopLevelWindows.GetFirst(); node; node = node->GetNext()) {
+        auto* d = dynamic_cast<wxDialog*>(node->GetData());
+        if (d != nullptr && d->IsModal()) {
+            return true;
+        }
+    }
+    return false;
+}
 
 void xLightsFrame::CreateShowFileBanner()
 {
@@ -254,7 +254,7 @@ void xLightsFrame::CheckShowFilesOnDisk()
     // tick looks again (the watcher keeps a change until it reports it).
     // Nor in the middle of an edit (an import, undo or batch reached from the
     // event loop while it waited for something).
-    if (ModalDialogOpen() || wxWindow::GetCapture() != nullptr || playType == PLAY_TYPE_MODEL || playType == PLAY_TYPE_EFFECT ||
+    if (IsModalDialogOpen() || wxWindow::GetCapture() != nullptr || playType == PLAY_TYPE_MODEL || playType == PLAY_TYPE_EFFECT ||
         _sequenceElements.IsEditInProgress()) {
         return;
     }
@@ -486,7 +486,7 @@ uint64_t xLightsFrame::LayoutGeneration() const
 
 bool xLightsFrame::LayoutEditInProgress()
 {
-    return wxWindow::GetCapture() != nullptr || ModalDialogOpen() || LayoutGridTypingInProgress() ||
+    return wxWindow::GetCapture() != nullptr || IsModalDialogOpen() || LayoutGridTypingInProgress() ||
            (layoutPanel != nullptr && layoutPanel->IsLayoutEditInProgress()) || _inShowFileCheck;
 }
 
@@ -504,7 +504,7 @@ bool xLightsFrame::ApplySessionLayout(const Collab::LayoutFiles& current, const 
     // A drag, a model being created and an open dialog (the modal layout
     // editors, the bulk edits) hold pointers to the models they work on, and
     // the models being rebuilt may be among them: wait until they are done.
-    if (wxWindow::GetCapture() != nullptr || ModalDialogOpen() || (layoutPanel != nullptr && layoutPanel->IsLayoutEditInProgress()) ||
+    if (wxWindow::GetCapture() != nullptr || IsModalDialogOpen() || (layoutPanel != nullptr && layoutPanel->IsLayoutEditInProgress()) ||
         _inShowFileCheck) {
         return false;
     }

@@ -243,6 +243,20 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
+    /// The show has loaded, no sequence is opening or about to, and none
+    /// of the questions a launch can ask is on screen.
+    private var isReadyForStartupTip: Bool {
+        viewModel.isShowFolderLoaded
+            && !viewModel.isBusyLoading
+            && pendingOpenURL == nil
+            && !showFolderConfig
+            && autosaveRecovery == nil
+            && viewModel.accessReprompt == nil
+            && viewModel.pendingLayoutAutosave == nil
+            && !viewModel.showConflictedCopies
+            && viewModel.missingModelPrompt == nil
+    }
+
     /// User-facing error when an incoming package (`.xsqz` tapped
     /// in Files) can't be copied into the app sandbox. Non-nil
     /// values surface an alert; the caller sets this from the
@@ -573,10 +587,15 @@ struct ContentView: View {
             _ = viewModel.restorePersistedShowFolder()
             LaunchTiming.flushSidecar()
         }
-        // Help → Tip of the Day at startup. Show once per launch when
-        // the pref is on (mirrors desktop's startup TipOfTheDayDialog).
-        .task {
-            guard !TipOfDayPrefs.shownThisLaunch else { return }
+        // Help → Tip of the Day at startup, once per launch when the
+        // pref is on and the show has loaded (mirrors desktop's startup
+        // TipOfTheDayDialog). The pause lets a closing sheet finish; if
+        // something else starts loading meanwhile, the task is cancelled
+        // and runs again when that is done.
+        .task(id: isReadyForStartupTip) {
+            guard isReadyForStartupTip, !TipOfDayPrefs.shownThisLaunch else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {
                 viewModel.showingTipOfDay = true

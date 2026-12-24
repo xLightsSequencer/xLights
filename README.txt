@@ -189,6 +189,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sequence is rendering
     -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
                                  itself, instead of leaving props dark until the next Render All
+    -bug (ryanbuzzanca)          The Tip of the Day could open while the show or a sequence was still loading. It now waits
+                                 until xLights has finished starting, and stays closed in command line render and check runs
+    -bug (ryanbuzzanca)          iPad - The Tip of the Day opened before the show folder had loaded. It now waits for the show
     -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
                                  light or dark mode, is sharp on high-DPI screens, and its text clears the logo
     -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light
