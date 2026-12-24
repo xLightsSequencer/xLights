@@ -4497,6 +4497,13 @@ void xLightsFrame::UpdateSaveCommands()
     MainToolBar->Refresh();
 }
 
+// Whether the sequence has unsaved changes that didn't come only from selecting effects.
+bool xLightsFrame::HasSequenceEdits() const
+{
+    const unsigned int count = _sequenceElements.GetChangeCount();
+    return count != mSavedChangeCount && count != _selectionChangeCount;
+}
+
 // Puts a dot before the name of a tab that has unsaved changes.
 void xLightsFrame::UpdateUnsavedMarks()
 {
@@ -4511,7 +4518,7 @@ void xLightsFrame::UpdateUnsavedMarks()
     mark(LAYOUTTAB, _("Layout"), HasUnsavedLayoutChanges(), _layoutMarkedUnsaved);
     // Opening and batch rendering move the change count without an edit.
     if (!IsSequenceBusy() && !_renderMode) {
-        mark(NEWSEQUENCER, _("Sequencer"), CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount(), _sequenceMarkedUnsaved);
+        mark(NEWSEQUENCER, _("Sequencer"), CurrentSeqXmlFile != nullptr && HasSequenceEdits(), _sequenceMarkedUnsaved);
     }
 }
 

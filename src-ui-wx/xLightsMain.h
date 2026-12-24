@@ -1289,6 +1289,9 @@ public:
     unsigned int mLastAutosaveCount = 0;
     // The change count once the opening sequence was matched to the layout.
     unsigned int _matchedChangeCount = 0;
+    // The change count after the last write that came only from selecting an
+    // effect. Only for the dot on the tab: saving goes by mSavedChangeCount.
+    unsigned int _selectionChangeCount = 0;
     bool _layoutMarkedUnsaved = false;
     bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
@@ -1394,6 +1397,7 @@ public:
     void CollectUserEmail();
     void UpdateLayoutSave();
     bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    bool HasSequenceEdits() const;
     void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
@@ -2148,6 +2152,9 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Settings and palette, if the panels changed them after the selection.
+    std::optional<std::pair<std::string, std::string>> _settledPanelText;
+    void NoteTextOfSettledPanels(Effect* effect);
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2238,7 +2245,6 @@ public:
     // Also does now what a reload otherwise only posts, so the settings timer
     // finds nothing to save.
     void ReloadAndSettleSelectedEffectPanels();
-    void SettleEffectPanels(const SettingsMap& settings);
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();

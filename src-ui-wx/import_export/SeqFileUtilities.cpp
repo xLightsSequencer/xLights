@@ -1190,6 +1190,7 @@ bool xLightsFrame::CloseSequence()
 
     ResetAllPanelDefaultSettings();
     _sequenceElements.Clear();
+    _selectionChangeCount = 0; // the count starts again
     mSavedChangeCount = _sequenceElements.GetChangeCount();
     mLastAutosaveCount = mSavedChangeCount;
 

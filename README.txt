@@ -13,8 +13,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.25  December ??, 2026
 
     -enh (ryanbuzzanca)          Save in the main toolbar saves the tab in front, as Ctrl+S does. A
-                                 dot before a tab's name shows that it has unsaved changes. Only
-                                 selecting an effect no longer counts as one
+                                 dot before a tab's name shows edits that are not saved yet
 
 2026.24  December 24, 2026
 

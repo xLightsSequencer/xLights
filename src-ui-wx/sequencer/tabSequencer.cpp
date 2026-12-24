@@ -1459,19 +1459,15 @@ void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
         return;
     }
     ReloadSelectedEffectPanels();
-    SettleEffectPanels(selectedEffect->GetSettings());
-    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
-}
-
-void xLightsFrame::SettleEffectPanels(const SettingsMap& settings) {
     // Both of these are otherwise only posted. The panels must settle before
     // their text is taken as the baseline: validating can clear or disable
     // controls, and the settings timer would save that as an edit.
-    SetEffectControlsApplyLast(settings);
+    SetEffectControlsApplyLast(selectedEffect->GetSettings());
     auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
     if (panel != nullptr) {
         panel->ValidateWindow();
     }
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
 }
 
 void xLightsFrame::RefreshPanelsAfterBulkEdit() {
@@ -1640,26 +1636,20 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                 SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
                     effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                     effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
-                selectedEffect = effect;
-
-                // Selecting an effect is not an edit, but the panels write some settings differently than
-                // the effect stores them (it can lack ones at their default, say), and that is written back
-                // below. A sequence without unsaved changes stays that way.
-                const bool saved = mSavedChangeCount == _sequenceElements.GetChangeCount();
-                // The Moving Head panel validates against the grid's selected effect, which the Search
-                // and Select Effects panels don't set; it would move the settings to another head.
-                if (saved && (effect->GetEffectIndex() != EffectManager::eff_MOVINGHEAD || mainSequencer->GetSelectedEffect() == effect)) {
-                    SettleEffectPanels(effect->GetSettings());
-                }
                 selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+                selectedEffect = effect;
+                NoteTextOfSettledPanels(effect);
 
                 if (effect->GetPaletteMap().empty() || resetStrings || effect->SettingsChanged(selectedEffectString)) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
+                    // Disabled panels give only part of the settings, and a linked
+                    // effect passes the change on: those are real changes.
+                    const bool onlySelecting = !HasSequenceEdits() && !effect->IsLinkedToSymbol() && blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
                     _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
                         e.SetPalette(selectedEffectPalette);
                         e.SetSettings(selectedEffectString, true);
                     }, false);
-                    if (saved) {
-                        mSavedChangeCount = _sequenceElements.GetChangeCount();
+                    if (onlySelecting) {
+                        _selectionChangeCount = _sequenceElements.GetChangeCount();
                     }
                     if (!_suspendRender) {
                         RenderEffectForModel(effect->GetParentEffectLayer()->GetParentElement()->GetModelName(),
@@ -2905,6 +2895,35 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
     }
 }
 
+// Selecting an effect posts the last updates of its panels (EVT_APPLYLAST to
+// the frame, then EVT_VALIDATEWINDOW to the panel). The settings timer writes
+// what they changed into the effect; keep that text, taken before any input is
+// handled, so the write can be told from an edit.
+void xLightsFrame::NoteTextOfSettledPanels(Effect* effect)
+{
+    _settledPanelText.reset();
+    // Validating a Moving Head can link it to the next effect: a real change.
+    if (effect->IsLinkedToSymbol() || effect->GetEffectIndex() == EffectManager::eff_MOVINGHEAD) {
+        return;
+    }
+    CallAfter([this, effect] {
+        wxWindow* panel = EffectsPanel1->GetSelectedPanel();
+        if (panel == nullptr) {
+            return;
+        }
+        panel->CallAfter([this, effect] {
+            if (selectedEffect != effect) {
+                return;
+            }
+            std::string palette;
+            std::string settings = GetEffectTextFromWindows(palette);
+            if (settings != selectedEffectString || palette != selectedEffectPalette) {
+                _settledPanelText.emplace(std::move(settings), std::move(palette));
+            }
+        });
+    });
+}
+
 void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) {
@@ -2977,9 +2996,14 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
             // A burst of panel edits to one effect is one undo step that
             // restores the effect's whole type, settings and palette.
             if (el->GetParentElement()->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
+                const bool onlySelecting = !newName.has_value() && !HasSequenceEdits() && _settledPanelText == std::pair(effectText, palette);
+                _settledPanelText.reset();
                 _panelEditCoalescer.Apply(_sequenceElements, eff, std::move(newName),
                                           EffectEditCoalescer::ReplaceSettingsKeepingX(*eff, effectText),
                                           SettingsChange::ReplaceWith(palette));
+                if (onlySelecting) {
+                    _selectionChangeCount = _sequenceElements.GetChangeCount();
+                }
                 AddTraceMessage("  Effect settings updated");
 
                 selectedEffectName = eff->GetEffectName();
