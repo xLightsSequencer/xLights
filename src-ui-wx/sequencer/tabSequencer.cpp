@@ -1019,6 +1019,14 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
         return;
     }
 
+    // Loading adds rows for models the saved view lists but the sequence lacks.
+    // Nobody edited anything, so that alone is not an unsaved change. Set here,
+    // because the dialogs below can edit the sequence.
+    if (mSavedChangeCount == _matchedChangeCount) {
+        mSavedChangeCount = _sequenceElements.GetChangeCount();
+        mLastAutosaveCount = mSavedChangeCount;
+    }
+
     // Desktop UI on top of the shared load:
     SetFrequency(xml_file.GetFrequency()); // also refreshes the timeline/waveform panels
     mainSequencer->PanelTimeLine->SyncTagsFrom(_sequenceElements);

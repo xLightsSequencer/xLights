@@ -4479,7 +4479,8 @@ void xLightsFrame::SetRenderOnSave(bool b)
 void xLightsFrame::UpdateSaveCommands()
 {
     const bool layout = Notebook1->GetSelection() == LAYOUTTAB;
-    const bool enable = layout ? !readOnlyMode : _sequenceControlsEnabled && _seqData.NumFrames() > 0;
+    // Like Save As, a sequence can only be saved once it is completely open.
+    const bool enable = layout ? !readOnlyMode : MenuItem_File_SaveAs_Sequence->IsEnabled();
 
     MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCTRL-s") : _("Save Sequence\tCTRL-s"));
     MenuItem_File_Save->Enable(enable);

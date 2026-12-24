@@ -228,8 +228,8 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (_sequenceElements.GetNumberOfTimingElements() > 0) {
         _sequenceElements.GetTimingElement(0)->SetActive(true);
     }
-    MenuItem_File_Save->Enable(true);
     MenuItem_File_SaveAs_Sequence->Enable(true);
+    UpdateSaveCommands();
     MenuItem_File_Close_Sequence->Enable(true);
     MenuItem_File_Export_Video->Enable(true);
     MenuItem_PackageSequence->Enable(true);
@@ -700,13 +700,6 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
         SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
-
-        // Opening adds rows for models the saved view lists but the sequence lacks.
-        // Nobody edited anything, so that alone is not an unsaved change.
-        if (loaded_xml && mSavedChangeCount == _matchedChangeCount) {
-            mSavedChangeCount = _sequenceElements.GetChangeCount();
-            mLastAutosaveCount = mSavedChangeCount;
-        }
 
         // Check media compatibility with AVFoundation/AudioToolbox
         if (loaded_xml && !_renderMode && !_checkSequenceMode) {
