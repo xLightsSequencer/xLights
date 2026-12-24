@@ -782,6 +782,7 @@ struct XLSequencerCommands: Commands {
             // Renders the same shared tod.xml tip set; "show at
             // startup" pref lives in the sheet.
             Button("Tip of the Day…") {
+                TipOfDayPrefs.shownThisLaunch = true
                 viewModel.showingTipOfDay = true
             }
 

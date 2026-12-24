@@ -2044,7 +2044,8 @@ public:
         xLightsFrame* _frame;
     };
     bool IsSequenceBusy() const { return !_sequenceBusy.empty(); }
-    // Counts native dialogs (wxMessageBox, file pickers) too.
+    // Counts native dialogs (wxMessageBox, file pickers) too, which a scan of the
+    // top level windows for a modal wxDialog misses.
     static bool IsModalDialogOpen();
     std::string SequenceBusyReason() const { return _sequenceBusy.empty() ? std::string() : _sequenceBusy.back(); }
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.

@@ -1567,7 +1567,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 #if !defined(_DEBUG)
     _showStartupTip = !renderOnlyMode && !unattended;
     _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
-    IsModalDialogOpen(); // starts the count
 #ifdef __WXMSW__
     _tod.PrepTipOfDay(this);
 #else
