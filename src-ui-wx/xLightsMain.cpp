@@ -1843,6 +1843,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     CreateSequencer();
     UpdateViewMenu();
+    // Maximizing a panel hides the other docked ones, but only after this event.
+    auto updateLater = [this](wxAuiManagerEvent& event) {
+        CallAfter(&xLightsFrame::UpdateViewMenu);
+        event.Skip();
+    };
+    m_mgr->Bind(wxEVT_AUI_PANE_MAXIMIZE, updateLater);
+    m_mgr->Bind(wxEVT_AUI_PANE_RESTORE, updateLater);
 
     spdlog::debug("xLightsFrame constructor sequencer creation done.");
 
@@ -7357,13 +7364,28 @@ void xLightsFrame::ShowACTools(bool show)
         // wx pushes the toolbars behind this one away when it grows, but does not bring them back.
         const int shorter = pane.IsHorizontal() ? pane.best_size.x - size.x : pane.best_size.y - size.y;
         if (shorter > 0) {
+            std::vector<wxAuiPaneInfo*> behind;
             wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
             for (size_t i = 0; i < panes.size(); ++i) {
                 wxAuiPaneInfo& p = panes[i];
-                if (p.IsDocked() && p.dock_direction == pane.dock_direction && p.dock_layer == pane.dock_layer &&
+                if (p.IsDocked() && p.IsShown() && p.dock_direction == pane.dock_direction && p.dock_layer == pane.dock_layer &&
                     p.dock_row == pane.dock_row && p.dock_pos > pane.dock_pos) {
-                    p.dock_pos = std::max(p.dock_pos - shorter, pane.dock_pos + 1);
+                    behind.push_back(&p);
                 }
+            }
+            std::sort(behind.begin(), behind.end(), [](const wxAuiPaneInfo* a, const wxAuiPaneInfo* b) { return a->dock_pos < b->dock_pos; });
+
+            const int gripper = MainAuiManager->GetArtProvider()->GetMetricForWindow(wxAUI_DOCKART_GRIPPER_SIZE, ACToolbar);
+            auto endOf = [gripper](const wxAuiPaneInfo& p) {
+                return p.dock_pos + (p.IsHorizontal() ? p.best_size.x : p.best_size.y) + gripper;
+            };
+            int end = endOf(pane);
+            for (wxAuiPaneInfo* p : behind) {
+                if (p->dock_pos > end) {
+                    break; // placed with free space before it: wx would not push it back there later
+                }
+                end = endOf(*p);
+                p->dock_pos = std::max(p->dock_pos - shorter, pane.dock_pos + 1);
             }
         }
     }
