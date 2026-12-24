@@ -204,7 +204,9 @@ struct FolderConfigView: View {
                 Section("Show") {
                     settingsLink("Media Folders", "photo.on.rectangle", value: mediaFolderPaths.isEmpty ? "None" : "\(mediaFolderPaths.count)") { mediaPage }
                     if showFolderPath != nil {
-                        settingsLink("Base Show Folder", "folder.badge.gearshape", value: baseShowFolderPath.map(displayName) ?? "None") { baseShowFolderSection }
+                        settingsLink("Base Show Folder", "folder.badge.gearshape",
+                                     value: selectedShowIsLoaded ? (baseShowFolderPath.map(displayName) ?? "None") : "Available once this show is loaded") { baseShowFolderSection }
+                            .disabled(!selectedShowIsLoaded)
                     }
                     settingsLink("Backup", "externaldrive") { backupPage }
                 }
@@ -688,6 +690,15 @@ struct FolderConfigView: View {
             message: "Merged " + parts.joined(separator: ", ") + " from the base show folder.")
     }
 
+    /// The base folder is part of the loaded show, so it can only be shown,
+    /// changed or merged while no other show is selected. The saved default
+    /// counts as the loaded show: it stays selected here while a temporary
+    /// show is open.
+    private var selectedShowIsLoaded: Bool {
+        viewModel.isShowFolderLoaded && !viewModel.loadInFlight &&
+            (showFolderPath == FolderConfig.showFolder || showFolderPath == viewModel.showFolderPath)
+    }
+
     private func commitBaseShowDirectoryEdits() {
         viewModel.document.setBaseShowDirectory(baseShowFolderPath)
         viewModel.document.setAutoUpdateFromBaseShowDirectory(autoUpdateFromBase)
@@ -765,17 +776,18 @@ struct FolderConfigView: View {
     private func apply() {
         guard let path = showFolderPath else { return }
         let priorShowFolder = FolderConfig.showFolder
+        let editsLoadedShow = selectedShowIsLoaded // before the default changes below
 
         FolderConfig.showFolder = path
         FolderConfig.mediaFolders = mediaFolderPaths
         FolderConfig.fseqEnabled = fseqEnabled
         FolderConfig.fseqFolder = fseqEnabled ? fseqFolderPath : nil
 
-        if path == priorShowFolder {
-            // Same show: base-dir edits apply to the loaded OutputManager — flush them. Different show: edits target the about-to-be-unloaded OM; loadShowFolder brings up the new show's own base-dir state.
+        if editsLoadedShow {
             commitBaseShowDirectoryEdits()
             _ = viewModel.document.saveLayoutChanges()
-        } else {
+        }
+        if path != priorShowFolder {
             viewModel.loadShowFolder(path: path, mediaFolders: mediaFolderPaths)
         }
     }
