@@ -12,6 +12,7 @@
 
 #include <wx/panel.h>
 #include <wx/regex.h>
+#include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/treelist.h>
 
@@ -91,6 +92,8 @@ private:
     void OnControllerFilterCancelBtn(wxCommandEvent& event);
     bool ControllerMatchesFilter(const Controller* controller) const;
     void OnFullColumnsClick(wxCommandEvent& event);
+    wxSizer* CreateGlobalButtons();
+    void UpdateNoSelectionHint();
 
     xLightsFrame* _frame = nullptr;
     LayoutPanel* _layoutPanel = nullptr;
@@ -108,7 +111,7 @@ private:
 
     xlPropertyGrid* _propGrid = nullptr;
     std::unique_ptr<ControllerPropertyAdapter> _adapter;
-    wxPanel* _propsPanel = nullptr;
+    wxScrolledWindow* _propsPanel = nullptr;
     wxStaticText* _noSelectionHint = nullptr;
     wxStaticBitmap* _ledPing = nullptr;
     ControllerTree::ControllerLedBitmaps _ledPingBitmaps;

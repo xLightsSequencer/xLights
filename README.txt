@@ -12,6 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          Layout, Controllers: Add, Discover and FPP Connect are above the list, and
+                                 a show without controllers says how to find or add one
+    -bug (ryanbuzzanca)          Layout, Controllers: in a low or narrow panel the buttons no longer cover
+                                 each other; the properties scroll instead
 
 2026.24  December 24, 2026
 
