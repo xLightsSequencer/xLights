@@ -1960,13 +1960,9 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
         });
     }
 
-    // auto layout goes by protocol before port
+    // auto layout goes by protocol before port, see ModelManager::ReworkStartChannel
     constexpr const char* SAME_PROTOCOL = "Give all the models on the controller the same pixel protocol.";
-    std::set<std::string> protocols;
-    for (const auto& [port, onPort] : ports) {
-        for (const auto* m : onPort) protocols.insert(Lower(m->GetProtocol()));
-    }
-    const bool sortedByProtocol = _controller->IsAutoLayout() && protocols.size() > 1;
+    auto sortKey = [](const UDControllerPortModel* m) { return Lower(m->GetProtocol()) + ":"; };
 
     bool mixedUp = false;
     std::set<std::pair<const Model*, const Model*>> reported; // two matrices are on many ports together: report them once
@@ -1984,11 +1980,11 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
                     const bool canFollow = (before->GetString() == -1 || before->GetString() == a->GetNumPhysicalStrings() - 1) && m->IsFirstModelString();
                     std::string advice;
                     if (canFollow && !_controller->IsAutoLayout()) {
-                        advice = "Set the start channels so each model follows the one before it, or turn on Auto Layout Models for the controller.";
-                    } else if (sortedByProtocol) {
+                        advice = "Set the start channels so each model follows the one before it.";
+                    } else if (_controller->IsAutoLayout() && sortKey(before) != sortKey(m)) {
                         advice = SAME_PROTOCOL;
                     } else {
-                        advice = fmt::format("Put {} on the ports after the others, with rows of the same length. If they are side by side, use one model as wide as both.", b->GetName());
+                        advice = fmt::format("Put {} on ports of its own after the other models. If they are side by side, use one model as wide as both. All rows need the same number of pixels.", b->GetName());
                     }
                     res += fmt::format("ERR: Pixel port {} has models {} and {}, but {}. This controller takes the pixels row by row, so the picture would be mixed up. {}\n",
                                        port, a->GetName(), b->GetName(), overlap ? "they share channels" : "their channels don't follow each other", advice);
@@ -1999,6 +1995,11 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
     }
     if (mixedUp) return false; // the ports don't follow each other either, for the same reason
 
+    std::vector<std::string> protocols; // from port to port
+    for (const auto& [port, onPort] : ports) {
+        if (!onPort.empty()) protocols.push_back(sortKey(onPort.front()));
+    }
+
     int32_t const first = _controller->GetStartChannel();
     int32_t expected = first;
     for (const auto& [port, onPort] : ports) {
@@ -2006,10 +2007,8 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
         const auto* m = onPort.front();
         if (m->GetStartChannel() != expected) {
             std::string advice = "Turn on Auto Layout Models for the controller, or change the model's start channel.";
-            if (sortedByProtocol) {
-                advice = SAME_PROTOCOL;
-            } else if (_controller->IsAutoLayout()) {
-                advice = fmt::format("Take models that aren't rows of the matrix off the controller, and check that the strings of {} are in the order of their ports.", m->GetModel()->GetName());
+            if (_controller->IsAutoLayout()) {
+                advice = !std::is_sorted(protocols.begin(), protocols.end()) ? SAME_PROTOCOL : fmt::format("Take models that aren't rows of the matrix off the controller, and check that the strings of {} are in the order of their ports.", m->GetModel()->GetName());
             }
             res += fmt::format("ERR: Pixel port {} (model {}) starts at channel {} of the controller but has to start at {}, {}. This controller takes the pixels row by row. {}\n",
                                port, m->GetModel()->GetName(), m->GetStartChannel() - first + 1, expected - first + 1,
