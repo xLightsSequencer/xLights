@@ -247,3 +247,38 @@ TEST_CASE("Single quotes around a word are ignored", "[phoneme]") {
     CHECK(Break(d, "\xE2\x80\x98""cause").size() == 3);
     CHECK(Break(d, "''").empty());
 }
+
+TEST_CASE("Words with punctuation inside or around them are found", "[phoneme]") {
+    PhonemeDictionary d;
+    d.InsertPhoneme({ "T-SHIRT", "T", "IY1" });
+    d.InsertPhoneme({ "COOP", "K" });
+    d.InsertPhoneme({ "CO-OP", "K", "OW1" });
+    d.InsertPhoneme({ "HELLO", "HH" });
+    CHECK(Break(d, "T-shirt").size() == 2);
+    CHECK(Break(d, "\xE2\x80\x9CT-shirt!\xE2\x80\x9D").size() == 2);
+    CHECK(Break(d, "co-op").size() == 2);
+    CHECK(Break(d, "coop").size() == 1);
+    CHECK(Break(d, "hel-lo").size() == 1);
+    CHECK(Break(d, "(hello)").size() == 1);
+    CHECK(Break(d, "-").empty());
+}
+
+TEST_CASE("Capitals cover the alphabets the dictionary editors do", "[phoneme]") {
+    CHECK(UpperLyricWord("život") == "ŽIVOT");
+    CHECK(UpperLyricWord("łza ąćęńśźż") == "ŁZA ĄĆĘŃŚŹŻ");
+    CHECK(UpperLyricWord("și țară") == "ȘI ȚARĂ");
+    CHECK(UpperLyricWord("řeka ůőű ğış ÿ") == "ŘEKA ŮŐŰ ĞIŞ Ÿ");
+    CHECK(UpperLyricWord("người ơư") == "NGƯỜI ƠƯ");
+    CHECK(UpperLyricWord("άέήίόύώ λόγος") == "ΆΈΉΊΌΎΏ ΛΌΓΟΣ");
+    CHECK(UpperLyricWord("ёлка їжак") == "ЁЛКА ЇЖАК");
+    CHECK(UpperLyricWord("ŽŁЖΩ÷×") == "ŽŁЖΩ÷×");
+    CHECK(UpperLyricWord("straße") == "STRASSE");
+    CHECK(UpperLyricWord("日本") == "日本");
+    CHECK(UpperLyricWord("\xC3(\xE2") == "\xC3(\xE2");
+    CHECK(UpperLyricWord("\xE9") == "\xE9");
+
+    PhonemeDictionary d;
+    d.InsertPhoneme({ "STRAßE", "S" });
+    CHECK(Break(d, "straße").size() == 1);
+    CHECK(d.ContainsPhoneme("STRASSE"));
+}

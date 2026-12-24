@@ -102,6 +102,16 @@ TEST_CASE("BreakdownPhrase keeps apostrophes and non ascii text inside words", "
     CHECK(std::get<2>(m[1]) == "caf\xc3\xa9");
 }
 
+TEST_CASE("BreakdownPhrase splits at typographic dashes, ellipses and spaces", "[impexp][lyrics][phrase]") {
+    Fixture f;
+    BreakdownPhrase(f.words, 0, 8000, "wait\xE2\x80\xA6what love\xE2\x80\x94you \xE2\x80\x93 \xC2\xAB\xC2\xA0oh\xC2\xA0\xC2\xBB don\xE2\x80\x99t", 20, f.Undo());
+    std::vector<std::string> labels;
+    for (const auto& m : Marks(f.words)) {
+        labels.push_back(std::get<2>(m));
+    }
+    CHECK(labels == std::vector<std::string>{ "wait", "what", "love", "you", "oh", "don\xE2\x80\x99t" });
+}
+
 TEST_CASE("BreakdownPhrase with one word fills the whole range", "[impexp][lyrics][phrase]") {
     Fixture f;
     BreakdownPhrase(f.words, 200, 900, "alone", 20, f.Undo());

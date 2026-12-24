@@ -40,6 +40,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050 seconds showed as 12.50
     -bug (frenchmakers)          Breaking down lyrics skipped words with a typographic apostrophe, such as don't pasted from
                                  a web page, and accented words of the user lyric dictionary
+    -bug (dkulp)                 Breaking down lyrics joined words with a typographic dash or ellipsis between them, and found
+                                 no phonemes for hyphenated words, words in parentheses, or user dictionary words with
+                                 letters such as ž, ł or Cyrillic ones
     -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
                                  breaking down words in the window or opening the user lyric dictionary
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the

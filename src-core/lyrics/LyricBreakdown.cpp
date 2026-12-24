@@ -21,8 +21,9 @@
 #include "../render/RenderUtils.h"
 
 void BreakdownPhrase(EffectLayer* word_layer, int start_time, int end_time,
-                     const std::string& phrase, double frequency, UndoManager& undo_mgr)
+                     const std::string& text, double frequency, UndoManager& undo_mgr)
 {
+    const std::string phrase = LyricSeparatorsToSpaces(text);
     if (phrase.empty()) {
         return;
     }
