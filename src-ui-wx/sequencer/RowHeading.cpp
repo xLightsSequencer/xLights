@@ -268,8 +268,8 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
 
     auto* config = GetXLightsConfig();
     int w = 0;
-    if (!config->Read("xLightsRowHeaderWidth", &w, _minRowHeadingWidth) && config->ReadLong("xLightsGridSpacing", 0) == 0) {
-        // A new installation may start with larger rows (see xLightsFrame), whose names need more room.
+    if (!config->Read("xLightsRowHeaderWidth", &w, _minRowHeadingWidth) && config->ReadLong("xLightsGridSpacing", 0) == 0 && FromDIP(16) >= 24) {
+        // A new installation starts with larger rows from 150% (see xLightsFrame), whose names need more room.
         w = FromDIP(_minRowHeadingWidth);
         config->Write("xLightsRowHeaderWidth", w);
     }
