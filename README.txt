@@ -12,7 +12,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
-    -bug (ryanbuzzanca)          Selecting an effect in AC mode or during Render All emptied its settings
+    -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
 
 2026.24  December 24, 2026
 
