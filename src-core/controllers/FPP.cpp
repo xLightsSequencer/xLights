@@ -971,7 +971,6 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     bool usingMove = true;
     std::string rawFileForRetry;
     if (fppType == FPP_TYPE::ESPIXELSTICK) {
-        SendClockToESPixelStick();
         // A controller that converts compressed FSEQ files is sent a zstd file as it is: zipping it
         // again gains nothing and costs the controller an unzip and a second restart.
         bool zipped = false;
@@ -1052,6 +1051,8 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
         updateProgress(1000, false);
         return false;
     }
+    // only once there is a file to send: nothing goes to the controller for one that can't be read
+    SendClockToESPixelStick();
     std::string ipAddForGet;
     fullUrl = BaseURL(ipAddForGet) + fullUrl;
     //if we cannot upload it in 5 minutes, we have serious issues
