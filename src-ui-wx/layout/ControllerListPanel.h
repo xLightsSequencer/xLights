@@ -40,7 +40,7 @@ class wxStaticBitmap;
 class wxSearchCtrl;
 class wxWrapSizer;
 
-class ControllerListPanel : public wxPanel {
+class ControllerListPanel : public wxScrolledWindow {
 public:
     ControllerListPanel(wxWindow* parent, xLightsFrame* frame, LayoutPanel* layoutPanel);
     virtual ~ControllerListPanel();

@@ -254,9 +254,15 @@ public:
 } // namespace
 
 ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, LayoutPanel* layoutPanel) :
-    wxPanel(parent, wxID_ANY), _frame(frame), _layoutPanel(layoutPanel) {
+    wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL), _frame(frame), _layoutPanel(layoutPanel) {
+    // The list pane can be lower than the rows above the list need.
+    SetScrollRate(0, FromDIP(5));
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
+        InvalidateBestSize();
+        e.Skip();
+    });
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
-    sizer->Add(CreateGlobalButtons(), 0, wxEXPAND);
+    sizer->Add(CreateGlobalButtons(), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WRAP_ROW_BORDER));
 
     wxBoxSizer* filterSizer = new wxBoxSizer(wxHORIZONTAL);
     _controllerFilterCtrl = new wxSearchCtrl(this, ID_TEXTCTRL_CONTROLLER_FILTER,
@@ -284,6 +290,8 @@ ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, 
     sizer->Add(filterSizer, 0, wxEXPAND);
 
     CreateTree();
+    _controllerFilterCtrl->SetMinSize(FromDIP(wxSize(30, -1)));
+    _tree->SetMinSize(FromDIP(wxSize(50, 80)));
     sizer->Add(_tree, 1, wxEXPAND | wxALL, 0);
     SetSizer(sizer);
 }
@@ -1173,7 +1181,7 @@ void ControllerListPanel::OnCharHook(wxKeyEvent& event) {
 }
 
 wxSizer* ControllerListPanel::CreateGlobalButtons() {
-    wxWrapSizer* buttonSizer = new wxWrapSizer(wxHORIZONTAL, WRAP_ROW_FLAGS);
+    WidthFirstWrapSizer* buttonSizer = new WidthFirstWrapSizer();
 
     _btnAddController = new wxButton(this, wxID_ANY, "Add", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _btnAddController->SetToolTip("Add Controller");
