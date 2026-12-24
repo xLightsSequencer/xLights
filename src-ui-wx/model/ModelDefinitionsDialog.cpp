@@ -158,7 +158,7 @@ ModelDefinitionsDialog::~ModelDefinitionsDialog()
 void ModelDefinitionsDialog::OnInit(wxInitDialogEvent& event)
 {
     SetSize(FromDIP(wxSize(1200, 800)));
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsSubModelDialogPosition", sz, loc);
     if (loc.x != -1) {

@@ -88,7 +88,6 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
     const int gap = FromDIP(6);
     auto* top = new wxBoxSizer(wxVERTICAL);
 
-    // camera, model and brightness
     auto* config = new wxFlexGridSizer(0, 2, FromDIP(5), FromDIP(10));
     config->AddGrowableCol(1, 1);
 
@@ -153,7 +152,6 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
     middle->Add(right, 1, wxEXPAND);
     top->Add(middle, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
 
-    // scan controls + progress
     auto* scan = new wxBoxSizer(wxHORIZONTAL);
     _buttonLightAll = new wxToggleButton(this, wxID_ANY, _("Light All (aim camera)"));
     _buttonLightAll->SetToolTip(_("Turns every node on so you can aim and frame the camera before mapping."));

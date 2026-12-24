@@ -552,7 +552,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     mainSizer->SetSizeHints(this);
 
     SetSize(FromDIP(wxSize(950, 760)));
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsCustomModelDialogPosition", sz, loc);
     if (loc.x != -1) {

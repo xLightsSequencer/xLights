@@ -178,7 +178,7 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
     if (_fontSize > MAXFONTSIZE) _fontSize = MAXFONTSIZE;
     Slider_FontSize->SetValue(_fontSize);
 
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsWiringDialogPosition", sz, loc);
     if (loc.x != -1) {
@@ -422,7 +422,7 @@ std::map<int, std::map<int, std::list<WiringPoint>>> WiringDialog::Apply3DRotati
     return result;
 }
 
-void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer) {
+void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer, bool fixedSize) {
     // Avoid copying the whole point set when 3D is off - only bind a rotated
     // copy when actually needed, otherwise reference origPoints directly.
     std::map<int, std::map<int, std::list<WiringPoint>>> rotatedStorage;
@@ -431,6 +431,9 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     wxMemoryDC dc;
     dc.SelectObject(bitmap);
 
+    // A picture of a fixed size must not depend on the scaling of the display.
+    auto scaled = [this, fixedSize](int pixels) { return fixedSize ? pixels : FromDIP(pixels); };
+
     int pageWidth = bitmap.GetScaledWidth() * SCALE_WIDTH;
     int pageHeight = bitmap.GetScaledHeight() * SCALE_HEIGHT;
 
@@ -438,7 +441,6 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
-    // ... and centre it in the other direction.
     const double offsetX = (pageWidth - width * pageScale) / 2.0;
     const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
@@ -452,12 +454,12 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         r = 1;
 
     if (!printer) {
-        r = std::clamp(r, FromDIP(3), FromDIP(5));
+        r = std::clamp(r, scaled(3), scaled(5));
     }
 
     int printScale = 1;
     // The bitmap has a scale of 1, so its text does not follow the display by itself.
-    int fontSize = printer ? _fontSize : FromDIP(_fontSize);
+    int fontSize = printer ? _fontSize : scaled(_fontSize);
     if (printer) {
         fontSize *= PRINTSCALE;
         printScale = PRINTSCALE;
@@ -466,7 +468,7 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     wxFont font(fontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, false, wxEmptyString, wxFONTENCODING_DEFAULT);
     dc.SetFont(font);
 
-    int penWidth = FromDIP(2);
+    int penWidth = scaled(2);
     if (printer) {
         penWidth = 5;
     }
@@ -607,7 +609,7 @@ bool WiringPrintout::OnPrintPage(int pageNum)
     return true;
 }
 
-void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer)
+void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer, bool fixedSize)
 {
     std::map<int, std::map<int, std::list<WiringPoint>>> rotatedStorage;
     if (_is3D) rotatedStorage = Apply3DRotation(origPoints);
@@ -620,6 +622,9 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     wxMemoryDC dc;
     dc.SelectObject(bitmap);
 
+    // A picture of a fixed size must not depend on the scaling of the display.
+    auto scaled = [this, fixedSize](int pixels) { return fixedSize ? pixels : FromDIP(pixels); };
+
     int pageWidth = bitmap.GetScaledWidth() * SCALE_WIDTH;
     int pageHeight = bitmap.GetScaledHeight() * SCALE_HEIGHT;
 
@@ -627,7 +632,6 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
-    // ... and centre it in the other direction.
     const double offsetX = (pageWidth - width * pageScale) / 2.0;
     const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
@@ -638,7 +642,7 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
     int printScale = 1;
     // The bitmap has a scale of 1, so its text does not follow the display by itself.
-    int fontSize = printer ? _fontSize : FromDIP(_fontSize);
+    int fontSize = printer ? _fontSize : scaled(_fontSize);
     if (printer)
     {
         fontSize *= PRINTSCALE;
@@ -655,7 +659,7 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
     if (!printer)
     {
-        r = std::clamp(r, FromDIP(3), FromDIP(5));
+        r = std::clamp(r, scaled(3), scaled(5));
     }
 
     for (auto itp = points.begin(); itp != points.end(); ++itp)
@@ -1028,7 +1032,7 @@ wxBitmap WiringDialog::Render(int w, int h)
     wxBitmap bmp;
     bmp.CreateScaled(w, h, wxBITMAP_SCREEN_DEPTH, 1.0);
 
-    DrawBitmap(bmp);
+    DrawBitmap(bmp, false, true);
 
     return bmp;
 }
@@ -1048,7 +1052,7 @@ void WiringDialog::Render()
     Refresh(false);
 }
 
-void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer)
+void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer, bool fixedSize)
 {
     wxRealPoint oldStart = _start;
     float oldZoom = _zoom;
@@ -1058,11 +1062,11 @@ void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer)
     }
     if (_multilight)
     {
-        RenderMultiLight(bitmap, _points, _cols, _rows, printer);
+        RenderMultiLight(bitmap, _points, _cols, _rows, printer, fixedSize);
     }
     else
     {
-        RenderNodes(bitmap, _points, _cols, _rows, printer);
+        RenderNodes(bitmap, _points, _cols, _rows, printer, fixedSize);
     }
     _start = oldStart;
     _zoom = oldZoom;

@@ -123,9 +123,9 @@ class WiringDialog: public wxDialog
     std::map<int, std::map<int, std::list<WiringPoint>>> _points;
     std::map<int, std::map<int, std::list<WiringPoint>>> _originalPoints;
     std::map<int, std::map<int, std::list<WiringPoint>>> Apply3DRotation(const std::map<int, std::map<int, std::list<WiringPoint>>>& points) const;
-    void RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer = false);
+    void RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer, bool fixedSize);
     wxBitmap Render(int w, int h);
-    void RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer = false);
+    void RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer, bool fixedSize);
     std::map<int, std::list<WiringPoint>> ExtractPoints(wxGrid* grid, bool reverse);
     void RotatePoints(int rotateBy);
     void RightClick(wxContextMenuEvent& event);
@@ -164,7 +164,7 @@ class WiringDialog: public wxDialog
         void SetColorTheme(COLORTHEMETYPE themeType);
         void SetData(wxGrid* grid, bool reverse);
         void SetData(Model* model);
-        void DrawBitmap(wxBitmap& bitmap, bool printer = false);
+        void DrawBitmap(wxBitmap& bitmap, bool printer = false, bool fixedSize = false);
 
 		WiringStaticBitmap* StaticBitmap_Wiring;
 		wxSlider* Slider_FontSize;

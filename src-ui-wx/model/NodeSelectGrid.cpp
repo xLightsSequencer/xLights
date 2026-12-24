@@ -353,7 +353,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     SetSizer(top);
     top->SetSizeHints(this);
 
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsNodeSelectDialogPosition", sz, loc);
     if (loc.x != -1) {
