@@ -1073,6 +1073,7 @@ public:
     static const wxWindowID ID_MNU_SILENT;
     static const wxWindowID ID_IMPORT_EFFECTS;
     static const wxWindowID ID_IMPORT_FROM_ORIGINAL;
+    static const wxWindowID ID_MNU_FIND_COMMAND;
     static const wxWindowID ID_MNU_TOD;
     static const wxWindowID ID_MNU_MANUAL;
     static const wxWindowID ID_MNU_ZOOM;
@@ -1187,6 +1188,7 @@ public:
     wxMenuItem* MenuItem_File_Open_Sequence;
     wxMenuItem* MenuItem_File_Save;
     wxMenuItem* MenuItem_File_SaveAs_Sequence;
+    wxMenuItem* MenuItem_FindCommand;
     wxMenuItem* MenuItem_Generate2DPath;
     wxMenuItem* MenuItem_GenerateLyrics;
     wxMenuItem* MenuItem_GenerateMovingHeadSong;
@@ -1999,6 +2001,9 @@ public:
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // Saved perspectives contain the pane titles of the version that wrote them.
+    std::map<wxString, wxString> _sequencerPaneTitles;
+    void RestoreSequencerPaneTitles();
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2073,6 +2078,7 @@ public:
     void ShowSequenceSettings();
     bool HandleAllKeyBinding(wxKeyEvent& event);
     void OnCommandPalette(wxCommandEvent& event);
+    void UpdateFindCommandLabel();
 
 private:
     std::map<std::string, std::string> _xmlSettings;

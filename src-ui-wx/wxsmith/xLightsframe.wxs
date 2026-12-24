@@ -166,11 +166,11 @@
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM5" variable="AuiToolBarColors" member="yes">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_COLORS&quot;)' />
-							<shorthelp>Effect Colors</shorthelp>
+							<shorthelp>Colors</shorthelp>
 							<itemkind>Check</itemkind>
 							<handler function="ShowHideColorWindow" entry="EVT_TOOL" />
 						</object>
-						<label>Effect Colors</label>
+						<label>Colors</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM7" variable="AuiToolBarLayerSettings" member="yes">
@@ -215,18 +215,18 @@
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM8" variable="AuiToolBarItemEffects" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_EFFECTS&quot;)' />
-							<shorthelp>Effects</shorthelp>
+							<shorthelp>Effect Dropper</shorthelp>
 							<handler function="OnAuiToolBarItemShowHideEffects" entry="EVT_TOOL" />
 						</object>
-						<label>Effects</label>
+						<label>Effect Dropper</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM9" variable="AuiToolBarItemEffectsAsst" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_EFFECTASSISTANT&quot;)' />
-							<shorthelp>Effects Assistant</shorthelp>
+							<shorthelp>Effect Assist</shorthelp>
 							<handler function="ShowHideEffectAssistWindow" entry="EVT_TOOL" />
 						</object>
-						<label>Effects Assistant</label>
+						<label>Effect Assist</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM10" variable="AuiToolBarItemSelectEffects" member="no">
@@ -1152,7 +1152,7 @@
 						<checkable>1</checkable>
 					</object>
 					<object class="wxMenuItem" name="ID_MENUITEM_SELECT_EFFECT" variable="MenuItemSelectEffect" member="yes">
-						<label>Select Effect</label>
+						<label>Select Effects</label>
 						<handler function="OnMenuItemSelectEffectSelected" entry="EVT_MENU" />
 						<checkable>1</checkable>
 					</object>
@@ -1285,6 +1285,11 @@
 			</object>
 			<object class="wxMenu" variable="MenuHelp" member="no">
 				<label>&amp;Help</label>
+				<object class="wxMenuItem" name="ID_MNU_FIND_COMMAND" variable="MenuItem_FindCommand" member="yes">
+					<label>Find a Command...</label>
+					<help>Search every menu command and effect by name</help>
+					<handler function="OnCommandPalette" entry="EVT_MENU" />
+				</object>
 				<object class="wxMenuItem" name="ID_MNU_TOD" variable="MenuItem_TOD" member="yes">
 					<label>Tip of the Day</label>
 					<handler function="OnMenuItem_TODSelected" entry="EVT_MENU" />
