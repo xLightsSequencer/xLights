@@ -37,22 +37,21 @@ EmailDialog::EmailDialog(wxWindow* parent, const std::string& email)
     row->Add(TextCtrl_Email, 1, wxALIGN_CENTER_VERTICAL);
     top->Add(row, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    StaticText_Problem = new wxStaticText(this, wxID_ANY, _("Enter a full address, such as name@example.com."));
-    top->AddSpacer(margin / 2);
-    top->Add(StaticText_Problem, 0, wxLEFT | wxRIGHT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, margin);
-
     auto* policy = new wxStaticText(this, wxID_ANY, _("The address is kept on this computer, in the settings and in the log file. The log goes with every crash report you send, and the xLights developers use the address only to contact you about crashes. You can change it at any time in Preferences."));
     policy->SetWindowVariant(wxWINDOW_VARIANT_SMALL);
     policy->Wrap(textWidth);
-    top->AddSpacer(margin / 2);
-    top->Add(policy, 0, wxLEFT | wxRIGHT, margin);
+    top->Add(policy, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
+    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    StaticText_Problem = new wxStaticText(this, wxID_ANY, _("Enter a full email address."));
+    bottom->Add(StaticText_Problem, 1, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRESERVE_SPACE_EVEN_IF_HIDDEN, FromDIP(4));
     Button_Ok = new wxButton(this, wxID_OK, _("Save"));
     auto* buttons = new wxStdDialogButtonSizer();
     buttons->AddButton(Button_Ok);
     buttons->AddButton(new wxButton(this, wxID_CANCEL, _("No Thanks")));
     buttons->Realize();
-    top->Add(buttons, 0, wxALL | wxEXPAND, FromDIP(12));
+    bottom->Add(buttons, 0, wxALIGN_CENTER_VERTICAL);
+    top->Add(bottom, 0, wxALL | wxEXPAND, FromDIP(12));
     Button_Ok->SetDefault();
 
     SetSizerAndFit(top);

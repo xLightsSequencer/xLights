@@ -27,6 +27,7 @@ public:
     virtual ~SeqElementMismatchDialog();
 
     void SetMessage(const wxString& message);
+    void SetModels(const wxArrayString& names);
     // For a caller that has already decided to move the effects.
     void ShowModelListOnly();
 

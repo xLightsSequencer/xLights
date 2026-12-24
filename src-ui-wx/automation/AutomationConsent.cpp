@@ -81,7 +81,7 @@ public:
         page->SetSizer(pageSizer);
         page->SetScrollRate(0, FromDIP(10));
         const wxSize best = pageSizer->GetMinSize();
-        const int height = std::min(best.y, FromDIP(340));
+        const int height = std::min(best.y, FromDIP(420));
         const int bar = height < best.y ? wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) : 0;
         page->SetMinSize(wxSize(best.x + bar, height));
         sizer->Add(page, 1, wxEXPAND);

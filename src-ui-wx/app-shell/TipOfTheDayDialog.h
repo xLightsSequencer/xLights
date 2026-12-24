@@ -38,12 +38,15 @@ class TipOfTheDayDialog: public wxDialog
     enum class TipResult { None, Shown, LoadFailed };
     TipResult GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level, bool force);
     std::string todFileLocation;
+    enum class NoTipReason { Downloading, Unavailable, AllSeen };
+    NoTipReason _noTipReason = NoTipReason::Downloading;
+    bool _downloadEnded = false;
     
 	public:
 
 		TipOfTheDayDialog(const std::string& url = "", wxWindow* parent = nullptr);
 		virtual ~TipOfTheDayDialog();
-        void SetTODXMLFile(const std::string &f) { todFileLocation = f; }
+        void SetTODXMLFile(const std::string &f) { todFileLocation = f; _downloadEnded = true; }
         bool DoTipOfDay(bool force);
         // Says why DoTipOfDay had nothing to show.
         void ShowNoTip();

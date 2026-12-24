@@ -666,7 +666,7 @@ void xLightsFrame::CheckForValidModels()
                             }
                         }
                         dialog.SetMessage("'" + name + "' is not in your layout. What should happen to its effects?");
-                        dialog.ChoiceModels->Set(ToArrayString(AllNames));
+                        dialog.SetModels(ToArrayString(AllNames));
                         bool renameAlias = false;
                         if (AllNames.size() > 0) {
 
@@ -694,7 +694,6 @@ void xLightsFrame::CheckForValidModels()
                         }
                         else {
                             dialog.RadioButtonMap->SetValue(true);
-                            dialog.RadioButtonMap->SetFocus();
                             dialog.ChoiceModels->Hide();
                             dialog.RadioButtonRename->Hide();
                             dialog.CheckBoxAddAlias->Hide();
@@ -712,8 +711,9 @@ void xLightsFrame::CheckForValidModels()
                                 }
                             }
                             while (dialog.ShowModal() == wxID_CANCEL) {
-                                if (wxMessageBox("Open the sequence without the effects of its missing models?\n\n"
-                                                 "All missing models are removed from the open sequence. The file changes only when you save it.",
+                                if (wxMessageBox("Open the sequence without '" + name + "' and the missing models after it?\n\n"
+                                                 "They are removed from the open sequence with their effects. What you chose for earlier ones stays. "
+                                                 "The file changes only when you save it.",
                                                  "Missing Model", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
                                     cancelled = true;
                                     break;

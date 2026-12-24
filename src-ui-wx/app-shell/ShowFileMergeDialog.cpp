@@ -22,6 +22,7 @@
 #include <algorithm>
 
 #include "diagnostics/SeqElementMismatchDialog.h"
+#include "shared/utils/wxUtilities.h"
 
 using ShowFileMerge::Resolution;
 
@@ -39,13 +40,23 @@ wxString ChoiceText(const ShowFileMerge::Conflict& c, const ShowFileMergeDialog:
     case Resolution::Map: return wxString::FromUTF8("Map to " + c.mapTarget);
     case Resolution::Unresolved: break;
     }
-    return "?";
+    return "Not chosen";
 }
 
 wxTextCtrl* ValueBox(wxWindow* parent) {
     return new wxTextCtrl(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, parent->FromDIP(wxSize(190, 80)),
-                          wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
+                          wxTE_MULTILINE | wxTE_READONLY);
 }
+
+// macOS writes the selected row in black on grey while another control has the
+// focus, which can't be read in dark mode. This draws it as with the focus there.
+class ConflictList : public wxListCtrl {
+public:
+    using wxListCtrl::wxListCtrl;
+#ifdef __WXOSX__
+    bool HasFocus() const override { return wxListCtrl::HasFocus() || IsDarkMode(); }
+#endif
+};
 
 } // namespace
 
@@ -57,15 +68,15 @@ ShowFileMergeDialog::ShowFileMergeDialog(wxWindow* parent, ShowSaveMerge::Plan& 
     const int gap = FromDIP(8);
     auto* top = new wxBoxSizer(wxVERTICAL);
     auto* intro = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(_labels.intro));
-    intro->Wrap(FromDIP(600));
+    intro->Wrap(FromDIP(680));
     top->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
-    _list = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
+    _list = new ConflictList(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_SINGLE_SEL);
     _list->SetMinSize(FromDIP(wxSize(400, 80)));
     _list->AppendColumn("File", wxLIST_FORMAT_LEFT, FromDIP(150));
     _list->AppendColumn("Item", wxLIST_FORMAT_LEFT, FromDIP(170));
     _list->AppendColumn("What changed", wxLIST_FORMAT_LEFT, FromDIP(300));
-    _list->AppendColumn("Keep", wxLIST_FORMAT_LEFT, FromDIP(90));
+    _list->AppendColumn("Keep", wxLIST_FORMAT_LEFT, FromDIP(110));
     top->Add(_list, 3, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
 
     auto* pickAll = new wxBoxSizer(wxHORIZONTAL);
@@ -112,7 +123,7 @@ ShowFileMergeDialog::ShowFileMergeDialog(wxWindow* parent, ShowSaveMerge::Plan& 
     _save->SetDefault();
 
     SetSizerAndFit(top);
-    wxSize size = FromDIP(wxSize(780, 600));
+    wxSize size = FromDIP(wxSize(860, 600));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
     CentreOnParent();
@@ -226,7 +237,7 @@ void ShowFileMergeDialog::ChooseMapTarget() {
     for (const auto& t : targets) {
         names.push_back(wxString::FromUTF8(t));
     }
-    dialog.ChoiceModels->Set(names);
+    dialog.SetModels(names);
     if (!c.mapTarget.empty()) {
         dialog.ChoiceModels->SetStringSelection(wxString::FromUTF8(c.mapTarget));
     }

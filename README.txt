@@ -30,6 +30,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  without saying so. It now asks first, and Delete is no longer the choice Enter makes
     -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
                                  could not be made smaller than 1000 by 800
+    -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
     -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
     -bug (dkulp)                 iPad - A base show folder picked together with a new show folder was lost, and Update From Base
                                  Now could merge into the open show while another one was selected

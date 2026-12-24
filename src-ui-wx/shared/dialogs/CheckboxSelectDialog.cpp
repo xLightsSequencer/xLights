@@ -319,7 +319,7 @@ wxString ChooseModelWithFilter(wxWindow* parent, const wxArrayString& choices, c
     wxDialog dlg(parent, wxID_ANY, title.IsEmpty() ? _("Select Model") : title,
                  wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
 
-    const int margin = dlg.FromDIP(8);
+    const int margin = dlg.FromDIP(12);
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     auto* filterCtrl = new wxSearchCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
     filterCtrl->SetDescriptiveText(_("Filter models..."));

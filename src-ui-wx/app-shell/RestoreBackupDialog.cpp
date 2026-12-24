@@ -105,7 +105,7 @@ RestoreBackupDialog::RestoreBackupDialog(wxString const& showDir, wxString const
     const int gap = FromDIP(5);
     auto* top = new wxBoxSizer(wxVERTICAL);
 
-    auto* backupsAndFiles = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    auto* backupsAndFiles = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     backupsAndFiles->SetMinimumPaneSize(FromDIP(150));
     auto* backups = new wxPanel(backupsAndFiles);
     auto* backupsSizer = new wxBoxSizer(wxVERTICAL);
@@ -115,7 +115,7 @@ RestoreBackupDialog::RestoreBackupDialog(wxString const& showDir, wxString const
     backups->SetSizer(backupsSizer);
 
     auto* pages = new wxNotebook(backupsAndFiles, wxID_ANY);
-    auto* layoutPage = new wxSplitterWindow(pages, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3D | wxSP_LIVE_UPDATE);
+    auto* layoutPage = new wxSplitterWindow(pages, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
     layoutPage->SetMinimumPaneSize(FromDIP(80));
     CheckListBoxLayout = new wxCheckListBox(layoutPage, wxID_ANY);
     TreeCtrlBackupLayout = new wxTreeCtrl(layoutPage, wxID_ANY);
@@ -290,7 +290,7 @@ void RestoreBackupDialog::PopulateLayoutDataBox(wxString const& folder)
 
     TreeCtrlBackupLayout->Expand(treeRootID);
     wxTreeItemIdValue cookie;
-    for (wxTreeItemId item = TreeCtrlBackupLayout->GetFirstChild(treeRootID, cookie); item.IsOk(); item = TreeCtrlBackupLayout->GetNextChild(item, cookie)) {
+    for (wxTreeItemId item = TreeCtrlBackupLayout->GetFirstChild(treeRootID, cookie); item.IsOk(); item = TreeCtrlBackupLayout->GetNextChild(treeRootID, cookie)) {
         TreeCtrlBackupLayout->Expand(item);
     }
     //TreeCtrlBackupLayout->ExpandAll();

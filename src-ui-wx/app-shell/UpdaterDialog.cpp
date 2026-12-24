@@ -75,7 +75,7 @@ void UpdaterDialog::DisableIgnore()
     ButtonUpdateIgnore->Hide();
     StaticTextUpdateLabel->SetLabel(StaticTextUpdateLabel->GetLabel() + "\n\n" + _("The new version is more than 6 months newer than yours."));
     StaticTextUpdateLabel->Wrap(FromDIP(400));
-    GetSizer()->Fit(this);
+    GetSizer()->SetSizeHints(this);
     Center();
 }
 

@@ -51,18 +51,35 @@ SeqElementMismatchDialog::SeqElementMismatchDialog(wxWindow* parent)
     RadioButtonDelete = new wxRadioButton(this, wxID_ANY, _("Delete them"));
     top->Add(RadioButtonDelete, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
-    top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, FromDIP(12));
+    auto* ok = new wxButton(this, wxID_OK);
+    auto* buttons = new wxStdDialogButtonSizer();
+    buttons->AddButton(ok);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+    top->Add(buttons, 0, wxALL | wxEXPAND, FromDIP(12));
+    ok->SetDefault();
     // The callers fit the window once they have set the text and hidden
     // what does not apply: a fit here would keep it from getting smaller.
     SetSizer(top);
-    // The button sizer gives the focus to OK, which is grey until a model is chosen.
-    RadioButtonRename->SetFocus();
     SetEscapeId(wxID_CANCEL);
+
+    // Not before the dialog is shown: opening a sequence creates it without knowing if it is
+    // needed, and on Windows a focus in a hidden dialog takes the main window's away.
+    Bind(wxEVT_INIT_DIALOG, [this](wxInitDialogEvent& e) {
+        e.Skip();
+        wxWindow* first = ChoiceModels;
+        for (auto* choice : { RadioButtonRename, RadioButtonMap, RadioButtonDelete }) {
+            if (choice->IsShown() && choice->GetValue()) {
+                first = choice;
+            }
+        }
+        first->SetFocus();
+    });
 
     // The callers set the controls directly, which sends no other event.
     ChoiceModels->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) { e.Enable(RadioButtonRename->GetValue()); });
     CheckBoxAddAlias->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) { e.Enable(RadioButtonRename->GetValue()); });
-    FindWindow(wxID_OK)->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) {
+    ok->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& e) {
         e.Enable(!RadioButtonRename->GetValue() || ChoiceModels->GetSelection() != wxNOT_FOUND);
     });
 }
@@ -77,6 +94,13 @@ void SeqElementMismatchDialog::SetMessage(const wxString& message)
     StaticTextMessage->Wrap(FromDIP(400));
 }
 
+void SeqElementMismatchDialog::SetModels(const wxArrayString& names)
+{
+    ChoiceModels->Set(names);
+    // macOS shows the first name as chosen, and OK would then move the effects there.
+    ChoiceModels->SetSelection(wxNOT_FOUND);
+}
+
 void SeqElementMismatchDialog::ShowModelListOnly()
 {
     RadioButtonRename->SetValue(true);
@@ -85,5 +109,4 @@ void SeqElementMismatchDialog::ShowModelListOnly()
     RadioButtonMap->Hide();
     CheckBoxAddAlias->Hide();
     _indent->Show(false);
-    ChoiceModels->SetFocus();
 }

@@ -141,6 +141,7 @@ TipOfTheDayDialog::TipOfTheDayDialog(const std::string& url, wxWindow* parent)
     const int gap = FromDIP(8);
     auto* top = new wxBoxSizer(wxVERTICAL);
     HtmlWindow1 = new xlCachedHtmlWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxHW_SCROLLBAR_AUTO);
+    HtmlWindow1->SetBorders(FromDIP(12));
     HtmlWindow1->SetPage(_("<html><body><p>Loading...</p></body></html>"));
     top->Add(HtmlWindow1, 1, wxEXPAND);
 
@@ -366,6 +367,7 @@ bool TipOfTheDayDialog::DoTipOfDay(bool force)
 
     
     
+    _noTipReason = _downloadEnded ? NoTipReason::Unavailable : NoTipReason::Downloading;
     std::string file = GetTODXMLFile();
     if (!wxFile::Exists(file)) {
         spdlog::warn("Tip Of Day unable to load file: {}", file);
@@ -377,6 +379,7 @@ bool TipOfTheDayDialog::DoTipOfDay(bool force)
             spdlog::warn("Error loading xml file: {}", file);
             return false;
         }
+        _noTipReason = NoTipReason::AllSeen;
 
         TODTracker tracker;
         const std::string levels[] = { "Beginner", "Intermediate", "Advanced", "Expert" };
@@ -404,12 +407,15 @@ bool TipOfTheDayDialog::DoTipOfDay(bool force)
 
 void TipOfTheDayDialog::ShowNoTip()
 {
-    const wxString text = wxFile::Exists(GetTODXMLFile())
-                              ? _("You have seen all the tips. To see them again, turn on \"Recycle tips once all seen\" in Preferences.")
-                              : _("The tips could not be downloaded. Check your network connection, then restart xLights.");
+    wxString text;
+    switch (_noTipReason) {
+    case NoTipReason::Downloading: text = _("The tips are still being downloaded. Try Next Tip in a moment."); break;
+    case NoTipReason::Unavailable: text = _("The tips could not be downloaded. Check your network connection, then restart xLights."); break;
+    case NoTipReason::AllSeen: text = _("You have seen all the tips. To see them again, turn on \"Recycle tips once all seen\" in Preferences."); break;
+    }
     HtmlWindow1->SetPage("<html><body><p>" + text + "</p></body></html>");
     CloseButton->SetFocus();
-    Button_Next->Disable();
+    Button_Next->Enable(_noTipReason == NoTipReason::Downloading);
     if (!IsShown()) {
         Show();
         Raise();

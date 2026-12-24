@@ -2992,27 +2992,13 @@ void xLightsFrame::OnAbout(wxCommandEvent& event)
     ver += wxString::Format("\nGCC %d.%d.%d", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
 #endif
 #endif
-    AboutDialog dlg(this);
-
     const wxIconBundle icons = wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON);
     wxBitmap icon, icon2x;
     icon.CopyFromIcon(icons.GetIcon(wxSize(64, 64)));
     icon2x.CopyFromIcon(icons.GetIcon(wxSize(128, 128)));
-    dlg.IconBitmap->SetBitmap(wxBitmapBundle::FromBitmaps(icon, icon2x));
 
-    dlg.VersionLabel->SetLabel(ver);
-    dlg.SetTitle(hdg);
-    dlg.LegalTextLabel->SetLabel(XLIGHTS_LICENSE);
-    dlg.LegalTextLabel->Wrap(dlg.LegalTextLabel->GetMaxSize().GetWidth());
-    if (IsFromAppStore()) {
-        dlg.EULAHyperlinkCtrl->SetLabel("End User License Agreement");
-        dlg.EULAHyperlinkCtrl->SetURL("http://kulplights.com/xlights/eula.html");
-        dlg.EULAHyperlinkCtrl->Show();
-    }
-
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
+    AboutDialog dlg(this, hdg, wxBitmapBundle::FromBitmaps(icon, icon2x), ver, XLIGHTS_LICENSE,
+                    IsFromAppStore() ? "http://kulplights.com/xlights/eula.html" : "");
     dlg.ShowModal();
 }
 
