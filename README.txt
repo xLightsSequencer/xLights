@@ -12,6 +12,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Selecting an effect in AC mode or while rendering emptied its settings
 
 2026.24  December 24, 2026
 
