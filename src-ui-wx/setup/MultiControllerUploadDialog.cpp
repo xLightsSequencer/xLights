@@ -78,7 +78,7 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     _selectAllCB = new wxCheckBox(this, wxID_ANY, _("Select all"), wxDefaultPosition, wxDefaultSize, wxCHK_3STATE);
     _selectAllCB->SetToolTip(_("Select / clear all controllers shown in the list"));
     auto* filterLabel = new wxStaticText(this, wxID_ANY, _("Filter"));
-    _filterCtrl = new wxSearchCtrl(this, wxID_ANY);
+    _filterCtrl = new wxSearchCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
     _filterCtrl->ShowCancelButton(true);
     _filterCtrl->SetDescriptiveText(_("name, IP or description"));
     ListCtrl_Controllers = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_NO_HEADER);
@@ -132,11 +132,7 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { RebuildList(); }, _filterTimer.GetId());
     _filterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { _filterTimer.StartOnce(200); });
     // On macOS, Enter in the search box would otherwise press the default button and start the upload.
-    _filterCtrl->Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
-        if (event.GetKeyCode() != WXK_RETURN && event.GetKeyCode() != WXK_NUMPAD_ENTER) {
-            event.Skip();
-            return;
-        }
+    _filterCtrl->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) {
         _filterTimer.Stop();
         RebuildList();
     });
