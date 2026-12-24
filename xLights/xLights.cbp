@@ -1919,7 +1919,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ColoursPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CustomModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CustomTimingDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/DuplicateDialog.wxs" />
@@ -2075,7 +2074,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/ColorCurveDialog.wxs" src="../src-ui-wx/color/ColorCurveDialog.cpp" hdr="../src-ui-wx/color/ColorCurveDialog.h" fwddecl="0" i18n="1" name="ColorCurveDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" src="../src-ui-wx/setup/ControllerConnectionDialog.cpp" hdr="../src-ui-wx/setup/ControllerConnectionDialog.h" fwddecl="0" i18n="1" name="ControllerConnectionDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" src="../src-ui-wx/setup/ControllerModelDialog.cpp" hdr="../src-ui-wx/setup/ControllerModelDialog.h" fwddecl="0" i18n="1" name="ControllerModelDialog" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" src="../src-ui-wx/import_export/ConvertLogDialog.cpp" hdr="../src-ui-wx/import_export/ConvertLogDialog.h" fwddecl="0" i18n="1" name="ConvertLogDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CustomModelDialog.wxs" src="../src-ui-wx/model/CustomModelDialog.cpp" hdr="../src-ui-wx/model/CustomModelDialog.h" fwddecl="1" i18n="1" name="CustomModelDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CustomTimingDialog.wxs" src="../src-ui-wx/sequencer/CustomTimingDialog.cpp" hdr="../src-ui-wx/sequencer/CustomTimingDialog.h" fwddecl="0" i18n="1" name="CustomTimingDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/EffectListDialog.wxs" src="../src-ui-wx/sequencer/EffectListDialog.cpp" hdr="../src-ui-wx/sequencer/EffectListDialog.h" fwddecl="0" i18n="1" name="EffectListDialog" language="CPP" />

@@ -81,7 +81,7 @@ ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputMana
     CheckBoxMapEmptyChannels = new wxCheckBox(page, wxID_ANY, _("Include channels without effects"));
     MapLORChannelsWithNoNetwork = new wxCheckBox(page, wxID_ANY, _("Include channels without a network"));
     MapLORChannelsWithNoNetwork->SetValue(true);
-    CheckBoxShowChannelMapping = new wxCheckBox(page, wxID_ANY, _("List every channel in the messages"));
+    CheckBoxShowChannelMapping = new wxCheckBox(page, wxID_ANY, _("List every channel in the messages (LOR and HLS files)"));
     LORImportTimeResolution = new wxChoice(page, wxID_ANY);
     LORImportTimeResolution->Append(_("25 ms"));
     LORImportTimeResolution->SetSelection(LORImportTimeResolution->Append(_("50 ms")));
@@ -96,11 +96,11 @@ ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputMana
     layout.AddWide(TextCtrlFilename);
     layout.AddRow(_("Output format"), ChoiceOutputFormat);
     layout.AddCheckBox(CheckBoxOffAtEnd);
+    layout.AddCheckBox(CheckBoxShowChannelMapping);
     layout.AddHeading(_("LOR Files (.lms and .las)"));
     layout.AddText(_("On the Controllers tab, put the LOR networks first, then DMX starting at universe 1."));
     layout.AddCheckBox(CheckBoxMapEmptyChannels);
     layout.AddCheckBox(MapLORChannelsWithNoNetwork);
-    layout.AddCheckBox(CheckBoxShowChannelMapping);
     layout.AddRow(_("Time resolution"), LORImportTimeResolution);
     layout.AddHeading(_("Messages"));
     layout.AddWide(TextCtrlConversionStatus, true);
@@ -154,13 +154,15 @@ ConvertDialog::ConvertDialog(wxWindow* parent, SeqDataType& SeqData_, OutputMana
 void ConvertDialog::ValidateWindow()
 {
     bool lor = false;
+    bool hls = false;
     for (const auto& file : FileNames) {
         const wxString ext = wxFileName(file).GetExt();
         lor = lor || ext == "lms" || ext == "las";
+        hls = hls || ext == "hlsIdata";
     }
     CheckBoxMapEmptyChannels->Enable(lor);
     MapLORChannelsWithNoNetwork->Enable(lor);
-    CheckBoxShowChannelMapping->Enable(lor);
+    CheckBoxShowChannelMapping->Enable(lor || hls);
     LORImportTimeResolution->Enable(lor);
     ButtonStartConversion->Enable(!FileNames.empty());
 }

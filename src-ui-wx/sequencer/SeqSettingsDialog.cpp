@@ -695,12 +695,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 
     _initialSettingsSignature = BuildSettingsSignature();
 
-    int x, y, w, h;
-    GetPosition(&x, &y);
-    GetSize(&w, &h);
-    x += w;
-    _plog = new ConvertLogDialog(this, -1, wxPoint(x, y));
-    _plog->Show(false);
+    _plog = new ConvertLogDialog(this);
     SetEscapeId(Button_Cancel->GetId());
     ValidateWindow();
 
@@ -1435,12 +1430,7 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
     }
     if (proceed)
     {
-        _plog->Show(true);
-        int x, y, w, h;
-        GetPosition(&x, &y);
-        GetSize(&w, &h);
-        x += w;
-        _plog->SetPosition(wxPoint(x, y));
+        _plog->ShowBesideParent();
         wxString fDir = ImportDialog->GetDirectory();
         wxString filename = ImportDialog->GetFilename();
         ObtainAccessToURL(fDir.ToStdString());
@@ -1545,7 +1535,7 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
 
 void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
 {
-    _plog->Show(true);
+    _plog->ShowBesideParent();
     LayerTreeItemData* data = (LayerTreeItemData*)TreeCtrl_Data_Layers->GetItemData(selected_branch);
     DataLayer* layer = data->GetLayer();
     Button_Close->Enable(false);

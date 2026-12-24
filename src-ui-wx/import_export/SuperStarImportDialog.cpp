@@ -58,8 +58,8 @@ SuperStarImportDialog::SuperStarImportDialog(wxWindow* parent) :
     PreferencesLayout layout(page);
     layout.AddRow(_("Import to model"), ChoiceSuperStarImportModel);
     layout.AddRow(_("Size"), size);
-    layout.AddRow(_("Offset"), offset);
     layout.AddText(_("The size is only used when the SuperStar file is a visualization. Sequences for CCR ribbon trees have their own size."));
+    layout.AddRow(_("Offset"), offset);
     layout.AddRow(_("Resize images"), ImageResizeChoice);
     layout.AddRow(_("Layer blending"), Choice_LayerBlend);
     layout.AddRow(_("Time adjustment (ms)"), TimeAdjSpinCtrl);

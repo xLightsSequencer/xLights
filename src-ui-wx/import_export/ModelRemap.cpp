@@ -1,5 +1,7 @@
 #include "ModelRemap.h"
 
+#include <algorithm>
+
 #include <wx/button.h>
 #include <wx/display.h>
 #include <wx/filedlg.h>
@@ -27,7 +29,7 @@ ModelRemap::ModelRemap(wxWindow* parent) :
 
     PreferencesLayout layout(page);
     layout.AddText(_("Creates a new xmodel file with the wiring of one custom model and the faces, states and submodels of another. "
-                     "Both models must have the same size, with their pixels in the same places."));
+                     "Both models must have the same size and pixel positions."));
     layout.AddRow(_("Faces, states and submodels from"), FilePickerCtrl_Original);
     layout.AddRow(_("Wiring from"), FilePickerCtrl_NewWiring);
     layout.AddText(_("Faces, states and submodels in the wiring file are not kept."));
@@ -319,10 +321,10 @@ void RemapModelProperties::Load(const std::string& filename) {
                 _h = !modelNode.attribute("CustomHeight").empty() ? modelNode.attribute("CustomHeight").as_int(0) : modelNode.attribute("parm2").as_int(0);
                 _d = modelNode.attribute("Depth").as_int(1);
 
-                _message += "\nW: " + std::to_string(_w) + " H: " + std::to_string(_h) + " D: " + std::to_string(_d);
+                _message += "\nSize: " + std::to_string(_w) + " x " + std::to_string(_h) + " x " + std::to_string(_d);
 
                 if (_w == 0 || _h == 0 || _d == 0) {
-                    _message += "\nAt least one dimension invalid.";
+                    _message += "\nThe size is not valid.";
                 } else {
                     // number of pixels — support both old (CustomModel) and new (CustomModelCompressed) formats
                     std::string compressedData = modelNode.attribute("CustomModelCompressed").as_string();
@@ -354,7 +356,7 @@ void RemapModelProperties::Load(const std::string& filename) {
                             else if (nname == "stateInfo")
                                 _states++;
                         }
-                        _message += "\nFaces: " + std::to_string(_faces) + " States: " + std::to_string(_states) + " Submodels: " + std::to_string(_submodels);
+                        _message += "\nFaces: " + std::to_string(_faces) + ", states: " + std::to_string(_states) + ", submodels: " + std::to_string(_submodels);
                     }
                 }
             }
@@ -366,7 +368,7 @@ void RemapModelProperties::Compare(RemapModelProperties& original) {
     // compare dimensions
     if (_w != original.GetWidth() || _h != original.GetHeight() || _d != original.GetDepth()) {
         _ok = false;
-        _message += "\n\nModel dimensions do not match.";
+        _message += "\n\nThe models do not have the same size.";
     } else {
         uint32_t remapped = 0;
 
@@ -376,7 +378,7 @@ void RemapModelProperties::Compare(RemapModelProperties& original) {
 
         while (it1 != _data.end() && it2 != original.GetData().end()) {
             if ((*it1 == 0 && *it2 != 0) || (*it1 != 0 && *it2 == 0)) {
-                _message += "\n\nAt least one pixel is located in a different cell in the model grid Original: " + std::to_string(*it2) + " New: " + std::to_string(*it1) + ".";
+                _message += "\n\nThe pixels are not in the same places. The first difference is at pixel " + std::to_string(std::max(*it1, *it2)) + (*it1 == 0 ? " of the first model." : " of the second model.");
                 _ok = false;
                 break;
             }
@@ -391,7 +393,7 @@ void RemapModelProperties::Compare(RemapModelProperties& original) {
             _message += "\n\nNo pixels are different between the models. Did you choose the correct model files?";
             _ok = false;
         } else {
-            _message += "\n\nProcess will remap " + std::to_string(remapped) + " pixels.";
+            _message += "\n\nPixels to remap: " + std::to_string(remapped);
         }
     }
 }

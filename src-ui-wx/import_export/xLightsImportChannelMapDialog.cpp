@@ -230,6 +230,12 @@ public:
 
 
 
+// Fainter than the normal text, but still easy to read.
+static wxColour ReadableGrey()
+{
+    return IsDarkMode() ? wxColour(160, 160, 160) : wxColour(110, 110, 110);
+}
+
 xLightsImportTreeModel::xLightsImportTreeModel()
 {
 }
@@ -259,7 +265,7 @@ bool xLightsImportTreeModel::GetAttr(const wxDataViewItem &item, unsigned int co
     if (col == 2 && node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
         bool expanded = _ctrl && _ctrl->IsExpanded(wxDataViewItem(const_cast<xLightsImportModelNode*>(node)));
         if (!expanded) {
-            attr.SetColour(IsDarkMode() ? wxColour(160, 160, 160) : wxColour(110, 110, 110));
+            attr.SetColour(ReadableGrey());
             set = true;
         }
     }
@@ -757,7 +763,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     OldSizer = new wxFlexGridSizer(0, 1, 0, 0);
     OldSizer->AddGrowableCol(0);
     OldSizer->AddGrowableRow(0);
-    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
+    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
     SplitterWindow1->SetSashGravity(0.5);
     Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
     Sizer1 = new wxFlexGridSizer(0, 1, 0, 0);
@@ -814,7 +820,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     TimingTrackPanel = new wxStaticBoxSizer(wxHORIZONTAL, Panel1, _("Timing Tracks"));
     TimingTrackListBox = new wxCheckListBox(TimingTrackPanel->GetStaticBox(), ID_CHECKLISTBOX1, wxDefaultPosition, wxDefaultSize, 0, 0, wxLB_MULTIPLE|wxVSCROLL, wxDefaultValidator, _T("ID_CHECKLISTBOX1"));
     TimingTrackPanel->Add(TimingTrackListBox, 1, wxALL|wxEXPAND, 0);
-    Sizer1->Add(TimingTrackPanel, 0, wxEXPAND | wxALL, 1);
+    Sizer1->Add(TimingTrackPanel, 0, wxALL|wxEXPAND, 5);
     FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
     FlexGridSizer4->AddGrowableCol(1);
     StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
@@ -1080,6 +1086,7 @@ public:
         wxSize size = FromDIP(wxSize(700, 550));
         size.DecTo(wxDisplay(this).GetClientArea().GetSize());
         SetSize(size);
+        SetMinSize(FromDIP(wxSize(560, 420)));
         CentreOnParent();
     }
 };
@@ -1708,7 +1715,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
             findRowSizer->Add(StaticText_FilterCount, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
             CheckBox_HideUnmapped = new wxCheckBox(Panel1, wxID_ANY, _("Hide unmapped"));
             findRowSizer->Add(CheckBox_HideUnmapped, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
-            wxButton* collapseAll = new wxButton(Panel1, wxID_ANY, _("Collapse All"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            wxButton* collapseAll = new wxButton(Panel1, wxID_ANY, _("Collapse All"));
             findRowSizer->Add(collapseAll, 0, wxALIGN_CENTER_VERTICAL);
             collapseAll->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CollapseAll(); });
             findSizer->Insert(1, findRowSizer, 1, wxEXPAND);
@@ -1789,6 +1796,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         _dataModel->Resort();
     }
 #endif
+    constexpr int MODEL_TYPE_WIDTH = 150;
+    constexpr int COLOR_WIDTH = 100;
     TreeListCtrl_Mapping = new wxDataViewCtrl(Panel1, ID_TREELISTCTRL1, wxDefaultPosition, wxDefaultSize, wxDV_HORIZ_RULES | wxDV_VERT_RULES | wxDV_MULTIPLE, wxDefaultValidator);
     TreeListCtrl_Mapping->Freeze();
     TreeListCtrl_Mapping->AssociateModel(_dataModel);
@@ -1801,11 +1810,11 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     });
     TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model",new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_INERT, wxALIGN_LEFT), 0, FromDIP(150), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE | wxDATAVIEW_COL_SORTABLE));
     TreeListCtrl_Mapping->GetColumn(0)->SetSortOrder(true);
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("# Effects", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_CENTER | wxALIGN_CENTER_VERTICAL), 1, FromDIP(60), wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("# Effects", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_CENTER | wxALIGN_CENTER_VERTICAL), 1, FromDIP(70), wxALIGN_CENTER, wxDATAVIEW_COL_RESIZABLE));
     TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Map To", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 2, FromDIP(150), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model Type", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 3, FromDIP(150), wxALIGN_LEFT, 0));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model Type", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 3, FromDIP(MODEL_TYPE_WIDTH), wxALIGN_LEFT, 0));
     if (_allowColorChoice) {
-        TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Color", new ColorRenderer(), 4, FromDIP(100), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
+        TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Color", new ColorRenderer(), 4, FromDIP(COLOR_WIDTH), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
     }
 
     TreeListCtrl_Mapping->SetMinSize(FromDIP(wxSize(0, 120)));
@@ -1823,6 +1832,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     //Connect(ID_TREELISTCTRL1, wxEVT_KEY_DOWN, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnKeyDown);
     Connect(ID_TREELISTCTRL1, wxEVT_DATAVIEW_ITEM_CONTEXT_MENU, (wxObjectEventFunction)&xLightsImportChannelMapDialog::RightClickModels);
 
+    // The pane never gets narrower than its two columns of options, which would cut their text.
+    Panel1->SetMinSize(wxSize(std::max(Panel1->GetMinWidth(), FlexGridSizer11->CalcMin().GetWidth() + FromDIP(12)), -1));
     if (_xsqPkg != nullptr) {
         CreateComparePane();
     }
@@ -1841,17 +1852,23 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     TreeListCtrl_Mapping->Thaw();
     TreeListCtrl_Mapping->Refresh();
 
+    // Every column except Map To. The control widens its last column to fill
+    // itself, so the current width of that one is not what it needs.
+    auto fixedColumnsWidth = [this]() {
+        int width = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
+                  + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
+                  + FromDIP(MODEL_TYPE_WIDTH);
+        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
+            width += FromDIP(COLOR_WIDTH);
+        return width;
+    };
+
     // Keep "Map To" (col 2) stretched to fill remaining width so no phantom
     // gap column appears when column sum is less than the control width.
-    auto stretchMapToCol = [this]() {
+    auto stretchMapToCol = [this, fixedColumnsWidth]() {
         if (TreeListCtrl_Mapping == nullptr || TreeListCtrl_Mapping->GetColumnCount() < 4) return;
         int w = TreeListCtrl_Mapping->GetClientSize().GetWidth();
-        int fixed = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
-                  + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
-                  + TreeListCtrl_Mapping->GetColumn(3)->GetWidth();
-        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
-            fixed += TreeListCtrl_Mapping->GetColumn(4)->GetWidth();
-        int mapToW = w - fixed - 4;
+        int mapToW = w - fixedColumnsWidth() - 4;
         if (mapToW > FromDIP(60))
             TreeListCtrl_Mapping->GetColumn(2)->SetWidth(mapToW);
     };
@@ -1872,20 +1889,14 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     // widths and panel sizes reflect the actual rendered dimensions.
     // Goal: give Map To and the Available name column equal visible width —
     // Map To values are model names sourced from that column.
-    CallAfter([this, stretchMapToCol]() {
+    CallAfter([this, stretchMapToCol, fixedColumnsWidth]() {
         if (SplitterWindow1 == nullptr || ListCtrl_Available == nullptr ||
             TreeListCtrl_Mapping == nullptr) return;
         int totalW = SplitterWindow1->GetClientSize().GetWidth();
         int sashW = SplitterWindow1->GetSashSize();
         if (totalW <= 0) return;
 
-        // Fixed columns in the mapping tree (everything except Map To, col 2).
-        int mappingFixed = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
-                         + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
-                         + TreeListCtrl_Mapping->GetColumn(3)->GetWidth()
-                         + 20; // scrollbar + panel borders
-        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
-            mappingFixed += TreeListCtrl_Mapping->GetColumn(4)->GetWidth();
+        int mappingFixed = fixedColumnsWidth() + 20; // scrollbar + panel borders
 
         // Fixed columns in the Available list (everything except the name, col 1).
         // Guard: only add col 2 as the effects column when it is NOT the timeline
@@ -2188,7 +2199,7 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
             ListCtrl_Available->DeleteColumn(2); // delete # Effects (col 2)
             if (_timelineCol > 2) _timelineCol--;
         } else {
-            ListCtrl_Available->SetColumnWidth(colIndex, FromDIP(60));
+            ListCtrl_Available->SetColumnWidth(colIndex, FromDIP(70));
         }
     }
 
@@ -4539,6 +4550,9 @@ void xLightsImportChannelMapDialog::MarkUsed()
 
     used.sort();
 
+    // Black means that the color preference is not set.
+    const bool customColour = *ColorManager::instance()->GetColorPtr(ColorManager::COLOR_TEXT_UNSELECTED) != xlBLACK;
+    const wxColour usedColour = customColour ? ColorManager::instance()->LightOrMediumGreyOverride() : ReadableGrey();
     int items = ListCtrl_Available->GetItemCount();
     ListCtrl_Available->Freeze();
     for (int i = 0; i < items; ++i) {
@@ -4552,7 +4566,7 @@ void xLightsImportChannelMapDialog::MarkUsed()
             }
         } else {
             //used
-            ListCtrl_Available->SetItemTextColour(i, ColorManager::instance()->LightOrMediumGreyOverride());
+            ListCtrl_Available->SetItemTextColour(i, usedColour);
         }
     }
     ListCtrl_Available->Thaw();

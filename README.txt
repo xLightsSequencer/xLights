@@ -25,6 +25,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
                                  that says what is missing, and layouts that fit small screens and high display scaling
     -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file, and fixed the .gled file filter
+    -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic

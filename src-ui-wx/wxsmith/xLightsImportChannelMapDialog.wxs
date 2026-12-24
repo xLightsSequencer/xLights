@@ -11,7 +11,7 @@
 			<object class="sizeritem">
 				<object class="wxSplitterWindow" name="ID_SPLITTERWINDOW1" variable="SplitterWindow1" member="yes">
 					<orientation>vertical</orientation>
-					<style>wxSP_3D|wxSP_LIVE_UPDATE</style>
+					<style>wxSP_3DSASH|wxSP_LIVE_UPDATE</style>
 					<object class="wxPanel" name="ID_PANEL1" variable="Panel1" member="yes">
 						<object class="wxFlexGridSizer" variable="Sizer1" member="yes">
 							<cols>1</cols>
@@ -185,7 +185,8 @@
 										<option>1</option>
 									</object>
 								</object>
-								<flag>wxEXPAND</flag>
+								<flag>wxALL|wxEXPAND</flag>
+								<border>5</border>
 							</object>
 							<object class="sizeritem">
 								<object class="wxFlexGridSizer" variable="FlexGridSizer4" member="no">

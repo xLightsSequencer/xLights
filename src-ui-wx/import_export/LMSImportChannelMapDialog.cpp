@@ -163,6 +163,7 @@ void LMSImportChannelMapDialog::Init(bool allModels) {
     ChannelMapGrid->SetRowLabelSize(0);
     wxGridCellChoiceEditor *editor = new wxGridCellChoiceEditor(Convert(MapByStrand->GetValue() ? ccrNames : channelNames));
     ChannelMapGrid->SetDefaultEditor(editor);
+    UpdateAddButton();
 }
 
 void LMSImportChannelMapDialog::SetupByNode() {
@@ -195,6 +196,9 @@ void LMSImportChannelMapDialog::SetupByStrand() {
 
 void LMSImportChannelMapDialog::UpdateAddButton()
 {
+    if (ModelsChoice->GetSelection() == wxNOT_FOUND && !ModelsChoice->IsEmpty()) {
+        ModelsChoice->SetSelection(0);
+    }
     AddModelButton->Enable(ModelsChoice->GetSelection() != wxNOT_FOUND);
 }
 

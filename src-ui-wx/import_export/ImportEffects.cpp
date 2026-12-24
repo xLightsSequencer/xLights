@@ -1412,8 +1412,8 @@ void xLightsFrame::ImportSuperStar(const wxFileName& filename)
         }
     }
     dlg.ChoiceSuperStarImportModel->Append(targets);
+    dlg.ChoiceSuperStarImportModel->SetSelection(wxNOT_FOUND); // macOS selects the first item by itself
 
-    // Esc and the close box end the dialog with its escape id, not wxID_CANCEL.
     if (dlg.ShowModal() != wxID_OK) {
         return;
     }

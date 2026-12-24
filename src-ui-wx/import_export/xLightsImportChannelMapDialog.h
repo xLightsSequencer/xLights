@@ -752,7 +752,7 @@ protected:
         void SetMappingSortMasterView(bool masterView);
         void UpdateMasterViewIndexes();
         void UpdateAvailFilterCount();
-        // Confirms leaving without Ok: unsaved mapping changes, and groups added here that Cancel removes.
+        // Confirms leaving without importing: unsaved mapping changes, and groups added here that Cancel removes.
         bool ConfirmDiscard();
         void EditDisplayElements();
         void AddNewMasterViewItems(std::set<std::string>& snapshot);
