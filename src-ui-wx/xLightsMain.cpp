@@ -3269,10 +3269,17 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
         ~ResetChanged() { isChanged = false; }
     } resetChanged;
 
+    // The controls are off while a render or save runs, and the text says how it is going.
+    // Before InitSequencer, which may ask for a Render All.
+    if (_sequenceControlsEnabled) {
+        SetStatusText("");
+    } else if (StatusText->GetLabel().StartsWith("x=")) {
+        SetStatusText(_("Rendering ...")); // the Layout tab wrote coordinates over it
+    }
+
     int pagenum = event.GetSelection(); // Notebook1->GetSelection();
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
-        SetStatusText(_(""));
         MenuItem_File_Save->Enable(!readOnlyMode);
         MenuItem_File_Save->SetItemLabel("Save Layout\tCTRL-s");
         layoutPanel->RestoreFloatingPanes();
@@ -3291,7 +3298,6 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
         MenuItem_File_Save->Enable(MenuItem_File_SaveAs_Sequence->IsEnabled());
     } else {
         MenuItem_File_Save->SetItemLabel("Save");
-        SetStatusText(_(""));
     }
     SetAudioControls();
 }
@@ -8962,6 +8968,14 @@ void xLightsFrame::OnCharHook(wxKeyEvent& event)
         return;
     case NEWSEQUENCER:
         if (!mainSequencer->HandleSequencerKeyBinding(event)) {
+            // It leaves plain keys to a control with the focus. That includes the tabs and
+            // toolbars, which have no use for Escape during a Render All.
+            if (mRendering && event.GetKeyCode() == WXK_ESCAPE) {
+                auto binding = mainSequencer->keyBindings.Find(event, KBSCOPE::Sequence);
+                if (binding != nullptr && binding->GetType() == "CANCEL_RENDER") {
+                    mainSequencer->CancelRender();
+                }
+            }
             event.Skip();
         }
         return;
