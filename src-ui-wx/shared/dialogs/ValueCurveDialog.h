@@ -89,6 +89,7 @@ class ValueCurveDialog: public wxDialog
     std::vector<wxWindow*> _timingRow;
     std::vector<wxWindow*> _filterRows;
     void ValidateWindow();
+    void UpdateReverseAndFlip();
     void UpdateHelp();
     void FitContents();
     void SelectAudioTrack();

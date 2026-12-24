@@ -907,6 +907,7 @@ void ValueCurveDialog::OnTextCtrl_Parameter1Text(wxCommandEvent& event) {
     if (low == MINVOID)
         i *= _vc->GetDivisor();
     _vc->SetParameter1(i);
+    UpdateReverseAndFlip();
     UpdateHelp();
     _vcp->Refresh();
 }
@@ -915,6 +916,7 @@ void ValueCurveDialog::OnSlider_Parameter1CmdSliderUpdated(wxScrollEvent& event)
     int val = Slider_Parameter1->GetValue();
     UpdateLinkedTextCtrl(event);
     _vc->SetParameter1(val);
+    UpdateReverseAndFlip();
     UpdateHelp();
     _vcp->Refresh();
 }
@@ -1268,6 +1270,49 @@ void ValueCurveDialog::ValidateWindow() {
         _vc->SetParameter4(0);
     }
 
+    if (type == "Timing Track Toggle" ||
+        type == "Timing Track Fade Fixed" ||
+        type == "Timing Track Fade Proportional") {
+        const bool hasTrack = Choice_TimingTrack->GetStringSelection() != "";
+        Button_Ok->Enable(hasTrack);
+        StaticText_TimingHelp->SetLabel(Choice_TimingTrack->IsEmpty() ? _("This sequence has no timing tracks. Add one to use this curve.")
+                                                                      : _("Choose the timing track this curve follows."));
+        StaticText_TimingHelp->Show(!hasTrack);
+        for (auto* w : _timingRow) {
+            w->Show();
+        }
+        for (auto* w : _filterRows) {
+            w->Show(hasTrack);
+        }
+    } else {
+        Button_Ok->Enable();
+        StaticText_TimingHelp->Hide();
+        for (auto* w : _timingRow) {
+            w->Hide();
+        }
+        for (auto* w : _filterRows) {
+            w->Hide();
+        }
+        _vc->SetTimingTrack("");
+    }
+
+    // Show audio track selector only for music-reactive types
+    bool isMusicType = (type == "Music" || type == "Inverted Music" || type == "Music Trigger Fade");
+    StaticText_AudioTrack->Show(isMusicType);
+    Choice_AudioTrack->Show(isMusicType);
+    if (!isMusicType) {
+        _vc->SetAudioTrack("");
+        if (!Choice_AudioTrack->IsEmpty()) {
+            Choice_AudioTrack->SetSelection(0);
+        }
+    }
+    UpdateReverseAndFlip();
+    UpdateHelp();
+    FitContents();
+}
+
+void ValueCurveDialog::UpdateReverseAndFlip() {
+    const wxString type = Choice1->GetStringSelection();
     if (type == "Flat" ||
         type == "Saw Tooth" ||
         type == "Ramp Up/Down Hold" ||
@@ -1306,45 +1351,6 @@ void ValueCurveDialog::ValidateWindow() {
     } else {
         Button_Flip->Enable();
     }
-
-    if (type == "Timing Track Toggle" ||
-        type == "Timing Track Fade Fixed" ||
-        type == "Timing Track Fade Proportional") {
-        const bool hasTrack = Choice_TimingTrack->GetStringSelection() != "";
-        Button_Ok->Enable(hasTrack);
-        StaticText_TimingHelp->SetLabel(Choice_TimingTrack->IsEmpty() ? _("This sequence has no timing tracks. Add one to use this curve.")
-                                                                      : _("Choose the timing track this curve follows."));
-        StaticText_TimingHelp->Show(!hasTrack);
-        for (auto* w : _timingRow) {
-            w->Show();
-        }
-        for (auto* w : _filterRows) {
-            w->Show(hasTrack);
-        }
-    } else {
-        Button_Ok->Enable();
-        StaticText_TimingHelp->Hide();
-        for (auto* w : _timingRow) {
-            w->Hide();
-        }
-        for (auto* w : _filterRows) {
-            w->Hide();
-        }
-        _vc->SetTimingTrack("");
-    }
-
-    // Show audio track selector only for music-reactive types
-    bool isMusicType = (type == "Music" || type == "Inverted Music" || type == "Music Trigger Fade");
-    StaticText_AudioTrack->Show(isMusicType);
-    Choice_AudioTrack->Show(isMusicType);
-    if (!isMusicType) {
-        _vc->SetAudioTrack("");
-        if (!Choice_AudioTrack->IsEmpty()) {
-            Choice_AudioTrack->SetSelection(0);
-        }
-    }
-    UpdateHelp();
-    FitContents();
 }
 
 void ValueCurveDialog::UpdateHelp() {
