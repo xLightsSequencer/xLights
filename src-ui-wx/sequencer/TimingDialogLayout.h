@@ -82,6 +82,16 @@ inline wxButton* AddButtons(wxDialog* dialog, wxWindow* page, const wxString& ma
     return ok;
 }
 
+// wxSmith writes the borders between the controls as pixels.
+inline void ScaleBorders(wxSizer* sizer, const wxWindow* window) {
+    for (auto* item : sizer->GetChildren()) {
+        item->SetBorder(window->FromDIP(item->GetBorder()));
+        if (item->IsSizer()) {
+            ScaleBorders(item->GetSizer(), window);
+        }
+    }
+}
+
 // The size a resizable dialog opens with, if the screen has room for it.
 inline void SetOpeningSize(wxDialog* dialog, int width, int height) {
     wxSize size = dialog->FromDIP(wxSize(width, height));

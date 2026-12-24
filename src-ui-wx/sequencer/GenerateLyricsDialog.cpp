@@ -27,6 +27,7 @@
 #include "WQ.xpm"
 
 #include <wx/dcclient.h>
+#include "sequencer/TimingDialogLayout.h"
 #include "shared/utils/NodesGridCellEditor.h"
 #include <wx/wfstream.h>
 #include <wx/txtstrm.h>
@@ -70,7 +71,7 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	FlexGridSizer1->AddGrowableCol(0);
 	FlexGridSizer1->AddGrowableRow(2);
 	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Reads channel data, usually a data layer from an old sequence with a\nsinging face of 7 or 8 channels, and makes a lyric track with its phonemes.\n\nFor each mouth, choose the nodes that light up for it. When several mouths\nuse the same nodes, only the first of them is used.\n\nRender the sequence first, because this reads the rendered data."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 10);
 	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer2->AddGrowableCol(1);
 	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Track name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
@@ -146,6 +147,19 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
     SingleNodeGrid->SetColLabelSize(FromDIP(20));
     SingleNodeGrid->SetRowLabelSize(FromDIP(150));
     SingleNodeGrid->SetColSize(0, FromDIP(250));
+    int gridHeight = SingleNodeGrid->GetColLabelSize() + FromDIP(2);
+    for (int row = 0; row < SingleNodeGrid->GetNumberRows(); row++) {
+        gridHeight += SingleNodeGrid->GetRowSize(row);
+    }
+    SingleNodeGrid->SetMinSize(wxSize(-1, gridHeight));
+#ifdef __WXOSX__
+    // The main button is the last one on macOS
+    auto* buttons = Button_Ok->GetContainingSizer();
+    buttons->Detach(Button_Ok);
+    buttons->Add(Button_Ok, 1, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+    Button_Ok->MoveAfterInTabOrder(Button_Cancel);
+#endif
+    TimingDialogLayout::ScaleBorders(GetSizer(), this);
     GetSizer()->SetSizeHints(this);
     Center();
 

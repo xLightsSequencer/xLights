@@ -289,7 +289,7 @@ struct AddTimingTrackSheet: View {
         if noteSource.hasTracks {
             Section("Timing Adjust") {
                 Stepper(value: $noteSpeedPct, in: 10...400, step: 5) {
-                    Text("Speed: \(noteSpeedPct)%")
+                    Text("Length: \(noteSpeedPct)%")
                 }
                 Stepper(value: $noteStartAdjustMS, in: -5000...5000, step: 100) {
                     Text("Start offset: \(noteStartAdjustMS) ms")

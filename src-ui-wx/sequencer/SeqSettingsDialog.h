@@ -61,7 +61,6 @@ class SeqSettingsDialog: public wxDialog
         bool HasSettingsChanged() const { return BuildSettingsSignature() != _initialSettingsSignature; }
 
 		//(*Declarations(SeqSettingsDialog)
-		wxBitmapButton* BitmapButton_ModifyTiming;
 		wxBitmapButton* BitmapButton_Xml_Media_File;
 		wxButton* Button_AddMilliseconds;
 		wxButton* Button_Cancel;
@@ -75,6 +74,7 @@ class SeqSettingsDialog: public wxDialog
 		wxButton* Button_EmailSend;
 		wxButton* Button_Layer_Delete;
 		wxButton* Button_Layer_Import;
+		wxButton* Button_ModifyTiming;
 		wxButton* Button_Move_Down;
 		wxButton* Button_Move_Up;
 		wxButton* Button_MusicOpen;
@@ -157,7 +157,7 @@ class SeqSettingsDialog: public wxDialog
         wxButton* Button_WizardDone;
         wxChoice* ModelsChoice;
 		wxButton* ModelsChoiceNext;
-        ManageMediaPanel* Panel_ManageMedia;
+        ManageMediaPanel* Panel_ManageMedia = nullptr;
 
         // Faces tab (not wxSmith-generated) - sequence-level face definitions
         SequenceFacesPanel* Panel_SequenceFaces = nullptr;
@@ -196,7 +196,7 @@ class SeqSettingsDialog: public wxDialog
 		static const wxWindowID ID_TEXTCTRL_Xml_Seq_Duration;
 		static const wxWindowID ID_CHECKBOX_Overwrite_Tags;
 		static const wxWindowID ID_TEXTCTRL_SeqTiming;
-		static const wxWindowID ID_BITMAPBUTTON__ModifyTiming;
+		static const wxWindowID ID_BUTTON_ModifyTiming;
 		static const wxWindowID ID_CHECKBOX1;
 		static const wxWindowID ID_PANEL3;
 		static const wxWindowID ID_STATICTEXT_Xml_Author;
@@ -314,7 +314,7 @@ class SeqSettingsDialog: public wxDialog
 		void OnButton_ReimportClick(wxCommandEvent& event);
 		void OnButton_CancelClick(wxCommandEvent& event);
 		void OnCheckBox1Click(wxCommandEvent& event);
-		void OnBitmapButton_ModifyTimingClick(wxCommandEvent& event);
+		void OnButton_ModifyTimingClick(wxCommandEvent& event);
 		void OnButton_DownloadClick(wxCommandEvent& event);
 		void OnRenderModeChoiceSelect(wxCommandEvent& event);
 		void OnButton_EmailSendClick(wxCommandEvent& event);
@@ -330,6 +330,7 @@ class SeqSettingsDialog: public wxDialog
 
 		void OnButton_Xml_Rename_TimingClick(wxCommandEvent& event);
         void OnButton_Xml_Delete_TimingClick(wxCommandEvent& event);
+        bool IsEditingInPlace() const;
 		void OnBitmapButton_Wiz_MusicClick(wxCommandEvent& event);
 		void OnBitmapButton_Wiz_AnimClick(wxCommandEvent& event);
 		void OnBitmapButton_Wiz_EffectClick(wxCommandEvent& event);

@@ -43,7 +43,6 @@ VAMPPluginDialog::~VAMPPluginDialog()
 }
 
 namespace {
-// A setting that is a number. Returns how to read its value.
 std::function<float()> CreateNumberControl(wxWindow* parent, const Vamp::PluginBase::ParameterDescriptor& param, float value, wxWindow*& row)
 {
     const double min = param.minValue;
@@ -62,7 +61,7 @@ std::function<float()> CreateNumberControl(wxWindow* parent, const Vamp::PluginB
     auto* slider = new wxSlider(row, wxID_ANY, start, 0, last, wxDefaultPosition, row->FromDIP(wxSize(200, -1)));
     slider->SetToolTip(wxString::FromUTF8(param.description));
     auto* text = new wxStaticText(row, wxID_ANY, textAt(start));
-    int width = 0;
+    int width = text->GetTextExtent("00.000").x; // so most sliders get the same length
     for (int position : { 0, 1, start, last - 1, last }) {
         width = std::max(width, text->GetTextExtent(textAt(position)).x);
     }

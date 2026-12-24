@@ -44,7 +44,7 @@ LyricsDialog::LyricsDialog(int endtime, wxWindow* parent,wxWindowID id,const wxP
     layout.AddText(_("Type or paste the lyrics, one phrase on each line."));
     layout.AddWide(TextCtrlLyrics, true);
     layout.AddWide(times);
-    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("The phrases are spread evenly between these times and replace everything on this timing track.")));
+    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("The phrases are spread evenly between these times.\nThey replace everything on this timing track.")));
     layout.AddWide(_message);
     layout.Finish();
     _importButton = TimingDialogLayout::AddButtons(this, page, _("Import"));

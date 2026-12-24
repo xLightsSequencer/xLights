@@ -21,7 +21,7 @@ constexpr int DESCRIPTION_WIDTH = 340;
 wxString Describe(const wxString& type)
 {
     if (type == "Empty") {
-        return _("A track without marks, for you to add them.");
+        return _("A track without marks. You add them yourself.");
     }
     if (type == "25ms" || type == "50ms" || type == "100ms") {
         return wxString::Format(_("A mark every %d milliseconds."), wxAtoi(type));

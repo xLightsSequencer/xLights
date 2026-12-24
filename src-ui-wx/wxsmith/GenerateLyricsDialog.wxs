@@ -14,8 +14,8 @@
 				<object class="wxStaticText" name="ID_STATICTEXT1" variable="StaticText1" member="yes">
 					<label>Reads channel data, usually a data layer from an old sequence with a&#x0A;singing face of 7 or 8 channels, and makes a lyric track with its phonemes.&#x0A;&#x0A;For each mouth, choose the nodes that light up for it. When several mouths&#x0A;use the same nodes, only the first of them is used.&#x0A;&#x0A;Render the sequence first, because this reads the rendered data.</label>
 				</object>
-				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-				<border>5</border>
+				<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+				<border>10</border>
 				<option>1</option>
 			</object>
 			<object class="sizeritem">

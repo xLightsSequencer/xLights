@@ -103,12 +103,11 @@ wxPanel* NoteImportDialog::CreateSliderRow(wxWindow* page, int value, int min, i
     text->SetMinSize(text->GetSizeFromTextSize(text->GetTextExtent("-10.000").x));
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     sizer->Add(slider, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-    sizer->Add(text, 0, wxALIGN_CENTER_VERTICAL);
+    sizer->Add(text, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(2)); // macOS cuts the edge of the field without it
     panel->SetSizer(sizer);
     return panel;
 }
 
-// Shows what belongs to the chosen source and reads the file as that kind.
 void NoteImportDialog::ShowSource()
 {
     const wxString notes = Choice_Piano_Notes_Source->GetStringSelection();

@@ -24,6 +24,7 @@ MetronomeLabelDialog::MetronomeLabelDialog(int base_timing, wxWindow* parent,wxW
     SpinCtrlTiming->SetIncrement(base_timing);
     CheckBox_RandomTiming = new wxCheckBox(page, wxID_ANY, _("Vary the interval at random"));
     SpinCtrl_MinTiming = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 50, 60000, 50);
+    SpinCtrl_MinTiming->SetMinSize(SpinCtrl_MinTiming->GetBestSize()); // which changes with its range
     SpinCtrl_MinTiming->Disable();
     SpinCtrlRepeating = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 0, 10000, 4);
     TextCtrl_TextLabels = new wxTextCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(220, -1)));
@@ -38,8 +39,8 @@ MetronomeLabelDialog::MetronomeLabelDialog(int base_timing, wxWindow* parent,wxW
     layout.AddHeading(_("Labels"));
     layout.AddRow(_("Number the marks from 1 to"), SpinCtrlRepeating);
     layout.AddRow(_("Or use these words"), TextCtrl_TextLabels);
-    layout.AddCheckBox(CheckBox_RandomTagsEnabled);
     layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Put a comma between words. The labels repeat until the end of the sequence.")));
+    layout.AddCheckBox(CheckBox_RandomTagsEnabled);
     layout.Finish();
     TimingDialogLayout::AddButtons(this, page);
 

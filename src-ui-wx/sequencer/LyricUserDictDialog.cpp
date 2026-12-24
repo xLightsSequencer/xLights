@@ -122,11 +122,13 @@ LyricUserDictDialog::LyricUserDictDialog(PhonemeDictionary* dictionary, const wx
     GridUserLyricDict->SetSelectionMode(wxGrid::wxGridSelectRows);
     GridUserLyricDict->SetColLabelValue(0, _("Word"));
     GridUserLyricDict->SetColLabelValue(1, _("Phonemes"));
+    GridUserLyricDict->SetColLabelSize(FromDIP(24));
     GridUserLyricDict->SetColSize(0, FromDIP(160));
     ButtonDeleteRow = new wxButton(page, wxID_ANY, _("Delete"));
-    auto* gridButtons = new wxBoxSizer(wxHORIZONTAL);
-    gridButtons->Add(ButtonDeleteRow);
     m_message = TimingDialogLayout::NewMessage(page);
+    auto* gridButtons = new wxBoxSizer(wxHORIZONTAL);
+    gridButtons->Add(ButtonDeleteRow, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    gridButtons->Add(m_message, 1, wxALIGN_CENTER_VERTICAL);
 
     PreferencesLayout layout(page);
     layout.AddHeading(_("Add a word"));
@@ -134,10 +136,9 @@ LyricUserDictDialog::LyricUserDictDialog(PhonemeDictionary* dictionary, const wx
     TimingDialogLayout::AddGrowingRow(layout, _("Sounds like"), TextCtrlOldLyric);
     TimingDialogLayout::AddGrowingRow(layout, _("Phonemes"), add);
     layout.AddHeading(_("Your words"));
-    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Phonemes are the sounds of a word with a space between them: SLEIGH is S L EY1. Click a cell to change them.")));
+    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Phonemes are the sounds of a word with a space between them: SLEIGH is S L EY1.\nDouble-click the phonemes of a word to change them."), 510));
     layout.AddWide(GridUserLyricDict, true);
     layout.AddWide(gridButtons);
-    layout.AddWide(m_message);
     layout.Finish();
     ButtonLyricOK = TimingDialogLayout::AddButtons(this, page, _("Save"));
     TimingDialogLayout::SetOpeningSize(this, 560, 520);

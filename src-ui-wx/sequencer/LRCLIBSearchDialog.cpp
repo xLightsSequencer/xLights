@@ -81,8 +81,8 @@ LRCLIBSearchDialog::LRCLIBSearchDialog(wxWindow* parent, const wxString& songTit
                                    wxLC_REPORT | wxLC_SINGLE_SEL);
     m_resultsList->SetMinSize(FromDIP(wxSize(420, 90)));
     m_resultsList->InsertColumn(0, _("Track"), wxLIST_FORMAT_LEFT, FromDIP(200));
-    m_resultsList->InsertColumn(1, _("Artist"), wxLIST_FORMAT_LEFT, FromDIP(160));
-    m_resultsList->InsertColumn(2, _("Album"), wxLIST_FORMAT_LEFT, FromDIP(140));
+    m_resultsList->InsertColumn(1, _("Artist"), wxLIST_FORMAT_LEFT, FromDIP(150));
+    m_resultsList->InsertColumn(2, _("Album"), wxLIST_FORMAT_LEFT, FromDIP(160));
     m_resultsList->InsertColumn(3, _("Duration"), wxLIST_FORMAT_RIGHT, FromDIP(70));
     m_resultsList->InsertColumn(4, _("Synced"), wxLIST_FORMAT_CENTER, FromDIP(60));
 
@@ -97,7 +97,7 @@ LRCLIBSearchDialog::LRCLIBSearchDialog(wxWindow* parent, const wxString& songTit
     layout.AddWide(m_resultsList, true);
     layout.AddHeading(_("Preview"));
     layout.AddWide(m_previewText, true);
-    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Synced lyrics bring the time of each line. The lines of other lyrics are spread evenly over the sequence. "
+    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Synced lyrics bring the time of each line. Other lyrics are spread evenly over the sequence.\n"
                                                            "The lyrics replace everything on this timing track."), 520));
     layout.Finish();
     m_okButton = TimingDialogLayout::AddButtons(this, page, _("Use Lyrics"));
@@ -124,6 +124,7 @@ LRCLIBSearchDialog::LRCLIBSearchDialog(wxWindow* parent, const wxString& songTit
             if (!m_results[i].syncedLyrics.empty()) {
                 m_resultsList->SetItemState(i, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                             wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+                m_resultsList->SetFocus();
                 m_selectedIndex = i;
                 UpdatePreview();
                 ValidateWindow();
