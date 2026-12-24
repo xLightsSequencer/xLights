@@ -1094,7 +1094,7 @@ void UDControllerPort::Dump() const {
     }
 }
 
-// the first and last channel of every model, or of each of its strings when they have their own start channels, in channel order
+// the first and last channel of every model, or of each of its physical strings when they have their own start channels, in channel order
 static UDControllerPort::ChannelRanges GetUsedChannels(const ModelManager& models) {
 
     UDControllerPort::ChannelRanges used;
@@ -1126,7 +1126,7 @@ static bool AllChannelsUsed(const UDControllerPort::ChannelRanges& used, int32_t
     return first > last;
 }
 
-bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* used) const {
+bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels) const {
 
     bool success = true;
 
@@ -1221,13 +1221,13 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
     int32_t ch = -1;
     int lastSmartRemote = 0;
     ChannelRanges ownUsed;
-    if (used == nullptr) used = &ownUsed;
+    if (usedChannels == nullptr) usedChannels = &ownUsed;
     auto const usedByModels = [&](int32_t first, int32_t last) {
-        if (used->empty()) {
+        if (usedChannels->empty()) {
             // looks at every node of the show, so only when there is a gap
-            *used = GetUsedChannels(_models.front()->GetModel()->GetModelManager());
+            *usedChannels = GetUsedChannels(_models.front()->GetModel()->GetModelManager());
         }
-        return AllChannelsUsed(*used, first, last);
+        return AllChannelsUsed(*usedChannels, first, last);
     };
     for (const auto& it : _models) {
         if (ch == -1) ch = it->GetStartChannel() - 1;
@@ -1968,6 +1968,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
     bool success = true;
 
     auto outputs = _controller->GetOutputs();
+    UDControllerPort::ChannelRanges usedChannels; // shared by all ports
 
     // all serial ports must be valid ports for this controller
     // all pixel ports must be valid for this controller
@@ -1976,7 +1977,6 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         success = false;
     }
     else {
-        UDControllerPort::ChannelRanges used;
         std::vector<int> blocksAreSmart;
         blocksAreSmart.resize(100); // just add a lot ... lazy but i cant rely on may pixel port for the controller
         for (auto& it : blocksAreSmart) {
@@ -1997,7 +1997,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
                 it.second->SetSeparateUniverses(ups);
             }
 
-            success &= it.second->Check(_controller, true, rules, res, &used);
+            success &= it.second->Check(_controller, true, rules, res, &usedChannels);
 
             if (it.second->GetPort() < 1 || it.second->GetPort() > rules->GetMaxPixelPort()) {
                 res += fmt::format("ERR: Pixel port {} is not valid on this controller. Valid ports {}-{}.\n", it.second->GetPort(), 1, rules->GetMaxPixelPort());
@@ -2237,7 +2237,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         success = false;
     } else {
         for (const auto& it : _serialPorts) {
-            success &= it.second->Check(_controller, false, rules, res);
+            success &= it.second->Check(_controller, false, rules, res, &usedChannels);
 
             if (!rules->IsValidSerialPort(it.second->GetPort())) {
                 res += fmt::format("ERR: Serial port {} is not valid on this controller. Valid ports {}-{}.\n", it.second->GetPort(), 1, rules->GetMaxSerialPort());

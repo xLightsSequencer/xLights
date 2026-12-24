@@ -20560,7 +20560,7 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     }
     for (int p = 1; p <= hiSerial; ++p) {
         if (cud.HasSerialPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false, &used)];
         } else if (p <= capsSerial || caps == nullptr || !caps->IsExtraSerialPort(p)) {
             // an adapter port only shows once a model is on it, not as a dozen empty rows
             NSMutableDictionary* e = [BuildEmptyPortEntry(@"serial", p, "Serial") mutableCopy];
@@ -20573,12 +20573,12 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     // PWM and Virtual Matrix still list only the ports that hold a model.
     for (int p = 1; p <= cud.GetMaxPWMPort(); ++p) {
         if (cud.HasPWMPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPWMPort(p), c, caps, false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPWMPort(p), c, caps, false, &used)];
         }
     }
     for (int p = 1; p <= cud.GetMaxVirtualMatrixPort(); ++p) {
         if (cud.HasVirtualMatrixPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerVirtualMatrixPort(p), c, caps, false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerVirtualMatrixPort(p), c, caps, false, &used)];
         }
     }
     // A controller can run several panel matrices at once, so show every one it
@@ -20589,7 +20589,7 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int hiPanel = std::max(capsPanel, cud.GetMaxLEDPanelMatrixPort());
     for (int p = 1; p <= hiPanel; ++p) {
         if (cud.HasLEDPanelMatrixPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerLEDPanelMatrixPort(p), c, caps, false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerLEDPanelMatrixPort(p), c, caps, false, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"ledPanelMatrix", p, "LED Panel")];
         }
