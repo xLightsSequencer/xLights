@@ -189,6 +189,16 @@ class SequencerViewModel {
     var isLoadingFirstShowFolder: Bool {
         loadInFlight || awaitingShowFolderAccess || (!didTryRestore && FolderConfig.showFolder != nil)
     }
+    /// The phase and 0-100 progress of the running show-folder load.
+    private(set) var showLoadStatus = "Loading show folder…"
+    private(set) var showLoadPercent = 5
+
+    private func setShowLoadProgress(_ status: String, _ percent: Int) {
+        // Updates hop to the main actor one task each; never step back.
+        guard percent >= showLoadPercent else { return }
+        showLoadStatus = status
+        showLoadPercent = min(percent, 100)
+    }
 
     /// Non-nil while a show folder is loaded *temporarily* — i.e. via
     /// "Switch Temporarily", which loads a folder without persisting it
@@ -227,7 +237,7 @@ class SequencerViewModel {
         if isExtractingPackage { return "Opening package…" }
         if isClosingSequence { return "Closing sequence…" }
         // The first load has its own message, in ShowFolderSetupView.
-        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return "Loading show folder…" }
+        if (loadInFlight || awaitingShowFolderAccess) && isShowFolderLoaded { return showLoadStatus }
         return nil
     }
     /// The sequence being checked or downloaded before it is opened.
@@ -1395,6 +1405,8 @@ class SequencerViewModel {
             return
         }
         loadInFlight = true
+        showLoadStatus = "Loading show folder…"
+        showLoadPercent = 5
         // Belt and braces alongside iPadRenderContext's ModelMutationScope: the
         // detached load rebuilds every Model the open sequence references, so a
         // render-dependency sweep against the old ones is wrong on its own
@@ -1414,7 +1426,13 @@ class SequencerViewModel {
             }
 
             if stale.isEmpty {
-                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders)
+                let loaded = document.loadShowFolder(path, mediaFolders: mediaFolders) { status, percent in
+                    Task { @MainActor in self?.setShowLoadProgress(status, Int(percent)) }
+                }
+                if loaded {
+                    // Every bulb lights here: the loading card goes away as soon as this phase ends.
+                    await self?.setShowLoadProgress("Finding sequences…", 100)
+                }
                 let scanned: [SequenceEntry] = loaded ? SequenceScanner.scan(showFolder: path) : []
                 await self?.applyLoadResult(loaded: loaded, sequenceFiles: scanned, path: path)
                 return
@@ -1486,6 +1504,7 @@ class SequencerViewModel {
               document.baseShowDirectory() != nil,
               !document.isLayoutLocked(),
               !collab.inSession else { return }
+        setShowLoadProgress("Updating from base show folder…", 100)
         // updateFromBaseShowDirectory does heavy synchronous C++ work —
         // OutputManager/ModelManager/ViewObjectManager::MergeFromBase plus
         // security-scoped access on the base folder and every referenced mesh
@@ -4665,13 +4684,14 @@ class SequencerViewModel {
     /// Replace the full selection set (marquee result). If `newSet` is
     /// empty, acts like `clearSelection`. If size 1, promotes that
     /// effect to the single-select path so inspector + scrub + drag
-    /// handles all work normally. For N > 1 (G41): picks the top-left
-    /// effect as the anchor (smallest row, then smallest effectIndex)
-    /// and drives the inspector from that one. Individual property
+    /// handles all work normally. For N > 1 (G41): `preferredAnchor`
+    /// when it is in `newSet`, or else the top-left effect (smallest
+    /// row, then smallest effectIndex), drives the inspector. Individual property
     /// controls read the anchor's values; the header chrome counts the
     /// full set so bulk operations (G11/G14) can target every member.
     /// Scrub is suppressed — the scrub loop is single-effect only.
-    func setMultiSelection(_ newSet: Set<EffectSelection>) {
+    func setMultiSelection(_ newSet: Set<EffectSelection>,
+                           preferredAnchor: EffectSelection? = nil) {
         if newSet.isEmpty {
             clearSelection()
             return
@@ -4682,11 +4702,11 @@ class SequencerViewModel {
         }
         stopScrub()
 
-        // Anchor = top-left: smallest rowIndex, then smallest
+        // Default anchor = top-left: smallest rowIndex, then smallest
         // effectIndex. Matches desktop's "first selected" in the
         // common marquee case. Falls back to the raw first on ties
         // (won't happen — (row,idx) tuples are unique).
-        let anchor = newSet.min(by: { a, b in
+        let anchor = preferredAnchor.flatMap({ newSet.contains($0) ? $0 : nil }) ?? newSet.min(by: { a, b in
             if a.rowIndex != b.rowIndex { return a.rowIndex < b.rowIndex }
             return a.effectIndex < b.effectIndex
         })!
@@ -4747,10 +4767,13 @@ class SequencerViewModel {
     /// range overlaps the anchor→target time span, joins the set.
     func extendSelectEffect(rowIndex: Int, effectIndex: Int) {
         guard let target = effectSelection(rowIndex: rowIndex, effectIndex: effectIndex) else { return }
-        guard let anchor = selectedEffect else {
+        guard let saved = selectedEffect else {
             selectEffect(rowIndex: rowIndex, effectIndex: effectIndex)
             return
         }
+        // Re-read it so the set doesn't also get the saved copy when its
+        // times are out of date (EffectSelection hashes on them too).
+        let anchor = effectSelection(rowIndex: saved.rowIndex, effectIndex: saved.effectIndex) ?? saved
         let rowLo = min(anchor.rowIndex, target.rowIndex)
         let rowHi = max(anchor.rowIndex, target.rowIndex)
         let timeLo = min(anchor.startTimeMS, target.startTimeMS)
@@ -4772,10 +4795,7 @@ class SequencerViewModel {
         // Keep the anchor as the inspector anchor rather than letting
         // `setMultiSelection` pick top-left, so repeated shift-taps
         // extend from the same origin (desktop behaviour).
-        setMultiSelection(set)
-        if let a = effectSelection(rowIndex: anchor.rowIndex, effectIndex: anchor.effectIndex) {
-            selectedEffect = a
-        }
+        setMultiSelection(set, preferredAnchor: anchor)
     }
 
     // MARK: - Metadata Loading

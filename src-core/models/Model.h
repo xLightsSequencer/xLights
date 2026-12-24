@@ -145,6 +145,11 @@ public:
     const std::string GetStrandNames() const { return _strandNamesString; }
     void SetNodeNames(std::string const& nodes);
     void SetStrandNames(std::string const& strands);
+    // One entry per name the user can set, "" where none is stored. Never shorter than what is stored.
+    [[nodiscard]] std::vector<std::string> GetNodeNameList() const;
+    [[nodiscard]] std::vector<std::string> GetStrandNameList() const;
+    // The stored form of a name list: commas inside a name and blanks at the end are dropped
+    [[nodiscard]] static std::string JoinNameList(const std::vector<std::string>& names);
     void SetCustomColor(std::string const& color) { customColor = color; }
     [[nodiscard]] xlColor GetCustomColor() const { return customColor; }
     
@@ -446,6 +451,10 @@ protected:
     std::vector<std::string> nodeNames;
     std::string _nodeNamesString;
     std::string _strandNamesString;
+    // How many positions nodeNames can usefully have
+    [[nodiscard]] virtual size_t GetNodeNameSlots() const { return GetNodeCount(); }
+    // Built nodes hold a copy of their name
+    virtual void ApplyNodeNames();
     // parm1/2/3 removed - each model subclass now has its own named member variables
     bool IsLtoR = true;     // true = left to right, false = right to left
     std::vector<int32_t> stringStartChan;
@@ -564,7 +573,19 @@ public:
     // World points the 3D preview draws beyond the model's lights (a
     // fixture's body, the reach of its beams), so a picture framed on the
     // layout keeps them in. Placed as of the last PrepareToDraw.
-    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const { GetArtworkExtent(points); }
+    // The part of that which is flat artwork (a label's text, a picture), drawn
+    // in the 2D view as well as in 3D.
+    virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const {}
+    // Whether files the preview draws are still downloading: a later draw will
+    // show more, and GetPreviewExtent may then reach further.
+    [[nodiscard]] virtual bool IsWaitingForFiles() const { return false; }
+    // Whether DisplayModelOnWindow draws anything in a preview of the whole
+    // layout; some types are drawn there even when inactive.
+    [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const { return IsActive(); }
+    // The world-space box around what the 3D preview draws for the model where
+    // the layout puts it, GetPreviewExtent included. False if it isn't finite.
+    [[nodiscard]] bool GetWorldBounds(glm::vec3& worldMin, glm::vec3& worldMax) const;
     // World-space transform taking the part from its rest pose to where it
     // is in the preview named `preview` (moving parts with a travel time are
     // somewhere different in each preview); "" for no particular preview.
@@ -729,6 +750,9 @@ public:
 
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
+    // Every node's colour from a frame of numChannels channels. A node whose channels
+    // aren't all in the frame is black, as the frames past the end of a sequence are.
+    void SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels);
     xlColor GetNodeColor(size_t nodenum) const;
     virtual const xlColor &GetNodeMaskColor(size_t nodenum) const;
     void SetNodeColor(size_t nodenum, const xlColor& c);

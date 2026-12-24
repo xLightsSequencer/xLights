@@ -302,18 +302,22 @@ typedef void (^XLCollabEventHandler)(XLCollabEvent event, id _Nullable payload);
 - (void)leave NS_SWIFT_NAME(leave());
 - (void)end NS_SWIFT_NAME(end());
 
-// What this user is looking at / working on. `softLock` is the effect shown
-// in the inspector (nil for none).
+// What this user is looking at / working on. `anchor` is the effect the
+// inspector shows (nil for none); it is not sent to the others. `softLock`
+// is that effect while it is open for editing on its own (nil for none).
 - (void)setLocalPresenceStartMS:(NSInteger)startMS
                           endMS:(NSInteger)endMS
                     focusedRows:(NSArray<NSNumber*>*)focusedRows
                 selectedEffects:(NSArray<XLCollabEffectRef*>*)selectedEffects
+                         anchor:(nullable XLCollabEffectRef*)anchor
                        softLock:(nullable XLCollabEffectRef*)softLock
-    NS_SWIFT_NAME(setLocalPresence(startMS:endMS:focusedRows:selectedEffects:softLock:));
+    NS_SWIFT_NAME(setLocalPresence(startMS:endMS:focusedRows:selectedEffects:anchor:softLock:));
 
 // Where the effects last passed as selected are now (after an edit moved
 // them between rows or reordered a layer). Missing ones are left out.
 - (NSArray<XLCollabEffectRef*>*)currentLocationsOfLocalSelection NS_SWIFT_NAME(currentLocationsOfLocalSelection());
+// Where the effect last passed as `anchor` is now, or nil if it is gone.
+- (nullable XLCollabEffectRef*)currentLocationOfLocalAnchor NS_SWIFT_NAME(currentLocationOfLocalAnchor());
 
 // Everything the grid draws for the others.
 - (XLCollabOverlay*)overlay NS_SWIFT_NAME(overlay());

@@ -158,6 +158,108 @@ TEST_CASE("Orthographic is kept by copies, Reset and saved viewpoints", "[camera
     CHECK(loaded.GetDefaultCamera3D()->IsOrthographic());
 }
 
+namespace {
+
+// Where the eight corners of a box land in clip space, from -1 to 1 across the window.
+struct SeenBox {
+    glm::vec3 lo{ 1e30f };
+    glm::vec3 hi{ -1e30f };
+    float nearest = 1e30f;
+
+    SeenBox(PreviewCamera cam, const CameraNavigation::Frame3DResult& f, const glm::vec3& boxLo, const glm::vec3& boxHi, float aspect) {
+        cam.SetPanX(f.pan.x);
+        cam.SetPanY(f.pan.y);
+        cam.SetPanZ(f.pan.z);
+        cam.SetZoom(f.zoom);
+        const glm::mat4 view = cam.GetViewMatrix();
+        const glm::mat4 proj = cam.GetProjectionMatrix(aspect);
+        for (int i = 0; i < 8; ++i) {
+            const glm::vec4 eye = view * glm::vec4((i & 1) ? boxHi.x : boxLo.x, (i & 2) ? boxHi.y : boxLo.y, (i & 4) ? boxHi.z : boxLo.z, 1.0f);
+            const glm::vec4 c = proj * eye;
+            REQUIRE(c.w > 0.0f);
+            lo = glm::min(lo, glm::vec3(c) / c.w);
+            hi = glm::max(hi, glm::vec3(c) / c.w);
+            nearest = std::min(nearest, -eye.z);
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE("Framing at a fixed angle fits the corners of the box, not the sphere around it", "[camera][framing]") {
+    using namespace CameraNavigation;
+    const bool ortho = GENERATE(false, true);
+    const float aspect = GENERATE(16.0f / 9.0f, 1.0f, 9.0f / 16.0f);
+    struct Angles { float x, y, z; };
+    const Angles angles = GENERATE(Angles{ 20, 5, 0 }, Angles{ 0, 0, 0 }, Angles{ 90, 0, 0 }, Angles{ 65, 140, 0 }, Angles{ 330, 270, 35 });
+    struct Bounds { glm::vec3 lo, hi; };
+    const Bounds box = GENERATE(Bounds{ { -1000, 0, 0 }, { 1000, 600, 0 } },
+                                Bounds{ { -1000, 0, -1250 }, { 1000, 800, 1250 } },
+                                Bounds{ { 4000, -900, 7000 }, { 4300, 2100, 7100 } },
+                                Bounds{ { -30, -20, -10 }, { 70, 60, 50 } });
+    CAPTURE(ortho, aspect, angles.x, angles.y, angles.z, box.lo.x, box.hi.x);
+
+    PreviewCamera cam(true);
+    cam.SetAngleX(angles.x);
+    cam.SetAngleY(angles.y);
+    cam.SetAngleZ(angles.z);
+    cam.SetOrthographic(ortho);
+    const auto f = FrameBounds3DFixedAngle(box.lo, box.hi, glm::vec3(0.0f), cam.GetDistance(), glm::mat3(cam.GetViewMatrix()), ortho, aspect);
+    const auto sphere = FrameBounds3D(box.lo, box.hi, glm::vec3(0.0f), cam.GetDistance(), aspect);
+    const SeenBox s(cam, f, box.lo, box.hi, aspect);
+
+    CHECK(s.lo.x == Approx(-s.hi.x).margin(0.002));
+    CHECK(s.lo.y == Approx(-s.hi.y).margin(0.002));
+    CHECK(s.lo.z >= (ortho ? 0.0f : -1.0f));
+    CHECK(s.hi.z <= 1.0f);
+    if (!ortho) {
+        CHECK(s.nearest >= 49.9f);
+    }
+    CHECK(std::max(s.hi.x, s.hi.y) == Approx(FRAME_MARGIN).margin(0.002));
+
+    const SeenBox old(cam, sphere, box.lo, box.hi, aspect);
+    CHECK(f.zoom <= sphere.zoom);
+    CHECK(s.hi.x - s.lo.x >= old.hi.x - old.lo.x - 0.002f);
+    CHECK(s.hi.y - s.lo.y >= old.hi.y - old.lo.y - 0.002f);
+}
+
+TEST_CASE("Framing at the default angle fills the window with a wide house", "[camera][framing]") {
+    using namespace CameraNavigation;
+    const glm::vec3 lo(-1000, 0, 0), hi(1000, 600, 0);
+    PreviewCamera cam(true);
+    const float aspect = 16.0f / 9.0f;
+    const SeenBox old(cam, FrameBounds3D(lo, hi, glm::vec3(0.0f), cam.GetDistance(), aspect), lo, hi, aspect);
+    const SeenBox now(cam, FrameBounds3DFixedAngle(lo, hi, glm::vec3(0.0f), cam.GetDistance(), glm::mat3(cam.GetViewMatrix()), false, aspect), lo, hi, aspect);
+    CHECK(old.hi.x < 0.5f);
+    CHECK(now.hi.x == Approx(FRAME_MARGIN).margin(0.002));
+}
+
+TEST_CASE("Framing a point or a bad window size at a fixed angle still gives a usable camera", "[camera][framing]") {
+    using namespace CameraNavigation;
+    const bool ortho = GENERATE(false, true);
+    const float aspect = GENERATE(1.5f, 0.0f, -1.0f);
+    const glm::vec3 pt(10, 20, 30);
+    PreviewCamera cam(true);
+    cam.SetOrthographic(ortho);
+    const auto f = FrameBounds3DFixedAngle(pt, pt, glm::vec3(0.0f), cam.GetDistance(), glm::mat3(cam.GetViewMatrix()), ortho, aspect);
+    CHECK(f.zoom > 0.0f);
+    const SeenBox s(cam, f, pt, pt, 1.5f);
+    CHECK(s.hi.x == Approx(0.0f).margin(0.002));
+    CHECK(s.hi.y == Approx(0.0f).margin(0.002));
+    CHECK(s.nearest > (ortho ? 1.0f : 49.9f));
+}
+
+TEST_CASE("Framing a very small layout stays clear of the near plane", "[camera][framing]") {
+    using namespace CameraNavigation;
+    const glm::vec3 lo(-7), hi(7);
+    PreviewCamera cam(true);
+    const float aspect = 16.0f / 9.0f;
+    const SeenBox s(cam, FrameBounds3DFixedAngle(lo, hi, glm::vec3(0.0f), cam.GetDistance(), glm::mat3(cam.GetViewMatrix()), false, aspect), lo, hi, aspect);
+    CHECK(s.nearest >= 49.9f);
+    CHECK(s.hi.x <= FRAME_MARGIN);
+    CHECK(s.hi.y <= FRAME_MARGIN);
+}
+
 TEST_CASE("A click in an orthographic view picks the model under it", "[camera][ortho]") {
     for (const auto& side : SQUARE_ON) {
         CAPTURE(side.name);

@@ -147,7 +147,8 @@ namespace {
                     "width": { "type": "integer", "description": "Video width in pixels; give height too. Default: the house preview's size." },
                     "height": { "type": "integer", "description": "Video height in pixels." },
                     "start": { "type": "integer", "description": "Start of the part to export, in ms (default 0)." },
-                    "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." }
+                    "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." },
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
                 }
               })") },
             { "renderAll", "Render the whole open sequence and wait until it is done. incomplete: true in the reply means models were left out "
@@ -217,6 +218,10 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
+            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video that ignores the current zoom and pan, without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
+              Schema(R"({"type":"object","properties":{}})") },
+            { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
+              Schema(R"({"type":"object","properties":{}})") },
             { "lightsOn", "Turn output to lights on.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",

@@ -23,6 +23,7 @@ class DmxGoboAbility;
 class DmxPrismAbility;
 class DmxPresetAbility;
 class DmxShutterAbility;
+class Mesh;
 
 class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
 {
@@ -82,11 +83,17 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
 
         using Model::GetPartMotion;
         [[nodiscard]] bool GetPartMotion(const std::string& part, bool is_3d, const std::string& preview, glm::mat4& motion) const override;
-        // The model's box, and what AppendPreviewReach adds.
+        // The model's box, its meshes at rest, and what AppendPreviewReach adds.
         void GetPreviewExtent(std::vector<glm::vec3>& points) const override;
+        [[nodiscard]] bool IsWaitingForFiles() const override;
 
     protected:
         virtual void InitModel() override;
+
+        // The meshes the 3D preview draws. GetMeshPlacement takes them from the
+        // coordinates Mesh::Draw is given to the model's own.
+        [[nodiscard]] virtual std::vector<const Mesh*> GetMeshes() const { return {}; }
+        [[nodiscard]] virtual glm::mat4 GetMeshPlacement() const { return glm::mat4(1.0f); }
 
         // Points in the model's own drawing coordinates (before its screen
         // location) that its beams reach at rest, or wherever they can point.

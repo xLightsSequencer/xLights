@@ -224,7 +224,6 @@
 @interface XLSequenceDocument ()
 - (NSDictionary<NSString*, id>*)extrasFor:(Model*)m;
 - (NSDictionary<NSString*, id>*)controllerConnectionFor:(Model*)m;
-- (std::string)joinIndexedNames:(NSArray<NSString*>*)names;
 - (void)recalcModelStartChannels;
 - (void)reworkAndRecalcStartChannels;
 - (void)recalcAndMarkControllersDirty;
@@ -234,6 +233,22 @@
 - (BOOL)breakdownPhraseAtRow:(int)rowIndex atIndex:(int)phraseIndex createUndoStep:(BOOL)createUndoStep;
 - (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep;
 @end
+
+// Text from a show file, which can hold bytes that aren't UTF-8. stringWithUTF8String:
+// returns nil for those, and nil can't go in an array or dictionary.
+static NSString* XLShowString(const std::string& s) {
+    NSString* r = [NSString stringWithUTF8String:s.c_str()];
+    if (r) return r;
+    return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSISOLatin1StringEncoding] ?: @"";
+}
+
+static NSMutableArray<NSString*>* XLShowStrings(const std::vector<std::string>& list) {
+    NSMutableArray<NSString*>* out = [NSMutableArray arrayWithCapacity:list.size()];
+    for (const std::string& s : list) {
+        [out addObject:XLShowString(s)];
+    }
+    return out;
+}
 
 // Controller-property descriptor builders are defined further down
 // (alongside controllerPropertiesForName); forward-declare them so
@@ -421,11 +436,23 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
 }
 
 - (BOOL)loadShowFolder:(NSString*)path mediaFolders:(NSArray<NSString*>*)mediaFolders {
+    return [self loadShowFolder:path mediaFolders:mediaFolders progress:nil];
+}
+
+- (BOOL)loadShowFolder:(NSString*)path
+          mediaFolders:(NSArray<NSString*>*)mediaFolders
+              progress:(void (^)(NSString*, int))progress {
     std::list<std::string> folders;
     for (NSString* f in mediaFolders) {
         folders.push_back(std::string([f UTF8String]));
     }
-    return _context->LoadShowFolder(std::string([path UTF8String]), folders);
+    iPadRenderContext::LoadProgress report;
+    if (progress) {
+        report = [progress](const std::string& status, int percent) {
+            progress([NSString stringWithUTF8String:status.c_str()] ?: @"", percent);
+        };
+    }
+    return _context->LoadShowFolder(std::string([path UTF8String]), folders, report);
 }
 
 + (BOOL)obtainAccessToPath:(NSString*)path enforceWritable:(BOOL)enforceWritable {
@@ -2822,10 +2849,8 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         colors.reserve(numFrames);
         SingleLineModel ssModel(model->GetModelManager());
         ssModel.Reset(1, *model, strand, node);
-        const int32_t startChan = ssModel.NodeStartChannel(0);
-        if (startChan < 0 || (size_t)startChan >= seqData.NumChannels()) return;
         for (size_t f = 0; f < numFrames; ++f) {
-            ssModel.SetNodeChannelValues(0, &seqData[f][startChan]);
+            ssModel.SetNodeColorsFromFrame(&seqData[f][0], seqData.NumChannels());
             colors.push_back(ssModel.GetNodeColor(0));
         }
         total += ConvertDataRowToEffects(layer, colors, frameTime, false);
@@ -4565,17 +4590,13 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 // StrandNames / SetNodeNames. Commas inside an entry are
 // stripped (they'd corrupt the wire format). Empty slots stay
 // empty so the index ordering is preserved.
-- (std::string)joinIndexedNames:(NSArray<NSString*>*)names {
-    std::string out;
-    bool first = true;
-    for (NSString* s in names ?: @[]) {
-        std::string entry = s.UTF8String;
-        entry.erase(std::remove(entry.begin(), entry.end(), ','), entry.end());
-        if (!first) out += ',';
-        out += entry;
-        first = false;
+static std::string XLJoinNames(NSArray<NSString*>* names) {
+    std::vector<std::string> list;
+    list.reserve(names.count);
+    for (NSString* s in names) {
+        list.emplace_back(s.UTF8String);
     }
-    return out;
+    return Model::JoinNameList(list);
 }
 
 // J-20 — Controller Connection sub-dictionary. Mirrors desktop's
@@ -4804,37 +4825,30 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
 
     NSMutableArray<NSString*>* faceNames = [NSMutableArray array];
     for (const auto& [faceName, _attrs] : m->GetFaceInfo()) {
-        [faceNames addObject:[NSString stringWithUTF8String:faceName.c_str()]];
+        [faceNames addObject:XLShowString(faceName)];
     }
 
     NSMutableArray<NSString*>* stateNames = [NSMutableArray array];
     for (const auto& [stateName, _attrs] : m->GetStateInfo()) {
-        [stateNames addObject:[NSString stringWithUTF8String:stateName.c_str()]];
+        [stateNames addObject:XLShowString(stateName)];
     }
 
     NSMutableArray<NSString*>* submodelNames = [NSMutableArray array];
     for (Model* sm : m->GetSubModels()) {
         if (!sm) continue;
-        [submodelNames addObject:[NSString stringWithUTF8String:sm->GetName().c_str()]];
+        [submodelNames addObject:XLShowString(sm->GetName())];
     }
 
     NSMutableArray<NSString*>* aliasNames = [NSMutableArray array];
     for (const std::string& a : m->GetAliases()) {
-        [aliasNames addObject:[NSString stringWithUTF8String:a.c_str()]];
-    }
-
-    NSMutableArray<NSString*>* strandNames = [NSMutableArray array];
-    int numStrands = m->GetNumStrands();
-    for (int i = 0; i < numStrands; ++i) {
-        std::string s = m->GetStrandName(i, true);
-        [strandNames addObject:[NSString stringWithUTF8String:s.c_str()]];
+        [aliasNames addObject:XLShowString(a)];
     }
 
     NSMutableArray<NSString*>* inGroups = [NSMutableArray array];
     if (_context && _context->HasModelManager()) {
         auto groups = _context->GetModelManager().GetGroupsContainingModel(m);
         for (const std::string& g : groups) {
-            [inGroups addObject:[NSString stringWithUTF8String:g.c_str()]];
+            [inGroups addObject:XLShowString(g)];
         }
     }
 
@@ -4848,7 +4862,8 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"aliasCount":      @(aliasNames.count),
         @"aliasNames":      aliasNames,
         @"hasDimmingCurve": @(m->GetDimmingCurve() != nullptr ? YES : NO),
-        @"strandNames":     strandNames,
+        @"strandNames":     XLShowStrings(m->GetStrandNameList()),
+        @"strandNameCount": @(m->GetNumStrands()),
         @"nodeNameCount":   @(m->GetNodeCount()),
         @"inModelGroups":   inGroups,
     };
@@ -4860,7 +4875,7 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     Model* m = _context->GetModelManager()[std::string([name UTF8String])];
     if (!m) return state;
     if (m->GetModelScreenLocation().IsLocked()) state |= XLLayoutActionBarStateLocked;
-    if (m->SupportsSwapStartEnd()) state |= XLLayoutActionBarStateSupportsSwapStartEnd;
+    if (m->SupportsSwapStartEnd() && !m->IsFromBase()) state |= XLLayoutActionBarStateCanSwapStartEnd;
     return state;
 }
 
@@ -6364,7 +6379,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    std::string joined = [self joinIndexedNames:names];
+    std::string joined = XLJoinNames(names);
     m->SetStrandNames(joined);
     m->IncrementChangeCount();
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
@@ -6378,7 +6393,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    std::string joined = [self joinIndexedNames:names];
+    std::string joined = XLJoinNames(names);
     m->SetNodeNames(joined);
     m->IncrementChangeCount();
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
@@ -6393,7 +6408,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const std::string& name : dmx->GenerateNodeNames()) {
-        [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+        [out addObject:XLShowString(name)];
     }
     return out;
 }
@@ -6422,10 +6437,9 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     for (const auto& [k, attrs] : info) {
         NSMutableDictionary<NSString*, NSString*>* attrDict = [NSMutableDictionary dictionary];
         for (const auto& [ak, av] : attrs) {
-            attrDict[[NSString stringWithUTF8String:ak.c_str()]] =
-                [NSString stringWithUTF8String:av.c_str()];
+            attrDict[XLShowString(ak)] = XLShowString(av);
         }
-        out[[NSString stringWithUTF8String:k.c_str()]] = attrDict;
+        out[XLShowString(k)] = attrDict;
     }
     return out;
 }
@@ -7505,16 +7519,10 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
 }
 
 - (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName {
-    NSMutableArray<NSString*>* nodeNames = [NSMutableArray array];
-    if (!_context || !_context->HasModelManager() || !modelName) return nodeNames;
+    if (!_context || !_context->HasModelManager() || !modelName) return @[];
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
-    if (!m) return nodeNames;
-    size_t nodeCount = m->GetNodeCount();
-    for (size_t i = 0; i < nodeCount; ++i) {
-        std::string s = m->GetNodeName(i, true);
-        [nodeNames addObject:[NSString stringWithUTF8String:s.c_str()]];
-    }
-    return nodeNames;
+    if (!m) return @[];
+    return XLShowStrings(m->GetNodeNameList());
 }
 
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {

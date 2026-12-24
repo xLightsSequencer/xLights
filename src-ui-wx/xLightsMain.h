@@ -585,9 +585,11 @@ public:
     void AddTraceMessage(const std::string &msg);
     void ClearTraceMessages();
     // frameCount <= 0 = to the end of the sequence. Given `error`, a failure is
-    // reported there instead of in a message box.
+    // reported there instead of in a message box. `wholeLayout` ignores the
+    // pane's zoom and pan, and leaves them as they are.
     bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
-                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr);
+                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr,
+                            bool wholeLayout = false);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the
@@ -1684,10 +1686,11 @@ public:
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
     // Set only while the startup splash is up, so show-folder loading can name its phase there.
-    std::function<void(const wxString&)> _loadStatusHook;
-    void ReportLoadStatus(const wxString& status) {
+    std::function<void(const wxString&, int)> _loadStatusHook;
+    // percent is how far through startup the phase begins.
+    void ReportLoadStatus(const wxString& status, int percent) {
         if (_loadStatusHook) {
-            _loadStatusHook(status);
+            _loadStatusHook(status, percent);
         }
     }
     void SetBaseShowDir(const wxString& baseShowDir);

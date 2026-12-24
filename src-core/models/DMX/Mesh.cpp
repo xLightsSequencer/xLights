@@ -89,7 +89,8 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
     if (!prefetch) {
         prefetch = std::make_unique<xlMeshFilePrefetch>();
     }
-    if (!prefetch->Ready(_objFile)) {
+    waiting_for_file = !prefetch->Ready(_objFile);
+    if (waiting_for_file) {
         return;
     }
     if (FileExists(_objFile)) {
@@ -99,16 +100,49 @@ void Mesh::loadObject(BaseObject* base, xlGraphicsContext *ctx) {
         spdlog::debug("Loading mesh model file {}.", _objFile);
         mesh3d = ctx->loadMeshFromObjFile(_objFile);
         color_applied = false;
-        width = mesh3d->GetXMax() - mesh3d->GetXMin();
-        height = mesh3d->GetYMax() - mesh3d->GetYMin();
-        depth = mesh3d->GetZMax() - mesh3d->GetZMin();
-        min_y = mesh3d->GetYMin();
+        obj_bounds.reset();
+        if (mesh3d->HasBounds()) {
+            width = mesh3d->GetXMax() - mesh3d->GetXMin();
+            height = mesh3d->GetYMax() - mesh3d->GetYMin();
+            depth = mesh3d->GetZMax() - mesh3d->GetZMin();
+            min_y = mesh3d->GetYMin();
+            obj_bounds.emplace(glm::vec3(mesh3d->GetXMin(), mesh3d->GetYMin(), mesh3d->GetZMin()),
+                               glm::vec3(mesh3d->GetXMax(), mesh3d->GetYMax(), mesh3d->GetZMax()));
+        } else if (width < 0.0f || height < 0.0f || depth < 0.0f) {
+            // Saved by a version that took the size from those bounds.
+            width = height = depth = 1.0f;
+        }
         obj_loaded = true;
         
         std::string name = base->GetName() + ":" + base_name;
         mesh3d->SetName(name);
     }
 }
+bool Mesh::IsWaitingForFile() const {
+    return waiting_for_file && prefetch && !prefetch->Failed();
+}
+
+void Mesh::AppendCorners(std::vector<glm::vec3>& points) const {
+    if (!obj_loaded || !obj_bounds) {
+        return;
+    }
+    const auto& [lo, hi] = *obj_bounds;
+    // As Draw places it
+    const glm::mat4 Identity(1.0f);
+    const glm::mat4 rx = glm::rotate(Identity, glm::radians(rotatex), glm::vec3(1.0f, 0.0f, 0.0f));
+    const glm::mat4 ry = glm::rotate(Identity, glm::radians(rotatey), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 rz = glm::rotate(Identity, glm::radians(rotatez), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::mat4 m = glm::translate(Identity, glm::vec3(offset_x, offset_y, offset_z)) * rz * ry * rx *
+                        glm::scale(Identity, glm::vec3(scalex * rscale, scaley * rscale, scalez * rscale));
+    for (float x : { lo.x, hi.x }) {
+        for (float y : { lo.y, hi.y }) {
+            for (float z : { lo.z, hi.z }) {
+                points.emplace_back(m * glm::vec4(x, y, z, 1.0f));
+            }
+        }
+    }
+}
+
 bool Mesh::GetExists(BaseObject* base, xlGraphicsContext *ctx) {
     if (!obj_loaded) {
         loadObject(base, ctx);

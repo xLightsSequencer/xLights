@@ -437,12 +437,13 @@ if(XLIGHTS_VULKAN_ENABLED)
     endif()
 endif()
 
-# macOS-only Objective-C++ helper for the command palette (SF Symbols / colors).
+# macOS-only Objective-C++ helpers for the command palette (SF Symbols / colors) and the startup splash.
 # Must be appended after the glob: file(GLOB) does not evaluate generator
 # expressions, so a $<...> entry inside the glob above would be silently dropped.
 if(APPLE)
     enable_language(OBJCXX)
-    list(APPEND SRC_UI ${CMAKE_SOURCE_DIR}/src-ui-wx/CommandPaletteHelper_mac.mm)
+    list(APPEND SRC_UI ${CMAKE_SOURCE_DIR}/src-ui-wx/CommandPaletteHelper_mac.mm
+                       ${CMAKE_SOURCE_DIR}/src-ui-wx/app-shell/SplashDialogMac.mm)
 endif()
 
 # Vendored third-party sources
