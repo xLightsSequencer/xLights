@@ -10,14 +10,12 @@
 
 #include "NoteImportDialog.h"
 
-//(*InternalHeaders(NoteImportDialog)
+#include "TimingDialogLayout.h"
+
+#include <wx/filedlg.h>
+#include <wx/filename.h>
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
-
-#include <wx/progdlg.h>
-#include <wx/msgdlg.h>
-#include <wx/file.h>
 #include <wx/textfile.h>
 
 #include "MidiFile.h"
@@ -27,152 +25,118 @@
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 
-//(*IdInit(NoteImportDialog)
-const long NoteImportDialog::ID_STATICTEXT1 = wxNewId();
-const long NoteImportDialog::ID_TEXTCTRL1 = wxNewId();
-const long NoteImportDialog::ID_STATICTEXT3 = wxNewId();
-const long NoteImportDialog::ID_CHOICE_Piano_Notes_Source = wxNewId();
-const long NoteImportDialog::ID_STATICTEXT4 = wxNewId();
-const long NoteImportDialog::ID_TEXTCTRL_Piano_File = wxNewId();
-const long NoteImportDialog::ID_BUTTON_Piano_File = wxNewId();
-const long NoteImportDialog::ID_STATICTEXT8 = wxNewId();
-const long NoteImportDialog::ID_CHOICE_Piano_MIDITrack_APPLYLAST = wxNewId();
-const long NoteImportDialog::ID_STATICTEXT5 = wxNewId();
-const long NoteImportDialog::ID_SLIDER_Piano_MIDI_Start = wxNewId();
-const long NoteImportDialog::IDD_TEXTCTRL_Piano_MIDI_Start = wxNewId();
-const long NoteImportDialog::ID_STATICTEXT6 = wxNewId();
-const long NoteImportDialog::ID_SLIDER_Piano_MIDI_Speed = wxNewId();
-const long NoteImportDialog::IDD_TEXTCTRL_Piano_MIDI_Speed = wxNewId();
-const long NoteImportDialog::ID_BUTTON1 = wxNewId();
-const long NoteImportDialog::ID_BUTTON2 = wxNewId();
-//*)
+namespace {
+constexpr int HELP_WIDTH = 420;
 
-BEGIN_EVENT_TABLE(NoteImportDialog,wxDialog)
-	//(*EventTable(NoteImportDialog)
-	//*)
-END_EVENT_TABLE()
+// The caller compares these names.
+const wxString AUDACITY = "Audacity Timing File";
+const wxString MUSIC_XML = "Music XML File";
+const wxString MIDI = "MIDI File";
+const wxString POLYPHONIC = "Polyphonic Transcription";
+}
 
 NoteImportDialog::NoteImportDialog(wxWindow* parent, SequenceElements& sequenceElements, bool mediaPresent, wxWindowID id,const wxPoint& pos,const wxSize& size) :
-    _sequenceElements(sequenceElements)
+    wxDialog(parent, id, _("Import Notes"), pos, size), _sequenceElements(sequenceElements)
 {
-	//(*Initialize(NoteImportDialog)
-	wxBoxSizer* BoxSizer1;
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer5;
-
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Timing Name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_TimingName = new wxTextCtrl(this, ID_TEXTCTRL1, _("Notes"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer2->Add(TextCtrl_TimingName, 1, wxALL|wxEXPAND, 5);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Notes Source"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	Choice_Piano_Notes_Source = new wxChoice(this, ID_CHOICE_Piano_Notes_Source, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_Piano_Notes_Source"));
-	Choice_Piano_Notes_Source->SetSelection( Choice_Piano_Notes_Source->Append(_("Audacity Timing File")) );
-	Choice_Piano_Notes_Source->Append(_("Music XML File"));
-	Choice_Piano_Notes_Source->Append(_("MIDI File"));
-	Choice_Piano_Notes_Source->Append(_("Polyphonic Transcription"));
-	FlexGridSizer2->Add(Choice_Piano_Notes_Source, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	FlexGridSizer3->AddGrowableCol(1);
-	StaticText4 = new wxStaticText(this, ID_STATICTEXT4, _("File"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-	FlexGridSizer3->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_Piano_File = new wxTextCtrl(this, ID_TEXTCTRL_Piano_File, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL_Piano_File"));
-	TextCtrl_Piano_File->SetToolTip(_("The file should be a Polyphonic Transcription file consisting of 3 floating point numbers per line. #1 is the start time in seconds. #2 the end time. #3 the MIDI channel number."));
-	FlexGridSizer3->Add(TextCtrl_Piano_File, 1, wxALL|wxEXPAND, 5);
-	Button_Piano_File = new wxButton(this, ID_BUTTON_Piano_File, _("..."), wxDefaultPosition, wxDLG_UNIT(this,wxSize(25,-1)), 0, wxDefaultValidator, _T("ID_BUTTON_Piano_File"));
-	FlexGridSizer3->Add(Button_Piano_File, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer5 = new wxFlexGridSizer(0, 3, 0, 0);
-	FlexGridSizer5->AddGrowableCol(1);
-	StaticText8 = new wxStaticText(this, ID_STATICTEXT8, _("Track"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-	FlexGridSizer5->Add(StaticText8, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	Choice_Piano_MIDITrack_APPLYLAST = new wxChoice(this, ID_CHOICE_Piano_MIDITrack_APPLYLAST, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_Piano_MIDITrack_APPLYLAST"));
-	FlexGridSizer5->Add(Choice_Piano_MIDITrack_APPLYLAST, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer5->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText5 = new wxStaticText(this, ID_STATICTEXT5, _("Start Time Adjust (s)"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT5"));
-	FlexGridSizer5->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	Slider_Piano_MIDI_Start = new wxSlider(this, ID_SLIDER_Piano_MIDI_Start, 0, -1000, 1000, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Piano_MIDI_Start"));
-	FlexGridSizer5->Add(Slider_Piano_MIDI_Start, 1, wxALL|wxEXPAND, 2);
-	TextCtrl_Piano_MIDI_Start = new wxTextCtrl(this, IDD_TEXTCTRL_Piano_MIDI_Start, _("0"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(25,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Piano_MIDI_Start"));
-	FlexGridSizer5->Add(TextCtrl_Piano_MIDI_Start, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText6 = new wxStaticText(this, ID_STATICTEXT6, _("Speed Adjust %"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT6"));
-	FlexGridSizer5->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-	Slider_Piano_MIDI_Speed = new wxSlider(this, ID_SLIDER_Piano_MIDI_Speed, 100, 1, 200, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_Piano_MIDI_Speed"));
-	FlexGridSizer5->Add(Slider_Piano_MIDI_Speed, 1, wxALL|wxEXPAND, 2);
-	TextCtrl_Piano_MIDI_Speed = new wxTextCtrl(this, IDD_TEXTCTRL_Piano_MIDI_Speed, _("100"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(25,-1)), 0, wxDefaultValidator, _T("IDD_TEXTCTRL_Piano_MIDI_Speed"));
-	FlexGridSizer5->Add(TextCtrl_Piano_MIDI_Speed, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer1->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 5);
-	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-	ButtonOk = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	BoxSizer1->Add(ButtonOk, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonCancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	BoxSizer1->Add(ButtonCancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(BoxSizer1, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FileDialog1 = new wxFileDialog(this, _("Select Polyphonic Transcription file"), wxEmptyString, wxEmptyString, _("Text Files|*.txt"), wxFD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxFileDialog"));
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_TEXTCTRL1,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnTextCtrl_TimingNameText);
-	Connect(ID_CHOICE_Piano_Notes_Source,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&NoteImportDialog::OnChoice_Piano_Notes_SourceSelect);
-	Connect(ID_TEXTCTRL_Piano_File,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnTextCtrl_Piano_FileText);
-	Connect(ID_BUTTON_Piano_File,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NoteImportDialog::OnButton_Piano_FileClick);
-	Connect(ID_SLIDER_Piano_MIDI_Start,wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnSlider_Piano_MIDI_StartCmdSliderUpdated);
-	Connect(IDD_TEXTCTRL_Piano_MIDI_Start,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnTextCtrl_Piano_MIDI_StartText);
-	Connect(ID_SLIDER_Piano_MIDI_Speed,wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnSlider_Piano_MIDI_SpeedCmdSliderUpdated);
-	Connect(IDD_TEXTCTRL_Piano_MIDI_Speed,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&NoteImportDialog::OnTextCtrl_Piano_MIDI_SpeedText);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NoteImportDialog::OnButtonOkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NoteImportDialog::OnButtonCancelClick);
-	//*)
-
-    if (!mediaPresent)
-    {
-        int p = Choice_Piano_Notes_Source->FindString("Polyphonic Transcription");
-        Choice_Piano_Notes_Source->Delete(p);
+    auto* page = new wxPanel(this);
+    TextCtrl_TimingName = new wxTextCtrl(page, wxID_ANY, _("Notes"));
+    Choice_Piano_Notes_Source = new wxChoice(page, wxID_ANY);
+    Choice_Piano_Notes_Source->Append(AUDACITY);
+    Choice_Piano_Notes_Source->Append(MUSIC_XML);
+    Choice_Piano_Notes_Source->Append(MIDI);
+    if (mediaPresent) {
+        Choice_Piano_Notes_Source->Append(POLYPHONIC);
     }
+    Choice_Piano_Notes_Source->SetSelection(0);
+    _sourceHelp = TimingDialogLayout::NewHelpText(page, wxEmptyString, HELP_WIDTH);
 
-    ValidateWindow();
+    _fileRow = new wxPanel(page);
+    TextCtrl_Piano_File = new wxTextCtrl(_fileRow, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(260, -1)));
+    Button_Piano_File = new wxButton(_fileRow, wxID_ANY, _("Choose..."));
+    auto* fileSizer = new wxBoxSizer(wxHORIZONTAL);
+    fileSizer->Add(TextCtrl_Piano_File, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    fileSizer->Add(Button_Piano_File, 0, wxALIGN_CENTER_VERTICAL);
+    _fileRow->SetSizer(fileSizer);
 
-    SetEscapeId(ButtonCancel->GetId());
+    Choice_Piano_MIDITrack_APPLYLAST = new wxChoice(page, wxID_ANY);
+    _startRow = CreateSliderRow(page, 0, -1000, 1000, "0.00", Slider_Piano_MIDI_Start, TextCtrl_Piano_MIDI_Start);
+    _speedRow = CreateSliderRow(page, 100, 1, 200, "100", Slider_Piano_MIDI_Speed, TextCtrl_Piano_MIDI_Speed);
+    TextCtrl_Piano_MIDI_Speed->SetToolTip(_("100 keeps the timing of the file. 200 makes it take twice as long."));
+    Slider_Piano_MIDI_Speed->SetToolTip(TextCtrl_Piano_MIDI_Speed->GetToolTipText());
+    _message = TimingDialogLayout::NewMessage(page);
 
-    // this is slow so we do it outside of the commonly called ValidateWindow
-    MIDIExtraValidateWindow();
-    AudacityExtraValidateWindow();
-    MusicXMLExtraValidateWindow();
+    PreferencesLayout layout(page);
+    TimingDialogLayout::AddGrowingRow(layout, _("Track name"), TextCtrl_TimingName);
+    TimingDialogLayout::AddGrowingRow(layout, _("Notes from"), Choice_Piano_Notes_Source);
+    layout.AddWide(_sourceHelp);
+    TimingDialogLayout::AddGrowingRow(layout, _("File"), _fileRow);
+    TimingDialogLayout::AddGrowingRow(layout, _("Track in the file"), Choice_Piano_MIDITrack_APPLYLAST);
+    TimingDialogLayout::AddGrowingRow(layout, _("Move start (seconds)"), _startRow);
+    TimingDialogLayout::AddGrowingRow(layout, _("Length (%)"), _speedRow);
+    layout.AddWide(_message);
+    layout.Finish();
+    ButtonOk = TimingDialogLayout::AddButtons(this, page, _("Import"));
+
+    TextCtrl_TimingName->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { ValidateWindow(); });
+    Choice_Piano_Notes_Source->Bind(wxEVT_CHOICE, &NoteImportDialog::OnChoice_Piano_Notes_SourceSelect, this);
+    TextCtrl_Piano_File->Bind(wxEVT_TEXT, &NoteImportDialog::OnTextCtrl_Piano_FileText, this);
+    Button_Piano_File->Bind(wxEVT_BUTTON, &NoteImportDialog::OnButton_Piano_FileClick, this);
+    Slider_Piano_MIDI_Start->Bind(wxEVT_SLIDER, &NoteImportDialog::OnSlider_Piano_MIDI_StartCmdSliderUpdated, this);
+    TextCtrl_Piano_MIDI_Start->Bind(wxEVT_TEXT, &NoteImportDialog::OnTextCtrl_Piano_MIDI_StartText, this);
+    Slider_Piano_MIDI_Speed->Bind(wxEVT_SLIDER, &NoteImportDialog::OnSlider_Piano_MIDI_SpeedCmdSliderUpdated, this);
+    TextCtrl_Piano_MIDI_Speed->Bind(wxEVT_TEXT, &NoteImportDialog::OnTextCtrl_Piano_MIDI_SpeedText, this);
+
+    ShowSource();
+    CentreOnParent();
+    TextCtrl_TimingName->SetFocus();
 }
 
 NoteImportDialog::~NoteImportDialog()
 {
-	//(*Destroy(NoteImportDialog)
-	//*)
 }
 
+wxPanel* NoteImportDialog::CreateSliderRow(wxWindow* page, int value, int min, int max, const wxString& valueText, wxSlider*& slider, wxTextCtrl*& text)
+{
+    auto* panel = new wxPanel(page);
+    slider = new wxSlider(panel, wxID_ANY, value, min, max, wxDefaultPosition, FromDIP(wxSize(180, -1)));
+    text = new wxTextCtrl(panel, wxID_ANY, valueText);
+    text->SetMinSize(text->GetSizeFromTextSize(text->GetTextExtent("-10.000").x));
+    auto* sizer = new wxBoxSizer(wxHORIZONTAL);
+    sizer->Add(slider, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    sizer->Add(text, 0, wxALIGN_CENTER_VERTICAL);
+    panel->SetSizer(sizer);
+    return panel;
+}
+
+// Shows what belongs to the chosen source and reads the file as that kind.
+void NoteImportDialog::ShowSource()
+{
+    const wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
+    wxString help;
+    if (notes == AUDACITY) {
+        help = _("A label file exported from Audacity. Each line has the start and end in seconds and the MIDI note number, with a tab between them.");
+    } else if (notes == MUSIC_XML) {
+        help = _("Sheet music saved by a notation program, usually as .musicxml or .mxl.");
+    } else if (notes == MIDI) {
+        help = _("The notes that a keyboard or music program recorded, usually in a .mid file.");
+    } else if (notes == POLYPHONIC) {
+        help = _("Finds the notes in the music of this sequence. It takes a while and is known to be unstable: save your work first, because xLights can crash.");
+    }
+    TimingDialogLayout::SetWrappedText(_sourceHelp, help, HELP_WIDTH);
+
+    const bool hasParts = notes == MUSIC_XML || notes == MIDI;
+    TimingDialogLayout::ShowRow(_fileRow, notes != POLYPHONIC);
+    TimingDialogLayout::ShowRow(Choice_Piano_MIDITrack_APPLYLAST, hasParts);
+    TimingDialogLayout::ShowRow(_startRow, hasParts);
+    TimingDialogLayout::ShowRow(_speedRow, hasParts);
+    GetSizer()->SetSizeHints(this);
+
+    ReadFile();
+}
 
 void NoteImportDialog::OnChoice_Piano_Notes_SourceSelect(wxCommandEvent& event)
 {
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
-    if (notes == "Polyphonic Transcription")
-    {
-        DisplayWarning("Polyphonic transcription is known to be unstable and can cause xLights to crash.", this);
-    }
-
-    ValidateWindow();
-
-    // this is slow so we do it outside of the commonly called ValidateWindow
-    MIDIExtraValidateWindow();
-    AudacityExtraValidateWindow();
-    MusicXMLExtraValidateWindow();
+    ShowSource();
 }
 
 std::vector<float> NoteImportDialog::Parse(wxString& l)
@@ -195,35 +159,6 @@ std::vector<float> NoteImportDialog::Parse(wxString& l)
     }
 
     return res;
-}
-
-void NoteImportDialog::AudacityExtraValidateWindow()
-{
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
-    if (notes == "Audacity Timing File")
-    {
-        wxString file = TextCtrl_Piano_File->GetValue();
-        wxTextFile f(file);
-
-        if (file != "" && FileExists(file))
-        {
-            if (f.Open())
-            {
-                wxString l = f.GetNextLine();
-                std::vector<float> components = Parse(l);
-                if (components.size() != 3)
-                {
-                    TextCtrl_Piano_File->SetBackgroundColour(*wxRED);
-                    ButtonOk->Disable();
-                }
-            }
-        }
-        else
-        {
-            TextCtrl_Piano_File->SetBackgroundColour(*wxRED);
-            ButtonOk->Disable();
-        }
-    }
 }
 
 bool NoteImportDialog::IsTimingUnique(wxString name) const
@@ -258,227 +193,129 @@ bool NoteImportDialog::MIDITrackContainsNotes(int track, smf::MidiFile* midifile
     return false;
 }
 
-void NoteImportDialog::MIDIExtraValidateWindow()
+// This is slow, so it only runs when the file or the source changes.
+void NoteImportDialog::ReadFile()
 {
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
-    if (notes == "MIDI File")
-    {
-        wxString file = TextCtrl_Piano_File->GetValue();
-        smf::MidiFile midifile;
-        if (file == "" || !FileExists(file) || midifile.read(file) == 0)
-        {
-            // invalid midi file
-            TextCtrl_Piano_File->SetBackgroundColour(*wxRED);
-            Choice_Piano_MIDITrack_APPLYLAST->Enable(false);
-            ButtonOk->Disable();
+    const wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
+    const wxString file = TextCtrl_Piano_File->GetValue();
+    TextCtrl_Piano_File->SetToolTip(file);
+    _fileProblem.clear();
+    Choice_Piano_MIDITrack_APPLYLAST->Disable();
+
+    if (notes == POLYPHONIC || file.empty()) {
+        // no file to read
+    } else if (!FileExists(file)) {
+        _fileProblem = _("This file does not exist.");
+    } else if (notes == AUDACITY) {
+        ReadAudacityFile(file);
+    } else if (notes == MUSIC_XML) {
+        ReadMusicXMLFile(file);
+    } else if (notes == MIDI) {
+        ReadMIDIFile(file);
+    }
+    ValidateWindow();
+}
+
+void NoteImportDialog::ReadAudacityFile(const wxString& file)
+{
+    wxTextFile f(file);
+    if (f.Open()) {
+        wxString l;
+        for (size_t i = 0; i < f.GetLineCount() && l.empty(); i++) {
+            l = f[i];
         }
-        else
-        {
-            std::string selection = std::string(Choice_Piano_MIDITrack_APPLYLAST->GetStringSelection().c_str());
-            int tracks = midifile.getNumTracks();
-            Choice_Piano_MIDITrack_APPLYLAST->Clear();
-            Choice_Piano_MIDITrack_APPLYLAST->Append("All");
-            if (selection == "All")
-            {
-                Choice_Piano_MIDITrack_APPLYLAST->Select(0);
-            }
-            for (int i = 1; i <= tracks; i++)
-            {
-                if (MIDITrackContainsNotes(i - 1, &midifile))
-                {
-                    std::string n = std::string(wxString::Format("%i", i).c_str());
-                    Choice_Piano_MIDITrack_APPLYLAST->Append(n);
-                    if (selection == n)
-                    {
-                        Choice_Piano_MIDITrack_APPLYLAST->Select(i);
-                    }
-                }
-            }
-            if (Choice_Piano_MIDITrack_APPLYLAST->GetStringSelection() == "")
-            {
-                Choice_Piano_MIDITrack_APPLYLAST->Select(0);
-            }
-            Choice_Piano_MIDITrack_APPLYLAST->Enable(true);
+        if (Parse(l).size() != 3) {
+            _fileProblem = _("This is not an Audacity label file with the note numbers.");
         }
     }
 }
 
-void NoteImportDialog::MusicXMLExtraValidateWindow()
+void NoteImportDialog::ReadMIDIFile(const wxString& file)
 {
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
-    if (notes == "Music XML File")
-    {
-        wxString file = TextCtrl_Piano_File->GetValue();
-
-        MusicXML musicxml(file.ToStdString());
-
-        if (file == "" || !FileExists(file) || !musicxml.IsOk())
-        {
-            // invalid music XML file
-            TextCtrl_Piano_File->SetBackgroundColour(*wxRED);
-            Choice_Piano_MIDITrack_APPLYLAST->Enable(false);
-            ButtonOk->Disable();
-        }
-        else
-        {
-            std::string selection = std::string(Choice_Piano_MIDITrack_APPLYLAST->GetStringSelection().c_str());
-
-            Choice_Piano_MIDITrack_APPLYLAST->Clear();
-            Choice_Piano_MIDITrack_APPLYLAST->Append("All");
-            if (selection == "All")
-            {
-                Choice_Piano_MIDITrack_APPLYLAST->Select(0);
-            }
-
-            std::list<std::string> tracks = musicxml.GetTracks();
-
-            for (auto it =  tracks.begin(); it != tracks.end(); ++it)
-            {
-                Choice_Piano_MIDITrack_APPLYLAST->Append(*it);
-                if (selection == *it)
-                {
-                    Choice_Piano_MIDITrack_APPLYLAST->SetStringSelection(*it);
-                }
-            }
-
-            if (Choice_Piano_MIDITrack_APPLYLAST->GetStringSelection() == "")
-            {
-                Choice_Piano_MIDITrack_APPLYLAST->Select(0);
-            }
-            Choice_Piano_MIDITrack_APPLYLAST->Enable(true);
+    smf::MidiFile midifile;
+    if (midifile.read(file.ToStdString()) == 0) {
+        _fileProblem = _("This is not a MIDI file.");
+        return;
+    }
+    std::list<std::string> tracks;
+    for (int i = 1; i <= midifile.getNumTracks(); i++) {
+        if (MIDITrackContainsNotes(i - 1, &midifile)) {
+            tracks.push_back(std::to_string(i));
         }
     }
+    ShowParts(tracks);
+}
+
+void NoteImportDialog::ReadMusicXMLFile(const wxString& file)
+{
+    MusicXML musicxml(file.ToStdString());
+    if (!musicxml.IsOk()) {
+        _fileProblem = _("This is not a MusicXML file.");
+        return;
+    }
+    ShowParts(musicxml.GetTracks());
+}
+
+void NoteImportDialog::ShowParts(const std::list<std::string>& parts)
+{
+    const wxString selection = Choice_Piano_MIDITrack_APPLYLAST->GetStringSelection();
+    Choice_Piano_MIDITrack_APPLYLAST->Clear();
+    Choice_Piano_MIDITrack_APPLYLAST->Append("All");
+    for (const auto& part : parts) {
+        Choice_Piano_MIDITrack_APPLYLAST->Append(part);
+    }
+    if (!Choice_Piano_MIDITrack_APPLYLAST->SetStringSelection(selection)) {
+        Choice_Piano_MIDITrack_APPLYLAST->Select(0);
+    }
+    Choice_Piano_MIDITrack_APPLYLAST->Enable();
 }
 
 void NoteImportDialog::ValidateWindow()
 {
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
+    const wxString name = TextCtrl_TimingName->GetValue();
+    const bool needsFile = Choice_Piano_Notes_Source->GetStringSelection() != POLYPHONIC;
 
-    ButtonOk->Enable();
-
-    if (IsTimingUnique(TextCtrl_TimingName->GetValue()))
-    {
-        TextCtrl_TimingName->SetBackgroundColour(*wxWHITE);
+    wxString problem;
+    bool ok = false;
+    if (name.empty()) {
+        problem = _("Type a name for the timing track.");
+    } else if (!IsTimingUnique(name)) {
+        problem = _("There already is a timing track with this name.");
+    } else if (!_fileProblem.empty()) {
+        problem = _fileProblem;
+    } else {
+        // an empty file box is no mistake yet
+        ok = !needsFile || !TextCtrl_Piano_File->GetValue().empty();
     }
-    else
-    {
-        TextCtrl_TimingName->SetBackgroundColour(*wxRED);
-        ButtonOk->Disable();
-    }
-
-    if (notes == "Polyphonic Transcription")
-    {
-        TextCtrl_Piano_File->Enable(false);
-        Button_Piano_File->Enable(false);
-        Slider_Piano_MIDI_Speed->Enable(false);
-        Slider_Piano_MIDI_Start->Enable(false);
-        TextCtrl_Piano_MIDI_Speed->Enable(false);
-        TextCtrl_Piano_MIDI_Start->Enable(false);
-        Choice_Piano_MIDITrack_APPLYLAST->Enable(false);
-        TextCtrl_Piano_File->SetToolTip(_(""));
-    }
-    else if (notes == "Audacity Timing File")
-    {
-        TextCtrl_Piano_File->Enable(true);
-        Button_Piano_File->Enable(true);
-        Slider_Piano_MIDI_Speed->Enable(false);
-        Slider_Piano_MIDI_Start->Enable(false);
-        TextCtrl_Piano_MIDI_Speed->Enable(false);
-        TextCtrl_Piano_MIDI_Start->Enable(false);
-        Choice_Piano_MIDITrack_APPLYLAST->Enable(false);
-        TextCtrl_Piano_File->SetToolTip(_("The file should be a Polyphonic Transcription file consisting of 3 floating point numbers per line. #1 is the start time in seconds. #2 the end time. #3 the MIDI channel number."));
-    }
-    else if (notes == "MIDI File")
-    {
-        TextCtrl_Piano_File->Enable(true);
-        Button_Piano_File->Enable(true);
-        Slider_Piano_MIDI_Speed->Enable(true);
-        Slider_Piano_MIDI_Start->Enable(true);
-        TextCtrl_Piano_MIDI_Speed->Enable(true);
-        TextCtrl_Piano_MIDI_Start->Enable(true);
-        TextCtrl_Piano_File->SetToolTip(_("The file should be a MIDI file ... typically with a .MID extension."));
-    }
-    else if (notes == "Music XML File")
-    {
-        TextCtrl_Piano_File->Enable(true);
-        Button_Piano_File->Enable(true);
-        Slider_Piano_MIDI_Speed->Enable(true);
-        Slider_Piano_MIDI_Start->Enable(true);
-        TextCtrl_Piano_MIDI_Speed->Enable(true);
-        TextCtrl_Piano_MIDI_Start->Enable(true);
-        TextCtrl_Piano_File->SetToolTip(_("The file should be a Music XML file ... typically with a .MXL extension"));
-    }
-
-    wxString file = TextCtrl_Piano_File->GetValue();
-    if (file == "" || FileExists(file))
-    {
-        TextCtrl_Piano_File->SetBackgroundColour(*wxWHITE);
-    }
-    else
-    {
-        TextCtrl_Piano_File->SetBackgroundColour(*wxRED);
-        if (TextCtrl_Piano_File->IsEnabled())
-        {
-            ButtonOk->Disable();
-        }
-    }
+    _message->SetLabelText(problem.empty() ? wxString(" ") : problem);
+    ButtonOk->Enable(ok);
 }
 
 void NoteImportDialog::OnButton_Piano_FileClick(wxCommandEvent& event)
 {
-    wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
-    if (notes == "Audacity Timing File")
-    {
-        FileDialog1->SetWildcard("Text Files|*.txt|All Files|*.*");
+    const wxString notes = Choice_Piano_Notes_Source->GetStringSelection();
+    wxString title = _("Choose an Audacity Label File");
+    wxString wildcard = "Text Files|*.txt|All Files|*.*";
+    if (notes == MIDI) {
+        title = _("Choose a MIDI File");
+        wildcard = "MIDI Files|*.mid;*.midi|All Files|*.*";
+    } else if (notes == MUSIC_XML) {
+        title = _("Choose a MusicXML File");
+        wildcard = "MusicXML Files|*.mxl;*.musicxml;*.xml|All Files|*.*";
     }
-    else if (notes == "MIDI File")
-    {
-        FileDialog1->SetWildcard("MIDI Files|*.mid;*.midi|All Files|*.*");
-    }
-    else if (notes == "Music XML File")
-    {
-        FileDialog1->SetWildcard("Music XML Files|*.mxl;*.mxl;*.musicxml|All Files|*.*");
-    }
-    if (FileDialog1->ShowModal() == wxID_OK)
-    {
-        TextCtrl_Piano_File->SetValue(FileDialog1->GetDirectory() + "/" + FileDialog1->GetFilename());
-        ValidateWindow();
-        // this is slow so we do it outside of the commonly called ValidateWindow
-        MIDIExtraValidateWindow();
-        AudacityExtraValidateWindow();
-        MusicXMLExtraValidateWindow();
+    wxFileDialog dialog(this, title, wxFileName(TextCtrl_Piano_File->GetValue()).GetPath(), wxEmptyString, wildcard, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dialog.ShowModal() == wxID_OK) {
+        TextCtrl_Piano_File->SetValue(dialog.GetPath());
+        TextCtrl_Piano_File->SetInsertionPointEnd();
     }
 }
 
 void NoteImportDialog::OnTextCtrl_Piano_FileText(wxCommandEvent& event)
 {
-    ValidateWindow();
-    // this is slow so we do it outside of the commonly called ValidateWindow
-    MIDIExtraValidateWindow();
-    AudacityExtraValidateWindow();
-    MusicXMLExtraValidateWindow();
+    ReadFile();
 }
 
-void NoteImportDialog::OnButtonOkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void NoteImportDialog::OnButtonCancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
-void NoteImportDialog::OnTextCtrl_TimingNameText(wxCommandEvent& event)
-{
-    ValidateWindow();
-    // this is slow so we do it outside of the commonly called ValidateWindow
-    MIDIExtraValidateWindow();
-    AudacityExtraValidateWindow();
-    MusicXMLExtraValidateWindow();
-}
-
-void NoteImportDialog::OnSlider_Piano_MIDI_SpeedCmdSliderUpdated(wxScrollEvent& event)
+void NoteImportDialog::OnSlider_Piano_MIDI_SpeedCmdSliderUpdated(wxCommandEvent& event)
 {
     int value = Slider_Piano_MIDI_Speed->GetValue();
     wxString val = wxString::Format("%d", value);
@@ -506,7 +343,7 @@ void NoteImportDialog::OnTextCtrl_Piano_MIDI_SpeedText(wxCommandEvent& event)
     Slider_Piano_MIDI_Speed->SetValue(value);
 }
 
-void NoteImportDialog::OnSlider_Piano_MIDI_StartCmdSliderUpdated(wxScrollEvent& event)
+void NoteImportDialog::OnSlider_Piano_MIDI_StartCmdSliderUpdated(wxCommandEvent& event)
 {
     double value = Slider_Piano_MIDI_Start->GetValue();
     value /= 100;

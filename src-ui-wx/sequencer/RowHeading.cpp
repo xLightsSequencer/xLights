@@ -49,7 +49,9 @@
 #include "LRCLIBSearchDialog.h"
 #include "lyrics/LyricBreakdown.h"
 #include "TimeLine.h"
+#include "TimingDialogLayout.h"
 
+#include <algorithm>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -73,83 +75,48 @@ class SubdivisionOptionsDialog : public wxDialog
 {
 public:
     SubdivisionOptionsDialog(wxWindow* parent)
-        : wxDialog(parent, wxID_ANY, "Select Subdivisions to Generate", wxDefaultPosition, wxDefaultSize)
+        : wxDialog(parent, wxID_ANY, "Generate Subdivided Timing Tracks", wxDefaultPosition, wxDefaultSize)
     {
-        wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+        auto* page = new wxPanel(this);
+        auto newCheck = [page](const wxString& label, bool checked) {
+            auto* check = new wxCheckBox(page, wxID_ANY, label);
+            check->SetValue(checked);
+            return check;
+        };
+        m_check_half = newCheck("1/2: two marks from each mark", true);
+        m_check_third = newCheck("1/3: three marks from each mark", true);
+        m_check_quarter = newCheck("1/4: four marks from each mark", true);
+        m_check_sixth = newCheck("1/6: six marks from each mark", true);
+        m_check_eighth = newCheck("1/8: eight marks from each mark", true);
+        m_check_double = newCheck("2x: every two marks become one", false);
+        m_check_quadruple = newCheck("4x: every four marks become one", false);
+        m_check_octuple = newCheck("8x: every eight marks become one", false);
 
-        // Info text
-        wxStaticText* infoText = new wxStaticText(this, wxID_ANY,
-            "Select which subdivided timing tracks to generate:");
-        mainSizer->Add(infoText, 0, wxALL, 10);
+        auto* selectAllBtn = new wxButton(page, wxID_ANY, "Select All");
+        auto* selectNoneBtn = new wxButton(page, wxID_ANY, "Select None");
+        selectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(true); });
+        selectNoneBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(false); });
+        auto* selectionButtonSizer = new wxBoxSizer(wxHORIZONTAL);
+        selectionButtonSizer->Add(selectAllBtn, 0, wxRIGHT, FromDIP(8));
+        selectionButtonSizer->Add(selectNoneBtn);
 
-        // Checkboxes - Split timing options
-        m_check_half = new wxCheckBox(this, wxID_ANY, "1/2 - Split each mark into 2 parts");
-        m_check_third = new wxCheckBox(this, wxID_ANY, "1/3 - Split each mark into 3 parts");
-        m_check_quarter = new wxCheckBox(this, wxID_ANY, "1/4 - Split each mark into 4 parts");
-        m_check_sixth = new wxCheckBox(this, wxID_ANY, "1/6 - Split each mark into 6 parts");
-        m_check_eighth = new wxCheckBox(this, wxID_ANY, "1/8 - Split each mark into 8 parts");
-
-        // Checkboxes - Combine timing options
-        m_check_double = new wxCheckBox(this, wxID_ANY, "2x - Combine every 2 marks (half-time)");
-        m_check_quadruple = new wxCheckBox(this, wxID_ANY, "4x - Combine every 4 marks");
-        m_check_octuple = new wxCheckBox(this, wxID_ANY, "8x - Combine every 8 marks");
-
-        // Check split timing options by default, but not combine options
-        m_check_half->SetValue(true);
-        m_check_third->SetValue(true);
-        m_check_quarter->SetValue(true);
-        m_check_sixth->SetValue(true);
-        m_check_eighth->SetValue(true);
-        m_check_double->SetValue(false);
-        m_check_quadruple->SetValue(false);
-        m_check_octuple->SetValue(false);
-
-        mainSizer->Add(m_check_half, 0, wxALL, 5);
-        mainSizer->Add(m_check_third, 0, wxALL, 5);
-        mainSizer->Add(m_check_quarter, 0, wxALL, 5);
-        mainSizer->Add(m_check_sixth, 0, wxALL, 5);
-        mainSizer->Add(m_check_eighth, 0, wxALL, 5);
-        mainSizer->Add(m_check_double, 0, wxALL, 5);
-        mainSizer->Add(m_check_quadruple, 0, wxALL, 5);
-        mainSizer->Add(m_check_octuple, 0, wxALL, 5);
-
-        // Select/Deselect All buttons
-        wxBoxSizer* selectionButtonSizer = new wxBoxSizer(wxHORIZONTAL);
-        wxButton* selectAllBtn = new wxButton(this, wxID_ANY, "Select All");
-        wxButton* deselectAllBtn = new wxButton(this, wxID_ANY, "Deselect All");
-
-        selectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            m_check_half->SetValue(true);
-            m_check_third->SetValue(true);
-            m_check_quarter->SetValue(true);
-            m_check_sixth->SetValue(true);
-            m_check_eighth->SetValue(true);
-            m_check_double->SetValue(true);
-            m_check_quadruple->SetValue(true);
-            m_check_octuple->SetValue(true);
-        });
-
-        deselectAllBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            m_check_half->SetValue(false);
-            m_check_third->SetValue(false);
-            m_check_quarter->SetValue(false);
-            m_check_sixth->SetValue(false);
-            m_check_eighth->SetValue(false);
-            m_check_double->SetValue(false);
-            m_check_quadruple->SetValue(false);
-            m_check_octuple->SetValue(false);
-        });
-
-        selectionButtonSizer->Add(selectAllBtn, 0, wxALL, 5);
-        selectionButtonSizer->Add(deselectAllBtn, 0, wxALL, 5);
-        mainSizer->Add(selectionButtonSizer, 0, wxALIGN_CENTER | wxALL, 5);
-
-        // OK/Cancel buttons
-        wxSizer* buttonSizer = CreateButtonSizer(wxOK | wxCANCEL);
-        mainSizer->Add(buttonSizer, 0, wxALIGN_CENTER | wxALL, 10);
-
-        SetSizer(mainSizer);
-        Fit();
+        PreferencesLayout layout(page);
+        layout.AddText("Each choice makes a new timing track. This track stays as it is.");
+        layout.AddHeading("Split the marks");
+        for (auto* check : { m_check_half, m_check_third, m_check_quarter, m_check_sixth, m_check_eighth }) {
+            layout.AddCheckBox(check);
+        }
+        layout.AddHeading("Combine the marks");
+        for (auto* check : { m_check_double, m_check_quadruple, m_check_octuple }) {
+            layout.AddCheckBox(check);
+        }
+        layout.AddWide(selectionButtonSizer);
+        layout.Finish();
+        TimingDialogLayout::AddButtons(this, page, "Generate");
+        Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
+            const auto checks = Checks();
+            event.Enable(std::any_of(checks.begin(), checks.end(), [](wxCheckBox* check) { return check->GetValue(); }));
+        }, wxID_OK);
         CenterOnParent();
     }
 
@@ -163,6 +130,15 @@ public:
     bool GetOctupleSelected() const { return m_check_octuple->GetValue(); }
 
 private:
+    std::vector<wxCheckBox*> Checks() const {
+        return { m_check_half, m_check_third, m_check_quarter, m_check_sixth, m_check_eighth, m_check_double, m_check_quadruple, m_check_octuple };
+    }
+    void CheckAll(bool checked) {
+        for (auto* check : Checks()) {
+            check->SetValue(checked);
+        }
+    }
+
     wxCheckBox* m_check_half;
     wxCheckBox* m_check_third;
     wxCheckBox* m_check_quarter;
@@ -879,16 +855,16 @@ std::vector<std::string> RowHeading::ParseTags(const wxString& tagString) {
 static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, wxWindow* parent)
 {
     int sequenceEndMS = seqElements->GetSequenceEnd();
-    LyricsDialog* dlgLyrics = new LyricsDialog(sequenceEndMS, parent, wxID_ANY, wxDefaultPosition, wxDefaultSize);
+    LyricsDialog dlgLyrics(sequenceEndMS, parent);
 
-    if (dlgLyrics->ShowModal() == wxID_OK)
+    if (dlgLyrics.ShowModal() == wxID_OK)
     {
         seqElements->get_undo_mgr().CreateUndoStep();
-        int total_num_phrases = dlgLyrics->TextCtrlLyrics->GetNumberOfLines();
+        int total_num_phrases = dlgLyrics.TextCtrlLyrics->GetNumberOfLines();
         int num_phrases = total_num_phrases;
-        for (int i = 0; i < dlgLyrics->TextCtrlLyrics->GetNumberOfLines(); i++)
+        for (int i = 0; i < dlgLyrics.TextCtrlLyrics->GetNumberOfLines(); i++)
         {
-            if (dlgLyrics->TextCtrlLyrics->GetLineText(i).length() == 0)
+            if (dlgLyrics.TextCtrlLyrics->GetLineText(i).length() == 0)
             {
                 num_phrases--;
             }
@@ -911,8 +887,8 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             exec.RemoveLayer(element, k);
         }
 
-        int start_time = std::strtod(dlgLyrics->TextCtrl_Lyric_StartTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
-        int end_time = std::strtod(dlgLyrics->TextCtrl_Lyric_EndTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
+        int start_time = std::strtod(dlgLyrics.TextCtrl_Lyric_StartTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
+        int end_time = std::strtod(dlgLyrics.TextCtrl_Lyric_EndTime->GetValue().ToStdString().c_str(), nullptr) * 1000;
         int total_time = end_time - start_time;
 
         if(total_time <= 0 || total_time > sequenceEndMS)
@@ -925,7 +901,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
         
         for( int i = 0; i < total_num_phrases; i++ )
         {
-            wxString wxLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
+            wxString wxLine = dlgLyrics.TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
             // Handle common unicode characters before falling back to ascii
             wxLine.Replace(wxT("\u2019"),"'",true);
             wxLine.Replace(wxT("\u2018"),"'",true);
@@ -936,7 +912,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             wxLine.Replace(wxT(">"),"",true); // strip out illegal characters
             std::string line = wxLine.ToStdString();
             if (line.empty()) {
-                wxString asciiLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).ToAscii();
+                wxString asciiLine = dlgLyrics.TextCtrlLyrics->GetLineText(i).ToAscii();
                 asciiLine.Replace("_","'",true);
                 line = asciiLine.ToStdString();
             }

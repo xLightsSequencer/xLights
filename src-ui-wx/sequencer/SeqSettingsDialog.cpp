@@ -252,7 +252,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     GridBagSizer1 = new wxGridBagSizer(0, 0);
     StaticText_File = new wxStaticText(PanelInfo, ID_STATICTEXT_File, _("Filename:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_File"));
     GridBagSizer1->Add(StaticText_File, wxGBPosition(0, 0), wxDefaultSpan, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-    StaticText_Filename = new wxStaticText(PanelInfo, ID_STATICTEXT_Filename, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Filename"));
+    StaticText_Filename = new wxStaticText(PanelInfo, ID_STATICTEXT_Filename, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE, _T("ID_STATICTEXT_Filename"));
     GridBagSizer1->Add(StaticText_Filename, wxGBPosition(0, 1), wxGBSpan(1, 4), wxALL|wxEXPAND, 5);
     StaticText_XML_Type_Version = new wxStaticText(PanelInfo, ID_STATICTEXT_XML_Type_Version, _("XML Version:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_XML_Type_Version"));
     GridBagSizer1->Add(StaticText_XML_Type_Version, wxGBPosition(1, 0), wxDefaultSpan, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
@@ -282,6 +282,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     FlexGridSizer10->Add(TextCtrl_Xml_Media_File, 1, wxALL|wxEXPAND, 5);
     BitmapButton_Xml_Media_File = new wxBitmapButton(PanelInfo, ID_BITMAPBUTTON_Xml_Media_File, wxArtProvider::GetBitmapBundle("wxART_CDROM",wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON_Xml_Media_File"));
     BitmapButton_Xml_Media_File->Disable();
+    BitmapButton_Xml_Media_File->SetToolTip(_("Choose the media file"));
     FlexGridSizer10->Add(BitmapButton_Xml_Media_File, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     StaticText3 = new wxStaticText(PanelInfo, ID_STATICTEXT2, _("Pre:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     FlexGridSizer10->Add(StaticText3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
@@ -310,7 +311,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     FlexGridSizer10->Add(FlexGridSizer16, 1, wxLEFT, 5);
     FlexGridSizer4->Add(FlexGridSizer10, 1, wxALL|wxEXPAND, 5);
     FlexGridSizer6 = new wxFlexGridSizer(0, 4, 0, 0);
-    StaticText_Xml_Total_Length = new wxStaticText(PanelInfo, ID_STATICTEXT_Xml_Total_Length, _("Sequence Duration:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Xml_Total_Length"));
+    StaticText_Xml_Total_Length = new wxStaticText(PanelInfo, ID_STATICTEXT_Xml_Total_Length, _("Sequence Duration (seconds):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Xml_Total_Length"));
     FlexGridSizer6->Add(StaticText_Xml_Total_Length, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     TextCtrl_Xml_Seq_Duration = new wxTextCtrl(PanelInfo, ID_TEXTCTRL_Xml_Seq_Duration, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL_Xml_Seq_Duration"));
     TextCtrl_Xml_Seq_Duration->SetMinSize(wxDLG_UNIT(PanelInfo,wxSize(50,-1)));
@@ -320,6 +321,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     FlexGridSizer6->Add(Button_SetDefaultDuration, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     CheckBox_Overwrite_Tags = new wxCheckBox(PanelInfo, ID_CHECKBOX_Overwrite_Tags, _("Overwrite Media Tags"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_Overwrite_Tags"));
     CheckBox_Overwrite_Tags->SetValue(false);
+    CheckBox_Overwrite_Tags->SetToolTip(_("When you choose a media file, replace the song, artist and album with the ones stored in it"));
     FlexGridSizer6->Add(CheckBox_Overwrite_Tags, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     FlexGridSizer4->Add(FlexGridSizer6, 1, wxALL|wxEXPAND, 5);
     FlexGridSizer3 = new wxFlexGridSizer(0, 5, 0, 0);
@@ -329,6 +331,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     TextCtrl_SeqTiming->SetMinSize(wxDLG_UNIT(PanelInfo,wxSize(50,-1)));
     FlexGridSizer3->Add(TextCtrl_SeqTiming, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     BitmapButton_ModifyTiming = new wxBitmapButton(PanelInfo, ID_BITMAPBUTTON__ModifyTiming, wxArtProvider::GetBitmapBundle("wxART_INFORMATION",wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON__ModifyTiming"));
+    BitmapButton_ModifyTiming->SetToolTip(_("Change the frame interval"));
     FlexGridSizer3->Add(BitmapButton_ModifyTiming, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     Button_SetDefaultTiming = new wxButton(PanelInfo, ID_BUTTON_SetDefaultTiming, _("Set Default"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SetDefaultTiming"));
     Button_SetDefaultTiming->SetToolTip(_("Save current timing as the default for new sequences"));
@@ -529,6 +532,12 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 
     StaticText_Warning->SetForegroundColour(RedOrLightRed());
     StaticText_Warn_No_Media->SetForegroundColour(RedOrLightRed());
+    StaticText_Info->SetForegroundColour(CyanOrBlue());
+
+    // Below the row with the duration.
+    StaticText_DurationProblem = new wxStaticText(PanelInfo, wxID_ANY, " ");
+    StaticText_DurationProblem->SetForegroundColour(RedOrLightRed());
+    FlexGridSizer4->Insert(4, StaticText_DurationProblem, 0, wxLEFT | wxRIGHT | wxEXPAND, FromDIP(10));
 
     if (!wizard_active) {
         Panel_ManageMedia = new ManageMediaPanel(Notebook_Seq_Settings,
@@ -618,12 +627,15 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 
     xml_file->AcknowledgeConversion();
 
+    // A long path is cut in the middle, so it does not widen the window.
     StaticText_Filename->SetLabelText(xml_file->GetFullPath());
+    StaticText_Filename->SetToolTip(xml_file->GetFullPath());
+    StaticText_Filename->SetMinSize(wxSize(std::min(StaticText_Filename->GetBestSize().x, FromDIP(450)), -1));
     ProcessSequenceType();
 
     // Setup Grid
     Grid_Timing = new tmGrid(PanelTimings, ID_GRID_TIMING, wxDefaultPosition, wxDLG_UNIT(PanelTimings, wxSize(300, 100)), wxBORDER_SIMPLE, _T("ID_GRID_TIMING"));
-    FlexGridSizer_Timing_Grid->Add(Grid_Timing, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 15);
+    FlexGridSizer_Timing_Grid->Add(Grid_Timing, 1, wxALL | wxEXPAND, 5);
 
     FlexGridSizer8->Fit(PanelTimings);
     FlexGridSizer8->SetSizeHints(PanelTimings);
@@ -634,11 +646,11 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     Grid_Timing->GetSize().GetWidth();
     Grid_Timing->HideRowLabels();
 
-    Grid_Timing->SetColSize(0, 342);
-    Grid_Timing->SetColSize(1, 25);
+    Grid_Timing->SetColSize(0, FromDIP(342));
+    Grid_Timing->SetColSize(1, FromDIP(25));
     //wxGridCellButtonRenderer* btn1 = new wxGridCellButtonRenderer("");
     //Grid_Timing->SetCellRenderer(0,0, btn1);
-    Grid_Timing->SetColLabelValue(0, "Timing Grids");
+    Grid_Timing->SetColLabelValue(0, "Timing Tracks");
     Grid_Timing->SetColLabelValue(1, "");
     PopulateTimingGrid();
 
@@ -701,8 +713,10 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     x += w;
     _plog = new ConvertLogDialog(this, -1, wxPoint(x, y));
     _plog->Show(false);
-    SetEscapeId(Button_Cancel->GetId());
+    // Changes apply at once and there is no Cancel outside the wizard, so Escape means Done.
+    SetEscapeId(wizard_active ? Button_Cancel->GetId() : Button_Close->GetId());
     ValidateWindow();
+    Notebook_Seq_Settings->Bind(wxEVT_NOTEBOOK_PAGE_CHANGED, &SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged, this);
 
     // this is handles automation
     if (media != "") {
@@ -734,6 +748,8 @@ void SeqSettingsDialog::OnTextCtrl_Xml_Seq_DurationLoseFocus(wxFocusEvent& event
 
 SeqSettingsDialog::~SeqSettingsDialog()
 {
+    // GTK can report page changes while the notebook is being destroyed
+    Notebook_Seq_Settings->Unbind(wxEVT_NOTEBOOK_PAGE_CHANGED, &SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged, this);
     if (_plog != nullptr)
     {
         _plog->Show(false);
@@ -1024,6 +1040,10 @@ void SeqSettingsDialog::SetHash()
 
 void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& event)
 {
+    event.Skip();
+    if (event.GetEventObject() != Notebook_Seq_Settings) {
+        return; // from a notebook inside one of the pages
+    }
     SetHash();
     // Expand the media tree groups when the Media tab becomes visible.  We can't
     // do this during Populate() because GTK's FindNode() asserts if Expand() is
@@ -1389,6 +1409,10 @@ void SeqSettingsDialog::OnButton_Xml_Delete_TimingClick(wxCommandEvent& event)
     if( Grid_Timing->GetGridCursorCol() == 1 )
     {
         int row = Grid_Timing->GetGridCursorRow();
+        if (wxMessageBox(string_format("Delete the timing track \"%s\" and all its marks?", Grid_Timing->GetCellValue(row, 0)), "Delete Timing Track", wxYES_NO | wxICON_QUESTION, this) != wxYES)
+        {
+            return;
+        }
         wxArrayString timing_list;
         if( xml_file->GetSequenceLoaded() )
         {
@@ -1635,7 +1659,7 @@ void SeqSettingsDialog::UpdateDataLayer()
         {
             Button_Move_Up->Enable(true);
         }
-        else if( selected_branch_index < num_branches-1 )
+        if( selected_branch_index < num_branches-1 )
         {
             Button_Move_Down->Enable(true);
         }
@@ -1944,6 +1968,15 @@ void SeqSettingsDialog::OnBitmapButton_Wiz_MusicClick(wxCommandEvent& event)
     BitmapButton_Wiz_Effect->Hide();
     CheckBox_Overwrite_Tags->SetValue(true);
     MediaChooser();
+    if (TextCtrl_Xml_Media_File->GetValue().empty()) {
+        // Cancelled: stay on the choice of what to make.
+        BitmapButton_Wiz_Music->Show();
+        BitmapButton_Wiz_Anim->Show();
+        BitmapButton_Wiz_Effect->Show();
+        Panel_Wizard->Layout();
+        ValidateWindow();
+        return;
+    }
     WizardPage2();
     ValidateWindow();
 }
@@ -2001,7 +2034,9 @@ void SeqSettingsDialog::OnBitmapButton_CustomClick(wxCommandEvent& event)
 {
     CustomTimingDialog dialog(this);
 
-    dialog.ShowModal();
+    if (dialog.ShowModal() != wxID_OK) {
+        return;
+    }
 
     xml_file->SetSequenceTiming(dialog.GetTiming());
     if (xml_file->HasAudioMedia()) {
@@ -2184,20 +2219,16 @@ void SeqSettingsDialog::OnRenderModeChoiceSelect(wxCommandEvent& event)
 void SeqSettingsDialog::ValidateWindow()
 {
     bool ok = true;
+    wxString problem = " ";
     double duration = wxAtof(TextCtrl_Xml_Seq_Duration->GetValue());
     if (duration <= 0.0) {
         ok = false;
-        TextCtrl_Xml_Seq_Duration->SetBackgroundColour(*wxRED);
-        TextCtrl_Xml_Seq_Duration->SetHelpText("Sequence length is invalid.");
+        problem = "Enter a duration longer than 0 seconds.";
     }
     else if (duration > 3600.0) {
-        TextCtrl_Xml_Seq_Duration->SetBackgroundColour(xlColorToWxColour(xlORANGE));
-        TextCtrl_Xml_Seq_Duration->SetHelpText("Sequence is excessively long and may crash xLights.");
+        problem = "Longer than an hour: xLights can run out of memory and crash.";
     }
-    else {
-        TextCtrl_Xml_Seq_Duration->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-        TextCtrl_Xml_Seq_Duration->SetHelpText("");
-    }
+    StaticText_DurationProblem->SetLabelText(problem);
 
     if (Button_WizardDone != nullptr) Button_WizardDone->Enable(ok);
     Button_Close->Enable(ok);

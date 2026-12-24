@@ -2949,6 +2949,9 @@
     <ClInclude Include="..\src-ui-wx\sequencer\TimeLine.h">
       <Filter>sequencer</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-ui-wx\sequencer\TimingDialogLayout.h">
+      <Filter>sequencer</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\UndoManager.h">
       <Filter>render</Filter>
     </ClInclude>

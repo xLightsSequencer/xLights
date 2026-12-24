@@ -5,13 +5,14 @@
 		<centered>1</centered>
 		<pos_arg>1</pos_arg>
 		<size_arg>1</size_arg>
-		<style>wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX</style>
+		<style>wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX</style>
 		<object class="wxFlexGridSizer" variable="FlexGridSizer1" member="no">
 			<cols>1</cols>
 			<growablecols>0</growablecols>
+			<growablerows>2</growablerows>
 			<object class="sizeritem">
 				<object class="wxStaticText" name="ID_STATICTEXT1" variable="StaticText1" member="yes">
-					<label>This tool will read data (typically from a data layer) and generate &#x0A;a lyric phoneme track from that data. Typically this data would come &#x0A;from an old sequence which had 7 or 8 channel singing faces.&#x0A;&#x0A;Just as you would when setting up faces select as many nodes as you &#x0A;need to represent the face. If multiple phenomes light up the same &#x0A;nodes then only the first one will be used ... so choose wisely.&#x0A;&#x0A;WARNING: Your sequence must be rendered for this tool to work correctly.</label>
+					<label>Reads channel data, usually a data layer from an old sequence with a&#x0A;singing face of 7 or 8 channels, and makes a lyric track with its phonemes.&#x0A;&#x0A;For each mouth, choose the nodes that light up for it. When several mouths&#x0A;use the same nodes, only the first of them is used.&#x0A;&#x0A;Render the sequence first, because this reads the rendered data.</label>
 				</object>
 				<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 				<border>5</border>
@@ -23,7 +24,7 @@
 					<growablecols>1</growablecols>
 					<object class="sizeritem">
 						<object class="wxStaticText" name="ID_STATICTEXT3" variable="StaticText3" member="yes">
-							<label>Timing Name:</label>
+							<label>Track name</label>
 						</object>
 						<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 						<border>5</border>
@@ -39,7 +40,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxStaticText" name="ID_STATICTEXT2" variable="StaticText2" member="yes">
-							<label>First Channel (absolute):</label>
+							<label>First channel (absolute)</label>
 						</object>
 						<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 						<border>5</border>
@@ -64,6 +65,7 @@
 				<object class="wxFlexGridSizer" variable="FlexGridSizer4" member="no">
 					<cols>3</cols>
 					<growablecols>1</growablecols>
+					<growablerows>0</growablerows>
 					<object class="sizeritem">
 						<object class="wxPanel" name="ID_PANEL1" variable="Panel1" member="yes">
 							<size>36,0</size>
@@ -81,7 +83,7 @@
 							<labelcolwidth>150</labelcolwidth>
 							<defaultcolsize>250</defaultcolsize>
 							<collabels>
-								<item>Node Offsets From First Channel</item>
+								<item>Node offsets from first channel</item>
 							</collabels>
 							<rowlabels>
 								<item>Mouth - AI</item>
@@ -115,7 +117,7 @@
 					<growablecols>2</growablecols>
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON3" variable="Button_Save" member="yes">
-							<label>Save Mapping</label>
+							<label>Save Mapping...</label>
 							<handler function="OnButton_SaveClick" entry="EVT_BUTTON" />
 						</object>
 						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -124,7 +126,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON4" variable="Button_Load" member="yes">
-							<label>Load Mapping</label>
+							<label>Load Mapping...</label>
 							<handler function="OnButton_LoadClick" entry="EVT_BUTTON" />
 						</object>
 						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -138,7 +140,8 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON1" variable="Button_Ok" member="yes">
-							<label>Ok</label>
+							<label>Generate</label>
+							<default>1</default>
 							<handler function="OnButton_OkClick" entry="EVT_BUTTON" />
 						</object>
 						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>

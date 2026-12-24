@@ -9,61 +9,93 @@
  **************************************************************/
 
 #include "NewTimingDialog.h"
+#include "TimingDialogLayout.h"
 
-//(*InternalHeaders(NewTimingDialog)
-#include <wx/button.h>
 #include <wx/intl.h>
+#include <wx/panel.h>
 #include <wx/string.h>
-//*)
 
-//(*IdInit(NewTimingDialog)
-const long NewTimingDialog::ID_STATICTEXT1 = wxNewId();
-const long NewTimingDialog::ID_CHOICE_New_Fixed_Timing = wxNewId();
-//*)
+namespace {
+constexpr int DESCRIPTION_WIDTH = 340;
 
-BEGIN_EVENT_TABLE(NewTimingDialog,wxDialog)
-	//(*EventTable(NewTimingDialog)
-	//*)
-END_EVENT_TABLE()
-
-NewTimingDialog::NewTimingDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+wxString Describe(const wxString& type)
 {
-	//(*Initialize(NewTimingDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    if (type == "Empty") {
+        return _("A track without marks, for you to add them.");
+    }
+    if (type == "25ms" || type == "50ms" || type == "100ms") {
+        return wxString::Format(_("A mark every %d milliseconds."), wxAtoi(type));
+    }
+    if (type == "Metronome") {
+        return _("Marks at a steady interval that you choose.");
+    }
+    if (type == "Metronome w/ Tags") {
+        return _("Marks at a steady or random interval, with labels that repeat, such as 1, 2, 3, 4.");
+    }
+    if (type == "FPP Commands") {
+        return _("Each label is the name of a command preset that Falcon Player (FPP) runs at that mark.");
+    }
+    if (type == "FPP Effects") {
+        return _("Each label is the name of an effect that Falcon Player (FPP) runs at that mark.");
+    }
+    if (type == "Audio Onsets") {
+        return _("Marks where a new sound starts in the music, such as a drum hit or a note.");
+    }
+    if (type == "Audio Tempo") {
+        return _("A mark on every beat found in the music.");
+    }
+    if (type == "Audio Chords") {
+        return _("The chords found in the music.");
+    }
+    if (type == "AI Lyrics from Audio") {
+        return _("The words that an AI service hears in the music.");
+    }
+    if (type == "Download Queen Mary Vamp plugins for audio analysis") {
+        return _("Gets free plugins that find beats, bars, notes and more in the music.");
+    }
+    return _("Marks made by this Vamp audio analysis plugin.");
+}
+}
 
-	Create(parent, wxID_ANY, _("New Timing"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Select New Timing Interval:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Choice_New_Fixed_Timing = new wxChoice(this, ID_CHOICE_New_Fixed_Timing, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_New_Fixed_Timing"));
-	Choice_New_Fixed_Timing->Append(_("Empty"));
-	Choice_New_Fixed_Timing->Append(_("25ms"));
-	Choice_New_Fixed_Timing->SetSelection( Choice_New_Fixed_Timing->Append(_("50ms")) );
-	Choice_New_Fixed_Timing->Append(_("100ms"));
-	Choice_New_Fixed_Timing->Append(_("Metronome"));
-	Choice_New_Fixed_Timing->Append(_("Metronome w/ Tags"));
-	Choice_New_Fixed_Timing->Append(_("FPP Commands"));
-	Choice_New_Fixed_Timing->Append(_("FPP Effects"));
-	FlexGridSizer1->Add(Choice_New_Fixed_Timing, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-    StdDialogButtonSizer1->GetAffirmativeButton()->SetDefault();
-    SetEscapeId(wxID_CANCEL);
-    Choice_New_Fixed_Timing->SetStringSelection(_("Empty"));
+NewTimingDialog::NewTimingDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size) :
+    wxDialog(parent, id, _("Add Timing Track"), pos, size)
+{
+    auto* page = new wxPanel(this);
+    Choice_New_Fixed_Timing = new wxChoice(page, wxID_ANY);
+    // The callers compare these names and use some of them for the track.
+    Choice_New_Fixed_Timing->Append(_("Empty"));
+    Choice_New_Fixed_Timing->Append(_("25ms"));
+    Choice_New_Fixed_Timing->Append(_("50ms"));
+    Choice_New_Fixed_Timing->Append(_("100ms"));
+    Choice_New_Fixed_Timing->Append(_("Metronome"));
+    Choice_New_Fixed_Timing->Append(_("Metronome w/ Tags"));
+    Choice_New_Fixed_Timing->Append(_("FPP Commands"));
+    Choice_New_Fixed_Timing->Append(_("FPP Effects"));
+    Choice_New_Fixed_Timing->SetSelection(0);
+    // room for two lines, so the window keeps its size when the text changes
+    _description = TimingDialogLayout::NewHelpText(page, "\n", DESCRIPTION_WIDTH);
+    _description->SetMinSize(wxSize(FromDIP(DESCRIPTION_WIDTH), _description->GetBestSize().y));
+
+    PreferencesLayout layout(page);
+    TimingDialogLayout::AddGrowingRow(layout, _("Type"), Choice_New_Fixed_Timing);
+    // the callers add longer names, so its width must not stay as it is now
+    Choice_New_Fixed_Timing->SetMinSize(wxDefaultSize);
+    layout.AddWide(_description);
+    layout.Finish();
+    TimingDialogLayout::AddButtons(this, page);
+
+    Choice_New_Fixed_Timing->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { UpdateDescription(); });
+    UpdateDescription();
+    Choice_New_Fixed_Timing->SetFocus();
 }
 
 NewTimingDialog::~NewTimingDialog()
 {
-	//(*Destroy(NewTimingDialog)
-	//*)
+}
+
+void NewTimingDialog::UpdateDescription()
+{
+    TimingDialogLayout::SetWrappedText(_description, Describe(GetTiming()), DESCRIPTION_WIDTH);
 }
 
 void NewTimingDialog::RemoveChoice(const wxString selection)

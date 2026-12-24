@@ -34,6 +34,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder, then one page per topic
                                  (media folders, backup, rendering, FSEQ files, automation and more) (#7721)
     -bug (ryanbuzzanca)          iPad - The MCP address in the Automation settings had a comma in the port number
+    -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
+                                 long names, and sizes that suit small screens and display scaling
+    -enh (ryanbuzzanca)          Song region colors can be chosen with the keyboard and are named
+    -bug (ryanbuzzanca)          Windows: Import Lyrics counted a long line that wrapped as two phrases
+    -bug (ryanbuzzanca)          User lyric dictionary: the preview of Copy From left out the first phoneme of each word, and deleting
+                                 several rows at once removed the wrong ones
+    -bug (ryanbuzzanca)          Import Notes: the MIDI track could change to another one, a label file with one note was refused,
+                                 and .xml files were not listed
+    -bug (ryanbuzzanca)          Vamp plugins: list settings that do not start at 0 sent the wrong value, and small settings were
+                                 rounded to 0.1
+    -bug (ryanbuzzanca)          Sequence Settings: a data layer between two others could not be moved down, and canceling the
+                                 custom frame interval or the audio file in the new sequence wizard went on anyway
+    -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -bug (dkulp)                 iPad - A base show folder picked together with a new show folder was lost, and Update From Base
                                  Now could merge into the open show while another one was selected
     -bug (dkulp)                 Preferences, Output: saving cleared Force Local IP while its network adapter was unplugged

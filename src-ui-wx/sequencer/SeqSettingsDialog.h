@@ -134,6 +134,7 @@ class SeqSettingsDialog: public wxDialog
 		//*)
 
 		tmGrid* Grid_Timing;
+		wxStaticText* StaticText_DurationProblem;
 		wxPanel* Panel_Wizard;
         wxGridBagSizer* GridBagSizerWizard;
         wxGridSizer* GridSizerWizButtons;
