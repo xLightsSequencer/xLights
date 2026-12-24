@@ -275,10 +275,14 @@ private:
     void UpdateSelectionRectangle();
     void RestoreAdditiveDragBaseSelection();
     void DropMarquee();
+    void FinishMarqueeOnIdle();
+    void OnMarqueeIdle(wxIdleEvent& event);
     int SelectEffectsInCellRange();
     void UpdateSelectedEffects();
     Effect* FindFirstSelectedEffect() const;
     void ShowSelectedEffect(Effect* effect);
+    int VisibleRowToRow(int visibleRow) const;
+    void RaiseSelectedRowChanged(Element* element);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
     void RaisePlayModelEffect(Element* element, Effect* effect,bool renderEffect) const;
@@ -351,7 +355,7 @@ private:
     wxWindow* mParent;
     TimeLine* mTimeline;
 
-    int mSelectedRow;
+    int mSelectedRow; // index into the full row list, not the visible rows; -1 for none
     Effect* mSelectedEffect;
     std::string mBreakdownLanguage;
     unsigned int mSelectedEffectCheckedChangeCount = 0;
@@ -392,6 +396,7 @@ private:
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
     unsigned int mAdditiveDragBaseChangeCount = 0;
     bool mMarqueeActive = false;       // a marquee drag has cleared the panels
+    bool mMarqueeIdleBound = false;    // waiting for a dialog to close before loading the panels
     Effect* mMarqueePrimary = nullptr; // what the panels will show when the drag ends; may be stale
     int mDragStartRow;
     int mDragStartX;
