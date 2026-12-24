@@ -16,6 +16,7 @@
 #include <wx/choice.h>
 #include <wx/display.h>
 #include <wx/intl.h>
+#include <wx/listctrl.h>
 #include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/srchctrl.h>
@@ -28,7 +29,6 @@
 #include "effects/RenderableEffect.h"
 #include "xLightsMain.h"
 #include "shared/utils/wxUtilities.h"
-#include "shared/utils/xlListCtrl.h"
 
 namespace {
     enum Column { COL_ACTION, COL_SHORTCUT, COL_WHERE };
@@ -236,7 +236,7 @@ KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* 
 }
 
 void KeyBindingEditDialog::CreateList() {
-    ListCtrl_Bindings = new xlListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(480, 120)), wxLC_REPORT | wxLC_SINGLE_SEL);
+    ListCtrl_Bindings = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(480, 120)), wxLC_REPORT | wxLC_SINGLE_SEL);
     ListCtrl_Bindings->AppendColumn(_("Action"), wxLIST_FORMAT_LEFT, FromDIP(240));
     ListCtrl_Bindings->AppendColumn(_("Shortcut"), wxLIST_FORMAT_LEFT, FromDIP(170));
     ListCtrl_Bindings->AppendColumn(_("Works In"), wxLIST_FORMAT_LEFT, FromDIP(90));

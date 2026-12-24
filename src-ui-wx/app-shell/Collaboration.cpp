@@ -44,7 +44,6 @@
 #include "xLightsApp.h"
 #include "layout/LayoutPanel.h"
 #include "preferences/PreferencesLayout.h"
-#include "shared/utils/xlListCtrl.h"
 #include "models/BaseObject.h"
 #include "models/Model.h"
 #include "models/SubModel.h"
@@ -337,7 +336,7 @@ public:
         sizer->Add(_code, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, margin);
         _addresses = new wxStaticText(this, wxID_ANY, wxEmptyString);
         sizer->Add(_addresses, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
-        _people = new xlListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 140)), wxLC_REPORT | wxLC_SINGLE_SEL);
+        _people = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 140)), wxLC_REPORT | wxLC_SINGLE_SEL);
         _people->AppendColumn("Name", wxLIST_FORMAT_LEFT, FromDIP(180));
         _people->AppendColumn("Device", wxLIST_FORMAT_LEFT, FromDIP(90));
         _people->AppendColumn("Role", wxLIST_FORMAT_LEFT, FromDIP(70));

@@ -1839,7 +1839,6 @@
 		<Unit filename="../src-ui-wx/shared/utils/wxUtilities.cpp" />
 		<Unit filename="../src-ui-wx/shared/utils/wxUtilities.h" />
 		<Unit filename="../src-ui-wx/shared/utils/wxFilterQuery.h" />
-		<Unit filename="../src-ui-wx/shared/utils/xlListCtrl.h" />
 		<Unit filename="../src-ui-wx/shared/utils/xlDisplayInfo.cpp" />
 		<Unit filename="../src-ui-wx/shared/utils/xlDisplayInfo.h" />
 		<Unit filename="../src-core/utils/GitUtils.cpp" />

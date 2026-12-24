@@ -14,7 +14,6 @@
 #include "render/EffectSymbolManager.h"
 #include "render/Effect.h"
 #include "render/SequenceElementCommands.h"
-#include "shared/utils/xlListCtrl.h"
 
 #include <wx/sizer.h>
 #include <wx/button.h>
@@ -54,7 +53,7 @@ EffectSymbolDialog::EffectSymbolDialog(wxWindow* parent, SequenceElements* seque
     mainSizer->Add(help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
     // Create list control
-    m_symbolList = new xlListCtrl(this, ID_SYMBOL_LIST, wxDefaultPosition, FromDIP(wxSize(400, 140)),
+    m_symbolList = new wxListCtrl(this, ID_SYMBOL_LIST, wxDefaultPosition, FromDIP(wxSize(400, 140)),
                                   wxLC_REPORT | wxLC_SINGLE_SEL);
     m_symbolList->InsertColumn(0, "Symbol Name", wxLIST_FORMAT_LEFT, FromDIP(180));
     m_symbolList->InsertColumn(1, "Effect Type", wxLIST_FORMAT_LEFT, FromDIP(120));
