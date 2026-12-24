@@ -253,8 +253,9 @@ void xLightsFrame::CreateSequencer()
     m_mgr->Update();
 
     // Snapshot the arrangement the AddPane calls above just built, before any
-    // saved perspective touches it.  This is what "Reset to Defaults" restores,
-    // so it can never drift out of step with the panes actually created here.
+    // saved perspective touches it.  This is what "Reset to Defaults" restores
+    // (with the sizes from DefaultSequencerPerspective), so it can never drift
+    // out of step with the panes actually created here.
     _defaultSequencerPerspective = m_mgr->SavePerspective();
 
     spdlog::debug("CreateSequencer: Resizing everything.");
@@ -266,6 +267,29 @@ void xLightsFrame::CreateSequencer()
 #endif
 }
 
+static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+{
+    const wxString key = wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row);
+    const size_t start = perspective.find(key);
+    if (start == wxString::npos) return;
+    const size_t value = start + key.length();
+    perspective.replace(value, perspective.find('|', value) - value, wxString::Format("%d", size));
+}
+
+wxString xLightsFrame::DefaultSequencerPerspective() const
+{
+    // The snapshot was taken before the window got its saved or maximized size,
+    // and wxAUI keeps the dock sizes it worked out then, limited to a share of
+    // that small window.  So work out these two from the window as it is now.
+    const wxSize window = GetClientSize();
+    wxString perspective = _defaultSequencerPerspective;
+    // Color, Layer Blending and Layer Settings
+    ReplaceDockSize(perspective, wxAUI_DOCK_TOP, 0, 0, std::clamp(window.y * 18 / 100, FromDIP(110), FromDIP(200)));
+    // Effect Settings
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, std::clamp(window.x * 27 / 100, FromDIP(200), FromDIP(360)));
+    return perspective;
+}
+
 void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
 {
     // Both tabs get reset, not just the one that happens to be in front -- a
@@ -275,7 +299,7 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
     }
 
     if (m_mgr != nullptr && !_defaultSequencerPerspective.empty()) {
-        m_mgr->LoadPerspective(_defaultSequencerPerspective, false);
+        m_mgr->LoadPerspective(DefaultSequencerPerspective(), false);
         m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
         m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
         m_mgr->GetPane("DisplayElements").MaximizeButton(true);
@@ -348,6 +372,15 @@ void xLightsFrame::InitSequencer()
         return;
     }
 
+    if (_newDefaultPerspective && mCurrentPerpective != nullptr) {
+        // The window may have been resized or maximized since the show was loaded.
+        mCurrentPerpective->settings = BuildPerspectiveSettings(DefaultSequencerPerspective()).ToStdString();
+    }
+    _newDefaultPerspective = false;
+    if (mCurrentPerpective != nullptr) {
+        _sequencerArranged = true;
+    }
+
     // if we have a saved perspective on this machine then make that the current one
     if (_autoSavePerspecive) {
         auto* config = GetXLightsConfig();
@@ -392,11 +425,12 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
     
 
     mCurrentPerpective = nullptr;
+    _newDefaultPerspective = _perspectives.empty() && !_sequencerArranged;
     if (_perspectives.empty()) {
         _currentPerspectiveName = "Default Perspective";
         Perspective pv;
         pv.name = "Default Perspective";
-        wxString perspective = BuildPerspectiveSettings();
+        wxString perspective = BuildPerspectiveSettings(_newDefaultPerspective ? DefaultSequencerPerspective() : SaveSequencerPerspective());
         pv.settings = perspective.ToStdString();
         pv.version = "3.0";
         CapturePerspectiveViewSettings(pv);
@@ -1331,6 +1365,10 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     EffectsPanel1->EffectChoicebook->SetSize(s);
     EffectsPanel1->EffectChoicebook->SetMinSize(s);
     EffectsPanel1->EffectChoicebook->SetMaxSize(s);
+
+    // TopEffectsPanel::OnResize does not skip the size event, so nothing else
+    // places the row of buttons again once the panel has its real size.
+    effectsPnl->Layout();
 
     EffectsPanel1->Refresh();
     EffectsPanel1->EffectChoicebook->Refresh();
@@ -3832,7 +3870,11 @@ wxString xLightsFrame::SaveSequencerPerspective()
 
 wxString xLightsFrame::BuildPerspectiveSettings()
 {
-    wxString sequencer = SaveSequencerPerspective();
+    return BuildPerspectiveSettings(SaveSequencerPerspective());
+}
+
+wxString xLightsFrame::BuildPerspectiveSettings(wxString sequencer)
+{
     wxString layout = layoutPanel != nullptr ? layoutPanel->GetLayoutPerspective() : wxString();
     if (layout.empty()) {
         return sequencer;

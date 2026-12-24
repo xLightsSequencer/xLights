@@ -1999,6 +1999,10 @@ public:
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // The current show's "Default Perspective" was just created and has not been shown yet.
+    bool _newDefaultPerspective = false;
+    // Set once a perspective was applied to the Sequencer tab in this session.
+    bool _sequencerArranged = false;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2373,7 +2377,9 @@ private:
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
+    wxString DefaultSequencerPerspective() const;
     wxString BuildPerspectiveSettings();
+    wxString BuildPerspectiveSettings(wxString sequencer);
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();
     void CheckForValidModels() override;
