@@ -9,6 +9,7 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "controllers/ControllerUploadData.h"
 #include "diagnostics/SequenceChecker.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -427,28 +428,85 @@ TEST_CASE("Controller checks list unused channels beside a model with several st
           std::vector<std::string>{ "WARN: Gap in models on pixel port 2 channel 300 to 1001." });
 }
 
+TEST_CASE("Controller checks list unused channels between strings with their own start channels", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 5);
+    SECTION("nothing uses the gap") {
+        show.Pixels("M", 1, 50, 1, "", "ws2811", 2, "Advanced=\"1\" String1=\"1\" String2=\"2001\"");
+        show.Pixels("Star", 1, 50, 1001);
+        REQUIRE(show.mm["M"]->GetLastChannel() + 1 == 2150);
+        CHECK(VendorIssues(show, Issue::WARNING) ==
+              std::vector<std::string>{ "WARN: Gap in models on pixel port 1 channel 150 to 1001." });
+    }
+    SECTION("another model and the second string use it") {
+        show.Pixels("M", 1, 50, 1, "", "ws2811", 2, "Advanced=\"1\" String1=\"1\" String2=\"301\"");
+        show.Pixels("Between", 3, 50, 151);
+        show.Pixels("Star", 1, 50, 451);
+        CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
+    }
+}
+
+TEST_CASE("Port checks work out the used channels once, and only for a gap that can warn", "[diagnostics][checksequence][controllerwarnings]") {
+    auto check = [](VendorShow& show, UDControllerPort* port, bool pixel, UDControllerPort::ChannelRanges* used) {
+        std::string res;
+        port->Check(show.ctl, pixel, show.ctl->GetControllerCaps(), res, used);
+        return res;
+    };
+    UDControllerPort::ChannelRanges used;
+    SECTION("virtual strings") {
+        VendorShow show("Falcon", "F16V4", kVariant, 4);
+        show.Pixels("A", 1, 10, 1);
+        show.Pixels("B", 1, 10, 61);
+        show.Pixels("Single", 2, 10, 91);
+        UDController cud(show.ctl, &show.om, &show.mm, false);
+        CHECK(check(show, cud.GetControllerPixelPort(2), true, &used).empty());
+        CHECK(used.empty());
+        std::string const warning = "WARN: Gap in models on pixel port 1 channel 30 to 61.\n";
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, nullptr) == warning);
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, &used) == warning);
+        CHECK(used == UDControllerPort::ChannelRanges{ { 1, 30 }, { 61, 90 }, { 91, 120 } });
+        used = { { 1, 120 } };
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, &used).empty()); // read, not worked out again
+    }
+    SECTION("serial port") {
+        VendorShow show("Falcon", "F16V4", kVariant, 4);
+        show.Serial("A", 1, 10, 1);
+        show.Serial("B", 1, 10, 31);
+        UDController cud(show.ctl, &show.om, &show.mm, false);
+        REQUIRE(cud.GetControllerSerialPort(1)->GetModelCount() == 2);
+        CHECK(check(show, cud.GetControllerSerialPort(1), false, &used).empty());
+        CHECK(used.empty());
+    }
+}
+
+namespace {
+
+// Another entry for the same kind of board, with two universes.
+ControllerEthernet* AddEntry(VendorShow& show, const std::string& name, const std::string& ip, int universe) {
+    auto* c = new ControllerEthernet(&show.om);
+    c->SetName(name);
+    c->SetFullxLightsControl(false);
+    c->SetAutoLayout(false);
+    c->SetProtocol(OUTPUT_E131);
+    c->SetIP(ip);
+    c->AddOutput();
+    for (auto* o : c->GetOutputs()) {
+        o->SetUniverse(universe++);
+        o->SetChannels(510);
+    }
+    c->SetVendor("Falcon");
+    c->SetModel("F16V4");
+    c->SetVariant(kVariant);
+    show.om.AddController(c);
+    show.om.SomethingChanged();
+    return c;
+}
+
+} // namespace
+
 TEST_CASE("Controller checks accept a model across two entries with one IP address", "[diagnostics][checksequence][controllerwarnings]") {
     VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, "192.168.1.50"); // channels 1-1020
-    auto add = [&](const std::string& name, const std::string& ip, int universe) {
-        auto* c = new ControllerEthernet(&show.om);
-        c->SetName(name);
-        c->SetFullxLightsControl(false);
-        c->SetAutoLayout(false);
-        c->SetProtocol(OUTPUT_E131);
-        c->SetIP(ip);
-        c->AddOutput();
-        for (auto* o : c->GetOutputs()) {
-            o->SetUniverse(universe++);
-            o->SetChannels(510);
-        }
-        c->SetVendor("Falcon");
-        c->SetModel("F16V4");
-        c->SetVariant(kVariant);
-        show.om.AddController(c);
-        show.om.SomethingChanged();
-    };
-    add("Ctl2", "192.168.1.50", 3); // channels 1021-2040
-    add("Other", "192.168.1.51", 5); // channels 2041-3060
+    AddEntry(show, "Ctl2", "192.168.1.50", 3); // channels 1021-2040
+    AddEntry(show, "Other", "192.168.1.51", 5); // channels 2041-3060
     show.Pixels("Matrix", 1, 85, 1, "", "ws2811", 8); // channels 1-2040
     CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
 
@@ -457,4 +515,24 @@ TEST_CASE("Controller checks accept a model across two entries with one IP addre
     auto const warnings = VendorIssues(show, Issue::WARNING);
     CHECK(std::count(warnings.begin(), warnings.end(), "WARN: Model Over uses channels not being sent to this controller.") > 0);
     CHECK(std::count_if(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("Matrix") != std::string::npos; }) == 0);
+}
+
+TEST_CASE("Controller checks list a model that runs on into an entry that is not the same controller", "[diagnostics][checksequence][controllerwarnings]") {
+    // the model starts on Ctl, channels 1-1020, and ends on Ctl2, channels 1021-2040
+    auto warnings = [](const std::string& ip, bool active) {
+        VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, ip);
+        auto* second = AddEntry(show, "Ctl2", ip, 3);
+        second->SetActive(active ? "Active" : "Inactive");
+        REQUIRE(show.ctl->GetIP() == ip);
+        REQUIRE(second->GetIP() == ip);
+        show.Pixels("Over", 1, 300, 511);
+        std::string res;
+        UDController(show.ctl, &show.om, &show.mm, false).Check(show.ctl->GetControllerCaps(), res);
+        return res;
+    };
+    std::string const warning = "WARN: Model Over uses channels not being sent to this controller.\n";
+    CHECK(warnings("192.168.1.50", true).empty());
+    SECTION("multicast") { CHECK(warnings("MULTICAST", true) == warning); }
+    SECTION("no IP address") { CHECK(warnings("", true) == warning); }
+    SECTION("inactive") { CHECK(warnings("192.168.1.50", false) == warning); }
 }

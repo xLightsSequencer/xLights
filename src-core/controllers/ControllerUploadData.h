@@ -208,6 +208,8 @@ class UDControllerPort
 
 	public:
 
+    using ChannelRanges = std::vector<std::pair<int32_t, int32_t>>; // first and last channel
+
     #pragma region Constructors and Destructors
     UDControllerPort(const std::string& type, int port, const std::string& protocol = "") { _type = type; _protocol = protocol; _port = port; _valid = true; _invalidReason = ""; }
 	~UDControllerPort();
@@ -317,7 +319,8 @@ class UDControllerPort
     void SetPackedStrings(bool packed) { _packedStrings = packed; }
 
     void Dump() const;
-    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res) const;
+    // used: the channels models use, filled in on first need. Pass the same one when checking several ports of a show, it is slow to work out
+    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* used = nullptr) const;
     [[nodiscard]] std::vector<std::string> ExportAsCSV(ExportSettings::SETTINGS const& settings, float brightness) const;
     [[nodiscard]] std::string ExportAsJSON() const;
 #pragma endregion

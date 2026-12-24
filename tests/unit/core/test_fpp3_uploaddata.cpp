@@ -796,6 +796,19 @@ TEST_CASE("UDController Check puts every message on its own line", "[fpp3][uploa
     }
 }
 
+TEST_CASE("Port check ignores gaps and does not look up used channels with a universe per string", "[fpp3][uploaddata][check]") {
+    RuleShow s("Banked");
+    s.OnPort("A", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("B", "ws2811", 1, 2, "!Ctl:20");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    UDControllerPort::ChannelRanges used;
+    std::string res;
+    CHECK(cud.GetControllerPixelPort(1)->Check(s.ctl, true, s.Caps(), res, &used));
+    CHECK(res.empty());
+    CHECK(used.empty());
+}
+
 TEST_CASE("UDController Check gap warning on a smart remote", "[fpp3][uploaddata][check]") {
     RuleShow s("Smart");
     s.OnPort("A", "ws2811", 1, 2, "!Ctl:1", "SmartRemote=\"1\"");

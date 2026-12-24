@@ -20450,7 +20450,8 @@ static NSString* PortDisplayName(const std::string& type, int portNum) {
 static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
                                            Controller* controller,
                                            const ControllerCaps* caps,
-                                           bool isPixel) {
+                                           bool isPixel,
+                                           UDControllerPort::ChannelRanges* used = nullptr) {
     if (!port) return @{};
     const std::string type = port->GetType();
     NSMutableArray<NSDictionary*>* modelEntries = [NSMutableArray array];
@@ -20467,7 +20468,7 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     bool valid = true;
     std::string reason;
     if (port->GetModelCount() > 0 && caps) {
-        valid = port->Check(controller, isPixel, caps, reason);
+        valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
     if (type == "Serial" && caps != nullptr) {
@@ -20549,9 +20550,10 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int capsSerial = caps ? caps->GetMaxSerialPort() : 0;
     const int hiPixel  = std::max(capsPixel,  cud.GetMaxPixelPort());
     const int hiSerial = std::max(capsSerial, cud.GetMaxSerialPort());
+    UDControllerPort::ChannelRanges used;
     for (int p = 1; p <= hiPixel; ++p) {
         if (cud.HasPixelPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"pixel", p, "Pixel")];
         }
