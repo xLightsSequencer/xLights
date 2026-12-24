@@ -17,6 +17,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
     -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
                                  be orthographic from any side (viewFrom, projection), and renders that left models out say so
+    -enh (dkulp)                 Automation and MCP: controllers can be added, changed, renamed, reordered and deleted, and
+                                 describeModelType explains groups, colour wheel and CMYW fixtures, fixed DMX channels and
+                                 superstring colours
+    -bug (dkulp)                 DMX moving heads: color type Unused was not saved and came back as RGBW, and crashed xLights
+                                 with the Bars styles
+    -bug (dkulp)                 Serial controllers: changing the vendor from FPP to another one left the FPP's address in the
+                                 port and kept sending to the FPP until the show was reloaded
+    -bug (dkulp)                 Merging show files: a start channel with a space before the controller name didn't follow a
+                                 renamed controller
     -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
     -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
                                  pages, and Check Sequence options are explained without hovering (#7721)

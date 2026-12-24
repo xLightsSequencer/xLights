@@ -1195,6 +1195,34 @@ in a session limited to some rows)
     while effects in the open sequence use it, unless force is true (those effects then show nothing
     until changed).
 
+    Controllers. listControllerTypes {type, vendor} lists what can be added: type "Ethernet" (default),
+    "Serial" or "Null". Without a vendor it gives every vendor with its models, and the protocols a
+    controller without a vendor can use; with one, each model's variants with their protocols, the
+    preferred one, port counts and limits, smart remotes, whether models can be auto laid out and the
+    configuration uploaded, and extra properties.
+    getControllerSettings {names} gives each controller's type, position (its place in the list, which
+    decides channel order), channels, the protocols it can use and settings: only those that apply to
+    it, in the form setControllers takes.
+    addControllers {controllers:[{type, position, settings}]}, setControllers {changes:[{controller,
+    position, settings}]} and deleteControllers {names} are one layout undo step each, all or nothing.
+    settings are name, description, vendor, model, variant, protocol, ip ("MULTICAST" for E131
+    multicast), fppProxy, forceLocalIP, priority, id, universe, universes, channels (in each universe
+    for E131, ArtNet, KINET and OPC, else the total), universePerString, kinetVersion,
+    channelsPerPacket, keepChannelNumbers, active ("Active", "Inactive" or "xLights Only"), autoLayout,
+    autoSize, autoUpload, fullxLightsControl, defaultBrightness, defaultGamma, monitor,
+    suppressDuplicates, port, speed, prefix, postfix and extraProperties. One that doesn't apply to the
+    controller is refused. Choosing a vendor with a single model picks it, and a model picks its first
+    variant and, with autoLayout on, its preferred protocol, unless they are given. A protocol change
+    renumbers or splits universes the new protocol can't have, with a warning. New controllers have
+    autoLayout and autoSize on, so their channel count follows the models setModelWiring puts on them;
+    universes, and channels where they are the total, can only be set with autoSize false. On a model
+    that supports universePerString, auto size also decides channels, and universe unless
+    universePerString is on.
+    settings.name renames a controller: models wired to it and "!controller:n" start channels follow,
+    as "#ip:universe:n" ones do when the ip changes. Deleting one moves its models to "No Controller"
+    (modelsUnwired). The reply has the resulting settings, and warnings such as a missing ip or two
+    controllers sharing one. Nothing is sent to the controllers themselves.
+
     Wiring. getModelWiring {models, onlyProblems, overlapsDetail, controllers} lists each model's
     controller ("" = use start channel, "No Controller", or a controller name), protocol, port,
     smartRemote (1 = A), smartRemoteType, chainAfter (the model before it on the port, "" = first on

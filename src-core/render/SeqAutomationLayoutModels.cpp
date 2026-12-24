@@ -310,7 +310,18 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
         nlohmann::json common = nlohmann::json::array();
         for (const auto& a : CommonModelAttributes()) common.push_back(AttrToJson(a, {}));
         body["common"] = common;
-        body["msg"] = "Pass a type for that type's attributes, location and notes; 'common' are the attributes every type has.";
+        body["msg"] = "Pass a type for that type's attributes, location and notes; 'common' are the attributes every type has. Type \"ModelGroup\" describes groups (setGroup's attributes).";
+        return Ok(body);
+    }
+    if (type == "ModelGroup") {
+        // What setGroup starts a new group with.
+        const std::map<std::string, std::string> defaults = { { "LayoutGroup", "Default" }, { "GridSize", "400" }, { "layout", "minimalGrid" }, { "DefaultCamera", "2D" } };
+        nlohmann::json attrs = nlohmann::json::array();
+        for (const auto& a : GroupAttributes()) attrs.push_back(AttrToJson(a, defaults));
+        body["type"] = type;
+        body["description"] = "A group of models, submodels and other groups that effects can be put on as one.";
+        body["attributes"] = attrs;
+        body["msg"] = "Make and edit groups with setGroup (members, layoutGroup and these attributes). A group has no channels, wiring or location of its own.";
         return Ok(body);
     }
     const ModelTypeInfo* info = nullptr;
@@ -768,7 +779,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                     "every type has (string type, pixel style, start channel...). Without a type, lists the types and the common "
                     "attributes.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
-                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Tree\" or \"DmxColdSpark\"."}}})"),
+                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Tree\" or \"DmxColdSpark\"; \"ModelGroup\" for groups."}}})"),
                     &CmdDescribeModelType, false, false, false });
 
     SeqAutomationCommand add{ "addModel",
@@ -831,7 +842,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "addMembers":{"type":"array","items":{"type":"string"}},
                         "removeMembers":{"type":"array","items":{"type":"string"}},
                         "layoutGroup":{"type":"string","description":"The layout preview group."},
-                        "attributes":{"type":"object","description":"Other group attributes (see getLayoutRecord); null removes one."},
+                        "attributes":{"type":"object","description":"Other group attributes (describeModelType with type \"ModelGroup\" explains them); null removes one."},
                         "label":{"type":"string"}},"required":["name"]})"),
                                 &CmdSetGroup, true, false, false };
     group.layout = true;

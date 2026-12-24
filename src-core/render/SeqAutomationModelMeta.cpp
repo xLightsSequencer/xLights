@@ -162,6 +162,7 @@ List BuildCommon() {
         Str("LayoutGroup", "Preview", "The layout preview (layout group) the model is drawn in; \"Default\" is the house preview, \"All Previews\" shows it in all of them.").Sec("common"),
         Str("Description", "Description", "Free text kept with the model.").Opt().Sec("common"),
         Col("TagColour", "Tag Colour", "A colour for the model in the model list (#rrggbb).").Opt().Sec("common"),
+        Col("SuperStringColour0", "Superstring Colour 1", "With string type Superstring, each node has one channel per colour; this is the first channel's colour (#rrggbb). SuperStringColour1, SuperStringColour2... are the next ones, without gaps; how many there are is the channels per node.").Opt().Sec("common"),
         Str("ModelChain", "Model Chain", "\">OtherModel\": this model's lights are wired on from the end of that model (for controllers that chain).").Opt().Sec("common"),
         Str("ShadowModelFor", "Shadow Model For", "The name of a model this one stands in for (it shows the other's effects without owning channels).").Opt().Sec("common"),
         Str("MotionParent", "Motion Parent", "A DMX model whose motion this model follows.").Opt().Sec("common"),
@@ -504,17 +505,45 @@ const char* const kDmxBoxNote =
     "A boxed location: center is the middle of the model's box; size is the box in world units. ";
 
 void DmxCommon(List& l) {
-    Add(l, { Dir("Unused by DMX models."), Side("Unused by DMX models.") });
+    Add(l, { Dir("Unused by DMX models."), Side("Unused by DMX models."),
+             Int("DmxPresetChannel0", "Fixed Channel 1 DMX Channel", "A channel (1-based within the model) held at a fixed value whenever pixel effects drive the model, e.g. a mode or lamp-on channel. Up to 25, without gaps: DmxPresetChannel1 / DmxPresetValue1 / DmxPresetDesc1 are the second...").Range(1, 512).Opt(),
+             Int("DmxPresetValue0", "Fixed Channel 1 DMX Value", "The value DmxPresetChannel0 is held at. Both are needed; 0 leaves the channel alone, except on a light bar, which holds it at 0.").Range(0, 255).Opt(),
+             Str("DmxPresetDesc0", "Fixed Channel 1 Description", "What the fixed channel is for.").Opt() });
 }
 
-void DmxColor(List& l, bool wheelOrCmy) {
-    (void)wheelOrCmy;
-    Add(l, { Enum("DmxColorType", "Color Type", "How colour is driven: RGBW channels, a colour wheel, CMYW channels or none.",
-                  { { "0", "RGBW" }, { "1", "Color Wheel" }, { "2", "CMYW" }, { "3", "Unused" } }),
-             Int("DmxRedChannel", "Red Channel", "DMX channel (1-based within the model) that carries red; 0 for none.").Range(0, 512),
-             Int("DmxGreenChannel", "Green Channel", "Channel for green; 0 for none.").Range(0, 512),
-             Int("DmxBlueChannel", "Blue Channel", "Channel for blue; 0 for none.").Range(0, 512),
-             Int("DmxWhiteChannel", "White Channel", "Channel for white; 0 for none.").Range(0, 512) });
+// Only the moving heads read their colour type back (chooseType); the others
+// are always RGBW. A record only holds its own colour type's attributes and a
+// default model is RGBW, so the other types' are optional.
+void DmxColor(List& l, bool chooseType) {
+    if (chooseType) {
+        Add(l, { Enum("DmxColorType", "Color Type", "How colour is driven: RGBW channels (DmxRedChannel...), a colour wheel (DmxColorWheel...), CMYW channels (DmxCyanChannel...) or none. Set the attributes of the type chosen in the same call.",
+                      { { "0", "RGBW" }, { "1", "Color Wheel" }, { "2", "CMYW" }, { "3", "Unused" } }) });
+    } else {
+        Add(l, { Enum("DmxColorType", "Color Type", "Always RGBW for this type. Only the moving heads can have a colour wheel or CMYW.", { { "0", "RGBW" } }) });
+    }
+    Add(l, { Int("DmxRedChannel", "Red Channel", "RGBW: DMX channel (1-based within the model) that carries red; 0 for none.").Range(0, 512),
+             Int("DmxGreenChannel", "Green Channel", "RGBW: channel for green; 0 for none.").Range(0, 512),
+             Int("DmxBlueChannel", "Blue Channel", "RGBW: channel for blue; 0 for none.").Range(0, 512),
+             Int("DmxWhiteChannel", "White Channel", "RGBW and CMYW: channel for white; 0 for none.").Range(0, 512) });
+    for (const char* c : { "Red", "Green", "Blue", "White" }) {
+        const std::string n = c;
+        Add(l, { Int(("Dmx" + n + "Brightness").c_str(), ("PWM " + n + " Brightness").c_str(), ("RGBW on a controller's PWM ports: brightness of " + n + " in percent (100 when absent).").c_str()).Range(0, 200).Unit("%").Opt(),
+                 Flt(("Dmx" + n + "Gamma").c_str(), ("PWM " + n + " Gamma").c_str(), ("RGBW on a controller's PWM ports: gamma of " + n + " (1 when absent).").c_str()).Range(0.1, 5).Opt() });
+    }
+    if (!chooseType) return;
+    Add(l, { Int("DmxCyanChannel", "Cyan Channel", "CMYW: channel for cyan; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxMagentaChannel", "Magenta Channel", "CMYW: channel for magenta; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxYellowChannel", "Yellow Channel", "CMYW: channel for yellow; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxColorWheelChannel", "Color Wheel Channel", "Color wheel: the channel (1-based) that turns the wheel; 0 for none.").Range(0, 512).Opt(),
+             Int("DmxDimmerChannel", "Color Wheel Dimmer Channel", "Color wheel: a dimmer channel set from the colour's brightness when a colour is picked; 0 when the dimmer is driven directly.").Range(0, 512).Opt(),
+             Int("DmxColorWheelDelay", "Color Wheel Delay", "Color wheel: how long the wheel takes to change colour; the beam is dark meanwhile.").Range(0, 10000).Unit("ms").Opt(),
+             Col("DmxColorWheelColor0", "Color Wheel Color 1", "Color wheel: the first colour on the wheel (#rrggbb). Up to 25, without gaps: DmxColorWheelColor1 / DmxColorWheelDMX1 are the second...").Opt(),
+             Int("DmxColorWheelDMX0", "Color Wheel Color 1 DMX", "Color wheel: the wheel channel's value that shows DmxColorWheelColor0. Both are needed.").Range(0, 255).Opt(),
+             Bool("DmxColorWheelSplit", "Split Colors", "Color wheel: the wheel moves smoothly with its channel, so values between two colours show both in the beam.").Opt(),
+             Int("DmxColorWheelScroll0Min", "Scroll 1 DMX Min", "Color wheel: bottom of a slice of the wheel channel that spins the wheel. Up to 8, without gaps: DmxColorWheelScroll1Min... are the second.").Range(0, 255).Opt(),
+             Int("DmxColorWheelScroll0Max", "Scroll 1 DMX Max", "Top of that slice.").Range(0, 255).Opt(),
+             Flt("DmxColorWheelScroll0From", "Scroll 1 Speed at Min", "Wheel turns per minute at the bottom of the slice; negative turns it backwards.").Range(-300, 300).Unit("rpm").Opt(),
+             Flt("DmxColorWheelScroll0To", "Scroll 1 Speed at Max", "Wheel turns per minute at the top of the slice.").Range(-300, 300).Unit("rpm").Opt() });
 }
 
 void DmxShutter(List& l) {
@@ -569,8 +598,7 @@ void DmxGobo(List& l) {
 void DmxPrism(List& l) {
     Add(l, { Int("DmxPrismChannel", "Prism Channel", "Channel (1-based) that puts a prism in the beam; 0 for none.").Range(0, 512).Opt(),
              Int("DmxPrismRotationChannel", "Prism Rotation Channel", "Channel that indexes or spins the prism; 0 for none.").Range(0, 512).Opt(),
-             Int("DmxPrismRotationFineChannel", "Prism Rotation Fine Channel", "Fine channel of a 16 bit prism rotation; 0 for none.").Range(0, 512).Opt(),
-             Bool("DmxColorWheelSplit", "Split Colors", "Colour wheel only: the wheel moves smoothly with its channel, so values between two colours show both in the beam.").Opt() });
+             Int("DmxPrismRotationFineChannel", "Prism Rotation Fine Channel", "Fine channel of a 16 bit prism rotation; 0 for none.").Range(0, 512).Opt() });
 }
 
 void EmitterAttrs(List& l, const char* head, bool hasHeight) {
@@ -804,12 +832,7 @@ ModelTypeMeta MakeGeneral() {
                        "Channels are numbered from 1 within the model; the colour channel attributes name which channel carries each colour (0 for none)." },
                      {} };
     Add(t.attributes, { Int("DmxChannelCount", "# Channels", "How many DMX channels (1..512).").Range(1, 512) });
-    Add(t.attributes, { Enum("DmxColorType", "Color Type", "How colour is driven: RGBW channels, a colour wheel, CMYW channels or none.",
-                             { { "0", "RGBW" }, { "1", "Color Wheel" }, { "2", "CMYW" }, { "3", "Unused" } }),
-                        Int("DmxRedChannel", "Red Channel", "Channel (1-based) that carries red; 0 for none.").Range(0, 512),
-                        Int("DmxGreenChannel", "Green Channel", "Channel for green; 0 for none.").Range(0, 512),
-                        Int("DmxBlueChannel", "Blue Channel", "Channel for blue; 0 for none.").Range(0, 512),
-                        Int("DmxWhiteChannel", "White Channel", "Channel for white; 0 for none.").Range(0, 512) });
+    DmxColor(t.attributes, false);
     DmxCommon(t.attributes);
     LocBoxed(t.attributes);
     return t;
@@ -905,6 +928,36 @@ ModelTypeMeta MakeSkull() {
     return t;
 }
 
+List BuildGroup() {
+    List g;
+    Add(g, {
+        Enum("layout", "Default Layout Style", "The render style the group's Default buffer uses: how the members' lights are put on one grid.",
+             { { "minimalGrid", "Minimal Grid: as in the preview, cropped to the group" }, { "grid", "Grid as per preview: the whole preview" },
+               { "horizontal", "Horizontal Per Model" }, { "vertical", "Vertical Per Model" },
+               { "Horizontal Stack", "Horizontal Stack: models side by side" }, { "Vertical Stack", "Vertical Stack: models one above the other" },
+               { "Horizontal Stack - Scaled", "Horizontal Stack - Scaled: models scaled to the same height" }, { "Vertical Stack - Scaled", "Vertical Stack - Scaled: models scaled to the same width" },
+               { "Horizontal Per Model/Strand", "Horizontal Per Model/Strand" }, { "Vertical Per Model/Strand", "Vertical Per Model/Strand" },
+               { "Single Line", "Single Line: every node in one row" }, { "Overlay - Centered", "Overlay - Centered: models on top of each other" }, { "Overlay - Scaled", "Overlay - Scaled: the same, scaled to one size" },
+               { "Single Line Model As A Pixel", "Single Line Model As A Pixel: one pixel per model, in a row" }, { "Default Model As A Pixel", "Default Model As A Pixel: one pixel per model, where it is in the preview" },
+               { "perModelDefault", "Per Model Default: the effect is rendered on each model separately" } }),
+        Int("GridSize", "Max Grid Size", "The most pixels the group's buffer has across or down. Larger is finer and slower to render.").Range(1, 4000),
+        Str("DefaultCamera", "Default Camera", "\"2D\", or the name of a saved 3D camera the group is seen from."),
+        Str("LayoutGroup", "Preview", "The layout preview the group belongs to; \"Default\" is the house preview, \"All Previews\" shows it in all of them."),
+        Flt("XCentreOffset", "Center Offset X", "Minimal Grid only: moves the buffer's centre across, in thousandths of its width, by adding empty space on one side. For effects that should centre on one member.").Range(-5000, 5000).Opt(),
+        Flt("YCentreOffset", "Center Offset Y", "The same up and down, in thousandths of the height.").Range(-5000, 5000).Opt(),
+        Bool("centreDefined", "Center Defined", "1 when the centre is the layout point centrex, centrey instead of the offsets, so it stays put as members move.").Opt(),
+        Flt("centrex", "Center X", "With centreDefined: the centre, x in the layout (world units).").Opt(),
+        Flt("centrey", "Center Y", "With centreDefined: the centre, y in the layout.").Opt(),
+        Int("centreMinx", "Center Min X", "The members' extent when the centre was set. Kept by xLights; don't set it.").Opt(),
+        Int("centreMiny", "Center Min Y", "As centreMinx, for the bottom.").Opt(),
+        Int("centreMaxx", "Center Max X", "As centreMinx, for the right side.").Opt(),
+        Int("centreMaxy", "Center Max Y", "As centreMinx, for the top.").Opt(),
+        Col("TagColour", "Tag Colour", "A colour for the group in the model list (#rrggbb).").Opt(),
+        Bool("Active", "Active", "0 hides the group in the layout.").Opt(),
+    });
+    return g;
+}
+
 std::map<std::string, ModelTypeMeta> BuildTypes() {
     std::map<std::string, ModelTypeMeta> m;
     for (ModelTypeMeta t : { MakeArches(), MakeCandyCanes(), MakeChannelBlock(), MakeCircle(), MakeCube(), MakeCustom(), MakeIcicles(), MakeImage(), MakeLabel(), MakeMatrix(),
@@ -924,6 +977,11 @@ std::map<std::string, ModelTypeMeta> BuildTypes() {
 const std::vector<ModelAttrMeta>& CommonModelAttributes() {
     static const List common = BuildCommon();
     return common;
+}
+
+const std::vector<ModelAttrMeta>& GroupAttributes() {
+    static const List group = BuildGroup();
+    return group;
 }
 
 const ModelTypeMeta* FindModelTypeMeta(const std::string& type) {
