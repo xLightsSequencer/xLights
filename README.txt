@@ -12,6 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          Layout: the filters for models, groups and controllers work while you
+                                 type and keep the selection
+    -bug (ryanbuzzanca)          Sequencer: Enter in the prop filter goes to the first match in the full
+                                 list; Escape goes back to where you were
 
 2026.24  December 24, 2026
 

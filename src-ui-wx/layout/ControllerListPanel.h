@@ -90,6 +90,7 @@ private:
     void OnControllerFilterTextChanged(wxCommandEvent& event);
     void OnControllerFilterCancelBtn(wxCommandEvent& event);
     bool ControllerMatchesFilter(const Controller* controller) const;
+    void ApplyControllerFilter();
     void OnFullColumnsClick(wxCommandEvent& event);
 
     xLightsFrame* _frame = nullptr;
@@ -103,6 +104,11 @@ private:
     wxSearchCtrl* _controllerFilterCtrl = nullptr;
     wxString _controllerFilterString;
     wxFilterQuery _controllerFilterQuery;
+    FilterDelay _controllerFilterDelay{ [this] { ApplyControllerFilter(); } };
+    std::vector<wxString> _unfilteredRows; // in view when the filter began
+    // Selected controllers the filter took out of the list, selected again when
+    // they return unless something else was selected meanwhile.
+    std::list<std::string> _selectionHiddenByFilter;
     wxButton* _btnFullColumns = nullptr;
     ControllerTree::ControllerLedIcons _ledIcons;
 

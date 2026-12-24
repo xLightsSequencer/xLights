@@ -2431,12 +2431,34 @@ void MainSequencer::ShowSeqFilterPanel(bool show)
         _seqFilterCtrl->SetFocus();
         _seqFilterCtrl->SelectAll();
     } else {
-        _seqFilterCtrl->Hide();
-        _seqFilterCtrl->SetValue("");
-        GetSizer()->Layout();
-        ApplySeqFilter("");
-        PanelEffectGrid->SetFocus();
+        CloseSeqFilterPanel("");
     }
+}
+
+// Shows all rows again, with this model at the top; without one, scrolled back
+// to where the list was before filtering.
+void MainSequencer::CloseSeqFilterPanel(const std::string& scrollToModel)
+{
+    _seqFilterCtrl->Hide();
+    _seqFilterCtrl->ChangeValue("");
+    GetSizer()->Layout();
+    ApplySeqFilter("");
+    if (!scrollToModel.empty()) {
+        const int row = FindFirstModelRow(scrollToModel);
+        if (row >= 0) ScrollToRow(row);
+    }
+    PanelEffectGrid->SetFocus();
+}
+
+int MainSequencer::FindFirstModelRow(const std::string& model) const
+{
+    const int timingRows = mSequenceElements->GetNumberOfTimingRows();
+    for (int i = timingRows; i < mSequenceElements->GetRowInformationSize(); ++i) {
+        if (mSequenceElements->GetRowInformation(i)->element->GetModelName() == model) {
+            return i - timingRows;
+        }
+    }
+    return -1;
 }
 
 void MainSequencer::ResetSeqFilter()
@@ -2456,17 +2478,33 @@ void MainSequencer::ApplySeqFilter(const wxString& filter)
 {
     if (mSequenceElements == nullptr) return;
 
+    const bool wasFiltered = mSequenceElements->HasModelRowFilter();
     if (filter.IsEmpty()) {
+        if (!wasFiltered) return;
         mSequenceElements->SetModelRowFilter(nullptr);
         spdlog::debug("SeqFilter: cleared");
     } else {
+        if (!wasFiltered) {
+            const int top = mSequenceElements->GetFirstVisibleModelRow();
+            const int topIndex = top + mSequenceElements->GetNumberOfTimingRows();
+            _seqFilterReturnModel.clear();
+            if (topIndex < mSequenceElements->GetRowInformationSize()) {
+                _seqFilterReturnModel = mSequenceElements->GetRowInformation(topIndex)->element->GetModelName();
+                _seqFilterReturnOffset = top - FindFirstModelRow(_seqFilterReturnModel);
+            }
+        }
         wxFilterQuery const query(filter);
         mSequenceElements->SetModelRowFilter([query](const std::string& name) { return query.Matches(name); });
         spdlog::debug("SeqFilter: filter='{}'", filter.ToStdString());
     }
 
     mSequenceElements->PopulateRowInformation();
-    mSequenceElements->SetFirstVisibleModelRow(0);
+    int top = 0;
+    if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
+        const int row = FindFirstModelRow(_seqFilterReturnModel);
+        if (row >= 0) top = row + _seqFilterReturnOffset;
+    }
+    mSequenceElements->SetFirstVisibleModelRow(top);
     mSequenceElements->PopulateVisibleRowInformation();
     UpdateEffectGridVerticalScrollBar();
     PanelEffectGrid->ForceRefresh();
@@ -2483,7 +2521,11 @@ void MainSequencer::OnSeqFilterText(wxCommandEvent& event)
 
 void MainSequencer::OnSeqFilterEnter(wxCommandEvent& event)
 {
-    ShowSeqFilterPanel(false);
+    std::string firstMatch;
+    if (mSequenceElements != nullptr && mSequenceElements->HasModelRowFilter() && mSequenceElements->GetTotalNumberOfModelRows() > 0) {
+        firstMatch = mSequenceElements->GetRowInformation(mSequenceElements->GetNumberOfTimingRows())->element->GetModelName();
+    }
+    CloseSeqFilterPanel(firstMatch);
 }
 
 void MainSequencer::OnSeqFilterCancel(wxCommandEvent& event)
