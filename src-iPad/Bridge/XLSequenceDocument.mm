@@ -231,7 +231,7 @@
 - (void)registerStemTracks:(const std::vector<std::pair<std::string, std::string>>&)encoded;
 - (BOOL)sequenceUsesAudio:(AudioManager*)am;
 - (BOOL)breakdownPhraseAtRow:(int)rowIndex atIndex:(int)phraseIndex createUndoStep:(BOOL)createUndoStep;
-- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep;
+- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex dictionary:(PhonemeDictionary&)dictionary createUndoStep:(BOOL)createUndoStep;
 @end
 
 // Text from a show file, which can hold bytes that aren't UTF-8. stringWithUTF8String:
@@ -3507,10 +3507,10 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 // only phonemes inside this word's window are replaced, so the rest
 // of the track's breakdown survives.
 - (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex {
-    return [self breakdownWordAtRow:rowIndex atIndex:wordIndex createUndoStep:YES];
+    return [self breakdownWordAtRow:rowIndex atIndex:wordIndex dictionary:_context->GetPhonemeDictionary() createUndoStep:YES];
 }
 
-- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep {
+- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex dictionary:(PhonemeDictionary&)dictionary createUndoStep:(BOOL)createUndoStep {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);
     if (!row || !row->element) return NO;
@@ -3549,7 +3549,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     }
 
     BreakdownWord(phonemeLayer, startMS, endMS, word,
-                   se.GetFrequency(), _context->GetPhonemeDictionary(),
+                   se.GetFrequency(), dictionary,
                    undoMgr);
     te->SetCollapsed(false);
     se.PopulateRowInformation();
@@ -3583,9 +3583,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         return [b compare:a];
     }];
     _context->GetSequenceElements().get_undo_mgr().CreateUndoStep();
+    // Getting the dictionary lists the show and media folders, so only once.
+    PhonemeDictionary& dictionary = _context->GetPhonemeDictionary();
     int done = 0;
     for (NSNumber* n in ordered) {
-        if ([self breakdownWordAtRow:rowIndex atIndex:n.intValue createUndoStep:NO]) ++done;
+        if ([self breakdownWordAtRow:rowIndex atIndex:n.intValue dictionary:dictionary createUndoStep:NO]) ++done;
     }
     return done;
 }

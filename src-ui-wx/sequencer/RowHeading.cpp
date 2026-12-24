@@ -47,6 +47,7 @@
 #include "shared/utils/wxUtilities.h"
 #include "sequencer/LyricsDialog.h"
 #include "LRCLIBSearchDialog.h"
+#include "LyricLanguageMenu.h"
 #include "lyrics/LyricBreakdown.h"
 #include "TimeLine.h"
 #include "TimingDialogLayout.h"
@@ -800,7 +801,14 @@ void RowHeading::rightClick( wxMouseEvent& event)
                     if (te->GetSubType() == "") {
                         mnuLayer.Append(ID_ROW_MNU_BREAKDOWN_TIMING_PHRASES, "Breakdown Phrases");
                         if (element->GetEffectLayerCount() > 1) {
-                            mnuLayer.Append(ID_ROW_MNU_BREAKDOWN_TIMING_WORDS, "Breakdown Words");
+                            mBreakdownLanguage = LYRIC_LANGUAGE_AUTO;
+                            AppendLyricBreakdown(mnuLayer, ID_ROW_MNU_BREAKDOWN_TIMING_WORDS, "Breakdown Words",
+                                                 xLightsApp::GetFrame()->GetLyricLanguages(),
+                                                 [this](const std::string& language) {
+                                                     mBreakdownLanguage = language;
+                                                     wxCommandEvent pick(wxEVT_MENU, ID_ROW_MNU_BREAKDOWN_TIMING_WORDS);
+                                                     OnLayerPopup(pick);
+                                                 });
                         }
                         if (element->GetEffectLayerCount() == 2) {
                             mnuLayer.Append(ID_ROW_MNU_REMOVE_TIMING_WORDS, "Remove Words");
@@ -2574,11 +2582,12 @@ void RowHeading::BreakdownTimingWords(TimingElement* element)
     EffectLayer* word_layer = element->GetEffectLayer(1);
     EffectLayer* phoneme_layer = mSequenceElements->GetCommandExecutor().InsertLayer(element, (int)element->GetEffectLayerCount());
     xLightsFrame* xframe = xLightsApp::GetFrame();
-    xframe->LoadPhonemeDictionaries();
+    xframe->LoadPhonemeDictionaries(true, mBreakdownLanguage);
+    const LyricTrackLanguage language(xframe->dictionary, element, mBreakdownLanguage);
     for (int i = 0; i < word_layer->GetEffectCount(); i++) {
         Effect* effect = word_layer->GetEffect(i);
         std::string word = effect->GetEffectName();
-        BreakdownWord(phoneme_layer, effect->GetStartTimeMS(), effect->GetEndTimeMS(), word, mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr());
+        BreakdownWord(phoneme_layer, effect->GetStartTimeMS(), effect->GetEndTimeMS(), word, mSequenceElements->GetFrequency(), xframe->dictionary, mSequenceElements->get_undo_mgr(), language.At(effect->GetStartTimeMS()));
     }
     wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
     wxPostEvent(GetParent(), eventRowHeaderChanged);

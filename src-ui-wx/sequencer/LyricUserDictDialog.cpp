@@ -213,7 +213,7 @@ void LyricUserDictDialog::OnButtonDeleteRowClick(wxCommandEvent& event)
         return;
     }
 
-    // from the last row up, because deleting one moves the rows below it
+    // From the bottom up: deleting a row moves the ones below it.
     std::sort(indexs.begin(), indexs.end(), std::greater<int>());
     for (auto x = 0; x < (int)indexs.size(); x++) {
         auto i = indexs[x];
@@ -353,10 +353,11 @@ void LyricUserDictDialog::OnTextCtrlOldLyricText(wxCommandEvent& event)
     wxArrayString phenoms;
     //loop through for multiple words
     for (const auto& word : words) {
-        std::string w = word.ToStdString();
-        if ((m_dictionary->ContainsPhoneme(w))) {
-            for (const auto& p : PhonemesOf(m_dictionary->GetPhoneme(w))) {
-                phenoms.Add(wxString::FromUTF8(p));
+        const auto word_phenoms = m_dictionary->GetPhoneme(word.ToStdString());
+        // The word comes first, then an empty item for the user's own words.
+        for (size_t i = 1; i < word_phenoms.size(); ++i) {
+            if (!word_phenoms[i].empty()) {
+                phenoms.Add(wxString::FromUTF8(word_phenoms[i]));
             }
         }
     }

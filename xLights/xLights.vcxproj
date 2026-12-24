@@ -1107,6 +1107,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\Element.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\MainSequencer.cpp" />
     <ClCompile Include="..\src-core\lyrics\LyricBreakdown.cpp" />
+    <ClCompile Include="..\src-core\lyrics\LyricLanguage.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RowHeading.cpp" />
     <ClCompile Include="..\src-core\render\SequenceElements.cpp" />
     <ClCompile Include="..\src-core\collab\CollabCommandInfo.cpp" />
@@ -1537,6 +1538,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\import_export\LORMusic.h" />
     <ClInclude Include="..\src-core\import_export\LORPixelEditor.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\LyricLanguageMenu.h" />
     <ClInclude Include="..\src-ui-wx\model\MatrixFaceDownloadDialog.h" />
     <ClInclude Include="..\src-ui-wx\media\MediaImportOptionsDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\ModelChainDialog.h" />
@@ -1899,6 +1901,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\ElementLayers.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\MainSequencer.h" />
     <ClInclude Include="..\src-core\lyrics\LyricBreakdown.h" />
+    <ClInclude Include="..\src-core\lyrics\LyricLanguage.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RowHeading.h" />
     <ClInclude Include="..\src-core\render\SequenceElements.h" />
     <ClInclude Include="..\src-core\collab\CollabCommandInfo.h" />
