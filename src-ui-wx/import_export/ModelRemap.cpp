@@ -380,7 +380,7 @@ void RemapModelProperties::Compare(RemapModelProperties& original) {
             if ((*it1 == 0 && *it2 != 0) || (*it1 != 0 && *it2 == 0)) {
                 _message += "\n\nThe pixels are not in the same places. The first difference is at pixel " + std::to_string(std::max(*it1, *it2)) + (*it1 == 0 ? " of the first model." : " of the second model.");
                 _ok = false;
-                break;
+                return;
             }
 
             if (*it1 != *it2)

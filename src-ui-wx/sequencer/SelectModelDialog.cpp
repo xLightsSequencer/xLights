@@ -12,6 +12,7 @@
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/display.h>
 #include <wx/listbox.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -48,7 +49,9 @@ SelectModelDialog::SelectModelDialog(wxWindow* parent, const std::vector<std::st
     FindWindow(wxID_OK)->Enable(false);
 
     SetSizerAndFit(sizer);
-    SetSize(wxSize(-1, FromDIP(440)));
+    wxSize size(-1, FromDIP(440));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
     Centre();
     TextCtrlSearch->SetFocus();
 

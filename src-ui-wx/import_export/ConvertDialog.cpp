@@ -1661,11 +1661,6 @@ void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
 #endif
     else if (ext == wxString("gled"))
     {
-        if (Out3 == "Gle")
-        {
-            _parent->ConversionError(wxString("Cannot convert from Glediator file to Glediator file!"));
-            return;
-        }
         ReadGlediatorFile(Filename);
     }
     else if (ext == wxString("hlsIdata"))
