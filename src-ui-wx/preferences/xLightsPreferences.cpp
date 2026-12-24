@@ -188,8 +188,6 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
         return;
     }
 
-    auto ld = _lowDefinitionRender;
-
     std::vector<PrefPageDef> pages;
     pages.push_back({ "Backup", "externaldrive",
                       "M4 14 L6.5 5 H17.5 L20 14 V19 H4 Z M4 14 H20 M16.5 16.5 H17",
@@ -245,21 +243,5 @@ void xLightsFrame::ShowPreferencesDialog(const wxString& initialPage)
     dlg.ShowModal();
 #endif
 
-    if (mRenderOnSave) {
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, _("Render All and Save"));
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, _("Render All and Save As"));
-        MainToolBar->Realize();
-    } else {
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, _("Save"));
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, _("Save As"));
-        MainToolBar->Realize();
-    }
-
     ResizeMainSequencer(); // just in case row height has changed
-
-    if (ld != _lowDefinitionRender) {
-            // just in case the user changes the low resolution renderer
-        _outputModelManager.AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "Preferences Change");
-        _outputModelManager.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Preferences Change");
-    }
 }

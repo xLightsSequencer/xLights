@@ -2319,11 +2319,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     SetAudioControls();
 
-    if (mRenderOnSave) {
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, _("Render and Save"));
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, _("Render and Save As"));
-        MainToolBar->Realize();
-    }
+    UpdateSaveToolTips();
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
@@ -4478,7 +4474,27 @@ void xLightsFrame::SetPlaySpeed(wxCommandEvent& event)
 
 void xLightsFrame::SetRenderOnSave(bool b)
 {
-    mRenderOnSave = b;
+    if (mRenderOnSave != b) {
+        mRenderOnSave = b;
+        UpdateSaveToolTips();
+    }
+}
+
+void xLightsFrame::UpdateSaveToolTips()
+{
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, mRenderOnSave ? _("Render All and Save") : _("Save"));
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, mRenderOnSave ? _("Render All and Save As") : _("Save As"));
+    MainToolBar->Realize();
+}
+
+void xLightsFrame::SetLowDefinitionRender(bool b)
+{
+    if (_lowDefinitionRender != b) {
+        _lowDefinitionRender = b;
+        // Models size their render buffers from this
+        _outputModelManager.AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "SetLowDefinitionRender");
+        _outputModelManager.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "SetLowDefinitionRender");
+    }
 }
 
 void xLightsFrame::SetSaveFseqOnSave(bool b)
@@ -4486,7 +4502,7 @@ void xLightsFrame::SetSaveFseqOnSave(bool b)
     bool const turnedOff = mSaveFseqOnSave && !b;
     mSaveFseqOnSave = b;
     if (!mSaveFseqOnSave) {
-        mRenderOnSave = false;
+        SetRenderOnSave(false);
     }
     if (turnedOff) {
         DisplayWarning("Turning off save of the FSEQ is really not recommended. This will often require you to re-render a sequence every time you load it ... all to save yourself a couple of seconds save time.", this);

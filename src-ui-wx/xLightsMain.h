@@ -1547,9 +1547,7 @@ public:
 
     bool ModelBlendDefaultOff() const { return _modelBlendDefaultOff;}
     void SetModelBlendDefaultOff(bool b) { _modelBlendDefaultOff = b;}
-    void SetLowDefinitionRender(bool b) {
-        _lowDefinitionRender = b;
-    }
+    void SetLowDefinitionRender(bool b);
     bool IsLowDefinitionRender() const override {
         return _lowDefinitionRender;
     }
@@ -1563,6 +1561,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
+    void UpdateSaveToolTips();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
