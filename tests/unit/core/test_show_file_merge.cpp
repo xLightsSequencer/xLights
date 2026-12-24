@@ -752,6 +752,16 @@ TEST_CASE("Merge: a clean merge can still leave references dangling, and they ar
     CHECK(CheckReferences(Doc(mine).d, nullptr).empty());
 }
 
+TEST_CASE("Start channels name their controller however it is spaced", "[merge][showmerge]") {
+    pugi::xml_document nets, rgb;
+    REQUIRE(nets.load_string(Networks(Controller("C1", kA)).c_str()));
+    REQUIRE(rgb.load_string(Rgb(Model("A", kA, "StartChannel=\"! C1 :5\"")).c_str()));
+    CHECK(CheckReferences(rgb, &nets).empty());
+    RenameControllerReferences(rgb.document_element(), "C1", "Porch");
+    CHECK(std::string(rgb.document_element().child("models").child("model").attribute("StartChannel").value()) == "!Porch:5");
+    CHECK(CheckReferences(rgb, &nets).size() == 1);
+}
+
 TEST_CASE("Merge: reference checks see duplicate names and missing controllers", "[merge][showmerge]") {
     Doc rgb(Rgb(Model("A", "", "Controller=\"Gone\"") + Model("S", "", "ShadowModelFor=\"X\" ModelChain=\">Y\"") + Model("A"), Group("G", "S/Sub")));
     Doc nets(Networks(Controller("C") + Controller("C")));

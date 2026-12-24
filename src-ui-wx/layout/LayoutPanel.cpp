@@ -788,7 +788,6 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     modelPreview->Connect(wxEVT_MOUSEWHEEL, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheel, nullptr, this);
     modelPreview->Connect(wxEVT_MIDDLE_DOWN, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheelDown, nullptr, this);
     modelPreview->Connect(wxEVT_MIDDLE_UP, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheelUp, nullptr, this);
-    modelPreview->Connect(wxEVT_MAGNIFY, (wxObjectEventFunction)&LayoutPanel::OnPreviewMagnify, nullptr, this);
 
     if (modelPreview->EnableTouchEvents(wxTOUCH_ROTATE_GESTURE | wxTOUCH_ZOOM_GESTURE)) {
         modelPreview->Connect(wxEVT_GESTURE_ROTATE, (wxObjectEventFunction)&LayoutPanel::OnPreviewRotateGesture, nullptr, this);
@@ -7052,7 +7051,7 @@ void LayoutPanel::OnPreviewRotateGesture(wxRotateGestureEvent& event) {
     
     if (selectedBaseObject != nullptr && gSize == 0 && smSize == 0) {
         //groups and submodels shouldn't rotate
-        float delta = (m_last_mouse_x - (event.GetRotationAngle() * 1000)) / 1000.0;
+        float delta = _lastGestureAngle - event.GetRotationAngle();
         if (!event.IsGestureStart()) {
             //convert to degrees
             delta = (delta/(2*M_PI))*360.0;
@@ -7079,7 +7078,16 @@ void LayoutPanel::OnPreviewRotateGesture(wxRotateGestureEvent& event) {
             CreateUndoPoint(editing_models ? "SingleModel" : "SingleObject", selectedBaseObject->name, "Zoom");
         }
     }
-    m_last_mouse_x = (event.GetRotationAngle() * 1000);
+    _lastGestureAngle = event.GetRotationAngle();
+}
+
+void LayoutPanel::ZoomPreview(float factor, const wxPoint& pointer)
+{
+    if (xlights->ZoomMethodToCursor()) {
+        modelPreview->ZoomBy(factor, pointer.x - modelPreview->getWidth() / 2.0f, pointer.y - modelPreview->getHeight() / 2.0f);
+    } else {
+        modelPreview->ZoomBy(factor);
+    }
 }
 
 void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
@@ -7091,7 +7099,7 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
     } else if (event.IsGestureStart()) {
         zoom_gesture_active = true;
     }
-    float delta = (m_last_mouse_x - (event.GetZoomFactor() * 1000)) / 1000.0;
+    const float factor = CameraNavigation::PinchZoomFactor(_lastGestureZoom, event.GetZoomFactor());
     
     int gSize = selectedTreeGroups.size();
     int smSize = selectedTreeSubModels.size();
@@ -7100,7 +7108,7 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
         //groups and submodels shouldn't resize/scale
         if (!event.IsGestureStart()) {
             //resize model
-            if (selectedBaseObject->Scale(glm::vec3(1.0f - delta))) {
+            if (selectedBaseObject->Scale(glm::vec3(1.0f / factor))) {
                 SetupPropGrid(selectedBaseObject);
                 xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                               OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
@@ -7115,18 +7123,10 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
             CreateUndoPoint(editing_models ? "SingleModel" : "SingleObject", selectedBaseObject->name, "Zoom");
         }
     } else if (!event.IsGestureStart()) {
-        modelPreview->SetZoomDelta(delta);
+        ZoomPreview(factor, event.GetPosition());
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewZoomGesture");
     }
-    m_last_mouse_x = (event.GetZoomFactor() * 1000);
-}
-
-void LayoutPanel::OnPreviewMagnify(wxMouseEvent& event) {
-    if (event.GetWheelRotation() == 0 || event.GetMagnification() == 0.0f) {
-        //magnification of 0 is sometimes generated for other gestures (pinch/zoom), ignore
-        return;
-    }
-    modelPreview->SetZoomDelta(event.GetMagnification() > 0 ? -0.1f : 0.1f);
+    _lastGestureZoom = event.GetZoomFactor();
 }
 
 void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
@@ -7149,27 +7149,12 @@ void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
 
                 modelPreview->PanByMouseDelta(new_x, new_y);
             } else if (!fromTrackPad || event.ControlDown()) {
-                int mouse_x = event.GetX();
-                int mouse_y = event.GetY();
-                float centerx = modelPreview->getWidth() / 2.0f;
-                float centery = modelPreview->getHeight() / 2.0f;
-                float deltax = mouse_x - centerx;
-                float deltay = mouse_y - centery;
-                if( !xlights->ZoomMethodToCursor() ) {
-                    deltax = 0;
-                    deltay = 0;
-                }
                 float zoom_delta = event.GetWheelRotation() > 0 ? -0.1f : 0.1f;
                 if (fromTrackPad) {
                     float f = event.GetWheelRotation();
                     zoom_delta = -f / 100.0f;
                 }
-                modelPreview->SetZoomDelta(zoom_delta);
-                float zoom = modelPreview->GetZoom();
-                float new_x = deltax * zoom_delta / zoom;
-                float new_y = deltay * zoom_delta / zoom;
-
-                modelPreview->PanByMouseDelta(new_x, new_y);
+                ZoomPreview(CameraNavigation::ZoomFactor(zoom_delta), event.GetPosition());
             } else {
                 float delta_x = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? 0 : -event.GetWheelRotation();
                 float delta_y = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? -event.GetWheelRotation() : 0;
@@ -7180,31 +7165,17 @@ void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
         }
         else {
             if (!fromTrackPad || event.ControlDown()) {
-                int mouse_x = event.GetX();
-                int mouse_y = event.GetY();
-                float centerx = modelPreview->getWidth() / 2.0f;
-                float centery = modelPreview->getHeight() / 2.0f;
-                float deltax = mouse_x - centerx;
-                float deltay = mouse_y - centery;
                 float zoom_delta = event.GetWheelRotation() > 0 ? -0.1f : 0.1f;
                 if (fromTrackPad) {
                     float f = event.GetWheelRotation();
                     zoom_delta = -f / 100.0f;
                 }
-                modelPreview->SetZoomDelta(zoom_delta);
-                float zoom = modelPreview->GetZoom();
-                float new_x = deltax * zoom_delta / zoom;
-                float new_y = deltay * zoom_delta / zoom;
-                modelPreview->SetPan(new_x, -new_y, 0.0f);
+                ZoomPreview(CameraNavigation::ZoomFactor(zoom_delta), event.GetPosition());
             }
             else {
                 float delta_x = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? 0 : -event.GetWheelRotation();
                 float delta_y = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? -event.GetWheelRotation() : 0;
-                if (!fromTrackPad) {
-                    delta_x *= modelPreview->GetZoom() * 2.0f;
-                    delta_y *= modelPreview->GetZoom() * 2.0f;
-                }
-                modelPreview->SetPan(delta_x, delta_y, 0.0f);
+                modelPreview->SetPan(delta_x / modelPreview->GetZoom(), delta_y / modelPreview->GetZoom(), 0.0f);
                 m_previous_mouse_x = event.GetX();
                 m_previous_mouse_y = event.GetY();
             }

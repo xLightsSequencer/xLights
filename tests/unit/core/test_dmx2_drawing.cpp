@@ -427,6 +427,27 @@ TEST_CASE("Moving head bar styles draw one bar per channel", "[dmx2]") {
     }
 }
 
+TEST_CASE("Moving head bar styles draw without a color type", "[dmx2]") {
+    for (const char* style : { "Moving Head Bars", "Moving Head TopBars", "Moving Head SideBars" }) {
+        INFO(style);
+        Show s;
+        auto* mh = AddHead(s, std::string("DmxColorType=\"3\" DmxStyle=\"") + style + "\"");
+        REQUIRE_FALSE(mh->HasColorAbility());
+        ClearChans(mh);
+        Chan(mh, 4, 255);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        const auto& v = p.SolidAcc().v;
+        REQUIRE(v.size() >= 10 * 6);
+        const size_t first = v.size() - 10 * 6;
+        CHECK(v[first + 0].c == xlColor(255, 51, 255));
+        // no longer a red channel, so it is drawn like any other
+        CHECK(v[first + 3 * 6].c == v[first + 4 * 6].c);
+        CHECK(v[first + 3 * 6 + 2].x - v[first + 3 * 6].x == Approx(0.8f));
+    }
+}
+
 TEST_CASE("Moving head 3D style draws a 3D beam and body", "[dmx2]") {
     for (uint16_t pan : { (uint16_t)0, (uint16_t)32768 }) {
         INFO(pan);

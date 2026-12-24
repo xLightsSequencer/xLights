@@ -199,6 +199,7 @@ void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // 
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
 void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
 void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutWiring.cpp
+void RegisterLayoutControllersCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutControllers.cpp
 void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
@@ -268,6 +269,10 @@ using LayoutSettle = std::function<bool(const Collab::LayoutFiles& applied, Coll
 bool SettleControllerStarts(ISeqAutomationHost& host, const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled);
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
                                   const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle = {});
+// RunLayoutEdit for a body that also edits the controllers: `networks` is the
+// networks file's text, which it may replace.
+SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& label,
+                                const std::function<SeqAutomationResult(pugi::xml_node root, std::string& networks)>& body, const LayoutSettle& settle = {});
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else
 // why not (the record may be partly written then; callers fail the edit).

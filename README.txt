@@ -11,12 +11,37 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.24  December ??, 2026
+    -bug (entendu, dkulp)        3D layout and previews: zooming in stopped part way into the scene, zooming in and out crept
+                                 closer each time, and Zoom To Cursor slid the view sideways when zoomed in (#7308, #7341)
+    -bug (dkulp)                 2D layout and previews: zooming in and back out did not return to the same size
+    -bug (dkulp)                 2D layout and previews: resizing the window, changing the preview size, printing or exporting
+                                 video while zoomed in shifted the view, and trackpad scrolling and SpaceMouse panning were
+                                 too fast when zoomed in
+    -bug (dkulp)                 Layout: turning off Zoom To Cursor had no effect in 2D, and a trackpad or touch pinch ignored it
+    -bug (dkulp)                 Layout and previews: a pinch zoomed the view or scaled the model much further than your fingers
+                                 moved, and could jump
+    -bug (dkulp)                 3D layout and previews: panning keeps the model under the mouse at any window height
+    -bug (dkulp)                 House Preview: Shift+wheel panned the wrong way when a 3D view was tilted or seen from below
+    -bug (entendu, dkulp)        iPad - Zooming in on a 3D view stopped part way into the scene
+    -bug (dkulp)                 iPad - Pinching and the zoom buttons zoomed a 2D view around its bottom left corner. Pinching
+                                 now zooms around your fingers in 2D and 3D, and doesn't jump when one finger lifts first
+    -bug (dkulp)                 iPad - Fit All and Fit Selected in 2D could leave the models off center or off the screen
+    -bug (dkulp)                 iPad - Dragging a 2D view didn't keep it under your finger
     -enh (Upercat)               Sequencer: stopping with Space returns the playhead to the playback start (#7433)
     -change (Upercat)            Sequencer: clicking the ruler or waveform parks the playhead there and previews that frame,
                                  pausing playback. A ruler click no longer starts playback; dragging a range still plays it (#7433)
     -enh (Upercat)               Sequencer: press comma or period to step backward or forward one frame (#7432)
     -enh (dkulp)                 Automation and MCP: getSequenceIssues returns the Check Sequence problems as data, pictures can
                                  be orthographic from any side (viewFrom, projection), and renders that left models out say so
+    -enh (dkulp)                 Automation and MCP: controllers can be added, changed, renamed, reordered and deleted, and
+                                 describeModelType explains groups, colour wheel and CMYW fixtures, fixed DMX channels and
+                                 superstring colours
+    -bug (dkulp)                 DMX moving heads: color type Unused was not saved and came back as RGBW, and crashed xLights
+                                 with the Bars styles
+    -bug (dkulp)                 Serial controllers: changing the vendor from FPP to another one left the FPP's address in the
+                                 port and kept sending to the FPP until the show was reloaded
+    -bug (dkulp)                 Merging show files: a start channel with a space before the controller name didn't follow a
+                                 renamed controller
     -enh (dkulp)                 MCP: tools for newSequence, checkSequence, batchRender and exportVideoPreview
     -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on Windows and Linux shows all
                                  pages, and Check Sequence options are explained without hovering (#7721)
