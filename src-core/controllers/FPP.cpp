@@ -928,8 +928,10 @@ static bool IsZstdFseqFile(const std::string& path) {
 
 // An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
 // sets the time while it is open in a browser; without that, uploaded files get no date.
-// Sent once per controller, asked again as retryDelaysMs says when there is no answer, and a
-// controller that does not take it is uploaded to anyway.
+// Sent once per controller and upload run, asked again as retryDelaysMs says when there is no
+// answer. A controller that answers but does not take it is uploaded to anyway; one that gives
+// no answer at all after the retries is marked unreachable, so that the files of the run are
+// not each tried in turn.
 void FPP::SendClockToESPixelStick() {
     if (fppType != FPP_TYPE::ESPIXELSTICK || clockSent || unreachable) {
         return;
@@ -940,16 +942,20 @@ void FPP::SendClockToESPixelStick() {
     std::string const fullUrl = BaseURL(ipAddForGet) + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
     int rc = 0;
     size_t attempt = 0;
+    std::string resp;
+    bool cancelled = false;
     while (true) {
         rc = 0;
-        CurlManager::INSTANCE.doGet(fullUrl, rc);
-        if (!IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
-            || (_progress.IsCancelled && _progress.IsCancelled())) {
+        resp = CurlManager::INSTANCE.doGet(fullUrl, rc);
+        cancelled = _progress.IsCancelled && _progress.IsCancelled();
+        if (!IsRetryableResponse(rc) || attempt >= retryDelaysMs.size() || cancelled) {
             break;
         }
         PumpFor(retryDelaysMs[attempt++]);
     }
-    if (rc != 200) {
+    if (rc == 0 && !cancelled) {
+        MarkUnreachable("GET " + fullUrl, resp);
+    } else if (rc != 200) {
         spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); uploaded files will have no date", ipAddress, fullUrl, rc);
     }
 }
@@ -966,6 +972,15 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
 
     curlInputBuffer.clear();
 
+    // Nothing goes to the controller for a file that can't be read; that is reported below.
+    if (fppType == FPP_TYPE::ESPIXELSTICK && std::ifstream(fullFileName, std::ios::binary)) {
+        SendClockToESPixelStick();
+    }
+    if (unreachable) {
+        faileduploads.push_back(filename);
+        updateProgress(1000, false);
+        return false;
+    }
 
     std::string fullUrl;
     bool usingMove = true;
@@ -1051,8 +1066,6 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
         updateProgress(1000, false);
         return false;
     }
-    // only once there is a file to send: nothing goes to the controller for one that can't be read
-    SendClockToESPixelStick();
     std::string ipAddForGet;
     fullUrl = BaseURL(ipAddForGet) + fullUrl;
     //if we cannot upload it in 5 minutes, we have serious issues

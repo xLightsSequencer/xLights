@@ -391,9 +391,10 @@ TEST_CASE("ESPixelStick clock request is sent again when it gets no answer", "[f
     CHECK_FALSE(f->IsUnreachable());
 }
 
-TEST_CASE("ESPixelStick upload goes ahead when the clock request never gets an answer", "[fpp3]") {
+TEST_CASE("An ESPixelStick that never answers the clock request is skipped for the rest of the run", "[fpp3]") {
     TempDir dir;
     dir.Write("a.fseq", "DATA");
+    dir.Write("b.fseq", "MORE");
     FppServer srv;
     long long const now = (long long)std::time(nullptr);
     srv.Drop("GET", "/settime?newtime=" + std::to_string(now), 10);
@@ -402,11 +403,58 @@ TEST_CASE("ESPixelStick upload goes ahead when the clock request never gets an a
     f->fppType = FPP_TYPE::ESPIXELSTICK;
     f->retryDelaysMs = { 10, 10 };
     f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    f->uploadFile("b.fseq", (dir.path / "b.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    int clocks = 0;
+    for (auto& r : srv.Requests()) {
+        CHECK(r.method != "POST"); // no file is sent to it
+        if (r.path.rfind("/settime", 0) == 0) {
+            clocks++;
+        }
+    }
+    CHECK(clocks == 3); // the request and its two retries, once: not again for the second file
+    CHECK(f->IsUnreachable());
+    CHECK(f->faileduploads.size() == 2);
+    CHECK(f->messages.size() == 1); // one message says why
+}
+
+TEST_CASE("ESPixelStick clock request that is answered with an error does not stop the upload", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv; // answers 404: firmware without the route
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
     DrainCurls();
     INFO(srv.All());
     CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 1);
     CHECK_FALSE(f->IsUnreachable());
     CHECK(f->faileduploads.empty());
+}
+
+TEST_CASE("ESPixelStick clock is sent again on the next upload run", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    for (int run = 0; run < 2; run++) {
+        // what both UIs do at the start of every run
+        f->faileduploads.clear();
+        f->ClearUploadedSequences();
+        f->ResetUnreachable();
+        f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+        DrainCurls();
+    }
+    INFO(srv.All());
+    int clocks = 0;
+    for (auto& r : srv.Requests()) {
+        if (r.path.rfind("/settime", 0) == 0) {
+            clocks++;
+        }
+    }
+    CHECK(clocks == 2); // the controller may have restarted between the runs
 }
 
 TEST_CASE("Only an ESPixelStick is sent the clock", "[fpp3]") {
