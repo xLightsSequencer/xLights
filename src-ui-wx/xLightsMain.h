@@ -1635,6 +1635,7 @@ public:
 
     std::string GetMinTipLevel() const;
     void SetMinTipLevel(const wxString& level);
+    void SetTipsEnabled(bool enabled);
 
     const int& GetVideoExportBitrate() const { return _videoExportBitrate; }
     void SetVideoExportBitrate(int bitrate);

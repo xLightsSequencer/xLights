@@ -9519,9 +9519,22 @@ void xLightsFrame::SetMinTipLevel(const wxString& level)
 {
     
     auto* config = GetXLightsConfig();
+    // Turning the tips back on from the tip window restores the level.
+    const std::string previous = GetMinTipLevel();
+    if (level == "Off" && previous != "Off") {
+        config->Write("LastMinTipLevel", previous);
+    }
     config->Write("MinTipLevel", level);
     config->Flush();
     spdlog::info("Minimum tip level set to {}", (const char*)level.c_str());
+}
+
+void xLightsFrame::SetTipsEnabled(bool enabled)
+{
+    if (enabled == (GetMinTipLevel() != "Off")) {
+        return;
+    }
+    SetMinTipLevel(enabled ? wxString(GetXLightsConfig()->Read("LastMinTipLevel", "Beginner")) : wxString("Off"));
 }
 
 std::string xLightsFrame::GetMinTipLevel() const

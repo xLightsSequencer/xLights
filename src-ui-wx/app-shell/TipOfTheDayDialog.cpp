@@ -20,11 +20,13 @@
 #include "UtilFunctions.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
+#include "xLightsApp.h"
 #include "xLightsMain.h"
 #include "utils/CurlManager.h"
 #include "CachedFileDownloader.h"
 
 #include <log.h>
+#include <algorithm>
 #include <mutex>
 
 #ifdef USE_WEBVIEW_FOR_TOD
@@ -205,8 +207,11 @@ TipOfTheDayDialog::TipOfTheDayDialog(const std::string& url, wxWindow* parent, w
     LoadURL(url);
 }
 
-void TipOfTheDayDialog::LoadURL(const std::string& url)
+bool TipOfTheDayDialog::LoadURL(const std::string& url)
 {
+    bool loaded = false;
+    // The caller reports a failure; wx would put up an error box of its own.
+    wxLogNull logNo;
     if (url != "") {
         spdlog::warn("Tip Of Day: {}", url);
         if (StartsWith(url, "file://")) {
@@ -217,20 +222,26 @@ void TipOfTheDayDialog::LoadURL(const std::string& url)
             } else {
 #ifdef USE_WEBVIEW_FOR_TOD
                 webView->LoadURL(url);
+                loaded = true;
 #else
                 HtmlWindow1->Reset();
-                HtmlWindow1->LoadFile(wxFileName(file));
+                loaded = HtmlWindow1->LoadFile(wxFileName(file));
 #endif
             }
         } else {
 #ifdef USE_WEBVIEW_FOR_TOD
             webView->LoadURL(url);
+            loaded = true;
 #else
-            HtmlWindow1->LoadPage(url);
+            loaded = HtmlWindow1->LoadPage(url);
 #endif
+        }
+        if (!loaded) {
+            spdlog::warn("Tip Of Day unable to load: {}", url);
         }
     }
     Layout();
+    return loaded;
 }
 
 std::string TipOfTheDayDialog::BuildURL(const std::string& url) const
@@ -264,7 +275,7 @@ bool TipOfTheDayDialog::IsLevelGreaterOrEqualTo(const std::string& act, const st
     return false;
 }
 
-bool TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level)
+TipOfTheDayDialog::TipResult TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level, bool force)
 {
     uint32_t unvisited = 0;
     uint32_t of = 0;
@@ -299,14 +310,15 @@ bool TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document& doc, TODTracker& track
     }
 
     if (of == 0) {
-        return false;
+        return TipResult::None;
     }
 
     if (unvisited == 0) {
-        return false;
+        return TipResult::None;
     }
 
-    uint32_t choice = rand01() * (unvisited - 1);
+    // rand01() can return exactly 1
+    uint32_t choice = std::min(unvisited - 1, static_cast<uint32_t>(rand01() * unvisited));
 
     pugi::xml_node n = doc.document_element().first_child();
     do {
@@ -317,15 +329,21 @@ bool TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document& doc, TODTracker& track
                 std::string tiplevel = n.attribute("level").as_string("Beginner");
                 if (tracker.GetVisited(url) == 0 && level == tiplevel) {
                     if (choice == 0) {
-                        tracker.AddVisited(url);
-                        LoadURL(BuildURL(url));
+                        const bool loaded = LoadURL(BuildURL(url));
+                        if (loaded) {
+                            tracker.AddVisited(url);
+                        } else if (force) {
+                            HtmlWindow1->SetPage(_("<html><body><p>Couldn't load this tip. Check your network connection.</p></body></html>"));
+                        } else {
+                            return TipResult::LoadFailed;
+                        }
 
                         if (!IsShown()) {
                             Show();
                             Raise();
                         }
 
-                        return true;
+                        return TipResult::Shown;
                     }
                     --choice;
                 }
@@ -334,7 +352,7 @@ bool TipOfTheDayDialog::GetTODAtLevel(pugi::xml_document& doc, TODTracker& track
         n = n.next_sibling();
     } while (n);
 
-    return false;
+    return TipResult::None;
 }
 
 bool TipOfTheDayDialog::DoTipOfDay(bool force)
@@ -379,30 +397,15 @@ bool TipOfTheDayDialog::DoTipOfDay(bool force)
         }
 
         TODTracker tracker;
-        if (mintiplevel == "Beginner") {
-            if (GetTODAtLevel(doc, tracker, "Beginner")) {
-                return true;
+        const std::string levels[] = { "Beginner", "Intermediate", "Advanced", "Expert" };
+        for (const auto& level : levels) {
+            if (!IsLevelGreaterOrEqualTo(level, mintiplevel)) {
+                continue;
             }
-            mintiplevel = "Intermediate";
-        }
-
-        if (mintiplevel == "Intermediate") {
-            if (GetTODAtLevel(doc, tracker, "Intermediate")) {
-                return true;
-            }
-            mintiplevel = "Advanced";
-        }
-
-        if (mintiplevel == "Advanced") {
-            if (GetTODAtLevel(doc, tracker, "Advanced")) {
-                return true;
-            }
-            mintiplevel = "Expert";
-        }
-
-        if (mintiplevel == "Expert") {
-            if (GetTODAtLevel(doc, tracker, "Expert")) {
-                return true;
+            // A tip that failed to load stays unseen; the next one would fail too.
+            const TipResult result = GetTODAtLevel(doc, tracker, level, force);
+            if (result != TipResult::None) {
+                return result == TipResult::Shown;
             }
         }
 
@@ -468,7 +471,5 @@ void TipOfTheDayDialog::OnCloseButtonClick(wxCommandEvent& event)
 
 void TipOfTheDayDialog::OnShowTipsCheckboxClick(wxCommandEvent& event)
 {
-    auto* config = GetXLightsConfig();
-    config->Write("MinTipLevel", ShowTipsCheckbox->GetValue() ? "Beginner" : "Off");
-    config->Flush();
+    xLightsApp::GetFrame()->SetTipsEnabled(ShowTipsCheckbox->GetValue());
 }

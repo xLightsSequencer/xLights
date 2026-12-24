@@ -214,6 +214,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Starting with -o or -q no longer stops on the email, Full Disk Access or Windows 7 messages
     -bug (dkulp)                 A slow or stalled download could freeze the window when a vendor model, music or shader
                                  download was opened
+    -bug (dkulp)                 Tip of the Day: a tip that failed to load counted as seen, one unseen tip was nearly always
+                                 left until last, and turning tips off and on in its window reset the level to Beginner
     -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights loads. It follows
                                  light or dark mode, is sharp on high-DPI screens, and its text clears the logo
     -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash: the bulbs light

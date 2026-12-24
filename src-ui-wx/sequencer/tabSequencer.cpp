@@ -3561,14 +3561,33 @@ void xLightsFrame::ShowStartupTip()
     // the keyboard focus, so not while somebody types or draws a model either. An empty
     // text field may just have the focus since startup.
     auto* text = dynamic_cast<wxTextEntry*>(wxWindow::FindFocus());
-    if (!IsEnabled() || IsSequenceBusy() || _inSetDir > 0 || _inCloseSequence > 0 || _renderMode || IsExiting() || IsModalDialogOpen() ||
-        wxGetMouseState().LeftIsDown() || LayoutEditInProgress() || (text != nullptr && text->IsEditable() && !text->IsEmpty()) ||
-        playType != PLAY_TYPE_STOPPED || _outputManager.IsOutputting()) {
+    const char* waitingFor = nullptr;
+    if (!IsEnabled() || IsModalDialogOpen()) {
+        waitingFor = "a dialog is open";
+    } else if (IsSequenceBusy() || _inSetDir > 0 || _inCloseSequence > 0) {
+        waitingFor = "a show or sequence is loading or closing";
+    } else if (_renderMode) {
+        waitingFor = "a batch render is running";
+    } else if (IsExiting()) {
+        waitingFor = "xLights is closing";
+    } else if (wxGetMouseState().LeftIsDown()) {
+        waitingFor = "the mouse button is down";
+    } else if (LayoutEditInProgress()) {
+        waitingFor = "a model is being drawn";
+    } else if (text != nullptr && text->IsEditable() && !text->IsEmpty()) {
+        waitingFor = "a text field has the focus";
+    } else if (playType != PLAY_TYPE_STOPPED) {
+        waitingFor = "something is playing or paused";
+    } else if (_outputManager.IsOutputting()) {
+        waitingFor = "lights are on";
+    }
+    if (waitingFor != nullptr) {
         // After two minutes it is no longer a startup tip; leave it for the next launch.
         if (++_startupTipRetries < 240) {
             _startupTipTimer.StartOnce(500);
         } else {
             _startupTipReady = false;
+            spdlog::debug("No startup tip this time, still waiting: {}.", waitingFor);
         }
         return;
     }
