@@ -1270,6 +1270,43 @@ public:
         return mainBuffer;
     }
 
+    // Only for a row that depends on no other, before its job is pushed, in a render
+    // that has just swapped in empty storage.
+    void ChooseDirectOutput()
+    {
+        constexpr size_t MIN_CHANNELS = 65536;
+        if (mainBuffer == nullptr || !subModelInfos.empty() || !nodeBuffers.empty()) {
+            return;
+        }
+        const Model* model = mainBuffer->GetModel();
+        if (model == nullptr || model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            return;
+        }
+        const size_t numChannels = seqData->NumChannels();
+        const auto& nodes = mainBuffer->BufferForLayer(0, -1).GetNodes();
+        size_t start = numChannels;
+        size_t end = 0;
+        for (const auto& n : nodes) {
+            if (n == nullptr || (size_t)n->ActChan + n->GetChanCount() > numChannels) {
+                return;
+            }
+            start = std::min(start, (size_t)n->ActChan);
+            end = std::max(end, (size_t)n->ActChan + n->GetChanCount());
+        }
+        if (end < start + MIN_CHANNELS) {
+            return;
+        }
+        // The whole span gets written, and a gap in it could be another row's.
+        std::vector<bool> owned(end - start);
+        for (const auto& n : nodes) {
+            std::fill_n(owned.begin() + (n->ActChan - start), n->GetChanCount(), true);
+        }
+        if (std::find(owned.begin(), owned.end(), false) == owned.end()) {
+            directStart = start;
+            directEnd = end;
+        }
+    }
+
     void setRenderRange(int start, int end) {
         startFrame = start;
         endFrame = end;
@@ -1731,7 +1768,11 @@ public:
                 }
             }
             { StageTimer st(profRender ? &profile.getColorsNs : nullptr);
-              buffer->GetColors(&((*seqData)[frame][0]), rangeRestriction, seqData->NumChannels()); }
+              if (directEnd != 0) {
+                  OutputDirect(buffer, frame);
+              } else {
+                  buffer->GetColors(&((*seqData)[frame][0]), rangeRestriction, seqData->NumChannels());
+              } }
 
             if (xldbgEffSumMatch(el->GetFullName())) {
                 // hash only this row's actual node channels — the model span
@@ -1852,11 +1893,31 @@ public:
         return true;
     }
 
+    // Writes a direct row's frame (see ChooseDirectOutput). GetColors changes the
+    // nodes, so it runs once, into memory WriteFrame can also fall back to.
+    void OutputDirect(PixelBufferClass* buffer, int frame) {
+        constexpr size_t PAGE = SequenceData::DIRECT_WRITE_PAGE;
+        const unsigned int numChannels = seqData->NumChannels();
+        // The data can be re-created with fewer channels under a live render job.
+        if (directEnd > numChannels) {
+            return;
+        }
+        // Only the row's pages are touched; make_unique would clear the whole frame.
+        std::unique_ptr<unsigned char[]> scratch(new unsigned char[numChannels + PAGE]);
+        // at the same offset in a page as the frame
+        unsigned char* row = scratch.get();
+        row += ((uintptr_t)&((*seqData)[frame][0]) - (uintptr_t)row) % PAGE;
+        memset(row + directStart, 0, directEnd - directStart);
+        buffer->GetColors(row, rangeRestriction, numChannels);
+        seqData->WriteFrame(frame, directStart, row + directStart, directEnd - directStart);
+    }
+
     // Loads the frame's sequence data into `layer`. The counts go where the
     // time does, so frames a parallel window renders on pool workers count too.
     void LoadSeqData(PixelBufferClass* buffer, int layer, int frame) {
         StageTimer st(profRender ? &profile.setColorsNs : nullptr);
-        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels());
+        // Nothing earlier in the render writes a direct row's channels, and they were just cleared.
+        const bool skipped = buffer->SetColors(layer, &((*seqData)[frame][0]), seqData->NumChannels(), directEnd != 0);
         if (profRender) {
             profile.setColorsCalls++;
             if (skipped) {
@@ -4105,6 +4166,9 @@ private:
     RenderContext *_ctx;
     RenderEngine *_engine;
     SequenceData *seqData;
+    // The channels OutputDirect writes; directEnd is 0 for every other row.
+    size_t directStart = 0;
+    size_t directEnd = 0;
     SequenceElements *_seqElements;
     ChannelRestriction rangeRestriction;
     bool supportsModelBlending;
@@ -4968,6 +5032,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // A full-range render with nothing to render leaves the data alone, as it
     // always has.
     const bool nothingToRender = numRows == 0 && restrictToModels.empty();
+    bool directOutput = false;
     if (clear && endFrame >= startFrame && !nothingToRender) {
         // A full clear touches every byte of every frame (tens of GB on a large
         // show), so frames are cleared in parallel; each frame is independent.
@@ -4987,6 +5052,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         // the render and fills memory with dirty pages, so swap the storage.
         const bool wholeSequence = restrictToModels.empty() && startFrame == 0 && endFrame == (int)seqData.NumFrames() - 1;
         if (wholeSequence && seqData.ZeroFileBackedBlocks()) {
+            directOutput = seqData.PrefersDirectWrites();
             logger_render->debug("Sequence data replaced with empty storage.");
         } else if (numClearFrames >= 64) {
             parallel_for(startFrame, endFrame + 1, zeroFrame, 16);
@@ -5094,6 +5160,9 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     // start rendering while we finish setup on the rest.
     for (row = 0; row < (size_t)numRows; ++row) {
         if (jobs[row] && !hasUpstream[row]) {
+            if (directOutput) {
+                jobs[row]->ChooseDirectOutput();
+            }
             jobs[row]->setPreviousFrameDone(END_OF_RENDER_FRAME);
             _jobPool.PushJob(jobs[row]);
         }

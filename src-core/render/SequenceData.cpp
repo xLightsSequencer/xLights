@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 
@@ -49,6 +51,7 @@ static std::atomic<int64_t> FREE_STORAGE_FOR_TESTING{ -1 };
 // How many more temporary files may be opened / mapped before each fails; -1 = never fail.
 static std::atomic<int> TEMP_FILE_OPENS_LEFT_FOR_TESTING{ -1 };
 static std::atomic<int> TEMP_FILE_MAPS_LEFT_FOR_TESTING{ -1 };
+static std::atomic<int> DIRECT_WRITES_LEFT_FOR_TESTING{ -1 };
 
 #ifdef USE_MMAP_BLOCKS
 std::list<std::unique_ptr<SequenceData::DataBlock>> SequenceData::HUGE_BLOCK_CACHE;
@@ -190,6 +193,9 @@ static int OpenTempFile(size_t sz) {
     }
     unlink(tmpPath.c_str());
     fcntl(fd, F_SETFD, FD_CLOEXEC);
+#ifdef __APPLE__
+    fcntl(fd, F_NOCACHE, 1); // for WriteFrame; stores through the mapping are not affected
+#endif
     if (ftruncate(fd, sz) != 0) {
         close(fd);
         return -1;
@@ -279,6 +285,76 @@ bool SequenceData::ZeroFileBackedBlocks() {
 #endif
 }
 
+#ifdef __APPLE__
+static bool OverHalfOfMemory(size_t totalSize) {
+    int mib[2] = { CTL_HW, HW_MEMSIZE };
+    uint64_t physMem = 0;
+    size_t len = sizeof(physMem);
+    sysctl(mib, 2, &physMem, &len, nullptr, 0);
+    return physMem > 0 && totalSize > (physMem / 2);
+}
+#endif
+
+bool SequenceData::PrefersDirectWrites() const {
+#ifdef __APPLE__
+    return FILE_BACKED_FOR_TESTING || OverHalfOfMemory((size_t)_bytesPerFrame * _numFrames);
+#else
+    return false;
+#endif
+}
+
+std::atomic<uint64_t> SequenceData::directWrites{ 0 };
+
+void SequenceData::FailDirectWritesForTesting(int writesBeforeFailure) {
+    DIRECT_WRITES_LEFT_FOR_TESTING = writesBeforeFailure;
+}
+
+void SequenceData::WriteFrame(unsigned int frame, size_t start, const unsigned char* src, size_t len) {
+    if (frame >= _numFrames || start > _numChannels || len > _numChannels - start) {
+        return;
+    }
+    unsigned char* const dst = _frames[frame]._data + start;
+#ifdef __APPLE__
+    int fd = -1;
+    size_t offset = 0;
+    {
+        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+        auto it = MappedFiles().upper_bound(dst);
+        if (it != MappedFiles().begin()) {
+            --it;
+            if (dst + len <= it->first + it->second.size) {
+                // our own descriptor: a clear can close the file's during the write
+                fd = fcntl(it->second.fd, F_DUPFD_CLOEXEC, 0);
+                offset = dst - it->first;
+            }
+        }
+    }
+    if (fd >= 0) {
+        const size_t head = std::min(len, (DIRECT_WRITE_PAGE - offset % DIRECT_WRITE_PAGE) % DIRECT_WRITE_PAGE);
+        const size_t whole = (len - head) / DIRECT_WRITE_PAGE * DIRECT_WRITE_PAGE;
+        errno = 0;
+        const bool written = whole > 0 && !InjectedFailure(DIRECT_WRITES_LEFT_FOR_TESTING) &&
+                             pwrite(fd, src + head, whole, (off_t)(offset + head)) == (ssize_t)whole;
+        const int err = errno;
+        close(fd);
+        if (written) {
+            // The part pages can hold other rows' channels.
+            memcpy(dst, src, head);
+            memcpy(dst + head + whole, src + head + whole, len - head - whole);
+            ++directWrites;
+            return;
+        }
+        if (whole > 0) {
+            static std::atomic<bool> warned{ false };
+            if (!warned.exchange(true)) {
+                spdlog::warn("Could not write sequence data to its file ({}); storing it through the mapping.", err ? strerror(err) : "short write");
+            }
+        }
+    }
+#endif
+    memcpy(dst, src, len);
+}
+
 bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
     if (FILE_BACKED_FOR_TESTING) {
         return true;
@@ -286,12 +362,7 @@ bool SequenceData::ShouldUseFileBacked(size_t totalSize) {
 #if TARGET_OS_IOS
     return true; // always on iPad — jetsam is the constraint
 #elif defined(__APPLE__)
-    // Use file-backed if sequence would consume >50% of physical memory
-    int mib[2] = { CTL_HW, HW_MEMSIZE };
-    uint64_t physMem = 0;
-    size_t len = sizeof(physMem);
-    sysctl(mib, 2, &physMem, &len, nullptr, 0);
-    return physMem > 0 && totalSize > (physMem / 2);
+    return OverHalfOfMemory(totalSize);
 #else
     return false; // Linux/Windows: keep current behavior
 #endif

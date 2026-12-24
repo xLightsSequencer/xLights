@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
+                                 big matrices
 
 2026.24  December 24, 2026
 
