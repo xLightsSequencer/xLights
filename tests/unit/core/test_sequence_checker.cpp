@@ -5,6 +5,8 @@
 #include <vector>
 
 #include <pugixml.hpp>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "diagnostics/SequenceChecker.h"
 #include "models/ModelManager.h"
@@ -16,6 +18,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "support/TempDir.h"
+#include "support/VendorShow.h"
 #include "utils/FileUtils.h"
 
 namespace {
@@ -281,5 +284,108 @@ TEST_CASE("File reference checks probe the sequence audio for media compatibilit
         CHECK(cb.probedAudio.empty());
         CHECK(CheckerFixture::Issues(report, "checkdisabled").size() == 1);
         CHECK(CheckerFixture::Issues(report, "mediacompat").empty());
+    }
+}
+
+namespace {
+
+const char* const kVariant = "16 Local Ports + 2 Smart Receiver Chains";
+
+struct DisabledOptionCallbacks : public SequenceCheckerCallbacks {
+    std::string disabled;
+    bool IsCheckOptionDisabled(const std::string& option) const override { return option == disabled; }
+};
+
+// The warnings / errors Check Sequence lists for the show's controller from the vendor rules.
+std::vector<std::string> VendorIssues(VendorShow& show, CheckSequenceReport::ReportIssue::Type type,
+                                      const std::string& disabledOption = "") {
+    REQUIRE(show.ctl->GetControllerCaps() != nullptr); // without them the vendor rules are skipped
+    CheckSequenceReport report;
+    for (const auto& s : CheckSequenceReport::REPORT_SECTIONS) {
+        report.AddSection(s);
+    }
+    HeadlessRenderContext ctx;
+    SequenceFile seqFile{ "check.xsq" };
+    DisabledOptionCallbacks callbacks;
+    callbacks.disabled = disabledOption;
+    SequenceChecker checker(ctx._sequenceElements, show.mm, show.om, &seqFile, "", &callbacks);
+    checker.RunControllerChecks(report);
+    std::vector<std::string> out;
+    for (const auto& s : report.GetSections()) {
+        if (s.id != "controllers") continue;
+        for (const auto& i : s.issues) {
+            if (i.type == type && i.category.rfind("vendor:", 0) == 0) out.push_back(i.message);
+        }
+    }
+    return out;
+}
+
+using Issue = CheckSequenceReport::ReportIssue;
+
+} // namespace
+
+TEST_CASE("Controller checks list warnings when the controller has no errors", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 4);
+    show.Pixels("A", 1, 10, 1);
+    show.Pixels("B", 1, 10, 61); // 30 channels left out on the port
+
+    CHECK(VendorIssues(show, Issue::CRITICAL).empty());
+    CHECK(VendorIssues(show, Issue::WARNING) ==
+          std::vector<std::string>{ "WARN: Gap in models on pixel port 1 channel 30 to 61." });
+}
+
+TEST_CASE("Controller checks list warnings beside errors", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 4);
+    show.Pixels("A", 1, 10, 1);
+    show.Pixels("B", 1, 10, 61);
+    show.Pixels("Far", 200, 10, 121); // no such port
+
+    CHECK(VendorIssues(show, Issue::CRITICAL).size() == 1);
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 1);
+}
+
+TEST_CASE("Controller checks list a model that runs past the controller's channels", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 1);
+    show.Pixels("Over", 1, 200, 1); // 600 channels, one universe of 510
+
+    CHECK(VendorIssues(show, Issue::CRITICAL).empty());
+    CHECK(VendorIssues(show, Issue::WARNING) ==
+          std::vector<std::string>{ "WARN: Model Over uses channels not being sent to this controller." });
+}
+
+TEST_CASE("Controller checks leave out port gaps when that check is turned off", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 1);
+    show.Pixels("A", 1, 10, 1);
+    show.Pixels("B", 1, 200, 61); // a gap, and past the end of the only universe
+
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 2);
+    CHECK(VendorIssues(show, Issue::WARNING, "NonContigChOnPort") ==
+          std::vector<std::string>{ "WARN: Model B uses channels not being sent to this controller." });
+}
+
+TEST_CASE("Controller checks are quiet for models xLights laid out itself", "[diagnostics][checksequence][controllerwarnings]") {
+    if (!spdlog::get("work")) { // ReworkStartChannel logs to it
+        spdlog::register_logger(std::make_shared<spdlog::logger>("work", std::make_shared<spdlog::sinks::null_sink_mt>()));
+    }
+    // Two four string props share four ports, so on each port the second prop's string starts
+    // well after the first prop's string ends: the other strings are in between.
+    struct Case { const char* vendor; const char* model; const char* variant; int port; const char* cc; };
+    for (const auto& c : { Case{ "Falcon", "F16V4", kVariant, 1, "" },
+                           Case{ "Falcon", "F16V4", kVariant, 17, "SmartRemote=\"1\" SmartRemoteType=\"falcon_v2\"" },
+                           Case{ "HinksPix", "PRO V3", "", 1, "" },
+                           Case{ "HinksPix", "PRO V3", "", 1, "SmartRemote=\"1\" SmartRemoteType=\"hinkspix_4\"" } }) {
+        VendorShow show(c.vendor, c.model, c.variant, 8);
+        show.ctl->SetAutoLayout(true);
+        show.Pixels("Arches", c.port, 50, 1, c.cc, "ws2811", 4);
+        show.Pixels("Canes", c.port, 50, 1, c.cc, "ws2811", 4)->SetModelChain(">Arches");
+        show.Pixels("Star", c.port + 1, 50, 1, c.cc);
+        show.mm.ReworkStartChannel();
+        show.om.SomethingChanged();
+        show.mm.RecalcStartChannels();
+        INFO(c.vendor << " " << c.cc);
+        REQUIRE(show.mm["Canes"]->GetFirstChannel() + 1 == 601);
+
+        CHECK(VendorIssues(show, Issue::CRITICAL) == std::vector<std::string>{});
+        CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
     }
 }

@@ -5,6 +5,8 @@
 
 #include "test_fpp3_common.h"
 
+#include <sstream>
+
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "controllers/ExportSettings.h"
@@ -768,6 +770,30 @@ TEST_CASE("UDController Check smart remote block rules", "[fpp3][uploaddata][che
     CHECK_THAT(res, ContainsSubstring("ERR: Port 3 has a mix of models with smart and non smart remotes. This is not supported."));
     CHECK_THAT(res, ContainsSubstring("ERR: Model Deep has invalid smart remote C with cascade of 2."));
     CHECK(res.find("WARN: Gap in models on pixel port 1 smart remote A channel 6 to 7.") == std::string::npos);
+}
+
+TEST_CASE("UDController Check puts every message on its own line", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.OnPort("A", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("B", "apa102", 1, 2, "!Ctl:7");
+    s.OnPort("C", "apa102", 1, 2, "!Ctl:20");
+    s.OnPort("D", "dmx", 1, 2, "!Ctl:40");
+    s.OnPort("E", "LOR Enhanced", 1, 2, "!Ctl:46");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    auto res = CheckText(cud, s.Caps());
+    INFO(res);
+    CHECK_THAT(res, ContainsSubstring("ERR: Model B on pixel port 1 has protocol apa102 but port protocol has been set to ws2811. This is because you have mixed protocols on your models.\n"));
+    CHECK_THAT(res, ContainsSubstring("ERR: Model E on serial port 1 has protocol LOR Enhanced but port protocol has been set to dmx. This is because you have mixed protocols on your models.\n"));
+    CHECK(res.back() == '\n');
+    std::istringstream lines(res);
+    std::string line;
+    while (std::getline(lines, line)) {
+        INFO(line);
+        CHECK((line.rfind("ERR: ", 0) == 0 || line.rfind("WARN: ", 0) == 0));
+        CHECK(line.find("ERR: ", 1) == std::string::npos);
+        CHECK(line.find("WARN: ", 1) == std::string::npos);
+    }
 }
 
 TEST_CASE("UDController Check gap warning on a smart remote", "[fpp3][uploaddata][check]") {

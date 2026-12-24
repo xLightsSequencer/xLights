@@ -437,7 +437,7 @@ struct ControllerVisualizeView: View {
             return "\(mLabel) · \(cLabel)"
         }()
 
-        let isInvalid = (wiring["valid"] as? Bool == false)
+        // Also set for a valid controller that only has warnings
         let errorMsg = wiring["errorMessage"] as? String ?? ""
 
         VStack(alignment: .leading, spacing: 2) {
@@ -461,7 +461,7 @@ struct ControllerVisualizeView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            if isInvalid, !errorMsg.isEmpty {
+            if !errorMsg.isEmpty {
                 Label(errorMsg, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption2)
                     .foregroundStyle(.orange)
@@ -561,7 +561,7 @@ struct ControllerVisualizeView: View {
                                        afterModel: nil)
                 }
         } footer: {
-            if !section.valid, !section.invalidReason.isEmpty {
+            if !section.invalidReason.isEmpty {
                 Label(section.invalidReason, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -811,7 +811,7 @@ struct ControllerVisualizeView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if !entry.valid, !entry.invalidReason.isEmpty {
+                    if !entry.invalidReason.isEmpty {
                         Text(entry.invalidReason)
                             .font(.caption2)
                             .foregroundStyle(.orange)

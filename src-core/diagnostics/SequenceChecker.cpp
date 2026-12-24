@@ -337,21 +337,25 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
             std::string check;
             auto fcr = ControllerCaps::GetControllerConfig(it->GetVendor(), it->GetModel(), it->GetVariant());
             if (fcr != nullptr) {
-                if (!edc.Check(fcr, check)) {
-                    std::istringstream stream(check);
-                    std::string line;
-                    while (std::getline(stream, line)) {
-                        if (line.find("ERR:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::CRITICAL,
-                                            line, "vendor:" + controllerId));
-                        } else if (line.find("WARN:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::WARNING,
-                                            line, "vendor:" + controllerId));
+                // Check only returns false for errors, so read the messages either way to include the warnings
+                edc.Check(fcr, check);
+                bool const skipGaps = _callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort");
+                std::istringstream stream(check);
+                std::string line;
+                while (std::getline(stream, line)) {
+                    if (line.find("ERR:") != std::string::npos) {
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::CRITICAL,
+                                        line, "vendor:" + controllerId));
+                    } else if (line.find("WARN:") != std::string::npos) {
+                        if (skipGaps && line.find("WARN: Gap in models") != std::string::npos) {
+                            continue;
                         }
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::WARNING,
+                                        line, "vendor:" + controllerId));
                     }
                 }
             } else {

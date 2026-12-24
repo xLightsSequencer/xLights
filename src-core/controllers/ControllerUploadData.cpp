@@ -1092,7 +1092,7 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         else {
             for (const auto& it : _models) {
                 if (Lower(it->GetProtocol()) != Lower(_protocol)) {
-                    res += fmt::format("ERR: Model {} on pixel port {} has protocol {} but port protocol has been set to {}. This is because you have mixed protocols on your models.", it->GetName(), _port, it->GetProtocol(), _protocol);
+                    res += fmt::format("ERR: Model {} on pixel port {} has protocol {} but port protocol has been set to {}. This is because you have mixed protocols on your models.\n", it->GetName(), _port, it->GetProtocol(), _protocol);
                     success = false;
                 }
             }
@@ -1173,13 +1173,20 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
 
     int32_t ch = -1;
     int lastSmartRemote = 0;
+    bool lastIsOneOfManyStrings = false;
     for (const auto& it : _models) {
         if (ch == -1) ch = it->GetStartChannel() - 1;
+        bool const isOneOfManyStrings = it->GetString() != -1;
         if (it->GetStartChannel() > ch + 1 && lastSmartRemote == it->GetSmartRemote()) {
-            if (it->GetSmartRemote() == 0) {
-                if (rules->IsValidSerialProtocol(_protocol) ||
-                    rules->SupportsUniversePerString()) {
-                    // we dont warn about serial or packed gaps ... they are normal 
+            if (rules->SupportsUniversePerString()) {
+                // we dont warn about packed gaps ... they are normal
+            }
+            else if (rules->SupportsVirtualStrings() && (isOneOfManyStrings || lastIsOneOfManyStrings)) {
+                // the model's strings on other ports are in the gap ... virtual strings each have their own start channel so this is normal
+            }
+            else if (it->GetSmartRemote() == 0) {
+                if (rules->IsValidSerialProtocol(_protocol)) {
+                    // we dont warn about serial gaps ... they are normal
                 }
                 else {
                     res += fmt::format("WARN: Gap in models on pixel port {} channel {} to {}.\n", _port, ch, it->GetStartChannel());
@@ -1190,6 +1197,7 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
             }
         }
         lastSmartRemote = it->GetSmartRemote();
+        lastIsOneOfManyStrings = isOneOfManyStrings;
         ch = it->GetEndChannel();
     }
 
