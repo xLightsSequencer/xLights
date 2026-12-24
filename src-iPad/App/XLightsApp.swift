@@ -248,7 +248,8 @@ struct ContentView: View {
     }
 
     private var isUserBusy: Bool {
-        viewModel.isPlaying || viewModel.isPaused || viewModel.isOutputting || viewModel.isScrubbing || viewModel.activeDrag != nil
+        viewModel.isPlaying || viewModel.isPaused || viewModel.isOutputting || viewModel.isScrubbing || viewModel.activeDrag != nil ||
+            viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
     }
 
     private static var isPresentingAnything: Bool {
