@@ -3912,11 +3912,8 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     ShowHideAllSequencerWindows(true);
 
     if (perspective->version == "1.0" || perspective->version.empty()) {
-        //title on Layer Timing panel changed
-        m_mgr->GetPane("LayerTiming").Caption("Layer Blending");
-
         //did not have the layer settings panel
-        m_mgr->GetPane("LayerSettings").Caption("Layer Settings").Dock().Left().Show();
+        m_mgr->GetPane("LayerSettings").Dock().Left().Show();
 
         _modelPreviewPanel->Refresh(false);
         _housePreviewPanel->Refresh(false);

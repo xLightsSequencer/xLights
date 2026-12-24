@@ -8940,9 +8940,10 @@ void xLightsFrame::UpdateFindCommandLabel()
 void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
 {
     // The palette lists every enabled menu item; it need not offer itself.
+    const bool wasEnabled = MenuItem_FindCommand->IsEnabled();
     MenuItem_FindCommand->Enable(false);
     CommandPaletteDialog dlg(this, GetMenuBar(), &GetEffectManager());
-    MenuItem_FindCommand->Enable(true);
+    MenuItem_FindCommand->Enable(wasEnabled);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.IsEffectSelected()) {
             wxString effectName = dlg.GetSelectedEffectName();
