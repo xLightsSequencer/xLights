@@ -5329,6 +5329,7 @@ void EffectsGrid::ResetEffect() {
     // change records the effect's complete previous state as its own step.
     xLightsApp::GetFrame()->EndPanelEditBurst();
     xLightsApp::GetFrame()->ResetPanelDefaultSettings(mSelectedEffect->GetEffectName(), nullptr, false);
+    xLightsApp::GetFrame()->SavePanelsOnceEnabled();
 }
 
 void EffectsGrid::SetEffectsDescription() {

@@ -2143,6 +2143,8 @@ private:
     std::string selectedEffectString;
     std::string selectedEffectPalette;
     bool _selectedEffectTextIncomplete = false; // taken while the panels were disabled
+    bool AreEffectPanelsEnabled() const;
+    void NoteSelectedEffectText();
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2233,8 +2235,9 @@ public:
     // Also does now what a reload otherwise only posts, so the settings timer
     // finds nothing to save.
     void ReloadAndSettleSelectedEffectPanels();
-    bool AreEffectPanelsEnabled() const;
-    void NoteSelectedEffectText();
+    // The panels were changed while disabled: when they are enabled, save them
+    // into the selected effect instead of loading it again.
+    void SavePanelsOnceEnabled() { _selectedEffectTextIncomplete = false; }
     // A bulk edit sets its control from code, which sends no change event, and
     // edits the effects directly: bring the panels back in step with both.
     void RefreshPanelsAfterBulkEdit();

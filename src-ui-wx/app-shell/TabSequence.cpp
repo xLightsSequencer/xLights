@@ -3040,7 +3040,7 @@ void xLightsFrame::EnableSequenceControls(bool enable)
 
     effectsPnl->ButtonUpdateEffect->Enable(enableSeqNotAC);
     effectsPnl->BitmapButtonRandomize->Enable(enableSeq);
-    effectsPnl->BitmapButtonSelectedEffect->Enable(enableSeq);
+    effectsPnl->BitmapButtonSelectedEffect->Enable(enableSeqNotAC);
 
     enableAllChildControls(EffectsPanel1, enableSeqNotAC);
     if (enableSeqNotAC) EffectsPanel1->ValidateWindow();

@@ -1390,6 +1390,7 @@ void xLightsFrame::UnselectEffect(){
     selectedEffectName = "";
     selectedEffectString = "";
     selectedEffectPalette = "";
+    _selectedEffectTextIncomplete = false;
     _modelPreviewPanel->Refresh();
     _housePreviewPanel->Refresh();
     mainSequencer->PanelEffectGrid->UnselectEffect(false);
@@ -1405,6 +1406,7 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     selectedEffectName = "";
     selectedEffectString = "";
     selectedEffectPalette = "";
+    _selectedEffectTextIncomplete = false;
     // ClearSelection, not UnselectEffect: that one's event would land in
     // UnselectEffect above and stop playback.
     if (mainSequencer != nullptr) {
@@ -1444,8 +1446,8 @@ void xLightsFrame::ReloadSelectedEffectPanels() {
     }
 }
 
-// False in AC mode and while rendering. The panels' text then lacks most
-// settings, so it must not be written into an effect.
+// False in AC mode, during Render All and without a sequence, for example. The
+// panels' text then lacks most settings: never write it into an effect.
 bool xLightsFrame::AreEffectPanelsEnabled() const {
     return blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
 }
@@ -1495,6 +1497,7 @@ void xLightsFrame::EffectChanged(wxCommandEvent& event)
                       effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                       effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
     selectedEffectString = "";  // force update to effect rendering
+    SavePanelsOnceEnabled();
 }
 
 // flags something has changed in an effect but does not send the effect
