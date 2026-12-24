@@ -2103,7 +2103,7 @@ bool xLightsApp::OnInit()
     }
 
     // Launches from scripts or at show time have nobody to answer a startup prompt.
-    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q") || parser.Found("r");
 
     //(*AppInitialize
     bool wxsOK = true;

@@ -248,7 +248,6 @@ struct ContentView: View {
         viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil
     }
 
-    /// A sheet, alert or question is up in any window.
     private static var isPresentingAnything: Bool {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -597,7 +596,7 @@ struct ContentView: View {
                 guard !TipOfDayPrefs.shownThisLaunch else { return }
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
-            } while Self.isPresentingAnything
+            } while !isReadyForStartupTip || Self.isPresentingAnything
             guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {

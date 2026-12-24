@@ -432,7 +432,7 @@ public:
     #endif
     bool _showStartupTip = false;  // somebody launched xLights to use it, not a script
     bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
-    bool _startupDone = false;     // DoPostStartupCommands has finished
+    bool _startupDone = false;
     wxTimer _startupTipTimer;
 
     PhonemeDictionary dictionary;
