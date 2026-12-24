@@ -161,7 +161,6 @@ OtherSettingsPanel::OtherSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWind
         CollaborationCheckBox->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& e) { OnControlChanged(e); });
     }
 
-
     PreferencesLayout layout(this);
     layout.AddHeading(_("General"));
     layout.AddRow(_("Email Address"), eMailTextControl);

@@ -23,12 +23,8 @@ class RandomEffectsSettingsPanel: public wxPanel
 		RandomEffectsSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~RandomEffectsSettingsPanel();
 
-
         virtual bool TransferDataFromWindow() override;
         virtual bool TransferDataToWindow() override;
-
-	protected:
-
 
 	private:
         xLightsFrame* frame;

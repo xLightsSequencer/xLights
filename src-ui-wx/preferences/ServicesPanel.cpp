@@ -145,7 +145,6 @@ ServicesPanel::ServicesPanel(wxWindow* parent, ServiceManager* sm, wxWindowID id
 
 ServicesPanel::~ServicesPanel()
 {
-
     // Edits go straight into the services so Test can use them. Closing without
     // OK undoes the ones made since the last save.
     if (!wxPreferencesEditor::ShouldApplyChangesImmediately()) {

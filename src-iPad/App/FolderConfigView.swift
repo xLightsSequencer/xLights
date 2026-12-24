@@ -792,12 +792,12 @@ private struct AutomationAddressView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if !network {
-                Text("MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
+                Text(verbatim: "MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
             } else if addresses.isEmpty {
                 Text("No network address: connect to Wi-Fi to use it from a computer.")
             } else {
                 ForEach(addresses, id: \.self) { ip in
-                    Text("MCP: http://\(ip):\(port)/mcp")
+                    Text(verbatim: "MCP: http://\(ip):\(port)/mcp")
                 }
             }
         }

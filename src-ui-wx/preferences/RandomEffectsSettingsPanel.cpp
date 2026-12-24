@@ -21,7 +21,6 @@
 #include "effects/RenderableEffect.h"
 #include "xLightsMain.h"
 
-
 BEGIN_EVENT_TABLE(RandomEffectsSettingsPanel,wxPanel)
 END_EVENT_TABLE()
 
