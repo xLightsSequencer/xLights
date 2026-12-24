@@ -243,7 +243,6 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
-    /// The show has loaded, no sequence is opening or about to, and this window is in use.
     private var isReadyForStartupTip: Bool {
         viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
     }
@@ -589,15 +588,22 @@ struct ContentView: View {
         // Help → Tip of the Day at startup, once per launch when the
         // pref is on and the show has loaded (mirrors desktop's startup
         // TipOfTheDayDialog). It waits its turn behind anything else on
-        // screen; if something starts loading meanwhile, the task is
-        // cancelled and runs again when that is done.
+        // screen and behind playback; if something starts loading
+        // meanwhile, the task is cancelled and runs again when that is
+        // done. After two minutes it is left for the next launch.
         .task(id: isReadyForStartupTip) {
             guard isReadyForStartupTip else { return }
+            var tries = 0
             repeat {
                 guard !TipOfDayPrefs.shownThisLaunch else { return }
+                tries += 1
+                guard tries <= 200 else {
+                    TipOfDayPrefs.shownThisLaunch = true
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(600))
                 guard !Task.isCancelled else { return }
-            } while !isReadyForStartupTip || Self.isPresentingAnything
+            } while !isReadyForStartupTip || viewModel.isPlaying || viewModel.isOutputting || Self.isPresentingAnything
             guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {

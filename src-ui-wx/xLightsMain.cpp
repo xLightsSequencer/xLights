@@ -1567,11 +1567,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 #if !defined(_DEBUG)
     _showStartupTip = !renderOnlyMode && !unattended;
     _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
+    if (!renderOnlyMode && !checkSequenceMode) {
 #ifdef __WXMSW__
-    _tod.PrepTipOfDay(this);
+        _tod.PrepTipOfDay(this);
 #else
-    _tod->PrepTipOfDay(this);
+        _tod->PrepTipOfDay(this);
 #endif
+    }
 #endif
     Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp);
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);

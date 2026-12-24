@@ -123,7 +123,7 @@ enum TipOfDayPrefs {
     }
 
     /// No startup tip is due any more this launch: it was shown, it is
-    /// turned off, or the user opened a tip from the Help menu.
+    /// turned off, it waited too long, or the user opened one from Help.
     @MainActor static var shownThisLaunch = false
 }
 
