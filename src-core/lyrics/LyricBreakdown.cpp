@@ -10,6 +10,8 @@
 
 #include "LyricBreakdown.h"
 
+#include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -21,8 +23,9 @@
 #include "../render/RenderUtils.h"
 
 void BreakdownPhrase(EffectLayer* word_layer, int start_time, int end_time,
-                     const std::string& phrase, double frequency, UndoManager& undo_mgr)
+                     const std::string& text, double frequency, UndoManager& undo_mgr)
 {
+    const std::string phrase = LyricSeparatorsToSpaces(text);
     if (phrase.empty()) {
         return;
     }
@@ -64,10 +67,11 @@ void BreakdownPhrase(EffectLayer* word_layer, int start_time, int end_time,
 
 void BreakdownWord(EffectLayer* phoneme_layer, int start_time, int end_time,
                    const std::string& word, double frequency,
-                   PhonemeDictionary& dictionary, UndoManager& undo_mgr)
+                   PhonemeDictionary& dictionary, UndoManager& undo_mgr,
+                   const std::string& language)
 {
     std::vector<std::string> phonemes;
-    dictionary.BreakdownWord(word, phonemes);
+    dictionary.BreakdownWord(word, phonemes, language);
 
     if (phonemes.empty()) {
         return;
@@ -118,4 +122,62 @@ void BreakdownWord(EffectLayer* phoneme_layer, int start_time, int end_time,
         }
         phoneme_start_time = phoneme_end_time;
     }
+}
+
+LyricTrackLanguage::LyricTrackLanguage(const PhonemeDictionary& dictionary, TimingElement* track, const std::string& language)
+{
+    if (language != LYRIC_LANGUAGE_AUTO) {
+        _fixed = language;
+        return;
+    }
+    const std::vector<std::string> known = dictionary.GetLanguages();
+    if (track == nullptr || track->GetEffectLayerCount() < 2 || known.size() < 2) {
+        return;
+    }
+
+    EffectLayer* phraseLayer = track->GetEffectLayer(0);
+    EffectLayer* wordLayer = track->GetEffectLayer(1);
+    std::vector<std::vector<std::string>> groups;
+    std::vector<std::pair<int, size_t>> words; // start and group of each word
+    int phrase = 0;
+    int previousKey = 0;
+    for (int i = 0; i < wordLayer->GetEffectCount(); ++i) {
+        const Effect* word = wordLayer->GetEffect(i);
+        const int start = word->GetStartTimeMS();
+        while (phrase < phraseLayer->GetEffectCount() && phraseLayer->GetEffect(phrase)->GetEndTimeMS() <= start) {
+            ++phrase;
+        }
+        const bool inside = phrase < phraseLayer->GetEffectCount() && phraseLayer->GetEffect(phrase)->GetStartTimeMS() <= start;
+        // Words between two phrases form a group of their own.
+        const int key = phrase * 2 + (inside ? 1 : 0);
+        if (groups.empty() || key != previousKey) {
+            groups.emplace_back();
+            previousKey = key;
+        }
+        groups.back().push_back(word->GetEffectName());
+        words.emplace_back(start, groups.size() - 1);
+    }
+
+    const std::vector<std::string> languages = DetectLyricLanguages(dictionary, groups);
+    for (size_t i = 0; i < words.size(); ++i) {
+        const std::string& text = wordLayer->GetEffect((int)i)->GetEffectName();
+        std::string code = languages[words[i].second];
+        // A word borrowed from another language: "Noël" in an English phrase.
+        if (!dictionary.KnowsWord(text, code) && !dictionary.KnowsWord(text, LYRIC_LANGUAGE_ENGLISH)) {
+            for (const auto& other : known) {
+                if (dictionary.KnowsWord(text, other)) {
+                    code = other;
+                    break;
+                }
+            }
+        }
+        _starts.emplace_back(words[i].first, std::move(code));
+    }
+}
+
+std::string LyricTrackLanguage::At(int startMS) const
+{
+    const auto next = std::upper_bound(_starts.begin(), _starts.end(), startMS,
+                                       [](int start, const std::pair<int, std::string>& word) { return start < word.first; });
+    return next == _starts.begin() ? _fixed : std::prev(next)->second;
 }

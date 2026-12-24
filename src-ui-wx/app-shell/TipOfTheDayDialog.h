@@ -18,11 +18,13 @@
 #include <wx/sizer.h>
 //*)
 
+#include <memory>
 #include <pugixml.hpp>
 
 //#define USE_WEBVIEW_FOR_TOD
 
 class TipOfDayThread;
+struct TipOfDayLink;
 class TODTracker;
 class xlCachedHtmlWindow;
 
@@ -33,9 +35,11 @@ class wxWebView;
 class TipOfTheDayDialog: public wxDialog
 {
     TipOfDayThread* _thread = nullptr;
+    std::shared_ptr<TipOfDayLink> _link;
     
     const std::string &GetTODXMLFile() const { return todFileLocation; }
-    bool GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level);
+    enum class TipResult { None, Shown, LoadFailed };
+    TipResult GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level, bool force);
     std::string todFileLocation;
     
 	public:
@@ -71,7 +75,7 @@ class TipOfTheDayDialog: public wxDialog
 
 		bool IsLevelGreaterOrEqualTo(const std::string& act, const std::string& min);
         std::string BuildURL(const std::string& url) const;
-        void LoadURL(const std::string& url);
+        bool LoadURL(const std::string& url);
 
 	private:
 

@@ -307,6 +307,33 @@ TEST_CASE("RemoveIfMine removes only this install's autosave", "[utils][autosave
     ShowAutosave::SetIdentity("", "", "");
 }
 
+TEST_CASE("A sequence's autosave is the .xbkp beside it, never the sequence itself", "[utils][autosave]") {
+    ShowAutosave::SetIdentity(kMine, "test device", "1.2.3");
+    TempDir dir;
+    CHECK(ShowAutosave::SequenceAutosavePath(dir.File("My Song.v2.xsq")) == dir.File("My Song.v2.xbkp"));
+    CHECK(ShowAutosave::SequenceAutosavePath("").empty());
+    // Never saved: its path is the show folder, and a sequence can't share its autosave.
+    // Compared as paths: on Windows it can be joined with either slash.
+    CHECK(std::filesystem::path(ShowAutosave::SequenceAutosavePath(dir.path.string())) == dir.path / "__.xbkp");
+    CHECK(ShowAutosave::SequenceAutosavePath(dir.File("__.xsq")) == dir.File("___.xbkp"));
+
+    // Opened from the backup, with no .xsq: discarding edits must leave the only copy.
+    for (const char* name : { "seq.xbkp", "SEQ2.XBKP" }) {
+        const std::string only = dir.Write(name, "the only copy");
+        REQUIRE(ShowAutosave::WriteSidecar(only, ShowFileFingerprint{}, Identity(kMine)));
+        CHECK_FALSE(ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(only)));
+        CHECK(Exists(only));
+    }
+
+    const std::string seq = dir.Write("seq3.xsq", "saved");
+    const std::string backup = dir.Write("seq3.xbkp", "discarded edits");
+    REQUIRE(ShowAutosave::WriteSidecar(backup, ShowFileFingerprint{}, Identity(kMine)));
+    CHECK(ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(seq)));
+    CHECK_FALSE(Exists(backup));
+    CHECK(Exists(seq));
+    ShowAutosave::SetIdentity("", "", "");
+}
+
 // Restore Backup copies older files over the show files (#7390). Each case first
 // shows the offer the reload would make, then that RetireAutosavesOf stops it.
 

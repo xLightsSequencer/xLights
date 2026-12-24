@@ -71,6 +71,30 @@ void RipplePanel::OnStyleChanged() {
     }
 }
 
+// Mirror OnObjectChanged()/OnStyleChanged() for every selected effect.
+bool RipplePanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    const bool isObject = rawId == "ID_CHOICE_Ripple_Object_To_Draw";
+    if (!isObject && rawId != "ID_CHOICE_Ripple_Draw_Style") return false;
+
+    BulkEditApplyToSettings("Ripple", [&](SettingsMap& settings) {
+        settings[isObject ? "E_CHOICE_Ripple_Object_To_Draw" : "E_CHOICE_Ripple_Draw_Style"] = value;
+        if (settings.Get("E_CHOICE_Ripple_Object_To_Draw", "") == "SVG" &&
+            settings.Get("E_CHOICE_Ripple_Draw_Style", "Old") == "Old") {
+            if (isObject) {
+                settings["E_CHOICE_Ripple_Draw_Style"] = "Lines Outward";
+            } else {
+                settings["E_CHOICE_Ripple_Object_To_Draw"] = "Circle";
+            }
+        }
+    });
+    if (isObject) {
+        OnObjectChanged();
+    } else {
+        OnStyleChanged();
+    }
+    return true;
+}
+
 wxWindow* RipplePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer, const nlohmann::json& prop, int cols) {
     std::string id = prop.value("id", "");
 

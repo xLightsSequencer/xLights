@@ -216,7 +216,7 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 std::string treatment = settings.Get("E_CHOICE_Video_DurationTreatment", sDurationTreatmentDefault);
 
                 if (treatment == "Normal") {
-                    int videoduration = videoreader->GetLengthMS() - starttime;
+                    int videoduration = videoreader->GetLengthMS() - (int)(starttime * 1000);
                     int effectduration = eff->GetEndTimeMS() - eff->GetStartTimeMS();
                     if (videoduration < effectduration) {
                         res.push_back(fmt::format("    WARN: Video effect video file '{}' is shorter {} than effect duration {}. Model '{}', Start {}", filename, FORMATTIME(videoduration), FORMATTIME(effectduration), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
@@ -558,8 +558,8 @@ public:
     VideoReader* _videoreader;
 	int _videoframerate;
 	int _loops;
-    int _frameMS;
-    int _nextManualMS = 0;
+    double _frameMS;
+    double _nextManualMS = 0;
     int _openedWidth = 0;
     int _openedHeight = 0;
     bool _openedAspect = false;
@@ -612,8 +612,9 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
 
     int &_loops = cache->_loops;
     VideoReader* &_videoreader = cache->_videoreader;
-    int& _frameMS = cache->_frameMS;
-    int& _nextManualMS = cache->_nextManualMS;
+    // Fractional: whole milliseconds would lose up to one on every frame.
+    double& _frameMS = cache->_frameMS;
+    double& _nextManualMS = cache->_nextManualMS;
 
     // The raw settings filename — the key GetFrameParallelism classifies on
     // (classification can't resolve paths); recorded once the reader impl is
@@ -726,8 +727,7 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                         {
                             int effectFrames = buffer.curEffEndPer - buffer.curEffStartPer + 1;
                             int videoFrames = (videolen - (starttime * 1000)) / buffer.frameTimeInMs;
-                            float speedFactor = (float)videoFrames / (float)effectFrames;
-                            _frameMS = (int)((float)buffer.frameTimeInMs * speedFactor);
+                            _frameMS = (double)buffer.frameTimeInMs * videoFrames / effectFrames;
                         }
                         spdlog::debug("Video effect length: {}, video length: {}, startoffset: {}, duration treatment: {}.",
                             (buffer.curEffEndPer - buffer.curEffStartPer + 1) * _frameMS, videolen, (float)starttime,
@@ -805,6 +805,11 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
         else
         {
             frame = starttime * 1000 + (buffer.curPeriod - buffer.curEffStartPer) * _frameMS - _loops * (_videoreader->GetLengthMS() + _frameMS);
+            // A reader that reported the end before the clip's length looped early:
+            // stay on the first frame until the next pass is due.
+            if (_loops > 0 && frame < 0) {
+                frame = 0;
+            }
         }
 
         // get the image for the current frame
@@ -878,10 +883,9 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
                     // this handles video sampling where we sample pixels from the image rather than scaling it and thus washing out the colours
                     int xneeded = buffer.BufferWi * sampleSpacing;
                     int yneeded = buffer.BufferHt * sampleSpacing;
-                    int imageWidthAfterCropping = ((100 - cropLeft + cropRight) * image->width) / 200;
-                    int imageHeightAferCropping = ((cropTop + 100 - cropBottom) * image->width) / 200;
-                    int startx = imageWidthAfterCropping / 2 - xneeded / 2 + (cropLeft * image->width) / 100;
-                    int starty = imageHeightAferCropping / 2 - yneeded / 2 + ((100 - cropTop) * image->height) / 100;
+                    // Centred on the crop; y runs up from the bottom of the image, as the crop does.
+                    int startx = (cropLeft + cropRight) * image->width / 200 - xneeded / 2;
+                    int starty = (cropBottom + cropTop) * image->height / 200 - yneeded / 2;
 
                     int xoffset = cropLeft * _videoreader->GetWidth() / 100;
                     int yoffset = cropBottom * _videoreader->GetHeight() / 100;

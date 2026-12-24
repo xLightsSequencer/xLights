@@ -9,93 +9,43 @@
  **************************************************************/
 
 #include "ColorManagerSettingsPanel.h"
+#include "PreferencesLayout.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 
-//(*InternalHeaders(ColorManagerSettingsPanel)
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/colourdata.h>
 #include <wx/colordlg.h>
 
 #include <wx/preferences.h>
 #include "xLightsMain.h"
-#include "sequencer/MainSequencer.h"
+#include <array>
 #include "UtilFunctions.h"
 #include "color/xlColourData.h"
 #include "XmlSerializer/XmlSerializingVisitor.h"
 
-//(*IdInit(ColorManagerSettingsPanel)
 const wxWindowID ColorManagerSettingsPanel::ID_CHECKBOX1 = wxNewId();
 const wxWindowID ColorManagerSettingsPanel::ID_BUTTON_IMPORT = wxNewId();
 const wxWindowID ColorManagerSettingsPanel::ID_BUTTON_EXPORT = wxNewId();
 const wxWindowID ColorManagerSettingsPanel::ID_BUTTON_RESET = wxNewId();
-//*)
 
 BEGIN_EVENT_TABLE(ColorManagerSettingsPanel,wxPanel)
-	//(*EventTable(ColorManagerSettingsPanel)
-	//*)
 END_EVENT_TABLE()
 
 ColorManagerSettingsPanel::ColorManagerSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id,const wxPoint& pos,const wxSize& size) : frame(f)
 {
-	//(*Initialize(ColorManagerSettingsPanel)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer7;
-	wxStaticBoxSizer* StaticBoxSizer1;
-	wxStaticBoxSizer* StaticBoxSizer2;
-	wxStaticBoxSizer* StaticBoxSizer3;
-	wxStaticBoxSizer* StaticBoxSizer4;
-
 	Create(parent, id, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("id"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	FlexGridSizer3->AddGrowableCol(0);
-	FlexGridSizer3->AddGrowableCol(1);
-	FlexGridSizer3->AddGrowableCol(2);
-	FlexGridSizer3->AddGrowableRow(0);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxVERTICAL, this, _("Timing Tracks"));
-	Sizer_Timing_Tracks = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticBoxSizer1->Add(Sizer_Timing_Tracks, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3->Add(StaticBoxSizer1, 1, wxALL|wxEXPAND, 5);
-	StaticBoxSizer2 = new wxStaticBoxSizer(wxVERTICAL, this, _("Effect Grid"));
-	Sizer_Effect_Grid = new wxFlexGridSizer(0, 4, 0, 0);
-	StaticBoxSizer2->Add(Sizer_Effect_Grid, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3->Add(StaticBoxSizer2, 1, wxALL|wxEXPAND, 5);
-	StaticBoxSizer3 = new wxStaticBoxSizer(wxVERTICAL, this, _("Layout Tab"));
-	Sizer_Layout_Tab = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticBoxSizer3->Add(Sizer_Layout_Tab, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3->Add(StaticBoxSizer3, 1, wxALL|wxEXPAND, 5);
-	StaticBoxSizer4 = new wxStaticBoxSizer(wxVERTICAL, this, _("Import Compare"));
-	Sizer_Import_Compare = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticBoxSizer4->Add(Sizer_Import_Compare, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3->Add(StaticBoxSizer4, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
 	CheckBox_SuppressDarkMode = new wxCheckBox(this, ID_CHECKBOX1, _("Suppress Dark Mode"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	CheckBox_SuppressDarkMode->SetValue(false);
-	FlexGridSizer2->Add(CheckBox_SuppressDarkMode, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer7 = new wxFlexGridSizer(0, 5, 0, 0);
 	ButtonImport = new wxButton(this, ID_BUTTON_IMPORT, _("Import"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT"));
-	FlexGridSizer7->Add(ButtonImport, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ButtonExport = new wxButton(this, ID_BUTTON_EXPORT, _("Export"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_EXPORT"));
-	FlexGridSizer7->Add(ButtonExport, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Reset = new wxButton(this, ID_BUTTON_RESET, _("Reset Defaults"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_RESET"));
-	FlexGridSizer7->Add(Button_Reset, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2->Add(FlexGridSizer7, 1, wxALL|wxALIGN_CENTER_HORIZONTAL, 2);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 2);
-	SetSizer(FlexGridSizer1);
 
 	Connect(ID_BUTTON_IMPORT, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ColorManagerSettingsPanel::OnButtonImportClick);
 	Connect(ID_BUTTON_EXPORT, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ColorManagerSettingsPanel::OnButtonExportClick);
 	Connect(ID_BUTTON_RESET, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&ColorManagerSettingsPanel::OnButton_ResetClick);
-	//*)
-
     #ifndef __WXMSW__
     CheckBox_SuppressDarkMode->Show(false);
     #endif
@@ -105,16 +55,12 @@ ColorManagerSettingsPanel::ColorManagerSettingsPanel(wxWindow* parent, xLightsFr
     #endif
 
     AddButtonsToDialog();
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
 
     UpdateButtonColors();
 }
 
 ColorManagerSettingsPanel::~ColorManagerSettingsPanel()
 {
-	//(*Destroy(ColorManagerSettingsPanel)
-	//*)
 }
 
 bool ColorManagerSettingsPanel::TransferDataToWindow() {
@@ -128,6 +74,10 @@ bool ColorManagerSettingsPanel::TransferDataFromWindow() {
 #ifdef __WXMSW__
     SetSuppressDarkMode(CheckBox_SuppressDarkMode->IsChecked());
 #endif
+    if (_colorsChanged) {
+        _colorsChanged = false;
+        frame->color_mgr.SetDirty();
+    }
     return true;
 }
 
@@ -145,6 +95,7 @@ void ColorManagerSettingsPanel::UpdateButtonColors()
 
 void ColorManagerSettingsPanel::AddButtonsToDialog()
 {
+    std::array<wxFlexGridSizer*, 4> grids{}; // one per ColorCategory
     for (size_t i = 0; i < ColorManager::NUM_COLORS; ++i) {
         wxString bitmapbutton_id_str = "ID_BITMAPBUTTON_" + frame->color_mgr.xLights_color[i].name;
         wxString static_text_id_str = "ID_STATICTEXT_" + frame->color_mgr.xLights_color[i].name;
@@ -157,30 +108,40 @@ void ColorManagerSettingsPanel::AddButtonsToDialog()
 
         Connect(bitmapbutton_id,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColorManagerSettingsPanel::ColorButtonSelected);
 
-        switch (frame->color_mgr.xLights_color[i].category) {
-        case ColorManager::ColorCategory::COLOR_CAT_TIMINGS:
-            Sizer_Timing_Tracks->Add(txt, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-            Sizer_Timing_Tracks->Add(btn, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-            break;
-
-        case ColorManager::ColorCategory::COLOR_CAT_EFFECT_GRID:
-            Sizer_Effect_Grid->Add(txt, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-            Sizer_Effect_Grid->Add(btn, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-            break;
-
-        case ColorManager::ColorCategory::COLOR_CAT_LAYOUT_TAB:
-            Sizer_Layout_Tab->Add(txt, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-            Sizer_Layout_Tab->Add(btn, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-            break;
-
-        case ColorManager::ColorCategory::COLOR_CAT_IMPORT_COMPARE:
-            Sizer_Import_Compare->Add(txt, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
-            Sizer_Import_Compare->Add(btn, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-            break;
-        default:
-            break;
+        auto* swatch = new wxBoxSizer(wxHORIZONTAL);
+        swatch->Add(btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        swatch->Add(txt, 1, wxALIGN_CENTER_VERTICAL);
+        wxFlexGridSizer*& grid = grids[(size_t)frame->color_mgr.xLights_color[i].category];
+        if (grid == nullptr) {
+            grid = new wxFlexGridSizer(0, 3, FromDIP(4), FromDIP(12));
+            for (int col = 0; col < 3; ++col) {
+                grid->AddGrowableCol(col, 1);
+            }
+            grid->SetFlexibleDirection(wxVERTICAL);
         }
+        grid->Add(swatch, 1, wxEXPAND);
     }
+
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    buttons->Add(ButtonImport, 0, wxRIGHT, FromDIP(8));
+    buttons->Add(ButtonExport, 0, wxRIGHT, FromDIP(8));
+    buttons->Add(Button_Reset);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Timing Tracks"));
+    layout.AddWide(grids[(size_t)ColorManager::ColorCategory::COLOR_CAT_TIMINGS]);
+    layout.AddHeading(_("Effect Grid"));
+    layout.AddWide(grids[(size_t)ColorManager::ColorCategory::COLOR_CAT_EFFECT_GRID]);
+    layout.AddHeading(_("Layout Tab"));
+    layout.AddWide(grids[(size_t)ColorManager::ColorCategory::COLOR_CAT_LAYOUT_TAB]);
+    layout.AddHeading(_("Import Compare"));
+    layout.AddWide(grids[(size_t)ColorManager::ColorCategory::COLOR_CAT_IMPORT_COMPARE]);
+    layout.AddHeading(_("Theme"));
+#ifdef __WXMSW__
+    layout.AddCheckBox(CheckBox_SuppressDarkMode);
+#endif
+    layout.AddWide(buttons);
+    layout.Finish();
 }
 
 void ColorManagerSettingsPanel::SetButtonColor(wxBitmapButton* btn, const wxColour &c) {
@@ -201,13 +162,16 @@ void ColorManagerSettingsPanel::SetButtonColor(wxBitmapButton* btn, const xlColo
     SetButtonColor(btn, xlColorToWxColour(color));
 }
 
-void ColorManagerSettingsPanel::RefreshColors()
+// Colors show in the main window as they are picked. Where the dialog has a
+// Cancel button, ShowPreferencesDialog puts them back, so the show only counts
+// as changed once OK saves this page.
+void ColorManagerSettingsPanel::ColorsChanged()
 {
-    frame->color_mgr.RefreshColors();
-    frame->GetMainSequencer()->PanelEffectGrid->ForceRefresh();
-    frame->GetMainSequencer()->PanelRowHeadings->Refresh();
-    frame->GetMainSequencer()->PanelTimeLine->Refresh();
-    frame->GetMainSequencer()->PanelWaveForm->Refresh();
+    frame->RefreshUIColors();
+    _colorsChanged = true;
+    if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        TransferDataFromWindow();
+    }
 }
 
 void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
@@ -222,8 +186,7 @@ void ColorManagerSettingsPanel::OnButtonImportClick(wxCommandEvent& event) {
                 if (std::string_view(colorNode.name()) == "colors") {
                     frame->color_mgr.Load(colorNode);
                     UpdateButtonColors();
-                    RefreshColors();
-                    frame->color_mgr.SetDirty();
+                    ColorsChanged();
                 }
             }
         }
@@ -245,8 +208,7 @@ void ColorManagerSettingsPanel::OnButton_ResetClick(wxCommandEvent& event) {
     }
     frame->color_mgr.ResetDefaults();
     UpdateButtonColors();
-    RefreshColors();
-    frame->color_mgr.SetDirty();
+    ColorsChanged();
 }
 void ColorManagerSettingsPanel::ColorButtonSelected(wxCommandEvent& event) {
     wxBitmapButton * button = (wxBitmapButton*)event.GetEventObject();
@@ -258,8 +220,7 @@ void ColorManagerSettingsPanel::ColorButtonSelected(wxCommandEvent& event) {
         SetButtonColor(button, newcolor);
         xlColor c = wxColourToXlColor(newcolor);
         frame->color_mgr.SetNewColor(name.ToStdString(), c);
-        RefreshColors();
-        frame->color_mgr.SetDirty();
+        ColorsChanged();
     }
 
 }

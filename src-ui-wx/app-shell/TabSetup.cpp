@@ -360,6 +360,7 @@ void xLightsFrame::OfferConflictedCopies(const std::string& showDir)
 
 bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 {
+    wxRecursionGuard inSetDir(_inSetDir);
     if (readOnlyMode) {
         wxMessageBox("Show directory cannot be changed in read only mode.", "Read Only Mode", wxICON_INFORMATION | wxOK);
         return false;
@@ -571,7 +572,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     OfferConflictedCopies(ToStdString(CurrentDir));
 
     // load network
-    ReportLoadStatus(_("Loading controllers..."));
+    ReportLoadStatus(_("Loading controllers..."), 43);
     networkFile.AssignDir(CurrentDir);
     networkFile.SetFullName(_(XLIGHTS_NETWORK_FILE));
     if (FileExists(networkFile)) {
@@ -693,7 +694,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
     // work that genuinely needs to run after a load is already explicitly
     // re-queued via AddImmediateWork just below, so nothing legitimate is lost.
     _outputModelManager.DisableASAPWork(true);
-    ReportLoadStatus(_("Loading layout..."));
+    ReportLoadStatus(_("Loading layout..."), 47);
     LoadEffectsFile();
     _outputModelManager.DisableASAPWork(false);
 
@@ -707,7 +708,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     if (mBackupOnLaunch && !_renderMode && !CurrentDir.StartsWith(wxFileName::GetTempDir())) {
         spdlog::debug("Backing up show directory before we do anything this session in this folder : {}.", ToStdString(CurrentDir));
-        ReportLoadStatus(_("Backing up show folder..."));
+        ReportLoadStatus(_("Backing up show folder..."), 90);
         DoBackup(false, true);
         spdlog::debug("Backup completed.");
     }

@@ -704,10 +704,10 @@ struct SplashScreenShow {
             splash->Update();
     }
 
-    void SetStatus(const wxString& status)
+    void SetStatus(const wxString& status, int percent)
     {
         if (splash)
-            splash->SetStatus(status);
+            splash->SetStatus(status, percent);
     }
 
     SplashDialog* splash = nullptr;
@@ -749,7 +749,7 @@ xLightsFrame *xLightsFrame::GetFrame() {
     return xLightsApp::__frame;
 }
 
-xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended) :
+xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderOnlyMode, bool unattended, bool checkSequenceMode) :
     _presetSequenceElements(this),
     _renderMode(renderOnlyMode),
     color_mgr(this)
@@ -765,8 +765,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         return wxMessageBox(message, title, wxICON_QUESTION | wxYES_NO) == wxYES;
     });
 
-    AppCallbacks::SetDisplayMessageCallback([](AppCallbacks::DisplayMessageLevel level, const std::string& msg) {
-        auto showBox = [level, msg]() {
+    AppCallbacks::SetDisplayMessageCallback([this](AppCallbacks::DisplayMessageLevel level, const std::string& msg) {
+        auto showBox = [this, level, msg]() {
+            if ((_renderMode || _checkSequenceMode) && !_promptBatchRenderIssues) {
+                spdlog::warn("Message not shown, nobody is there to answer it: {}", msg);
+                return;
+            }
             switch (level) {
             case AppCallbacks::DisplayMessageLevel::Error:
                 wxMessageBox(msg, "Error", wxICON_ERROR | wxOK);
@@ -851,20 +855,23 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     wxYield();
     // Loading brings back a splash a startup prompt hid, but only once it starts,
     // so the splash stays out of the way of the folder picker and its warnings.
-    _loadStatusHook = [&splash](const wxString& status) {
-        splash.SetStatus(status);
-        splash.Show();
-        splash.Update();
+    _loadStatusHook = [&splash](const wxString& status, int percent) {
+        splash.SetStatus(status, percent);
     };
     struct ClearLoadStatusHook {
-        std::function<void(const wxString&)>& hook;
+        std::function<void(const wxString&, int)>& hook;
         ~ClearLoadStatusHook() { hook = nullptr; }
     } clearLoadStatusHook{ _loadStatusHook };
 
     mCurrentPerpective = nullptr;
     MenuItemPreviews = nullptr;
     _renderMode = renderOnlyMode;
-    _checkSequenceMode = false;
+    _checkSequenceMode = checkSequenceMode;
+    _unattended = unattended;
+    if (checkSequenceMode) {
+        // Before the show loads, which can have messages of its own.
+        DisablePromptBatchRenderIssues();
+    }
     _suspendAutoSave = false;
     _sequenceViewManager.SetModelManager(&AllModels);
     _pingTimer = new wxTimer(this, wxID_ANY);
@@ -1522,6 +1529,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     Notebook1->SetArtProvider(new wxAuiGenericTabArt());
 
+    wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
+
     // Moving between monitors with different scaling: keep the frame's pixel size (see
     // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
@@ -1555,15 +1564,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     spdlog::debug("Show directory {}.", (const char*)dir.c_str());
 
-#if !defined(_DEBUG)
-    if (dir != "") {
-#ifdef __WXMSW__
-        _tod.PrepTipOfDay(this);
-#else
-        _tod = new TipOfTheDayDialog("", this);
-        _tod->PrepTipOfDay(this);
+#ifndef __WXMSW__
+    _tod = new TipOfTheDayDialog("", this);
 #endif
-    }
+#if !defined(_DEBUG)
+    _fetchTips = !renderOnlyMode && !checkSequenceMode;
+    _showStartupTip = !renderOnlyMode && !unattended;
+    _startupTipTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ShowStartupTip(); });
 #endif
     Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp);
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
@@ -1803,11 +1810,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     spdlog::debug("xLightsFrame constructor creating sequencer.");
+    ReportLoadStatus(_("Setting up the Sequencer tab..."), 10);
 
     CreateSequencer();
 
     spdlog::debug("xLightsFrame constructor sequencer creation done.");
 
+    ReportLoadStatus(_("Setting up the Layout tab..."), 35);
     layoutPanel = new LayoutPanel(PanelPreview, this, PanelSequencer);
     spdlog::debug("LayoutPanel creation done.");
     layoutPanel->LabelDirectoriesFooter->SetToolTip("Click to change the show folder. Shift+click to open it in the file manager.");
@@ -1913,7 +1922,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsExcludeVideosPkgSeq", &_excludeVideosFromPackagedSequences, false);
     spdlog::debug("Exclude Videos From Packaged Sequences: {}.", toStr(_excludeVideosFromPackagedSequences));
 
-    config->Read("xLightsPromptBatchRenderIssues", &_promptBatchRenderIssues, true);
+    if (!_disablePromptBatchRenderIssues) {
+        config->Read("xLightsPromptBatchRenderIssues", &_promptBatchRenderIssues, true);
+    }
     spdlog::debug("Prompt for issues during batch render: {}.", toStr(_promptBatchRenderIssues));
 
     // I was willing to default this off ... but after multiple attempts to sneak this in ... this will default off in windows and if it is changed
@@ -2140,7 +2151,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ResetEffectsXml();
     EnableSequenceControls(true);
     if (ok && !dir.IsEmpty()) {
-        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir));
+        ReportLoadStatus(wxString::Format(_("Loading show folder %s..."), dir), 40);
         CloudShowFolderAnswer answer = (renderOnlyMode || unattended) ? CloudShowFolderAnswer::Ready : CheckShowFolderDownloaded(dir, splash);
         if (answer == CloudShowFolderAnswer::Quit) {
             CurrentDir = "";
@@ -2191,7 +2202,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             return;
         }
     }
-    ReportLoadStatus(_("Finishing startup..."));
+    ReportLoadStatus(_("Finishing startup..."), 95);
 
     // This is for keith ... I like my debug version to be distinctive so I can tell it apart from the prior version
 #ifndef NDEBUG
@@ -2280,12 +2291,29 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // needed, it will be turned off later
     OutputTimer.Start(50, wxTIMER_CONTINUOUS);
 
+    // Before the sequence below is opened: opening one starts rendering, and a
+    // Text effect needs the text backend to be registered by then.
+    bool gpuRendering = true;
+    config->Read("xLightsGPURendering", &gpuRendering, true);
+    GPURenderUtils::SetEnabled(gpuRendering);
+#ifdef __WXMSW__
+    // make sure Direct2DRenderer is created on the main thread before the other threads need it
+    wxGraphicsRenderer::GetDirect2DRenderer();
+
+    bool bgShaders = false;
+    config->Read("xLightsShadersOnBackgroundThreads", &bgShaders, false);
+    ShaderEffect::SetBackgroundRender(bgShaders);
+#endif
+
+    RegisterPlatformTextDrawingContext();
+
     // Render jobs suspend and requeue instead of blocking a thread while they
     // wait on overlapping models (plans/render-scheduler.md), so the pool only
     // needs cpu + gpu + slack threads (see RenderEngine::RecommendedPoolSize).
     jobPool.Start(RenderEngine::RecommendedPoolSize());
 
-    if (!xLightsApp::sequenceFiles.IsEmpty()) {
+    // -cs opens each sequence itself once startup is done.
+    if (!xLightsApp::sequenceFiles.IsEmpty() && !_checkSequenceMode) {
         spdlog::debug("Opening sequence: {}.", (const char*)xLightsApp::sequenceFiles[0].c_str());
         // In -r mode OpenRenderAndSaveSequences reopens and re-renders this same
         // sequence immediately, so reading its fseq here is wasted.
@@ -2294,11 +2322,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     SetAudioControls();
 
-    if (mRenderOnSave) {
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, _("Render and Save"));
-        MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, _("Render and Save As"));
-        MainToolBar->Realize();
-    }
+    UpdateSaveToolTips();
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
@@ -2353,23 +2377,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
 
-    bool gpuRendering = true;
-    config->Read("xLightsGPURendering", &gpuRendering, true);
-    GPURenderUtils::SetEnabled(gpuRendering);
-#ifdef __WXMSW__
-    // make sure Direct2DRenderer is created on the main thread before the other threads need it
-    wxGraphicsRenderer::GetDirect2DRenderer();
-
-    bool bgShaders = false;
-    config->Read("xLightsShadersOnBackgroundThreads", &bgShaders, false);
-    ShaderEffect::SetBackgroundRender(bgShaders);
-#endif
-
-    RegisterPlatformTextDrawingContext();
-
     MenuItem_File_Save->Enable(true);
     MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
 
+    ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
     config->Read("xLightsUserEmail", &_userEmail, "");
@@ -2383,16 +2394,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsLayoutDoubleClickAction", &_layoutDoubleClickAction, "Faces/States/Submodels");
     spdlog::debug("Layout double-click action: {}.", (const char*)_layoutDoubleClickAction.c_str());
 
-    std::thread th([this]() {
-        try {
-            xlCrashHandler::SetupCrashHandlerForNonWxThread();
-            std::this_thread::sleep_for(std::chrono::seconds(3));
-            this->CallAfter(&xLightsFrame::DoPostStartupCommands);
-        } catch (...) {
-            wxTheApp->OnUnhandledException();
-        }
-    });
-    th.detach();
+    _postStartupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DoPostStartupCommands(); });
+    _postStartupTimer.StartOnce(3000);
     wxIdleEvent::SetMode(wxIDLE_PROCESS_SPECIFIED);
 
     UpdateLayoutSave();
@@ -2416,6 +2419,7 @@ xLightsFrame::~xLightsFrame()
         return;
     }
     reenter = true;
+    AppCallbacks::SetDisplayMessageCallback(nullptr);
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
     // render thread is completely stuck
@@ -2433,6 +2437,8 @@ xLightsFrame::~xLightsFrame()
     OutputTimer.Stop();
     RenderStatusTimer.Stop();
     _presenceTimer.Stop();
+    _postStartupTimer.Stop();
+    _startupTipTimer.Stop();
     StopShowFileWatch();
     TextDrawingContext::CleanUp();
     EffectIconCache::Clear();
@@ -2472,7 +2478,10 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsSaveFseqOnSave", mSaveFseqOnSave);
     config->Write("xLightsBackupSubdirectories", _backupSubfolders);
     config->Write("xLightsExcludeVideosPkgSeq", _excludeVideosFromPackagedSequences);
-    config->Write("xLightsPromptBatchRenderIssues", _promptBatchRenderIssues);
+    if (!_disablePromptBatchRenderIssues) {
+        // Off only for this command line run; keep the user's preference.
+        config->Write("xLightsPromptBatchRenderIssues", _promptBatchRenderIssues);
+    }
     config->Write("xLightsIgnoreVendorModelRecommendations2", _ignoreVendorModelRecommendations);
     config->Write("xLightsControllerPingInterval", _controllerPingInterval);
     config->Write("xLightsPurgeDownloadCacheOnStart", _purgeDownloadCacheOnStart);
@@ -2886,7 +2895,7 @@ void xLightsFrame::DoPostStartupCommands()
         }
 #endif
 #endif
-        if (_userEmail == "")
+        if (_userEmail == "" && !_unattended)
             CollectUserEmail();
         if (_userEmail != "noone@nowhere.xlights.org")
             spdlog::debug("User email address: <email>{}</email>", (const char*)_userEmail.c_str());
@@ -2896,7 +2905,7 @@ void xLightsFrame::DoPostStartupCommands()
         int verMin = -1;
         wxOperatingSystemId o = wxGetOsVersion(&verMaj, &verMin);
         static bool hasWarned = false;
-        if (verMaj < 8 && !hasWarned) {
+        if (verMaj < 8 && !hasWarned && !_unattended) {
             hasWarned = true;
             wxMessageBox("Windows 7 has known issues rendering some effects.  Support for Windows 7 may be removed entirely soon.",
                          "Windows Version",
@@ -2904,11 +2913,20 @@ void xLightsFrame::DoPostStartupCommands()
         }
 #endif
 #ifdef __WXOSX__
-        if (hasFullDiskAccess()) {
+        if (!_unattended && hasFullDiskAccess()) {
             wxMessageBox("xLights has been granted \"Full Disk Access\" in System settings.  This is strongly discouraged.",
                          "Full Disk Access Detected",
                          wxICON_INFORMATION | wxCENTER | wxOK);
         }
+#endif
+    }
+    // Not from the constructor: it exits if no show folder is chosen, and
+    // nothing waits for the download thread.
+    if (_fetchTips) {
+#ifdef __WXMSW__
+        _tod.PrepTipOfDay(this);
+#else
+        _tod->PrepTipOfDay(this);
 #endif
     }
 }
@@ -3817,7 +3835,7 @@ pugi::xml_node xLightsFrame::FindNode(pugi::xml_node parent, const std::string& 
     return FindXmlNode(parent, tag, attr, value, create);
 }
 
-void xLightsFrame::SetPreviewSize(int width, int height)
+bool xLightsFrame::SetPreviewSize(int width, int height)
 {
     SetXmlSetting("previewWidth", std::to_string(width));
     SetXmlSetting("previewHeight", std::to_string(height));
@@ -3825,6 +3843,11 @@ void xLightsFrame::SetPreviewSize(int width, int height)
     modelPreview->Refresh();
     _housePreviewPanel->GetModelPreview()->SetVirtualCanvasSize(width, height);
     _housePreviewPanel->Refresh();
+    if (width == AllModels.GetPreviewWidth() && height == AllModels.GetPreviewHeight()) {
+        return false;
+    }
+    AbortRender();
+    return AllModels.SetPreviewSize(width, height);
 }
 
 void xLightsFrame::SetXmlSetting(const std::string& settingName, const std::string& value)
@@ -4053,7 +4076,10 @@ void xLightsFrame::AskCloseSequence()
 {
     
     spdlog::info("Closing sequence.");
-    CloseSequence();
+    if (!CloseSequence()) {
+        spdlog::info("Sequence not closed.");
+        return;
+    }
     spdlog::info("Sequence closed.");
 
     // force refreshes since grid has been cleared
@@ -4074,7 +4100,9 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
         return;
     }
 
-    HousePreviewExportOptionsDialog optionsDlg(this, housePreview->getWidth(), housePreview->getHeight());
+    // The export is sized in pixels, not in the window's logical units.
+    const double sizeScale = housePreview->GetContentScaleFactor();
+    HousePreviewExportOptionsDialog optionsDlg(this, std::lround(housePreview->getWidth() * sizeScale), std::lround(housePreview->getHeight() * sizeScale));
     if (optionsDlg.ShowModal() != wxID_OK) {
         return;
     }
@@ -4091,7 +4119,7 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
     ExportVideoPreview(pExportDlg.GetPath(), optionsDlg.GetExportWidth(), optionsDlg.GetExportHeight());
 }
 
-bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error)
+bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error, bool wholeLayout)
 {
     // With `error` (automation) a failure is reported there; nobody may be
     // around to close a message box, and the request waits until it closes.
@@ -4123,19 +4151,8 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     // The progress dialog runs the event loop, where automation requests are served.
     SequenceBusyScope busy(this, "Export House Preview Video");
 
-    wxAuiPaneInfo& pi = m_mgr->GetPane("HousePreview");
-    bool visible = pi.IsShown();
-    if (!visible) {
-        pi.Show();
-        m_mgr->Update();
-    }
-
     ModelPreview* housePreview = _housePreviewPanel->GetModelPreview();
     if (housePreview == nullptr) {
-        if (!visible) {
-            m_mgr->GetPane("HousePreview").Hide();
-            m_mgr->Update();
-        }
         return fail("The House Preview is not available.");
     }
 
@@ -4147,39 +4164,24 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
 
     spdlog::debug("Writing house-preview video to {}.", (const char*)path.c_str());
 
-    double contentScaleFactor = housePreview->GetContentScaleFactor();
-#ifdef _WIN32
-    contentScaleFactor = 1.;
-#endif // WIN32
-
-    // Render at a resolution independent of the House Preview pane's current
-    // on-screen size (issue #3763) by temporarily resizing the underlying
-    // preview canvas itself -- this is the same effect a user gets today by
-    // manually dragging the pane bigger, just done programmatically so it
-    // isn't limited by how much physical screen real-estate is available.
-    wxSize originalPreviewSize = housePreview->GetSize();
-    wxSize originalMinSize = housePreview->GetMinSize();
-    wxSize originalMaxSize = housePreview->GetMaxSize();
-    bool resizedForExport = false;
-    spdlog::info("ExportVideoPreview: desired {}x{}, House Preview pane currently {}x{} (scale {})",
-                 desiredWidth, desiredHeight, housePreview->getWidth(), housePreview->getHeight(), contentScaleFactor);
-    if (desiredWidth > 0 && desiredHeight > 0 &&
-        (desiredWidth != (int)(housePreview->getWidth() * contentScaleFactor) || desiredHeight != (int)(housePreview->getHeight() * contentScaleFactor))) {
-        // Pin min/max size too -- a plain SetSize() is fragile here because
-        // the canvas is managed by HousePreviewPanel's sizer inside an AUI
-        // pane: any Layout() pass that happens to run during the export
-        // (e.g. triggered by wxProgressDialog::Update() yielding to the
-        // event loop) would otherwise snap it straight back to whatever
-        // size the sizer/AUI think the pane should be, mid-export.
-        wxSize exportSize((int)(desiredWidth / contentScaleFactor), (int)(desiredHeight / contentScaleFactor));
-        housePreview->SetMinSize(exportSize);
-        housePreview->SetMaxSize(exportSize);
-        housePreview->SetSize(exportSize);
-        resizedForExport = true;
+    // Rendered straight into an offscreen target of the video's size, in pixels;
+    // the pane keeps its size and need not be on screen.
+    int width = desiredWidth;
+    int height = desiredHeight;
+    if (width <= 0 || height <= 0) {
+        const double scale = housePreview->GetContentScaleFactor();
+        width = std::lround(housePreview->getWidth() * scale);
+        height = std::lround(housePreview->getHeight() * scale);
+        if (width < 16 || height < 16) {
+            // A pane that was never shown has no size of its own.
+            housePreview->GetVirtualCanvasSize(width, height);
+        }
     }
-
-    int width = housePreview->getWidth();
-    int height = housePreview->getHeight();
+    // The encoders round odd sizes up; render that size so every pixel is drawn.
+    width = std::max(16, width + width % 2);
+    height = std::max(16, height + height % 2);
+    spdlog::info("ExportVideoPreview: desired {}x{}, rendering {}x{}, House Preview pane currently {}x{}",
+                 desiredWidth, desiredHeight, width, height, housePreview->getWidth(), housePreview->getHeight());
 
     int audioChannelCount = 0;
     int audioSampleRate = 0;
@@ -4194,7 +4196,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     bool canceled = false;
     std::string emsg;
     try {
-        VideoExporter videoExporter(this, width, height, contentScaleFactor, _seqData.FrameTime(), frameCount,
+        VideoExporter videoExporter(this, width, height, 1.0, _seqData.FrameTime(), frameCount,
                                     audioChannelCount, audioSampleRate, path, _videoExportCodec, _videoExportBitrate);
 
         auto audioLambda = [audioMgr, &audioFrameIndex](float* leftCh, float* rightCh, int frameSize) {
@@ -4225,12 +4227,44 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         if (audioMgr != nullptr) {
             videoExporter.setGetAudioCallback(audioLambda);
         }
-        auto videoLambda = [=, this](VideoWriterFrame& frame, unsigned frameIndex) {
+        // The event loop runs during the export, so a collaboration session can still change the layout.
+        auto layoutState = [this, housePreview]() {
+            return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic());
+        };
+        std::optional<std::pair<decltype(layoutState()), PreviewCamera>> wholeCamera;
+        auto videoLambda = [=, this, &wholeCamera](VideoWriterFrame& frame, unsigned frameIndex) {
             const unsigned seqFrame = (unsigned)startFrame + frameIndex;
-            const SequenceData::FrameData& frameData(this->_seqData[seqFrame]);
-            const uint8_t* data = frameData[0];
-            housePreview->captureNextFrame(width * contentScaleFactor, height * contentScaleFactor);
-            housePreview->Render(seqFrame * this->_seqData.FrameTime(), data, false);
+            // Per frame: the pane can repaint itself between frames.
+            struct RestoreCamera {
+                ModelPreview* preview;
+                const PreviewCamera camera;
+                ~RestoreCamera() { preview->SetActiveCamera(camera); }
+            } restoreCamera{ housePreview, housePreview->GetActiveCamera() };
+            auto draw = [&]() {
+                return housePreview->renderOffscreen(width, height, [&]() {
+                    housePreview->Render(seqFrame * this->_seqData.FrameTime(), this->_seqData, (int)seqFrame, false);
+                });
+            };
+            if (wholeLayout) {
+                if (auto state = layoutState(); !wholeCamera || wholeCamera->first != state) {
+                    // Drawing a DMX model loads its meshes, which the fit needs. One still downloading
+                    // is waited for, within reason, so that the view doesn't jump when it arrives.
+                    if (housePreview->Is3D()) {
+                        const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                        while (draw() && housePreview->IsWaitingForModelFiles() && std::chrono::steady_clock::now() < giveUp) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                        }
+                    }
+                    wholeCamera.emplace(std::move(state), housePreview->GetWholeLayoutCamera(width, height));
+                }
+                housePreview->SetActiveCamera(wholeCamera->second);
+            } else if (!housePreview->Is3D()) {
+                housePreview->Fit2DViewToWindow();
+            }
+            const bool drawn = draw();
+            if (!drawn) {
+                throw std::runtime_error("The House Preview could not be rendered.");
+            }
             return housePreview->getFrameForExport(frame);
         };
         videoExporter.setGetVideoCallback(videoLambda);
@@ -4242,19 +4276,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
         exportStatus = false;
     }
 
+    housePreview->releaseCapture();
+
     SetPlayStatus(playStatus);
-
-    if (resizedForExport) {
-        housePreview->SetMinSize(originalMinSize);
-        housePreview->SetMaxSize(originalMaxSize);
-        housePreview->SetSize(originalPreviewSize);
-        _housePreviewPanel->Layout();
-    }
-
-    if (!visible) {
-        m_mgr->GetPane("HousePreview").Hide();
-        m_mgr->Update();
-    }
 
     if (exportStatus) {
         spdlog::debug("Finished writing house-preview video.");
@@ -4309,8 +4333,7 @@ void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
     DEFAULT_ROW_HEADING_HEIGHT = size + 6;
-    mainSequencer->PanelRowHeadings->Refresh();
-    mainSequencer->PanelEffectGrid->Refresh();
+    ResizeMainSequencer();
 }
 
 void xLightsFrame::ResetToolbarLocations(wxCommandEvent& event)
@@ -4446,7 +4469,36 @@ void xLightsFrame::SetPlaySpeed(wxCommandEvent& event)
 
 void xLightsFrame::SetRenderOnSave(bool b)
 {
-    mRenderOnSave = b;
+    if (mRenderOnSave != b) {
+        mRenderOnSave = b;
+        UpdateSaveToolTips();
+    }
+}
+
+void xLightsFrame::UpdateSaveToolTips()
+{
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, mRenderOnSave ? _("Render All and Save") : _("Save"));
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, mRenderOnSave ? _("Render All and Save As") : _("Save As"));
+    MainToolBar->Realize();
+}
+
+void xLightsFrame::SetLowDefinitionRender(bool b)
+{
+    if (_lowDefinitionRender != b) {
+        _lowDefinitionRender = b;
+        // Models size their render buffers from this
+        _outputModelManager.AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS, "SetLowDefinitionRender");
+        _outputModelManager.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "SetLowDefinitionRender");
+    }
+}
+
+void xLightsFrame::RefreshUIColors()
+{
+    color_mgr.RefreshColors();
+    mainSequencer->PanelEffectGrid->ForceRefresh();
+    mainSequencer->PanelRowHeadings->Refresh();
+    mainSequencer->PanelTimeLine->Refresh();
+    mainSequencer->PanelWaveForm->Refresh();
 }
 
 void xLightsFrame::SetSaveFseqOnSave(bool b)
@@ -4454,7 +4506,7 @@ void xLightsFrame::SetSaveFseqOnSave(bool b)
     bool const turnedOff = mSaveFseqOnSave && !b;
     mSaveFseqOnSave = b;
     if (!mSaveFseqOnSave) {
-        mRenderOnSave = false;
+        SetRenderOnSave(false);
     }
     if (turnedOff) {
         DisplayWarning("Turning off save of the FSEQ is really not recommended. This will often require you to re-render a sequence every time you load it ... all to save yourself a couple of seconds save time.", this);
@@ -5286,22 +5338,12 @@ bool xLightsFrame::SaveWorking()
     if (!lock.owns_lock())
         return true;
 
-    wxString p = CurrentSeqXmlFile->GetPath();
-    wxString fn = CurrentSeqXmlFile->GetFullName();
-    wxString tmp;
-
-    wxFileName fnp(fn);
-    if (fn == "") {
-        tmp = p + "/" + "__.xbkp";
-    } else if ((size_t)CountChar(fnp.GetName(), '_') == fnp.GetName().size()) {
-        tmp = p + "/" + fnp.GetName() + "_.xbkp";
-    } else {
-        tmp = p + "/" + fnp.GetName() + ".xbkp";
-    }
-    wxFileName ftmp(tmp);
-
     std::string origPath = CurrentSeqXmlFile->GetFullPath();
-    CurrentSeqXmlFile->SetFullPath(tmp.ToStdString());
+    std::string tmp = ShowAutosave::SequenceAutosavePath(origPath);
+    if (tmp.empty()) {
+        tmp = origPath; // opened from an .xbkp, which autosaves in place
+    }
+    CurrentSeqXmlFile->SetFullPath(tmp);
 
     // Sync jukebox UI state to sequence data before saving
     if (GetJukeboxPanel()) {
@@ -5316,9 +5358,17 @@ bool xLightsFrame::SaveWorking()
 
     CurrentSeqXmlFile->SetFullPath(origPath);
     if (b) {
-        ShowAutosave::WriteSidecar(tmp.ToStdString(), ShowAutosave::BaseFor(origPath, ShowFileGuard::Instance()));
+        ShowAutosave::WriteSidecar(tmp, ShowAutosave::BaseFor(origPath, ShowFileGuard::Instance()));
     }
     return b;
+}
+
+// XL_AUTOSAVE_SECONDS shortens the wait for the automation tests; the setting is in minutes.
+static int AutoSaveDelayMS(int minutes)
+{
+    static const char* env = std::getenv("XL_AUTOSAVE_SECONDS");
+    const long seconds = env == nullptr ? 0 : std::strtol(env, nullptr, 10);
+    return seconds > 0 && seconds < minutes * 60L ? (int)seconds * 1000 : minutes * 60000;
 }
 
 void xLightsFrame::OnTimer_AutoSaveTrigger(wxTimerEvent& event)
@@ -5351,7 +5401,7 @@ void xLightsFrame::OnTimer_AutoSaveTrigger(wxTimerEvent& event)
         spdlog::debug("    AutoSave took {} ms.", sw.Time());
 
         if (mAutoSaveInterval > 0) {
-            AutoSaveTimer.StartOnce(mAutoSaveInterval * 60000);
+            AutoSaveTimer.StartOnce(AutoSaveDelayMS(mAutoSaveInterval));
         }
     } else {
         if (_renderMode) {
@@ -5381,7 +5431,7 @@ void xLightsFrame::SetAutoSaveInterval(int nasi)
         mAutoSaveInterval = nasi;
     }
     if (mAutoSaveInterval > 0) {
-        AutoSaveTimer.StartOnce(mAutoSaveInterval * 60000);
+        AutoSaveTimer.StartOnce(AutoSaveDelayMS(mAutoSaveInterval));
     } else {
         AutoSaveTimer.Stop();
     }
@@ -5769,6 +5819,9 @@ private:
 
 std::string xLightsFrame::CheckSequence(bool displayInEditor, bool writeToFile, std::string* why)
 {
+    // The check yields while it reads the open sequence; an automation request
+    // handled in a yield must not close it.
+    SequenceBusyScope busy(this, "Check Sequence");
 
     // make sure everything is up to date
     if (Notebook1->GetSelection() != LAYOUTTAB)
@@ -8636,25 +8689,54 @@ void xLightsFrame::SetAutomationAllowNetwork(bool allow)
     }
 }
 
-void xLightsFrame::LoadPhonemeDictionaries()
+std::vector<std::string> xLightsFrame::GetPhonemeDictionaryDirs() const
 {
     wxString exeDir = wxFileName::FileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
-    std::vector<std::string> searchDirs = {
+    std::vector<std::string> dirs = {
         CurrentDir.ToStdString(),
         (wxStandardPaths::Get().GetResourcesDir() + "/dictionaries").ToStdString(),
         (exeDir + "/dictionaries").ToStdString(),
         exeDir.ToStdString()
     };
+    // Last, so that only other lyric languages come from there.
+    dirs.insert(dirs.end(), GetMediaFolders().begin(), GetMediaFolders().end());
+    return dirs;
+}
+
+void xLightsFrame::OnActivateApp(wxActivateEvent& event)
+{
+    // A lyric dictionary may have been added or removed in another program.
+    if (event.GetActive()) {
+        dictionary.RecheckLanguages();
+    }
+    event.Skip();
+}
+
+std::vector<LyricLanguage> xLightsFrame::GetLyricLanguages()
+{
+    return dictionary.AvailableLanguages(GetPhonemeDictionaryDirs());
+}
+
+void xLightsFrame::LoadPhonemeDictionaries(bool interactive, const std::string& language)
+{
+    const std::vector<std::string> searchDirs = GetPhonemeDictionaryDirs();
+    if (!interactive) {
+        dictionary.LoadDictionaries(searchDirs, {}, false);
+        dictionary.LoadLanguage(language, false);
+        return;
+    }
 
     wxProgressDialog dlg("Loading", "Loading phoneme dictionaries", 100, this, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
     dictionary.LoadDictionaries(searchDirs, [&dlg](int pct) { dlg.Update(pct); });
+    dictionary.LoadLanguage(language);
 }
 
 void xLightsFrame::OnMenuItemUserDictSelected(wxCommandEvent& event)
 {
     SetCursor(wxCURSOR_WAIT);
     SetStatusText(_("Loading dictionaries ..."));
-    LoadPhonemeDictionaries();
+    // "Copy From" takes a word of any language.
+    LoadPhonemeDictionaries(true, LYRIC_LANGUAGE_AUTO);
     SetStatusText(_(""));
 
     LyricUserDictDialog dlg(&dictionary, showDirectory, this);
@@ -8834,7 +8916,8 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
         if (dlg.IsEffectSelected()) {
             wxString effectName = dlg.GetSelectedEffectName();
 
-            if (effectName != GetEffectsPanel()->EffectChoicebook->GetChoiceCtrl()->GetStringSelection()) {
+            const bool panelsReset = effectName != GetEffectsPanel()->EffectChoicebook->GetChoiceCtrl()->GetStringSelection();
+            if (panelsReset) {
                 ResetPanelDefaultSettings(effectName.ToStdString(), nullptr, true);
             }
 
@@ -8846,6 +8929,10 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
                 xlights_version_string);
             if (ef != nullptr) {
                 mainSequencer->SelectEffect(ef);
+            } else if (panelsReset) {
+                // Nothing was added: left as they are, the panels would be
+                // saved into the effect that is still selected.
+                ReloadAndSettleSelectedEffectPanels();
             }
         } else {
             int cmdId = dlg.GetSelectedCommandId();
@@ -9462,9 +9549,22 @@ void xLightsFrame::SetMinTipLevel(const wxString& level)
 {
     
     auto* config = GetXLightsConfig();
+    // Turning the tips back on from the tip window restores the level.
+    const std::string previous = GetMinTipLevel();
+    if (level == "Off" && previous != "Off") {
+        config->Write("LastMinTipLevel", previous);
+    }
     config->Write("MinTipLevel", level);
     config->Flush();
     spdlog::info("Minimum tip level set to {}", (const char*)level.c_str());
+}
+
+void xLightsFrame::SetTipsEnabled(bool enabled)
+{
+    if (enabled == (GetMinTipLevel() != "Off")) {
+        return;
+    }
+    SetMinTipLevel(enabled ? wxString(GetXLightsConfig()->Read("LastMinTipLevel", "Beginner")) : wxString("Off"));
 }
 
 std::string xLightsFrame::GetMinTipLevel() const
@@ -9789,6 +9889,8 @@ void xLightsFrame::OnMenuItem_SilentVolSelected(wxCommandEvent& event)
 
 void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
 {
+    // The startup tip, if it is still waiting, would replace this one.
+    _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
 #else

@@ -94,7 +94,31 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // member) were built from different members than the group now resolves to.
         [[nodiscard]] bool NodesStale() const { return builtModels != models; }
 
+        // A group's nodes are a copy of every member's, and most groups are
+        // never rendered or shown themselves. RebuildBuffers keeps only what it
+        // works out from them; they are made again for the first caller that
+        // needs them, and then kept.
+        [[nodiscard]] uint32_t GetNodeCount() const override;
+        [[nodiscard]] bool HasNodes() const override { return nodesLoaded.load(std::memory_order_acquire); }
+        void EnsureNodes() const;
+        // Render calls it so that no render thread is the first to need them.
+        // `nested` also makes those of the groups inside this one.
+        void EnsureNodesForRender(bool nested) const;
+        // Whether laying out this buffer style can copy the nodes of the groups
+        // inside this one. An empty style or camera is the default one.
+        [[nodiscard]] bool StyleUsesNestedGroupNodes(const std::string& type, const std::string& camera) const;
+        // How many nodes there are and the channels they use, without making them.
+        [[nodiscard]] uint32_t GetBuiltNodeCount() const override { return builtNodeCount; }
+        [[nodiscard]] const std::vector<std::pair<uint32_t, uint32_t>>& GetChannelRanges() const { return channelRanges; }
+        using Model::ContainsChannel;
+        bool ContainsChannel(uint32_t startChannel, uint32_t endChannel) const override;
+
         bool CheckForChanges() const;
+        // Whether a member is somewhere else than when its nodes were last copied. Not every edit of a position
+        // moves the change count CheckForChanges looks at.
+        [[nodiscard]] bool MembersMoved() const;
+        // How often RebuildBuffers has run: it copies every member's nodes, so loading a show should do it once.
+        [[nodiscard]] uint32_t GetRebuildCount() const { return rebuildCount; }
 
         float GetCentreX() const { return centrex; }
         float GetCentreY() const { return centrey; }
@@ -130,6 +154,20 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
     private:
         int CountActiveMembers() const;
 
+        // What RebuildBuffers works out from the nodes.
+        struct Geometry {
+            int bufferWi = 0;
+            int bufferHt = 0;
+            float midX = 0;
+            float midY = 0;
+            float renderWi = 0;
+            float renderHt = 0;
+        };
+        Geometry BuildNodes(std::vector<NodeBaseClassPtr>& nodes) const;
+        void SetChannelRanges();
+        [[nodiscard]] uint64_t HashMemberPlacement() const;
+        bool StyleCopiesNodes(const std::string& type, bool sizeOnly) const;
+
         int m_gridSize = 400;
         float m_xCentreOffset = 0;
         float m_yCentreOffset = 0;
@@ -164,6 +202,16 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         mutable std::vector<Model *> activeModels;
         // The members the current Nodes were cloned from, set only by RebuildBuffers.
         std::vector<Model *> builtModels;
+        // The members' change counts added up, and this group's own, as of then.
+        unsigned long builtMemberChanges = 0;
+        unsigned long builtChangeCount = 0;
+        // Where the members were when their nodes were last copied.
+        mutable uint64_t builtPlacement = 0;
+        uint32_t builtNodeCount = 0;
+        uint32_t rebuildCount = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> channelRanges; // first and last channel, sorted and merged
+        mutable std::atomic<bool> nodesLoaded{ true };
+        mutable std::atomic<bool> nodesWanted{ false };
         mutable unsigned int modelsGeneration = std::numeric_limits<unsigned int>::max();
         mutable bool resolvingModels = false;
         bool selected;

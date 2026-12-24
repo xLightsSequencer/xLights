@@ -23,7 +23,12 @@
 
 #include <log.h>
 
+#include <functional>
+#include <memory>
+
 class wxImage;
+class xlImage;
+class xlOffscreenSurface;
 
 struct VideoWriterFrame;
 
@@ -62,8 +67,14 @@ class xlGLCanvas
 		// Grab a copy of the front buffer (at window dimensions by default); it's the
 		// caller's responsibility to delete the image when done with it
 		wxImage *GrabImage( wxSize size = wxSize(0,0) );
-        void captureNextFrame(int w, int h) {}
+
+        // Runs draw() with the canvas acting as a w x h pixel window that draws into
+        // an offscreen surface, whatever the real window's size or visibility. True
+        // when a frame was drawn; getFrameForExport() then returns it.
+        bool renderOffscreen(int w, int h, const std::function<void()>& draw);
+        bool isOffscreenCapture() const { return offscreenCapture; }
         bool getFrameForExport(VideoWriterFrame& frame);
+        void releaseCapture();
 
         virtual void render() {};
     
@@ -100,6 +111,9 @@ class xlGLCanvas
 
         void CreateGLContext();
 
+        // The surface renderOffscreen draws into; nullptr when there is none.
+        virtual std::unique_ptr<xlOffscreenSurface> createOffscreenSurface();
+
         bool is3d = false;
     private:
         std::string _name;
@@ -112,6 +126,12 @@ class xlGLCanvas
 
         std::shared_ptr<spdlog::logger> m_logger{ nullptr };
 
-        uint8_t* m_exportReadbackBuffer = nullptr;
-        size_t m_exportReadbackBufferSize = 0;
+        // True when the context can be used: the window is on screen, or is only
+        // lending its context to an offscreen frame.
+        bool CanUseGLContext();
+
+        bool offscreenCapture = false;
+        bool offscreenFrameReady = false;
+        std::unique_ptr<xlOffscreenSurface> offscreenSurface;
+        std::unique_ptr<xlImage> offscreenFrame;
 };

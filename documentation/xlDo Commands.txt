@@ -35,11 +35,13 @@ GET /closeSequence - closes the sequence
     force=true to close even if there are unsaved changes
 
 GET /newSequence
-    Needs either duration or media query params:
-    duration=  Time in seconds
-    media= Media filename
+    Needs either durationSecs or mediaFile query params:
+    durationSecs=  Time in seconds
+    mediaFile= Media filename
     frameMS= frame time in MS (typically 25 or 50 or 0) optional
     view= view to use for master view ("Empty", "All Models" or a valid view name) optional
+    force=true to close the sequence that is open, discarding any unsaved changes; without it, the
+        command is refused with 503 when a sequence is open
 
 GET /saveSequence
     seq=  Sequence name to save as, don't specify to use current name
@@ -95,6 +97,11 @@ GET /uploadController
 GET /uploadFPPConfig
 GET /uploadSequence
 GET /checkSequence
+    seq=  Sequence name to check
+    force=true to check it even if another open sequence has unsaved changes (they are discarded);
+        without it, that case is refused with 409
+    promptIssues=true to prompt for any issues during opening
+
 GET /changeShowFolder
 GET /openController
 GET /openControllerProxy
@@ -124,9 +131,10 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
     favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
-    tools for the most common commands (getVersion, openSequence, saveSequence,
-    closeSequence, renderAll, getModels, getControllers, get/set/add/deleteEffect,
-    lightsOn/lightsOff), and every live sequence-editing command below. The
+    tools for the most common commands (getVersion, newSequence, openSequence, saveSequence,
+    closeSequence, renderAll, batchRender, checkSequence, resetHousePreview, resetModelPreview,
+    exportVideoPreview, getModels, getControllers, get/set/add/deleteEffect, lightsOn/lightsOff),
+    and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
 
@@ -185,7 +193,10 @@ Start xLights
 Render all (assumes an open sequence)
     {"cmd":"renderAll", "highdef":"true|false"}
 Response
-    {"res":200, "msg": "Rendered."}
+    {"res":200, "msg": "Rendered.", "finished": true, "incomplete": false, "skippedRows": []}
+
+    incomplete true means the render was stopped, or had to leave out the models in skippedRows (usually
+    for lack of memory), so parts of the show are dark or out of date: render again
 
 Load a sequence
     {"cmd":"loadSequence", "seq":"filename", "promptIssues":"true|false"}
@@ -212,12 +223,15 @@ New Sequence
     {"cmd":"newSequence", "force":"true|false", "mediaFile":"media filename", "durationSecs":30, "frameMS":50, "view":"All Models"}
     
     If force is not true then this command will fail if there is a sequence already open
-    If mediaFile is blank then durationSecs is the length of the animation opened
-    If mediaFile is not blank then sequence is created for the audio
+    If force is true then the open sequence is closed and any unsaved changes are discarded
+    If mediaFile is blank then durationSecs is the length of the animation opened, and must be more than 0
+    If mediaFile is not blank then sequence is created for the audio. If it is not at the path given, a file of
+    that name is looked for in the show and media folders; media in the reply is the file that was used. The
+    command fails, leaving the open sequence alone, if there is no such file
     If frameMS is blank or not present then 50ms is used
     If view is blank or not present then All Models is used
 Response
-    {"res":200, "msg": "Sequence created."}
+    {"res":200, "msg": "Sequence created.", "media": "Path of the audio file, if any"}
 
 Save Sequence
     {"cmd":"saveSequence", "seq":"filename"}
@@ -232,7 +246,10 @@ Batch Render Named Sequences
     The open sequence is closed first. If it has unsaved changes the command is refused with
     409 unless force is true, which discards them.
 Response
-    {"res":200, "msg": "Sequence batch rendered."}
+    {"res":200, "msg": "Sequence batch rendered.", "incomplete": []}
+
+    incomplete lists the sequences that were saved with models missing even after a second try:
+    [{"seq": "filename", "skippedRows": ["model", ...]}]. Render those again
     
 Upload controller configuration
     {"cmd":"uploadController", "ip":"ip address"}
@@ -253,11 +270,16 @@ Response
     {"res":200, "msg": "Sequence uploaded."}
 
 Check sequence
-    {"cmd":"checkSequence", "seq":"xsq filename"}
+    {"cmd":"checkSequence", "seq":"xsq filename", "force":"true|false"}
 
-    Open and check a sequence
+    Open and check a sequence, then close it. If another sequence is open with unsaved changes
+    the command is refused with 409 unless force is true, which discards them.
+    If seq is the sequence that is already open then it is checked as it is, unsaved changes
+    included, and stays open; a render running on it is waited for first.
 Response
     {"res":200, "msg": "Sequence checked.","output":"Path to Check Seq File Path"}
+
+    getSequenceIssues returns the problems in the open sequence as data instead of a web page
     
 Change Show Folder
     {"cmd":"changeShowFolder", "folder":"show folder", "force":"true|false"}
@@ -360,7 +382,7 @@ Response
     {"res":200, "output": "xLightsProblem.zip"}
 
 Export Video Preview
-    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)"}
+    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)", "wholeLayout":"Optional true|false"}
     "width"/"height" are optional, but give both or neither (16-7680 and 16-4320 pixels, as in the export dialog);
     when omitted, the export uses the House Preview pane's current on-screen size.
     "start"/"end" are optional times in milliseconds; when omitted, the export starts at the start of the sequence
@@ -368,11 +390,29 @@ Export Video Preview
     either end of the sequence is clamped to it (the end of the sequence is the end of its last whole frame). An end
     at or before the start (compared before rounding), a range entirely outside the sequence, or a value that isn't a
     number is refused with res 400.
+    The video shows what the House Preview shows, with its current zoom and pan. "wholeLayout":true shows the whole
+    layout instead: in 2D the whole preview area, in 3D the camera angle that Reset gives, moved to fit all the
+    models. That fit includes light beams, and takes props on a moving DMX part at their rest position; 3D objects such
+    as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture. The
+    House Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
+    with res 400.
 Response
     {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
     "start"/"end" are the times the video covers, rounded out to whole frames.
     If the export fails (e.g. the file can't be written) or is canceled, res is 503 and "msg" says why; no message box
     is shown. While an export runs, other automation requests (except getVersion) get res 503 (xLights is busy).
+
+Reset House Preview
+    {"cmd":"resetHousePreview"}
+    Resets the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.
+Response
+    {"res":200, "msg":"House Preview reset."}
+
+Reset Model Preview
+    {"cmd":"resetModelPreview"}
+    The same for the Model Preview pane.
+Response
+    {"res":200, "msg":"Model Preview reset."}
 
 Run Lua Script
     {"cmd":"runScript", "filename":"Lua File Name"}
@@ -785,7 +825,9 @@ Timing tracks
     {"cmd":"setTimingMarks","track":"Lyrics","layer":0,"start":10000,"end":12000,"marks":[...]}
         replaces the marks of one layer (in the window, if given).
     {"cmd":"breakdownLyrics","track":"Lyrics","start":0,"end":30000}
-        rebuilds words from phrases and phonemes from words.
+        rebuilds words from phrases and phonemes from words. "language" is "auto" (default: detected
+        phrase by phrase), "en" or the code of an installed dictionary (see Lyric Dictionaries.txt).
+        "warnings" lists dictionary files that could not be read.
     {"cmd":"renameTimingTrack","track":"Bars","name":"Bars 4/4"}
         also updates effects that name the track; in a session limited to some rows, refused when
         effects outside those rows use it.
@@ -854,7 +896,17 @@ Layers
 
 Seeing the show (these need no edit session)
     {"cmd":"getRenderStatus"}
-        -> {"idle":true|false,"pendingRows":[...]}. Poll after editing until idle, then look.
+        -> {"idle":true|false,"pendingRows":[...],"incomplete":true|false,"skippedRows":[...]}. Poll after
+        editing until idle, then look. incomplete and skippedRows come once idle: true means the last
+        render was stopped or left the models in skippedRows out, so run renderAll again.
+    {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
+        Check Sequence for the open sequence as it is now; changes nothing. All arguments are optional:
+        severity is the least serious to list ("error", "warning" (default) or "info"), sections any of
+        controllers, models, sequence and os.
+        -> {"errors","warnings","infos","truncated","rendered","issues":[{"severity","section","category",
+            "message","model","effect","start","uid","row","layer"}]}, errors first; the last six only
+        where they apply. uid, row and layer (from 0) are the effect's, for getEffect / editEffects. checksOff lists checks turned off in preferences.
+        Leaves out the network, preference and drive speed checks of the desktop's checkSequence report.
     {"cmd":"exportFrame","time":12000,"width":800,"preview":"Default"}
         A PNG of the show at one moment as the house preview draws it (front view), coloured from
         the rendered sequence; unlit lights dim ("showOff":false hides them).
@@ -862,7 +914,8 @@ Seeing the show (these need no edit session)
             "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
-        "All Models" for every model; "All Previews" models are always included), "height",
+        "All Models" for every model; "All Previews" models are always included; inactive models
+        are left out unless named in "models" or "model"), "height",
         "pointSize" (1-64; default each model's own pixel size, at the size the house preview
         would draw it in a window this big), "view":"buffer" (one model's lights on its render
         grid), "file" (write the PNG there instead; only programs on this computer).
@@ -877,7 +930,12 @@ Seeing the show (these need no edit session)
         "hint" suggesting a larger width, "pointSize" or "renderer":"cpu".
     Views (exportFrame, exportLayoutImage, exportClip): the front view by default;
         "camera":"3D" (the preview's saved 3D view) or a named 3D camera, keeping its framing;
-        or "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture.
+        "yaw" / "pitch" (degrees) to orbit around the layout's centre, fitted to the picture; or
+        "viewFrom" "front", "back", "left", "right", "top" or "bottom", square on from that side and
+        fitted (right is the right-hand side seen from the front; top has the front at the bottom).
+        "projection": "orthographic" draws near and far lights at the same scale, to judge spacing and
+        alignment; "perspective" is how the eye sees it. viewFrom is orthographic and yaw / pitch
+        perspective unless you say otherwise; a camera has its own setting, which this overrides.
     {"cmd":"exportLayoutImage","width":800,"preview":"Default"}
         The same picture of the layout with each model in its own colour; returns each model's box
         and colour, the layout's world bounds, and the 3D camera names ("cameras").
@@ -1070,13 +1128,16 @@ in a session limited to some rows)
     removes); the name, the model type (DisplayAs) and the layout id can't be set, and a change that
     makes a record fail to build is refused. After a model changes, start channels that controller
     ports decide are worked out again as the app does (a chained model moves along the port when the
-    one before it grows; setModelWiring is the checked way to change wiring).
+    one before it grows; setModelWiring is the checked way to change wiring). Submodels a type makes for
+    its own parts (a fountain's Pumps and Lights) follow the change: new ones are added and ones nobody
+    edited are moved, listed in that record's "subModels"; one whose part is gone stays.
 
     listModelTypes lists the model types addModel takes, with each one's default attributes.
     describeModelType {type} explains one: every attribute you can set (exact stored key, label, what
     it means for this type, value type, default, range, choices with their stored values, units), what
     the model's location means relative to its lights, its buffer styles, and notes such as a DMX
-    emitter's channel layout, calibration, arm (safety) window and warm-up; with no type it lists the
+    emitter's channel layout, calibration, arm (safety) window and warm-up; defaultSubModels are the
+    submodels a new one comes with, which addModel makes for the attributes given; with no type it lists the
     types and the attributes every type has. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
     model with the editor's defaults, start channel 1 and no controller; without a name it gets a
@@ -1134,6 +1195,34 @@ in a session limited to some rows)
     undo step next to the layout step. deleteFace / deleteState {model, name, force} are refused (409)
     while effects in the open sequence use it, unless force is true (those effects then show nothing
     until changed).
+
+    Controllers. listControllerTypes {type, vendor} lists what can be added: type "Ethernet" (default),
+    "Serial" or "Null". Without a vendor it gives every vendor with its models, and the protocols a
+    controller without a vendor can use; with one, each model's variants with their protocols, the
+    preferred one, port counts and limits, smart remotes, whether models can be auto laid out and the
+    configuration uploaded, and extra properties.
+    getControllerSettings {names} gives each controller's type, position (its place in the list, which
+    decides channel order), channels, the protocols it can use and settings: only those that apply to
+    it, in the form setControllers takes.
+    addControllers {controllers:[{type, position, settings}]}, setControllers {changes:[{controller,
+    position, settings}]} and deleteControllers {names} are one layout undo step each, all or nothing.
+    settings are name, description, vendor, model, variant, protocol, ip ("MULTICAST" for E131
+    multicast), fppProxy, forceLocalIP, priority, id, universe, universes, channels (in each universe
+    for E131, ArtNet, KINET and OPC, else the total), universePerString, kinetVersion,
+    channelsPerPacket, keepChannelNumbers, active ("Active", "Inactive" or "xLights Only"), autoLayout,
+    autoSize, autoUpload, fullxLightsControl, defaultBrightness, defaultGamma, monitor,
+    suppressDuplicates, port, speed, prefix, postfix and extraProperties. One that doesn't apply to the
+    controller is refused. Choosing a vendor with a single model picks it, and a model picks its first
+    variant and, with autoLayout on, its preferred protocol, unless they are given. A protocol change
+    renumbers or splits universes the new protocol can't have, with a warning. New controllers have
+    autoLayout and autoSize on, so their channel count follows the models setModelWiring puts on them;
+    universes, and channels where they are the total, can only be set with autoSize false. On a model
+    that supports universePerString, auto size also decides channels, and universe unless
+    universePerString is on.
+    settings.name renames a controller: models wired to it and "!controller:n" start channels follow,
+    as "#ip:universe:n" ones do when the ip changes. Deleting one moves its models to "No Controller"
+    (modelsUnwired). The reply has the resulting settings, and warnings such as a missing ip or two
+    controllers sharing one. Nothing is sent to the controllers themselves.
 
     Wiring. getModelWiring {models, onlyProblems, overlapsDetail, controllers} lists each model's
     controller ("" = use start channel, "No Controller", or a controller name), protocol, port,

@@ -505,6 +505,30 @@ TEST_CASE("ESPixelStick upload sends the file unzipped when the zip can't be mad
     CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
 }
 
+TEST_CASE("An upload of a file that can't be read fails without sending anything", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    auto const path = dir.path / "a.fseq";
+    std::filesystem::permissions(path, std::filesystem::perms::none);
+    if (std::ifstream(path)) {
+        SKIP("this user can read any file");
+    }
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = GENERATE(false, true);
+    f->uploadFile("a.fseq", path.string());
+    DrainCurls();
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    INFO(srv.All());
+    CHECK(srv.Requests().empty());
+    CHECK(f->faileduploads.size() == 1);
+    CHECK(f->messages.size() == 1);
+    CHECK(ReadAll(path) == "DATA");
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.zip"));
+}
+
 TEST_CASE("A copied FPP keeps what the controller can take", "[fpp3]") {
     FPP a("192.0.2.1", "", "");
     a.fppType = FPP_TYPE::ESPIXELSTICK;

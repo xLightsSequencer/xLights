@@ -10,6 +10,7 @@
 
 #include "iPadModelPreview.h"
 #include "graphics/metal/xlMetalGraphicsContext.h"
+#include "graphics/xlFontInfo.h"
 #include "graphics/xlGraphicsAccumulators.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -45,6 +46,33 @@ void iPadModelPreview::GetVirtualCanvasSize(int& w, int& h) const {
 
 xlGraphicsContext* iPadModelPreview::getCurrentGraphicsContext() {
     return _ctx;
+}
+
+std::optional<ViewCube::Placement> iPadModelPreview::GetViewCubePlacement() const {
+    if (!_showViewCube || !_is3d || _offscreenTarget != nullptr) {
+        return std::nullopt;
+    }
+    // Larger than the desktop's so an edge can be hit with a finger. Bottom left
+    // is the corner the editor's own controls leave free.
+    const float half = ViewCube::DEFAULT_HALF_EDGE * 1.15f * (float)_canvas->getScaleFactor();
+    return ViewCube::Place((float)_canvas->getWidth(), (float)_canvas->getHeight(), half, ViewCube::Corner::BOTTOM_LEFT);
+}
+
+ViewCube::Angles iPadModelPreview::GetViewCubeAngles() const {
+    return { _camera3d.GetAngleX(), _camera3d.GetAngleY(), _camera3d.GetAngleZ() };
+}
+
+std::optional<ViewCube::Region> iPadModelPreview::HitTestViewCube(float x, float y) const {
+    const auto placement = GetViewCubePlacement();
+    if (!placement) {
+        return std::nullopt;
+    }
+    return ViewCube::HitTest(GetViewCubeAngles(), *placement, x, y);
+}
+
+void iPadModelPreview::Fit2DViewToCanvas() {
+    _camera2d.SetWindow2D((float)_canvas->getWidth(), (float)_canvas->getHeight(),
+                          (float)_virtualW, (float)_virtualH, _center2D0);
 }
 
 bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
@@ -96,7 +124,10 @@ bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
     PreviewCamera& cam = ActiveCamera();
     if (_is3d) {
         float aspect = (h > 0) ? (float)w / (float)h : 1.0f;
-        _projMatrix = glm::perspective(glm::radians(45.0f), aspect, 1.0f, 200000.0f);
+        _projMatrix = cam.GetProjectionMatrix(aspect);
+        if (cam.IsOrthographic()) {
+            _ctx->SetProjection(_projMatrix);
+        }
         _viewMatrix = cam.GetViewMatrix();
     } else {
         // 2D ortho mirroring desktop ModelPreview::StartDrawing (ModelPreview.cpp:1241).
@@ -106,6 +137,7 @@ bool iPadModelPreview::StartDrawing(double pointSize, bool fromPaint) {
         // pixel space — that's the Model Preview single-model fit-to-window
         // case, where Model::DisplayEffectOnWindow already produces geometry
         // in the (0..w, 0..h) range via its ctx->Translate/Scale steps.
+        Fit2DViewToCanvas();
         float scale2d = 1.0f;
         float scale_corrx = 0.0f;
         float scale_corry = 0.0f;
@@ -168,6 +200,11 @@ void iPadModelPreview::EndDrawing(bool swapBuffers) {
     // solid view objects → solid models → transparent view objects → transparent models.
     // This ensures opaque geometry writes depth first and transparent pieces
     // (semi-transparent meshes, image alpha) blend correctly on top.
+    const float windowW = (float)_canvas->getWidth();
+    const float windowH = (float)_canvas->getHeight();
+    if (_is3d) {
+        LayoutAlign::DrawViewGrid(_ctx, LayoutAlign::ViewGrid(_camera3d, _projViewMatrix, windowW, windowH, _alignGridSpacing));
+    }
     if (_solidViewObjectProgram) {
         _solidViewObjectProgram->runSteps(_ctx);
     }
@@ -179,6 +216,16 @@ void iPadModelPreview::EndDrawing(bool swapBuffers) {
     }
     if (_transparentProgram) {
         _transparentProgram->runSteps(_ctx);
+    }
+
+    LayoutAlign::DrawGuides(_ctx, _projViewMatrix, windowW, windowH, _is3d, 2.0f * (float)_canvas->getScaleFactor(), _alignGuides);
+
+    if (const auto placement = GetViewCubePlacement()) {
+        if (!_viewCubeFont) {
+            _viewCubeFont.reset(_ctx->createTextureForFont(xlFontInfo::FindFont(ViewCube::FONT_SIZE)));
+        }
+        ViewCube::Draw(_ctx, _projViewMatrix, (float)_canvas->getWidth(), (float)_canvas->getHeight(), GetViewCubeAngles(),
+                       *placement, _viewCubeHighlight, _viewCubeFont.get());
     }
 
     _ctx->PopMatrix();

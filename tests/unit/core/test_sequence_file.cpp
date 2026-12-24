@@ -72,9 +72,13 @@ TEST_CASE("SequenceFile frame time math", "[sequence][xsq]") {
     CHECK(sf.GetFrequency() == 30);
     sf.SetSequenceTiming("100 ms");
     CHECK(sf.GetFrequency() == 10);
-    sf.SetSequenceTiming("garbage");
-    CHECK(sf.GetFrameMS() == 0);
-    CHECK(sf.GetFrequency() == 20);
+    for (const char* bad : { "garbage", "", "0 ms", "-25 ms" }) {
+        INFO(bad);
+        sf.SetSequenceTiming(bad);
+        CHECK(sf.GetFrameMS() == 50);
+        CHECK(sf.GetFrequency() == 20);
+        CHECK(sf.GetSequenceTiming() == "50 ms");
+    }
 }
 
 TEST_CASE("SequenceFile duration setters and formatting", "[sequence][xsq]") {
@@ -270,6 +274,20 @@ TEST_CASE("SequenceFile Open reads the header", "[sequence][xsq]") {
     CHECK(sf.GetHeaderInfo(HEADER_INFO_TYPES::COMMENT) == "hi");
     CHECK(sf.GetHeaderInfo(HEADER_INFO_TYPES::AUTHOR_EMAIL) == "a@b.c");
     CHECK(sf.GetVersion() == "2024.05");
+}
+
+TEST_CASE("SequenceFile Open replaces an unusable frame time", "[sequence][xsq]") {
+    TempDir td;
+    for (const char* bad : { "", "0", "0 ms", "-50 ms", "junk" }) {
+        INFO(bad);
+        auto p = td.Write("t.xsq", FixedPointDoc("<ElementEffects/>",
+            std::string("<sequenceTiming>") + bad + "</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>5.000</sequenceDuration>"));
+        SequenceFile sf(p);
+        REQUIRE(sf.Open(td.path.string(), true, p).has_value());
+        CHECK(sf.GetFrameMS() == 50);
+        CHECK(sf.GetSequenceTiming() == "50 ms");
+        CHECK(sf.GetSequenceDurationMS() == 5000);
+    }
 }
 
 TEST_CASE("SequenceFile Open without media for an Animation sequence", "[sequence][xsq]") {

@@ -113,7 +113,7 @@ class ColorManager
         const xlColor* GetColorPtr(ColorNames name);
 
         void Snapshot();
-        void RestoreSnapshot();
+        bool RestoreSnapshot(); // true if that changed anything
 
         void Save(BaseSerializingVisitor& visitor) const;
         void Load(pugi::xml_node colors_node);

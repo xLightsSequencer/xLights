@@ -35,6 +35,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,7 @@ struct TestHost : ISeqAutomationHost {
     bool open = true;
     bool collabClient = false;
     PhonemeDictionary* phonemes = nullptr;
+    int phonemesAsked = 0;
     int afterEdits = 0;
     bool lastRowsChanged = false;
     int undoRedoCalls = 0;
@@ -98,7 +100,10 @@ struct TestHost : ISeqAutomationHost {
         if (refuseUndoRedo) return false;
         return ISeqAutomationHost::UndoRedo(redo);
     }
-    PhonemeDictionary* Phonemes() override { return phonemes; }
+    PhonemeDictionary* Phonemes() override {
+        ++phonemesAsked;
+        return phonemes;
+    }
     bool IsCollabClient() const override { return collabClient; }
     std::string SequenceFile() const override { return sequenceFile; }
     bool RequiresConsent() const override { return requireConsent; }
@@ -171,6 +176,10 @@ struct TestHost : ISeqAutomationHost {
     int renders = 0;
     bool renderHighDef = false;
     bool renderFinishes = true;
+    bool lastRenderIncomplete = false;
+    std::set<std::string> checksOff;
+    bool LastFullRenderIncomplete() const override { return lastRenderIncomplete; }
+    bool IsCheckOptionDisabled(const std::string& option) const override { return checksOff.count(option) > 0; }
     std::vector<bool> lights;
     bool SaveSequence(const std::string& path, std::string& why) override {
         if (!saveRefusal.empty()) {

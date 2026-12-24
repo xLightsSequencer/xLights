@@ -153,8 +153,9 @@ void StrandNodeNamesDialog::Setup(const Model* md, const std::string& nodeNames,
         }
         nodes.push_back(t2);
     }
-    if (nodes.size() < md->GetNodeCount()) {
-        nodes.resize(md->GetNodeCount());
+    // A custom model with unused node numbers has more names than nodes
+    if (size_t slots = md->GetNodeNameList().size(); nodes.size() < slots) {
+        nodes.resize(slots);
     }
     NodesGrid->BeginBatch();
     NodesGrid->SetMaxSize(StrandsGrid->GetSize());

@@ -12,13 +12,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <spdlog/fmt/fmt.h>
 
 #include "../../graphics/xlGraphicsAccumulators.h"
+#include "../SubModel.h"
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
+
+// A default submodel's job: the channels it stacks, one line each.
+struct SubModelJob {
+    const char* name;
+    std::vector<DmxEmitter::ChannelRole> roles;
+};
+const std::vector<SubModelJob>& SubModelJobs() {
+    using R = DmxEmitter::ChannelRole;
+    // White is apart from Lights: a submodel's white channel takes a pixel's
+    // brightness, so in Lights it would wash out every colour.
+    static const std::vector<SubModelJob> jobs = {
+        { "Pumps", { R::Height, R::HeightFine } },
+        { "Valves", { R::Gate } },
+        { "Lights", { R::Red, R::Green, R::Blue } },
+        { "White", { R::White } },
+    };
+    return jobs;
+}
+constexpr const char* kRegionNames[] = { "Perimeter", "Center", "Front", "Back", "Left", "Right" };
 } // namespace
 
 DmxFountain::DmxFountain(const ModelManager& manager) :
@@ -325,6 +346,166 @@ std::vector<DmxEmitter::ChannelGroup> DmxFountain::GetChannelGroups() const {
         g.push_back({ { "Red", "Green", "Blue", "White" }, { R::Red, R::Green, R::Blue, R::White } });
     }
     return g;
+}
+
+std::vector<DmxFountain::Region> DmxFountain::GetRegions() const {
+    std::vector<Region> res;
+    if (_numHeads <= 1) {
+        return res;
+    }
+    if (_arrangement == Arrangement::RingCenter) {
+        Region ring{ "Perimeter", {} };
+        for (int h = 0; h < _numHeads - 1; ++h) {
+            ring.heads.push_back(h);
+        }
+        res.push_back(std::move(ring));
+        res.push_back({ "Center", { _numHeads - 1 } });
+    } else if (_arrangement == Arrangement::Grid) {
+        const int cols = GetGridColumns();
+        const int rows = (_numHeads + cols - 1) / cols;
+        auto rowSize = [&](int r) { return std::min(cols, _numHeads - r * cols); };
+        // Round the edge from the front left: up the left side, along the
+        // back, down the right side and back along the front.
+        Region edge{ "Perimeter", {} };
+        Region inner{ "Center", {} };
+        for (int r = 0; r < rows - 1; ++r) {
+            edge.heads.push_back(r * cols);
+        }
+        for (int c = 0; c < rowSize(rows - 1); ++c) {
+            edge.heads.push_back((rows - 1) * cols + c);
+        }
+        for (int r = rows - 2; r >= 0 && cols > 1; --r) {
+            edge.heads.push_back(r * cols + cols - 1);
+        }
+        for (int c = cols - 2; c > 0 && rows > 1; --c) {
+            edge.heads.push_back(c);
+        }
+        for (int r = 1; r < rows - 1; ++r) {
+            for (int c = 1; c < cols - 1; ++c) {
+                inner.heads.push_back(r * cols + c);
+            }
+        }
+        if (!inner.heads.empty()) {
+            res.push_back(std::move(edge));
+            res.push_back(std::move(inner));
+        }
+    } else if (_arrangement == Arrangement::Square) {
+        // A corner nozzle is on both of its sides. Front and back run left to
+        // right, left and right run front to back.
+        struct Spot {
+            int head;
+            float x;
+            float z;
+        };
+        std::vector<Spot> spots;
+        float edge = 0.0f;
+        for (int h = 0; h < _numHeads; ++h) {
+            Spot s{ h, 0.0f, 0.0f };
+            GetHeadPosition(h, s.x, s.z);
+            edge = std::max({ edge, std::abs(s.x), std::abs(s.z) });
+            spots.push_back(s);
+        }
+        edge -= 0.001f;
+        auto side = [&](const char* name, auto on, auto along) {
+            std::vector<Spot> in;
+            std::copy_if(spots.begin(), spots.end(), std::back_inserter(in), on);
+            std::stable_sort(in.begin(), in.end(), [&](const Spot& a, const Spot& b) { return along(a) < along(b); });
+            Region r{ name, {} };
+            for (const auto& s : in) {
+                r.heads.push_back(s.head);
+            }
+            if (!r.heads.empty()) {
+                res.push_back(std::move(r));
+            }
+        };
+        side("Front", [&](const Spot& s) { return s.z >= edge; }, [](const Spot& s) { return s.x; });
+        side("Back", [&](const Spot& s) { return s.z <= -edge; }, [](const Spot& s) { return s.x; });
+        side("Left", [&](const Spot& s) { return s.x <= -edge; }, [](const Spot& s) { return -s.z; });
+        side("Right", [&](const Spot& s) { return s.x >= edge; }, [](const Spot& s) { return -s.z; });
+    }
+    return res;
+}
+
+std::vector<Model::DefaultSubModel> DmxFountain::GetDefaultSubModels() const {
+    std::vector<Region> regions = GetRegions();
+    Region all;
+    for (int h = 0; h < _numHeads; ++h) {
+        all.heads.push_back(h);
+    }
+    regions.insert(regions.begin(), std::move(all));
+
+    std::vector<DefaultSubModel> res;
+    for (const auto& region : regions) {
+        for (const auto& job : SubModelJobs()) {
+            auto d = HeadSubModel(region.name.empty() ? job.name : region.name + " " + job.name, job.roles, region.heads);
+            if (!d.lines.empty()) {
+                res.push_back(std::move(d));
+            }
+        }
+    }
+    return res;
+}
+
+std::vector<DmxChannelNode::Kind> DmxFountain::GetSubModelChannelKinds() const {
+    using Kind = DmxChannelNode::Kind;
+    auto kinds = DmxEmitter::GetSubModelChannelKinds();
+    const auto info = GetChannelInfo();
+    for (size_t ch = 0; ch < kinds.size() && ch < info.size(); ++ch) {
+        if (info[ch].role == ChannelRole::Height) {
+            kinds[ch] = _height16Bit ? Kind::HeightCoarse : Kind::Height;
+        } else if (info[ch].role == ChannelRole::HeightFine) {
+            kinds[ch] = Kind::HeightFine;
+        }
+    }
+    return kinds;
+}
+
+void DmxFountain::PrepareSubModels() {
+    auto heights = std::make_shared<DmxChannelNode::HeightTable>();
+    for (int b = 0; b < (int)heights->size(); ++b) {
+        (*heights)[b] = (uint16_t)HeightValueForLevel(b, _height16Bit);
+    }
+    _subModelHeights = std::move(heights);
+    DmxEmitter::PrepareSubModels();
+}
+
+NodeBaseClass* DmxFountain::CreateSubModelNode(size_t idx) const {
+    const auto kind = idx < _subModelKinds.size() ? _subModelKinds[idx] : DmxChannelNode::Kind::Level;
+    // A submodel made before the first Setup has no table yet; Setup makes its nodes again.
+    return new DmxChannelNode(*Nodes[idx], _subModelHeights || !DmxChannelNode::IsHeightKind(kind) ? kind : DmxChannelNode::Kind::Level, 255, _subModelHeights);
+}
+
+std::list<std::string> DmxFountain::CheckModelSettings() {
+    std::list<std::string> res;
+    // A submodel that was edited, or whose part of the arrangement is gone,
+    // doesn't follow a change to the channels. Only a light on a pump or
+    // valve submodel, or the reverse, is sure to be wrong.
+    auto isLight = [](ChannelRole r) {
+        return r == ChannelRole::Red || r == ChannelRole::Green || r == ChannelRole::Blue || r == ChannelRole::White;
+    };
+    const auto info = GetChannelInfo();
+    std::vector<std::string> prefixes{ "" };
+    for (const char* r : kRegionNames) {
+        prefixes.push_back(std::string(r) + " ");
+    }
+    for (const auto& prefix : prefixes) {
+        for (const auto& job : SubModelJobs()) {
+            const auto* sm = dynamic_cast<const SubModel*>(GetSubModel(prefix + job.name));
+            if (sm == nullptr) {
+                continue;
+            }
+            const bool wantLight = isLight(job.roles.front());
+            for (const auto& [node, idx] : sm->GetNodeIndexMap()) {
+                if (node >= 0 && node < (int)info.size() && isLight(info[node].role) != wantLight) {
+                    res.push_back(fmt::format("    WARN: Fountain '{}' submodel '{}' holds channel {}, which is {} light channel. Fix or delete the submodel after changing the nozzles or channels.",
+                                              GetName(), sm->GetName(), node + 1, wantLight ? "not a" : "a"));
+                    break;
+                }
+            }
+        }
+    }
+    res.splice(res.end(), DmxEmitter::CheckModelSettings());
+    return res;
 }
 
 DmxFountain::NozzleChannels DmxFountain::GetNozzleChannels(int nozzle) const {

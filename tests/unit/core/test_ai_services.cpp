@@ -73,6 +73,12 @@ const ServiceProperty* Find(const std::vector<ServiceProperty>& v, const std::st
     return nullptr;
 }
 
+std::string ModelOf(const aiBase* service, const std::string& id) {
+    auto const props = service->GetProperties();
+    auto const* p = Find(props, id);
+    return p ? std::get<std::string>(p->value) : std::string();
+}
+
 } // namespace
 
 TEST_CASE("aiType names and settings suffixes", "[misc][ai]") {
@@ -358,7 +364,8 @@ TEST_CASE("ChatGPT properties and key handling", "[misc][ai]") {
     auto* model = Find(props, "ChatGPT.Model");
     REQUIRE(model != nullptr);
     CHECK(model->kind == ServiceProperty::Kind::String);
-    CHECK(std::get<std::string>(model->value) == "gpt-4o-mini");
+    CHECK(std::get<std::string>(model->value) == "gpt-6-luna");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "gpt-image-2.6-flare");
     CHECK_FALSE(c->IsAvailable());
     c->SetProperty("ChatGPT.Token", std::string("sk"));
     c->SetProperty("ChatGPT.Enable_Prompt", true);
@@ -367,6 +374,45 @@ TEST_CASE("ChatGPT properties and key handling", "[misc][ai]") {
     c->SetProperty("ChatGPT.Model", std::string("gpt-x"));
     c->SetProperty("ChatGPT.ImgModel", std::string("img-x"));
     props = c->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-x");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "img-x");
+}
+
+TEST_CASE("ChatGPT replaces saved retired default models", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-4o-mini";
+    store.strings["xLightsServiceSettingsChatGPTImageModel"] = "gpt-image-1";
+    ServiceManager sm(&store);
+    auto props = sm.getService("ChatGPT")->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-6-luna");
+    CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "gpt-image-2.6-flare");
+}
+
+TEST_CASE("ChatGPT replaces gpt-4o-mini only once", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-4o-mini";
+    {
+        ServiceManager sm(&store);
+        CHECK(ModelOf(sm.getService("ChatGPT"), "ChatGPT.Model") == "gpt-6-luna");
+    }
+    {
+        // the replacement holds without the preferences being saved
+        ServiceManager sm(&store);
+        auto* c = sm.getService("ChatGPT");
+        CHECK(ModelOf(c, "ChatGPT.Model") == "gpt-6-luna");
+        c->SetProperty("ChatGPT.Model", std::string("gpt-4o-mini"));
+        c->SaveSettings();
+    }
+    ServiceManager sm(&store);
+    CHECK(ModelOf(sm.getService("ChatGPT"), "ChatGPT.Model") == "gpt-4o-mini");
+}
+
+TEST_CASE("ChatGPT keeps saved models the user chose", "[misc][ai]") {
+    MemStore store;
+    store.strings["xLightsServiceSettingsChatGPTModel"] = "gpt-x";
+    store.strings["xLightsServiceSettingsChatGPTImageModel"] = "img-x";
+    ServiceManager sm(&store);
+    auto props = sm.getService("ChatGPT")->GetProperties();
     CHECK(std::get<std::string>(Find(props, "ChatGPT.Model")->value) == "gpt-x");
     CHECK(std::get<std::string>(Find(props, "ChatGPT.ImgModel")->value) == "img-x");
 }
@@ -398,6 +444,55 @@ TEST_CASE("Gemini offers image generation only", "[misc][ai]") {
     CHECK_FALSE(g->IsAvailable());
     g->SetProperty("Gemini.Enable_Images", true);
     CHECK(g->IsAvailable());
+}
+
+TEST_CASE("Gemini image model is a setting of its own", "[misc][ai]") {
+    MemStore store;
+    {
+        ServiceManager sm(&store);
+        auto* g = sm.getService("Gemini");
+        auto props = g->GetProperties();
+        auto* img = Find(props, "Gemini.ImageModel");
+        REQUIRE(img != nullptr);
+        CHECK(std::get<std::string>(img->value) == "gemini-2.5-flash-image");
+        g->SetProperty("Gemini.ImageModel", std::string("img-x"));
+        g->SaveSettings();
+    }
+    CHECK(store.strings.at("xLightsServiceSettingsGeminiImageModel") == "img-x");
+    CHECK(store.strings.at("xLightsServiceSettingsGeminiModel") == "gemini-2.5-flash");
+    ServiceManager again(&store);
+    auto props = again.getService("Gemini")->GetProperties();
+    CHECK(std::get<std::string>(Find(props, "Gemini.ImageModel")->value) == "img-x");
+    CHECK(std::get<std::string>(Find(props, "Gemini.Model")->value) == "gemini-2.5-flash");
+}
+
+TEST_CASE("Gemini image model falls back to the default and drops the models prefix", "[misc][ai]") {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        { "", "gemini-2.5-flash-image" },
+        { "  ", "gemini-2.5-flash-image" },
+        { "models/", "gemini-2.5-flash-image" },
+        { " models/img-x ", "img-x" },
+        { "img-x", "img-x" },
+    };
+    for (auto const& [typed, expected] : cases) {
+        INFO("'" << typed << "'");
+        MemStore store;
+        {
+            ServiceManager sm(&store);
+            auto* g = sm.getService("Gemini");
+            g->SetProperty("Gemini.ImageModel", typed);
+            g->SaveSettings();
+        }
+        ServiceManager again(&store);
+        CHECK(ModelOf(again.getService("Gemini"), "Gemini.ImageModel") == expected);
+    }
+}
+
+TEST_CASE("Gemini does not store the default image model", "[misc][ai]") {
+    MemStore store;
+    ServiceManager sm(&store);
+    sm.getService("Gemini")->SaveSettings();
+    CHECK(store.strings["xLightsServiceSettingsGeminiImageModel"].empty());
 }
 
 TEST_CASE("ollama defaults to a local server and needs only a host", "[misc][ai]") {
@@ -489,6 +584,37 @@ TEST_CASE("Choice properties are only offered with a non empty list", "[misc][ai
         for (auto const& p : s->GetProperties()) {
             if (p.kind == ServiceProperty::Kind::Choice) {
                 CHECK_FALSE(p.choices.empty());
+            }
+        }
+    }
+}
+
+TEST_CASE("RestoreProperties undoes edits to every kind of setting", "[misc][ai]") {
+    MemStore store;
+    ServiceManager sm(&store);
+    for (auto* s : sm.getServices()) {
+        INFO(s->GetLLMName());
+        auto const before = s->GetProperties();
+        for (auto const& p : before) {
+            if (auto const* b = std::get_if<bool>(&p.value)) {
+                s->SetProperty(p.id, !*b);
+            } else if (auto const* i = std::get_if<int>(&p.value)) {
+                s->SetProperty(p.id, *i + 1);
+            } else if (auto const* str = std::get_if<std::string>(&p.value)) {
+                s->SetProperty(p.id, *str + "x");
+            }
+        }
+        for (auto const& p : s->GetProperties()) {
+            if (p.kind != ServiceProperty::Kind::Category) {
+                INFO(p.id);
+                CHECK(p.value != Find(before, p.id)->value);
+            }
+        }
+        s->RestoreProperties(before);
+        for (auto const& p : s->GetProperties()) {
+            if (p.kind != ServiceProperty::Kind::Category) {
+                INFO(p.id);
+                CHECK(p.value == Find(before, p.id)->value);
             }
         }
     }

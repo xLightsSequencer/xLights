@@ -51,6 +51,7 @@
 #include "media/VideoTranscoder.h"
 #include "utils/FileUtils.h"
 #include <set>
+#include <utility>
 #include <wx/textdlg.h>
 #include <wx/richmsgdlg.h>
 #include <wx/checkbox.h>
@@ -352,20 +353,28 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         // close any open sequences
+        // The file to open may be the autosave of the one being closed, which discarding
+        // its changes would otherwise remove.
+        _autosaveToKeep = filename;
         if (!CloseSequence()) {
             return fail("The sequence that is open could not be closed (see the log).");
         }
 
-        if (wxFileName(filename).GetExt().Lower() == "xbkp") {
+        // The prompts below (missing models, media, old versions) run nested event
+        // loops while the elements are being loaded, and on macOS the menu bar stays
+        // live in them; a File > Close there would free the sequence under this open.
+        SequenceBusyScope busy(this, "Open Sequence");
+
+        if (wxFileName(filename).GetExt().Lower() == "xbkp" && ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues)) {
             wxMessageBox("NOTE: When you save this .xbkp file it will save as a .xsq file overwriting any existing sequence .xsq file", "Warning");
         }
 
         if (rp.IsEmpty()) {
             // check if there is a autosave backup file which is newer than the file we have been asked to open
             if (!_renderMode && !_checkSequenceMode && wxFileName(filename).GetExt().Lower() != "xbkp" && wxFileName(filename).GetExt().Lower() != "fseq") {
-                wxFileName xx(filename);
-                xx.SetExt("xbkp");
-                OfferAutosaveRecovery(filename.ToStdString(), xx.GetLongPath().ToStdString(), "this sequence", true);
+                const wxFileName xx(filename);
+                const wxFileName autosave(ShowAutosave::SequenceAutosavePath(xx.GetLongPath().ToStdString()));
+                OfferAutosaveRecovery(filename.ToStdString(), autosave.GetFullPath().ToStdString(), "this sequence", true);
             }
         }
         wxStopWatch sw; // start a stopwatch timer
@@ -375,7 +384,9 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         wxFileName xml_file = selected_file;
         
         if (rp.IsEmpty()) {
-            if (xml_file.GetExt() != "xml") {
+            // A backup asked for by name is opened even when its .xsq is there too.
+            const bool openBackup = xml_file.GetExt().Lower() == "xbkp" && FileExists(xml_file);
+            if (xml_file.GetExt() != "xml" && !openBackup) {
                 xml_file.SetExt("xsq");
                 // maybe the filename has not changed
                 if (!FileExists(xml_file)) {
@@ -1041,9 +1052,27 @@ void xLightsFrame::CloseHalfOpenedSequence()
     AskCloseSequence();
 }
 
+void xLightsFrame::DiscardSequenceChanges(const wxString& autosaveToKeep)
+{
+    if (CurrentSeqXmlFile != nullptr) {
+        // The changes were discarded, so their autosave is not offered back.
+        const std::string autosave = ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath());
+        if (!autosave.empty() && (autosaveToKeep.empty() || !wxFileName(autosave).SameAs(wxFileName(autosaveToKeep)))) {
+            ShowAutosave::RemoveIfMine(autosave);
+        }
+    }
+    // The rest of the close can yield, and an autosave then would write the changes out again.
+    mSavedChangeCount = _sequenceElements.GetChangeCount();
+}
+
 bool xLightsFrame::CloseSequence()
 {
+    wxRecursionGuard inCloseSequence(_inCloseSequence);
     spdlog::debug("Closing sequence.");
+
+    // For this close only, whether or not it goes ahead.
+    const bool discardChanges = std::exchange(_discardChangesOnClose, false);
+    const wxString autosaveToKeep = std::exchange(_autosaveToKeep, wxString());
 
     // Something that arrived through a nested event loop (an automation request,
     // a queued batch render) must not free the sequence from under the operation
@@ -1084,7 +1113,10 @@ bool xLightsFrame::CloseSequence()
         LogPerspective(machinePerspective);
     }
 
-    if (mSavedChangeCount != (unsigned int)_sequenceElements.GetChangeCount() && !_renderMode && !_checkSequenceMode) {
+    const bool unsavedChanges = mSavedChangeCount != (unsigned int)_sequenceElements.GetChangeCount();
+    if (unsavedChanges && discardChanges) {
+        DiscardSequenceChanges(autosaveToKeep);
+    } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
         SaveChangesDialog* dlg = new SaveChangesDialog(this);
         if (dlg->ShowModal() == wxID_CANCEL) {
             return false;
@@ -1102,12 +1134,7 @@ bool xLightsFrame::CloseSequence()
                 wxYield();
             }
         } else {
-            if (CurrentSeqXmlFile != nullptr) {
-                // The changes were discarded, so their autosave is not offered back.
-                wxFileName xx(CurrentSeqXmlFile->GetFullPath());
-                xx.SetExt("xbkp");
-                ShowAutosave::RemoveIfMine(xx.GetLongPath().ToStdString());
-            }
+            DiscardSequenceChanges(autosaveToKeep);
         }
     }
 
@@ -1120,6 +1147,11 @@ bool xLightsFrame::CloseSequence()
 
     // just in case there is still rendering going on
     AbortRender();
+    if (_renderEngine) {
+        _renderEngine->ReleaseSetupMemory();
+        _renderEngine->ClearSkippedRows();
+    }
+    _lastFullRenderIncomplete = false;
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");

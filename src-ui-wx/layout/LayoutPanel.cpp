@@ -512,6 +512,11 @@ const long LayoutPanel::ID_PREVIEW_PRINT_LAYOUT_IMAGE = wxNewId();
 const long LayoutPanel::ID_PREVIEW_SAVE_VIEWPOINT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SHOW_VIEW_CUBE = wxNewId();
+const long LayoutPanel::ID_PREVIEW_ORTHOGRAPHIC = wxNewId();
+const long LayoutPanel::ID_PREVIEW_ALIGN_GRID = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SNAP_MODELS = wxNewId();
+const long LayoutPanel::ID_PREVIEW_SNAP_GRID = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT2D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_VIEWPOINT3D = wxNewId();
 const long LayoutPanel::ID_PREVIEW_DELETEVIEWPOINT2D = wxNewId();
@@ -783,7 +788,6 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     modelPreview->Connect(wxEVT_MOUSEWHEEL, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheel, nullptr, this);
     modelPreview->Connect(wxEVT_MIDDLE_DOWN, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheelDown, nullptr, this);
     modelPreview->Connect(wxEVT_MIDDLE_UP, (wxObjectEventFunction)&LayoutPanel::OnPreviewMouseWheelUp, nullptr, this);
-    modelPreview->Connect(wxEVT_MAGNIFY, (wxObjectEventFunction)&LayoutPanel::OnPreviewMagnify, nullptr, this);
 
     if (modelPreview->EnableTouchEvents(wxTOUCH_ROTATE_GESTURE | wxTOUCH_ZOOM_GESTURE)) {
         modelPreview->Connect(wxEVT_GESTURE_ROTATE, (wxObjectEventFunction)&LayoutPanel::OnPreviewRotateGesture, nullptr, this);
@@ -892,6 +896,10 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     ChoiceLayoutGroups->Enable();
     modelPreview->Set3D(is_3d);
+    modelPreview->SetShowViewCube(config->ReadBool("LayoutShowViewCube", true));
+    modelPreview->SetShowAlignGrid(config->ReadBool("LayoutShowAlignGrid", true));
+    _snapToModels = config->ReadBool("LayoutSnapToModels", false);
+    _snapToGrid = config->ReadBool("LayoutSnapToGrid", false);
 
     propertyEditor->Connect(wxEVT_PG_CHANGING, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChanging,0,this);
     propertyEditor->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&LayoutPanel::OnPropertyGridChange,0,this);
@@ -1466,12 +1474,12 @@ void LayoutPanel::OnPropertyGridChange(wxPropertyGridEvent& event) {
         }
     }
     else if (name == "BkgSizeWidth") {
-        xlights->SetPreviewSize(event.GetValue().GetLong(), modelPreview->GetVirtualCanvasHeight());
-        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE, "LayoutPanel::OnPropertyGridChange::BkgSizeWidth");
+        const bool resized = xlights->SetPreviewSize(event.GetValue().GetLong(), modelPreview->GetVirtualCanvasHeight());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE | (resized ? OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER : 0), "LayoutPanel::OnPropertyGridChange::BkgSizeWidth");
     }
     else if (name == "BkgSizeHeight") {
-        xlights->SetPreviewSize(modelPreview->GetVirtualCanvasWidth(), event.GetValue().GetLong());
-        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE, "LayoutPanel::OnPropertyGridChange::BkgSizeHeight");
+        const bool resized = xlights->SetPreviewSize(modelPreview->GetVirtualCanvasWidth(), event.GetValue().GetLong());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_VISUAL_CHANGE | (resized ? OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER : 0), "LayoutPanel::OnPropertyGridChange::BkgSizeHeight");
     }
     else if (name == "BoundingBox") {
         modelPreview->SetDisplay2DBoundingBox(event.GetValue().GetBool());
@@ -4578,7 +4586,8 @@ bool LayoutPanel::IsViewOnlyMenuId(int id)
            id == ID_PREVIEW_EXPORT_FACESSTATESSUBMODELS || id == ID_PREVIEW_LAYOUT_DXF_EXPORT || id == ID_PREVIEW_MODEL_CAD_EXPORT ||
            id == ID_PREVIEW_MODEL_EXPORTASCUSTOM || id == ID_PREVIEW_MODEL_EXPORTASCUSTOM3D || id == ID_PREVIEW_MODEL_EXPORTXLIGHTSMODEL ||
            id == ID_PREVIEW_MODEL_NODELAYOUT || id == ID_PREVIEW_MODEL_WIRINGVIEW || id == ID_PREVIEW_PRINT_LAYOUT_IMAGE ||
-           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE;
+           id == ID_PREVIEW_SAVE_LAYOUT_IMAGE || id == ID_PREVIEW_SHOW_VIEW_CUBE || id == ID_PREVIEW_ORTHOGRAPHIC ||
+           id == ID_PREVIEW_ALIGN_GRID || id == ID_PREVIEW_SNAP_MODELS || id == ID_PREVIEW_SNAP_GRID;
 }
 
 void LayoutPanel::UpdateLayoutLockState()
@@ -5244,6 +5253,10 @@ void LayoutPanel::SetSelectedModelToGroupSelected()
 
 void LayoutPanel::OnPreviewLeftDClick(wxMouseEvent& event)
 {
+    // The second of two quick clicks on the cube; the button-up that follows completes it.
+    if (modelPreview->ViewCubeLeftDown(event)) {
+        return;
+    }
     // double-click ends polyline creation. This is the
     // touch-friendly equivalent of pressing ESC or RETURN. The
     // second click of a wxEVT_LEFT_DCLICK does NOT fire a separate
@@ -5732,6 +5745,9 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 {
+    if (modelPreview->ViewCubeLeftDown(event)) {
+        return;
+    }
     if (CameraNavigation::LeftDownIsNavigation(GetNavigationStyle(), ModelPreview::ButtonsFromMouseEvent(event))) {
         // the left button joins a camera gesture here; it must not click whatever is under the cursor
         modelPreview->SetFocus();
@@ -5739,6 +5755,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
         return;
     }
     _dragUndoTaken = false;
+    EndSnap();
     bool clearedHighlight = false;
     for (auto m : modelPreview->GetModels()) {
         // Orange is a Controllers-page affordance; the visualiser's blue can be
@@ -6057,6 +6074,10 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
 
 void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
 {
+    if (modelPreview->ViewCubeLeftUp(event, [this] { return GetSelectionBounds(); })) {
+        return;
+    }
+    EndSnap();
     if (m_polyline_active) {
         m_mouse_down = false;
         SetMouseStateForModels(m_mouse_down);
@@ -6497,6 +6518,7 @@ void LayoutPanel::CancelNewModel()
         return;
     }
     m_dragSession.reset();
+    EndSnap();
     m_moving_handle = false;
     m_dragging = false;
     m_creating_bound_rect = false;
@@ -6903,6 +6925,7 @@ void LayoutPanel::FinalizeModel()
 
 void LayoutPanel::OnPreviewMouseLeave(wxMouseEvent& event)
 {
+    modelPreview->ViewCubeLeave();
     m_dragging = false;
     m_wheel_down = false;
     _navLeftDown = false;
@@ -7028,7 +7051,7 @@ void LayoutPanel::OnPreviewRotateGesture(wxRotateGestureEvent& event) {
     
     if (selectedBaseObject != nullptr && gSize == 0 && smSize == 0) {
         //groups and submodels shouldn't rotate
-        float delta = (m_last_mouse_x - (event.GetRotationAngle() * 1000)) / 1000.0;
+        float delta = _lastGestureAngle - event.GetRotationAngle();
         if (!event.IsGestureStart()) {
             //convert to degrees
             delta = (delta/(2*M_PI))*360.0;
@@ -7055,7 +7078,16 @@ void LayoutPanel::OnPreviewRotateGesture(wxRotateGestureEvent& event) {
             CreateUndoPoint(editing_models ? "SingleModel" : "SingleObject", selectedBaseObject->name, "Zoom");
         }
     }
-    m_last_mouse_x = (event.GetRotationAngle() * 1000);
+    _lastGestureAngle = event.GetRotationAngle();
+}
+
+void LayoutPanel::ZoomPreview(float factor, const wxPoint& pointer)
+{
+    if (xlights->ZoomMethodToCursor()) {
+        modelPreview->ZoomBy(factor, pointer.x - modelPreview->getWidth() / 2.0f, pointer.y - modelPreview->getHeight() / 2.0f);
+    } else {
+        modelPreview->ZoomBy(factor);
+    }
 }
 
 void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
@@ -7067,7 +7099,7 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
     } else if (event.IsGestureStart()) {
         zoom_gesture_active = true;
     }
-    float delta = (m_last_mouse_x - (event.GetZoomFactor() * 1000)) / 1000.0;
+    const float factor = CameraNavigation::PinchZoomFactor(_lastGestureZoom, event.GetZoomFactor());
     
     int gSize = selectedTreeGroups.size();
     int smSize = selectedTreeSubModels.size();
@@ -7076,7 +7108,7 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
         //groups and submodels shouldn't resize/scale
         if (!event.IsGestureStart()) {
             //resize model
-            if (selectedBaseObject->Scale(glm::vec3(1.0f - delta))) {
+            if (selectedBaseObject->Scale(glm::vec3(1.0f / factor))) {
                 SetupPropGrid(selectedBaseObject);
                 xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                                                               OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
@@ -7091,18 +7123,10 @@ void LayoutPanel::OnPreviewZoomGesture(wxZoomGestureEvent& event) {
             CreateUndoPoint(editing_models ? "SingleModel" : "SingleObject", selectedBaseObject->name, "Zoom");
         }
     } else if (!event.IsGestureStart()) {
-        modelPreview->SetZoomDelta(delta);
+        ZoomPreview(factor, event.GetPosition());
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewZoomGesture");
     }
-    m_last_mouse_x = (event.GetZoomFactor() * 1000);
-}
-
-void LayoutPanel::OnPreviewMagnify(wxMouseEvent& event) {
-    if (event.GetWheelRotation() == 0 || event.GetMagnification() == 0.0f) {
-        //magnification of 0 is sometimes generated for other gestures (pinch/zoom), ignore
-        return;
-    }
-    modelPreview->SetZoomDelta(event.GetMagnification() > 0 ? -0.1f : 0.1f);
+    _lastGestureZoom = event.GetZoomFactor();
 }
 
 void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
@@ -7123,83 +7147,14 @@ void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
                     new_y /= 4.0f;
                 }
 
-                // account for grid rotation
-                float angleX = glm::radians(modelPreview->GetCameraRotationX());
-                float angleY = glm::radians(modelPreview->GetCameraRotationY());
-                float delta_x = 0.0f;
-                float delta_y = 0.0f;
-                float delta_z = 0.0f;
-                bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-                bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-                bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-                if( top_view ) {
-                    delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-                    delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-                } else if( bottom_view ) {
-                    delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
-                    delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
-                } else {
-                    delta_x = new_x * std::cos(angleY);
-                    delta_y = new_y;
-                    delta_z = new_x * std::sin(angleY);
-                    if( !upside_down_view ) {
-                        delta_y *= -1.0f;
-                    }
-                }
-                delta_x *= modelPreview->GetZoom() * 2.0f;
-                delta_y *= modelPreview->GetZoom() * 2.0f;
-                delta_z *= modelPreview->GetZoom() * 2.0f;
-                modelPreview->SetPan(delta_x, delta_y, delta_z);
+                modelPreview->PanByMouseDelta(new_x, new_y);
             } else if (!fromTrackPad || event.ControlDown()) {
-                int mouse_x = event.GetX();
-                int mouse_y = event.GetY();
-                float centerx = modelPreview->getWidth() / 2.0f;
-                float centery = modelPreview->getHeight() / 2.0f;
-                float deltax = mouse_x - centerx;
-                float deltay = mouse_y - centery;
-                if( !xlights->ZoomMethodToCursor() ) {
-                    deltax = 0;
-                    deltay = 0;
-                }
                 float zoom_delta = event.GetWheelRotation() > 0 ? -0.1f : 0.1f;
                 if (fromTrackPad) {
                     float f = event.GetWheelRotation();
                     zoom_delta = -f / 100.0f;
                 }
-                modelPreview->SetZoomDelta(zoom_delta);
-                float zoom = modelPreview->GetZoom();
-                float new_x = deltax * zoom_delta / zoom;
-                float new_y = deltay * zoom_delta / zoom;
-
-                // account for grid rotation
-                float angleX = glm::radians(modelPreview->GetCameraRotationX());
-                float angleY = glm::radians(modelPreview->GetCameraRotationY());
-                float delta_x = 0.0f;
-                float delta_y = 0.0f;
-                float delta_z = 0.0f;
-                bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-                bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-                bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-                if (top_view) {
-                    delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-                    delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-                }
-                else if (bottom_view) {
-                    delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
-                    delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
-                }
-                else {
-                    delta_x = new_x * std::cos(angleY);
-                    delta_y = new_y;
-                    delta_z = new_x * std::sin(angleY);
-                    if (!upside_down_view) {
-                        delta_y *= -1.0f;
-                    }
-                }
-                delta_x *= modelPreview->GetZoom() * 2.0f;
-                delta_y *= modelPreview->GetZoom() * 2.0f;
-                delta_z *= modelPreview->GetZoom() * 2.0f;
-                modelPreview->SetPan(delta_x, delta_y, delta_z);
+                ZoomPreview(CameraNavigation::ZoomFactor(zoom_delta), event.GetPosition());
             } else {
                 float delta_x = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? 0 : -event.GetWheelRotation();
                 float delta_y = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? -event.GetWheelRotation() : 0;
@@ -7210,31 +7165,17 @@ void LayoutPanel::OnPreviewMouseWheel(wxMouseEvent& event)
         }
         else {
             if (!fromTrackPad || event.ControlDown()) {
-                int mouse_x = event.GetX();
-                int mouse_y = event.GetY();
-                float centerx = modelPreview->getWidth() / 2.0f;
-                float centery = modelPreview->getHeight() / 2.0f;
-                float deltax = mouse_x - centerx;
-                float deltay = mouse_y - centery;
                 float zoom_delta = event.GetWheelRotation() > 0 ? -0.1f : 0.1f;
                 if (fromTrackPad) {
                     float f = event.GetWheelRotation();
                     zoom_delta = -f / 100.0f;
                 }
-                modelPreview->SetZoomDelta(zoom_delta);
-                float zoom = modelPreview->GetZoom();
-                float new_x = deltax * zoom_delta / zoom;
-                float new_y = deltay * zoom_delta / zoom;
-                modelPreview->SetPan(new_x, -new_y, 0.0f);
+                ZoomPreview(CameraNavigation::ZoomFactor(zoom_delta), event.GetPosition());
             }
             else {
                 float delta_x = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? 0 : -event.GetWheelRotation();
                 float delta_y = event.GetWheelAxis() == wxMOUSE_WHEEL_VERTICAL ? -event.GetWheelRotation() : 0;
-                if (!fromTrackPad) {
-                    delta_x *= modelPreview->GetZoom() * 2.0f;
-                    delta_y *= modelPreview->GetZoom() * 2.0f;
-                }
-                modelPreview->SetPan(delta_x, delta_y, 0.0f);
+                modelPreview->SetPan(delta_x / modelPreview->GetZoom(), delta_y / modelPreview->GetZoom(), 0.0f);
                 m_previous_mouse_x = event.GetX();
                 m_previous_mouse_y = event.GetY();
             }
@@ -7282,7 +7223,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
         xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Wheel down");
         float new_x = event.GetX() - m_previous_mouse_x;
         float new_y = event.GetY() - m_previous_mouse_y;
-        PanCamera3DByMouseDelta(new_x, new_y);
+        modelPreview->PanByMouseDelta(new_x, new_y);
         m_previous_mouse_x = event.GetX();
         m_previous_mouse_y = event.GetY();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewMouseMove3D");
@@ -7292,9 +7233,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
             xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D Mouse down moving handle");
             if (m_dragSession) {
                 if (!xlights->AbortRender()) return;
-                handles::WorldRay ray{};
-                GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
-                auto result = m_dragSession->Update(ray, ModsFromEvent(event));
+                const auto result = UpdateDragSession(event);
                 // NeedsInit: rebuild Nodes when a vertex / curve move changes the
                 // spline. Without this, polyline lights stay at their pre-drag
                 // positions during creation and vertex moves.
@@ -7702,6 +7641,9 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
         return;
     }
     if (is_3d) {
+        if (modelPreview->ViewCubeMotion(event)) {
+            return;
+        }
         OnPreviewMouseMove3D(event);
         return;
     }
@@ -7757,9 +7699,7 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
     if (m_moving_handle) {
         if (!xlights->AbortRender()) return;
         if (m_dragSession) {
-            handles::WorldRay ray{};
-            GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
-            auto result = m_dragSession->Update(ray, ModsFromEvent(event));
+            const auto result = UpdateDragSession(event);
             if (result == handles::UpdateResult::NeedsInit) {
                 obj->Setup();
                 obj->IncrementChangeCount();
@@ -7846,6 +7786,19 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
             }
             for (auto* ts : blockedSets) {
                 touchedSets.erase(ts);
+            }
+
+            if (_snapToModels || _snapToGrid) {
+                const glm::vec3 at = obj->GetBaseObjectScreenLocation().GetCenterPosition();
+                if (!_snapper.Active()) {
+                    BeginSnap(at, true, event.AltDown());
+                }
+                auto o = GetSnapOptions(at);
+                o.axes.z = false;
+                const glm::vec3 step = _snapper.Step(glm::vec3((float)delta_x, (float)delta_y, 0.0f), o);
+                delta_x = step.x;
+                delta_y = step.y;
+                modelPreview->SetAlignGuides(_snapper.Guides());
             }
 
             auto createDragUndoPoint = [this](const std::string& type, const std::string& name) {
@@ -8228,7 +8181,7 @@ bool LayoutPanel::HandleNavigationMotion(wxMouseEvent& event)
         return false;
     }
     auto step = _navTracker.Motion(style, ModelPreview::ButtonsFromMouseEvent(event), event.GetX(), event.GetY());
-    modelPreview->ApplyNavigationStep(step, [this](float x, float y) { PanCamera3DByMouseDelta(x, y); });
+    modelPreview->ApplyNavigationStep(step);
     return step.action != CameraNavigation::Action::NONE;
 }
 
@@ -8237,39 +8190,95 @@ void LayoutPanel::EndNavigation()
     modelPreview->EndNavigationAction(_navTracker.Stop());
 }
 
-void LayoutPanel::PanCamera3DByMouseDelta(float new_x, float new_y)
+// Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
+LayoutAlign::Options LayoutPanel::GetSnapOptions(const glm::vec3& at) const
 {
-    // account for grid rotation
-    float angleX = glm::radians(modelPreview->GetCameraRotationX());
-    float angleY = glm::radians(modelPreview->GetCameraRotationY());
-    float delta_x = 0.0f;
-    float delta_y = 0.0f;
-    float delta_z = 0.0f;
-    bool top_view = (angleX > glm::radians(45.0f)) && (angleX < glm::radians(135.0f));
-    bool bottom_view = (angleX > glm::radians(225.0f)) && (angleX < glm::radians(315.0f));
-    bool upside_down_view = (angleX >= glm::radians(135.0f)) && (angleX <= glm::radians(225.0f));
-    if( top_view ) {
-        delta_x = new_x * std::cos(angleY) - new_y * std::sin(angleY);
-        delta_z = new_y * std::cos(angleY) + new_x * std::sin(angleY);
-    } else if( bottom_view ) {
-        delta_x = new_x * std::cos(angleY) + new_y * std::sin(angleY);
-        delta_z = -new_y * std::cos(angleY) + new_x * std::sin(angleY);
-    } else {
-        delta_x = new_x * std::cos(angleY);
-        delta_y = new_y;
-        delta_z = new_x * std::sin(angleY);
-        if( !upside_down_view ) {
-            delta_y *= -1.0f;
-        }
+    constexpr float SNAP_PIXELS = 8.0f;
+    LayoutAlign::Options o;
+    o.toModels = _snapToModels;
+    o.gridSpacing = _snapToGrid ? (float)xlights->GetDisplay2DGridSpacing() : 0.0f;
+    o.tolerance = SNAP_PIXELS * LayoutAlign::WorldPerPixel(modelPreview->GetProjViewMatrix(), at, (float)modelPreview->getHeight());
+    if (is_3d) {
+        o.viewDirection = LayoutAlign::ViewDirection(modelPreview->GetProjViewMatrix());
     }
-    delta_x *= modelPreview->GetZoom() * 2.0f;
-    delta_y *= modelPreview->GetZoom() * 2.0f;
-    delta_z *= modelPreview->GetZoom() * 2.0f;
-    modelPreview->SetPan(delta_x, delta_y, delta_z);
+    return o;
 }
 
-// Frames the selected models (or 3D objects); with nothing selected, everything in the current layout group.
-void LayoutPanel::ZoomToSelection()
+// Measures what is about to move and what it can line up with: every other
+// model in the preview.
+void LayoutPanel::BeginSnap(const glm::vec3& at, bool wholeModel, bool ignoreSets)
+{
+    LayoutAlign::Box moving;
+    std::vector<LayoutAlign::Box> others;
+    if (!wholeModel) {
+        moving.Add(at);
+    }
+    auto& sets = xlights->AllModels.GetSetManager();
+    std::set<ModelSet*> moved;
+    std::set<ModelSet*> frozen;
+    if (wholeModel && !ignoreSets) {
+        for (Model* m : modelPreview->GetModels()) {
+            if (m != nullptr && (m->Selected() || m->GroupSelected())) {
+                if (ModelSet* s = sets.GetSetContaining(m->GetName())) {
+                    (xlights->AllModels.IsModelSetFrozen(s) ? frozen : moved).insert(s);
+                }
+            }
+        }
+    }
+    auto add = [&](BaseObject* o, bool moves) {
+        if (!moves) {
+            others.push_back(LayoutAlign::BoxOf(*o));
+        } else if (wholeModel) {
+            moving.Add(LayoutAlign::BoxOf(*o));
+        }
+    };
+    for (Model* m : modelPreview->GetModels()) {
+        if (m == nullptr || m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            continue;
+        }
+        bool moves = m == selectedBaseObject;
+        if (wholeModel) {
+            ModelSet* s = moved.empty() && frozen.empty() ? nullptr : sets.GetSetContaining(m->GetName());
+            moves = (moves || m->Selected() || m->GroupSelected() || moved.count(s) != 0) && frozen.count(s) == 0 && !m->IsLocked();
+        }
+        add(m, moves);
+    }
+    for (const auto& it : xlights->AllObjects) {
+        ViewObject* vo = it.second;
+        if (vo == selectedBaseObject || (wholeModel && (vo->Selected() || vo->GroupSelected()))) {
+            if (!vo->GetBaseObjectScreenLocation().IsLocked()) {
+                add(vo, true);
+            }
+        } else if (dynamic_cast<ControllerObject*>(vo) != nullptr && IsObjectEditable(vo)) {
+            add(vo, false);
+        }
+    }
+    _snapper.Begin(moving, std::move(others), at);
+}
+
+void LayoutPanel::EndSnap()
+{
+    if (!_snapper.Active()) {
+        return;
+    }
+    _snapper.End();
+    modelPreview->SetAlignGuides({});
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::EndSnap");
+}
+
+handles::UpdateResult LayoutPanel::UpdateDragSession(const wxMouseEvent& event)
+{
+    handles::WorldRay ray{};
+    GetMouseLocation(event.GetX(), event.GetY(), ray.origin, ray.direction);
+    const bool ignoreSets = event.AltDown();
+    const glm::vec3 at = selectedBaseObject != nullptr ? selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition() : glm::vec3(0.0f);
+    const auto result = LayoutAlign::UpdateSnapped(*m_dragSession, ray, ModsFromEvent(event), _snapper, GetSnapOptions(at),
+                                                   [&](const handles::SnapSubject& s) { BeginSnap(s.point, s.whole, ignoreSets); });
+    modelPreview->SetAlignGuides(_snapper.Guides());
+    return result;
+}
+
+std::optional<ViewCube::Bounds> LayoutPanel::GetSelectionBounds()
 {
     glm::vec3 lo(std::numeric_limits<float>::max());
     glm::vec3 hi(std::numeric_limits<float>::lowest());
@@ -8308,8 +8317,16 @@ void LayoutPanel::ZoomToSelection()
         }
     }
 
-    if (any) {
-        modelPreview->ZoomToBounds(lo, hi);
+    if (!any) {
+        return std::nullopt;
+    }
+    return ViewCube::Bounds{ lo, hi };
+}
+
+void LayoutPanel::ZoomToSelection()
+{
+    if (const auto bounds = GetSelectionBounds()) {
+        modelPreview->ZoomToBounds(bounds->lo, bounds->hi);
     } else {
         modelPreview->Reset();
     }
@@ -8384,6 +8401,15 @@ void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
     mnu.Append(ID_PREVIEW_RESET, "Reset");
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT, _("Set Current ViewPoint as Default"));
     mnu.Append(ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE, _("Restore Default ViewPoint"));
+    if (is_3d) {
+        mnu.AppendCheckItem(ID_PREVIEW_SHOW_VIEW_CUBE, _("Show View Cube"))->Check(modelPreview->GetShowViewCube());
+        mnu.AppendCheckItem(ID_PREVIEW_ORTHOGRAPHIC, _("Orthographic View"))->Check(modelPreview->IsOrthographic());
+        if (modelPreview->IsOrthographic()) {
+            mnu.AppendCheckItem(ID_PREVIEW_ALIGN_GRID, _("Show Orthographic Grid"))->Check(modelPreview->GetShowAlignGrid());
+        }
+    }
+    mnu.AppendCheckItem(ID_PREVIEW_SNAP_MODELS, _("Snap to Models"))->Check(_snapToModels);
+    mnu.AppendCheckItem(ID_PREVIEW_SNAP_GRID, _("Snap to Grid"))->Check(_snapToGrid);
     mnu.AppendSeparator();
     mnu.Append(ID_PREVIEW_SAVE_VIEWPOINT, _("Save Current ViewPoint"));
     if (is_3d) {
@@ -8443,6 +8469,21 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
     if (event.GetId() == ID_PREVIEW_RESET) {
         modelPreview->Reset();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_RESET");
+    } else if (event.GetId() == ID_PREVIEW_SHOW_VIEW_CUBE) {
+        modelPreview->SetShowViewCube(!modelPreview->GetShowViewCube());
+        GetXLightsConfig()->Write("LayoutShowViewCube", modelPreview->GetShowViewCube());
+    } else if (event.GetId() == ID_PREVIEW_ORTHOGRAPHIC) {
+        modelPreview->SetOrthographic(!modelPreview->IsOrthographic());
+    } else if (event.GetId() == ID_PREVIEW_ALIGN_GRID) {
+        modelPreview->SetShowAlignGrid(!modelPreview->GetShowAlignGrid());
+        GetXLightsConfig()->Write("LayoutShowAlignGrid", modelPreview->GetShowAlignGrid());
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_ALIGN_GRID");
+    } else if (event.GetId() == ID_PREVIEW_SNAP_MODELS) {
+        _snapToModels = !_snapToModels;
+        GetXLightsConfig()->Write("LayoutSnapToModels", _snapToModels);
+    } else if (event.GetId() == ID_PREVIEW_SNAP_GRID) {
+        _snapToGrid = !_snapToGrid;
+        GetXLightsConfig()->Write("LayoutSnapToGrid", _snapToGrid);
     } else if (event.GetId() == ID_PREVIEW_MODELS_NOT_ON_CONTROLLER) {
         UnSelectAllModels();
         for (auto m : modelPreview->GetModels()) {
@@ -12679,7 +12720,13 @@ void LayoutPanel::OnChoiceLayoutGroupsSelect(wxCommandEvent& event)
 
 void LayoutPanel::PreviewSaveImage()
 {
+	const bool viewCube = modelPreview->GetShowViewCube();
+	const bool alignGrid = modelPreview->GetShowAlignGrid();
+	modelPreview->SetShowViewCube(false);
+	modelPreview->SetShowAlignGrid(false);
 	wxImage *image = modelPreview->GrabImage();
+	modelPreview->SetShowViewCube(viewCube);
+	modelPreview->SetShowAlignGrid(alignGrid);
 	if (image == nullptr)
 	{
 		

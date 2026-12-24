@@ -30,6 +30,7 @@
 #include <set>
 #include <thread>
 
+#include "xLightsApp.h"
 #include "xLightsMain.h"
 #include "app-shell/Collaboration.h"
 #include "collab/CollabManifest.h"
@@ -339,7 +340,7 @@ void xLightsFrame::LoadEffectsFile()
     }
 
     // Load presets: try separate JSON file first, fall back to XML for migration
-    ReportLoadStatus(_("Loading effect presets..."));
+    ReportLoadStatus(_("Loading effect presets..."), 52);
     {
         wxFileName presetsFile;
         presetsFile.AssignDir(CurrentDir);
@@ -730,7 +731,7 @@ void xLightsFrame::LoadEffectsFile()
             }
         }
     }
-    ReportLoadStatus(_("Loading models..."));
+    ReportLoadStatus(_("Loading models..."), 56);
     LoadModels(modelsNode, modelGroupsNode, viewObjectsNode);
 
     mSequencerInitialize = false;
@@ -1940,6 +1941,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
             e = nextE;
         }
     }
+    ReportLoadStatus(_("Loading model groups..."), 70);
     AllModels.LoadGroups(modelGroupsNode,
         modelPreview->GetVirtualCanvasWidth(),
         modelPreview->GetVirtualCanvasHeight());
@@ -1971,6 +1973,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
     }
     PreviewModelsGeneration = AllModels.GetModelGeneration();
 
+    ReportLoadStatus(_("Building the model list..."), 80);
     layoutPanel->UpdateModelList(true);
     displayElementsPanel->UpdateModelsForSelectedView();
 
@@ -2027,6 +2030,8 @@ void xLightsFrame::UpdateModelsList()
     UpdateLayoutSave();
 }
 
+static const std::string FSEQ_ONLY_REASON = "Only FSEQ data was found, there is no sequence to check.";
+
 std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, std::string* why)
 {
     
@@ -2043,6 +2048,16 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
         spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
         if (!OpenSequence(seq, nullptr, "", false, why) || CurrentSeqXmlFile == nullptr) {
             // Don't check (or close) whatever the failed open left open instead.
+            CloseHalfOpenedSequence();
+            _checkSequenceMode = false;
+            EnableSequenceControls(true);
+            return file;
+        }
+        if (!CurrentSeqXmlFile->GetSequenceLoaded()) {
+            // An .fseq with no sequence beside it opens, but on an empty stand-in.
+            if (why != nullptr) {
+                *why = FSEQ_ONLY_REASON;
+            }
             CloseHalfOpenedSequence();
             _checkSequenceMode = false;
             EnableSequenceControls(true);
@@ -2070,10 +2085,12 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
 
         file = CheckSequence(false, true, why);
 
-        _checkSequenceMode = false;
         EnableSequenceControls(true);
         spdlog::debug("Check sequence done.");
+        // Still in check mode: opening can mark the sequence changed, and the
+        // close would ask about that.
         CloseSequence();
+        _checkSequenceMode = false;
     }
 
     return file;
@@ -2081,7 +2098,13 @@ std::string xLightsFrame::OpenAndCheckSequence(const std::string& origFilename, 
 
 void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool exitOnDone)
 {
-    
+    if (IsSequenceBusy()) {
+        spdlog::info("Batch check sequence deferred: {} is in progress.", SequenceBusyReason());
+        RunWhenSequenceNotBusy([this, origFilenames, exitOnDone]() {
+            OpenAndCheckSequence(origFilenames, exitOnDone);
+        });
+        return;
+    }
 
     if (origFilenames.IsEmpty()) {
         _checkSequenceMode = false;
@@ -2116,6 +2139,7 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
         }
 
         if (exitOnDone) {
+            xLightsApp::exitCode = 1;
             Destroy();
         }
         else {
@@ -2133,15 +2157,32 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
 
     printf("Processing file %s\n", (const char*)seq.c_str());
     spdlog::debug("Batch Check sequence processing file {}\n", (const char*)seq.c_str());
-    OpenSequence(seq, nullptr);
+    auto notChecked = [&](const std::string& reason) {
+        spdlog::error("Batch check sequence: {} was not checked. {}", seq.ToStdString(), reason);
+        printf("Not checked %s: %s\n", (const char*)seq.c_str(), reason.c_str());
+        if (exitOnDone) {
+            xLightsApp::exitCode = 1;
+        }
+    };
+    std::string why;
+    const bool opened = OpenSequence(seq, nullptr, "", false, &why) && CurrentSeqXmlFile != nullptr;
+    if (!opened || !CurrentSeqXmlFile->GetSequenceLoaded()) {
+        // A failed open can leave nothing open, the previous sequence (a close that was
+        // refused) or an empty stand-in; an .fseq with no sequence beside it opens on an
+        // empty stand-in too. Checking any of those would report on the wrong sequence,
+        // so say why and carry on with the rest.
+        notChecked(opened ? FSEQ_ONLY_REASON : (why.empty() ? std::string("could not be opened") : why));
+        CloseHalfOpenedSequence();
+        CallAfter(&xLightsFrame::OpenAndCheckSequence, fileNames, exitOnDone);
+        return;
+    }
     EnableSequenceControls(false);
 
     // if the fseq directory is not the show directory then ensure the fseq folder is set right
     if (fseqDirectory != showDirectory) {
         if (!ObtainAccessToURL(fseqDirectory)) {
-            wxMessageBox("Could not obtain read/write access to FSEQ directory " + fseqDirectory + ". "
-                + "Try re-selecting the FSEQ directory in Preferences.", "Error",
-                wxOK | wxICON_ERROR);
+            // The check doesn't need the FSEQ folder; don't hold the batch on a box.
+            spdlog::warn("Check Sequence: could not obtain read/write access to FSEQ directory {}.", fseqDirectory);
         }
         wxFileName fn(xlightsFilename);
         fn.SetPath(fseqDirectory);
@@ -2150,7 +2191,10 @@ void xLightsFrame::OpenAndCheckSequence(const wxArrayString& origFilenames, bool
 
     SetStatusText(_("Checking sequence ") + xlightsFilename + _("."));
 
-    CheckSequence(true, true);
+    CheckSequence(true, true, &why);
+    if (!why.empty()) {
+        notChecked(why);
+    }
     CallAfter(&xLightsFrame::OpenAndCheckSequence, fileNames, exitOnDone);
 }
 
@@ -2254,6 +2298,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     if (!_batchRenderStarted) {
         _batchRenderStarted = true;
         _batchRenderOpenFailures.clear();
+        _batchRenderIncomplete.clear();
         _batchRenderStopWatch.Start();
         _batchRenderStopRequested = false;
         if (_batchRenderDialog != nullptr) {
@@ -2377,6 +2422,9 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
             SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
             WriteFalconPiFile(xlightsFilename);
             spdlog::info("fseq file done.");
+            if (aborted) {
+                _batchRenderIncomplete.emplace_back(wxFileName(fileNames[0]).GetFullName().ToStdString(), RowsLeftOutOfRender());
+            }
             if (_batchRenderDialog != nullptr) {
                 _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Rendered,
                                               aborted ? _("aborted twice, may be incomplete") : wxString());
@@ -2577,9 +2625,7 @@ bool xLightsFrame::SaveSequence()
                                "Error Saving Sequence", wxOK | wxCENTRE);
         msgDlg.ShowModal();
     } else {
-        wxFileName autosave(CurrentSeqXmlFile->GetFullPath());
-        autosave.SetExt("xbkp");
-        ShowAutosave::RemoveIfMine(autosave.GetFullPath().ToStdString());
+        ShowAutosave::RemoveIfMine(ShowAutosave::SequenceAutosavePath(CurrentSeqXmlFile->GetFullPath()));
     }
     spdlog::info("XSQ file done.");
 
@@ -2644,7 +2690,13 @@ bool xLightsFrame::SaveSequence()
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
             wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"),xlightsFilename,elapsedTime);
             spdlog::info("{}", displayBuff.utf8_string());
-            CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+            if (aborted) {
+                spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
+                CallAfter(&xLightsFrame::SetStatusTextColor,
+                          wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
+            } else {
+                CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+            }
             EnableSequenceControls(true);
             mSavedChangeCount = _sequenceElements.GetChangeCount();
             mLastAutosaveCount = mSavedChangeCount;
@@ -2893,8 +2945,13 @@ void xLightsFrame::RenderAll()
         spdlog::info("   iseq above effects done. Render all complete.");
         ProgressBar->SetValue(100);
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
-        wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
-        CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+        if (aborted) {
+            spdlog::warn("Render all did not complete; some models may be dark.");
+            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
+        } else {
+            wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
+            CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+        }
         mRendering = false;
         SuspendAutoSave(false);
         EnableSequenceControls(true);

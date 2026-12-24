@@ -755,7 +755,7 @@ void ValueCurvePanel::mouseLeftDown(wxMouseEvent& event) {
         _minGrabbedPoint = _vc->FindMinPointLessThan(_grabbedPoint);
         _maxGrabbedPoint = _vc->FindMaxPointGreaterThan(_grabbedPoint);
         SaveUndoSelected();
-        CaptureMouse();
+        if (!HasCapture()) CaptureMouse();
         mouseMoved(event);
         Refresh();
     }

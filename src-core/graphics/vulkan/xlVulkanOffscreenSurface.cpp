@@ -38,12 +38,12 @@ public:
         if (pool != VK_NULL_HANDLE) vkDestroyCommandPool(vk.device, pool, nullptr);
     }
 
-    bool Init() {
+    bool Init(bool allowSoftware) {
         if (!VulkanPipelineCache::INSTANCE.ensureInit()) return false;
         VulkanComputeUtilities& vk = VulkanComputeUtilities::INSTANCE;
         // A software device (lavapipe) is only used when asked, as for compute.
         const char* allowCpu = std::getenv("XL_VULKAN_ALLOW_CPU");
-        if (vk.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && (allowCpu == nullptr || *allowCpu == '\0' || *allowCpu == '0')) return false;
+        if (vk.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !allowSoftware && (allowCpu == nullptr || *allowCpu == '\0' || *allowCpu == '0')) return false;
         VkCommandPoolCreateInfo pci = {};
         pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -299,9 +299,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<xlOffscreenSurface> xlCreateVulkanOffscreenSurface() {
+std::unique_ptr<xlOffscreenSurface> xlCreateVulkanOffscreenSurface(bool allowSoftware) {
     auto s = std::make_unique<VulkanOffscreenSurface>();
-    if (!s->Init()) return nullptr;
+    if (!s->Init(allowSoftware)) return nullptr;
     return s;
 }
 

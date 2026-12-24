@@ -7,12 +7,16 @@
 #include "utils/Base64.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef USE_MMAP_BLOCKS
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -282,14 +286,14 @@ TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "
     SECTION("a block that cannot be remapped becomes zeroed memory") {
         SequenceData::SetFileBackedForTesting(true);
         SequenceData::SetBlockSizeLimitForTesting(3 * 5000);
+        const int fds = OpenFds();
         sd.init(5000, 40, 50);
         Fill(sd);
         unsigned char* const last = &sd[39][4999];
-        const int fds = OpenFds();
         SequenceData::FailTempFilesForTesting(-1, 1);
         CHECK_FALSE(sd.ZeroFileBackedBlocks());
         SequenceData::FailTempFilesForTesting(-1, -1);
-        CHECK(OpenFds() == fds);
+        CHECK(OpenFds() == fds + 1); // the one block still file-backed
         CHECK(&sd[39][4999] == last);
         CHECK(AllZero(sd));
         Fill(sd);
@@ -297,6 +301,8 @@ TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "
         // one block is plain memory now, so the caller clears from here on
         CHECK_FALSE(sd.ZeroFileBackedBlocks());
         CHECK(AllPat(sd));
+        sd.init(0, 0, 50);
+        CHECK(OpenFds() == fds);
     }
 }
 #endif
@@ -546,3 +552,109 @@ TEST_CASE("SequenceData init holds nothing when a block cannot back a frame", "[
     sd[3][255] = 9;
     CHECK(sd[3][255] == 9);
 }
+
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("SequenceData init holds nothing when storage is too short for its files", "[sequence][seqdata][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    // 4,000,000 bytes of frames, and a quarter more for what else a render writes
+    const unsigned channels = 10000, frames = 400;
+    const uint64_t needed = 5000000;
+    SequenceData sd;
+
+    SECTION("one byte short") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed - 1);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.NumFrames() == 0);
+        CHECK(sd.NumChannels() == 0);
+        CHECK(sd.StorageNeeded() == needed);
+        CHECK(sd.StorageAvailable() == needed - 1);
+        sd[0].Zero();
+        sd[0][0] = 7;
+
+        // storage was freed up since
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        CHECK(sd.NumFrames() == frames);
+        CHECK(sd.StorageNeeded() == 0);
+        CHECK(sd.StorageAvailable() == 0);
+        sd[frames - 1][channels - 1] = 9;
+        CHECK(sd[frames - 1][channels - 1] == 9);
+    }
+    SECTION("a sequence that fitted is replaced by one that doesn't") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        sd.init(channels, frames * 2, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == needed * 2);
+    }
+    SECTION("storage promised to another sequence but not written yet isn't free") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        SequenceData other;
+        other.init(channels, frames, 25);
+        REQUIRE(other.IsValidData());
+
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(sd.StorageAvailable() < needed);
+        // the other one's 4,000,000 bytes on top are enough
+        SequenceData::SetFreeStorageForTesting(needed + 4000000);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+
+        // swapped for new, empty files they are still promised
+        REQUIRE(other.ZeroFileBackedBlocks());
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+
+        other.init(0, 0, 25);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+    }
+    SECTION("storage already written to is not counted twice") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        SequenceData other;
+        other.init(channels, frames, 25);
+        REQUIRE(other.IsValidData());
+        memset(&other[0][0], 1, (size_t)channels * frames);
+        REQUIRE(msync(&other[0][0], (size_t)channels * frames, MS_SYNC) == 0);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+    }
+    SECTION("only a caller that can wait gets space that comes back late") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(0);
+        const auto start = std::chrono::steady_clock::now();
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.IsValidData());
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(90));
+
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            SequenceData::SetFreeStorageForTesting(needed);
+        });
+        sd.init(channels, frames, 25, true, true);
+        late.join();
+        CHECK(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == 0);
+    }
+    SECTION("frames kept in memory need no storage") {
+        SequenceData::SetFreeStorageForTesting(0);
+        sd.init(channels, frames, 25);
+        CHECK(sd.IsValidData());
+        CHECK(sd.StorageNeeded() == 0);
+    }
+}
+#endif

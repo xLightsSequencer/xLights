@@ -53,6 +53,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <bit>
 #include <iostream>
 #include <sstream>
 #include <fstream>
@@ -1242,6 +1243,47 @@ void Model::SetNodeNames(std::string const& nodes)
         }
         nodeNames.push_back(t2);
     }
+    ApplyNodeNames();
+}
+
+void Model::ApplyNodeNames()
+{
+    for (size_t i = 0; i < Nodes.size(); i++) {
+        if (Nodes[i] != nullptr) {
+            Nodes[i]->SetName(i < nodeNames.size() ? nodeNames[i] : "");
+        }
+    }
+}
+
+std::vector<std::string> Model::GetNodeNameList() const
+{
+    std::vector<std::string> names = nodeNames;
+    names.resize(std::max(names.size(), GetNodeNameSlots()));
+    return names;
+}
+
+std::vector<std::string> Model::GetStrandNameList() const
+{
+    std::vector<std::string> names = strandNames;
+    names.resize(std::max(names.size(), (size_t)std::max(GetNumStrands(), 0)));
+    return names;
+}
+
+std::string Model::JoinNameList(const std::vector<std::string>& names)
+{
+    std::string joined;
+    size_t used = 0;
+    for (const auto& name : names) {
+        for (char c : name) {
+            if (c != ',') {
+                joined += c;
+                used = joined.size();
+            }
+        }
+        joined += ',';
+    }
+    joined.resize(used);
+    return joined;
 }
 
 void Model::SetStrandNames(std::string const& strands)
@@ -1290,6 +1332,78 @@ void Model::UpdateChannels()
     }
 
     IncrementChangeCount();
+}
+
+std::vector<unsigned long> Model::GetOwnChangeCounts() const
+{
+    std::vector<unsigned long> counts{ changeCount };
+    for (const auto& sm : subModels) {
+        counts.push_back(sm->changeCount);
+    }
+    return counts;
+}
+
+uint64_t Model::HashForGroups() const
+{
+    uint64_t h = 0xcbf29ce484222325ULL;
+    auto add = [&h](uint64_t v) {
+        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 32;
+    };
+    auto addFloats = [&add](float a, float b) {
+        add(((uint64_t)std::bit_cast<uint32_t>(a) << 32) | std::bit_cast<uint32_t>(b));
+    };
+    auto addModel = [&](const Model* m) {
+        add((uint64_t)(uintptr_t)m);
+        add(((uint64_t)(uint32_t)m->BufferWi << 32) | (uint32_t)m->BufferHt);
+        add((uint64_t)m->GetGroupHeadCount());
+        add(m->Nodes.size());
+        for (const auto& n : m->Nodes) {
+            if (n == nullptr) {
+                add(0);
+                continue;
+            }
+            const uint8_t* offsets = n->GetChannelOffsets();
+            add(((uint64_t)n->ActChan << 32) | n->StringNum);
+            add(((uint64_t)n->GetChanCount() << 24) | (offsets[0] << 16) | (offsets[1] << 8) | offsets[2]);
+            add(std::hash<std::string>{}(n->GetNodeType()));
+            add(std::hash<std::string>{}(n->GetName()));
+            add((uint64_t)(uintptr_t)n->model);
+            add(n->Coords.size());
+            for (const auto& c : n->Coords) {
+                add(((uint64_t)(uint32_t)c.bufX << 32) | (uint32_t)c.bufY);
+                addFloats(c.screenX, c.screenY);
+                addFloats(c.screenZ, 0.0f);
+            }
+        }
+    };
+    addModel(this);
+    for (const auto& sm : subModels) {
+        addModel(sm);
+    }
+
+    // Groups place the nodes with the model's 2D position, size and rotation, and not every edit of those moves
+    // the change count.
+    add(GetModelScreenLocation().Hash2DPlacement());
+    return h;
+}
+
+void Model::RecalcChannels()
+{
+    const std::vector<unsigned long> before = GetOwnChangeCounts();
+    UpdateChannels();
+    const uint64_t hash = HashForGroups();
+    // Counts that moved since the last time mean a group may have copied something else in between. A group that
+    // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
+    if (before == _recalcChangeCounts && hash == _recalcHash) {
+        changeCount = before[0];
+        for (size_t i = 0; i < subModels.size(); ++i) {
+            subModels[i]->changeCount = before[i + 1];
+        }
+        return;
+    }
+    _recalcHash = hash;
+    _recalcChangeCounts = GetOwnChangeCounts();
 }
 
 void Model::CopyGeometryFrom(const Model& other)
@@ -1378,7 +1492,7 @@ NodeBaseClass* Model::CreateSubModelNode(size_t idx) const
 
 static SubModel* NewDefaultSubModel(Model* model, const Model::DefaultSubModel& d)
 {
-    auto* sm = new SubModel(model, d.name, false, true, "Default");
+    auto* sm = new SubModel(model, d.name, false, true, d.bufferStyle);
     model->AddSubmodel(sm);
     for (const auto& line : d.lines) {
         sm->AddDefaultBuffer(line);
@@ -1399,21 +1513,30 @@ int Model::AddDefaultSubModels()
     return added;
 }
 
+std::vector<std::string> Model::FollowDefaultSubModels(const std::vector<DefaultSubModel>& before)
+{
+    std::vector<std::string> changed;
+    for (const auto& d : GetDefaultSubModels()) {
+        auto was = std::find_if(before.begin(), before.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
+        auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
+        if (was == before.end()) {
+            if (sm == nullptr) {
+                NewDefaultSubModel(this, d);
+                changed.push_back(d.name);
+            }
+        } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(*was)) {
+            sm->SetRangeLines(d.lines);
+            changed.push_back(d.name);
+        }
+    }
+    return changed;
+}
+
 void Model::PrepareSubModels()
 {
     std::vector<DefaultSubModel> now = GetDefaultSubModels();
     if (_defaultSubModelsKnown && now != _defaultSubModels) {
-        for (const auto& d : now) {
-            auto was = std::find_if(_defaultSubModels.begin(), _defaultSubModels.end(), [&d](const DefaultSubModel& o) { return o.name == d.name; });
-            auto* sm = dynamic_cast<SubModel*>(GetSubModel(d.name));
-            if (was == _defaultSubModels.end()) {
-                if (sm == nullptr) {
-                    NewDefaultSubModel(this, d);
-                }
-            } else if (sm != nullptr && was->lines != d.lines && sm->HasDefaultLayout(was->lines)) {
-                sm->SetRangeLines(d.lines);
-            }
-        }
+        FollowDefaultSubModels(_defaultSubModels);
     }
     _defaultSubModels = std::move(now);
     _defaultSubModelsKnown = true;
@@ -1691,6 +1814,22 @@ void Model::SetNodeChannelValues(size_t nodenum, const unsigned char* buf)
     assert(nodenum < Nodes.size()); // trying to catch an error i can see in crash reports
     if (nodenum < Nodes.size()) {
         Nodes[nodenum]->SetFromChannels(buf);
+    }
+}
+
+void Model::SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels)
+{
+    GetNodeCount(); // a group makes its nodes here
+    for (size_t n = 0; n < Nodes.size(); ++n) {
+        NodeBaseClass* node = Nodes[n].get();
+        if (node == nullptr) {
+            continue;
+        }
+        if (node->ActChan < numChannels && node->GetChanCount() <= numChannels - node->ActChan) {
+            node->SetFromChannels(frame + node->ActChan);
+        } else {
+            node->SetColor(xlBLACK);
+        }
     }
 }
 
@@ -2875,7 +3014,7 @@ uint32_t Model::GetChanCount() const
 
 NodeBaseClass* Model::GetNode(uint32_t node) const
 {
-    if (node < Nodes.size()) {
+    if (node < GetNodeCount()) {
         return Nodes[node].get();
     }
     return nullptr;
@@ -3419,7 +3558,7 @@ void Model::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext* ctx,
     if (!IsActive() && preview->IsNoCurrentModel()) {
         return;
     }
-    size_t NodeCount = Nodes.size();
+    size_t NodeCount = GetNodeCount();
     xlColor color;
     xlColor saveColor;
     if (c != nullptr) {
@@ -3846,6 +3985,42 @@ std::string Model::GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip)
     return "";
 }
 
+int Model::GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist)
+{
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    loc.PrepareToDraw(false, false);
+    const auto* boxed = dynamic_cast<const BoxedScreenLocation*>(&loc);
+    const glm::mat4 boxedMatrix = boxed ? boxed->GetModelViewMatrix(false) : glm::mat4(1.0f);
+    const glm::mat4 motion = loc.GetPreviewMotion();
+
+    int found = 0;
+    float best = maxDist * maxDist;
+    int i = 1;
+    for (const auto& node : Nodes) {
+        if (node) {
+            for (const auto& c : node->Coords) {
+                glm::vec4 p(c.screenX, c.screenY, c.screenZ, 1.0f);
+                if (boxed) {
+                    p = boxedMatrix * p;
+                } else {
+                    loc.TranslatePoint(p.x, p.y, p.z);
+                }
+                p = motion * p;
+                const float dx = p.x - worldX;
+                const float dy = p.y - worldY;
+                const float d = dx * dx + dy * dy;
+                if (d <= best && (found == 0 || d < best)) {
+                    best = d;
+                    found = i;
+                }
+            }
+        }
+        ++i;
+    }
+    if (found != 0) dist = std::sqrt(best);
+    return found;
+}
+
 Model::PreviewXform Model::MakePreviewXform(float scale, int w, int h)
 {
     PreviewXform xf;
@@ -4162,6 +4337,9 @@ std::vector<int> Model::GetNodesNearPath(IModelPreview* preview, const std::vect
 
 bool Model::IsMultiCoordsPerNode() const
 {
+    if (GetNodeCount() == 0) {
+        return false;
+    }
     for (const auto& it : Nodes) {
         if (it.get()->Coords.size() > 1)
             return true;
@@ -4204,7 +4382,7 @@ void Model::DisplayEffectOnWindow(IModelPreview* preview, double pointSize)
             mb += GetModelScreenLocation().RenderHt / 2;
         }
 
-        size_t NodeCount = Nodes.size();
+        size_t NodeCount = GetNodeCount();
         bool created = false;
 
         int renderWi = GetModelScreenLocation().RenderWi;
@@ -5182,7 +5360,7 @@ bool Model::HasState(std::string const& state) const
 
 void Model::GetMinScreenXY(float& minx, float& miny) const
 {
-    if (Nodes.size() == 0) {
+    if (GetNodeCount() == 0) {
         minx = 0;
         miny = 0;
         return;
@@ -5196,6 +5374,40 @@ void Model::GetMinScreenXY(float& minx, float& miny) const
             miny = std::min(miny, it2.screenY);
         }
     }
+}
+
+bool Model::GetWorldBounds(glm::vec3& worldMin, glm::vec3& worldMax) const
+{
+    glm::vec3 localMin(std::numeric_limits<float>::max());
+    glm::vec3 localMax(std::numeric_limits<float>::lowest());
+    for (const auto& it : Nodes) {
+        if (!it) {
+            continue;
+        }
+        for (const auto& c : it->Coords) {
+            const glm::vec3 p(c.screenX, c.screenY, c.screenZ);
+            localMin = glm::min(localMin, p);
+            localMax = glm::max(localMax, p);
+        }
+    }
+    if (localMin.x > localMax.x || localMin.y > localMax.y || localMin.z > localMax.z) {
+        localMin = localMax = glm::vec3(0.0f);
+    }
+
+    const ModelScreenLocation& loc = GetModelScreenLocation();
+    loc.PrepareToDraw(true, false);
+    loc.GetWorldBounds(localMin, localMax, worldMin, worldMax);
+
+    std::vector<glm::vec3> extent;
+    GetPreviewExtent(extent);
+    for (const glm::vec3& p : extent) {
+        worldMin = glm::min(worldMin, p);
+        worldMax = glm::max(worldMax, p);
+    }
+    // glm::min and max can drop a NaN, which leaves the box inside out
+    return xl::isfinite(worldMin.x) && xl::isfinite(worldMin.y) && xl::isfinite(worldMin.z) &&
+           xl::isfinite(worldMax.x) && xl::isfinite(worldMax.y) && xl::isfinite(worldMax.z) &&
+           worldMin.x <= worldMax.x && worldMin.y <= worldMax.y && worldMin.z <= worldMax.z;
 }
 
 void Model::ApplyDimensions(const std::string& units, float width, float height, float depth) {

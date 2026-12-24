@@ -303,15 +303,18 @@ public:
     // entries; callable from more than one thread (the iPad polls it from the
     // UI while AbortRender drains it from the render thread).
     bool IsRenderDone() override;
+    // See RenderEngine::SkippedRows.
+    std::vector<std::string> RowsLeftOutOfRender() const;
 
     // (Re)allocate _seqData when the sequence shape (frames/channels/frameTime)
     // changes, aborting any in-flight render first to avoid a use-after-free.
-    void EnsureSequenceDataSized();
+    // waitForStorage: see SequenceData::init.
+    void EnsureSequenceDataSized(bool waitForStorage = false);
 
     // The only way to (re)allocate _seqData. init() frees the frame blocks a live
     // render job holds raw pointers into, so this drains the render first; when
     // the abort times out it leaves _seqData untouched and returns false.
-    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime);
+    bool ReinitSeqData(unsigned int numChannels, unsigned int numFrames, unsigned int frameTime, bool waitForStorage = false);
 
     // Called once ReinitSeqData has reallocated _seqData: every frame is blank
     // until the next full render. A host tracking whether its frames are complete
@@ -325,6 +328,10 @@ public:
     // thread reads freed RenderProgressInfo/RenderJob memory. `fn` runs with
     // the lock held: it must not call back into IsRenderDone()/AbortRender().
     void ForEachRenderProgress(const std::function<void(RenderProgressInfo*)>& fn) const;
+
+    // RenderEngine::HandleMemoryWarning, safe while another thread drains the
+    // render. True when it stopped the render.
+    bool HandleRenderMemoryWarning();
 
     // ---- Edits from other participants in a shared session ----
     // Re-render rows another participant changed (SequenceChange::rows /

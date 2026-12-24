@@ -21,6 +21,18 @@ WavePanel::WavePanel(wxWindow* parent, const nlohmann::json& metadata)
     ValidateWindow();
 }
 
+// Mirror ValidateWindow(): Fractal/ivy has no Number of Waves value curve.
+bool WavePanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId != "ID_CHOICE_Wave_Type") return false;
+    BulkEditApplyToSettings("Wave", [&](SettingsMap& settings) {
+        settings["E_CHOICE_Wave_Type"] = value;
+        if (value == "Fractal/ivy") {
+            settings.erase("E_VALUECURVE_Number_Waves");
+        }
+    });
+    return true;
+}
+
 void WavePanel::ValidateWindow() {
     auto* typeCtrl = dynamic_cast<wxChoice*>(wxWindow::FindWindowByName("ID_CHOICE_Wave_Type", this));
     if (!typeCtrl) return;

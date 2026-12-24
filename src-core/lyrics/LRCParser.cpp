@@ -97,7 +97,7 @@ bool SanitizePhraseText(std::string& text) {
     // text often contains. Replace with ASCII so the downstream
     // XML write doesn't have to worry about escapes.
     ReplaceAll(text, "\xE2\x80\x99", "'");  // U+2019 RIGHT SINGLE QUOTATION MARK
-    ReplaceAll(text, "\xC8\x98",     "'");  // U+0218 LATIN CAPITAL S WITH COMMA BELOW (LRC mojibake guard)
+    ReplaceAll(text, "\xE2\x80\x98", "'");  // U+2018 LEFT SINGLE QUOTATION MARK
     ReplaceAll(text, "\xE2\x80\x9C", "\""); // U+201C LEFT DOUBLE QUOTATION MARK
     ReplaceAll(text, "\xE2\x80\x9D", "\""); // U+201D RIGHT DOUBLE QUOTATION MARK
 

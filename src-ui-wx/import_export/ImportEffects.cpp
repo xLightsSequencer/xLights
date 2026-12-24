@@ -3423,6 +3423,9 @@ AT THIS POINT IT JUST BRINGS IN THE EFFECTS. WE MAKE NO EFFORT TO GET THE SETTIN
 
             if (vixen.GetTimingType(name) == "Phrase") {
                 TimingElement* element = AddTimingElement(name);
+                if (element == nullptr) {
+                    return false;
+                }
                 EffectLayer* effectLayer = element->GetEffectLayer(0);
                 if (effectLayer == nullptr) {
                     effectLayer = element->AddEffectLayer();
@@ -3435,6 +3438,9 @@ AT THIS POINT IT JUST BRINGS IN THE EFFECTS. WE MAKE NO EFFORT TO GET THE SETTIN
                 AddVixenMarksToLayer(vixen.GetRelatedTiming(name, "Phoneme"), effectLayer, CurrentSeqXmlFile->GetFrameMS());
             } else {
                 TimingElement* element = AddTimingElement(name);
+                if (element == nullptr) {
+                    return false;
+                }
                 EffectLayer* effectLayer = element->GetEffectLayer(0);
                 if (effectLayer == nullptr) {
                     effectLayer = element->AddEffectLayer();

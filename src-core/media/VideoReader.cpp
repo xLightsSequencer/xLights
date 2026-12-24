@@ -125,6 +125,17 @@ static void MaybeTraceFrame(const VideoFrame& vf, const std::string& filename, c
     fflush(out);
 }
 
+static VideoReader::ImplFactory& TestImplFactory()
+{
+    static VideoReader::ImplFactory factory;
+    return factory;
+}
+
+void VideoReader::SetImplFactoryForTests(ImplFactory factory)
+{
+    TestImplFactory() = std::move(factory);
+}
+
 bool VideoReader::IsVideoFile(const std::string& filename)
 {
     auto ext = std::filesystem::path(filename).extension().string();
@@ -173,6 +184,12 @@ VideoReader::VideoReader(const std::string& filename, int width, int height, boo
     static std::atomic<int> sNextReaderId{ 0 };
     _readerId = ++sNextReaderId;
 
+    if (TestImplFactory()) {
+        _impl = TestImplFactory()(filename, width, height);
+        _decoderTag = "test";
+        return;
+    }
+
 #if TARGET_OS_IPHONE
     // iPad: AVFoundation only
     _impl = new AVFoundationVideoReader(filename, width, height, keepaspectratio,
@@ -198,12 +215,10 @@ VideoReader::VideoReader(const std::string& filename, int width, int height, boo
 #else
     // Linux / Windows: FFmpeg only (which may internally use the Media
     // Foundation reader - the tag says which actually ran)
-    _impl = new FFmpegVideoReader(filename, width, height, keepaspectratio,
-                                  usenativeresolution, wantAlpha, bgr, wantsHardwareDecoderType);
-    // Renderer 0 (DIRECX11_API) selects the Media Foundation reader nested
-    // inside FFmpegVideoReader; anything else is FFmpeg's own decode path.
-    const bool mf = IsHardwareAcceleratedVideo() && GetHardwareRenderType() == 0;
-    _decoderTag = mf ? (getenv("XL_MF_NO_D3DVP") ? "mfauto" : "mfvp") : "ffmpeg";
+    auto* ffmpeg = new FFmpegVideoReader(filename, width, height, keepaspectratio,
+                                         usenativeresolution, wantAlpha, bgr, wantsHardwareDecoderType);
+    _impl = ffmpeg;
+    _decoderTag = ffmpeg->UsesMediaFoundation() ? (getenv("XL_MF_NO_D3DVP") ? "mfauto" : "mfvp") : "ffmpeg";
 #endif
 }
 

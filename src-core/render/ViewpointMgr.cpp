@@ -9,7 +9,9 @@
  **************************************************************/
 
 #include "render/ViewpointMgr.h"
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <regex>
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
@@ -32,6 +34,11 @@ void PreviewCamera::Reset()
     panz = 0.0f;
     zoom_corrx = 0.0f;
     zoom_corry = 0.0f;
+    windowWidth = 0.0f;
+    windowHeight = 0.0f;
+    layoutWidth = 0.0f;
+    layoutHeight = 0.0f;
+    MarkPlaced();
     mat_valid = false;
 }
 
@@ -50,6 +57,8 @@ PreviewCamera::~PreviewCamera()
 PreviewCamera::PreviewCamera(const PreviewCamera &cam)
 : posX(cam.posX), posY(cam.posY), posZ(cam.posZ), angleX(cam.angleX), angleY(cam.angleY), angleZ(cam.angleZ), distance(cam.distance), zoom(cam.zoom),
   panx(cam.panx), pany(cam.pany), panz(cam.panz), zoom_corrx(cam.zoom_corrx), zoom_corry(cam.zoom_corry), is_3d(cam.is_3d),
+  orthographic(cam.orthographic), windowWidth(cam.windowWidth), windowHeight(cam.windowHeight),
+  layoutWidth(cam.layoutWidth), layoutHeight(cam.layoutHeight), zoomPan(cam.zoomPan), pushing(cam.pushing), pushZoom(cam.pushZoom),
   name(cam.name), mat_valid(false)
 {
 }
@@ -71,6 +80,14 @@ PreviewCamera& PreviewCamera::operator= (const PreviewCamera& rhs)
     zoom_corrx = rhs.zoom_corrx;
     zoom_corry = rhs.zoom_corry;
     is_3d = rhs.is_3d;
+    orthographic = rhs.orthographic;
+    windowWidth = rhs.windowWidth;
+    windowHeight = rhs.windowHeight;
+    layoutWidth = rhs.layoutWidth;
+    layoutHeight = rhs.layoutHeight;
+    zoomPan = rhs.zoomPan;
+    pushing = rhs.pushing;
+    pushZoom = rhs.pushZoom;
     mat_valid = false;
     return *this;
 }
@@ -87,6 +104,165 @@ glm::mat4& PreviewCamera::GetViewMatrix()
         mat_valid = true;
     }
     return view_matrix;
+}
+
+static constexpr float FOV_Y = 45.0f;
+
+glm::mat4 PreviewCamera::GetProjectionMatrix(float aspect) const
+{
+    // Scene kept on each side of the orbit pivot
+    constexpr float HALF_DEPTH = 50000.0f;
+
+    if (!(aspect > 0.0f)) {
+        aspect = 1.0f;
+    }
+    if (!orthographic) {
+        return glm::perspective(glm::radians(FOV_Y), aspect, 1.0f, 200000.0f);
+    }
+    const float pivot = std::max(std::fabs(distance * zoom), 1.0f);
+    const float halfH = pivot * std::tan(glm::radians(FOV_Y * 0.5f));
+    // Depth 0..1 is inside the clip range of every backend; Metal and Vulkan
+    // would cut the near half off glm::ortho's -1..1.
+    return glm::orthoRH_ZO(-halfH * aspect, halfH * aspect, -halfH, halfH, pivot - HALF_DEPTH, pivot + HALF_DEPTH);
+}
+
+float PreviewCamera::UnitsPerPixel(float windowHeight) const
+{
+    if (!(windowHeight > 0.0f)) {
+        return 0.0f;
+    }
+    return std::fabs(distance) * zoom * 2.0f * std::tan(glm::radians(FOV_Y * 0.5f)) / windowHeight;
+}
+
+void PreviewCamera::PanBy(float dx, float dy, float dz)
+{
+    panx += dx;
+    pany += dy;
+    panz += dz;
+    mat_valid = false;
+}
+
+void PreviewCamera::PanByScreenDelta(float dx, float dy, float windowHeight)
+{
+    // The view matrix is rotation and translation only, so its transposed 3x3 turns screen axes into world axes
+    const glm::vec3 pan = glm::transpose(glm::mat3(GetViewMatrix())) * glm::vec3(dx, -dy, 0.0f) * UnitsPerPixel(windowHeight);
+    PanBy(pan.x, pan.y, pan.z);
+}
+
+void PreviewCamera::ZoomBy(float factor, float dx, float dy, float windowHeight)
+{
+    constexpr float MAX_ZOOM = 50.0f;
+
+    const float base = std::fabs(distance);
+    if (!(factor > 0.0f) || !(base > 0.0f) || !(zoom > 0.0f)) {
+        return;
+    }
+    // Neither limit moves a zoom that is already past it, as framing a small model or a saved viewpoint can leave it
+    const float wanted = zoom * factor;
+    float newZoom = wanted;
+    float push = 0.0f;
+    if (factor >= 1.0f) {
+        newZoom = std::min(wanted, std::max(zoom, MAX_ZOOM));
+        pushing = false;
+        if (newZoom >= PUSH_ZOOM) {
+            pushZoom = PUSH_ZOOM;
+        }
+    } else if (orthographic) {
+        // GetProjectionMatrix shows nothing smaller than a pivot 1 away
+        newZoom = std::max(wanted, std::min(zoom, 1.0f / base));
+    } else {
+        // Steps are a share of the pivot's distance, so from a very close view they start tiny. While
+        // the zooming in goes on, let the pivot get further ahead, up to PUSH_ZOOM, so that they grow.
+        // After zooming out a little, close in to where that began before pushing again.
+        const float floor = pushing ? zoom / (factor * factor) : std::min(zoom, pushZoom);
+        newZoom = std::max(wanted, std::min(floor, PUSH_ZOOM));
+        push = (newZoom - wanted) * base;
+        pushing = push > 0.0f;
+        if (pushing) {
+            pushZoom = newZoom;
+        }
+    }
+
+    // The camera goes this far along the ray through the pointer
+    const float travel = (zoom - newZoom) * base + push;
+    const float slope = UnitsPerPixel(windowHeight) / (base * zoom);
+    const glm::vec3 pan = glm::transpose(glm::mat3(GetViewMatrix())) * glm::vec3(-dx * slope * travel, dy * slope * travel, push);
+    PanBy(pan.x, pan.y, pan.z);
+    zoomPan += pan;
+    zoom = newZoom;
+    mat_valid = false;
+}
+
+void PreviewCamera::SetWindow2D(float width, float height, float layoutW, float layoutH, bool center2D0)
+{
+    if (!(width > 0.0f) || !(height > 0.0f) ||
+        (width == windowWidth && height == windowHeight && layoutW == layoutWidth && layoutH == layoutHeight)) {
+        return;
+    }
+    if (HasWindow2D() && zoom > 0.0f) {
+        const bool fitted = layoutW > 0.0f && layoutH > 0.0f && layoutWidth > 0.0f && layoutHeight > 0.0f;
+        const float fit = fitted ? std::min(width / layoutW, height / layoutH) : 1.0f;
+        const float k = fitted ? fit / std::min(windowWidth / layoutWidth, windowHeight / layoutHeight)
+                               : std::min(width / windowWidth, height / windowHeight);
+        // With zoom_corr at its centring value, what is in the middle depends only on the pan, which is in
+        // pixels of the fitted layout, from its middle. So take any difference from that value as pan, and scale it.
+        const float offx = ((windowWidth * zoom - windowWidth) * 0.5f - zoom_corrx) / zoom;
+        const float offy = ((windowHeight * zoom - windowHeight) * 0.5f - zoom_corry) / zoom;
+        // The middle of a layout of another size is somewhere else, unless it is the origin. A view of the
+        // whole layout stays that; any other keeps looking at the same place, which ResetZoom undoes.
+        const bool wholeLayout = std::fabs(zoom - 1.0f) < 0.001f && std::fabs(panx + offx) < 0.5f && std::fabs(pany + offy) < 0.5f;
+        const bool keepPlace = fitted && !wholeLayout;
+        const float movex = keepPlace && !center2D0 ? fit * (layoutW - layoutWidth) * 0.5f : 0.0f;
+        const float movey = keepPlace ? fit * (layoutH - layoutHeight) * 0.5f : 0.0f;
+        panx = (panx + offx) * k + movex;
+        pany = (pany + offy) * k + movey;
+        zoomPan.x = (zoomPan.x + offx) * k + movex;
+        zoomPan.y = (zoomPan.y + offy) * k + movey;
+        zoom_corrx = (width * zoom - width) * 0.5f;
+        zoom_corry = (height * zoom - height) * 0.5f;
+        mat_valid = false;
+    }
+    windowWidth = width;
+    windowHeight = height;
+    layoutWidth = layoutW;
+    layoutHeight = layoutH;
+}
+
+void PreviewCamera::ZoomBy2D(float factor, float dx, float dy)
+{
+    constexpr float MIN_ZOOM = 0.1f;
+    constexpr float MAX_ZOOM = 500.0f;
+
+    if (!(factor > 0.0f) || !(zoom > 0.0f) || !HasWindow2D()) {
+        return;
+    }
+    // As in 3D, a limit does not move a zoom that is already past it
+    const float newZoom = factor > 1.0f ? std::max(zoom / factor, std::min(zoom, MIN_ZOOM))
+                                        : std::min(zoom / factor, std::max(zoom, MAX_ZOOM));
+    // The 2D view puts a point at zoom * (scaled position + pan) - zoom_corr, from the bottom left.
+    // In a saved viewpoint zoom_corr may not be the centring value, so work from what it is now.
+    const float px = windowWidth * 0.5f + dx;
+    const float py = windowHeight * 0.5f - dy;
+    const float corrx = (windowWidth * newZoom - windowWidth) * 0.5f;
+    const float corry = (windowHeight * newZoom - windowHeight) * 0.5f;
+    const glm::vec3 pan((px + corrx) / newZoom - (px + zoom_corrx) / zoom,
+                        (py + corry) / newZoom - (py + zoom_corry) / zoom, 0.0f);
+    PanBy(pan.x, pan.y, 0.0f);
+    zoomPan += pan;
+    zoom = newZoom;
+    zoom_corrx = corrx;
+    zoom_corry = corry;
+    mat_valid = false;
+}
+
+void PreviewCamera::ResetZoom()
+{
+    PanBy(-zoomPan.x, -zoomPan.y, -zoomPan.z);
+    MarkPlaced();
+    zoom = 1.0f;
+    zoom_corrx = 0.0f;
+    zoom_corry = 0.0f;
+    mat_valid = false;
 }
 
 void PreviewCamera::SetAngleX(float value)
@@ -181,6 +357,7 @@ void ViewpointMgr::AddCamera( std::string name, PreviewCamera* current_camera, b
     else {
         new_camera = std::make_unique<PreviewCamera>(is_3d);
     }
+    new_camera->MarkPlaced();
     new_camera->name = name;
     if (new_camera->name == "") {
         new_camera->name = "...";  // avoid exception that occurs if menu name is blank
@@ -265,6 +442,9 @@ void ViewpointMgr::SaveCameraToVisitor(BaseSerializingVisitor& visitor, const Pr
     attrs.Add("zoom_corrx", F::FloatToString(camera->zoom_corrx));
     attrs.Add("zoom_corry", F::FloatToString(camera->zoom_corry));
     attrs.Add("is_3d", std::to_string(static_cast<int>(camera->is_3d)));
+    if (camera->orthographic) {
+        attrs.Add("orthographic", "1");
+    }
     visitor.WriteOpenTag(nodename, attrs, /*selfClose=*/true);
 }
 
@@ -314,6 +494,7 @@ std::unique_ptr<PreviewCamera> ViewpointMgr::CreateCameraFromNode(pugi::xml_node
     new_camera->panz = c.attribute("panz").as_float(0.0f);
     new_camera->zoom_corrx = c.attribute("zoom_corrx").as_float(0.0f);
     new_camera->zoom_corry = c.attribute("zoom_corry").as_float(0.0f);
+    new_camera->orthographic = c.attribute("orthographic").as_int(0) != 0;
 
     return new_camera;
 }

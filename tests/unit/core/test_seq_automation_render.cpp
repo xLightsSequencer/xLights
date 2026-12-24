@@ -318,6 +318,82 @@ TEST_CASE("Render: orbit view turns the layout", "[automation][render]") {
     REQUIRE(Box(above, "House")["w"].get<int>() > 100);
 }
 
+TEST_CASE("Render: views square on from each side", "[automation][render][ortho]") {
+    HouseShow h;
+    auto put = [&](const char* name, float x, float y, float z) {
+        auto& loc = h.ctx.AllModels[name]->GetModelScreenLocation();
+        loc.SetWorldPosition(glm::vec3(x, y, z));
+    };
+    put("House", 0, 0, 0);         // x 0 to 100
+    put("Everywhere", 50, 300, 400); // above it and nearer the front
+    auto view = [&](const std::string& from, const std::string& renderer) {
+        json body = h.Run("exportLayoutImage", { { "width", 400 }, { "height", 400 }, { "viewFrom", from }, { "renderer", renderer } });
+        const json a = Box(body, "House"), b = Box(body, "Everywhere");
+        auto mid = [](const json& j, const char* at, const char* size) { return j[at].get<int>() + j[size].get<int>() / 2; };
+        // Where Everywhere is from House, y down the picture
+        return std::pair<int, int>{ mid(b, "x", "w") - mid(a, "x", "w"), mid(b, "y", "h") - mid(a, "y", "h") };
+    };
+    auto near0 = [](int v) { return std::abs(v) <= 3; };
+    auto front = view("front", "cpu");
+    CHECK(near0(front.first));
+    CHECK(front.second < -100);
+    auto back = view("back", "cpu");
+    CHECK(near0(back.first));
+    CHECK(back.second < -100);
+    auto right = view("right", "cpu");
+    CHECK(right.first < -100); // the front is on the left, seen from the right
+    CHECK(right.second < -100);
+    auto left = view("left", "cpu");
+    CHECK(left.first > 100);
+    auto top = view("top", "cpu");
+    CHECK(near0(top.first));
+    CHECK(top.second > 100); // the front is at the bottom
+    auto bottom = view("bottom", "cpu");
+    CHECK(near0(bottom.first));
+    CHECK(bottom.second < -100);
+
+    auto code = [&](const json& args) { return RunSeqAutomation(*h.host, "exportLayoutImage", args)->code; };
+    CHECK(code({ { "viewFrom", "above" } }) == 400);
+    CHECK(code({ { "viewFrom", "top" }, { "yaw", 10 } }) == 400);
+    CHECK(code({ { "viewFrom", "top" }, { "camera", "3D" } }) == 400);
+    CHECK(code({ { "projection", "isometric" } }) == 400);
+    CHECK(code({ { "projection", "perspective" } }) == 400);
+    CHECK(code({ { "projection", "orthographic" } }) == 200); // the front view already is
+}
+
+TEST_CASE("Render: orthographic views draw near and far lights the same size", "[automation][render][ortho]") {
+    HouseShow h;
+    Model* spare = h.ctx.AllModels["Spare"];
+    Model* house = h.ctx.AllModels["House"];
+    for (Model* m : { spare, house }) {
+        auto* loc = dynamic_cast<TwoPointScreenLocation*>(&m->GetModelScreenLocation());
+        REQUIRE(loc != nullptr);
+        loc->SetX2(100);
+    }
+    spare->GetModelScreenLocation().SetWorldPosition(glm::vec3(0, 0, -500));
+    house->GetModelScreenLocation().SetWorldPosition(glm::vec3(0, 50, 500));
+    PreviewCamera cam(true);
+    cam.SetAngleX(0);
+    cam.SetAngleY(0);
+    cam.SetName("Street");
+    h.ctx.viewpoint_mgr.AddCamera(cam.GetName(), &cam, true);
+    auto widths = [&](json args) {
+        args["width"] = 1000;
+        args["models"] = { "House", "Spare" };
+        args["renderer"] = "cpu";
+        json body = h.Run("exportLayoutImage", args);
+        return std::pair<int, int>{ Box(body, "House")["w"].get<int>(), Box(body, "Spare")["w"].get<int>() };
+    };
+    auto same = [](std::pair<int, int> w) { return std::abs(w.first - w.second) <= 2; };
+    CHECK(same(widths({ { "viewFrom", "front" } })));
+    CHECK_FALSE(same(widths({ { "viewFrom", "front" }, { "projection", "perspective" } })));
+    CHECK_FALSE(same(widths({ { "yaw", 0 } })));
+    CHECK(same(widths({ { "yaw", 0 }, { "projection", "orthographic" } })));
+    CHECK_FALSE(same(widths({ { "camera", "Street" } })));
+    CHECK(same(widths({ { "camera", "Street" }, { "projection", "orthographic" } })));
+    CHECK_FALSE(h.ctx.viewpoint_mgr.GetNamedCamera3D("Street")->IsOrthographic()); // the saved camera is left alone
+}
+
 TEST_CASE("Render: 3D cameras by name", "[automation][render]") {
     HouseShow h;
     auto missing = RunSeqAutomation(*h.host, "exportLayoutImage", { { "camera", "Street" } });
@@ -525,7 +601,8 @@ TEST_CASE("Render: the GPU draws each light where the dots go", "[automation][re
     }
     grid->SetPixelStyle(Model::PIXEL_STYLE::PIXEL_STYLE_SQUARE);
 
-    for (const json& view : { json::object(), json{ { "yaw", 35 }, { "pitch", 20 } } }) {
+    for (const json& view : { json::object(), json{ { "yaw", 35 }, { "pitch", 20 } }, json{ { "yaw", 35 }, { "pitch", 20 }, { "projection", "orthographic" } },
+                              json{ { "viewFrom", "front" } }, json{ { "viewFrom", "back" } } }) {
         json args = at;
         args["showOff"] = false;
         args["pointSize"] = 6;

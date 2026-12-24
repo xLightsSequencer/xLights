@@ -39,10 +39,12 @@
 #include "render/Element.h"
 #include "render/FontManager.h"
 #include "render/HeadlessRenderContext.h"
+#include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/TextDrawingContext.h"
 #include "utils/UtilClasses.h"
 
+#include "../support/PromptFreeScope.h"
 #include "../support/TempDir.h"
 
 #ifdef DrawText
@@ -1937,4 +1939,35 @@ TEST_CASE("Sketch effect settings checks", "[effects][drawing][sketch]") {
     fx->loadFiles(e);
     fx->loadFiles(e2);
     CHECK_FALSE(e2->GetSettings()["E_FILEPICKER_SketchBackground"].empty());
+}
+
+TEST_CASE("A released layer gives its text bitmap back to the pool at its smallest", "[effects][drawing][text]") {
+    PromptFreeScope prompt;
+    Fixture fx;
+    PixelBufferClass pb(&fx.ctx);
+    pb.SetDeferIdleLayers(true, true);
+    pb.InitBuffer(*fx.model, 3, 50);
+    pb.SetLayerSettings(1, SettingsMap(), true);
+    RenderBuffer& rb = pb.BufferForLayer(1, -1);
+    const uint64_t withoutText = pb.GetLayerMemoryBytes(1);
+    TextDrawingContext* ctx = rb.GetTextDrawingContext();
+    REQUIRE(ctx != nullptr);
+    REQUIRE(ctx->GetWidth() * ctx->GetHeight() > 1);
+    CHECK(pb.GetLayerMemoryBytes(1) == withoutText + ctx->GetWidth() * ctx->GetHeight() * 4);
+
+    pb.ParkLayer(1);
+    CHECK(pb.GetLayerMemoryBytes(1) == 0);
+    // The pool hands the same context out next, shrunk.
+    TextDrawingContext* pooled = TextDrawingContext::GetContext();
+    CHECK(pooled == ctx);
+    CHECK(pooled->GetWidth() * pooled->GetHeight() <= 1);
+    TextDrawingContext::ReleaseContext(pooled);
+
+    // Built again, the layer draws text at its size.
+    pb.SetLayerSettings(1, SettingsMap(), true);
+    REQUIRE(pb.IsLayerBuilt(1));
+    TextDrawingContext* again = rb.GetTextDrawingContext();
+    REQUIRE(again != nullptr);
+    CHECK(again->GetWidth() == (size_t)rb.BufferWi);
+    CHECK(again->GetHeight() == (size_t)rb.BufferHt);
 }

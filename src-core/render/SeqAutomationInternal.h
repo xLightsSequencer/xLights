@@ -169,6 +169,12 @@ SeqAutomationResult RunEdit(ISeqAutomationHost& host, const std::string& label, 
 // The "label" argument, or `def`.
 std::string LabelOr(const nlohmann::json& args, const std::string& def);
 
+// Nothing is rendering or waiting to; `dirty` gets the rows still waiting.
+bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty = nullptr);
+// Adds "incomplete" and "skippedRows" to a reply about a finished render and
+// returns whether it is incomplete. SeqAutomationRender.cpp.
+bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body);
+
 // Whether the caller may read or write arbitrary paths on this computer: a
 // program on this computer (or in-process), or approval switched off.
 bool CallerMayUseFiles(ISeqAutomationHost& host);
@@ -193,11 +199,13 @@ void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out); // 
 void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutModels.cpp
 void RegisterLayoutObjectsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutObjects.cpp
 void RegisterLayoutWiringCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutWiring.cpp
+void RegisterLayoutControllersCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutControllers.cpp
 void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationLayoutSubModels.cpp
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationEffectMeta.cpp
 void RegisterSpliceCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationSplice.cpp
 void RegisterAudioCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAudio.cpp
 void RegisterAppCommands(std::vector<SeqAutomationCommand>& out);   // SeqAutomationApp.cpp
+void RegisterCheckCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationCheck.cpp
 void RegisterAgentCommands(std::vector<SeqAutomationCommand>& out); // SeqAutomationAgentCommands.cpp
 // The session token of the agent whose command is running (empty: none).
 const std::string& CurrentAgentToken();
@@ -224,6 +232,10 @@ bool ValidLayoutName(const std::string& name, std::string& why);
 // Builds a model or group from a record without adding it (nullptr when the
 // record doesn't make one). The caller deletes it.
 Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
+
+// Writes the named submodels of `model`, as they are now, into its record:
+// those already there keep everything but their lines, others are added.
+void WriteSubModels(pugi::xml_node record, Model& model, const std::vector<std::string>& names);
 
 // Checks one attribute a caller sets on a layout record before it is written:
 // file-valued attributes must stay in the show for callers that may not use
@@ -257,6 +269,10 @@ using LayoutSettle = std::function<bool(const Collab::LayoutFiles& applied, Coll
 bool SettleControllerStarts(ISeqAutomationHost& host, const Collab::LayoutFiles& applied, Collab::LayoutFiles& settled);
 SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& label,
                                   const std::function<SeqAutomationResult(pugi::xml_node root)>& body, const LayoutSettle& settle = {});
+// RunLayoutEdit for a body that also edits the controllers: `networks` is the
+// networks file's text, which it may replace.
+SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& label,
+                                const std::function<SeqAutomationResult(pugi::xml_node root, std::string& networks)>& body, const LayoutSettle& settle = {});
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else
 // why not (the record may be partly written then; callers fail the edit).

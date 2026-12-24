@@ -69,6 +69,8 @@ public:
     virtual void RefreshLayoutOnShow() override;
     virtual bool IsBulkEditAllowed() override;
     virtual bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
+    // The panel holds the head settings itself, and a reload would uncheck a group's fixtures.
+    virtual bool ReloadAfterBulkEdit() const override { return false; }
     std::list<Model*> GetActiveModels();
     void UpdateStatusPanel();
     void CheckAllFixtures(bool force = false);

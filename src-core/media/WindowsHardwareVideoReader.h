@@ -50,6 +50,9 @@ class WindowsHardwareVideoReader
     uint32_t _duration = 0;
     uint32_t _frameMS = 0;
     uint32_t _curPos = 0;
+    int64_t _framePos = -1;         // the position _frame's pixels are from
+    bool _onLastFrame = false;      // the stream has ended and _frame is its last frame
+    bool _findingLastFrame = false;
     uint32_t _stride = 0;
     bool _wantAlpha = false;
     AVFrame* _frame = nullptr;
@@ -87,6 +90,14 @@ class WindowsHardwareVideoReader
     DWORD _heldFlags = 0;
     LONGLONG _heldTimestamp = 0;
     IMFSample* _heldSample = nullptr;
+    // How far Media Foundation's times are ahead of the file's, in 100 ns units;
+    // negative when they are behind. TakeRead takes it off every sample time and
+    // Seek adds it, so nothing else sees Media Foundation's own times.
+    LONGLONG _timeOffset = 0;
+    // The last position Media Foundation will seek to, in its own times.
+    LONGLONG _lastSeek = 0;
+    // The first frame's time, when the file's edit list delays its video.
+    uint32_t _firstFrameMS = 0;
     // The last real timestamp requested, and how far it moved forward from the
     // one before. A step of 0 (no request yet, just after a seek, or a move
     // backwards) means requests are not playing forward, and nothing is read
@@ -142,6 +153,7 @@ class WindowsHardwareVideoReader
     }
     HRESULT IssueRead();
     bool TakeRead(DWORD timeoutMS, HRESULT& status, DWORD& flags, LONGLONG& timestamp, IMFSample** sample);
+    void ApplyEditList();
     void ReadAhead();
     void DropHeld();
     void DropReadAhead(DWORD waitMS);
@@ -156,6 +168,7 @@ class WindowsHardwareVideoReader
     bool BltFromSample(IMFSample* sample);
     bool BltToStaging(IMFSample* sample, bool logFailure);
     bool ReadStaging();
+    AVFrame* LastFrame(uint32_t gracetime);
     void UpdatePictureRect(IMFMediaType* type);
     void ReleaseVideoProcessor();
     uint8_t GetPixelBytes() const;

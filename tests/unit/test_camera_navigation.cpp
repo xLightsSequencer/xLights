@@ -135,12 +135,29 @@ TEST_CASE("CameraNavigation Tracker SwitchesActionWhenModifierChanges", "[camera
     CHECK(s.started);
 }
 
-TEST_CASE("CameraNavigation DragZoomDelta UpZoomsInAndIsClamped", "[camera_navigation]") {
-    CHECK(DragZoomDelta(-10) < 0.0f);
-    CHECK(DragZoomDelta(10) > 0.0f);
-    CHECK_THAT(DragZoomDelta(0), WithinAbs(0.0f, 1e-5));
-    CHECK_THAT(DragZoomDelta(-100000), WithinAbs(-0.5f, 1e-5));
-    CHECK_THAT(DragZoomDelta(100000), WithinAbs(0.5f, 1e-5));
+TEST_CASE("CameraNavigation DragZoomFactor UpZoomsInHoweverItIsSplit", "[camera_navigation]") {
+    CHECK(DragZoomFactor(-10) < 1.0f);
+    CHECK(DragZoomFactor(10) > 1.0f);
+    CHECK(DragZoomFactor(0) == 1.0f);
+    float zoom = 1.0f;
+    for (int i = 0; i < 100; i++) {
+        zoom *= DragZoomFactor(-1);
+    }
+    CHECK_THAT(zoom, WithinAbs(DragZoomFactor(-100), 1e-4f));
+    CHECK_THAT(zoom * DragZoomFactor(70) * DragZoomFactor(30), WithinAbs(1.0f, 1e-4f));
+}
+
+TEST_CASE("CameraNavigation PinchZoomFactor FollowsTheFingers", "[camera_navigation]") {
+    for (int steps : { 1, 7, 200 }) {
+        CAPTURE(steps);
+        float zoom = 1.0f;
+        for (int i = 0; i < steps; i++) {
+            zoom *= PinchZoomFactor(1.0 + 2.0 * i / steps, 1.0 + 2.0 * (i + 1) / steps);
+        }
+        CHECK_THAT(1.0f / zoom, WithinAbs(3.0f, 1e-3f));
+    }
+    CHECK(PinchZoomFactor(0.0, 1.0) == 1.0f);
+    CHECK(PinchZoomFactor(1.0, 0.0) == 1.0f);
 }
 
 // ---------------------------------------------------------------- tracker
@@ -321,4 +338,15 @@ TEST_CASE("CameraNavigation Frame2D CentresAndFits", "[camera_navigation]") {
     ExpectBox2DOnScreen(100, 200, 120, 700, 1200, 800, 1920, 1080, false);
     ExpectBox2DOnScreen(-300, 50, -100, 150, 900, 900, 1920, 1080, true);  // centred on 0
     ExpectBox2DOnScreen(10, 10, 50, 50, 640, 480, 0, 0, false);            // no virtual size
+}
+
+TEST_CASE("CameraNavigation ZoomFactor UndoesItself", "[camera_navigation]") {
+    CHECK_THAT(ZoomFactor(-0.1f), WithinAbs(0.9f, 1e-6f));
+    for (float delta : { 0.005f, 0.1f, 0.3f, 0.5f, 0.9f, 4.0f }) {
+        CAPTURE(delta);
+        CHECK(ZoomFactor(-delta) < 1.0f);
+        CHECK(ZoomFactor(-delta) >= 0.5f);
+        CHECK_THAT(ZoomFactor(-delta) * ZoomFactor(delta), WithinAbs(1.0f, 1e-6f));
+    }
+    CHECK_THAT(ZoomFactor(0.0f), WithinAbs(1.0f, 1e-6f));
 }

@@ -28,6 +28,9 @@ final class BatchRenderRunner {
     /// phase's `currentIndex / total`, which is the across-sequences count.
     private(set) var currentSequenceProgress: Double = 0.0
 
+    /// Set when a sequence of the batch didn't fit the free storage.
+    private(set) var storageProblem: String?
+
     private let document: XLSequenceDocument
     private var task: Task<Void, Never>?
     private var cancelRequested: Bool = false
@@ -39,10 +42,12 @@ final class BatchRenderRunner {
     func start(entries: [SequenceEntry]) {
         guard task == nil, !entries.isEmpty else { return }
         cancelRequested = false
+        storageProblem = nil
         var rendered = 0
         var failed = 0
         let total = entries.count
 
+        KeepAwake.set(.batchRender, true)
         task = Task { @MainActor in
             for (i, entry) in entries.enumerated() {
                 if cancelRequested { break }
@@ -66,6 +71,7 @@ final class BatchRenderRunner {
                           failed: failed,
                           cancelled: cancelRequested)
             task = nil
+            KeepAwake.set(.batchRender, false)
         }
     }
 
@@ -129,7 +135,13 @@ final class BatchRenderRunner {
             // reports `true` — we'd write the un-rendered SequenceData and
             // produce an empty fseq.
             currentSequenceProgress = 0.0
-            if !document.renderAll() {
+            // Opening it has already waited for storage: don't wait again here.
+            let noStorage = document.renderStorageNeeded() > 0
+            if noStorage || !document.renderAll() {
+                if document.renderStorageNeeded() > 0 {
+                    storageProblem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
+                    break
+                }
                 // No pass was registered — the models are being rebuilt, the
                 // previous render wouldn't drain, or there's no valid sequence
                 // data. `isRenderDone()` would report true immediately and

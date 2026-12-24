@@ -11,11 +11,14 @@
 #include "LayoutPrintPreviewDialog.h"
 
 #include <algorithm>
+#include <cmath>
+#include <tuple>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/clrpicker.h>
+#include <wx/dcmemory.h>
 #include <wx/event.h>
 #include <wx/print.h>
 #include <wx/scrolwin.h>
@@ -28,6 +31,7 @@
 #include "layout/ModelPreview.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
+#include "utils/NodeLabelLayout.h"
 #include "xLightsMain.h"
 
 #include <log.h>
@@ -37,25 +41,21 @@ namespace
     constexpr int CUSTOM_RESOLUTION_INDEX_SENTINEL = -1;
     const char* const LAST_WIDTH_KEY = "LayoutPrintPreviewLastWidth";
     const char* const LAST_HEIGHT_KEY = "LayoutPrintPreviewLastHeight";
-    const char* const LABEL_SIZE_KEY = "LayoutPrintPreviewLabelSize";
+    // Replaces LayoutPrintPreviewLabelSize, which was in capture pixels.
+    const char* const LABEL_SIZE_KEY = "LayoutPrintPreviewLabelPoints";
     const char* const LABEL_COLOR_KEY = "LayoutPrintPreviewLabelColor";
     // Reuses the keys the Layout tab's own Show Names/Show Start Channel
     // checkboxes used to write before they were removed in favor of this
     // dialog's controls -- this dialog is now their sole owner.
     const char* const SHOW_NAMES_KEY = "LayoutShowNames";
     const char* const SHOW_INFO_KEY = "LayoutShowStartChannel";
-    constexpr int DEFAULT_LABEL_FONT_SIZE = 14; // matches ModelPreview's own default
-
-    // The invert-for-printing step operates on the whole captured bitmap
-    // (models, background, and label text together) after rendering, so a
-    // label color chosen as-is would come out flipped in the final image
-    // along with everything else. Pre-invert the color we hand to the
-    // renderer when invert is on, so it lands back on the color the user
-    // actually picked once the whole-image invert runs.
-    xlColor InvertedXlColor(const xlColor& c)
-    {
-        return xlColor(255 - c.red, 255 - c.green, 255 - c.blue, c.alpha);
-    }
+    constexpr int DEFAULT_LABEL_POINTS = 8;
+    // Label points are true to size when the page's long side prints 10 inches
+    // long (Letter or A4 landscape).
+    constexpr double NOMINAL_PAGE_INCHES = 10.0;
+    // Pages with labels are composed at least this big (300 dpi) so the text
+    // prints sharp even from a small capture.
+    constexpr int MIN_PAGE_LONG_SIDE = 3000;
 
     wxRect scaledRect(int srcWidth, int srcHeight, int dstWidth, int dstHeight)
     {
@@ -83,15 +83,16 @@ namespace
     // small tolerance absorbs anti-aliasing noise along edges. No-ops if the
     // whole image is uniform (nothing to trim) or the sampled corner isn't
     // actually background (unusual layouts where content reaches a corner).
-    void TrimImageToContent(wxImage& img)
+    // Returns the trimmed image's offset in the original.
+    wxPoint TrimImageToContent(wxImage& img)
     {
         if (!img.IsOk()) {
-            return;
+            return wxPoint(0, 0);
         }
         const int w = img.GetWidth();
         const int h = img.GetHeight();
         if (w < 8 || h < 8) {
-            return;
+            return wxPoint(0, 0);
         }
 
         unsigned char* data = img.GetData();
@@ -109,7 +110,7 @@ namespace
             }
         }
         if (top < 0) {
-            return; // uniform image, nothing to trim
+            return wxPoint(0, 0); // uniform image, nothing to trim
         }
         for (int y = h - 1; y >= 0 && bottom < 0; --y) {
             for (int x = 0; x < w; ++x) {
@@ -139,7 +140,9 @@ namespace
         const int newH = bottom - top + 1;
         if (newW < w || newH < h) {
             img = img.GetSubImage(wxRect(left, top, newW, newH));
+            return wxPoint(left, top);
         }
+        return wxPoint(0, 0);
     }
 
     // GrabImage()'s own size-scaling only reliably renders at a size that
@@ -152,104 +155,110 @@ namespace
     // that function's defensive comment: a stray Layout() pass during the
     // wxYield() below (e.g. from an unrelated event) would otherwise snap the
     // canvas straight back to its normal sizer-driven size mid-capture.
-    wxImage* GrabPreviewImage(ModelPreview* canvas, const wxSize& captureSize, const wxSize& restoreSize)
+    wxImage* GrabPreviewImage(ModelPreview* canvas, const wxSize& captureSize, const wxSize& restoreSize, glm::mat4& projView)
     {
         if (canvas == nullptr || captureSize.GetWidth() <= 0 || captureSize.GetHeight() <= 0) {
             return nullptr;
         }
-        // The 2D pan/zoom offset is in window pixels but the layout scales with
-        // the canvas, so at a larger capture size the layout grows around a fixed
-        // offset and can slide entirely out of frame. Scale the offset by the
-        // same factor so every capture size frames what the Layout tab shows.
-        const bool scaleOffset = !canvas->Is3D() && canvas->GetVirtualCanvasWidth() > 0 && canvas->GetVirtualCanvasHeight() > 0 && restoreSize.GetWidth() > 0 && restoreSize.GetHeight() > 0;
-        const ModelPreview::View2DOffset originalOffset = canvas->Get2DViewOffset();
-        if (scaleOffset) {
-            auto fit = [canvas](const wxSize& s) {
-                return std::min(float(s.GetWidth()) / canvas->GetVirtualCanvasWidth(), float(s.GetHeight()) / canvas->GetVirtualCanvasHeight());
-            };
-            const float k = fit(captureSize) / fit(restoreSize);
-            canvas->Set2DViewOffset({ originalOffset.panX * k, originalOffset.panY * k, originalOffset.zoomCorrX * k, originalOffset.zoomCorrY * k });
+        // Drawing converts the 2D view to the size it draws at. Put the camera back afterwards rather
+        // than have it converted back.
+        if (!canvas->Is3D()) {
+            canvas->Fit2DViewToWindow();
         }
+        const PreviewCamera originalCamera = canvas->GetActiveCamera();
         wxSize originalMin = canvas->GetMinSize();
         wxSize originalMax = canvas->GetMaxSize();
         canvas->SetMinSize(captureSize);
         canvas->SetMaxSize(captureSize);
         canvas->SetSize(captureSize);
         wxYield();
+        const bool viewCube = canvas->GetShowViewCube();
+        canvas->SetShowViewCube(false);
         wxImage* img = canvas->GrabImage(wxSize(canvas->getWidth(), canvas->getHeight()));
-        if (scaleOffset) {
-            canvas->Set2DViewOffset(originalOffset);
-        }
+        canvas->SetShowViewCube(viewCube);
+        projView = canvas->GetProjViewMatrix(); // before the restore below redraws at another size
+        canvas->SetActiveCamera(originalCamera);
         canvas->SetMinSize(originalMin);
         canvas->SetMaxSize(originalMax);
         canvas->SetSize(restoreSize);
-        if (img != nullptr) {
-            TrimImageToContent(*img);
-        }
         return img;
     }
 
-    // Captures at the same size as the dialog's on-screen preview, not at the
-    // page size: the 2D pan/zoom offset is in canvas pixels while the layout
-    // itself scales with the canvas, so any other capture size frames a
-    // different part of the layout than the preview showed (issue #7370).
-    // OnPrintPage scales the result to fit the page.
+    // Where a model's lights land in an image rendered with projView.
+    std::vector<std::pair<float, float>> ProjectModel(Model* m, const glm::mat4& projView, bool is3d, float imgW, float imgH)
+    {
+        std::vector<std::pair<float, float>> res;
+        auto add = [&](float x, float y, float z) {
+            const glm::vec4 p = projView * glm::vec4(x, y, z, 1.0f);
+            if (p.w > 0.0f) {
+                res.emplace_back((p.x / p.w + 1.0f) * imgW / 2.0f, (1.0f - p.y / p.w) * imgH / 2.0f);
+            }
+        };
+
+        // Two- and three-point locations build the transform TranslatePoint uses here.
+        m->GetModelScreenLocation().PrepareToDraw(is3d, false);
+        std::vector<std::tuple<float, float, float>> coords;
+        const uint32_t count = m->GetNodeCount();
+        for (uint32_t n = 0; n < count; ++n) {
+            coords.clear();
+            m->GetNode3DScreenCoords((int)n, coords);
+            for (auto [x, y, z] : coords) {
+                m->GetModelScreenLocation().TranslatePoint(x, y, z);
+                add(x, y, z);
+            }
+        }
+
+        // DMX fixtures draw a body, not their nodes, which can all share one spot.
+        const bool spread = std::any_of(res.begin(), res.end(), [&res](const auto& p) {
+            return std::abs(p.first - res.front().first) > 1.0f || std::abs(p.second - res.front().second) > 1.0f;
+        });
+        if (!spread) {
+            res.clear();
+            constexpr int STEPS = 8;
+            for (int i = 0; i <= STEPS; ++i) {
+                for (int j = 0; j <= STEPS; ++j) {
+                    add(m->GetLeft() + (m->GetRight() - m->GetLeft()) * i / STEPS,
+                        m->GetBottom() + (m->GetTop() - m->GetBottom()) * j / STEPS, m->GetDcenterPos());
+                }
+            }
+        }
+        return res;
+    }
+
+    std::string ModelInfo(Model* m, OutputManager* om)
+    {
+        const std::string controller = m->GetControllerName();
+        if (controller.empty() || controller == "No Controller") {
+            return m->GetStartChannelInDisplayFormat(om);
+        }
+        const std::string ports = m->GetControllerConnectionPortRangeString();
+        return ports.empty() ? controller : controller + ": " + ports;
+    }
+
+    // Prints exactly the page the dialog is previewing (issue #7370).
     class Printout : public wxPrintout
     {
     public:
-        Printout(ModelPreview* canvas, const wxSize& captureSize, const wxSize& restoreSize, bool invert) :
-            m_canvas(canvas), _captureSize(captureSize), _restoreSize(restoreSize), _invert(invert) {}
-        virtual ~Printout() { clearImage(); }
+        explicit Printout(const wxImage& page) : _page(page) {}
 
-        void clearImage()
+        bool OnPrintPage(int page) override
         {
-            if (m_image != nullptr) {
-                delete m_image;
-                m_image = nullptr;
-            }
-        }
-
-        virtual bool GrabImage()
-        {
-            clearImage();
-
-            m_image = GrabPreviewImage(m_canvas, _captureSize, _restoreSize);
-
-            if (_invert && m_image != nullptr) {
-                InvertImageRGB(*m_image);
-            }
-
-            m_grabbedImage = (m_image != nullptr);
-            return m_grabbedImage;
-        }
-
-        virtual bool OnPrintPage(int page) override
-        {
-            if (GrabImage() == false)
-                return false;
-
             wxDC* dc = GetDC();
-            wxRect rect = GetLogicalPageRect();
-
-            wxRect r = scaledRect(m_image->GetWidth(), m_image->GetHeight(), rect.GetWidth(), rect.GetHeight());
+            if (dc == nullptr || !_page.IsOk()) {
+                return false;
+            }
+            const wxRect rect = GetLogicalPageRect();
+            const wxRect r = scaledRect(_page.GetWidth(), _page.GetHeight(), rect.GetWidth(), rect.GetHeight());
             wxAffineMatrix2D mtx;
-            double xScale = r.GetWidth() / double(m_image->GetWidth());
-            double yScale = r.GetHeight() / double(m_image->GetHeight());
-            mtx.Scale(xScale, yScale);
+            mtx.Translate(rect.GetX() + r.GetX(), rect.GetY() + r.GetY());
+            mtx.Scale(r.GetWidth() / double(_page.GetWidth()), r.GetHeight() / double(_page.GetHeight()));
             dc->SetTransformMatrix(mtx);
-            dc->DrawBitmap(*m_image, rect.GetTopLeft());
+            dc->DrawBitmap(wxBitmap(_page), 0, 0);
             return true;
         }
 
-        bool grabbedImage() const { return m_grabbedImage; }
-
-    protected:
-        ModelPreview* m_canvas = nullptr;
-        wxSize _captureSize;
-        wxSize _restoreSize;
-        wxImage* m_image = nullptr;
-        bool m_grabbedImage = false;
-        bool _invert = false;
+    private:
+        wxImage _page;
     };
 }
 
@@ -348,16 +357,22 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     _showInfoCheck->SetValue(_originalShowInfo);
     checkSizer->Add(_showInfoCheck, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
 
-    checkSizer->Add(new wxStaticText(this, wxID_ANY, _("Label Size:")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
-    _labelSizeSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(60), -1), wxSP_ARROW_KEYS, 6, 200,
-                                     (int)config->Read(LABEL_SIZE_KEY, (long)DEFAULT_LABEL_FONT_SIZE));
+    checkSizer->Add(new wxStaticText(this, wxID_ANY, _("Label Size (pt):")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
+    _labelSizeSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(60), -1), wxSP_ARROW_KEYS, 4, 72,
+                                     (int)config->Read(LABEL_SIZE_KEY, (long)DEFAULT_LABEL_POINTS));
+    _labelSizeSpin->SetToolTip(_("Text size when printed on Letter or A4 paper."));
     checkSizer->Add(_labelSizeSpin, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
 
     checkSizer->Add(new wxStaticText(this, wxID_ANY, _("Label Color:")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, 6);
-    wxString colorStr = wxWHITE->GetAsString(wxC2S_HTML_SYNTAX);
+    wxString colorStr = wxBLACK->GetAsString(wxC2S_HTML_SYNTAX);
     config->Read(LABEL_COLOR_KEY, &colorStr, colorStr);
     wxColour initialLabelColor;
     initialLabelColor.Set(colorStr);
+    // Invert starts on, so the paper is white. White was also the old default,
+    // saved whether or not the user had picked it.
+    if (!initialLabelColor.IsOk() || initialLabelColor == *wxWHITE) {
+        initialLabelColor = *wxBLACK;
+    }
     _labelColorPicker = new wxColourPickerCtrl(this, wxID_ANY, initialLabelColor);
     checkSizer->Add(_labelColorPicker, 0, wxALIGN_CENTER_VERTICAL | wxALL, 6);
 
@@ -397,12 +412,12 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     _widthSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { RefreshPreview(); });
     _heightSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { RefreshPreview(); });
     _heightSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { RefreshPreview(); });
-    _showNamesCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { RefreshPreview(); });
-    _showInfoCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { RefreshPreview(); });
-    _labelSizeSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { RefreshPreview(); });
-    _labelSizeSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { RefreshPreview(); });
-    _labelColorPicker->Bind(wxEVT_COLOURPICKER_CHANGED, [this](wxColourPickerEvent&) { RefreshPreview(); });
-    _invertCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { RefreshPreview(); });
+    _showNamesCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { ComposePage(); });
+    _showInfoCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { ComposePage(); });
+    _labelSizeSpin->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent&) { ComposePage(); });
+    _labelSizeSpin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { ComposePage(); });
+    _labelColorPicker->Bind(wxEVT_COLOURPICKER_CHANGED, [this](wxColourPickerEvent&) { ComposePage(); });
+    _invertCheck->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { OnInvertChanged(); });
     printButton->Bind(wxEVT_BUTTON, &LayoutPrintPreviewDialog::OnPrint, this);
     _canvas->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) { event.Skip(); UpdateDisplayBitmap(); });
     _xlights->Bind(wxEVT_ACTIVATE, &LayoutPrintPreviewDialog::OnOwnerActivate, this);
@@ -424,15 +439,6 @@ LayoutPrintPreviewDialog::~LayoutPrintPreviewDialog()
 
     if (_previewCanvas != nullptr) {
         _previewCanvas->SetActiveLayoutGroup(_originalGroup);
-        // No live-tab state to restore any of these four to anymore -- the
-        // Layout tab's own Show Names/Show Start Channel checkboxes were
-        // removed in favor of this dialog's controls, so nothing else sets
-        // them on the shared canvas. "Restore" is just putting it back to the
-        // defaults it always had before any of this existed.
-        _previewCanvas->SetShowModelNames(false);
-        _previewCanvas->SetShowModelInfo(false);
-        _previewCanvas->SetLabelFontSize(DEFAULT_LABEL_FONT_SIZE);
-        _previewCanvas->SetLabelColor(xlWHITE);
         _previewCanvas->SetMinSize(_originalMinSize);
         _previewCanvas->SetMaxSize(_originalMaxSize);
         _previewCanvas->SetSize(_originalSize);
@@ -491,51 +497,187 @@ void LayoutPrintPreviewDialog::RefreshPreview()
     }
 
     _previewCanvas->SetActiveLayoutGroup(GetSelectedGroupName());
-    _previewCanvas->SetShowModelNames(_showNamesCheck->GetValue());
-    _previewCanvas->SetShowModelInfo(_showInfoCheck->GetValue());
-    _previewCanvas->SetLabelFontSize(_labelSizeSpin->GetValue());
-    xlColor labelColor = wxColourToXlColor(_labelColorPicker->GetColour());
-    if (_invertCheck->GetValue()) {
-        labelColor = InvertedXlColor(labelColor);
-    }
-    _previewCanvas->SetLabelColor(labelColor);
 
-    wxImage* img = GrabPreviewImage(_previewCanvas, wxSize(GetPreviewWidth(), GetPreviewHeight()), _originalSize);
+    glm::mat4 projView(1.0f);
+    wxImage* img = GrabPreviewImage(_previewCanvas, wxSize(GetPreviewWidth(), GetPreviewHeight()), _originalSize, projView);
     if (img == nullptr) {
         spdlog::warn("LayoutPrintPreviewDialog::RefreshPreview - problem grabbing preview image");
         return;
     }
+    _capture = *img;
+    delete img;
+
+    const float w = _capture.GetWidth();
+    const float h = _capture.GetHeight();
+    const wxPoint trimmed = TrimImageToContent(_capture);
+
+    _capturedModels.clear();
+    for (Model* m : _previewCanvas->GetModels()) {
+        CapturedModel cm;
+        cm.labelled = m->GetDisplayAs() != DisplayAsType::SubModel;
+        if (cm.labelled) {
+            cm.name = m->GetName();
+            cm.info = ModelInfo(m, _xlights->GetOutputManager());
+        }
+        cm.points = ProjectModel(m, projView, _previewCanvas->Is3D(), w, h);
+        for (auto& [x, y] : cm.points) {
+            x -= trimmed.x;
+            y -= trimmed.y;
+        }
+        _capturedModels.push_back(std::move(cm));
+    }
+    ComposePage();
+}
+
+void LayoutPrintPreviewDialog::OnInvertChanged()
+{
+    // Don't leave a black or white label color the same as the new background.
+    const bool invert = _invertCheck->GetValue();
+    if (_labelColorPicker->GetColour() == (invert ? *wxWHITE : *wxBLACK)) {
+        _labelColorPicker->SetColour(invert ? *wxBLACK : *wxWHITE);
+    }
+    ComposePage();
+}
+
+void LayoutPrintPreviewDialog::ComposePage()
+{
+    if (!_capture.IsOk()) {
+        return;
+    }
+    const bool names = _showNamesCheck->GetValue();
+    const bool info = _showInfoCheck->GetValue();
+
+    wxImage page = _capture.Copy();
     if (_invertCheck->GetValue()) {
-        InvertImageRGB(*img);
+        InvertImageRGB(page);
+    }
+    if (!names && !info) {
+        _page = page;
+        UpdateDisplayBitmap();
+        return;
     }
 
-    // Display a scaled-down copy, not the full-resolution image directly --
-    // an uncapped wxStaticBitmap here (e.g. at a 1080p/4K chosen resolution)
-    // makes the containing wxScrolledWindow report that as its own minimum
-    // size, ballooning the dialog and pushing the Print/Close buttons off the
-    // bottom. The full-resolution image is unaffected: printing re-grabs at
-    // the same resolution via Printout::GrabImage(), not from this bitmap.
-    _lastCapturedImage = *img;
-    delete img;
+    const double scale = std::max(1.0, double(MIN_PAGE_LONG_SIDE) / std::max(page.GetWidth(), page.GetHeight()));
+    if (scale > 1.0) {
+        page.Rescale(std::max(1, int(std::lround(page.GetWidth() * scale))), std::max(1, int(std::lround(page.GetHeight() * scale))), wxIMAGE_QUALITY_BICUBIC);
+    }
+
+    const int textPx = std::max(6, int(std::lround(_labelSizeSpin->GetValue() / 72.0 * std::max(page.GetWidth(), page.GetHeight()) / NOMINAL_PAGE_INCHES)));
+
+    // The capture is trimmed to the models, so leave the outer ones room for
+    // their labels. Not around a background picture, which fills the image.
+    int margin = 0;
+    {
+        const int w = page.GetWidth(), h = page.GetHeight();
+        const int r = page.GetRed(0, 0), g = page.GetGreen(0, 0), b = page.GetBlue(0, 0);
+        auto same = [&](int x, int y) {
+            return std::abs(page.GetRed(x, y) - r) < 12 && std::abs(page.GetGreen(x, y) - g) < 12 && std::abs(page.GetBlue(x, y) - b) < 12;
+        };
+        if (same(w - 1, 0) && same(0, h - 1) && same(w - 1, h - 1)) {
+            margin = textPx * 4;
+            page.Resize(wxSize(w + margin * 2, h + margin * 2), wxPoint(margin, margin), r, g, b);
+        }
+    }
+
+    wxBitmap bmp(page);
+    {
+        wxMemoryDC dc(bmp);
+        const wxFont infoFont(wxSize(0, textPx), wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+        const wxFont nameFont = infoFont.Bold();
+        const int lineGap = std::max(1, textPx / 10);
+
+        struct Line {
+            wxString text;
+            bool bold;
+            wxSize size;
+        };
+        std::vector<std::vector<Line>> lines(_capturedModels.size());
+        std::vector<xlnodelabels::ModelLabelInput> in(_capturedModels.size());
+        for (size_t i = 0; i < _capturedModels.size(); ++i) {
+            const CapturedModel& m = _capturedModels[i];
+            in[i].points.reserve(m.points.size());
+            for (const auto& [x, y] : m.points) {
+                in[i].points.emplace_back(float(x * scale) + margin, float(y * scale) + margin);
+            }
+            if (!m.labelled) {
+                continue;
+            }
+            if (names) {
+                lines[i].push_back({ wxString::FromUTF8(m.name), true, {} });
+            }
+            if (info && !m.info.empty()) {
+                lines[i].push_back({ wxString::FromUTF8(m.info), false, {} });
+            }
+            for (auto& line : lines[i]) {
+                dc.SetFont(line.bold ? nameFont : infoFont);
+                line.size = dc.GetTextExtent(line.text);
+                in[i].width = std::max(in[i].width, float(line.size.GetWidth()));
+                in[i].height += line.size.GetHeight() + (in[i].height > 0.0f ? lineGap : 0);
+            }
+        }
+
+        const auto placed = xlnodelabels::PlaceModelLabels(in, page.GetWidth(), page.GetHeight(), textPx * 0.4f);
+
+        const wxColour color = _labelColorPicker->GetColour();
+        const wxColour halo = color.GetLuminance() < 0.5 ? *wxWHITE : *wxBLACK;
+
+        dc.SetPen(wxPen(color, std::max(1, textPx / 16)));
+        for (size_t i = 0; i < placed.size(); ++i) {
+            const auto& p = placed[i];
+            if (p.placed && p.leader) {
+                const float x = std::clamp(p.anchorX, p.x, p.x + in[i].width);
+                const float y = std::clamp(p.anchorY, p.y, p.y + in[i].height);
+                dc.DrawLine(int(x), int(y), int(p.anchorX), int(p.anchorY));
+            }
+        }
+
+        // A contrasting outline keeps text readable where it has to cross lights.
+        const int outline = std::max(1, textPx / 10);
+        dc.SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
+        for (size_t i = 0; i < placed.size(); ++i) {
+            if (!placed[i].placed) {
+                continue;
+            }
+            int y = int(placed[i].y);
+            for (const auto& line : lines[i]) {
+                const int x = int(placed[i].x + (in[i].width - line.size.GetWidth()) / 2.0f);
+                dc.SetFont(line.bold ? nameFont : infoFont);
+                dc.SetTextForeground(halo);
+                for (int dx = -1; dx <= 1; ++dx) {
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        if (dx != 0 || dy != 0) {
+                            dc.DrawText(line.text, x + dx * outline, y + dy * outline);
+                        }
+                    }
+                }
+                dc.SetTextForeground(color);
+                dc.DrawText(line.text, x, y);
+                y += line.size.GetHeight() + lineGap;
+            }
+        }
+    }
+    _page = bmp.ConvertToImage();
     UpdateDisplayBitmap();
 }
 
 void LayoutPrintPreviewDialog::UpdateDisplayBitmap()
 {
-    if (!_lastCapturedImage.IsOk()) {
+    if (!_page.IsOk()) {
         return;
     }
 
+    // Show a scaled-down copy: the full-size bitmap would become the scrolled
+    // window's minimum size and push the buttons off the dialog.
     // Fit within the scrolled area's current viewport, but never upscale --
     // that would just blur a smaller capture rather than reveal more detail.
     wxSize avail = _canvas->GetClientSize();
     int maxW = std::max(100, avail.GetWidth() - 20);
     int maxH = std::max(100, avail.GetHeight() - 20);
 
-    wxImage displayImg = _lastCapturedImage;
+    wxImage displayImg = _page;
     double scale = std::min(1.0, std::min(double(maxW) / displayImg.GetWidth(), double(maxH) / displayImg.GetHeight()));
     if (scale < 1.0) {
-        displayImg.Rescale(std::max(1, int(displayImg.GetWidth() * scale)), std::max(1, int(displayImg.GetHeight() * scale)), wxIMAGE_QUALITY_BILINEAR);
+        displayImg.Rescale(std::max(1, int(displayImg.GetWidth() * scale)), std::max(1, int(displayImg.GetHeight() * scale)), wxIMAGE_QUALITY_BOX_AVERAGE);
     }
     _bitmapCtrl->SetBitmap(wxBitmap(displayImg));
     _canvas->SetVirtualSize(_bitmapCtrl->GetBitmap().GetSize());
@@ -554,20 +696,14 @@ void LayoutPrintPreviewDialog::OnOwnerActivate(wxActivateEvent& event)
 
 void LayoutPrintPreviewDialog::OnPrint(wxCommandEvent& event)
 {
-    _previewCanvas->SetActiveLayoutGroup(GetSelectedGroupName());
-    _previewCanvas->SetShowModelNames(_showNamesCheck->GetValue());
-    _previewCanvas->SetShowModelInfo(_showInfoCheck->GetValue());
-    _previewCanvas->SetLabelFontSize(_labelSizeSpin->GetValue());
-    xlColor labelColor = wxColourToXlColor(_labelColorPicker->GetColour());
-    if (_invertCheck->GetValue()) {
-        labelColor = InvertedXlColor(labelColor);
+    if (!_page.IsOk()) {
+        DisplayError("Problem grabbing ModelPreview image for printing", this);
+        return;
     }
-    _previewCanvas->SetLabelColor(labelColor);
+    Printout printout(_page);
 
-    Printout printout(_previewCanvas, wxSize(GetPreviewWidth(), GetPreviewHeight()), _originalSize, _invertCheck->GetValue());
-
-    wxPrintData printdata;
-    static wxPrintDialogData printDialogData(printdata);
+    static wxPrintDialogData printDialogData;
+    printDialogData.GetPrintData().SetOrientation(_page.GetWidth() >= _page.GetHeight() ? wxLANDSCAPE : wxPORTRAIT);
     wxPrinter printer(&printDialogData);
 
     if (!printer.Print(this, &printout, true)) {
@@ -576,10 +712,5 @@ void LayoutPrintPreviewDialog::OnPrint(wxCommandEvent& event)
         }
     } else {
         printDialogData = printer.GetPrintDialogData();
-        if (!printout.grabbedImage()) {
-            DisplayError("Problem grabbing ModelPreview image for printing", this);
-        }
     }
-
-    RefreshPreview();
 }

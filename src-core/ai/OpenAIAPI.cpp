@@ -22,18 +22,10 @@ constexpr const char* transcriptions_url = "/audio/transcriptions";
 
 constexpr const char* models_url = "/models";
 
-std::vector<std::string> OpenAIAPI::GetAvailableModels(bool forceRefresh) const {
-    if (!forceRefresh && _modelsFetched) {
-        return _cachedModels;
-    }
-
-    // Mark as attempted up front so a failed/empty fetch isn't repeated on
-    // every subsequent GetProperties() call.
-    _modelsFetched = true;
-    _cachedModels.clear();
-
+static std::vector<std::string> FetchModels(const std::string& service, const std::string& base_url, const std::string& token) {
+    std::vector<std::string> models;
     if (base_url.empty()) {
-        return _cachedModels;
+        return models;
     }
 
     std::vector<std::pair<std::string, std::string>> customHeaders;
@@ -45,8 +37,8 @@ std::vector<std::string> OpenAIAPI::GetAvailableModels(bool forceRefresh) const 
     std::string const response = CurlManager::HTTPSGet(base_url + models_url, "", "", 15, customHeaders, &responseCode);
 
     if (responseCode != 200) {
-        spdlog::warn("{}: model list request failed ({}): {}", GetLLMName(), responseCode, response);
-        return _cachedModels;
+        spdlog::warn("{}: model list request failed ({}): {}", service, responseCode, response);
+        return models;
     }
 
     try {
@@ -55,30 +47,52 @@ std::vector<std::string> OpenAIAPI::GetAvailableModels(bool forceRefresh) const 
         if (root.contains("data") && root["data"].is_array()) {
             for (auto const& m : root["data"]) {
                 if (m.contains("id") && m["id"].is_string()) {
-                    _cachedModels.push_back(m["id"].get<std::string>());
+                    models.push_back(m["id"].get<std::string>());
                 }
             }
         }
     } catch (const std::exception& e) {
-        spdlog::error("{}: failed to parse model list: {}", GetLLMName(), e.what());
-        _cachedModels.clear();
-        return _cachedModels;
+        spdlog::error("{}: failed to parse model list: {}", service, e.what());
+        return {};
     }
 
-    std::sort(_cachedModels.begin(), _cachedModels.end());
-    spdlog::debug("{}: fetched {} model(s)", GetLLMName(), _cachedModels.size());
-    return _cachedModels;
+    std::sort(models.begin(), models.end());
+    spdlog::debug("{}: fetched {} model(s)", service, models.size());
+    return models;
+}
+
+std::vector<std::string> OpenAIAPI::GetAvailableModels(bool forceRefresh) const {
+    unsigned generation = 0;
+    std::string url;
+    std::string key;
+    if (!_modelCache.BeginFetch(forceRefresh, generation, [&] { url = base_url; key = token; })) {
+        return _modelCache.Models();
+    }
+    _modelCache.EndFetch(generation, FetchModels(GetLLMName(), url, key));
+    return _modelCache.Models();
+}
+
+void OpenAIAPI::setEndpoint(const std::string& url, const std::string& key) {
+    _modelCache.ChangeEndpoint([&] {
+        if (url == base_url && key == token) {
+            return false;
+        }
+        base_url = url;
+        token = key;
+        return true;
+    });
 }
 
 ServiceProperty OpenAIAPI::makeModelProperty(const std::string& id, const std::string& label,
                                              const std::string& category, const std::string& current) const {
-    if (_cachedModels.empty()) {
+    std::vector<std::string> choices = _modelCache.Models();
+    if (choices.empty()) {
         return { ServiceProperty::Kind::String, id, label, category, {}, {}, current };
     }
-    std::vector<std::string> choices = _cachedModels;
-    // Always keep the current selection in the list, even if the server didn't
-    // report it (custom/fine-tuned model, or the list hasn't been refreshed).
-    if (!current.empty() && std::find(choices.begin(), choices.end(), current) == choices.end()) {
+    // The current value stays in the list even if the server didn't report it
+    // (custom/fine-tuned model). That includes an empty one: without an entry of
+    // its own the first model would look selected.
+    if (std::find(choices.begin(), choices.end(), current) == choices.end()) {
         choices.insert(choices.begin(), current);
     }
     return { ServiceProperty::Kind::Choice, id, label, category, {}, choices, current };
@@ -204,11 +218,19 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
     spdlog::debug("{}: {}", GetLLMName(), request);
 
     int responseCode = 0;
-    std::string const response = CurlManager::HTTPSPost(base_url + completion_url, request, "", "", "JSON", 60, customHeaders, &responseCode);
+    std::string curlError;
+    std::string const response = CurlManager::HTTPSPost(base_url + completion_url, request, "", "", "JSON", 60, customHeaders, &responseCode, &curlError);
 
     spdlog::debug("{} Response {}: {}", GetLLMName(), responseCode, response);
     if (responseCode != 200) {
-        ret.error = response;
+        if (!response.empty()) {
+            ret.error = response;
+        } else if (!curlError.empty()) {
+            ret.error = GetLLMName() + ": " + curlError;
+        } else {
+            ret.error = GetLLMName() + ": HTTP error " + std::to_string(responseCode);
+        }
+        return ret;
     }
     spdlog::debug("{} Response: {}", GetLLMName(), response);
     try {
@@ -250,6 +272,7 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
         }
     } catch (const std::exception& e) {
         spdlog::error("{}", e.what());
+        ret.error = "Invalid response from " + GetLLMName() + " API.";
     }
 
     return ret;

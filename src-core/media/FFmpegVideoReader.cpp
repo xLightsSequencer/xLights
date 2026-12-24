@@ -20,10 +20,14 @@
 #include <cstring>
 #include <filesystem>
 #include <list>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -35,6 +39,7 @@ extern "C" {
 #endif
 }
 
+#include "../utils/FileUtils.h"
 #include "../utils/SpecialOptions.h"
 #include "VideoPixelConvert.h"
 #include <log.h>
@@ -444,6 +449,84 @@ static void PopulateVideoFrame(VideoFrame& vf, AVFrame* avf, VideoPixelFormat fm
     }
 }
 
+static bool IsMov(const AVFormatContext* context)
+{
+    return strstr(context->iformat->name, "mp4") != nullptr;
+}
+
+// How long all of an MP4/MOV file's stored frames last, in the stream's time
+// base, whatever its edit list does with them. 0 when that is not known.
+static int64_t MovStoredDuration(const AVStream* stream)
+{
+    if (stream->nb_frames <= 0 || stream->avg_frame_rate.num <= 0 || stream->avg_frame_rate.den <= 0 || stream->time_base.num <= 0) {
+        return 0;
+    }
+    return av_rescale_q(stream->nb_frames, av_inv_q(stream->avg_frame_rate), stream->time_base);
+}
+
+// When an MP4/MOV file's video ends, which is later than its length when its edit
+// list starts it later than the file. 0 for other files, whose times need not
+// start near 0. A fragmented file has no frame count, and its duration can have
+// the delay in it already, so none is added there.
+static double MovEndMS(const AVFormatContext* context, AVStream* stream)
+{
+    if (!IsMov(context) || stream->duration <= 0 || stream->time_base.den == 0) {
+        return 0;
+    }
+    const int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
+    int64_t end = stream->duration + std::min<int64_t>(start, 0);
+    const int64_t stored = MovStoredDuration(stream);
+    // FFmpeg gives the end of the edit list or the length of the stored frames,
+    // whichever is less. Below the second it is the first, so there is nothing to
+    // work out. (1: the frame rate is rounded.)
+    if (stream->nb_frames > 0 && (stored == 0 || stream->duration >= stored - 1)) {
+        int64_t kept = 0;
+        int64_t first = start;
+        int64_t last = start;
+        int64_t lastLength = stream->duration / stream->nb_frames;
+        const int entries = avformat_index_get_entries_count(stream);
+        for (int i = 0; i < entries; ++i) {
+            const AVIndexEntry* e = avformat_index_get_entry(stream, i);
+            if ((e->flags & AVINDEX_DISCARD_FRAME) == 0) {
+                if (kept == 0) {
+                    first = e->timestamp;
+                } else {
+                    lastLength = e->timestamp - last;
+                }
+                last = e->timestamp;
+                ++kept;
+            }
+        }
+        if (kept > 0 && kept != stream->nb_frames) {
+            // The list cuts frames or repeats them: go by the ones it shows.
+            end = std::max(end, start + (last - first) + lastLength);
+        } else if (start > 0 && first > 0) {
+            end += start;
+        }
+        // Otherwise a start after 0 is not a delay: B-frames, stored late with no
+        // list to take that off.
+    }
+    return (double)end * 1000.0 * stream->time_base.num / stream->time_base.den;
+}
+
+// NVIDIA's own decoder (h264_cuvid) gives out the frames that an edit list cuts,
+// and they can only be told from the others by their times. When a cut frame comes
+// after a kept one, as between the parts of a joined video, two can share a time.
+static bool CutFramesShareTimes(const AVStream* stream)
+{
+    bool kept = false;
+    const int entries = avformat_index_get_entries_count(stream);
+    for (int i = 0; i < entries; ++i) {
+        const AVIndexEntry* e = avformat_index_get_entry(const_cast<AVStream*>(stream), i);
+        if ((e->flags & AVINDEX_DISCARD_FRAME) == 0) {
+            kept = true;
+        } else if (kept) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static VideoPixelFormat AVPixelFormatToVideoPixelFormat(AVPixelFormat fmt) {
     switch (fmt) {
         case AV_PIX_FMT_RGB24: return VideoPixelFormat::RGB24;
@@ -454,6 +537,193 @@ static VideoPixelFormat AVPixelFormatToVideoPixelFormat(AVPixelFormat fmt) {
         default: return VideoPixelFormat::RGB24;
     }
 }
+
+namespace {
+
+struct FormatContextCloser {
+    void operator()(AVFormatContext* c) const { avformat_close_input(&c); }
+};
+using FormatContextPtr = std::unique_ptr<AVFormatContext, FormatContextCloser>;
+
+// Opens a file with only its first video stream enabled. `stream` is -1 when it
+// is not an MP4/MOV file with video. Null when it could not be opened.
+FormatContextPtr OpenMovVideo(const std::string& filename, bool ignoreEditList, int& stream)
+{
+    stream = -1;
+    AVDictionary* options = nullptr;
+    if (ignoreEditList) {
+        av_dict_set(&options, "ignore_editlist", "1", 0);
+    }
+    AVFormatContext* context = nullptr;
+    const int res = avformat_open_input(&context, filename.c_str(), nullptr, &options);
+    av_dict_free(&options);
+    if (res != 0) {
+        return nullptr;
+    }
+    FormatContextPtr owner(context);
+    if (!IsMov(context)) {
+        return owner;
+    }
+    for (int i = 0; i < (int)context->nb_streams; ++i) {
+        AVStream* s = context->streams[i];
+        if (stream < 0 && s->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && (s->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0) {
+            stream = i;
+        } else {
+            s->discard = AVDISCARD_ALL;
+        }
+    }
+    return owner;
+}
+
+struct VideoPacket {
+    int64_t pos = -1; // its place in the file
+    int64_t pts = 0;  // both in the stream's time base
+    int64_t dts = 0;
+    bool cut = false; // the edit list leaves this frame out
+};
+
+bool NextVideoPacket(AVFormatContext* context, int stream, VideoPacket& next)
+{
+    AVPacket* packet = av_packet_alloc();
+    bool found = false;
+    while (packet != nullptr && !found && av_read_frame(context, packet) >= 0) {
+        if (packet->stream_index == stream && packet->pts != AV_NOPTS_VALUE && packet->dts != AV_NOPTS_VALUE) {
+            next = { packet->pos, packet->pts, packet->dts, (packet->flags & AV_PKT_FLAG_DISCARD) != 0 };
+            found = true;
+        }
+        av_packet_unref(packet);
+    }
+    av_packet_free(&packet);
+    return found;
+}
+
+// Whether the edit list plays the stored frames in one run, each moved by the same
+// time. Not when it joins several parts of the video, or repeats one.
+bool PlaysInOneRun(AVStream* edited, AVStream* stored)
+{
+    std::unordered_map<int64_t, int64_t> times; // by place in the file
+    for (int i = 0; i < avformat_index_get_entries_count(stored); ++i) {
+        const AVIndexEntry* e = avformat_index_get_entry(stored, i);
+        times[e->pos] = e->timestamp;
+    }
+    std::optional<int64_t> moved;
+    for (int i = 0; i < avformat_index_get_entries_count(edited); ++i) {
+        const AVIndexEntry* e = avformat_index_get_entry(edited, i);
+        const auto it = times.find(e->pos);
+        if ((e->flags & AVINDEX_DISCARD_FRAME) != 0 || it == times.end()) {
+            continue;
+        }
+        if (moved.value_or(it->second - e->timestamp) != it->second - e->timestamp) {
+            return false;
+        }
+        moved = it->second - e->timestamp;
+    }
+    return true;
+}
+
+// Nothing when the file could not be opened or read.
+std::optional<EditListShift> ReadEditListShift(const std::string& filename)
+{
+    constexpr AVRational HNS{ 1, 10000000 };
+    constexpr int MAX_REORDER = 16;    // the furthest a frame can be stored after one shown later
+    constexpr int MAX_PACKETS = 1000;  // a file whose list cuts everything is not read to its end
+    int stream = -1;
+    VideoPacket first;
+    int64_t firstCut = INT64_MAX;  // the earliest frame the list leaves out
+    int64_t firstKept = INT64_MAX; // and the earliest it keeps
+    FormatContextPtr edited = OpenMovVideo(filename, false, stream);
+    {
+        if (edited == nullptr) {
+            return std::nullopt;
+        }
+        if (stream < 0) {
+            return EditListShift{};
+        }
+        if (!NextVideoPacket(edited.get(), stream, first)) {
+            return std::nullopt;
+        }
+        // Frames shown before the first one stored come soon after it.
+        VideoPacket packet = first;
+        int left = MAX_PACKETS;
+        do {
+            int64_t& earliest = packet.cut ? firstCut : firstKept;
+            earliest = std::min(earliest, packet.pts);
+            if (!packet.cut) {
+                left = std::min(left, MAX_REORDER);
+            }
+        } while (left-- > 0 && NextVideoPacket(edited.get(), stream, packet));
+    }
+    FormatContextPtr context = OpenMovVideo(filename, true, stream);
+    VideoPacket stored;
+    if (context == nullptr || stream < 0 || !NextVideoPacket(context.get(), stream, stored)) {
+        return std::nullopt;
+    }
+    EditListShift found;
+    // Frames past the end of the list are cut too, and don't count. A fragmented
+    // file has none marked: what its list trims is just before 0. Starting at
+    // another packet, FFmpeg has left out everything before a later keyframe.
+    found.trimmed = firstKept == INT64_MAX ? firstCut < 0
+                                           : (firstCut < firstKept || firstKept < 0 || first.pos != stored.pos);
+    found.joined = !PlaysInOneRun(edited->streams[stream], context->streams[stream]);
+    if (!found.NeedsFFmpeg()) {
+        const AVStream* s = context->streams[stream];
+        const AVRational base = s->time_base;
+        if (s->nb_frames == 0 && stored.pts <= first.pts) {
+            // A fragmented file, not moved earlier. If it has negative offsets,
+            // FFmpeg's own times for it are late, and nothing here shows that.
+            return EditListShift{};
+        }
+        found.shift = av_rescale_q(stored.pts - first.pts, base, HNS);
+        found.firstShown = av_rescale_q(std::min(firstKept, firstCut), base, HNS);
+        // FFmpeg moves the decode times back to make room for negative offsets.
+        found.negativeOffsets = stored.dts < 0;
+        found.leadingFrames = first.pts > std::min(firstKept, firstCut);
+    }
+    return found;
+}
+
+} // namespace
+
+EditListShift FFmpegVideoReader::GetEditListShift(const std::string& filename)
+{
+    // Every reader of a file asks, and the answer only changes with the file.
+    using Key = std::tuple<std::string, uintmax_t, std::filesystem::file_time_type>;
+    static std::mutex lock;
+    static std::map<Key, EditListShift> known;
+    std::error_code sizeError;
+    std::error_code timeError;
+    const std::filesystem::path path(FileUtils::ToValidUTF8(filename)); // other bytes throw on Windows
+    const Key key{ filename, std::filesystem::file_size(path, sizeError), std::filesystem::last_write_time(path, timeError) };
+    const bool keyed = !sizeError && !timeError;
+    if (keyed) {
+        std::lock_guard<std::mutex> hold(lock);
+        if (auto it = known.find(key); it != known.end()) {
+            return it->second;
+        }
+    }
+    const std::optional<EditListShift> found = ReadEditListShift(filename);
+    if (keyed && found) {
+        std::lock_guard<std::mutex> hold(lock);
+        known[key] = *found;
+    }
+    return found.value_or(EditListShift{});
+}
+
+#ifdef _WIN32
+static bool MediaFoundationMistimes(const std::string& filename)
+{
+    const EditListShift edits = FFmpegVideoReader::GetEditListShift(filename);
+    if (!edits.NeedsFFmpeg()) {
+        return false;
+    }
+    spdlog::debug("WHVD: decoding {} with FFmpeg: its edit list {}", filename,
+                  edits.trimmed           ? "trims its start"
+                  : edits.joined          ? "joins several parts"
+                  : edits.negativeOffsets ? "moves a video with negative offsets"
+                                          : "moves a video that starts with frames stored after a later one");
+    return true;
+}
+#endif
 
 FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio, bool usenativeresolution,
                          bool wantAlpha, bool bgr, bool wantsHWType)
@@ -493,8 +763,8 @@ FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, 
     // A recent read past its deadline stands hardware decode down for a while;
     // go straight to software rather than stall this file too.
     if (HW_ACCELERATION_ENABLED && ::IsWindows8OrGreater() && HW_ACCELERATION_TYPE == WINHARDWARERENDERTYPE::DIRECX11_API &&
-        !IsAviFile(filename) && !MediaFoundationRejected(filename) && !IsUnsupportedProfile(filename) &&
-        !WindowsHardwareVideoReader::MediaFoundationInCooldown()) {
+        !IsAviFile(filename) && !MediaFoundationRejected(filename) && !WindowsHardwareVideoReader::MediaFoundationInCooldown() &&
+        !IsUnsupportedProfile(filename) && !MediaFoundationMistimes(filename)) {
         _windowsHardwareVideoReader = new WindowsHardwareVideoReader(filename, _wantAlpha, usenativeresolution, keepaspectratio, maxwidth, maxheight, _pixelFmt);
         if (_windowsHardwareVideoReader->IsOk()) {
             _frames = _windowsHardwareVideoReader->GetFrames();
@@ -525,6 +795,15 @@ FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, 
 #endif
 
     OpenWithFFmpeg(filename, usenativeresolution, keepaspectratio, maxwidth, maxheight);
+}
+
+bool FFmpegVideoReader::UsesMediaFoundation() const
+{
+#ifdef _WIN32
+    return _windowsHardwareVideoReader != nullptr;
+#else
+    return false;
+#endif
 }
 
 // The software decode path. Split out of the constructor so it can also be run
@@ -612,7 +891,7 @@ void FFmpegVideoReader::OpenWithFFmpeg(const std::string& filename, bool usenati
 
     if (_lengthMS <= 0 || _frames <= 0) {
         if (_videoStream->avg_frame_rate.den != 0) {
-            _lengthMS = (double)_formatContext->duration / 1000.0;
+            _lengthMS = _formatContext->duration == AV_NOPTS_VALUE ? 0.0 : (double)_formatContext->duration / 1000.0;
             _frames = (long)(_lengthMS  * (double)_videoStream->avg_frame_rate.num / (double)(_videoStream->avg_frame_rate.den) / 1000.0);
         } else {
             spdlog::info("VideoReader: _videoStream->avg_frame_rate.den = 0");
@@ -621,7 +900,7 @@ void FFmpegVideoReader::OpenWithFFmpeg(const std::string& filename, bool usenati
 
     if (_lengthMS <= 0 || _frames <= 0) {
         if (_videoStream->avg_frame_rate.den != 0) {
-            _lengthMS = (double)_formatContext->duration / 1000.0;
+            _lengthMS = _formatContext->duration == AV_NOPTS_VALUE ? 0.0 : (double)_formatContext->duration / 1000.0;
             _frames = (long)(_lengthMS  * (double)_videoStream->avg_frame_rate.num / (double)(_videoStream->avg_frame_rate.den) / 1000.0);
         }
     }
@@ -690,10 +969,25 @@ void FFmpegVideoReader::OpenWithFFmpeg(const std::string& filename, bool usenati
     if (_frames != 0) {
         spdlog::debug("      Frame ms {}", _lengthMS / (double)_frames);
         _frameMS = _lengthMS / _frames;
+        // The length of a trimmed MP4 is shorter than the frames that are counted.
+        if (const int64_t stored = IsMov(_formatContext) ? MovStoredDuration(_videoStream) : 0; stored > 0) {
+            _frameMS = (int)(stored * 1000 * _videoStream->time_base.num / _videoStream->time_base.den / _videoStream->nb_frames);
+        }
         spdlog::debug("      Used frame ms {}", _frameMS);
     } else {
         spdlog::warn("      Frame ms <unknown as _frames is 0>");
         _frameMS = 0;
+    }
+    // Only now: a frame's length does not include the delay.
+    if (const double endMS = MovEndMS(_formatContext, _videoStream); endMS > 0) {
+        _lengthMS = endMS;
+    }
+
+    _joined = false;
+    if (IsMov(_formatContext)) {
+        for (int i = 1; i < avformat_index_get_entries_count(_videoStream) && !_joined; ++i) {
+            _joined = avformat_index_get_entry(_videoStream, i)->timestamp < avformat_index_get_entry(_videoStream, i - 1)->timestamp;
+        }
     }
 
     _firstFramePos = -1;
@@ -717,6 +1011,9 @@ bool FFmpegVideoReader::FallBackFromHardwareReader()
     _atEnd = false;
     _curPos = -1000;
     _firstFramePos = -1;
+    _dtsDelay = 0;
+    _dtsDelayKnown = false;
+    _soughtMS = 0;
     _frames = 0;
     _lengthMS = 0.0;
     _dtspersec = 1.0;
@@ -768,6 +1065,9 @@ static bool CreateHWDeviceContext(AVHWDeviceType type, AVBufferRef*& ctx, const 
 }
 
 void FFmpegVideoReader::reopenContext(bool allowHWDecoder) {
+    _draining = false;
+    _onLastFrame = false;
+    _nextFramePos = -1;
     spdlog::debug("VideoReader: reopenContext({}) for {}", allowHWDecoder, _filename);
 
     if (_codecContext != nullptr) {
@@ -931,7 +1231,8 @@ void FFmpegVideoReader::reopenContext(bool allowHWDecoder) {
         decoderToUse = qsvDecoder;
     }
 #if defined(_WIN32)
-    if (allowHWDecoder && type == AV_HWDEVICE_TYPE_CUDA) {
+    // Without cuvid, FFmpeg's own decoder still uses the GPU, and drops cut frames itself.
+    if (allowHWDecoder && type == AV_HWDEVICE_TYPE_CUDA && !CutFramesShareTimes(_videoStream)) {
         std::string cuvidName = std::string(_decoder->name) + "_cuvid";
         const AVCodec* cuvidDecoder = avcodec_find_decoder_by_name(cuvidName.c_str());
         if (cuvidDecoder) {
@@ -1061,21 +1362,15 @@ long FFmpegVideoReader::GetVideoLengthStatic(const std::string& filename)
     videoStream->discard = AVDISCARD_NONE;
 
     long frames = (long)videoStream->nb_frames;
-    long lengthMS = 0;
+    long lengthMS = (long)MovEndMS(formatContext, videoStream);
 
-    if (frames > 0) {
+    if (lengthMS <= 0 && frames > 0) {
         if (videoStream->avg_frame_rate.num != 0) {
             lengthMS = ((double)frames * (double)videoStream->avg_frame_rate.den * 1000.0) / (double)videoStream->avg_frame_rate.num;
         }
     }
 
-    if (lengthMS <= 0) {
-        if (videoStream->avg_frame_rate.den != 0) {
-            lengthMS = (double)formatContext->duration * (double)videoStream->avg_frame_rate.num / (double)videoStream->avg_frame_rate.den;
-        }
-    }
-
-    if (lengthMS <= 0) {
+    if (lengthMS <= 0 && formatContext->duration != AV_NOPTS_VALUE) {
         lengthMS = (double)formatContext->duration / 1000.0;
     }
 
@@ -1177,15 +1472,25 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
             _atEnd = false;
         } else {
             _atEnd = true;
-            avcodec_flush_buffers(_codecContext);
+            FlushDecoder();
             av_seek_frame(_formatContext, _streamIndex, MStoDTS(_lengthMS, _dtspersec), AVSEEK_FLAG_FRAME);
+            _soughtMS = timestampMS;
+            _curPos = -1000;
             return;
         }
 
-        avcodec_flush_buffers(_codecContext);
+        FlushDecoder();
+        if (_codecContext == nullptr) return;
+        _soughtMS = std::max(timestampMS, 0);
 
-        if (timestampMS <= 0) {
-            int f = av_seek_frame(_formatContext, _streamIndex, 0, AVSEEK_FLAG_FRAME);
+        if (_joined) {
+            SeekJoined(MStoDTS(std::max(timestampMS, 0), _dtspersec));
+        } else if (timestampMS <= 0) {
+            // A trimmed MP4's first keyframe has a time before 0, and looking
+            // forward from 0 would find the one after it.
+            const AVIndexEntry* first = avformat_index_get_entry(_videoStream, 0);
+            const bool trimmed = first != nullptr && first->timestamp < 0;
+            int f = av_seek_frame(_formatContext, _streamIndex, 0, trimmed ? AVSEEK_FLAG_BACKWARD : AVSEEK_FLAG_FRAME);
             if (f != 0) {
                 spdlog::info("       VideoReader: Error seeking to {}.", timestampMS);
             }
@@ -1203,6 +1508,38 @@ void FFmpegVideoReader::Seek(int timestampMS, bool readFrame)
     }
 }
 
+// The frames cut before a later part of a joined video have times inside the part
+// before it, and FFmpeg's search needs times in order: it can land in the wrong
+// part. So find the keyframe here, and read up to it from the start.
+void FFmpegVideoReader::SeekJoined(int64_t timestamp)
+{
+    int keyframe = 0;
+    int from = 0;
+    const int entries = avformat_index_get_entries_count(_videoStream);
+    for (int i = 0; i < entries; ++i) {
+        const AVIndexEntry* e = avformat_index_get_entry(_videoStream, i);
+        if ((e->flags & AVINDEX_KEYFRAME) != 0) {
+            keyframe = i;
+        }
+        if ((e->flags & AVINDEX_DISCARD_FRAME) == 0) {
+            if (e->timestamp > timestamp) {
+                break;
+            }
+            from = keyframe;
+        }
+    }
+    // A time before every frame's is taken as the first one in the index.
+    if (av_seek_frame(_formatContext, _streamIndex, INT64_MIN / 4, AVSEEK_FLAG_BACKWARD) < 0) {
+        spdlog::info("       VideoReader: Error seeking to the start of {}.", _filename);
+    }
+    while (from > 0 && av_read_frame(_formatContext, _packet) >= 0) {
+        if (_packet->stream_index == _streamIndex) {
+            --from;
+        }
+        av_packet_unref(_packet);
+    }
+}
+
 void FFmpegVideoReader::NoteSwsContextGeometry(const AVFrame* f)
 {
     _swsSrcWidth = f->width;
@@ -1213,24 +1550,60 @@ void FFmpegVideoReader::NoteSwsContextGeometry(const AVFrame* f)
     _swsDstFmt = _pixelFmt;
 }
 
-bool FFmpegVideoReader::readFrame(int timestampMS) {
+// The decoder starts again from the next packet, with nothing held over.
+void FFmpegVideoReader::FlushDecoder()
+{
+    if (_draining && _hwDeviceType == AV_HWDEVICE_TYPE_QSV) {
+        // Intel's decoder, once drained, still gives out frames from before a flush.
+        reopenContext();
+        _cutFrames.clear();
+        return;
+    }
+    avcodec_flush_buffers(_codecContext);
+    _draining = false;
+    _onLastFrame = false;
+    _nextFramePos = -1;
+    _cutFrames.clear();
+}
+
+bool FFmpegVideoReader::readFrame(int timestampMS, int* result) {
     if (_codecContext == nullptr) return false;
     int rc = 0;
-    if ((rc = avcodec_receive_frame(_codecContext, _srcFrame)) == 0) {
+    while ((rc = avcodec_receive_frame(_codecContext, _srcFrame)) == 0 && _cutFrames.erase(_srcFrame->pts) > 0) {
+        av_frame_unref(_srcFrame);
+    }
+    if (rc == 0) {
         // A frame arriving at all means hwaccel init succeeded, so a later
         // failure on this device/codec/profile is about the file, not the GPU.
         if (!_hwDecodeConfirmed && _hwDeviceType != AV_HWDEVICE_TYPE_NONE) {
             _hwDecodeConfirmed = true;
             NoteHWStreamDecoded(_hwDeviceType, _videoStream->codecpar->codec_id, _videoStream->codecpar->profile);
         }
-        if (_srcFrame->pts == (int64_t)0x8000000000000000LL) {
+        if (_srcFrame->pts == AV_NOPTS_VALUE && _srcFrame->pkt_dts == AV_NOPTS_VALUE) {
+            // An AVI's frames can have neither once the file has ended.
+            _curPos = std::min((int)_lengthMS, std::max(_nextFramePos, 0));
+        } else if (_srcFrame->pts == AV_NOPTS_VALUE) {
             _curPos = (_srcFrame->pkt_dts * _lengthMS) / _frames;
+            if (!_dtsDelayKnown && _nextFramePos >= 0) {
+                // The time is that of the packet that pushed the frame out. With
+                // B-frames that is a later one than its own, by the same amount
+                // for the whole file.
+                _dtsDelay = std::clamp(_curPos - _nextFramePos, 0, 16 * _frameMS);
+            }
+            _curPos -= _dtsDelay;
         } else {
             _curPos = DTStoMS(_srcFrame->pts, _dtspersec);
         }
-        if (_firstFramePos == -1) {
-            _firstFramePos = _curPos;
+        _dtsDelayKnown = true;
+        _nextFramePos = _curPos + _frameMS;
+        if (_firstFramePos == -1 && _soughtMS != -1) {
+            // The file's first frame, unless this is where a seek further in landed.
+            const int64_t start = _videoStream->start_time;
+            if (_soughtMS == 0 || (_curPos > _soughtMS && start != AV_NOPTS_VALUE && _curPos <= DTStoMS(start, _dtspersec) + _frameMS)) {
+                _firstFramePos = _curPos;
+            }
         }
+        _soughtMS = -1;
         if (_firstFramePos > timestampMS) {
             timestampMS = _firstFramePos;
         }
@@ -1372,7 +1745,12 @@ bool FFmpegVideoReader::readFrame(int timestampMS) {
             av_frame_unref(_srcFrame2);
         }
         return true;
-    } else if (rc != AVERROR(EAGAIN)) {
+    }
+    if (result != nullptr) {
+        *result = rc;
+    }
+    if (rc != AVERROR(EAGAIN) && rc != AVERROR_EOF && !_draining) {
+        // (A damaged last packet fails here while draining, and only it is lost.)
         spdlog::debug("avcodec_receive_frame failed {} - abandoning video read.", rc);
         _abort = true;
     }
@@ -1402,16 +1780,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
             // fall through to the software path below
         } else {
             _curPos = _windowsHardwareVideoReader->GetPos();
+            if (frame) {
+                // Even at or past the duration: with B-frames the positions run
+                // late, and the last frame's can be there.
+                _atEnd = false;
+                PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
+                return &_videoFrame;
+            }
             if (_curPos >= (int)_windowsHardwareVideoReader->GetDuration()) {
                 _atEnd = true;
-                return nullptr;
-            } else {
-                if (frame) {
-                    PopulateVideoFrame(_videoFrame, frame, AVPixelFormatToVideoPixelFormat(_pixelFmt));
-                    return &_videoFrame;
-                }
-                return nullptr;
             }
+            return nullptr;
         }
     }
 #endif
@@ -1428,6 +1807,9 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         timestampMS = _firstFramePos;
     }
 
+    // The length itself is still in the clip, but Seek takes it for the end.
+    const int seekMS = std::min(timestampMS, (int)_lengthMS - 1);
+
     if (timestampMS >= currenttime && timestampMS < timeOfNextFrame) {
         PopulateVideoFrame(_videoFrame, _dstFrame, AVPixelFormatToVideoPixelFormat((AVPixelFormat)_dstFrame->format));
         return &_videoFrame;
@@ -1437,11 +1819,17 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         return &_videoFrame;
     }
 
+    // Nothing follows the last frame, however long the file's audio goes on.
+    if (_onLastFrame && timestampMS >= currenttime) {
+        PopulateVideoFrame(_videoFrame, _dstFrame, AVPixelFormatToVideoPixelFormat((AVPixelFormat)_dstFrame->format));
+        return &_videoFrame;
+    }
+
     if (currenttime > timestampMS + gracetime || timestampMS - currenttime > 1000) {
 #ifdef VIDEO_EXTRALOGGING
         spdlog::debug("    Video {} seeking from {} to {}.", _filename, currenttime, timestampMS);
 #endif
-        Seek(timestampMS, false);
+        Seek(seekMS, false);
         currenttime = GetPos();
     }
 
@@ -1452,11 +1840,30 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
         }
 
         bool seekedForward = false;
+        int readResult = 0;
         while (!_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) &&
                currenttime <= _lengthMS &&
-               (av_read_frame(_formatContext, _packet)) == 0)
+               // Again after a failure: one bad sample is not the end of the file.
+               ((readResult = av_read_frame(_formatContext, _packet)) == 0 ||
+                (readResult = av_read_frame(_formatContext, _packet)) == 0))
         {
             if (_packet->stream_index == _streamIndex) {
+                if (_draining) {
+                    // Not the end after all. A drained decoder takes no packets until flushed.
+                    FlushDecoder();
+                    if (_codecContext == nullptr) {
+                        _valid = false;
+                        av_packet_unref(_packet);
+                        return nullptr;
+                    }
+                }
+                if (_nextFramePos < 0 && _packet->dts != AV_NOPTS_VALUE) {
+                    _nextFramePos = std::max(0, DTStoMS(_packet->dts, _dtspersec));
+                }
+                if ((_packet->flags & AV_PKT_FLAG_DISCARD) != 0 && _packet->pts != AV_NOPTS_VALUE &&
+                    strstr(_codecContext->codec->name, "_cuvid") != nullptr) {
+                    _cutFrames.insert(_packet->pts);
+                }
                 int decodeCount = 0;
                 int ret = avcodec_send_packet(_codecContext, _packet);
                 while (!_abort && ret != 0) {
@@ -1485,7 +1892,7 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
                             av_packet_unref(_packet);
                             return nullptr;
                         }
-                        Seek(timestampMS, false);
+                        Seek(seekMS, false);
                         currenttime = GetPos();
                         ret = 0;
                     } else {
@@ -1510,23 +1917,57 @@ VideoFrame* FFmpegVideoReader::GetNextFrame(int timestampMS, int gracetime)
 #ifdef VIDEO_EXTRALOGGING
                         spdlog::debug("    Video {} seeking forward from {} to {}.", (const char*)_filename.c_str(), currenttime, timestampMS);
 #endif
-                        Seek(timestampMS, false);
+                        Seek(seekMS, false);
                         currenttime = GetPos();
                     }
                 }
             }
             av_packet_unref(_packet);
         }
+
+        // The file has ended short of the request. The decoder holds the last frame
+        // or more until it is told that. After any other read error it is left as it
+        // is: draining it would lose the picture up to the next keyframe if the
+        // reads recover.
+        const bool ended = _draining || readResult == AVERROR_EOF ||
+                           (readResult < 0 && _formatContext->pb != nullptr && avio_feof(_formatContext->pb));
+        int damaged = 0;
+        while (ended && !_abort && (firstframe || ((currenttime + (_frameMS / 2.0)) < timestampMS)) && currenttime <= _lengthMS) {
+            if (!_draining) {
+                _draining = true;
+                avcodec_send_packet(_codecContext, nullptr);
+            }
+            // 0: convert each one, any of them may be the last.
+            int result = 0;
+            if (!readFrame(0, &result)) {
+                if (result == AVERROR_EOF) {
+                    _onLastFrame = _curPos >= 0;
+                    break;
+                }
+                // A damaged frame, with good ones perhaps still behind it.
+                if (result == AVERROR(EAGAIN) || ++damaged >= 100) {
+                    break;
+                }
+                continue;
+            }
+            firstframe = false;
+            currenttime = _curPos;
+        }
     } else {
         _atEnd = true;
         return nullptr;
     }
 
-    if (_dstFrame->data[0] == nullptr || currenttime > _lengthMS) {
+    // A frame positioned past the length still counts: the request is inside the
+    // clip, and with B-frames or a late start the last positions run past it.
+    if (_dstFrame->data[0] == nullptr) {
         _atEnd = true;
         return nullptr;
     } else {
         int currenttime = GetPos();
+        if (timestampMS < _firstFramePos) {
+            timestampMS = _firstFramePos; // only now known, if this was the first request
+        }
         AVFrame* resultFrame;
         if (timestampMS >= currenttime) {
             resultFrame = _dstFrame;

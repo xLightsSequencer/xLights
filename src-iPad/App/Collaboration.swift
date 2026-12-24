@@ -619,12 +619,10 @@ extension SequencerViewModel {
             ? (selectedEffect.map { [$0] } ?? []) : Array(selectedEffects)
         let refs = sel.map { XLCollabEffectRef(row: $0.rowIndex, effect: $0.effectIndex) }
         let rowsFocused = Array(Set(sel.map { $0.rowIndex })).sorted().map { NSNumber(value: $0) }
-        var lock: XLCollabEffectRef?
-        if showInspector, sel.count == 1, let one = selectedEffect {
-            lock = XLCollabEffectRef(row: one.rowIndex, effect: one.effectIndex)
-        }
+        let anchor = selectedEffect.map { XLCollabEffectRef(row: $0.rowIndex, effect: $0.effectIndex) }
+        let lock = showInspector && sel.count == 1 ? anchor : nil
         s.setLocalPresence(startMS: collabVisibleRange.0, endMS: collabVisibleRange.1,
-                           focusedRows: rowsFocused, selectedEffects: refs, softLock: lock)
+                           focusedRows: rowsFocused, selectedEffects: refs, anchor: anchor, softLock: lock)
         refreshCollabSoftLock()
     }
 
@@ -710,7 +708,9 @@ extension SequencerViewModel {
                 selectedEffect = only
                 selectedEffects = newSet
             } else {
-                setMultiSelection(newSet)
+                let a = s.currentLocationOfLocalAnchor()
+                let anchor = a.flatMap { a in newSet.first { $0.rowIndex == a.rowIndex && $0.effectIndex == a.effectIndex } }
+                setMultiSelection(newSet, preferredAnchor: anchor)
             }
         }
         if let sel = selectedEffect {

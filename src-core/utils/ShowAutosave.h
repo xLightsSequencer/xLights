@@ -88,6 +88,10 @@ std::string LayoutAutosavePath(const std::string& showDir, const std::string& re
 // install has no id yet or the folder cannot be created.
 std::string PrepareLayoutAutosavePath(const std::string& showDir, const std::string& realFileName);
 std::string LegacyLayoutAutosavePath(const std::string& showDir, const std::string& realFileName);
+// "<seq>.xbkp", the autosave of a sequence. One that was never saved has the show
+// folder as its path, and "__.xbkp" in that folder as its autosave. Empty for one
+// opened from an .xbkp: that is the file itself, not an autosave of it.
+std::string SequenceAutosavePath(const std::string& sequencePath);
 // "<backup>.json"
 std::string SidecarPath(const std::string& backupPath);
 

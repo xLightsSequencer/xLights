@@ -302,6 +302,7 @@ bool BaseObject::IsContained(IModelPreview* preview, int x1, int y1, int x2, int
 void BaseObject::SetActive(bool active) {
 	if (_active != active) {
 		_active = active;
+		IncrementChangeCount(); // groups leave out inactive members
 
 		AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "BaseObject::SetActive");
 		AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "BaseObject::SetActive");

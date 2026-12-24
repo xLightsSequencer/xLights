@@ -231,4 +231,8 @@ bool RecordsEqual(FileKind kind, pugi::xml_node a, pugi::xml_node b);
 // duplicate controller names and ids.
 std::vector<ReferenceIssue> CheckReferences(const pugi::xml_document& rgbEffects, const pugi::xml_document* networks);
 
+// Points everything in `root` (rgbeffects) that names controller `from` at `to`:
+// models' Controller and "!from:n" start channels, and its view object.
+void RenameControllerReferences(pugi::xml_node root, const std::string& from, const std::string& to);
+
 } // namespace ShowFileMerge

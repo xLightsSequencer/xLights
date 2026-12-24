@@ -92,6 +92,18 @@ void ImageModel::InitModel()
     screenLocation.RenderDp = 10.0f;  // give the bounding box a little depth
 }
 
+void ImageModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
+{
+    // The two node positions are only opposite corners of what DisplayModelOnWindow draws
+    for (float x : { -0.5f, 0.5f }) {
+        for (float y : { -0.5f, 0.5f }) {
+            glm::vec3 p(x, y, 0.0f);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
+        }
+    }
+}
+
 void ImageModel::SetImageFile(const std::string & imageFile)
 {
     ObtainAccessToURL(imageFile);

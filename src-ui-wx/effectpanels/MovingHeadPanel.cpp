@@ -2983,7 +2983,9 @@ std::string MovingHeadPanel::MergeMHSettingFragment(const std::string& blob, con
             updated_cmds.Add(all_cmds[j]);
         }
     }
-    updated_cmds.Add(newFragment);
+    if (newFragment != xlEMPTY_STRING) {
+        updated_cmds.Add(newFragment);
+    }
     return wxJoin(updated_cmds, ';').ToStdString();
 }
 
@@ -3027,12 +3029,14 @@ bool MovingHeadPanel::IsBulkEditAllowed()
 bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid)
 {
     static const std::string SLIDER_PREFIX = "ID_SLIDER_MH";
-    if (rawId.rfind(SLIDER_PREFIX, 0) != 0) {
+    static const std::string CHECKBOX_PREFIX = "ID_CHECKBOX_MH";
+    const bool isIgnore = rawId == "ID_CHECKBOX_MHIgnorePan" || rawId == "ID_CHECKBOX_MHIgnoreTilt";
+    if (!isIgnore && rawId.rfind(SLIDER_PREFIX, 0) != 0) {
         return false;
     }
-    std::string settingName = rawId.substr(SLIDER_PREFIX.length());
+    std::string settingName = rawId.substr(isIgnore ? CHECKBOX_PREFIX.length() : SLIDER_PREFIX.length());
 
-    // Only the Position and Pattern tab fields are handled here -- these are the
+    // Only the Position and Pattern tab sliders are handled here -- these are the
     // "friendly" names used inside the per-fixture settings blobs (see possettings /
     // patternsettings above).
     static const std::set<std::string> handledSettings = {
@@ -3042,7 +3046,7 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
         "PatternXFreq", "PatternYFreq", "PatternXPhase", "PatternYPhase",
         "Zoom", "Iris", "Focus", "Frost", "Strobe"
     };
-    if (handledSettings.find(settingName) == handledSettings.end()) {
+    if (!isIgnore && handledSettings.find(settingName) == handledSettings.end()) {
         return false;
     }
 
@@ -3058,7 +3062,9 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
     // slider position, not the "12.3"-style text the settings blob expects).
     std::string fragmentName = settingName;
     std::string fragmentValue;
-    if (vc != nullptr && vc->IsActive()) {
+    if (isIgnore) {
+        // The command's presence is the setting, see UpdatePathSettings().
+    } else if (vc != nullptr && vc->IsActive()) {
         fragmentName += " VC";
         fragmentValue = vc->Serialise();
         std::replace(fragmentValue.begin(), fragmentValue.end(), ';', '@');
@@ -3069,7 +3075,7 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
         }
         fragmentValue = t->GetValue().ToStdString();
     }
-    std::string fragment = fragmentName + ": " + fragmentValue;
+    std::string fragment = isIgnore && value != "1" ? xlEMPTY_STRING : fragmentName + ": " + fragmentValue;
     std::list<std::string> namesToStrip = { settingName, settingName + " VC" };
 
     xLightsFrame* frame = xLightsApp::GetFrame();
@@ -3125,6 +3131,18 @@ bool MovingHeadPanel::BulkEditApplySetting(const std::string& rawId, const std::
     };
 
     frame->GetMainSequencer()->ApplyCallbackToSelected("Moving Head", mutator);
+
+    if (isIgnore) {
+        // Unlike a slider's text box, a checkbox set from code sends no event, so the
+        // panel's own copy of the head settings doesn't have the change yet.
+        for (int f : sourceFixtures) {
+            auto* mh_textbox = dynamic_cast<wxTextCtrl*>(FindWindowByName(wxString::Format("ID_TEXTCTRL_MH%d_Settings", f)));
+            if (mh_textbox != nullptr && !mh_textbox->GetValue().IsEmpty()) {
+                mh_textbox->SetValue(MergeMHSettingFragment(mh_textbox->GetValue().ToStdString(), namesToStrip, fragment));
+            }
+        }
+        UpdateStatusPanel();
+    }
 
     return true;
 }

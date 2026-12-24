@@ -141,6 +141,8 @@ public:
     void PasteModelEffectsWithSubModelLayers(int row_number);
     void PasteModelEffectsWithSubModelLayers(ModelElement* me, Element* clickedElement = nullptr);
     Effect* GetSelectedEffect() const;
+    // Loads the effect that the box being dragged has picked. GetSelectedEffect returns null until then.
+    void FinishMarquee();
     int GetSelectedEffectCount(const std::string& effectName) const;
     bool AreAllSelectedEffectsOnTheSameElement() const;
     void ApplyEffectSettingToSelected(const std::string& effectName, const std::string id, const std::string value, ValueCurve* vc, const std::string& vcid);
@@ -224,7 +226,8 @@ public:
 
 protected:
     bool m_wheel_down = false;
-    int m_previous_mouse_x = 0;
+    int mPanGrabTimeMS = 0;
+    int mPanGrabRow = 0;
 
 private:
     Effect* GetEffectAtRowAndTime(int row, int ms,int &index, HitLocation &selectionType, int y = -1);
@@ -271,8 +274,15 @@ private:
     void EstablishSelectionRectangle();
     void UpdateSelectionRectangle();
     void RestoreAdditiveDragBaseSelection();
+    void DropMarquee();
+    void FinishMarqueeOnIdle();
+    void OnMarqueeIdle(wxIdleEvent& event);
+    int SelectEffectsInCellRange();
     void UpdateSelectedEffects();
-    void SetFirstEffectSelected();
+    Effect* FindFirstSelectedEffect() const;
+    void ShowSelectedEffect(Effect* effect);
+    int VisibleRowToRow(int visibleRow) const;
+    void RaiseSelectedRowChanged(Element* element);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
     void RaisePlayModelEffect(Element* element, Effect* effect,bool renderEffect) const;
@@ -345,8 +355,9 @@ private:
     wxWindow* mParent;
     TimeLine* mTimeline;
 
-    int mSelectedRow;
+    int mSelectedRow; // index into the full row list, not the visible rows; -1 for none
     Effect* mSelectedEffect;
+    std::string mBreakdownLanguage;
     unsigned int mSelectedEffectCheckedChangeCount = 0;
 
     xlVertexAccumulator *lines = nullptr;
@@ -384,6 +395,9 @@ private:
     bool mDragAddToSelection = false;
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
     unsigned int mAdditiveDragBaseChangeCount = 0;
+    bool mMarqueeActive = false;       // a marquee drag has cleared the panels
+    bool mMarqueeIdleBound = false;    // waiting for a dialog to close before loading the panels
+    Effect* mMarqueePrimary = nullptr; // what the panels will show when the drag ends; may be stale
     int mDragStartRow;
     int mDragStartX;
     int mDragStartTimeMS = 0; // lasso anchor in time so it survives horizontal scroll/zoom

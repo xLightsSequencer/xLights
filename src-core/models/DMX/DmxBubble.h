@@ -52,6 +52,9 @@ public:
     [[nodiscard]] std::string GetHeadLabel() const override { return "Machine"; }
     void FillSfxHeadInfo(SfxHeadInfo& info) const override { info.output.maxOnMs = (int)(_maxRunS * 1000.0f); }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Bubble machine"; }
+    // Lights only: a submodel of the output would run it without its fan.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    std::list<std::string> CheckModelSettings() override;
     [[nodiscard]] bool IsBallistic() const override { return false; }
     [[nodiscard]] bool SupportsFan() const override { return true; }
     [[nodiscard]] bool UsesDropHeight() const override { return true; }

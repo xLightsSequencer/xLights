@@ -210,6 +210,7 @@ TEST_CASE("FPP discovery reads the FSEQ compressions a controller converts itsel
     d.Close(true);
     auto* r = d.FindByIp(srv.Address());
     REQUIRE(r != nullptr);
+    CHECK(r->sysInfoRead);
     CHECK(r->canUploadZstdFseq == expected);
 }
 
@@ -443,6 +444,40 @@ TEST_CASE("MapToFPPInstances keeps the instances FPP Connect can use", "[fpp3][d
     CHECK(byIp["192.0.2.7"]->hostName == "pdmx");
     CHECK(byIp["192.0.2.7"]->fppType == FPP_TYPE::POWERDMX);
     for (auto* f : instances) delete f;
+}
+
+TEST_CASE("MapToFPPInstances keeps what an ESPixelStick can take until its system info is read again", "[fpp3][discovery][map]") {
+    InitLoggers();
+    OutputManager om;
+    auto map = [&om](std::list<FPP*>& instances, bool sysInfoRead, bool flags) {
+        Discovery d(&om);
+        auto* esp = Result(d, "192.0.2.40", 0xC3, true, "remote");
+        esp->majorVersion = 4;
+        esp->ranges = "0-299";
+        esp->sysInfoRead = sysInfoRead;
+        esp->canZipUpload = flags;
+        esp->canUploadZstdFseq = flags;
+        FPP::MapToFPPInstances(d, instances, &om);
+    };
+    std::list<FPP*> instances;
+    map(instances, true, true);
+    REQUIRE(instances.size() == 1);
+    FPP* f = instances.front();
+    CHECK(f->canZipUpload);
+    CHECK(f->canUploadZstdFseq);
+
+    // listed by another FPP, not asked itself
+    map(instances, false, false);
+    REQUIRE(instances.size() == 1);
+    CHECK(f->canZipUpload);
+    CHECK(f->canUploadZstdFseq);
+
+    // asked again, and it no longer reports them
+    map(instances, true, false);
+    REQUIRE(instances.size() == 1);
+    CHECK_FALSE(f->canZipUpload);
+    CHECK_FALSE(f->canUploadZstdFseq);
+    delete f;
 }
 
 TEST_CASE("MapToFPPInstances marks proxies and prefers a configured address", "[fpp3][discovery][map]") {

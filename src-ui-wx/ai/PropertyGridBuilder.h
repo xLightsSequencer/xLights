@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+class wxPGProperty;
 class wxPropertyGrid;
 class wxSizer;
 class wxWindow;
@@ -28,6 +29,9 @@ namespace PropertyGridBuilder {
 // Ids are used verbatim as the property name so the host can route
 // wxEVT_PG_CHANGED events back to the right service.
 void Append(wxPropertyGrid* page, const std::vector<ServiceProperty>& props);
+
+// Replace one row, for a property whose kind or choices changed.
+void Replace(wxPropertyGrid* page, wxPGProperty* row, const ServiceProperty& prop);
 
 // Build a standalone wxPanel containing a wxPropertyGrid populated with the
 // given properties. Used by AIImageDialog to embed a per-generator settings

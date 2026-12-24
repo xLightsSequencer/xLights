@@ -28,6 +28,7 @@ public:
 
     // Setup the Viewport
     virtual xlGraphicsContext* SetViewport(int x1, int y1, int x2, int y2, bool is3D = false) override;
+    virtual xlGraphicsContext* SetProjection(const glm::mat4& m) override;
 
     //setters for various states
     virtual xlGraphicsContext* enableBlending(bool e = true) override {

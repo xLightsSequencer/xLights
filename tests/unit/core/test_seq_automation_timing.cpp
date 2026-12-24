@@ -1,6 +1,7 @@
 #include "test_seq_automation_common.h"
 
 #include "lyrics/PhonemeDictionary.h"
+#include "support/TempDir.h"
 
 #include <filesystem>
 
@@ -424,6 +425,50 @@ TEST_CASE("Timing: breakdownLyrics builds words and phonemes", "[automation][tim
     }
 }
 
+TEST_CASE("Timing: breakdownLyrics refuses a language that is not installed", "[automation][timing]") {
+    AutoFixture f;
+    f.host.phonemes = &Dictionary();
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "hello", 0, 2000);
+    const std::string before = f.Describe();
+    auto u = f.Undoable();
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" } }), before, u);
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" }, { "phonemes", false } }), before, u);
+    f.host.phonemes = nullptr;
+    f.RequireNoChange(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "xx" }, { "phonemes", false } }), before, u);
+    f.host.phonemes = &Dictionary();
+    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "en" } }).code == 200);
+}
+
+TEST_CASE("Timing: breakdownLyrics uses an installed language", "[automation][timing]") {
+    TempDir dir;
+    dir.Write("german_dictionary", "## code: de\nHAUS  A\n");
+    dir.Write("german_phoneme_mapping", "A FV\n");
+    PhonemeDictionary dictionary;
+    dictionary.LoadDictionaries({ DictDir(), dir.path.string() });
+    AutoFixture f;
+    f.host.phonemes = &dictionary;
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "haus", 0, 2000);
+    REQUIRE(f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "DE" } }).code == 200);
+    CHECK(f.Describe().find("FV") != std::string::npos);
+}
+
+TEST_CASE("Timing: breakdownLyrics tells why an installed language can't be used", "[automation][timing]") {
+    TempDir dir;
+    dir.Write("german_dictionary", "## code: de\nHAUS  A\n");
+    dir.Write("german_phoneme_mapping", "# nothing\n");
+    PhonemeDictionary dictionary;
+    dictionary.LoadDictionaries({ DictDir(), dir.path.string() });
+    AutoFixture f;
+    f.host.phonemes = &dictionary;
+    f.AddTimingRow("Lyrics");
+    f.Seed("Lyrics", 0, "haus", 0, 2000);
+    const auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "language", "de" } });
+    CHECK(r.code == 400);
+    CHECK(r.body.dump().find("german_phoneme_mapping") != std::string::npos);
+}
+
 TEST_CASE("Timing: breakdownLyrics words only needs no dictionary", "[automation][timing]") {
     AutoFixture f;
     f.AddTimingRow("Lyrics");
@@ -436,12 +481,31 @@ TEST_CASE("Timing: breakdownLyrics words only needs no dictionary", "[automation
         REQUIRE(r.code == 503);
         f.RequireNoChange(r, before, u);
     }
+    SECTION("a dictionary that could not be read is refused and says why") {
+        PhonemeDictionary empty;
+        empty.LoadDictionaries({}, {}, false);
+        f.host.phonemes = &empty;
+        auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" } });
+        REQUIRE(r.code == 503);
+        REQUIRE(r.body.dump().find("standard_dictionary") != std::string::npos);
+        f.RequireNoChange(r, before, u);
+    }
+    SECTION("a dictionary file that is missing is a warning") {
+        PhonemeDictionary partial;
+        partial.LoadDictionaries({}, {}, false);
+        partial.InsertPhoneme({ "ONE", "W" });
+        f.host.phonemes = &partial;
+        auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" } });
+        REQUIRE(r.code == 200);
+        REQUIRE_FALSE(r.body["warnings"].empty());
+    }
     SECTION("words only") {
         auto r = f.Run("breakdownLyrics", { { "track", "Lyrics" }, { "phonemes", false } });
         INFO(r.body.dump());
         REQUIRE(r.code == 200);
         REQUIRE(r.body["words"] == 3);
         REQUIRE(r.body["phonemes"] == 0);
+        REQUIRE(f.host.phonemesAsked == 0);
         auto w = f.Run("getTimingMarks", { { "track", "Lyrics" }, { "layer", 1 } });
         REQUIRE(w.body["layers"][0].size() == 3);
         RequireOneUndoStep(f, before, "Breakdown Lyrics");
