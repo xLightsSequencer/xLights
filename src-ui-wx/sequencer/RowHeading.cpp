@@ -928,7 +928,7 @@ static void ImportLyrics(SequenceElements* seqElements, TimingElement* element, 
             wxString wxLine = dlgLyrics->TextCtrlLyrics->GetLineText(i).Trim(true).Trim(false);
             // Handle common unicode characters before falling back to ascii
             wxLine.Replace(wxT("\u2019"),"'",true);
-            wxLine.Replace(wxT("\u0218"),"'",true);
+            wxLine.Replace(wxT("\u2018"),"'",true);
             wxLine.Replace(wxT("\u201c"),'"',true);
             wxLine.Replace(wxT("\u201d"),'"',true);
             wxLine.Replace(wxT("\""),"",true); // strip out double quotes

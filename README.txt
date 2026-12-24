@@ -45,6 +45,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  letters such as ž, ł or Cyrillic ones
     -bug (dkulp)                 Breaking down lyrics kept using the user dictionary of the first show folder after switching
                                  to another one
+    -bug (dkulp)                 Importing lyrics turned the Romanian letter Ș into an apostrophe and left opening single
+                                 quotes alone
     -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until the lyric dictionaries had been loaded by
                                  breaking down words in the window or opening the user lyric dictionary
     -bug (frenchmakers)          Preferences, Services: changing a ChatGPT, Ollama or generic client setting scrolled the

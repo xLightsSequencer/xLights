@@ -1856,7 +1856,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         if (line.length == 0) continue;
         // Strip common smart-quote unicode + illegal XML bits.
         line = [line stringByReplacingOccurrencesOfString:@"’" withString:@"'"];
-        line = [line stringByReplacingOccurrencesOfString:@"Ș" withString:@"'"];
+        line = [line stringByReplacingOccurrencesOfString:@"‘" withString:@"'"];
         line = [line stringByReplacingOccurrencesOfString:@"“" withString:@"\""];
         line = [line stringByReplacingOccurrencesOfString:@"”" withString:@"\""];
         line = [line stringByReplacingOccurrencesOfString:@"\"" withString:@""];
