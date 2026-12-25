@@ -323,7 +323,8 @@ class UDControllerPort
 
     void Dump() const;
     // usedChannels: the channels models use, filled in on first need. Pass the same one when checking several ports of a show, it is slow to work out
-    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels = nullptr) const;
+    // modelMessages: the messages about models listed so far. Pass the same one for several ports to list each message once
+    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels = nullptr, std::set<std::string>* modelMessages = nullptr) const;
     [[nodiscard]] std::vector<std::string> ExportAsCSV(ExportSettings::SETTINGS const& settings, float brightness) const;
     [[nodiscard]] std::string ExportAsJSON() const;
 #pragma endregion

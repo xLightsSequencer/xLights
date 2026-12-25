@@ -22,6 +22,7 @@
 #include "../models/Pixels.h"
 
 #include <algorithm>
+#include <sstream>
 
 #define NO_VALUE_INT -9999
 #define NO_VALUE_STRING "unknown"
@@ -257,30 +258,30 @@ bool UDControllerPortModel::Check(Controller* controller, const ControllerCaps* 
 
     bool success = true;
     if (!ChannelsOnOutputs(controller->GetOutputs()) && !ChannelsOnOutputs(GetOutputsWithSameIP(controller))) {
-        res += fmt::format("WARN: Model {} uses channels not being sent to this controller.\n", GetName());
+        res += fmt::format("WARN: Model {} uses channels not being sent to this controller.\n", _model->GetName());
     }
     if (_model->GetSmartRemote() + _model->GetSRMaxCascade() - 1 > rules->GetSmartRemoteCount()) {
-        res += fmt::format("ERR: Model {} has invalid smart remote {:c} with cascade of {}.\n", GetName(), _model->GetSmartRemoteLetter(), _model->GetSRMaxCascade());
+        res += fmt::format("ERR: Model {} has invalid smart remote {:c} with cascade of {}.\n", _model->GetName(), _model->GetSmartRemoteLetter(), _model->GetSRMaxCascade());
         success = false;
     }
     if (rules->GetMaxStartNullPixels() >= 0 && GetStartNullPixels(-1) > rules->GetMaxStartNullPixels()) {
-        res += fmt::format("ERR: Model {} has too many start NULL pixels : {}. Maximum {}.\n", GetName(), GetStartNullPixels(-1), rules->GetMaxStartNullPixels());
+        res += fmt::format("ERR: Model {} has too many start NULL pixels : {}. Maximum {}.\n", _model->GetName(), GetStartNullPixels(-1), rules->GetMaxStartNullPixels());
         success = false;
     }
     if (rules->GetMaxEndNullPixels() >= 0 && GetEndNullPixels(-1) > rules->GetMaxEndNullPixels()) {
-        res += fmt::format("ERR: Model {} has too many end NULL pixels : {}. Maximum {}.\n", GetName(), GetEndNullPixels(-1), rules->GetMaxEndNullPixels());
+        res += fmt::format("ERR: Model {} has too many end NULL pixels : {}. Maximum {}.\n", _model->GetName(), GetEndNullPixels(-1), rules->GetMaxEndNullPixels());
         success = false;
     }
     if (rules->GetMaxGroupPixels() >= 0 && GetGroupCount(-1) > rules->GetMaxGroupPixels()) {
-        res += fmt::format("ERR: Model {} has too many grouped pixels : {}. Maximum {}.\n", GetName(), GetGroupCount(-1), rules->GetMaxGroupPixels());
+        res += fmt::format("ERR: Model {} has too many grouped pixels : {}. Maximum {}.\n", _model->GetName(), GetGroupCount(-1), rules->GetMaxGroupPixels());
         success = false;
     }
     if (rules->GetMinGroupPixels() >= 0 && GetGroupCount(999) < rules->GetMinGroupPixels()) {
-        res += fmt::format("ERR: Model {} has too few grouped pixels : {}. Minimum {}.\n", GetName(), GetGroupCount(999), rules->GetMinGroupPixels());
+        res += fmt::format("ERR: Model {} has too few grouped pixels : {}. Minimum {}.\n", _model->GetName(), GetGroupCount(999), rules->GetMinGroupPixels());
         success = false;
     }
     if (rules->GetMaxZigZagPixels() >= 0 && GetZigZag(-1) > rules->GetMaxZigZagPixels()) {
-        res += fmt::format("ERR: Model {} has too many zig zagged pixels : {}. Maximum {}.\n", GetName(), GetZigZag(-1), rules->GetMaxZigZagPixels());
+        res += fmt::format("ERR: Model {} has too many zig zagged pixels : {}. Maximum {}.\n", _model->GetName(), GetZigZag(-1), rules->GetMaxZigZagPixels());
         success = false;
     }
     return success;
@@ -1126,7 +1127,7 @@ static bool AllChannelsUsed(const UDControllerPort::ChannelRanges& used, int32_t
     return first > last;
 }
 
-bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels) const {
+bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels, std::set<std::string>* modelMessages) const {
 
     bool success = true;
 
@@ -1252,9 +1253,18 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         ch = it->GetEndChannel();
     }
 
+    std::set<std::string> ownMessages;
+    if (modelMessages == nullptr) modelMessages = &ownMessages;
     for (const auto& it : _models) {
         // all models must be fully contained within the outputs on this controller
-        success &= it->Check(c, rules, res);
+        std::string messages;
+        success &= it->Check(c, rules, messages);
+        // every string of a model gives the same messages
+        std::istringstream lines(messages);
+        std::string line;
+        while (std::getline(lines, line)) {
+            if (modelMessages->insert(line).second) res += line + "\n";
+        }
     }
 
     return success;
@@ -1968,7 +1978,9 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
     bool success = true;
 
     auto outputs = _controller->GetOutputs();
-    UDControllerPort::ChannelRanges usedChannels; // shared by all ports
+    // shared by all ports
+    UDControllerPort::ChannelRanges usedChannels;
+    std::set<std::string> modelMessages;
 
     // all serial ports must be valid ports for this controller
     // all pixel ports must be valid for this controller
@@ -1997,7 +2009,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
                 it.second->SetSeparateUniverses(ups);
             }
 
-            success &= it.second->Check(_controller, true, rules, res, &usedChannels);
+            success &= it.second->Check(_controller, true, rules, res, &usedChannels, &modelMessages);
 
             if (it.second->GetPort() < 1 || it.second->GetPort() > rules->GetMaxPixelPort()) {
                 res += fmt::format("ERR: Pixel port {} is not valid on this controller. Valid ports {}-{}.\n", it.second->GetPort(), 1, rules->GetMaxPixelPort());
@@ -2237,7 +2249,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         success = false;
     } else {
         for (const auto& it : _serialPorts) {
-            success &= it.second->Check(_controller, false, rules, res, &usedChannels);
+            success &= it.second->Check(_controller, false, rules, res, &usedChannels, &modelMessages);
 
             if (!rules->IsValidSerialPort(it.second->GetPort())) {
                 res += fmt::format("ERR: Serial port {} is not valid on this controller. Valid ports {}-{}.\n", it.second->GetPort(), 1, rules->GetMaxSerialPort());

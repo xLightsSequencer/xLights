@@ -517,6 +517,18 @@ TEST_CASE("Controller checks accept a model across two entries with one IP addre
     CHECK(std::count_if(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("Matrix") != std::string::npos; }) == 0);
 }
 
+TEST_CASE("Controller checks list a model with many strings past the controller's channels once", "[diagnostics][checksequence][controllerwarnings]") {
+    // without an IP address of its own the second entry can be another controller
+    VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, "MULTICAST"); // channels 1-1020
+    AddEntry(show, "Ctl2", "MULTICAST", 3); // channels 1021-2040
+    show.Pixels("Matrix", 1, 85, 1, "", "ws2811", 8); // four strings on each entry
+
+    std::string res;
+    UDController(show.ctl, &show.om, &show.mm, false).Check(show.ctl->GetControllerCaps(), res);
+    CHECK(res == "WARN: Model Matrix uses channels not being sent to this controller.\n");
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 2); // one for each entry
+}
+
 TEST_CASE("Controller checks list a model that runs on into an entry that is not the same controller", "[diagnostics][checksequence][controllerwarnings]") {
     // the model starts on Ctl, channels 1-1020, and ends on Ctl2, channels 1021-2040
     auto warnings = [](const std::string& ip, bool active) {

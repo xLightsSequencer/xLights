@@ -936,6 +936,22 @@ TEST_CASE("PWM outputs are checked against the channels the controller sends", "
     CHECK(cud.GetControllerPWMPort(1)->Channels() == 1);
 }
 
+TEST_CASE("UDController Check lists a message about a model once, not for each string", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.Add(R"(<model name="Many" DisplayAs="Single Line" parm1="3" parm2="2" parm3="1" StringType="RGB Nodes" StartChannel="!Ctl:1" Controller="Ctl"><ControllerConnection Protocol="ws2811" Port="1" nullNodes="5"/></model>)");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetMaxPixelPort() == 3);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    std::string const message = "ERR: Model Many has too many start NULL pixels : 5. Maximum 2.\n";
+    auto const at = res.find(message);
+    REQUIRE(at != std::string::npos);
+    CHECK(res.find("too many start NULL pixels", at + message.size()) == std::string::npos);
+}
+
 TEST_CASE("UDController LOR enhanced serial ports check unit overlap", "[fpp3][uploaddata][check]") {
     RuleShow s("Strict");
     // two strings: the second one starts on the next unit ID, at port channel 511
