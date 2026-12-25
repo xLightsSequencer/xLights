@@ -1477,8 +1477,10 @@ public:
     bool SmallWaveform() const { return _smallWaveform; }
     void SetSmallWaveform(bool b);
 
+    // The step chosen in the preferences, in DIPs; the rows follow the screen scaling.
     int GridSpacing() const { return mGridSpacing; }
     void SetGridSpacing(int i);
+    int GridSpacingFromPixels(int pixels) const;
 
     bool TimingPlayOnDClick() const { return mTimingPlayOnDClick;}
     void SetTimingPlayOnDClick(bool b);
@@ -2138,7 +2140,7 @@ private:
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;
-    int mGridSpacing;
+    int mGridSpacing = 16;
     bool mGridIconBackgrounds;
     bool mShowAlternateTimingFormat = false;
     bool mShowGroupEffectIndicator = true;

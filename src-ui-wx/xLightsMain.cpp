@@ -2190,14 +2190,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
-    if (!config->Read("xLightsGridSpacing", &mGridSpacing, 16)) {
-        // Rows are measured in pixels, so on a new installation start with a step that suits the screen scaling.
-        // FromDIP() leaves the size alone where the system scales, as on macOS.
-        for (int step : { 24, 32, 48 }) {
-            if (step <= FromDIP(16)) {
-                mGridSpacing = step;
-            }
-        }
+    if (!config->Read("xLightsGridSpacingDIP", &mGridSpacing)) {
+        // 2026.24 and older kept the size in pixels of the screen.
+        int pixels = 0;
+        mGridSpacing = config->Read("xLightsGridSpacing", &pixels) ? GridSpacingFromPixels(pixels) : 16;
     }
     mGridSpacingPreference = mGridSpacing;
     SetGridSpacing(mGridSpacing);
@@ -2573,7 +2569,7 @@ xLightsFrame::~xLightsFrame()
     }
     config->Write("xLightsIconSize", mIconSizePreference);
     SaveToolbarLayout(config, "EffectsToolbarLayout", _effectsToolbarLayout);
-    config->Write("xLightsGridSpacing", mGridSpacingPreference);
+    config->Write("xLightsGridSpacingDIP", mGridSpacingPreference);
     config->Write("xLightsGridIconBackgrounds", mGridIconBackgrounds);
     config->Write("xLightsShowAlternateTimingFormat", mShowAlternateTimingFormat);
     config->Write("xLightsGroupEffectIndicator", mShowGroupEffectIndicator);
@@ -4431,8 +4427,20 @@ void AUIToolbarButtonWrapper::Enable(bool b)
 void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
-    DEFAULT_ROW_HEADING_HEIGHT = size + 6;
+    DEFAULT_ROW_HEADING_HEIGHT = FromDIP(size + 6);
     ResizeMainSequencer();
+}
+
+int xLightsFrame::GridSpacingFromPixels(int pixels) const
+{
+    const int size = ToDIP(pixels);
+    int nearest = 12;
+    for (int step : { 16, 24, 32, 48 }) {
+        if (std::abs(step - size) < std::abs(nearest - size)) {
+            nearest = step;
+        }
+    }
+    return nearest;
 }
 
 void xLightsFrame::ResetToolbarLocations(wxCommandEvent& event)

@@ -155,6 +155,16 @@ void xLightsFrame::SerializeSettings(BaseSerializingVisitor &visitor)
     visitor.WriteCloseTag();
 }
 
+// 2026.24 and older wrote gridSpacing, in pixels of the screen it was saved on.
+static int ReadPerspectiveGridSpacing(const xLightsFrame& frame, pugi::xml_node perspective)
+{
+    if (perspective.attribute("gridSpacingDIP")) {
+        return perspective.attribute("gridSpacingDIP").as_int(0);
+    }
+    const int pixels = perspective.attribute("gridSpacing").as_int(0);
+    return pixels > 0 ? frame.GridSpacingFromPixels(pixels) : 0;
+}
+
 void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
 {
     BaseSerializingVisitor::AttrCollector attr;
@@ -166,7 +176,7 @@ void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
         attr.Add("settings", p.settings);
         attr.Add("version", p.version.empty() ? "2.0" : p.version);
         if (p.gridSpacing > 0) {
-            attr.Add("gridSpacing", std::to_string(p.gridSpacing));
+            attr.Add("gridSpacingDIP", std::to_string(p.gridSpacing));
         }
         if (p.iconSize > 0) {
             attr.Add("iconSize", std::to_string(p.iconSize));
@@ -543,7 +553,7 @@ void xLightsFrame::LoadEffectsFile()
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
+                pv.gridSpacing = ReadPerspectiveGridSpacing(*this, p);
                 pv.iconSize = p.attribute("iconSize").as_int(0);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
@@ -1317,7 +1327,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
+                pv.gridSpacing = ReadPerspectiveGridSpacing(*this, p);
                 pv.iconSize = p.attribute("iconSize").as_int(0);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
@@ -1632,7 +1642,7 @@ static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id
 static std::string PerspectiveContent(pugi::xml_node perspective)
 {
     std::string content;
-    for (const char* attr : { "name", "settings", "gridSpacing", "iconSize" }) {
+    for (const char* attr : { "name", "settings", "gridSpacing", "gridSpacingDIP", "iconSize" }) {
         content += perspective.attribute(attr).as_string();
         content += '\n';
     }
