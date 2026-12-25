@@ -75,6 +75,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
+                                 Layer Settings panels and a wider Effect Settings panel
+    -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
+                                 cut off on macOS
+    -bug (ryanbuzzanca)          Saving a perspective before opening the Sequencer tab no longer
+                                 replaces its Sequencer layout
 
 
 2026.24  December 24, 2026
