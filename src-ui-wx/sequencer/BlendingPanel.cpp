@@ -110,10 +110,10 @@ BlendingPanel::BlendingPanel(wxWindow* parent, wxWindowID /*id*/,
     JsonEffectPanel(parent, LoadBlendingMetadata(), /*deferBuild*/ true) {
     BuildFromJson(metadata_);
 
-    // By default a slider is at least 150 wide on macOS, 100 elsewhere. These rows are the
-    // widest, so in a narrow panel they pushed the right end of the others out of view.
+    // By default a slider is at least 150 wide on macOS, 100 elsewhere. These four make the
+    // widest rows, so in a narrow panel they pushed the right end of the others out of view.
     // Guarded, as the lookup returns nullptr if the JSON changes.
-    for (const char* id : { "In_Transition_Adjust", "Out_Transition_Adjust" }) {
+    for (const char* id : { "In_Transition_Adjust", "In_Transition_Blur", "Out_Transition_Adjust", "Out_Transition_Blur" }) {
         auto* info = GetPropertyInfo(id);
         if (info && info->slider) info->slider->SetMinSize(FromDIP(wxSize(100, -1)));
     }
