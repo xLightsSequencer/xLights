@@ -959,7 +959,6 @@ void CustomModelDialog::OnGridCustomCellSelected(wxGridEvent& event)
 
 void CustomModelDialog::OnBitmapButtonCustomCutClick(wxCommandEvent& event)
 {
-    _changed = true;
     CutOrCopyToClipboard(true);
     UpdatePreview();
 }
@@ -1009,6 +1008,8 @@ void CustomModelDialog::UpdateGridColours()
 }
 
 void CustomModelDialog::CutOrCopyToClipboard(bool IsCut) {
+
+    if (IsCut) _changed = true;
 
     wxString copy_data;
 
@@ -2815,7 +2816,6 @@ void CustomModelDialog::OnGridPopupLabel(wxCommandEvent& event)
 void CustomModelDialog::OnCut(wxCommandEvent& event)
 {
     UpdateHighlight(-1, -1);
-    _changed = true;
     CutOrCopyToClipboard(true);
     UpdatePreview();
 }
@@ -2830,6 +2830,8 @@ void CustomModelDialog::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event
 {
     _changed = true;
     background_image = FilePickerCtrl1->GetFileName().GetFullPath();
+    wxImage* const oldImage = bkg_image;
+    bkg_image = nullptr;
     if (background_image != "") {
         ObtainAccessToURL(background_image);
         if (FileExists(background_image)) {
@@ -2838,15 +2840,14 @@ void CustomModelDialog::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event
                 delete bkg_image;
                 bkg_image = nullptr;
             }
-        } else {
-            bkg_image = nullptr;
         }
-        for (auto r : _renderers) {
-            r->SetImage(bkg_image);
-        }
-        UpdateBackground();
-        GetActiveGrid()->Refresh();
     }
+    for (auto r : _renderers) {
+        r->SetImage(bkg_image);
+    }
+    delete oldImage;
+    UpdateBackground();
+    GetActiveGrid()->Refresh();
     UpdateBkgOffsetVisibility();
 }
 
@@ -3087,6 +3088,7 @@ void CustomModelDialog::PushPull(bool forward, bool stayOnLayer)
     target = GetLayerGrid(targetLayer);
     if (target->GetCellValue(row, col) != "") return;
 
+    _changed = true;
     target->SetCellValue(row, col, current->GetCellValue(row, col));
     current->SetCellValue(row, col, "");
 
@@ -3715,6 +3717,7 @@ void CustomModelDialog::OnUndoGrid(wxCommandEvent& event) {
                     long v;
                     if (s.ToCLong(&v) == true) {
                         if (next_channel ==v ) {
+                            _changed = true;
                             GetActiveGrid()->SetCellValue(r, c, "");
                             GetActiveGrid()->SetGridCursor(r, c);
                         }

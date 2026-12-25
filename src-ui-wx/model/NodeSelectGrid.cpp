@@ -400,6 +400,7 @@ NodeSelectGrid::~NodeSelectGrid()
     SaveInt("xLightsNodeSelectDialogZoom", font.GetPointSize());
 
     StopOutputToLights();
+    delete bkg_image;
 }
 
 void NodeSelectGrid::LoadGrid(const std::vector<wxString>& rows)
@@ -741,17 +742,20 @@ void NodeSelectGrid::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 {
     const wxString background_image = FilePickerCtrl1->GetFileName().GetFullPath();
 
-    if (background_image != "") {
-        if (FileExists(background_image)) {
-            bkg_image = new wxImage(background_image);
-        } else {
+    wxImage* const oldImage = bkg_image;
+    bkg_image = nullptr;
+    if (background_image != "" && FileExists(background_image)) {
+        bkg_image = new wxImage(background_image);
+        if (!bkg_image->IsOk()) {
+            delete bkg_image;
             bkg_image = nullptr;
         }
-        renderer->SetImage(bkg_image);
-        UpdateBackground();
-        GridNodes->Refresh();
-        ValidateWindow();
     }
+    renderer->SetImage(bkg_image);
+    delete oldImage;
+    UpdateBackground();
+    GridNodes->Refresh();
+    ValidateWindow();
 }
 
 std::vector<wxString> NodeSelectGrid::GetRowData()
