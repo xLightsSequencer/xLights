@@ -1154,7 +1154,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     wxString auiPerspective;
     config->Read("LayoutAUIPerspective2", &auiPerspective, wxEmptyString);
     if (!auiPerspective.empty()) {
-        layout_mgr->LoadPerspective(auiPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(auiPerspective, this));
     }
     // Always reapply settings that LoadPerspective overwrites via SafeSet()
     layout_mgr->GetPane("ModelList").MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
@@ -1433,7 +1433,7 @@ void LayoutPanel::SaveLayoutPerspective()
     // their info so we can inspect and dock them below.  Pass false to skip
     // the UI update — the frame may be tearing down and rendering could fail.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective, false);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this), false);
         _savedFloatingPerspective.clear();
     }
     // Dock any floating panels before saving so the perspective always
@@ -1452,7 +1452,7 @@ void LayoutPanel::SaveLayoutPerspective()
         }
     }
     auto* config = GetXLightsConfig();
-    auto perspective = layout_mgr->SavePerspective();
+    auto perspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     config->Write("LayoutAUIPerspective2", perspective);
 }
 
@@ -13625,7 +13625,7 @@ void LayoutPanel::ResetToDefaults() {
     // restore them first so the AUI manager sees them in their actual floating state
     // before we force-dock them below.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
         _savedFloatingPerspective.clear();
     }
 
@@ -13747,7 +13747,7 @@ void LayoutPanel::HideFloatingPanes() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    _savedFloatingPerspective = layout_mgr->SavePerspective();
+    _savedFloatingPerspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     for (size_t i = 0; i < panes.GetCount(); i++) {
         if (panes[i].IsFloating() && panes[i].IsShown()) {
             panes[i].Hide();
@@ -13758,7 +13758,7 @@ void LayoutPanel::HideFloatingPanes() {
 
 void LayoutPanel::RestoreFloatingPanes() {
     if (layout_mgr == nullptr || _savedFloatingPerspective.empty()) return;
-    layout_mgr->LoadPerspective(_savedFloatingPerspective);
+    layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
     // Reapply pane configuration that LoadPerspective may overwrite via SafeSet(),
     // but preserve the visibility restored from the saved perspective.
     ReapplyPaneAttributes();
@@ -13800,7 +13800,7 @@ wxString LayoutPanel::GetLayoutPerspective() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    return layout_mgr->SavePerspective();
+    return WithDisplayScale(layout_mgr->SavePerspective(), this);
 }
 
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
@@ -13809,7 +13809,7 @@ void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     // The title names what the pane shows now, not what it showed when the
     // perspective was saved.
     const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
-    if (!layout_mgr->LoadPerspective(perspective, false)) {
+    if (!layout_mgr->LoadPerspective(ToDisplayScale(perspective, this), false)) {
         return;
     }
     layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);

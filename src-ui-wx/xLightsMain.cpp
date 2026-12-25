@@ -1996,8 +1996,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     wxString tbData = wxString(config->Read("ToolbarLocations"));
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
         const int size = AUIStatusBar->GetSize().GetHeight();
-        MainAuiManager->LoadPerspective(tbData.Right(tbData.size() - 5));
-        MainAuiManager->GetPane("Status Bar").MinSize(wxSize(-1, size));
+        MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
         MainAuiManager->Update();
     }
     UpdateToolbarsMenu();
@@ -2569,7 +2570,7 @@ xLightsFrame::~xLightsFrame()
     if (mResetToolbars) {
         config->DeleteEntry("ToolbarLocations");
     } else {
-        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + MainAuiManager->SavePerspective());
+        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + WithDisplayScale(MainAuiManager->SavePerspective(), this));
     }
     config->Write("xLightsIconSize", mIconSizePreference);
     SaveToolbarLayout(config, "EffectsToolbarLayout", _effectsToolbarLayout);

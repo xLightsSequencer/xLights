@@ -26,6 +26,7 @@
 #include <wx/sstream.h>
 #include <wx/stdpaths.h>
 #include <wx/wfstream.h>
+#include "utils/AuiPerspectiveScale.h"
 #include "utils/ExternalHooks.h"
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -457,6 +458,15 @@ void EnsureWindowHeaderIsOnScreen(wxWindow* win) {
         // window header is not on screen
         win->Move(0, 0);
     }
+}
+
+// Not GetDPIScaleFactor(): that is 2 on a Retina Mac, where sizes are not scaled.
+wxString WithDisplayScale(const wxString& perspective, const wxWindow* window) {
+    return ToWXString(AuiPerspective::WithScale(ToStdString(perspective), window->FromDIP(100)));
+}
+
+wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars) {
+    return ToWXString(AuiPerspective::ToScale(ToStdString(perspective), window->FromDIP(100), toolbars));
 }
 
 void OptimiseDialogPosition(wxDialog* dlg) {

@@ -260,7 +260,7 @@ void xLightsFrame::CreateSequencer()
     // saved perspective touches it.  This is what "Reset to Defaults" restores
     // (with the sizes from DefaultSequencerPerspective), so it can never drift
     // out of step with the panes actually created here.
-    _defaultSequencerPerspective = m_mgr->SavePerspective();
+    _defaultSequencerPerspective = WithDisplayScale(m_mgr->SavePerspective(), this);
     for (const auto& pane : m_mgr->GetAllPanes()) {
         _sequencerPaneTitles[pane.name] = pane.caption;
     }
@@ -288,13 +288,15 @@ wxString xLightsFrame::DefaultSequencerPerspective() const
 {
     // The snapshot was taken before the window got its saved or maximized size,
     // and wxAUI keeps the dock sizes it worked out then, limited to a share of
-    // that small window.  So work out these two from the window as it is now.
+    // that small window.  So work out these from the window as it is now.
     const wxSize window = GetClientSize();
-    wxString perspective = _defaultSequencerPerspective;
+    wxString perspective = ToDisplayScale(_defaultSequencerPerspective, this);
     // Color, Layer Blending and Layer Settings
     ReplaceDockSize(perspective, wxAUI_DOCK_TOP, 0, 0, std::clamp(window.y * 18 / 100, FromDIP(110), FromDIP(200)));
-    // Effect Settings
-    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, std::clamp(window.x * 27 / 100, FromDIP(200), FromDIP(360)));
+    // Effect Settings, which cuts off its number boxes and locks when narrower than this
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, FromDIP(360));
+    // Model Preview and House Preview
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, FromDIP(250));
     return perspective;
 }
 
@@ -403,7 +405,7 @@ void xLightsFrame::InitSequencer()
         auto* config = GetXLightsConfig();
         wxString machinePerspective = config->Read("xLightsMachinePerspective", "");
         if (machinePerspective != "") {
-            if (!m_mgr->LoadPerspective(machinePerspective, true)) {
+            if (!m_mgr->LoadPerspective(ToDisplayScale(machinePerspective, this), true)) {
                 spdlog::debug("Failed to load AutoSave perspective.");
             }
             else {
@@ -3983,7 +3985,8 @@ void xLightsFrame::ApplyPerspectiveViewSettings(const Perspective& p)
 // string's own trailing '|', producing an empty pane part -- which is exactly
 // where wxAuiManager::LoadPerspective stops parsing.  So an older xLights build
 // that knows nothing about the layout half still loads the sequencer half
-// correctly instead of choking on the tail.
+// correctly instead of choking on the tail.  Each half ends with the display
+// scaling it was saved at (see WithDisplayScale), which works the same way.
 static const wxString PERSPECTIVE_LAYOUT_SEP = "|@@XLLAYOUT@@|";
 
 void xLightsFrame::SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout)
@@ -4001,7 +4004,7 @@ void xLightsFrame::SplitPerspectiveSettings(const wxString& combined, wxString& 
 wxString xLightsFrame::SaveSequencerPerspective()
 {
     if (savedPaneShown.empty()) {
-        return m_mgr->SavePerspective();
+        return WithDisplayScale(m_mgr->SavePerspective(), this);
     }
     // Off the Sequencer tab, ShowHideAllSequencerWindows(false) marks the
     // stashed floating panes hidden in their own pane info, so a plain
@@ -4018,7 +4021,7 @@ wxString xLightsFrame::SaveSequencerPerspective()
             restored.push_back(x);
         }
     }
-    wxString p = m_mgr->SavePerspective();
+    wxString p = WithDisplayScale(m_mgr->SavePerspective(), this);
     for (size_t x : restored) {
         info[x].Hide();
     }
@@ -4094,7 +4097,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     PushTraceContext();
     AddTraceMessage(settings);
     LogPerspective(settings);
-    m_mgr->LoadPerspective(settings, true);
+    m_mgr->LoadPerspective(ToDisplayScale(settings, this), true);
     _sequencerArranged = true;
     PopTraceContext();
     RestoreSequencerPaneTitles();
