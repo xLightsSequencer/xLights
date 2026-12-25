@@ -10222,15 +10222,14 @@ void EffectsGrid::LinkEffectToSymbol(int symbolIndex)
 
     auto includeIfMissing = [&effectsToLink](Effect* candidate) {
         if (candidate == nullptr) return;
+        if (candidate->GetParentEffectLayer()->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING) return;
         for (Effect* existing : effectsToLink) {
             if (existing == candidate) return;
         }
         effectsToLink.push_back(candidate);
     };
 
-    if (_rightClickEffect != nullptr) {
-        effectsToLink.push_back(_rightClickEffect);
-    }
+    includeIfMissing(_rightClickEffect);
 
     auto selectedEffects = GetSelectedEffects();
     for (Effect* eff : selectedEffects) {

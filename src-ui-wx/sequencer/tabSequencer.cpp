@@ -2739,6 +2739,9 @@ void xLightsFrame::UpdateEffectPalette(wxCommandEvent& event) {
     ScopedCommandBatch batch(_sequenceElements.GetCommandExecutor(), "Effect(s) Modified");
     for (int i = 0; i < (int)_sequenceElements.GetRowInformationSize(); i++) {
         Element* element = _sequenceElements.GetRowInformation(i)->element;
+        if (element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            continue;
+        }
         EffectLayer* el = _sequenceElements.GetEffectLayer(i);
 
         int startms = 99999999;
@@ -2778,6 +2781,9 @@ void xLightsFrame::UpdateEffect(wxCommandEvent& event)
 
     for(size_t i=0;i<_sequenceElements.GetVisibleRowInformationSize();i++) {
         Element* element = _sequenceElements.GetVisibleRowInformation(i)->element;
+        if (element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            continue;
+        }
         EffectLayer* el = _sequenceElements.GetVisibleEffectLayer(i);
 
         int startms = 99999999;
@@ -2816,6 +2822,9 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
 
     for(size_t i=0;i<_sequenceElements.GetVisibleRowInformationSize();i++) {
         Element* element = _sequenceElements.GetVisibleRowInformation(i)->element;
+        if (element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            continue;
+        }
         EffectLayer* el = _sequenceElements.GetVisibleEffectLayer(i);
 
         int startms = 99999999;
