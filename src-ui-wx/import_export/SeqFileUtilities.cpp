@@ -228,8 +228,8 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (_sequenceElements.GetNumberOfTimingElements() > 0) {
         _sequenceElements.GetTimingElement(0)->SetActive(true);
     }
-    MenuItem_File_Save->Enable(true);
     MenuItem_File_SaveAs_Sequence->Enable(true);
+    UpdateSaveCommands();
     MenuItem_File_Close_Sequence->Enable(true);
     MenuItem_File_Export_Video->Enable(true);
     MenuItem_PackageSequence->Enable(true);
@@ -918,7 +918,7 @@ seqmedia::VideoConversionResult xLightsFrame::ShowMediaCompatibilityIssues(const
     topSizer->Add(cmdCtrl, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 12);
 
     auto* note = new wxStaticText(&dlg, wxID_ANY,
-        "xLights' model export dialog can also write this format directly via \"Lossless RGB Video, *.mov\".");
+        "xLights' model export dialog can also write this format directly via \"Video, lossless RGB (.mov)\".");
     note->Wrap(kWrapWidth);
     topSizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 
@@ -1117,11 +1117,11 @@ bool xLightsFrame::CloseSequence()
     if (unsavedChanges && discardChanges) {
         DiscardSequenceChanges(autosaveToKeep);
     } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
-        SaveChangesDialog* dlg = new SaveChangesDialog(this);
-        if (dlg->ShowModal() == wxID_CANCEL) {
+        SaveChangesDialog dlg(this, CurrentSeqXmlFile != nullptr ? ToWXString(CurrentSeqXmlFile->GetFullName()) : wxString());
+        if (dlg.ShowModal() == wxID_CANCEL) {
             return false;
         }
-        if (dlg->GetSaveChanges()) {
+        if (dlg.GetSaveChanges()) {
             // A refused or cancelled save (the file changed on disk, no name
             // chosen, a write error) keeps the sequence open rather than
             // dropping the changes.
@@ -1176,6 +1176,8 @@ bool xLightsFrame::CloseSequence()
     previewPlaying = false;
     playType = 0;
     selectedEffect = nullptr;
+    _selectedEffectTextIncomplete = false;
+    _panelsNeedSaving = false;
     if (CurrentSeqXmlFile) {
         delete CurrentSeqXmlFile;
         CurrentSeqXmlFile = nullptr;
@@ -1190,6 +1192,7 @@ bool xLightsFrame::CloseSequence()
 
     ResetAllPanelDefaultSettings();
     _sequenceElements.Clear();
+    _selectionChangeCount = 0; // the count starts again
     mSavedChangeCount = _sequenceElements.GetChangeCount();
     mLastAutosaveCount = mSavedChangeCount;
 

@@ -1191,6 +1191,99 @@ TEST_CASE("Shape circle lights a ring at the start radius around the centre", "[
     CHECK(fr.same(0, fr, 1));
 }
 
+// Reference circle: one step per degree around each ring, without the effect's
+// table or cache.
+static Pixels SteppedCircle(int w, int h, int xc, int yc, double radius, int thickness) {
+    Pixels px((size_t)w * h, xlBLACK);
+    double t = (double)thickness - 1.0 + 0.75;
+    for (double i = 0; i < t && radius >= 0; i += 0.75, radius -= 0.75) {
+        for (double degrees = 0.0; degrees < 360.0; degrees += 1.0) {
+            double radian = degrees * (M_PI / 180.0);
+            int x = std::round(radius * std::cos(radian)) + xc;
+            int y = std::round(radius * std::sin(radian)) + yc;
+            if (x >= 0 && x < w && y >= 0 && y < h) px[(size_t)y * w + x] = xlRED;
+        }
+    }
+    return px;
+}
+
+TEST_CASE("Shape circle lights the same pixels as stepping around it", "[effects][drawing]") {
+    Fixture f;
+    auto check = [&](int w, int h, int start, int growth, int thickness, int cx, int cy, const std::vector<int>& frames, int lifetime = 100, int endMs = 1000) {
+        INFO("start " << start << " growth " << growth << " thickness " << thickness << " centre " << cx << "," << cy);
+        Frames fr = f.Render("Shape", FixedShape("Circle", start, { { "E_SLIDER_Shape_Thickness", std::to_string(thickness) }, { "E_SLIDER_Shape_Growth", std::to_string(growth) }, { "E_SLIDER_Shape_CentreX", std::to_string(cx) }, { "E_SLIDER_Shape_CentreY", std::to_string(cy) }, { "E_SLIDER_Shape_Lifetime", std::to_string(lifetime) } }),
+                             kRed, w, h, frames, { .endMs = endMs });
+        const float lifetimeFrames = (float)(endMs / 50 - 1) * lifetime / 100.0;
+        const float perFrame = (float)growth / lifetimeFrames;
+        float size = start;
+        for (size_t i = 0; i < fr.f.size(); ++i) {
+            if (i > 0 && i % ((size_t)lifetimeFrames + 1) == 0) size = start; // a new circle
+            INFO("frame " << i << " radius " << size);
+            Pixels want = SteppedCircle(w, h, cx * w / 100, cy * h / 100, size, thickness);
+            size_t wrong = 0;
+            for (size_t p = 0; p < want.size(); ++p) {
+                const bool lit = IsLit(want[p]);
+                wrong += lit != IsLit(fr.f[i][p]) || (lit && want[p] != fr.f[i][p]);
+            }
+            CHECK(wrong == 0);
+            size += perFrame;
+            if (size < 0) size = 0;
+        }
+    };
+    SECTION("every start size") {
+        for (int start = 0; start <= 100; ++start) {
+            for (int thickness : { 1, 2, 5, 21, 25, 100 }) check(210, 210, start, 0, thickness, 50, 50, { 0, 1 });
+        }
+    }
+    SECTION("sizes in between") {
+        for (int growth : { 7, 40, 100, -13, -60 }) {
+            for (int thickness : { 1, 4, 25 }) {
+                check(310, 310, 45, growth, thickness, 50, 50, Range(0, 12));
+                // a circle every 5 frames, so each size comes up three times
+                check(310, 310, 45, growth, thickness, 50, 50, Range(0, 14), 25);
+            }
+        }
+    }
+    SECTION("over the edges") {
+        for (int cx : { 0, 5, 100 }) {
+            for (int cy : { 0, 95, 100 }) check(60, 35, 24, 0, 6, cx, cy, { 0, 1 });
+        }
+        check(8, 5, 90, 0, 3, 50, 50, { 0, 1 });
+        check(8, 5, 20, 0, 100, 50, 50, { 0, 1 });
+    }
+    SECTION("more sizes than are kept") {
+        check(160, 160, 25, 50, 100, 50, 50, Range(0, 229), 100, 12500);
+    }
+}
+
+TEST_CASE("Shape circle follows a thickness that changes while its size stays", "[effects][drawing]") {
+    Fixture f;
+    const Settings s = FixedShape("Circle", 20, { { "E_VALUECURVE_Shape_Thickness", "Active=TRUE|Id=ID_VALUECURVE_Shape_Thickness|Type=Ramp|Min=1.00|Max=100.00|P1=3.00|P2=20.00|RV=TRUE|" } });
+    Frames fr = f.Render("Shape", s, kRed, 50, 50, Range(0, 18));
+    CHECK(fr.lit(0) < fr.lit(9));
+    CHECK(fr.lit(9) < fr.lit(18));
+    for (int p = 0; p <= 18; ++p) {
+        INFO("frame " << p);
+        CHECK(fr.same(p, f.Render("Shape", s, kRed, 50, 50, { p }), 0));
+    }
+}
+
+TEST_CASE("Shape circle on a DMX buffer sets only the colour channels, every frame", "[effects][drawing]") {
+    Fixture f;
+    f.model.reset(f.ctx.AllModels.CreateDefaultModel("DmxMovingHead"));
+    REQUIRE(f.model);
+    auto draw = [&](int size) {
+        return f.Render("Shape", FixedShape("Circle", size, { { "E_SLIDER_Shape_Thickness", "10" }, { "E_SLIDER_Shape_CentreX", "0" }, { "E_SLIDER_Shape_CentreY", "0" } }), kRed, 16, 1, { 0, 1, 2 });
+    };
+    // both circles light the centre, the one pixel a DMX buffer takes its colour from
+    Frames dot = draw(0);
+    Frames circle = draw(3);
+    CHECK(dot.lit(0) > 0);
+    CHECK(circle == dot);
+    CHECK(circle.same(0, circle, 1));
+    CHECK(circle.same(0, circle, 2));
+}
+
 TEST_CASE("Shape every shape draws something distinct in the palette colour", "[effects][drawing]") {
     Fixture f;
     const char* shapes[] = { "Circle", "Ellipse", "Triangle", "Square", "Pentagon", "Hexagon", "Octagon", "Star", "Heart", "Tree", "Snowflake", "Candy Cane", "Crucifix", "Present" };

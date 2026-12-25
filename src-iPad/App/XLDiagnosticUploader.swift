@@ -25,9 +25,9 @@ import UIKit
 //
 // Honors the opt-in toggle exposed via Settings.bundle (UserDefaults
 // key XLSendCrashReports, default true). Toggling off short-circuits
-// kickoff() but does NOT delete already-staged files — they sit
-// indefinitely until either the user turns the toggle back on or
-// reinstalls.
+// kickoff() but does NOT delete already-staged files, other than
+// oversized ones after launch — they sit indefinitely until either
+// the user turns the toggle back on or reinstalls.
 
 @MainActor
 final class XLDiagnosticUploader {
@@ -106,6 +106,7 @@ final class XLDiagnosticUploader {
         // so hold it all until the launch window has closed.
         workQueue.asyncAfter(deadline: .now() + 20) { [weak self] in
             guard let self else { return }
+            self.removeUnusableReportsAsync()
             // A crash record can outlive the sentinel: a fault while
             // backgrounded has already run endCurrentSession(), so staging on
             // the sentinel alone would sit on the report indefinitely.
@@ -114,6 +115,47 @@ final class XLDiagnosticUploader {
             }
             self.pruneStaleDiagnosticsAsync()
             self.kickoff()
+        }
+    }
+
+    // Four full logs zip to a few MB, so one this big has packed earlier reports,
+    // and uploadFile() would read all of it into memory.
+    nonisolated private static func isOversized(_ report: URL) -> Bool {
+        let size = (try? report.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return size > 50 * 1024 * 1024
+    }
+
+    // Oversized reports, and what an interrupted zip left in the temporary folder.
+    nonisolated private func removeUnusableReportsAsync() {
+        workQueue.async {
+            let fm = FileManager.default
+            if let lib = try? fm.url(
+                for: .libraryDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: false
+            ) {
+                let pending = lib
+                    .appendingPathComponent("Logs", isDirectory: true)
+                    .appendingPathComponent("PendingUpload", isDirectory: true)
+                let reports = (try? fm.contentsOfDirectory(
+                    at: pending, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+                for report in reports where Self.isOversized(report) {
+                    try? fm.removeItem(at: report)
+                }
+            }
+
+            let isReport = { (url: URL) in url.lastPathComponent.hasPrefix("xLights-diag-") }
+            let leftovers = (try? fm.contentsOfDirectory(
+                at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+            for item in leftovers {
+                // NSFileCoordinator zips into a CoordinatedZipFile folder of its own.
+                let isZipFolder = item.lastPathComponent.hasPrefix("CoordinatedZipFile")
+                let contents = isZipFolder
+                    ? (try? fm.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)) ?? []
+                    : []
+                if isReport(item) || contents.contains(where: isReport) {
+                    try? fm.removeItem(at: item)
+                }
+            }
         }
     }
 
@@ -187,6 +229,11 @@ final class XLDiagnosticUploader {
             ) else { return }
 
             for entry in entries where entry.pathExtension.lowercased() == "zip" {
+                // This can run before the sweep that follows launch.
+                if Self.isOversized(entry) {
+                    try? fm.removeItem(at: entry)
+                    continue
+                }
                 self.uploadFile(at: entry)
             }
         }

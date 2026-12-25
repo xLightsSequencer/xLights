@@ -9,63 +9,46 @@
  **************************************************************/
 
 #include "CustomTimingDialog.h"
+#include "TimingDialogLayout.h"
 
-//(*InternalHeaders(CustomTimingDialog)
-#include <wx/button.h>
 #include <wx/intl.h>
+#include <wx/panel.h>
+#include <wx/spinctrl.h>
 #include <wx/string.h>
-//*)
 
-//(*IdInit(CustomTimingDialog)
-const long CustomTimingDialog::ID_STATICTEXT1 = wxNewId();
-const long CustomTimingDialog::ID_SPINCTRL_Interval = wxNewId();
-const long CustomTimingDialog::ID_TEXTCTRL_FPS = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(CustomTimingDialog,wxDialog)
-	//(*EventTable(CustomTimingDialog)
-	//*)
-EVT_TEXT(ID_SPINCTRL_Interval, CustomTimingDialog::OnTextChange)
-END_EVENT_TABLE()
-
-CustomTimingDialog::CustomTimingDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-	: init(false)
+CustomTimingDialog::CustomTimingDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size) :
+    wxDialog(parent, id, _("Frame Interval"), pos, size)
 {
-	//(*Initialize(CustomTimingDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    auto* page = new wxPanel(this);
+    auto* interval = new wxPanel(page);
+    SpinCtrl_Interval = new wxSpinCtrl(interval, wxID_ANY, _T("33"), wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 10, 1000, 33);
+    // the longest text it will show, so the window has room for it
+    StaticText_FPS = new wxStaticText(interval, wxID_ANY, wxString::Format(_("%.2f frames per second"), 100.0));
+    auto* sizer = new wxBoxSizer(wxHORIZONTAL);
+    sizer->Add(SpinCtrl_Interval, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    sizer->Add(StaticText_FPS, 0, wxALIGN_CENTER_VERTICAL);
+    interval->SetSizer(sizer);
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 3, 0, 0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Frame interval (msec):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_Interval = new wxSpinCtrl(this, ID_SPINCTRL_Interval, _T("33"), wxDefaultPosition, wxDefaultSize, 0, 10, 1000, 33, _T("ID_SPINCTRL_Interval"));
-	SpinCtrl_Interval->SetValue(_T("33"));
-	FlexGridSizer1->Add(SpinCtrl_Interval, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_FPS = new wxTextCtrl(this, ID_TEXTCTRL_FPS, _("33.30 fps"), wxDefaultPosition, wxDefaultSize, wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_FPS"));
-	FlexGridSizer1->Add(TextCtrl_FPS, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-	init = true;
+    PreferencesLayout layout(page);
+    layout.AddRow(_("Frame interval (ms)"), interval);
+    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("A shorter interval looks smoother but makes larger files.")));
+    layout.Finish();
+    TimingDialogLayout::AddButtons(this, page);
+
+    SpinCtrl_Interval->Bind(wxEVT_TEXT, [this](wxCommandEvent& event) {
+        UpdateFPS();
+        event.Skip();
+    });
+    SpinCtrl_Interval->Bind(wxEVT_SPINCTRL, [this](wxSpinEvent& event) {
+        UpdateFPS();
+        event.Skip();
+    });
     UpdateFPS();
-    SetEscapeId(wxID_CANCEL);
+    SpinCtrl_Interval->SetFocus();
 }
 
 CustomTimingDialog::~CustomTimingDialog()
 {
-	//(*Destroy(CustomTimingDialog)
-	//*)
 }
 
 wxString CustomTimingDialog::GetTiming() const
@@ -84,17 +67,7 @@ void CustomTimingDialog::SetTiming(int value)
     UpdateFPS();
 }
 
-void CustomTimingDialog::OnTextChange(wxCommandEvent& event)
-{
-    UpdateFPS();
-    event.Skip();
-}
-
 void CustomTimingDialog::UpdateFPS()
 {
-    if( init )
-    {
-        int spin_value = SpinCtrl_Interval->GetValue();
-        TextCtrl_FPS->SetValue(wxString::Format("%.2f fps", 1000.0 / spin_value));
-    }
+    StaticText_FPS->SetLabel(wxString::Format(_("%.2f frames per second"), 1000.0 / SpinCtrl_Interval->GetValue()));
 }

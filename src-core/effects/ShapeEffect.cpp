@@ -318,6 +318,50 @@ struct EmojiBaseEntry {
     int pixH = 0;
 };
 
+struct DegreeTrig {
+    double cos[360];
+    double sin[360];
+    DegreeTrig()
+    {
+        for (int d = 0; d < 360; ++d) {
+            // volatile stops the loop being vectorised: a vector cos can round
+            // differently, which moves pixels
+            volatile double degrees = d;
+            double radian = degrees * (M_PI / 180.0);
+            cos[d] = std::cos(radian);
+            sin[d] = std::sin(radian);
+        }
+    }
+};
+
+static const DegreeTrig& GetDegreeTrig()
+{
+    static const DegreeTrig trig;
+    return trig;
+}
+
+// x and y are relative to the circle's centre
+template <typename Plot>
+static void PlotCircle(double radius, int thickness, Plot plot)
+{
+    const DegreeTrig& trig = GetDegreeTrig();
+    double interpolation = 0.75;
+    double t = (double)thickness - 1.0 + interpolation;
+    for (double i = 0; i < t && radius >= 0; i += interpolation) {
+        for (int d = 0; d < 360; ++d) {
+            plot((int)std::round(radius * trig.cos[d]), (int)std::round(radius * trig.sin[d]));
+        }
+        radius -= interpolation;
+    }
+}
+
+// Relative to the circle's centre; x1 is included
+struct CircleRun {
+    int y;
+    int x0;
+    int x1;
+};
+
 class ShapeRenderCache : public EffectRenderCache {
 
 public:
@@ -337,6 +381,7 @@ public:
 
     std::list<ShapeData*> _shapes;
     std::map<EmojiBaseKey, EmojiBaseEntry> _emojiBaseCache;
+    std::map<std::pair<double, int>, std::vector<CircleRun>> _circles; // by radius and thickness
     int _lastColorIdx = 0;
     int _sinceLastTriggered = 0;
     TextFontInfo _font;
@@ -348,6 +393,44 @@ public:
     std::string _filterLabel;
     std::regex _filterRegex;
     bool _useRegex;
+
+    void ReleaseWhenIdle() override { _circles.clear(); }
+
+    // Null when the circle's bounding square has more pixels than the circle has
+    // plots, roughly: working out its runs scans that whole square.
+    const std::vector<CircleRun>* GetCircle(double radius, int thickness)
+    {
+        const double diameter = 2 * std::ceil(radius) + 1;
+        const double plots = 360 / 0.75 * std::min((double)thickness, radius);
+        if (!(diameter * diameter <= plots)) {
+            return nullptr;
+        }
+        auto it = _circles.find({ radius, thickness });
+        if (it != _circles.end()) {
+            return &it->second;
+        }
+        if (_circles.size() >= 200) {
+            _circles.clear();
+        }
+        std::vector<CircleRun>& runs = _circles[{ radius, thickness }];
+        const int r = (int)std::ceil(radius);
+        const int width = 2 * r + 1;
+        std::vector<uint8_t> lit((size_t)width * width);
+        PlotCircle(radius, thickness, [&](int x, int y) { lit[(size_t)(y + r) * width + x + r] = 1; });
+        for (int y = 0; y < width; ++y) {
+            const uint8_t* row = &lit[(size_t)y * width];
+            for (int x = 0; x < width; ++x) {
+                if (row[x]) {
+                    const int x0 = x;
+                    while (x + 1 < width && row[x + 1]) {
+                        ++x;
+                    }
+                    runs.push_back({ y - r, x0 - r, x - r });
+                }
+            }
+        }
+        return &runs;
+    }
 
     void SetFilter(const std::string& filterLabel, bool useRegex)
     {
@@ -801,7 +884,7 @@ void ShapeEffect::Render(Effect *effect, const SettingsMap &SettingsMap, RenderB
             Drawpolygon(buffer, it->_centre.x, it->_centre.y, it->_size, 4, color, thickness, rotation + 45.0);
             break;
         case RENDER_SHAPE_CIRCLE:
-            Drawcircle(buffer, it->_centre.x, it->_centre.y, it->_size, color, thickness);
+            Drawcircle(cache, buffer, it->_centre.x, it->_centre.y, it->_size, color, thickness);
             break;
         case RENDER_SHAPE_STAR:
             Drawstar(buffer, it->_centre.x, it->_centre.y, it->_size, points, color, thickness, rotation);
@@ -861,27 +944,20 @@ void ShapeEffect::Render(Effect *effect, const SettingsMap &SettingsMap, RenderB
     cache->RemoveOld(lifetimeFrames);
 }
 
-void ShapeEffect::Drawcircle(RenderBuffer &buffer, int xc, int yc, double radius, xlColor color, int thickness) const
+void ShapeEffect::Drawcircle(ShapeRenderCache* cache, RenderBuffer& buffer, int xc, int yc, double radius, xlColor color, int thickness) const
 {
-    double interpolation = 0.75;
-    double t = (double)thickness - 1.0 + interpolation;
-    for (double i = 0; i < t; i += interpolation)
-    {
-        if (radius >= 0)
-        {
-            for (double degrees = 0.0; degrees < 360.0; degrees += 1.0)
-            {
-                double radian = degrees * (M_PI / 180.0);
-                int x = std::round(radius * buffer.cos(radian)) + xc;
-                int y = std::round(radius * buffer.sin(radian)) + yc;
-                buffer.SetPixel(x, y, color);
-            }
+    const std::vector<CircleRun>* runs = buffer.IsDmxBuffer() ? nullptr : cache->GetCircle(radius, thickness);
+    if (runs == nullptr) {
+        PlotCircle(radius, thickness, [&](int x, int y) { buffer.SetPixel(x + xc, y + yc, color); });
+        return;
+    }
+    for (const CircleRun& run : *runs) {
+        const int y = run.y + yc;
+        const int x0 = std::max(run.x0 + xc, 0);
+        const int x1 = std::min(run.x1 + xc, buffer.BufferWi - 1);
+        if (y >= 0 && y < buffer.BufferHt && x0 <= x1) {
+            std::fill_n(buffer.GetPixels() + (size_t)y * buffer.BufferWi + x0, x1 - x0 + 1, color);
         }
-        else
-        {
-            break;
-        }
-        radius -= interpolation;
     }
 }
 
