@@ -30,7 +30,9 @@ namespace AuiPerspective
 
     // One "name=value" part. Only sizes above 0 are scaled: -1 means not set. The
     // place and size of a floating pane stay: they are pixels on its own screen, whose
-    // scaling can differ from that of the main window.
+    // scaling can differ from that of the main window. The floating size that a docked or
+    // hidden pane remembers stays too. wxAUI does not scale it when the main window moves,
+    // so one converted at startup, on the primary screen, would be wrong on another.
     inline std::string ScalePart(const std::string& part, long from, long to, bool toolbars)
     {
         const size_t equals = part.find('=');

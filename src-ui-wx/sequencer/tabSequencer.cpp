@@ -99,6 +99,15 @@
 
 #include <log.h>
 
+static wxSize DefaultDisplayElementsSize(const wxWindow* frame)
+{
+    wxSize size = frame->FromDIP(wxSize(750, 1050));
+    // Above 100% it can be too high for the screen
+    size.DecTo(wxDisplay(frame).GetClientArea().GetSize());
+    size.IncTo(wxSize(750, 1050));
+    return size;
+}
+
 void xLightsFrame::CreateSequencer()
 {
     // Lots of logging here as this function hard crashes
@@ -208,10 +217,7 @@ void xLightsFrame::CreateSequencer()
                    .Float().MaximizeButton(true));
     // Hide the panel on start.
     wxAuiPaneInfo & info = m_mgr->GetPane("DisplayElements");
-    wxSize displayElementsSize = FromDIP(wxSize(750, 1050));
-    // Above 100% it can be too high for the screen
-    displayElementsSize.DecTo(wxDisplay(this).GetClientArea().GetSize());
-    displayElementsSize.IncTo(wxSize(750, 1050));
+    wxSize displayElementsSize = DefaultDisplayElementsSize(this);
     info.BestSize(displayElementsSize);
     displayElementsSize.IncTo(displayElementsPanel->GetSize());
     info.FloatingSize(displayElementsSize);
@@ -279,13 +285,18 @@ void xLightsFrame::CreateSequencer()
 #endif
 }
 
-static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+// Replaces the number after the first `key` found from position `from` on.
+static void ReplaceSize(wxString& perspective, const wxString& key, int size, size_t from = 0)
 {
-    const wxString key = wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row);
-    const size_t start = perspective.find(key);
+    const size_t start = perspective.find(key, from);
     if (start == wxString::npos) return;
     const size_t value = start + key.length();
-    perspective.replace(value, perspective.find('|', value) - value, wxString::Format("%d", size));
+    perspective.replace(value, perspective.find_first_of(";|", value) - value, wxString::Format("%d", size));
+}
+
+static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+{
+    ReplaceSize(perspective, wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row), size);
 }
 
 wxString xLightsFrame::DefaultSequencerPerspective() const
@@ -301,6 +312,11 @@ wxString xLightsFrame::DefaultSequencerPerspective() const
     ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, FromDIP(360));
     // Model Preview and House Preview
     ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, FromDIP(250));
+    // Display Elements floats, and ToDisplayScale() does not convert floating sizes
+    const wxSize displayElements = DefaultDisplayElementsSize(this);
+    const size_t pane = perspective.find("name=DisplayElements;");
+    ReplaceSize(perspective, "floatw=", displayElements.x, pane);
+    ReplaceSize(perspective, "floath=", displayElements.y, pane);
     return perspective;
 }
 

@@ -56,6 +56,8 @@ TEST_CASE("AUI perspective scales down", "[aui_perspective]") {
     CHECK(scaled.find("besth=200;minw=200;minh=67;") != std::string::npos);
     CHECK(scaled.find("bestw=-1;") != std::string::npos);
     CHECK(scaled.find("dock_size(1,0,0)=200|") != std::string::npos);
+    // The pane is docked. The size it remembers for floating stays.
+    CHECK(scaled.find("floatw=600;floath=1000;") != std::string::npos);
 }
 
 TEST_CASE("AUI perspective leaves the place and size of floating panes and toolbars alone", "[aui_perspective]") {
