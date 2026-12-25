@@ -323,6 +323,23 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	Connect(ID_LISTCTRL2, wxEVT_COMMAND_LIST_ITEM_ACTIVATED, (wxObjectEventFunction)&ModelGroupPanel::OnListBoxModelsInGroupItemActivated);
 	//*)
 
+    // The panel only scrolls up and down, so everything has to fit the width of the pane.
+    for (wxWindow* w : std::initializer_list<wxWindow*>{ TextCtrl_ModelGroupName, ChoiceModelLayoutType, Choice_DefaultCamera, SizeSpinCtrl, ChoicePreviews }) {
+        w->SetMinSize(FromDIP(wxSize(60, -1)));
+    }
+    ButtonAliases->SetWindowStyleFlag(ButtonAliases->GetWindowStyleFlag() | wxBU_EXACTFIT);
+    ButtonAliases->InvalidateBestSize();
+    FlexGridSizer13->SetCols(1);
+    for (auto* item : FlexGridSizer13->GetChildren()) {
+        item->SetBorder(FromDIP(3));
+    }
+    // Replaces the wider minimum the generated code took from the full size choices.
+    FlexGridSizer8->SetSizeHints(CollapsiblePaneSettingsPane);
+    CollapsiblePaneSettings->InvalidateBestSize();
+
+    ButtonClearFilter->SetMinSize(FromDIP(wxSize(20, -1)));
+    ListBoxAddToModelGroup->SetMinSize(FromDIP(wxSize(65, -1)));
+
     // Overrides the wxSmith-generated Collapse(false) above with the user's
     // last-chosen state, remembered across sessions.
     CollapsiblePaneSettings->Collapse(!GetXLightsConfig()->ReadBool("ModelGroupSettingsPaneExpanded", true));

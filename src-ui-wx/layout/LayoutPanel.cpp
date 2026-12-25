@@ -1027,7 +1027,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     sw->SetSizer(sizer);
     model_grp_panel = new ModelGroupPanel(sw, xlights->AllModels, this);
     sizer->Add( model_grp_panel, 1, wxEXPAND | wxALL, 1 );
-    sw->SetScrollRate(5,5);
+    sw->SetScrollRate(0, FromDIP(5));
     sw->Hide();
 
     spdlog::debug("LayoutPanel model group panel created");
