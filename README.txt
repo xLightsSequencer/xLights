@@ -13,7 +13,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2026.25  December ??, 2026
 
     -enh (ryanbuzzanca)          Layout: a show without models offers its first three steps in the
-                                 preview, and a line above the preview explains the active model tool.
+                                 preview, and a line above the preview explains the active model tool
 
 2026.24  December 24, 2026
 
