@@ -921,7 +921,7 @@
 				<Protocol>GenericSerial</Protocol>
 			</SerialProtocols>
 		</Variant>
-        <Variant Name="ESP32S3_FH4R2" ID="ESP32" Base="ForkInEye:BaseESPixelStickV4Settings">
+        <Variant Name="FH4R2" ID="ESP32" Base="ForkInEye:BaseESPixelStickV4Settings">
             <MaxInputUniverses>12</MaxInputUniverses>
             <MaxPixelPort>4</MaxPixelPort>
             <MaxSerialPort>4</MaxSerialPort>
@@ -947,7 +947,7 @@
 				<Protocol>GenericSerial</Protocol>
 			</SerialProtocols>
 		</Variant>
-        <Variant Name="ESP32S3_SEEED_XAIO" ID="ESP32" Base="ForkInEye:BaseESPixelStickV4Settings">
+        <Variant Name="seed_XIAO" ID="ESP32" Base="ForkInEye:BaseESPixelStickV4Settings">
             <MaxInputUniverses>12</MaxInputUniverses>
             <MaxPixelPort>4</MaxPixelPort>
             <MaxSerialPort>4</MaxSerialPort>
