@@ -29,6 +29,9 @@ curl http://localhost:8000/api/v1/completions -d
 */
 
 class GenericClient : public OpenAIAPI {
+    protected:
+    [[nodiscard]] bool RequiresToken() const override { return false; }
+
     public:
 
 	explicit GenericClient(ServiceManager* frame) :

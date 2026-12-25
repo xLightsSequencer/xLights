@@ -5,8 +5,10 @@
 #ifndef _WIN32
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -23,6 +25,7 @@
 #include "ai/aiBase.h"
 #include "ai/gemini.h"
 #include "support/FakeHttpServer.h"
+#include "support/TempDir.h"
 
 namespace {
 
@@ -378,6 +381,46 @@ TEST_CASE("Gemini generates with and tests the cleaned up image model", "[ai]") 
     auto const bad = g.TestLLM();
     CHECK_FALSE(bad.second);
     CHECK(bad.first.find("no such model") != std::string::npos);
+}
+
+TEST_CASE("Generic client works without an API key", "[ai]") {
+    RegisterCurlLogger();
+    bool const withKey = GENERATE(false, true);
+    FakeHttpServer srv([](const FakeRequest& req) {
+        FakeResponse r;
+        r.body = req.path == "/audio/transcriptions" ? R"({"text":"a","words":[{"word":"a","start":0,"end":1}]})" : OpenAICompletion("hi");
+        return r;
+    });
+    REQUIRE(srv.ok());
+    MemStore store;
+    ServiceManager sm(&store);
+    aiBase* g = GenericClientFor(sm, srv);
+    REQUIRE(g != nullptr);
+    if (!withKey) {
+        g->SetProperty("GenericClient.APIKey", std::string());
+    }
+
+    CHECK(g->CallLLM("hello").second);
+
+    TempDir dir;
+    auto const song = dir.path / "song.mp3";
+    std::ofstream(song, std::ios::binary) << "not audio";
+    auto const track = g->GenerateLyricTrack(song.string());
+    CHECK(track.error.empty());
+    CHECK(track.lyrics.size() == 1);
+
+    std::unique_ptr<aiBase::AIImageGenerator> images(g->createAIImageGenerator());
+    REQUIRE(images != nullptr);
+    images->generateImage("a tree", [](const aiBase::AIImageResult&) {});
+    CHECK(srv.Count("/images/generations") == 1);
+
+    for (auto const& req : srv.Requests()) {
+        INFO(req.path);
+        CHECK((req.headers.find("Authorization:") != std::string::npos) == withKey);
+    }
+
+    // ChatGPT itself still asks for one.
+    CHECK_FALSE(sm.getService("ChatGPT")->GenerateLyricTrack(song.string()).error.empty());
 }
 
 #endif

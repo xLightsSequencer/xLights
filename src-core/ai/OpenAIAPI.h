@@ -33,6 +33,9 @@ protected:
     // them on a worker thread.
     void setEndpoint(const std::string& url, const std::string& key);
 
+    // False if requests may go out without a key, as a local server usually needs none.
+    [[nodiscard]] virtual bool RequiresToken() const { return true; }
+
     // Build a model-picker property: a Choice populated from the cached model
     // list when one is available, otherwise a free-text String so the user can
     // type a model name before the list has been fetched.

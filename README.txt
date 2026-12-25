@@ -141,6 +141,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  sent, so it reported success for an upload that then failed
     -bug (frenchmakers)          AI Speech 2 Lyrics: normal length songs no longer go over OpenAI's upload
                                  limit, and the reason for a failure is shown
+    -bug (dkulp)                 AI Speech 2 Lyrics: words could overlap on the new timing track, and an empty track was
+                                 added without a message when no words were found
+    -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
+    -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
 
 2026.24  December 24, 2026
 

@@ -663,6 +663,16 @@ TEST_CASE("Transcription answers give words or a readable error", "[misc][ai]") 
     // Nothing sung is not an error.
     CHECK(OpenAIAPI::ParseTranscription(200, R"({"text":"","words":[]})").error.empty());
 
+    CHECK(OpenAIAPI::ParseTranscription(200, R"({"words":[]})").error.empty());
+    CHECK(OpenAIAPI::ParseTranscription(200, R"({"text":" ","segments":[]})").error.empty());
+
+    // An empty top-level list does not hide the words in the segments.
+    auto const both = OpenAIAPI::ParseTranscription(200, R"({"text":"a","words":[],"segments":[{"words":[{"word":"a","start":0,"end":1}]}]})");
+    CHECK(both.error.empty());
+    CHECK(both.lyrics.size() == 1);
+
+    CHECK(OpenAIAPI::ParseTranscription(422, R"({"detail":[{"loc":["body","model"],"msg":"Field required"}]})").error == "Field required");
+    CHECK(OpenAIAPI::ParseTranscription(422, R"({"detail":[]})").error.find("422") != std::string::npos);
     CHECK(OpenAIAPI::ParseTranscription(413, R"({"error":{"message":"Maximum content size limit"}})").error == "Maximum content size limit");
     CHECK(OpenAIAPI::ParseTranscription(400, R"({"error":"no such model"})").error == "no such model");
     CHECK(OpenAIAPI::ParseTranscription(422, R"({"detail":"bad format"})").error == "bad format");
@@ -670,10 +680,10 @@ TEST_CASE("Transcription answers give words or a readable error", "[misc][ai]") 
     CHECK(OpenAIAPI::ParseTranscription(502, "<html>").error.find("502") != std::string::npos);
 
     // Text only, as the models without word timestamps answer.
-    for (auto const* body : { R"({"text":"a b"})", R"({"text":"a","segments":[{"text":"a","start":0,"end":1}]})" }) {
+    for (auto const* body : { R"({"text":"a b"})", R"({"text":"a b","words":[]})", R"({"text":"a b","segments":[]})", R"({"text":"a","segments":[{"text":"a","start":0,"end":1}]})" }) {
         auto const none = OpenAIAPI::ParseTranscription(200, body);
         CHECK(none.lyrics.empty());
-        CHECK(none.error.find("whisper-1") != std::string::npos);
+        CHECK(none.error.find("word timestamps") != std::string::npos);
     }
 }
 

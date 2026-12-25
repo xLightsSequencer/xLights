@@ -16,6 +16,7 @@
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -107,9 +108,7 @@ ServiceProperty OpenAIAPI::makeModelProperty(const std::string& id, const std::s
 }
 
 std::pair<std::string, bool> OpenAIAPI::CallLLM(const std::string& prompt) const {
-    std::string bearerToken = token;
-
-    if (bearerToken.empty()) {
+    if (token.empty() && RequiresToken()) {
         return { GetLLMName() + ": Bearer Token is empty", false };
     }
 
@@ -121,9 +120,10 @@ std::pair<std::string, bool> OpenAIAPI::CallLLM(const std::string& prompt) const
 
     std::string const request = "{ \"model\": \"" + model + "\", \"messages\": [ { \"role\": \"user\",\"content\": \"" + JSONSafe(p) + "\" } ] }";
 
-    std::vector<std::pair<std::string, std::string>> customHeaders = {
-        { "Authorization", "Bearer " + bearerToken }
-    };
+    std::vector<std::pair<std::string, std::string>> customHeaders;
+    if (!token.empty()) {
+        customHeaders.push_back({ "Authorization", "Bearer " + token });
+    }
 
     spdlog::debug("{}: {}", GetLLMName(), request);
 
@@ -170,7 +170,7 @@ std::pair<std::string, bool> OpenAIAPI::CallLLM(const std::string& prompt) const
 
 aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt) const {
     aiBase::AIColorPalette ret;
-    if (token.empty()) {
+    if (token.empty() && RequiresToken()) {
         ret.error = "You must set a " + GetLLMName() + " Bearer Token in the Preferences on the Services Panel";
         return ret;
     }
@@ -219,9 +219,10 @@ aiBase::AIColorPalette OpenAIAPI::GenerateColorPalette(const std::string& prompt
 
     std::string const request = "{ \"model\": \"" + model + "\", \"messages\": [ { \"role\": \"user\",\"content\": \"" + JSONSafe(fullprompt) + "\" } ]," + schema + "}";
 
-    std::vector<std::pair<std::string, std::string>> customHeaders = {
-        { "Authorization", "Bearer " + token }
-    };
+    std::vector<std::pair<std::string, std::string>> customHeaders;
+    if (!token.empty()) {
+        customHeaders.push_back({ "Authorization", "Bearer " + token });
+    }
 
     spdlog::debug("{}: {}", GetLLMName(), request);
 
@@ -290,7 +291,7 @@ aiBase::AIImageGenerator* OpenAIAPI::createAIImageGenerator() const {
     // Hand the generator the server's model list so the image dialog can offer
     // a dropdown. GetAvailableModels() uses the cached list when one was already
     // fetched (e.g. from the Services preferences panel), else queries once here.
-    return new OpenAIImageGenerator(base_url, token, image_model, GetAvailableModels(false));
+    return new OpenAIImageGenerator(base_url, token, image_model, GetAvailableModels(false), RequiresToken());
 }
 
 static size_t WriteCallback(void* contents, size_t size, size_t nmemb, std::string* userp) {
@@ -372,11 +373,15 @@ aiBase::AILyricTrack OpenAIAPI::ParseTranscription(long httpCode, const std::str
             if (!root.contains(key)) {
                 continue;
             }
-            auto const& e = root[key];
+            // FastAPI validation errors are { "detail": [ { "msg": "..." } ] }.
+            auto const& value = root[key];
+            auto const& e = value.is_array() && !value.empty() ? value.front() : value;
             if (e.is_string()) {
                 ret.error = e.get<std::string>();
             } else if (e.is_object() && e.contains("message") && e["message"].is_string()) {
                 ret.error = e["message"].get<std::string>();
+            } else if (e.is_object() && e.contains("msg") && e["msg"].is_string()) {
+                ret.error = e["msg"].get<std::string>();
             }
             if (!ret.error.empty()) {
                 return ret;
@@ -400,30 +405,42 @@ aiBase::AILyricTrack OpenAIAPI::ParseTranscription(long httpCode, const std::str
         }
     };
 
-    if (root.contains("words") && root["words"].is_array()) {
+    bool const hasWords = root.contains("words") && root["words"].is_array();
+    bool const hasSegments = root.contains("segments") && root["segments"].is_array();
+    if (hasWords) {
         addWords(root["words"]);
-        if (!ret.lyrics.empty() || root["words"].empty()) {
-            return ret;
-        }
-    } else if (root.contains("segments") && root["segments"].is_array()) {
+    }
+    if (ret.lyrics.empty() && hasSegments) {
         for (auto const& segment : root["segments"]) {
             if (segment.is_object() && segment.contains("words") && segment["words"].is_array()) {
                 addWords(segment["words"]);
             }
         }
-        if (!ret.lyrics.empty() || root["segments"].empty()) {
-            return ret;
-        }
+    }
+    if (!ret.lyrics.empty()) {
+        return ret;
     }
 
-    ret.error = "The model did not return the time of each word. Choose a transcription model that supports word timestamps, such as whisper-1.";
+    // Nothing sung is not an error, but text without word times is.
+    bool nothingSung = false;
+    if (root.contains("text") && root["text"].is_string()) {
+        auto const text = root["text"].get<std::string>();
+        nothingSung = std::all_of(text.begin(), text.end(), [](unsigned char ch) { return std::isspace(ch); });
+    } else {
+        nothingSung = (hasWords || hasSegments) && (!hasWords || root["words"].empty()) && (!hasSegments || root["segments"].empty());
+    }
+    if (nothingSung) {
+        return ret;
+    }
+
+    ret.error = "The model did not return the time of each word. Choose a transcription model that supports word timestamps.";
     return ret;
 }
 
 //https://api.openai.com/v1/audio/transcriptions
 aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath) const {
     AILyricTrack ret;
-    if (token.empty()) {
+    if (token.empty() && RequiresToken()) {
         ret.error = "You must set a " + GetLLMName() + " Bearer Token in the Preferences on the Services Panel";
         return ret;
     }
@@ -467,8 +484,10 @@ aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath)
         curl_mime_data(field, "word", CURL_ZERO_TERMINATED);
 
         struct curl_slist* headerlist = nullptr;
-        std::string authHeader = "Authorization: Bearer " + token;
-        headerlist = curl_slist_append(headerlist, authHeader.c_str());
+        if (!token.empty()) {
+            std::string const authHeader = "Authorization: Bearer " + token;
+            headerlist = curl_slist_append(headerlist, authHeader.c_str());
+        }
 
         std::string full_url = base_url + transcriptions_url;
 
