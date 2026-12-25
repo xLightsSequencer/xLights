@@ -4068,7 +4068,7 @@ void LayoutPanel::AddSelectedToExistingGroups() {
     // Filterable picker - group lists get long. Groups you have already ticked
     // stay visible when you change the filter, so you can search, tick, search
     // again and tick more without losing your earlier choices.
-    CheckboxSelectDialog dlg(this, _("Select existing groups to add selections to"), choices);
+    CheckboxSelectDialog dlg(this, _("Add to Groups"), choices, wxArrayString(), _("Add the selected models to these groups:"));
     OptimiseDialogPosition(&dlg);
 
     std::string selectgroupName;
@@ -4133,7 +4133,8 @@ void LayoutPanel::RemoveSelectedFromExistingGroups() {
                 choices.Add(it);
             }
             // Same filterable picker as the add-to-groups path above.
-            CheckboxSelectDialog dlg(this, _("Select groups to remove model from"), choices);
+            CheckboxSelectDialog dlg(this, _("Remove from Groups"), choices, wxArrayString(),
+                                     wxString::Format(_("Remove \"%s\" from these groups:"), wxString(selectedModel)));
             OptimiseDialogPosition(&dlg);
 
             bool reload = false;

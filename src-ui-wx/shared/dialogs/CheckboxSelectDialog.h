@@ -12,17 +12,14 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
- //(*Headers(CheckboxSelectDialog)
- #include <wx/button.h>
- #include <wx/checklst.h>
- #include <wx/dialog.h>
- #include <wx/sizer.h>
- //*)
-
+#include <wx/checklst.h>
+#include <wx/dialog.h>
 #include <wx/srchctrl.h>
 #include <wx/timer.h>
 
 #include <set>
+
+class wxStaticText;
 
 class CheckboxSelectDialog: public wxDialog
 {
@@ -30,23 +27,14 @@ class CheckboxSelectDialog: public wxDialog
 
 	public:
 
-        CheckboxSelectDialog(wxWindow* parent, const wxString &title, const wxArrayString& items, const wxArrayString& itemsSelected = wxArrayString(), const wxString& header = wxEmptyString, const wxString& headerBold = wxEmptyString, wxWindowID id = wxID_ANY, const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize);
+        // A question belongs in header, which wraps; the title bar cuts it.
+        CheckboxSelectDialog(wxWindow* parent, const wxString &title, const wxArrayString& items, const wxArrayString& itemsSelected = wxArrayString(), const wxString& header = wxEmptyString);
 		virtual ~CheckboxSelectDialog();
         wxArrayString GetSelectedItems() const;
 
-		//(*Declarations(CheckboxSelectDialog)
-		wxButton* Button_Cancel;
-		wxButton* Button_Ok;
 		wxCheckListBox* CheckListBox_Items;
-		//*)
 
 	protected:
-
-		//(*Identifiers(CheckboxSelectDialog)
-		static const wxWindowID ID_CHECKLISTBOXITEMS;
-		static const wxWindowID ID_BUTTONOK;
-		static const wxWindowID ID_BUTTONCANCEL;
-		//*)
 
 		static const long ID_MCU_SELECTALL;
 		static const long ID_MCU_SELECTNONE;
@@ -56,11 +44,9 @@ class CheckboxSelectDialog: public wxDialog
 
 	private:
 
-		//(*Handlers(CheckboxSelectDialog)
 		void OnButton_CancelClick(wxCommandEvent& event);
 		void OnButton_OkClick(wxCommandEvent& event);
 		void OnCheckListBox_ItemsToggled(wxCommandEvent& event);
-		//*)
 
 		void OnListRClick(wxContextMenuEvent& event);
 		void OnPopup(wxCommandEvent &event);
@@ -79,13 +65,12 @@ class CheckboxSelectDialog: public wxDialog
 		bool MatchesFilter(const wxString& item) const;
 
 		wxSearchCtrl* _filterCtrl = nullptr;
+		wxStaticText* _countText = nullptr;
 		wxTimer _filterTimer;
 		wxString _filter;
 		wxFilterQuery _filterQuery;
 		wxArrayString _allItems;
 		std::set<wxString> _checked;
-
-		DECLARE_EVENT_TABLE()
 };
 
 // Filterable single-choice model picker (a search box above a single-select

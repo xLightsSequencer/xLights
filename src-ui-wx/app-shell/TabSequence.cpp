@@ -735,6 +735,7 @@ void xLightsFrame::LoadEffectsFile()
     LoadModels(modelsNode, modelGroupsNode, viewObjectsNode);
 
     mSequencerInitialize = false;
+    _sequencerArranged = false;
 
     // load the perspectives
     CheckForAndCreateDefaultPerpective();

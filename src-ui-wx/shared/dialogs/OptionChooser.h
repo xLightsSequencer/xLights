@@ -10,40 +10,24 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(OptionChooser)
 #include <wx/dialog.h>
-#include <wx/listbox.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
+
+class wxListBox;
+class wxStaticText;
 
 class OptionChooser: public wxDialog
 {
 	public:
 
-		OptionChooser(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+		OptionChooser(wxWindow* parent);
 		virtual ~OptionChooser();
 
 		void SetInstructionText(const wxString& text);
 		void SetOptions(const wxArrayString& options);
 		void GetSelectedOptions(wxArrayString& options);
 
-		//(*Declarations(OptionChooser)
-		wxListBox* ListBox_Options;
-		wxStaticText* StaticText_Option_Select;
-		//*)
-
-	protected:
-
-		//(*Identifiers(OptionChooser)
-		static const long ID_STATICTEXT_Option_Select;
-		static const long ID_LISTBOX_Options;
-		//*)
-
 	private:
 
-		//(*Handlers(OptionChooser)
-		//*)
-
-		DECLARE_EVENT_TABLE()
+		wxListBox* ListBox_Options;
+		wxStaticText* StaticText_Option_Select;
 };

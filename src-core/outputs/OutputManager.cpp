@@ -729,8 +729,11 @@ void OutputManager::AddController(Controller* controller, int pos)
         }
     }
 
-    // Make sure global FPP proxy has been set
+    // Make sure global FPP proxy and Force Local IP have been set
     controller->SetGlobalFPPProxy(_globalFPPProxy);
+    if (auto* eth = dynamic_cast<ControllerEthernet*>(controller)) {
+        eth->SetGlobalForceLocalIP(_globalForceLocalIP);
+    }
 
     if (pos < 0 || (size_t)pos > _controllers.size()) {
         _controllers.push_back(controller);
