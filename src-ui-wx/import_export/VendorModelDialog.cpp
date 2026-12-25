@@ -628,6 +628,7 @@ VendorModelDialog::~VendorModelDialog()
 
     // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
     _treeRebuilding = true;
+    TreeCtrl_Navigator->ClearFocusedItem();
     TreeCtrl_Navigator->DeleteAllItems();
 
     for (const auto& it : _vendors) {
