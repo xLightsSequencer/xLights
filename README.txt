@@ -12,6 +12,46 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
+                                 have clear titles and wording, fit small screens and follow the display scaling
+    -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
+                                 without saying so. It now asks first, and Delete is no longer the choice Enter makes
+    -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
+                                 could not be made smaller than 1000 by 800
+    -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
+    -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
+                                 in a form below the list. Save keeps the changes and Cancel drops them
+    -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
+                                 that fit every screen scaling and small screens. The palette follows light and dark mode, and
+                                 one click runs a command
+    -bug (ryanbuzzanca)          Key bindings: clearing the shortcut of Add a timing mark set every shortcut back to its default
+    -bug (ryanbuzzanca)          Key bindings: a changed or cleared default shortcut, such as F10 for a backup, came back when
+                                 xLights started again
+    -bug (ryanbuzzanca)          Key bindings: Page Down came back as P, and Control on a Mac was lost from effect setting
+                                 shortcuts, when xLights started again
+    -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
+    -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
+                                 windows are clearer: they say how to use them, show only the settings that apply, and fit
+                                 small and high resolution screens
+    -bug (ryanbuzzanca)          Color Curve: Escape, Enter and Tab did nothing, a new color stop was always black,
+                                 undoing a drag turned the color black, and Blend Mode did not follow a loaded curve
+    -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded curve did
+                                 not show its timing track, label filter or audio track, and Reverse and Flip stayed on
+                                 when Cycles of a Custom curve went above 1
+    -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
+                                 picked when the new color was left alone
+    -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
+    -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
+                                 failed
+    -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
+                                 All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
+                                 is missing
+    -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset and invert, and could stop early
+    -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
+    -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
+    -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
                                  that says what is missing, and layouts that fit small screens and high display scaling
     -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file
@@ -20,6 +60,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
+
 
 2026.24  December 24, 2026
 

@@ -1117,11 +1117,11 @@ bool xLightsFrame::CloseSequence()
     if (unsavedChanges && discardChanges) {
         DiscardSequenceChanges(autosaveToKeep);
     } else if (unsavedChanges && !_renderMode && !_checkSequenceMode) {
-        SaveChangesDialog* dlg = new SaveChangesDialog(this);
-        if (dlg->ShowModal() == wxID_CANCEL) {
+        SaveChangesDialog dlg(this, CurrentSeqXmlFile != nullptr ? ToWXString(CurrentSeqXmlFile->GetFullName()) : wxString());
+        if (dlg.ShowModal() == wxID_CANCEL) {
             return false;
         }
-        if (dlg->GetSaveChanges()) {
+        if (dlg.GetSaveChanges()) {
             // A refused or cancelled save (the file changed on disk, no name
             // chosen, a write error) keeps the sequence open rather than
             // dropping the changes.

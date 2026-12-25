@@ -625,6 +625,7 @@
     </ClCompile>
     <ClCompile Include="..\src-ui-wx\shared\dialogs\CheckboxSelectDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\app-shell\EmailDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\shared\controls\DialogParts.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\utils\ValueCurveRendering.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\ValueCurvesPanel.cpp" />
@@ -2564,6 +2565,7 @@
       <Filter>Outputs</Filter>
     </ClInclude>
     <ClInclude Include="..\src-ui-wx\app-shell\EmailDialog.h" />
+    <ClInclude Include="..\src-ui-wx\shared\controls\DialogParts.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\ValueCurveRendering.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\ValueCurvesPanel.h" />

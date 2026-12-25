@@ -123,7 +123,7 @@ std::list<std::string> PythonRunner::PromptMultiSelection(std::list<std::string>
     }
 
     // pre-select all items, as the Lua version does
-    CheckboxSelectDialog dlg(_frame, message, itemList, itemList);
+    CheckboxSelectDialog dlg(_frame, _("Select Items"), itemList, itemList, message);
 
     std::list<std::string> result;
     if (dlg.ShowModal() == wxID_OK) {
