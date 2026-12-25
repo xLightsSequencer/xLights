@@ -133,6 +133,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
     -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
                                  with another scaling, or when a saved layout or perspective is from one
+    -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so

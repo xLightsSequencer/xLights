@@ -224,11 +224,12 @@ public:
             wxCLIP_CHILDREN | wxCLOSE_BOX);
         // Prevent floating panels from being resized smaller than a usable area.
         frame->SetMinClientSize(frame->FromDIP(wxSize(300, kFloatingFrameMinHeight)));
-        // The size the pane remembers can be from a larger screen. The base class
-        // applies it to the frame right after this.
-        const int display = wxDisplay::GetFromPoint(p.floating_pos);
-        const wxRect screen = (display == wxNOT_FOUND ? wxDisplay(parent) : wxDisplay(display)).GetClientArea();
-        GetPane(p.window).floating_size.DecTo(screen.GetSize());
+        // The size the pane remembers can be from a larger screen. The base class applies
+        // it to the frame right after this: the client size if the user resized the pane.
+        const wxSize screen = wxDisplay(frame).GetClientArea().GetSize();
+        wxAuiPaneInfo& pane = GetPane(p.window);
+        pane.floating_size.DecTo(screen);
+        pane.floating_client_size.DecTo(frame->WindowToClientSize(screen));
         return frame;
     }
 
