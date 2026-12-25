@@ -79,7 +79,12 @@ EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLaye
     ValidateWindow();
     // A corrected time is checked by OK, before the box loses focus.
     Bind(wxEVT_TEXT, [this](wxCommandEvent& event) {
-        FindWindow(wxID_OK)->Enable();
+        if (!FindWindow(wxID_OK)->IsEnabled()) {
+            FindWindow(wxID_OK)->Enable();
+            StaticText_Status->SetForegroundColour(wxNullColour);
+            StaticText_Status->SetLabel(_("OK checks the new time."));
+            StaticText_Status->Refresh();
+        }
         event.Skip();
     });
     SpinCtrl_StartTime->SetFocus();

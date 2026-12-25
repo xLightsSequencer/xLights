@@ -23,10 +23,15 @@ class EffectLayer;
 class StepSpinCtrl : public wxSpinCtrl
 {
     int _step = 1;
+    int _value = 0; // as last accepted
     wxWindow* _parent;
 
     void OnKillFocus(wxFocusEvent& event)
     {
+        long value = 0;
+        if (!GetTextValue().ToLong(&value)) {
+            SetValue(_value); // Windows would take the lowest value
+        }
         wxPostEvent(_parent, event);
         event.Skip();
     }
@@ -57,6 +62,7 @@ public:
         const int oldValue = GetValue();
         const int v = std::clamp((value + _step / 2) / _step * _step, GetMin(), GetMax());
         wxSpinCtrl::SetValue(v);
+        _value = v;
 
         if (v != oldValue) {
             wxSpinEvent event(wxEVT_SPINCTRL, GetId());
@@ -66,11 +72,12 @@ public:
         }
     }
 
-    // Takes over typed text. On macOS GetValue only sees it once the box loses focus.
+    // Takes over typed text, or goes back to the last value when it is not a number.
+    // On macOS GetValue only sees the text once the box loses focus.
     void CommitText()
     {
         long value = 0;
-        SetValue(GetTextValue().ToLong(&value) ? (int)std::clamp<long>(value, GetMin(), GetMax()) : GetValue());
+        SetValue(GetTextValue().ToLong(&value) ? (int)std::clamp<long>(value, GetMin(), GetMax()) : _value);
     }
 };
 
