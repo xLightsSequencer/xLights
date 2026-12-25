@@ -1638,7 +1638,7 @@ static std::string PerspectiveContent(pugi::xml_node perspective)
     return content;
 }
 
-bool xLightsFrame::SavePerspectives()
+bool xLightsFrame::SavePerspectives(const std::string& replaceable)
 {
     if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
         UpdateLayoutSave();
@@ -1669,6 +1669,7 @@ bool xLightsFrame::SavePerspectives()
 
     const bool changedByOthers = guard.HasChangedOnDisk(realPath);
     bool saved = false;
+    std::string own;
     if (root) {
         pugi::xml_node myList = mine.document_element();
         pugi::xml_node list = root.child("perspectives");
@@ -1687,7 +1688,7 @@ bool xLightsFrame::SavePerspectives()
                 pugi::xml_document base;
                 base.load_string(guard.RecordedText(realPath).value_or("").c_str());
                 const pugi::xml_node before = FindPerspective(base.child("xrgb").child("perspectives"), LayoutObjectId::Read(theirs), theirs.attribute("name").as_string());
-                if (content != PerspectiveContent(my) && !_replaceablePerspectives.contains(content) && (!before || content != PerspectiveContent(before))) {
+                if (content != PerspectiveContent(my) && content != replaceable && !_ownSavedPerspectives.contains(content) && (!before || content != PerspectiveContent(before))) {
                     wxMessageDialog ask(this,
                                         wxString::Format(_("Someone else saved the perspective \"%s\" in this show folder since you opened it. "
                                                            "Replace theirs with yours?\n\n"
@@ -1700,15 +1701,14 @@ bool xLightsFrame::SavePerspectives()
                         return false;
                     }
                     // The file may have changed again while the question was open.
-                    _replaceablePerspectives.insert(content);
-                    return SavePerspectives();
+                    return SavePerspectives(content);
                 }
                 list.insert_copy_before(my, theirs);
                 list.remove_child(theirs);
             } else {
                 list.append_copy(my);
             }
-            _replaceablePerspectives.insert(PerspectiveContent(my));
+            own = PerspectiveContent(my);
         }
 
         std::ostringstream out;
@@ -1720,6 +1720,9 @@ bool xLightsFrame::SavePerspectives()
         DisplayError("Unable to save the perspective to " + realPath, this);
         UpdateLayoutSave();
         return false;
+    }
+    if (!own.empty()) {
+        _ownSavedPerspectives.insert(own);
     }
 
     const std::string autosave = ShowAutosave::LayoutAutosavePath(CurrentDir.ToStdString(), XLIGHTS_RGBEFFECTS_FILE);

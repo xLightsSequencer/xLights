@@ -482,7 +482,8 @@ public:
 	bool SaveEffectsFile(bool backup = false);
     // Writes the perspectives into the layout file and leaves the rest of the
     // file, and any other unsaved layout changes, as they are.
-    bool SavePerspectives();
+    // replaceable: someone else's version that the user agreed to replace.
+    bool SavePerspectives(const std::string& replaceable = {});
     void SavePresetsFile(bool backup = false);
     // Saves the shared show files (layout, controllers, presets). When someone
     // else changed one on disk since it was loaded or last saved here, asks
@@ -2004,9 +2005,8 @@ public:
     // UnsavedRgbEffectsChanges.Generation() while perspectives are the only unsaved layout change.
     uint64_t _perspectivesOnlyGeneration = 0;
     void MarkPerspectivesUnsaved(const std::string& reason = "perspective changed");
-    // Perspectives in a layout file changed by someone else that are ours or
-    // that the user agreed to replace.
-    std::set<std::string> _replaceablePerspectives;
+    // Perspectives that were saved here into a layout file changed by someone else.
+    std::set<std::string> _ownSavedPerspectives;
     void SaveCurrentPerspective();
     wxString _defaultSequencerPerspective;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
