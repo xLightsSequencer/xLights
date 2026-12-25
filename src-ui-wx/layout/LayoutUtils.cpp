@@ -18,6 +18,8 @@
 #include <wx/artprov.h>
 #include <wx/imaglist.h>
 #include <wx/bitmap.h>
+#include <wx/dataview.h>
+#include <wx/treelist.h>
 
 namespace LayoutUtils
 {
@@ -114,5 +116,38 @@ namespace LayoutUtils
             return Icon_Window;
         }
         return Icon_File;
+    }
+
+    std::vector<wxString> GetTreeRowsInView(wxTreeListCtrl* tree) {
+        const wxDataViewCtrl* view = tree->GetDataView();
+        const wxDataViewModel* model = view->GetModel();
+        wxDataViewItem last;
+        wxDataViewColumn* col = nullptr;
+        view->HitTest(wxPoint(5, view->GetClientSize().GetHeight() - 5), last, col);
+
+        std::vector<wxString> names;
+        for (wxDataViewItem item : { view->GetTopItem(), last }) {
+            if (!item.IsOk()) continue;
+            while (model->GetParent(item).IsOk()) {
+                item = model->GetParent(item);
+            }
+            wxVariant value;
+            model->GetValue(value, item, 0);
+            wxDataViewIconText text;
+            text << value;
+            names.push_back(text.GetText());
+        }
+        return names;
+    }
+
+    void ShowTreeRows(wxTreeListCtrl* tree, const std::vector<wxString>& names) {
+        for (const auto& name : names) {
+            for (wxTreeListItem item = tree->GetFirstChild(tree->GetRootItem()); item.IsOk(); item = tree->GetNextSibling(item)) {
+                if (tree->GetItemText(item) == name) {
+                    tree->EnsureVisible(item);
+                    break;
+                }
+            }
+        }
     }
 }
