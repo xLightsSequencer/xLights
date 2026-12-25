@@ -206,18 +206,16 @@ void ShowFolderSearchDialog::OnListCtrl_FoldersItemSelect(wxListEvent& event)
 
 void ShowFolderSearchDialog::OnButtonTempClick(wxCommandEvent& event)
 {
-    if (!_selectedFolder.empty()) {
-        _xLights->SetDir(_selectedFolder, false);
+    if (_xLights->SwitchToShowFolder(_selectedFolder, false)) {
+        EndDialog(0);
     }
-    EndDialog(0);
 }
 
 void ShowFolderSearchDialog::OnButtonPermanentClick(wxCommandEvent& event)
 {
-    if (!_selectedFolder.empty()) {
-        _xLights->SetDir(_selectedFolder, true);
+    if (_xLights->SwitchToShowFolder(_selectedFolder, true)) {
+        EndDialog(0);
     }
-    EndDialog(0);
 }
 
 void ShowFolderSearchDialog::OnButtonOpenClick(wxCommandEvent& event) {
