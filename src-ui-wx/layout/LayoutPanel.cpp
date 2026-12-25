@@ -1238,7 +1238,8 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
         event.Skip();
         FitTreeColumns(tree);
     });
-    // The control scales the widths of its columns itself.
+#ifdef wxHAS_GENERIC_DATAVIEWCTRL
+    // Only the generic control (Windows) scales its column widths itself.
     tree->Bind(wxEVT_DPI_CHANGED, [this, tree](wxDPIChangedEvent& event) {
         event.Skip();
         TreeColumnWidths& widths = TreeWidths(tree);
@@ -1248,6 +1249,7 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
         }
         FitTreeColumns(tree);
     });
+#endif
 
     return tree;
 }
