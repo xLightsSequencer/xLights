@@ -1636,16 +1636,14 @@ static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id
 }
 
 // What the user would lose; ids and the format version do not count.
-std::string xLightsFrame::PerspectiveContent(pugi::xml_node perspective) const
+static std::string PerspectiveContent(pugi::xml_node perspective)
 {
-    Perspective p;
-    ReadPerspectiveViewSettings(perspective, p);
     std::string content;
-    for (const char* attr : { "name", "settings", "iconSize" }) {
+    for (const char* attr : { "name", "settings", "gridSpacing", "gridSpacingDIP", "iconSize" }) {
         content += perspective.attribute(attr).as_string();
         content += '\n';
     }
-    return content + std::to_string(PerspectiveGridSpacing(p));
+    return content;
 }
 
 bool xLightsFrame::SavePerspectives(const std::string& replaceable)

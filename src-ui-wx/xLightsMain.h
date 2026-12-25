@@ -467,8 +467,8 @@ public:
         std::string settings;
         std::string version;
         int gridSpacing = 0;
-        // As 2026.24 and older saved it, in pixels of the screen it was saved on.
-        // Written back as it is until the size is changed here.
+        // As 2026.24 and older saved it, in pixels of the screen it was saved on; gridSpacing is
+        // then 0. Written back as it is while it still gives the size in use.
         int gridSpacingPixels = 0;
         int iconSize = 0;
         // Permanent layout record id (utils/LayoutObjectId.h). A new
@@ -478,9 +478,8 @@ public:
 
     static void ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p);
     int PerspectiveGridSpacing(const Perspective& p) const;
-    std::string PerspectiveContent(pugi::xml_node perspective) const;
     void CapturePerspectiveViewSettings(Perspective& p) const;
-    void ApplyPerspectiveViewSettings(Perspective& p);
+    void ApplyPerspectiveViewSettings(const Perspective& p);
     void ViewSizePreferencesChanged();
 
     struct PerspectiveId {
