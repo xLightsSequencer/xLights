@@ -8442,7 +8442,7 @@ void EffectsGrid::Draw() {
     if (mSequenceElements) {
         float factor = translateToBacking(1.0);
         int toffset;
-        float fontSize = ComputeFontSize(toffset, factor, FromDIP(100) / 100.0) * factor;
+        const int fontSize = (int)(ComputeFontSize(toffset, factor, FromDIP(100) / 100.0) * factor); // whole, to match curFontSize
         if (curFontSize != fontSize) {
             if (fontTexture) {
                 delete fontTexture;
