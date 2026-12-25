@@ -105,6 +105,8 @@ class FPP : public BaseController
     std::list<std::string> messages;
     std::list<std::string> faileduploads;
     int defaultConnectTimeout = 2000;
+    // The longest one file upload to an ESPixelStick or an older FPP may take.
+    int uploadTimeoutMs = 5 * 60 * 1000;
 
     // A request that gets no answer (HTTP code 0), or a 502-504 from FPP's web
     // server while fppd is down, is sent again after each of these waits.
@@ -302,7 +304,8 @@ private:
     bool uploadFile(const std::string &filename,
                     const std::string &file,
                     bool forceStore = false,
-                    bool deleteFile = false); // deleteFile: remove file once it is no longer needed
+                    bool deleteFile = false, // deleteFile: remove file once it is no longer needed
+                    int transportRetry = 0); // counts the attempts of an ESPixelStick upload that got no answer
     enum class ClockResult { Upload, Unreachable, Cancelled };
     void SendClockToESPixelStick(std::function<void(ClockResult)>&& done, size_t attempt = 0);
     bool uploadFileV7(const std::string &filename,

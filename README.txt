@@ -12,6 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (jkriegshauser)         FPP Connect: an ESPixelStick that was busy when the dialog opened is no
+                                 longer listed with nothing known about it (no description, FSEQ sent
+                                 uncompressed), and an upload to one that gets no answer is sent again.
+                                 One found only by its ping is asked what files it takes
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
                                  have clear titles and wording, fit small screens and follow the display scaling

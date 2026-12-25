@@ -144,8 +144,22 @@ public:
     virtual ~Discovery();
     void Close(bool wait);
 
-    // parallel HTTP requests
-    void AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback);
+    // parallel HTTP requests; delayMs holds the request back that long before it starts
+    void AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback, int delayMs = 0);
+    // Sends a request that got no answer once more, delayMs from now, and keeps discovery
+    // going long enough for its answer.
+    void RetryCurl(const std::string &host, const std::string &url, int delayMs, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback);
+    // A host that has answered something during this discovery, an HTTP request or a ping, is
+    // there: a request to it that got no answer is worth sending again.
+    void MarkHostAlive(const std::string &host);
+    bool IsHostAlive(const std::string &host) const { return aliveHosts.count(host) != 0; }
+    // Runs fn once the host has answered something; at once if it already has.
+    void WhenHostAlive(const std::string &host, std::function<void()>&& fn);
+    // Holds fn back until FinishDeferred(host) is called, or until waitMs from now if it has
+    // not been called by then. For a request that should wait for another one's answer
+    // without depending on that answer ever coming.
+    void Defer(const std::string &host, int waitMs, std::function<void()>&& fn);
+    void FinishDeferred(const std::string &host);
 
     // various protocols that use broadcast or multicast requests
     void AddBroadcast(int port, std::function<void(uint8_t *buffer, int len, const std::string &fromIP)>&& callback);
@@ -214,6 +228,17 @@ private:
     DiscoveryDelegate *_delegate;
 
     std::map<std::string, CurlData*> https;
+    std::set<std::string> aliveHosts;
+    std::map<std::string, std::vector<std::function<void()>>> whenAlive;
+    struct Deferred {
+        std::string host;
+        uint64_t dueMs;
+        std::function<void()> fn;
+    };
+    std::list<Deferred> deferred;
+    std::set<std::string> deferredDone; // hosts FinishDeferred has been called for
+    // Runs what is due (every entry of host when one is given). True if anything ran.
+    bool RunDeferred(uint64_t nowMs, const std::string *host);
     std::list<DatagramData *> datagrams;
     std::list<BonjourData *> bonjours;
     std::vector<DiscoveredData*> results;
