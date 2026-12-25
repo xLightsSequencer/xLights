@@ -45,6 +45,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+    -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
+                                 All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
+                                 is missing
+    -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset and invert, and could stop early
+    -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
+    -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
+    -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
 
 
 2026.24  December 24, 2026

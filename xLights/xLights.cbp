@@ -1917,7 +1917,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/BulkEditSliderDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/CharMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ColoursPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ConvertDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" />
@@ -1958,7 +1957,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ModelGroupPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ModelRemap.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/MovingHeadPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/MultiControllerUploadDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/NewTimingDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/NodeSelectGrid.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/NoteImportDialog.wxs" />
@@ -1969,7 +1967,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/PixelTestDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PositionZoneDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PreviewPane.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/RemapDMXChannelsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RenameTextDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RenderProgressDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ResizeImageDialog.wxs" />
@@ -2069,7 +2066,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/BulkEditSliderDialog.wxs" src="../src-ui-wx/sequencer/BulkEditSliderDialog.cpp" hdr="../src-ui-wx/sequencer/BulkEditSliderDialog.h" fwddecl="0" i18n="1" name="BulkEditSliderDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ChannelLayoutDialog.wxs" src="../src-ui-wx/model/ChannelLayoutDialog.cpp" hdr="../src-ui-wx/model/ChannelLayoutDialog.h" fwddecl="0" i18n="1" name="ChannelLayoutDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/CharMapDialog.wxs" src="../src-ui-wx/effects/CharMapDialog.cpp" hdr="../src-ui-wx/effects/CharMapDialog.h" fwddecl="0" i18n="1" name="CharMapDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerConnectionDialog.wxs" src="../src-ui-wx/setup/ControllerConnectionDialog.cpp" hdr="../src-ui-wx/setup/ControllerConnectionDialog.h" fwddecl="0" i18n="1" name="ControllerConnectionDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" src="../src-ui-wx/setup/ControllerModelDialog.cpp" hdr="../src-ui-wx/setup/ControllerModelDialog.h" fwddecl="0" i18n="1" name="ControllerModelDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertDialog.wxs" src="../src-ui-wx/import_export/ConvertDialog.cpp" hdr="../src-ui-wx/import_export/ConvertDialog.h" fwddecl="0" i18n="1" name="ConvertDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/ConvertLogDialog.wxs" src="../src-ui-wx/import_export/ConvertLogDialog.cpp" hdr="../src-ui-wx/import_export/ConvertLogDialog.h" fwddecl="0" i18n="1" name="ConvertLogDialog" language="CPP" />
@@ -2093,7 +2089,6 @@
 							<wxDialog wxs="../src-ui-wx/wxsmith/MatrixFaceDownloadDialog.wxs" src="../src-ui-wx/model/MatrixFaceDownloadDialog.cpp" hdr="../src-ui-wx/model/MatrixFaceDownloadDialog.h" fwddecl="0" i18n="1" name="MatrixFaceDownloadDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ModelChainDialog.wxs" src="../src-ui-wx/model/ModelChainDialog.cpp" hdr="../src-ui-wx/model/ModelChainDialog.h" fwddecl="0" i18n="1" name="ModelChainDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ModelDimmingCurveDialog.wxs" src="../src-ui-wx/model/ModelDimmingCurveDialog.cpp" hdr="../src-ui-wx/model/ModelDimmingCurveDialog.h" fwddecl="0" i18n="1" name="ModelDimmingCurveDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/MultiControllerUploadDialog.wxs" src="../src-ui-wx/setup/MultiControllerUploadDialog.cpp" hdr="../src-ui-wx/setup/MultiControllerUploadDialog.h" fwddecl="0" i18n="1" name="MultiControllerUploadDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/NewTimingDialog.wxs" src="../src-ui-wx/sequencer/NewTimingDialog.cpp" hdr="../src-ui-wx/sequencer/NewTimingDialog.h" fwddecl="0" i18n="1" name="NewTimingDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/NodeSelectGrid.wxs" src="../src-ui-wx/model/NodeSelectGrid.cpp" hdr="../src-ui-wx/model/NodeSelectGrid.h" fwddecl="0" i18n="1" name="NodeSelectGrid" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/NoteImportDialog.wxs" src="../src-ui-wx/sequencer/NoteImportDialog.cpp" hdr="../src-ui-wx/sequencer/NoteImportDialog.h" fwddecl="0" i18n="1" name="NoteImportDialog" language="CPP" />
@@ -2102,7 +2097,6 @@
 					<wxDialog wxs="../src-ui-wx/wxsmith/PixelTestDialog.wxs" src="../src-ui-wx/setup/PixelTestDialog.cpp" hdr="../src-ui-wx/setup/PixelTestDialog.h" fwddecl="0" i18n="1" name="PixelTestDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/PositionZoneDialog.wxs" src="../src-ui-wx/modelproperties/adapters/PositionZoneDialog.cpp" hdr="../src-ui-wx/modelproperties/adapters/PositionZoneDialog.h" fwddecl="0" i18n="1" name="PositionZoneDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/PreviewPane.wxs" src="../src-ui-wx/layout/PreviewPane.cpp" hdr="../src-ui-wx/layout/PreviewPane.h" fwddecl="0" i18n="1" name="PreviewPane" language="CPP" />
-							<wxDialog wxs="../src-ui-wx/wxsmith/RemapDMXChannelsDialog.wxs" src="../src-ui-wx/setup/RemapDMXChannelsDialog.cpp" hdr="../src-ui-wx/setup/RemapDMXChannelsDialog.h" fwddecl="0" i18n="1" name="RemapDMXChannelsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RenameTextDialog.wxs" src="../src-ui-wx/sequencer/RenameTextDialog.cpp" hdr="../src-ui-wx/sequencer/RenameTextDialog.h" fwddecl="0" i18n="1" name="RenameTextDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RenderProgressDialog.wxs" src="../src-ui-wx/diagnostics/RenderProgressDialog.cpp" hdr="../src-ui-wx/diagnostics/RenderProgressDialog.h" fwddecl="1" i18n="1" name="RenderProgressDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/ResizeImageDialog.wxs" src="../src-ui-wx/media/ResizeImageDialog.cpp" hdr="../src-ui-wx/media/ResizeImageDialog.h" fwddecl="0" i18n="1" name="ResizeImageDialog" language="CPP" />
