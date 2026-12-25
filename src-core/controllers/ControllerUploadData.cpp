@@ -2136,8 +2136,9 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         for (const auto& it : _pixelPorts) {
             for (const auto& it2 : it.second->GetModels()) {
                 if (it2->GetSmartRemote() != 0) {
-                    res += fmt::format("ERR: Port {} has model {} with smart remote set ... but this controller does not support smart remotes.\n",
-                        it.second->GetPort(), it2->GetName());
+                    const std::string message = fmt::format("ERR: Port {} has model {} with smart remote set ... but this controller does not support smart remotes.",
+                        it.second->GetPort(), it2->GetModel()->GetName());
+                    if (modelMessages.insert(message).second) res += message + "\n";
                     success = false;
                 }
             }
@@ -2285,7 +2286,8 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
             for (const auto& it2 : it.second->GetModels()) {
                 CO = it2->GetColourOrder("RGB");
                 if (strlen(CO.c_str()) > 3) {
-                    res += fmt::format("ERR: Controller does NOT Support Color Order {}.\n", CO);
+                    const std::string message = fmt::format("ERR: Controller does NOT Support Color Order {}.", CO);
+                    if (modelMessages.insert(message).second) res += message + "\n";
                     success = false;
                 }
             }
