@@ -66,9 +66,14 @@ std::string SafeRelativePath(const std::string& entryName) {
         return "";
     }
     std::string path;
-    for (const auto& part : Split(name, '/')) {
+    for (auto part : Split(name, '/')) {
         if (part == "..") return "";
         if (part.empty() || part == ".") continue;
+#ifdef _WIN32
+        // Windows makes a folder without the spaces and dots at the end of its name, and then does not find it by the full name.
+        part.erase(part.find_last_not_of(" .") + 1);
+        if (part.empty()) return "";
+#endif
         if (!path.empty()) path += "/";
         path += part;
     }

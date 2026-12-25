@@ -510,6 +510,7 @@ void MatrixFaceDownloadDialog::FillTree()
 {
     _filling = true;
     TreeCtrl_Navigator->Freeze();
+    TreeCtrl_Navigator->UnselectAll(); // on Windows, deleting a selected item takes the focus from the search box
     TreeCtrl_Navigator->DeleteAllItems();
     AddHierachy(TreeCtrl_Navigator->AddRoot("Faces"), _categories);
     if (!SearchCtrlFaces->IsEmpty())
@@ -560,6 +561,7 @@ MatrixFaceDownloadDialog::~MatrixFaceDownloadDialog()
 
     // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
     _filling = true;
+    TreeCtrl_Navigator->UnselectAll();
     TreeCtrl_Navigator->DeleteAllItems();
 
     while (_faces.size() > 0)

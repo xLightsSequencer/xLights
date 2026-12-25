@@ -337,6 +337,7 @@ void ShaderDownloadDialog::FillTree()
 
     _filling = true;
     TreeCtrl_Navigator->Freeze();
+    TreeCtrl_Navigator->UnselectAll(); // on Windows, deleting a selected item takes the focus from the search box
     TreeCtrl_Navigator->DeleteAllItems();
     wxTreeItemId root = TreeCtrl_Navigator->AddRoot("Shaders");
     for (const auto& it : _shaders)
@@ -364,6 +365,7 @@ ShaderDownloadDialog::~ShaderDownloadDialog()
 
     // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
     _filling = true;
+    TreeCtrl_Navigator->UnselectAll();
     TreeCtrl_Navigator->DeleteAllItems();
 
     for (const auto& it : _shaders)

@@ -232,10 +232,17 @@ TEST_CASE("ZipUtils never extracts outside the folder", "[utils]") {
 
 TEST_CASE("ZipUtils extraction goes on after a name the system does not allow", "[utils]") {
     TempDir d;
-    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "Icon\r", "" }, { "what?.png", "png" }, { "a.xmodel", "model" } }));
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "Icon\r", "" }, { "what?.png", "png" }, { "dir /b.png", "b" }, { "dots../c.png", "c" }, { "a.xmodel", "model" } }));
 
     auto files = ZipUtils::ExtractAll(zip, d.File("out"));
     REQUIRE(files.has_value());
+    REQUIRE(files->size() >= 3);
+#ifdef _WIN32
+    CHECK(files->at(files->size() - 3) == Native(d.File("out/dir/b.png")));
+    CHECK(files->at(files->size() - 2) == Native(d.File("out/dots/c.png")));
+#endif
+    CHECK(ReadAll(files->at(files->size() - 3)) == "b");
+    CHECK(ReadAll(files->at(files->size() - 2)) == "c");
     CHECK(files->back() == Native(d.File("out/a.xmodel")));
     CHECK(ReadAll(d.File("out/a.xmodel")) == "model");
 }
