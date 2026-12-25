@@ -116,6 +116,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  panel has the focus
     -bug (ryanbuzzanca)          Dark mode: disabled toolbar buttons are now dimmed instead of looking
                                  brighter than the enabled ones
+    -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
+                                 are readable in light mode
 
 
 2026.24  December 24, 2026

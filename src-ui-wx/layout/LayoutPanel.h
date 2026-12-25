@@ -48,6 +48,7 @@ namespace Collab { struct LayoutFiles; }
 #include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 #include <wx/aui/aui.h>
+#include <wx/settings.h>
 
 #include <algorithm>
 #include <functional>
@@ -86,6 +87,27 @@ class impTreeItemData;
 class Motion3DEvent;
 
 wxDECLARE_EVENT(EVT_LISTITEM_CHECKED, wxCommandEvent);
+
+// Dock art of the Sequencer and Layout panes.
+#ifdef __WXOSX__
+// wxWidgets draws the titles with wxSYS_COLOUR_INACTIVECAPTION on macOS, which
+// is a window frame colour: light grey on light grey in light mode.
+class PaneDockArt : public wxAuiDefaultDockArt {
+public:
+    PaneDockArt() { SetTitleColour(); }
+    void UpdateColoursFromSystem() override {
+        wxAuiDefaultDockArt::UpdateColoursFromSystem();
+        SetTitleColour();
+    }
+
+private:
+    void SetTitleColour() {
+        SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, wxSystemSettings::GetColour(wxSYS_COLOUR_INACTIVECAPTIONTEXT));
+    }
+};
+#else
+using PaneDockArt = wxAuiDefaultDockArt;
+#endif
 
 // Wrapper that owns a pugi::xml_document and exposes its root as a pugi::xml_node.
 // Keeps the document alive as long as this object exists.

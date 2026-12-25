@@ -134,6 +134,7 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug("                Set dock size constraints.");
     m_mgr->SetDockSizeConstraint(0.25, 0.15);
+    m_mgr->SetArtProvider(new PaneDockArt());
 
     spdlog::debug("        Model preview.");
     _modelPreviewPanel = new ModelPreview(PanelSequencer, this);
