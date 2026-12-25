@@ -22,13 +22,14 @@
 											</object>
 											<col>0</col>
 											<row>0</row>
-											<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="ID_STATICTEXT_Filename" variable="StaticText_Filename" member="yes">
 												<label></label>
+												<style>wxST_ELLIPSIZE_MIDDLE</style>
 											</object>
 											<colspan>4</colspan>
 											<col>1</col>
@@ -43,7 +44,7 @@
 											</object>
 											<col>0</col>
 											<row>1</row>
-											<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+											<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
 											<option>1</option>
 										</object>
@@ -68,7 +69,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="ID_STATICTEXT_Num_Models_Label" variable="StaticText_Num_Models_Label" member="yes">
-												<label># Models:</label>
+												<label>Models:</label>
 											</object>
 											<col>3</col>
 											<row>1</row>
@@ -145,6 +146,7 @@
 											<object class="wxBitmapButton" name="ID_BITMAPBUTTON_Xml_Media_File" variable="BitmapButton_Xml_Media_File" member="yes">
 												<bitmap code='wxArtProvider::GetBitmapBundle(&quot;wxART_CDROM&quot;,wxART_BUTTON)' />
 												<enabled>0</enabled>
+												<tooltip>Choose the media file</tooltip>
 												<handler function="OnBitmapButton_Xml_Media_FileClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -153,7 +155,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="ID_STATICTEXT2" variable="StaticText3" member="yes">
-												<label>Pre:</label>
+												<label>Add Before (ms):</label>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -161,7 +163,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="ID_STATICTEXT3" variable="StaticText4" member="yes">
-												<label>Post:</label>
+												<label>Add After (ms):</label>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -194,7 +196,7 @@
 												<value>0</value>
 												<maxlength>6</maxlength>
 												<size>50,-1d</size>
-												<tooltip>Milliseconds to add to the beginning of the sequence</tooltip>
+												<tooltip>Milliseconds of silence to add before the music. A negative number cuts that much off the start.</tooltip>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -205,7 +207,7 @@
 												<value>0</value>
 												<maxlength>6</maxlength>
 												<size>50,-1d</size>
-												<tooltip>Milliseconds to add to the ending of the sequence</tooltip>
+												<tooltip>Milliseconds of silence to add after the music. A negative number cuts that much off the end.</tooltip>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -258,7 +260,7 @@
 										<cols>4</cols>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="ID_STATICTEXT_Xml_Total_Length" variable="StaticText_Xml_Total_Length" member="yes">
-												<label>Sequence Duration:</label>
+												<label>Sequence Duration (seconds):</label>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -286,6 +288,7 @@
 										<object class="sizeritem">
 											<object class="wxCheckBox" name="ID_CHECKBOX_Overwrite_Tags" variable="CheckBox_Overwrite_Tags" member="yes">
 												<label>Overwrite Media Tags</label>
+												<tooltip>When you choose a media file, replace the song, artist and album with the ones stored in it</tooltip>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -298,7 +301,7 @@
 								</object>
 								<object class="sizeritem">
 									<object class="wxFlexGridSizer" variable="FlexGridSizer3" member="no">
-										<cols>5</cols>
+										<cols>4</cols>
 										<object class="sizeritem">
 											<object class="wxStaticText" name="wxID_ANY" variable="StaticText_Xml_Seq_Timing" member="no">
 												<label>Sequence Timing:</label>
@@ -309,7 +312,7 @@
 										</object>
 										<object class="sizeritem">
 											<object class="wxTextCtrl" name="ID_TEXTCTRL_SeqTiming" variable="TextCtrl_SeqTiming" member="yes">
-												<minsize>50,-1d</minsize>
+												<minsize>65,-1d</minsize>
 												<style>wxTE_READONLY</style>
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -317,9 +320,10 @@
 											<option>1</option>
 										</object>
 										<object class="sizeritem">
-											<object class="wxBitmapButton" name="ID_BITMAPBUTTON__ModifyTiming" variable="BitmapButton_ModifyTiming" member="yes">
-												<bitmap code='wxArtProvider::GetBitmapBundle(&quot;wxART_INFORMATION&quot;,wxART_BUTTON)' />
-												<handler function="OnBitmapButton_ModifyTimingClick" entry="EVT_BUTTON" />
+											<object class="wxButton" name="ID_BUTTON_ModifyTiming" variable="Button_ModifyTiming" member="yes">
+												<label>Change...</label>
+												<tooltip>Change the frame interval</tooltip>
+												<handler function="OnButton_ModifyTimingClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 											<border>5</border>
@@ -335,18 +339,18 @@
 											<border>5</border>
 											<option>1</option>
 										</object>
-										<object class="sizeritem">
-											<object class="wxCheckBox" name="ID_CHECKBOX1" variable="BlendingCheckBox" member="yes">
-												<label>Allow Blending Between Models</label>
-												<handler function="OnCheckBox1Click" entry="EVT_CHECKBOX" />
-											</object>
-											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
-											<border>5</border>
-											<option>1</option>
-										</object>
 									</object>
 									<flag>wxALL|wxEXPAND</flag>
 									<border>5</border>
+									<option>1</option>
+								</object>
+								<object class="sizeritem">
+									<object class="wxCheckBox" name="ID_CHECKBOX1" variable="BlendingCheckBox" member="yes">
+										<label>Allow Blending Between Models</label>
+										<handler function="OnCheckBox1Click" entry="EVT_CHECKBOX" />
+									</object>
+									<flag>wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL</flag>
+									<border>10</border>
 									<option>1</option>
 								</object>
 							</object>
@@ -407,8 +411,7 @@
 											<option>1</option>
 										</object>
 									</object>
-									<flag>wxALL|wxEXPAND</flag>
-									<border>5</border>
+									<flag>wxEXPAND</flag>
 									<option>1</option>
 								</object>
 								<object class="sizeritem">
@@ -442,8 +445,7 @@
 											<option>1</option>
 										</object>
 									</object>
-									<flag>wxALL|wxEXPAND</flag>
-									<border>5</border>
+									<flag>wxEXPAND</flag>
 									<option>1</option>
 								</object>
 								<object class="sizeritem">
@@ -528,15 +530,14 @@
 											<option>1</option>
 										</object>
 									</object>
-									<flag>wxALL|wxEXPAND</flag>
-									<border>5</border>
+									<flag>wxEXPAND</flag>
 									<option>1</option>
 								</object>
 								<object class="sizeritem">
 									<object class="wxStaticText" name="ID_STATICTEXT_Xml_Comment" variable="StaticText_Xml_Comment" member="yes">
 										<label>Comment:</label>
 									</object>
-									<flag>wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL</flag>
+									<flag>wxALL|wxALIGN_RIGHT|wxALIGN_TOP</flag>
 									<border>5</border>
 									<option>1</option>
 								</object>
@@ -633,7 +634,6 @@
 										<object class="sizeritem">
 											<object class="wxButton" name="ID_BUTTON_Xml_New_Timing" variable="Button_Xml_New_Timing" member="yes">
 												<label>New</label>
-												<style>wxBU_EXACTFIT</style>
 												<handler function="OnButton_Xml_New_TimingClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -643,7 +643,6 @@
 										<object class="sizeritem">
 											<object class="wxButton" name="ID_BUTTON_Xml_Import_Timing" variable="Button_Xml_Import_Timing" member="yes">
 												<label>Import</label>
-												<style>wxBU_EXACTFIT</style>
 												<handler function="OnButton_Xml_Import_TimingClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
@@ -654,12 +653,6 @@
 									<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 									<border>5</border>
 									<option>1</option>
-								</object>
-								<object class="spacer">
-									<flag>wxALL|wxEXPAND</flag>
-									<border>5</border>
-									<option>1</option>
-									<size>-1,12d</size>
 								</object>
 							</object>
 						</object>
@@ -816,11 +809,10 @@
 			</object>
 			<object class="sizeritem">
 				<object class="wxStaticText" name="ID_STATICTEXT_Warn_No_Media" variable="StaticText_Warn_No_Media" member="yes">
-					<label>Media File must be selected or change to animation!</label>
+					<label>Choose a media file, or change the sequence type to Animation.</label>
 					<hidden>1</hidden>
 					<fg>#FF0000</fg>
 					<font>
-						<size>20</size>
 						<weight>bold</weight>
 					</font>
 				</object>

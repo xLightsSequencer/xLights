@@ -34,6 +34,7 @@ class AssistPanel: public wxPanel
         wxWindow* GetCanvasParent() { return ScrolledWindowAssist; }
         void SetGridCanvas(xlGridCanvas* canvas);
         void SetEffectInfo(Effect* effect_, xLightsFrame* xlights_parent);
+        Effect* GetEffect() const { return mEffect; }
         void RefreshEffect();
         void AddPanel(wxPanel* panel, std::optional<int> panelFlags=std::nullopt);
 

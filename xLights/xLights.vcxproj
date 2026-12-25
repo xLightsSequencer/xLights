@@ -556,6 +556,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\discovery\Discovery.cpp" />
     <ClCompile Include="..\src-core\render\DissolveTransitionPattern.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\utils\DragColoursBitmapButton.cpp" />
+    <ClCompile Include="..\src-ui-wx\shared\controls\DialogParts.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\DuplicateDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\model\EditAliasesDialog.cpp" />
@@ -1400,6 +1401,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\discovery\Discovery.h" />
     <ClInclude Include="..\src-core\render\DissolveTransitionPattern.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\DragColoursBitmapButton.h" />
+    <ClInclude Include="..\src-ui-wx\shared\controls\DialogParts.h" />
     <ClInclude Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\DuplicateDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\EditAliasesDialog.h" />
@@ -1947,6 +1949,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\FreeTypeTextDrawingContext.h" />
     <ClInclude Include="..\src-core\render\TextDrawingContext.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\TimeLine.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\TimingDialogLayout.h" />
     <ClInclude Include="..\src-core\render\UndoManager.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\Waveform.h" />
     <ClInclude Include="..\src-ui-wx\media\SequenceVideoPanel.h" />
