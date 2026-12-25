@@ -1195,6 +1195,13 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ButtonSavePreview->Reparent(layoutControlsBar);
 
     LabelDirectoriesFooter = new wxStaticText(layoutControlsBar, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0);
+    LabelDirectoriesFooter->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            UpdateDirectoriesFooter();
+            LabelDirectoriesFooter->Refresh();
+        });
+    });
     ButtonOpenShowFolder = new wxBitmapButton(layoutControlsBar, wxID_ANY, wxArtProvider::GetBitmapBundle("wxART_FOLDER_OPEN", wxART_BUTTON));
     ButtonOpenShowFolder->SetToolTip("Select Show Folder");
     ButtonOpenShowFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) { xlights->OpenShowDirectoriesDialog(); });
@@ -1499,12 +1506,12 @@ void LayoutPanel::UpdateDirectoriesFooter()
 
     bool permanent = (xlights->_permanentShowFolder.empty() || xlights->_permanentShowFolder == xlights->CurrentDir.ToStdString());
     if (permanent) {
-        LabelDirectoriesFooter->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+        LabelDirectoriesFooter->SetForegroundColour(wxNullColour);
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_NORMAL);
         LabelDirectoriesFooter->SetFont(font);
     } else {
-        LabelDirectoriesFooter->SetForegroundColour(wxColor(255, 200, 0));
+        LabelDirectoriesFooter->SetForegroundColour(IsDarkMode() ? wxColor(255, 200, 0) : OrangeOrDarkOrange());
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_BOLD);
         LabelDirectoriesFooter->SetFont(font);
@@ -4440,7 +4447,6 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
 {
     if (_loadingOverlay == nullptr) {
         _loadingOverlay = new wxPanel(this, wxID_ANY);
-        _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
         _loadingOverlayLabel = new wxStaticText(_loadingOverlay, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
         wxFont f = _loadingOverlayLabel->GetFont();
         f.MakeBold();
@@ -4452,6 +4458,7 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
         vs->AddStretchSpacer(1);
         _loadingOverlay->SetSizer(vs);
     }
+    _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
     _loadingOverlayLabel->SetLabel(message);
     _loadingOverlay->SetSize(GetClientSize());
     _loadingOverlay->Layout();

@@ -155,6 +155,7 @@ wxColor CyanOrBlue();
 wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();
 wxColor RedOrLightRed();
+wxColor OrangeOrDarkOrange();
 bool IsDarkMode();
 
 // Marks a bitmap that was drawn in the real pixels of a control. Without it Windows

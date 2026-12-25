@@ -152,7 +152,7 @@ public:
             return true;
         }
         if (!c->IsActive()) {
-            attr.SetColour(*wxLIGHT_GREY);
+            attr.SetColour(IsDarkMode() ? *wxLIGHT_GREY : wxColour(110, 110, 110));
             return true;
         }
         return hasAttr;

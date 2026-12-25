@@ -375,6 +375,16 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
     _dragRowModel = false;
     _dragRowNonModel = false;
 
+    // The colours of the names in the lists are chosen for light or dark mode when the lists are filled.
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            if (!mGroup.empty()) {
+                UpdatePanel(mGroup);
+            }
+        });
+    });
+
     ValidateWindow();
 }
 
@@ -481,6 +491,7 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
 {
     // 
     static wxColour BLUE_ON_DARK(100, 100, 255);
+    const wxColour subModelColour = OrangeOrDarkOrange();
 
     Choice_DefaultCamera->Clear();
     Choice_DefaultCamera->Append("2D");
@@ -534,7 +545,7 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
                                                                 ? BLUE_ON_DARK : *wxBLUE);
                 }
                 else if (Contains(it, "/")) {
-                    ListBoxModelsInGroup->SetItemTextColour(item, xlColorToWxColour(xlORANGE));
+                    ListBoxModelsInGroup->SetItemTextColour(item, subModelColour);
                 }
             }
             modelsInGroup.push_back(it);
@@ -591,7 +602,7 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
                                 }
                                 if (matches) {
                                     long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), sm->GetFullName());
-                                    ListBoxAddToModelGroup->SetItemTextColour(item, xlColorToWxColour(xlORANGE));
+                                    ListBoxAddToModelGroup->SetItemTextColour(item, subModelColour);
                                 }
                             }
                         }

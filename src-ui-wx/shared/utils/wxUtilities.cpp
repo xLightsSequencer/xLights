@@ -577,6 +577,15 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+wxColor OrangeOrDarkOrange() {
+    if (IsDarkMode()) {
+        return xlColorToWxColour(xlORANGE);
+    } else {
+        // Bright orange is hard to read on white
+        static const wxColor darkOrange(160, 80, 0);
+        return darkOrange;
+    }
+}
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
