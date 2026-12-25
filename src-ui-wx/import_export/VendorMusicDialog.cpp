@@ -313,12 +313,6 @@ void VendorMusicDialog::DownloadSelected()
         wxMessageBox(_("The file could not be downloaded. Try again later or choose another one."), GetTitle(), wxOK | wxICON_WARNING, this);
         return;
     }
-    if (doc->_title != "") {
-        auto newfile = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + doc->_title + "." + doc->GetExt();
-        if (wxRenameFile(filename, newfile, false)) {
-            filename = newfile;
-        }
-    }
     wxMessageBox(wxString::Format(_("Saved in the show folder as:\n%s"), filename), GetTitle(), wxOK | wxICON_INFORMATION, this);
 }
 
@@ -376,7 +370,7 @@ void VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
 
     if (startid != TreeCtrl_Navigator->GetSelection()) {
         // selection changed while we were processing so lets try again
-        wxPostEvent(this, event);
+        wxPostEvent(TreeCtrl_Navigator, event);
     }
 }
 

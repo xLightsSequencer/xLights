@@ -12,11 +12,15 @@
 
 #include "utils/CachedFileDownloader.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "utils/string_utils.h"
 
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string_view>
 
 namespace music_catalog {
 
@@ -88,7 +92,7 @@ std::string Item::GetTypeName() const {
 
 static std::string SafeFileName(std::string name) {
     for (auto& c : name) {
-        if (c == '/' || c == '\\') c = '_';
+        if (static_cast<unsigned char>(c) < 32 || std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos) c = '_';
     }
     for (auto pos = name.find(".."); pos != std::string::npos; pos = name.find("..", pos)) {
         name.replace(pos, 2, "__");
@@ -311,17 +315,58 @@ bool Catalog::Load(ProgressFn progress) {
     return !_vendors.empty();
 }
 
+static bool SameContent(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(a, ec);
+    if (ec || size != std::filesystem::file_size(b, ec) || ec) return false;
+    std::ifstream fa(a, std::ios::binary);
+    std::ifstream fb(b, std::ios::binary);
+    char bufA[16384];
+    char bufB[16384];
+    for (std::uintmax_t left = size; left > 0;) {
+        const auto n = static_cast<std::streamsize>(std::min<std::uintmax_t>(left, sizeof(bufA)));
+        if (!fa.read(bufA, n) || !fb.read(bufB, n) || !std::equal(bufA, bufA + n, bufB)) return false;
+        left -= n;
+    }
+    return true;
+}
+
 std::string Catalog::DownloadTo(const std::string& url,
                                 const std::string& destFolder,
                                 const std::string& fileName) {
     if (url.empty() || destFolder.empty() || fileName.empty()) return "";
-    std::string dest = destFolder;
-    if (dest.back() != '/' && dest.back() != '\\') dest += "/";
-    dest += SafeFileName(fileName);
-    if (FileExists(dest)) return dest;
-    if (!FileCacheItem::DownloadURL(url, dest)) return "";
-    if (!FileExists(dest)) return "";
-    return dest;
+    const std::string temp = FileCacheItem::DownloadURLToTemp(url, "tmp");
+    if (temp.empty() || !FileExists(temp)) return "";
+
+    // Invalid UTF-8, as in a hand-written catalog, throws on Windows when it becomes a path.
+    const std::string name = SafeFileName(FileUtils::ToValidUTF8(fileName));
+    const auto dot = name.find_last_of('.');
+    std::filesystem::path dest;
+    std::error_code ec;
+    std::error_code rmEc;
+    for (int i = 1;; ++i) {
+        std::string candidate = name;
+        if (i > 1) candidate.insert(dot == std::string::npos ? name.size() : dot, " (" + std::to_string(i) + ")");
+        dest = (std::filesystem::path(destFolder) / candidate).make_preferred();
+        if (!FileExists(dest.string())) break;
+        if (SameContent(temp, dest)) {
+            std::filesystem::remove(temp, rmEc);
+            return dest.string();
+        }
+    }
+
+    std::filesystem::rename(temp, dest, ec);
+    if (ec) {
+        // The temp folder can be on another volume.
+        std::filesystem::copy_file(temp, dest, ec);
+        if (ec && ec != std::errc::file_exists) std::filesystem::remove(dest, rmEc);
+        std::filesystem::remove(temp, rmEc);
+    }
+    if (ec) {
+        spdlog::warn("MusicCatalog: could not save the download as '{}': {}", dest.string(), ec.message());
+        return "";
+    }
+    return dest.string();
 }
 
 Catalog::~Catalog() {

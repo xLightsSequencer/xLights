@@ -11,6 +11,7 @@
 #include "VendorMusicHelpers.h"
 #include "CachedFileDownloader.h"
 #include "UtilFunctions.h"
+#include "import_export/MusicCatalog.h"
 #include "shared/utils/wxUtilities.h"
 
 bool MSLSequenceLyric::InCategory(std::string category)
@@ -33,7 +34,7 @@ std::string MSLSequenceLyric::GetExt() const
     default:
         break;
 	}
-    return wxFileName(_downloadFile.GetFullName()).GetExt();
+    return wxFileName(_download.GetPath()).GetExt();
 }
 
 MSLSequenceLyric::MSLSequenceLyric(pugi::xml_node n, MSLVendor* vendor)
@@ -143,22 +144,15 @@ std::string MSLSequenceLyric::GetDescription() const
 	return desc;
 }
 
-std::string MSLSequenceLyric::Download(std::string folder)
+std::string MSLSequenceLyric::Download(const std::string& folder) const
 {
-	_downloadFile.SetPath(folder);
-	wxString fn = _download.GetPath();
-	if (fn.Contains('/'))
+	std::string name = ToStdString(_download.GetPath().AfterLast('/'));
+	if (_title != "")
 	{
-		fn = fn.AfterLast('/');
+		const std::string ext = GetExt();
+		name = ext == "" ? _title : _title + "." + ext;
 	}
-	_downloadFile.SetName(fn);
-
-	if (!_downloadFile.Exists())
-	{
-		FileCacheItem::DownloadURL(_download.BuildURI().ToStdString(), _downloadFile.GetFullPath().ToStdString());
-	}
-
-	return _downloadFile.FileExists() ? _downloadFile.GetFullPath().ToStdString() : std::string();
+	return music_catalog::Catalog::DownloadTo(_download.BuildURI().ToStdString(), folder, name);
 }
 
 std::list<MSLSequenceLyric*> MSLVendor::GetSequenceLyricsForCategory(std::string categoryId)
