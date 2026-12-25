@@ -123,6 +123,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)
+    -bug (ryanbuzzanca)          Effect Assist could copy one effect's settings into another
 
 
 2026.24  December 24, 2026

@@ -1579,6 +1579,19 @@ void xLightsFrame::RefreshPanelsAfterBulkEdit() {
 void xLightsFrame::EffectChanged(wxCommandEvent& event)
 {
     Effect* effect = (Effect*)event.GetClientData();
+    // Effect Assist can lag behind the selection: its effect may be gone, or
+    // not be the selected one.
+    if (!_sequenceElements.IsValidEffect(effect)) {
+        return;
+    }
+    if (effect != selectedEffect) {
+        // The panels are saved into the selected effect: don't load another one.
+        if (!_suspendRender) {
+            RenderEffectForModel(effect->GetParentEffectLayer()->GetParentElement()->GetModelName(),
+                                 effect->GetStartTimeMS(), effect->GetEndTimeMS());
+        }
+        return;
+    }
     SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
                       effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                       effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
@@ -2931,6 +2944,7 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
 {
     _sequenceElements.get_undo_mgr().CreateUndoStep();
     ScopedCommandBatch batch(_sequenceElements.GetCommandExecutor(), "Effect(s) Modified");
+    Effect* lastRandomized = nullptr;
 
     for(size_t i=0;i<_sequenceElements.GetVisibleRowInformationSize();i++) {
         Element* element = _sequenceElements.GetVisibleRowInformation(i)->element;
@@ -2973,8 +2987,7 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
                                   el->GetEffect(j)->GetStartTimeMS(),
                                   el->GetEffect(j)->GetEndTimeMS(),
                                   true);
-                NoteSelectedEffectText();
-                selectedEffect = el->GetEffect(j);
+                lastRandomized = el->GetEffect(j);
                 startms = std::min(startms, el->GetEffect(j)->GetStartTimeMS());
                 endms = std::max(endms, el->GetEffect(j)->GetEndTimeMS());
             }
@@ -2989,11 +3002,19 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
         }
     }
 
-    mainSequencer->PanelEffectGrid->ForceRefresh();
-    if( m_mgr->GetPane("EffectAssist").IsShown())
-    {
-        sEffectAssist->ForceRefresh();
+    if (lastRandomized != nullptr) {
+        if (selectedEffect == nullptr || !_sequenceElements.IsValidEffect(selectedEffect)) {
+            // Effect Assist stays empty: the grid may have no selected effect,
+            // and then nothing would clear it when this one is deleted.
+            sEffectAssist->SetPanel(nullptr);
+            selectedEffect = lastRandomized;
+        }
+        // The panels show the effect randomized last. Load the selected one
+        // again: the grid and Effect Assist still show it.
+        ReloadAndSettleSelectedEffectPanels();
     }
+
+    mainSequencer->PanelEffectGrid->ForceRefresh();
 }
 
 // Selecting an effect posts the last updates of its panels (EVT_APPLYLAST to
