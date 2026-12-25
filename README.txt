@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+
 
 2026.24  December 24, 2026
 
