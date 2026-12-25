@@ -3274,7 +3274,8 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
     // The Layout tab writes coordinates, or nothing, over a render's text.
     // Before InitSequencer, which may ask for a Render All.
     const wxString status = StatusText->GetLabel();
-    if (mRendering) {
+    // Render on Save and Batch Render don't set mRendering.
+    if (mRendering || (!_sequenceControlsEnabled && !_renderEngine->GetRenderProgressInfo().empty())) {
         if (status.empty() || status.StartsWith("x=")) {
             SetStatusText(_("Rendering ..."));
         }
