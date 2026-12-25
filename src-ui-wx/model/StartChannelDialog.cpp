@@ -49,7 +49,7 @@ StartChannelDialog::StartChannelDialog(wxWindow* parent) :
     _thisPreviewOnly->SetValue(true);
     _form->Add(_thisPreviewOnly);
     AddLabel(_("Channel"));
-    _channel = new wxSpinCtrl(this, wxID_ANY, "1", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 999999, 1);
+    _channel = new wxSpinCtrl(this, wxID_ANY, "1", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 100000000, 1);
     _form->Add(_channel);
 
     _help = new wxStaticText(this, wxID_ANY, wxEmptyString);
@@ -172,7 +172,16 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
             setStartFrom(StartFrom::UNIVERSE);
             universe = wxSplit(start.substr(1), ':');
             if (universe.size() == 3) {
-                _ip->SetStringSelection(universe[0].Strip(wxString::both));
+                const wxString ip = universe[0].Strip(wxString::both);
+                if (!ip.empty() && !_ip->SetStringSelection(ip)) {
+                    if (_outputManager->GetIPUniverses(ip.ToStdString()).empty()) {
+                        _ip->SetSelection(wxNOT_FOUND);
+                        _unavailableReason = wxString::Format(_("%s no longer exists."), ip);
+                    } else {
+                        // Not in the list, but valid: the address of a controller set up by host name, or MULTICAST.
+                        _ip->SetSelection(_ip->Append(ip));
+                    }
+                }
             }
         } else if (sNet[0] == '@' || sNet[0] == '>' || sNet[0] == '<' || models[sNet.ToStdString()] != nullptr) {
             setStartFrom(sNet[0] == '@' ? StartFrom::MODEL_START : StartFrom::MODEL_END);
@@ -199,7 +208,9 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         const wxString number = universe[universe.size() - 2].Strip(wxString::both);
         if (!_universe->SetStringSelection(number)) {
             _universe->SetSelection(wxNOT_FOUND);
-            _unavailableReason = wxString::Format(_("%s no longer exists."), number);
+            if (_unavailableReason.empty()) {
+                _unavailableReason = wxString::Format(_("%s no longer exists."), number);
+            }
         }
     }
     _channel->SetValue(wxAtoi(start));
@@ -296,7 +307,10 @@ void StartChannelDialog::ValidateWindow() {
             }
         }
     } else if (GetStartFrom() == StartFrom::UNIVERSE) {
-        choose(_universe, _("No universes are set up."), _("Choose a universe."));
+        choose(_ip, wxString(), _("Choose an IP address."));
+        if (ok) {
+            choose(_universe, _("No universes are set up."), _("Choose a universe."));
+        }
     } else if (UsesModel()) {
         choose(_otherModel, _("This preview has no other models."), _("Choose a model."));
         if (ok && _model != nullptr) {
