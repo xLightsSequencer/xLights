@@ -2958,20 +2958,32 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
                 std::string effectName = el->GetEffect(j)->GetEffectName();
                 int effectIndex = el->GetEffect(j)->GetEffectIndex();
 
-                auto oldSettings = el->GetEffect(j)->GetSettings();
+                SettingsMap newSettings = el->GetEffect(j)->GetSettings();
 
-                std::string settings = EffectsPanel1->GetRandomEffectString(effectIndex).ToStdString();
+                // The choices and the colors come from the panels, so they have to show this effect
+                SetEffectControls(el->GetParentElement()->GetFullName(), effectName, newSettings,
+                                  el->GetEffect(j)->GetPaletteMap(),
+                                  el->GetEffect(j)->GetStartTimeMS(),
+                                  el->GetEffect(j)->GetEndTimeMS(),
+                                  true);
+
+                SettingsMap randomSettings;
+                randomSettings.Parse(nullptr, EffectsPanel1->GetRandomEffectString(effectIndex, true).ToStdString(), "");
                 std::string palette = colorPanel->GetRandomColorString().ToStdString();
 
-                // Preserve layer blending (B_) and transition/layer (T_) settings
-                // so randomizing only changes the effect parameters, not the layer settings
-                for (const auto& it : oldSettings)
+                for (const auto& it : randomSettings)
                 {
-                    if (StartsWith(it.first, "B_") || StartsWith(it.first, "T_"))
+                    newSettings[it.first] = it.second;
+                    // A value curve would override the new value of its slider
+                    for (const std::string prefix : { "E_SLIDER_", "E_TEXTCTRL_" })
                     {
-                        settings += "," + it.first + "=" + it.second;
+                        if (StartsWith(it.first, prefix))
+                        {
+                            newSettings.erase("E_VALUECURVE_" + it.first.substr(prefix.size()));
+                        }
                     }
                 }
+                const std::string settings = newSettings.AsString();
 
                 _sequenceElements.GetCommandExecutor().EditEffect(el->GetEffect(j), [&](Effect& e) {
                     e.SetSettings(settings, true);

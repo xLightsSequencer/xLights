@@ -127,6 +127,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
                                  big matrices
     -enh (ryanbuzzanca)          Shape effect draws circles much faster
+    -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
 
 
 2026.24  December 24, 2026
