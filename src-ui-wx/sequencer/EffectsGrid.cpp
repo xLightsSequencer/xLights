@@ -87,9 +87,9 @@
 #define TIMING_ALPHA (0x60)
 #define DRAG_THRESHOLD 3
 #define DRAG_COLLISION_SLACK 40
-#define FADE_HANDLE_CENTER_Y_OFFSET 4
-#define FADE_HANDLE_SIZE 4
-#define FADE_HANDLE_HIT_SLOP 6
+#define FADE_HANDLE_CENTER_Y_OFFSET FromDIP(4)
+#define FADE_HANDLE_SIZE FromDIP(4)
+#define FADE_HANDLE_HIT_SLOP FromDIP(6)
 
 BEGIN_EVENT_TABLE(EffectsGrid, GRAPHICS_BASE_CLASS)
 EVT_MOTION(EffectsGrid::mouseMoved)
@@ -2274,7 +2274,7 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
             } else if (!eff->IsLocked() && yNearTop && checkFadeOut && abs(position - outTransitionStart) <= FADE_HANDLE_HIT_SLOP) {
                 selectionType = HitLocation::FADE_OUT_HANDLE;
             } else if (!eff->IsLocked()) {
-            if ((endPos - startPos) < 8) {
+            if ((endPos - startPos) < FromDIP(8)) {
                 // too small to really differentiate, just
                 // provide ability to make the effect larger
                 if (position < mid) {
@@ -2282,17 +2282,17 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
                 } else {
                     selectionType = HitLocation::RIGHT_EDGE;
                 }
-            } else if (position > endPos - 6) {
+            } else if (position > endPos - FromDIP(6)) {
                 selectionType = HitLocation::RIGHT_EDGE;
-            } else if (position > endPos - 12) {
+            } else if (position > endPos - FromDIP(12)) {
                 selectionType = HitLocation::RIGHT_EDGE_DISCONNECT;
-            } else if (position > mid + 8) {
+            } else if (position > mid + FromDIP(8)) {
                 selectionType = HitLocation::RIGHT;
-            } else if (position < startPos + 6) {
+            } else if (position < startPos + FromDIP(6)) {
                 selectionType = HitLocation::LEFT_EDGE;
-            } else if (position < startPos + 12) {
+            } else if (position < startPos + FromDIP(12)) {
                 selectionType = HitLocation::LEFT_EDGE_DISCONNECT;
-            } else if (position < mid - 8) {
+            } else if (position < mid - FromDIP(8)) {
                 selectionType = HitLocation::LEFT;
             } else {
                 selectionType = HitLocation::CENTER;
@@ -8346,7 +8346,7 @@ void EffectsGrid::DrawTimingEffects(int row) {
 
                     // trim the text to fit
                     std::string name = eff->GetEffectName();
-                    while (name != "" && font.widthOf(name, factor) > width) {
+                    while (name != "" && font.widthOf(name, factor) > width - 5) { // it starts 4 pixels in
                         name = name.substr(0, name.size() - 1);
                     }
                     font.populate(*texts, label_start + 4, y2 + toffset, name, factor);
