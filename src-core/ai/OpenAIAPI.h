@@ -58,4 +58,14 @@ public:
     [[nodiscard]] AIImageGenerator* createAIImageGenerator() const override;
 
     [[nodiscard]] AILyricTrack GenerateLyricTrack(const std::string& audioPath) const override;
+
+    // The audio file as a 16 kHz mono 16-bit WAV, the rate speech models work at. About 2 MB
+    // a minute, where OpenAI refuses uploads over 25 MB. Empty if the file can't be decoded.
+    [[nodiscard]] static std::string MakeSpeechWav(const std::string& audioPath);
+
+    // A compressed original is often smaller than the WAV; sending it keeps long songs under the limit.
+    [[nodiscard]] static bool ShouldUploadOriginal(const std::string& audioPath, size_t wavSize);
+
+    // The words of an /audio/transcriptions answer, or an error fit to show the user.
+    [[nodiscard]] static AILyricTrack ParseTranscription(long httpCode, const std::string& response);
 };

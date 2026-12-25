@@ -5159,7 +5159,7 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         // framework — blocking main directly here deadlocks against
         // SFSpeechRecognizer's prompt UI.
         wxProgressDialog dlg("Generating Lyrics",
-                              "Transcribing audio with on-device speech recognition. This can take a minute…",
+                              "Transcribing audio. This can take a minute…",
                               100, this,
                               wxPD_APP_MODAL | wxPD_AUTO_HIDE);
         dlg.Show();
@@ -5182,7 +5182,7 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         cleanupTemp();
 
         if (!lyrics.error.empty()) {
-            wxMessageBox("Failed to generate lyrics. Please check the media file and try again.", "Error", wxICON_ERROR);
+            wxMessageBox("Failed to generate lyrics.\n\n" + wxString::FromUTF8(lyrics.error), "Error", wxICON_ERROR);
             return;
         }
 

@@ -139,6 +139,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  temporary file behind
     -bug (dkulp)                 The uploadSequence automation command answered before the files were
                                  sent, so it reported success for an upload that then failed
+    -bug (frenchmakers)          AI Speech 2 Lyrics: normal length songs no longer go over OpenAI's upload
+                                 limit, and the reason for a failure is shown
 
 2026.24  December 24, 2026
 

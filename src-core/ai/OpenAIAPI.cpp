@@ -2,6 +2,9 @@
 #include "ai/OpenAIImageGenerator.h"
 #include "ai/ServiceManager.h"
 
+#include "media/AudioManager.h"
+#include "media/IAudioDecoder.h"
+
 #include "utils/CurlManager.h"
 #include "utils/UtilFunctions.h"
 #include "utils/string_utils.h"
@@ -13,7 +16,12 @@
 #include <curl/curl.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 constexpr const char* completion_url = "/chat/completions";
@@ -290,6 +298,128 @@ static size_t WriteCallback(void* contents, size_t size, size_t nmemb, std::stri
     return size * nmemb;
 }
 
+std::string OpenAIAPI::MakeSpeechWav(const std::string& audioPath) {
+    constexpr uint32_t sampleRate = 16000;
+
+    DecodedAudioInfo info;
+    uint8_t* pcm = nullptr;
+    long pcmSize = 0;
+    float* left = nullptr;
+    float* right = nullptr;
+    long frames = 0;
+    std::string wav;
+
+    if (AudioManager::GetDecoder().DecodeFile(audioPath, sampleRate, 0, info, pcm, pcmSize, left, right, frames) && left != nullptr && frames > 0) {
+        uint32_t const dataSize = (uint32_t)frames * 2;
+        wav.reserve(44 + dataSize);
+        auto u16 = [&](uint32_t v) { wav += (char)(v & 0xFF); wav += (char)((v >> 8) & 0xFF); };
+        auto u32 = [&](uint32_t v) { u16(v & 0xFFFF); u16(v >> 16); };
+
+        wav += "RIFF";
+        u32(36 + dataSize);
+        wav += "WAVEfmt ";
+        u32(16);
+        u16(1); // PCM
+        u16(1); // mono
+        u32(sampleRate);
+        u32(sampleRate * 2);
+        u16(2);
+        u16(16);
+        wav += "data";
+        u32(dataSize);
+        for (long i = 0; i < frames; ++i) {
+            float const v = right != nullptr ? (left[i] + right[i]) * 0.5f : left[i];
+            u16((uint16_t)(int16_t)(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
+        }
+    }
+
+    free(pcm);
+    if (right != left) {
+        free(right);
+    }
+    free(left);
+    return wav;
+}
+
+bool OpenAIAPI::ShouldUploadOriginal(const std::string& audioPath, size_t wavSize) {
+    if (wavSize == 0) {
+        return true;
+    }
+    // The formats OpenAI's transcription endpoint accepts.
+    static const std::set<std::string> accepted = { ".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".ogg", ".wav", ".webm" };
+    std::filesystem::path const path(audioPath);
+    if (accepted.count(Lower(path.extension().string())) == 0) {
+        return false;
+    }
+    std::error_code ec;
+    auto const size = std::filesystem::file_size(path, ec);
+    return !ec && size > 0 && size < wavSize;
+}
+
+aiBase::AILyricTrack OpenAIAPI::ParseTranscription(long httpCode, const std::string& response) {
+    AILyricTrack ret;
+    std::string const status = "HTTP " + std::to_string(httpCode);
+
+    nlohmann::json const root = nlohmann::json::parse(response, nullptr, false);
+    if (!root.is_object()) {
+        ret.error = "The server sent an answer that could not be read (" + status + ").";
+        return ret;
+    }
+
+    if (httpCode >= 400 || (root.contains("error") && !root["error"].is_null())) {
+        // OpenAI sends { "error": { "message": "..." } }; other servers a plain string, or "detail".
+        for (auto const* key : { "error", "detail", "message" }) {
+            if (!root.contains(key)) {
+                continue;
+            }
+            auto const& e = root[key];
+            if (e.is_string()) {
+                ret.error = e.get<std::string>();
+            } else if (e.is_object() && e.contains("message") && e["message"].is_string()) {
+                ret.error = e["message"].get<std::string>();
+            }
+            if (!ret.error.empty()) {
+                return ret;
+            }
+        }
+        ret.error = "The server refused the request (" + status + ").";
+        return ret;
+    }
+
+    auto addWords = [&ret](const nlohmann::json& words) {
+        for (auto const& w : words) {
+            if (!w.is_object() || !w.contains("word") || !w["word"].is_string() ||
+                !w.contains("start") || !w["start"].is_number() || !w.contains("end") || !w["end"].is_number()) {
+                continue;
+            }
+            AILyric lyric;
+            lyric.word = w["word"].get<std::string>();
+            lyric.startMS = static_cast<int>(w["start"].get<double>() * 1000);
+            lyric.endMS = static_cast<int>(w["end"].get<double>() * 1000);
+            ret.lyrics.push_back(lyric);
+        }
+    };
+
+    if (root.contains("words") && root["words"].is_array()) {
+        addWords(root["words"]);
+        if (!ret.lyrics.empty() || root["words"].empty()) {
+            return ret;
+        }
+    } else if (root.contains("segments") && root["segments"].is_array()) {
+        for (auto const& segment : root["segments"]) {
+            if (segment.is_object() && segment.contains("words") && segment["words"].is_array()) {
+                addWords(segment["words"]);
+            }
+        }
+        if (!ret.lyrics.empty() || root["segments"].empty()) {
+            return ret;
+        }
+    }
+
+    ret.error = "The model did not return the time of each word. Choose a transcription model that supports word timestamps, such as whisper-1.";
+    return ret;
+}
+
 //https://api.openai.com/v1/audio/transcriptions
 aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath) const {
     AILyricTrack ret;
@@ -297,6 +427,8 @@ aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath)
         ret.error = "You must set a " + GetLLMName() + " Bearer Token in the Preferences on the Services Panel";
         return ret;
     }
+
+    std::string const wav = MakeSpeechWav(audioPath);
 
     CURL* curl;
     CURLcode res;
@@ -311,7 +443,13 @@ aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath)
         // 1. Add file
         curl_mimepart* field = curl_mime_addpart(form);
         curl_mime_name(field, "file");
-        curl_mime_filedata(field, audioPath.c_str());
+        if (ShouldUploadOriginal(audioPath, wav.size())) {
+            curl_mime_filedata(field, audioPath.c_str());
+        } else {
+            curl_mime_data(field, wav.data(), wav.size());
+            curl_mime_filename(field, "audio.wav");
+            curl_mime_type(field, "audio/wav");
+        }
 
         // 2. Specify model
         field = curl_mime_addpart(form);
@@ -345,39 +483,9 @@ aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath)
 
         if (res == CURLE_OK) {
             spdlog::debug("OpenAI transcription response: {}", readBuffer);
-            try {
-                nlohmann::json root = nlohmann::json::parse(readBuffer);
-                if (root.contains("error")) {
-                    ret.error = root["error"]["message"].get<std::string>();
-                } else if (root.contains("words") && root["words"].is_array()) {
-                    // top-level words array (gpt-4o-transcribe with word granularity)
-                    for (const auto& word : root["words"]) {
-                        AILyric lyric;
-                        lyric.word = word["word"].get<std::string>();
-                        lyric.startMS = static_cast<int>(word["start"].get<double>() * 1000);
-                        lyric.endMS = static_cast<int>(word["end"].get<double>() * 1000);
-                        ret.lyrics.push_back(lyric);
-                    }
-                } else if (root.contains("segments") && root["segments"].is_array()) {
-                    for (const auto& segment : root["segments"]) {
-                        if (segment.contains("words") && segment["words"].is_array()) {
-                            for (const auto& word : segment["words"]) {
-                                AILyric lyric;
-                                lyric.word = word["word"].get<std::string>();
-                                lyric.startMS = static_cast<int>(word["start"].get<double>() * 1000);
-                                lyric.endMS = static_cast<int>(word["end"].get<double>() * 1000);
-                                ret.lyrics.push_back(lyric);
-                            }
-                        }
-                    }
-                } else {
-                    ret.error = "Response does not contain 'words' or 'segments' array.";
-                }
-            } catch (const nlohmann::json::parse_error& e) {
-                ret.error = e.what();
-            } catch (const std::exception& e) {
-                ret.error = e.what();
-            }
+            long httpCode = 0;
+            curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+            ret = ParseTranscription(httpCode, readBuffer);
         } else {
             ret.error = "curl_easy_perform() failed: " + std::string(curl_easy_strerror(res));
         }
