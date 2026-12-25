@@ -45,7 +45,8 @@ public:
     void SetEffectType(int effectId);
     void ValidateWindow();
     
-    wxString GetRandomEffectString(int effidx);
+    // onlyRandom leaves out the settings that would keep their current value
+    wxString GetRandomEffectString(int effidx, bool onlyRandom = false);
     bool isRandom_() const;
     bool WantOverlayBkg() const; //selectable clear canvas before render -DJ
     wxWindow* GetSelectedPanel() const;
@@ -77,7 +78,7 @@ private:
     void OnRightDownChoice(wxMouseEvent& event);
     void OnChoicePopup(wxCommandEvent& event);
     int GetRandomSliderValue(wxSlider* slider) const;
-    wxString GetRandomEffectStringFromWindow(wxWindow *ParentWin, const wxString &prefix);
+    wxString GetRandomEffectStringFromWindow(wxWindow *ParentWin, const wxString &prefix, bool onlyRandom);
     wxWindow* GetWindowPanel(wxWindow* w) const;
 
     //add lock/unlock/random state flags -DJ

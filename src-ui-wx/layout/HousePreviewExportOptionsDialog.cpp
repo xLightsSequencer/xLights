@@ -10,13 +10,12 @@
 
 #include "HousePreviewExportOptionsDialog.h"
 
-#include <wx/button.h>
 #include <wx/choice.h>
+#include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/spinctrl.h>
-#include <wx/statline.h>
-#include <wx/stattext.h>
 
+#include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
 
 #include <log.h>
@@ -32,34 +31,22 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     wxDialog(parent, wxID_ANY, _("Export House Preview Video"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE),
     _currentWidth(currentWidth), _currentHeight(currentHeight)
 {
-    _presets.push_back({ wxString::Format(_("Current House Preview Size (%d x %d)"), currentWidth, currentHeight), currentWidth, currentHeight });
+    _presets.push_back({ wxString::Format(_("Current House Preview size (%d x %d)"), currentWidth, currentHeight), currentWidth, currentHeight });
     _presets.push_back({ "1280 x 720 (HD)", 1280, 720 });
     _presets.push_back({ "1920 x 1080 (Full HD)", 1920, 1080 });
     _presets.push_back({ "2560 x 1440 (QHD)", 2560, 1440 });
     _presets.push_back({ "3840 x 2160 (4K UHD)", 3840, 2160 });
     _presets.push_back({ _("Custom"), CUSTOM_RESOLUTION_INDEX_SENTINEL, CUSTOM_RESOLUTION_INDEX_SENTINEL });
 
-    wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
-
-    wxFlexGridSizer* grid = new wxFlexGridSizer(0, 2, 5, 10);
-    grid->AddGrowableCol(1);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Resolution:")), 0, wxALIGN_CENTER_VERTICAL);
-    _resolutionChoice = new wxChoice(this, wxID_ANY);
+    auto* page = new wxPanel(this);
+    _resolutionChoice = new wxChoice(page, wxID_ANY);
     for (auto const& preset : _presets) {
         _resolutionChoice->Append(preset.label);
     }
-    grid->Add(_resolutionChoice, 1, wxEXPAND);
 
     wxSize spinSize = wxSize(FromDIP(80), -1);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Width:")), 0, wxALIGN_CENTER_VERTICAL);
-    _widthSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 7680, currentWidth);
-    grid->Add(_widthSpin, 0, wxALIGN_LEFT);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Height:")), 0, wxALIGN_CENTER_VERTICAL);
-    _heightSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 4320, currentHeight);
-    grid->Add(_heightSpin, 0, wxALIGN_LEFT);
+    _widthSpin = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 7680, currentWidth);
+    _heightSpin = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 4320, currentHeight);
 
     // Default to whatever resolution was chosen the last time this dialog was
     // used, rather than always resetting to the pane's current on-screen size.
@@ -96,22 +83,21 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     _widthSpin->SetValue(currentWidth);
     _heightSpin->SetValue(currentHeight);
 
-    mainSizer->Add(grid, 0, wxALL | wxEXPAND, 10);
+    PreferencesLayout layout(page);
+    layout.AddRow(_("Resolution"), _resolutionChoice);
+    layout.AddRow(_("Width"), _widthSpin);
+    layout.AddRow(_("Height"), _heightSpin);
+    layout.AddText(_("The video gets this size, whatever the size of the House Preview on the screen."));
+    layout.Finish();
 
-    mainSizer->Add(new wxStaticText(this, wxID_ANY,
-                                     _("The export is rendered at the chosen resolution, independent of the House\nPreview pane's current on-screen size.")),
-                    0, wxALL, 10);
-
-    mainSizer->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 10);
-
-    wxStdDialogButtonSizer* buttonSizer = new wxStdDialogButtonSizer();
-    buttonSizer->AddButton(new wxButton(this, wxID_OK));
-    buttonSizer->AddButton(new wxButton(this, wxID_CANCEL));
-    buttonSizer->Realize();
-    mainSizer->Add(buttonSizer, 0, wxALL | wxALIGN_RIGHT, 10);
+    auto* mainSizer = new wxBoxSizer(wxVERTICAL);
+    mainSizer->Add(page, 1, wxEXPAND);
+    mainSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    FindWindow(wxID_OK)->SetLabel(_("Export..."));
 
     SetSizerAndFit(mainSizer);
     CentreOnParent();
+    _resolutionChoice->SetFocus();
 
     bool isCustom = _presets[initialSelection].width == CUSTOM_RESOLUTION_INDEX_SENTINEL;
     _widthSpin->Enable(isCustom);

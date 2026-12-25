@@ -13,7 +13,10 @@
 #include <wx/bmpbuttn.h>
 #include <wx/vector.h>
 
+#include <vector>
+
 class wxImageList;
+class wxTreeListCtrl;
 
 namespace LayoutUtils
 {
@@ -55,5 +58,10 @@ namespace LayoutUtils
     void CreateImageList(wxVector<wxBitmapBundle> & imageList);
     void CreateImageList(wxVector<wxBitmapBundle> & imageList, std::map<int, int> &remap);
     int GetModelTreeIcon(std::string const& type, GroupMode mode);
+
+    // The names of the first and last top-level rows in view, to scroll back
+    // with ShowTreeRows() after the list was rebuilt.
+    std::vector<wxString> GetTreeRowsInView(wxTreeListCtrl* tree);
+    void ShowTreeRows(wxTreeListCtrl* tree, const std::vector<wxString>& names);
 
 };

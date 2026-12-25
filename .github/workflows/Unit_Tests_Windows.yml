@@ -8,6 +8,9 @@ name: Unit Tests (Windows)
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CCACHE_REMOTE_URL:
+        required: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-unit-windows
@@ -19,7 +22,6 @@ jobs:
     timeout-minutes: 120
 
     env:
-      SCCACHE_GHA_ENABLED: "true"
       BUILD_DIR: build-tests
 
     steps:
@@ -58,25 +60,32 @@ jobs:
         install_runtime: false
         cache: true
 
-    - name: Setup sccache
-      uses: mozilla-actions/sccache-action@v0.0.10
+    - name: Install ccache
+      shell: pwsh
+      env:
+        CCACHE_VERSION: 4.14.4
+        CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+      run: |
+        $name = "ccache-$env:CCACHE_VERSION-windows-x86_64"
+        $zip = "$env:RUNNER_TEMP\ccache.zip"
+        Invoke-WebRequest "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/$name.zip" -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:CCACHE_SHA256) { throw "ccache download has the wrong checksum" }
+        Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\ccache"
+        "$env:RUNNER_TEMP\ccache\$name" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
 
-    - name: Configure sccache
+    # The objects live on a remote ccache server: GitHub's cache storage evicts
+    # them between nightlies. MSVC builds wx's auto-link library names
+    # (wxbase34u...) from version macros inside #pragma comment, which the
+    # preprocessed source does not show, so the namespace keys the cache on the
+    # dependency bundle.
+    - name: Configure ccache
       shell: bash
       run: |
-        # MSVC builds wx's auto-link library names (wxbase34u...) from version
-        # macros inside #pragma comment, which the preprocessed source sccache
-        # hashes does not show. A wx bump would otherwise hit objects that still
-        # ask the linker for the previous version's libraries, so key the cache
-        # on the dependency bundle. Set before --zero-stats starts the server.
-        SCCACHE_GHA_VERSION="deps-$(tr -d '[:space:]' < ci_scripts/deps_version.txt)"
-        export SCCACHE_GHA_VERSION
-        echo "SCCACHE_GHA_VERSION=$SCCACHE_GHA_VERSION" >> "$GITHUB_ENV"
-        if ! sccache --zero-stats; then
-          echo "::warning::sccache GHA backend unavailable; falling back to local disk"
-          echo "SCCACHE_GHA_ENABLED=" >> "$GITHUB_ENV"
-          sccache --stop-server 2>/dev/null || true
-        fi
+        {
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache-dir"
+          echo "CCACHE_NAMESPACE=deps-$(tr -d '[:space:]' < ci_scripts/deps_version.txt)"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime,locale,modules"
+        } >> "$GITHUB_ENV"
 
     - name: Stage the dependency bundle
       shell: pwsh
@@ -90,18 +99,24 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release ^
           -DCMAKE_C_COMPILER=cl ^
           -DCMAKE_CXX_COMPILER=cl ^
-          -DCMAKE_C_COMPILER_LAUNCHER=sccache ^
-          -DCMAKE_CXX_COMPILER_LAUNCHER=sccache ^
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache ^
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache ^
           -DwxWidgets_ROOT_DIR=${{ github.workspace }}\dependencies-bundle\wxWidgets ^
           -DXL_BUILD_TESTS=ON ^
           -DXL_TEST_FULL_CORE=ON
 
+    # Without the secret (a fork) this is an ordinary uncached build. Only this
+    # step gets it.
     - name: Build
       shell: cmd
+      env:
+        CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL }}
+        CCACHE_REMOTE_ONLY: "true"
       run: cmake --build %BUILD_DIR% --target xlights_unit_tests --parallel 8
 
-    - name: sccache stats
-      run: sccache --show-stats
+    - name: ccache stats
+      if: ${{ !cancelled() }}
+      run: ccache --show-stats -v
 
     - name: Test
       shell: bash

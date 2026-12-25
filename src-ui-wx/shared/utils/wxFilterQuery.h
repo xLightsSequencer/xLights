@@ -10,10 +10,13 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <functional>
 #include <string>
+#include <utility>
 
 #include <wx/intl.h>
 #include <wx/string.h>
+#include <wx/timer.h>
 
 #include "utils/FilterMatch.h"
 
@@ -63,4 +66,28 @@ public:
 
 private:
     xl::FilterQuery _query;
+};
+
+// Applies a filter box a moment after the last key, so a long list is rebuilt
+// once and not for every letter.
+class FilterDelay : public wxTimer
+{
+public:
+    explicit FilterDelay(std::function<void()> apply) : _apply(std::move(apply)) {}
+
+    void TextChanged(const wxString& text)
+    {
+        // A /pattern/ without its closing slash would match as plain text and
+        // empty the list; it waits for the slash, or for Enter.
+        if (text.StartsWith("/") && (text.length() < 2 || !text.EndsWith("/"))) {
+            Stop();
+        } else {
+            StartOnce(250);
+        }
+    }
+
+    void Notify() override { _apply(); }
+
+private:
+    std::function<void()> _apply;
 };

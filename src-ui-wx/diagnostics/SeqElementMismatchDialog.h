@@ -10,48 +10,34 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(SeqElementMismatchDialog)
-#include <wx/checkbox.h>
-#include <wx/choice.h>
 #include <wx/dialog.h>
-#include <wx/radiobut.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
 
+class wxCheckBox;
+class wxChoice;
+class wxRadioButton;
+class wxSizerItem;
+class wxStaticText;
+
+// Asks what should happen to the effects of a model that is not in the layout.
 class SeqElementMismatchDialog: public wxDialog
 {
 public:
 
-    SeqElementMismatchDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+    SeqElementMismatchDialog(wxWindow* parent);
     virtual ~SeqElementMismatchDialog();
 
-    //(*Declarations(SeqElementMismatchDialog)
+    void SetMessage(const wxString& message);
+    void SetModels(const wxArrayString& names);
+    // For a caller that has already decided to move the effects.
+    void ShowModelListOnly();
+
     wxCheckBox* CheckBoxAddAlias;
     wxChoice* ChoiceModels;
     wxRadioButton* RadioButtonDelete;
     wxRadioButton* RadioButtonMap;
     wxRadioButton* RadioButtonRename;
     wxStaticText* StaticTextMessage;
-    //*)
-
-protected:
-
-    //(*Identifiers(SeqElementMismatchDialog)
-    static const long ID_STATICTEXT1;
-    static const long ID_RADIOBUTTON2;
-    static const long ID_RADIOBUTTON1;
-    static const long ID_RADIOBUTTON3;
-    static const long ID_CHOICE1;
-    static const long ID_CHECKBOX1;
-    //*)
 
 private:
-
-    //(*Handlers(SeqElementMismatchDialog)
-    void OnChoiceModelsSelect(wxCommandEvent& event);
-    void OnRadioButtonSelect(wxCommandEvent& event);
-    //*)
-
-    DECLARE_EVENT_TABLE()
+    wxSizerItem* _indent;
 };
