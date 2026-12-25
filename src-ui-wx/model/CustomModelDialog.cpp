@@ -1282,8 +1282,19 @@ void CustomModelDialog::OnCheckBox_RearViewClick(wxCommandEvent& event)
     ValidateWindow();
 }
 
+void CustomModelDialog::ConfirmTyping()
+{
+    // A cell or a size box that still has the focus has not reported its new number yet. It would do so when
+    // the window closes, and change the model after it has been put back.
+    GetActiveGrid()->DisableCellEditControl();
+    ModelEditorLayout::ConfirmNumber(WidthSpin);
+    ModelEditorLayout::ConfirmNumber(HeightSpin);
+    ModelEditorLayout::ConfirmNumber(SpinCtrl_Depth);
+}
+
 void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 {
+    ConfirmTyping();
     if (_changed) {
         wxMessageDialog prompt(this, _("Your changes to the custom model will be lost."),
                                _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
@@ -1304,10 +1315,7 @@ void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 
 void CustomModelDialog::OnButtonOkClick(wxCommandEvent& event)
 {
-    // On macOS a click on a button leaves the focus in a size box, which has then not reported its new number.
-    ModelEditorLayout::ConfirmNumber(WidthSpin);
-    ModelEditorLayout::ConfirmNumber(HeightSpin);
-    ModelEditorLayout::ConfirmNumber(SpinCtrl_Depth);
+    ConfirmTyping();
 
     UpdatePreview(_saveWidth, _saveHeight, _saveDepth, _saveModelData);
     _model->GetModelScreenLocation().SetWorldPosition(_saveWorldPos);

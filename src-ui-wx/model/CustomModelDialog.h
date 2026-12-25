@@ -67,6 +67,7 @@ class CustomModelDialog: public wxDialog
     std::vector<std::vector<std::vector<int>>> GetModelData();
     void UpdatePreview(int width, int height, int depth, const std::vector<std::vector<std::vector<int>>>& modelData);
     void UpdatePreview();
+    void ConfirmTyping();
     void ValidateWindow();
     void UpdateBkgOffsetLabel();
     void UpdateBkgOffsetVisibility();
