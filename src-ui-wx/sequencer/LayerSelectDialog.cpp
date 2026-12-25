@@ -147,7 +147,7 @@ void LayerSelectDialog::OnListRClick(wxContextMenuEvent& event)
 void LayerSelectDialog::OnPopup(wxCommandEvent& event)
 {
     if (event.GetId() == ID_MCU_SELECTALL) {
-        SelectAllLayers(true);
+        SelectAllLayers();
     } else if (event.GetId() == ID_MCU_SELECTNONE) {
         DeselectAllLayers();
     } else if (event.GetId() == ID_MCU_SELECTPOPULATED) {
