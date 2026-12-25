@@ -10,141 +10,99 @@
 
 #include "SeqExportDialog.h"
 
-//(*InternalHeaders(SeqExportDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include "xLightsMain.h"
 #include "settings/XLightsConfigAdapter.h"
+
+#include <wx/button.h>
+#include <wx/clntdata.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
+#include <wx/intl.h>
+#include <wx/listbox.h>
 #include <wx/msgdlg.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
-//(*IdInit(SeqExportDialog)
-const long SeqExportDialog::ID_STATICTEXT1 = wxNewId();
-const long SeqExportDialog::ID_LISTBOX1 = wxNewId();
-const long SeqExportDialog::ID_BUTTON2 = wxNewId();
-const long SeqExportDialog::ID_BUTTON3 = wxNewId();
-//*)
+#include <algorithm>
 
-
-BEGIN_EVENT_TABLE(SeqExportDialog, wxDialog)
-//(*EventTable(SeqExportDialog)
-//*)
-END_EVENT_TABLE()
-
-SeqExportDialog::SeqExportDialog(wxWindow* parent, const std::string& model, wxWindowID id, const wxPoint& pos, const wxSize& size)
-{
-    _model = model;
-
-    //(*Initialize(SeqExportDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer4;
-
-    Create(parent, wxID_ANY, _("Export Sequence"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxRESIZE_BORDER, _T("wxID_ANY"));
-    SetClientSize(wxSize(360, 440));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(1);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Select export format:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer1->Add(StaticText1, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-    ListBoxFormat = new wxListBox(this, ID_LISTBOX1, wxDefaultPosition, wxDefaultSize, 0, 0, wxLB_SINGLE, wxDefaultValidator, _T("ID_LISTBOX1"));
-    FlexGridSizer1->Add(ListBoxFormat, 1, wxALL | wxEXPAND, 5);
-    FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-    ButtonOk = new wxButton(this, ID_BUTTON2, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    ButtonOk->SetDefault();
-    FlexGridSizer4->Add(ButtonOk, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
-    ButtonCancel = new wxButton(this, ID_BUTTON3, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-    FlexGridSizer4->Add(ButtonCancel, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
-    SetSizer(FlexGridSizer1);
-    Layout();
-
-    Connect(ID_LISTBOX1, wxEVT_COMMAND_LISTBOX_SELECTED, (wxObjectEventFunction)&SeqExportDialog::OnListBoxFormatSelect);
-    Connect(ID_LISTBOX1, wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, (wxObjectEventFunction)&SeqExportDialog::OnListBoxFormatDClick);
-    Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&SeqExportDialog::OnButtonOkClick);
-    Connect(ID_BUTTON3, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&SeqExportDialog::OnButtonCancelClick);
-    //*)
-
-    ListBoxFormat->Append(_("LOR. *.lms or *.las"));
-    ListBoxFormat->Append(_("Lcb, LOR Clipboard *.lcb"));
-    ListBoxFormat->Append(_("Lcb, LOR S5 Clipboard *.lcb"));
-    ListBoxFormat->Append(_("Vixen, Vixen sequence file *.vix"));
-    ListBoxFormat->Append(_("Vir, Vixen Routine file. *.vir"));
-    ListBoxFormat->Append(_("LSP, Light Show Pro "));
-    ListBoxFormat->Append(_("HLS, Hinkle Lighte Sequencer *.hlsnc"));
-    ListBoxFormat->Append(_("xLights/FPP, *.fseq"));
-    ListBoxFormat->Append(_("Compressed Video, *.mp4"));
-    ListBoxFormat->Append(_("High Quality Compressed Video, *.mp4"));
-    ListBoxFormat->Append(_("HD ProRes Video, *.mov"));
+namespace {
+    // The ids are stored in the settings and compared by DoExportModel, so they must not change.
+    struct ExportFormat {
+        const char* id;
+        const char* name;
+        bool needsBuffer; // not for groups or models without a rectangular buffer
+    };
+    constexpr ExportFormat EXPORT_FORMATS[] = {
+        { "Compressed Video, *.mp4", wxTRANSLATE("Video, compressed (.mp4)"), true },
+        { "High Quality Compressed Video, *.mp4", wxTRANSLATE("Video, high quality (.mp4)"), true },
+        { "HD ProRes Video, *.mov", wxTRANSLATE("Video, HD ProRes (.mov)"), true },
+        { "ProRes 4444 Video, *.mov", wxTRANSLATE("Video, ProRes 4444 (.mov)"), true },
+        { "Lossless RGB Video, *.mov", wxTRANSLATE("Video, lossless RGB (.mov)"), true },
 #ifndef __APPLE__
-    ListBoxFormat->Append(_("Uncompressed Video, *.avi"));
+        { "Uncompressed Video, *.avi", wxTRANSLATE("Video, uncompressed (.avi)"), true },
 #endif
-    ListBoxFormat->Append(_("ProRes 4444 Video, *.mov"));
-    ListBoxFormat->Append(_("Lossless RGB Video, *.mov"));
-    ListBoxFormat->Append(_("Minleon Network Effects Controller, *.bin"));
-    ListBoxFormat->Append(_("GIF Image, *.gif"));
-    ListBoxFormat->SetSelection(0);
-
-    Fit();
-
-    SetEscapeId(ButtonCancel->GetId());
-    ValidateWindow();
+        { "GIF Image, *.gif", wxTRANSLATE("GIF image (.gif)"), false },
+        { "xLights/FPP, *.fseq", wxTRANSLATE("xLights and FPP sequence (.fseq)"), false },
+        { "FPP Sub sequence. *.eseq", wxTRANSLATE("FPP sub-sequence (.eseq)"), false },
+        { "FPP Compressed Sub sequence. *.eseq", wxTRANSLATE("FPP sub-sequence, compressed (.eseq)"), false },
+        { "Lcb, LOR Clipboard *.lcb", wxTRANSLATE("LOR clipboard (.lcb)"), false },
+        { "Lcb, LOR S5 Clipboard *.lcb", wxTRANSLATE("LOR S5 clipboard (.lcb)"), false },
+        { "Vir, Vixen Routine file. *.vir", wxTRANSLATE("Vixen routine (.vir)"), false },
+        { "HLS, Hinkle Lighte Sequencer *.hlsnc", wxTRANSLATE("Hinkle Lighting Sequencer (.hlsnc)"), false },
+        { "LSP, Light Show Pro ", wxTRANSLATE("Light Show Pro"), false },
+        { "Minleon Network Effects Controller, *.bin", wxTRANSLATE("Minleon Network Effects Controller (.bin)"), true },
+    };
 }
 
-SeqExportDialog::~SeqExportDialog()
+SeqExportDialog::SeqExportDialog(wxWindow* parent, const std::string& model) :
+    wxDialog(parent, wxID_ANY, _("Export Model"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+    _model(model)
 {
-    //(*Destroy(SeqExportDialog)
-    //*)
+    ListBoxFormat = new wxListBox(this, wxID_ANY);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(new wxStaticText(this, wxID_ANY, _("File format")), 0, wxALL, FromDIP(8));
+    sizer->Add(ListBoxFormat, 1, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(8));
+    SetSizer(sizer);
+    ButtonOk = static_cast<wxButton*>(FindWindow(wxID_OK));
+    ButtonOk->SetLabel(_("Export..."));
+    ListBoxFormat->SetFocus();
+
+    // Double-clicking a format is the same as picking it and clicking Export.
+    ListBoxFormat->Bind(wxEVT_LISTBOX_DCLICK, &SeqExportDialog::OnButtonOkClick, this);
+    ListBoxFormat->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { ValidateWindow(); });
+    ButtonOk->Bind(wxEVT_BUTTON, &SeqExportDialog::OnButtonOkClick, this);
+    ValidateWindow();
 }
 
 void SeqExportDialog::ModelExportTypes(bool noVideo, bool isGroup)
 {
-    if (noVideo) {
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("Compressed Video, *.mp4")));
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("High Quality Compressed Video, *.mp4")));
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("HD ProRes Video, *.mov")));
-        int idx = ListBoxFormat->FindString(_("Uncompressed Video, *.avi"));
-        if (idx != -1) {
-            ListBoxFormat->Delete(idx);
-        }
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("Lossless RGB Video, *.mov")));
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("ProRes 4444 Video, *.mov")));
-        ListBoxFormat->Delete(ListBoxFormat->FindString(_("Minleon Network Effects Controller, *.bin")));
-    }
-    ListBoxFormat->Delete(ListBoxFormat->FindString(_("LOR. *.lms or *.las")));
-    ListBoxFormat->Delete(ListBoxFormat->FindString(_("Vixen, Vixen sequence file *.vix")));
-    ListBoxFormat->Append(_("FPP Sub sequence. *.eseq"));
-    ListBoxFormat->Append(_("FPP Compressed Sub sequence. *.eseq"));
-    if (isGroup) {
-        // A group has no single buffer to export; only its channels in a sparse fseq.
-        ListBoxFormat->Clear();
-        ListBoxFormat->Append(_("xLights/FPP, *.fseq"));
-    }
-
-    wxString let;
+    wxString last;
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Read("xLightsLastExportType", &let, "");
-        if (let == "") {
-            ListBoxFormat->SetSelection(0);
-        } else {
-            if (!ListBoxFormat->SetStringSelection(let)) {
-                ListBoxFormat->SetSelection(0);
-            }
-        }
-    } else {
-        ListBoxFormat->SetSelection(0);
+        config->Read("xLightsLastExportType", &last, "");
     }
 
+    ListBoxFormat->Clear();
+    int selection = 0;
+    for (const auto& format : EXPORT_FORMATS) {
+        // A group has no single buffer to export; only its channels in a sparse fseq.
+        if (isGroup ? wxString(format.id) != "xLights/FPP, *.fseq" : (noVideo && format.needsBuffer)) {
+            continue;
+        }
+        const int item = ListBoxFormat->Append(wxGetTranslation(format.name), new wxStringClientData(format.id));
+        if (last == format.id) {
+            selection = item;
+        }
+    }
+    ListBoxFormat->SetSelection(selection);
+
     // Grow the listbox so every format is visible without scrolling. The item
-    // count isn't known until here (ModelExportTypes adds/removes entries based
-    // on the export context), so size it now and re-fit the dialog.
-    int rowHeight = ListBoxFormat->GetCharHeight() + 6;
-    ListBoxFormat->SetMinSize(wxSize(-1, (int)ListBoxFormat->GetCount() * rowHeight + 8));
-    GetSizer()->Fit(this);
-    Layout();
+    // count isn't known until here, so size it now and re-fit the dialog.
+    const int rowHeight = ListBoxFormat->GetCharHeight() + FromDIP(6);
+    ListBoxFormat->SetMinSize(wxSize(FromDIP(340), std::max((int)ListBoxFormat->GetCount(), 5) * rowHeight + FromDIP(8)));
+    GetSizer()->SetSizeHints(this);
     CenterOnParent();
 
     ValidateWindow();
@@ -152,43 +110,41 @@ void SeqExportDialog::ModelExportTypes(bool noVideo, bool isGroup)
 
 void SeqExportDialog::SetExportType(bool selectedEffects, bool render)
 {
-    std::string title = "Export Sequence - ";
-
+    wxString title;
     if (render && selectedEffects) {
-        title += "Render then export selected effects.";
+        title = _("Render and Export Selected Effects");
     } else if (render) {
-        title += "Render then export model.";
+        title = _("Render and Export Model");
     } else if (selectedEffects) {
-        title += "Export selected effects.";
+        title = _("Export Selected Effects");
     } else {
-        title += "Export model.";
+        title = _("Export Model");
     }
-
-    SetTitle(title);
+    SetTitle(title + " - " + _model);
 }
 
 wxString SeqExportDialog::GetExportFormat() const
 {
-    return ListBoxFormat->GetStringSelection();
+    const int selection = ListBoxFormat->GetSelection();
+    if (selection == wxNOT_FOUND) {
+        return wxEmptyString;
+    }
+    return static_cast<wxStringClientData*>(ListBoxFormat->GetClientObject(selection))->GetData();
 }
 
 // Build the default output path (show/fseq dir + model name + format extension)
 // used to seed the native Save As dialog.
 wxString SeqExportDialog::GetDefaultName() const
 {
-    wxString fmt = ListBoxFormat->GetStringSelection();
+    wxString fmt = GetExportFormat();
     wxString cwd = xLightsFrame::CurrentDir;
     wxString fsd = ((xLightsFrame*)GetParent())->GetFseqDirectory();
     if (fsd == "") {
         fsd = cwd;
     }
     wxFileName name(cwd, _model);
-    if (fmt == "LOR. *.lms or *.las") {
-        name.SetExt("lms");
-    } else if (fmt == "Lcb, LOR Clipboard *.lcb" || fmt == "Lcb, LOR S5 Clipboard *.lcb") {
+    if (fmt == "Lcb, LOR Clipboard *.lcb" || fmt == "Lcb, LOR S5 Clipboard *.lcb") {
         name.SetExt("lcb");
-    } else if (fmt == "Vixen, Vixen sequence file *.vix") {
-        name.SetExt("vix");
     } else if (fmt == "Vir, Vixen Routine file. *.vir") {
         name.SetExt("vir");
     } else if (fmt == "LSP, Light Show Pro ") {
@@ -226,14 +182,10 @@ wxString SeqExportDialog::GetDefaultName() const
 
 wxString SeqExportDialog::GetWildcardForFormat() const
 {
-    wxString fmt = ListBoxFormat->GetStringSelection();
+    wxString fmt = GetExportFormat();
 
-    if (fmt == "LOR. *.lms or *.las") {
-        return "LOR (*.lms;*.las)|*.lms;*.las";
-    } else if (fmt == "Lcb, LOR Clipboard *.lcb" || fmt == "Lcb, LOR S5 Clipboard *.lcb") {
+    if (fmt == "Lcb, LOR Clipboard *.lcb" || fmt == "Lcb, LOR S5 Clipboard *.lcb") {
         return "LOR Clipboard (*.lcb)|*.lcb";
-    } else if (fmt == "Vixen, Vixen sequence file *.vix") {
-        return "Vixen Sequence File (*.vix)|*.vix";
     } else if (fmt == "Vir, Vixen Routine file. *.vir") {
         return "Vixen Routine File (*.vir)|*.vir";
     } else if (fmt == "LSP, Light Show Pro ") {
@@ -243,7 +195,7 @@ wxString SeqExportDialog::GetWildcardForFormat() const
     } else if (fmt == "FPP Sub sequence. *.eseq") {
         return "FPP Sub Sequence (*.eseq)|*.eseq";
     } else if (fmt == "FPP Compressed Sub sequence. *.eseq") {
-        return "FPP Compresses Sub Sequence (*.eseq)|*.eseq";
+        return "FPP Compressed Sub Sequence (*.eseq)|*.eseq";
     } else if (fmt == "xLights/FPP, *.fseq") {
         return "xLights/FPP (*.fseq)|*.fseq";
     } else if (fmt == "Compressed Video, *.mp4") {
@@ -259,7 +211,7 @@ wxString SeqExportDialog::GetWildcardForFormat() const
     } else if (fmt == "ProRes 4444 Video, *.mov") {
         return "ProRes 4444 Video (*.mov)|*.mov";
     } else if (fmt == "Minleon Network Effects Controller, *.bin") {
-        return "Minleon Networks Effects Controller (*.bin)|*.bin";
+        return "Minleon Network Effects Controller (*.bin)|*.bin";
     } else if (fmt == "GIF Image, *.gif") {
         return "GIF Image (*.gif)|*.gif";
     }
@@ -289,16 +241,14 @@ void SeqExportDialog::OnButtonOkClick(wxCommandEvent& event)
 
     // Warn if the user picked the deprecated uncompressed AVI format. Modern
     // macOS AVFoundation has dropped its AVI decoder, so the resulting file
-    // can't be read back on a Mac. The new "Lossless RGB Video, *.mov" option
-    // gives the same bit-exact RGB output and decodes natively on all platforms.
-    if (ListBoxFormat->GetStringSelection() == "Uncompressed Video, *.avi") {
+    // can't be read back on a Mac. The "lossless RGB" option gives the same
+    // bit-exact RGB output and decodes natively on all platforms.
+    if (GetExportFormat() == "Uncompressed Video, *.avi") {
         wxString msg =
-            "You're about to export to uncompressed AVI. This format is being "
-            "deprecated and will not render on upcoming versions of xLights.\n\n"
-            "Consider using \"Lossless RGB Video, *.mov\" instead — same bit-exact "
-            "RGB content in a format supported across all platforms.\n\n"
-            "Continue with AVI?";
-        int answer = wxMessageBox(msg, "AVI Export Deprecated",
+            "Uncompressed .avi files cannot be opened on a Mac, and later versions of xLights will not play them.\n\n"
+            "\"Video, lossless RGB (.mov)\" has the same quality and works on every platform.\n\n"
+            "Export as .avi anyway?";
+        int answer = wxMessageBox(msg, "Export Uncompressed Video",
                                   wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this);
         if (answer != wxYES) {
             // Leave the dialog open so the user can pick a different format.
@@ -313,33 +263,13 @@ void SeqExportDialog::OnButtonOkClick(wxCommandEvent& event)
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->Write("xLightsLastExportType", ListBoxFormat->GetStringSelection());
+        config->Write("xLightsLastExportType", GetExportFormat());
         config->Flush();
     }
     EndDialog(wxID_OK);
 }
 
-void SeqExportDialog::OnListBoxFormatDClick(wxCommandEvent& event)
-{
-    // Double-clicking a format is the same as picking it and clicking Next.
-    OnButtonOkClick(event);
-}
-
-void SeqExportDialog::OnButtonCancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
-void SeqExportDialog::OnListBoxFormatSelect(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
 void SeqExportDialog::ValidateWindow()
 {
-    if (ListBoxFormat->GetSelection() != wxNOT_FOUND) {
-        ButtonOk->Enable();
-    } else {
-        ButtonOk->Disable();
-    }
+    ButtonOk->Enable(ListBoxFormat->GetSelection() != wxNOT_FOUND);
 }

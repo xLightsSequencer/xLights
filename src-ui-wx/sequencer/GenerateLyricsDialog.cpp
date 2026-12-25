@@ -27,6 +27,7 @@
 #include "WQ.xpm"
 
 #include <wx/dcclient.h>
+#include "sequencer/TimingDialogLayout.h"
 #include "shared/utils/NodesGridCellEditor.h"
 #include <wx/wfstream.h>
 #include <wx/txtstrm.h>
@@ -63,20 +64,21 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	wxFlexGridSizer* FlexGridSizer3;
 	wxFlexGridSizer* FlexGridSizer4;
 
-	Create(parent, id, _("Generate Lyrics From Data"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
+	Create(parent, id, _("Generate Lyrics From Data"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
 	SetClientSize(wxDefaultSize);
 	Move(wxDefaultPosition);
 	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer1->AddGrowableCol(0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("This tool will read data (typically from a data layer) and generate \na lyric phoneme track from that data. Typically this data would come \nfrom an old sequence which had 7 or 8 channel singing faces.\n\nJust as you would when setting up faces select as many nodes as you \nneed to represent the face. If multiple phenomes light up the same \nnodes then only the first one will be used ... so choose wisely.\n\nWARNING: Your sequence must be rendered for this tool to work correctly."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer1->AddGrowableRow(2);
+	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Reads channel data, usually a data layer from an old sequence with a\nsinging face of 7 or 8 channels, and makes a lyric track with its phonemes.\n\nFor each mouth, choose the nodes that light up for it. When several mouths\nuse the same nodes, only the first of them is used.\n\nRender the sequence first, because this reads the rendered data."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
+	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 10);
 	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer2->AddGrowableCol(1);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Timing Name:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
+	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Track name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
 	FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	TextCtrl_Name = new wxTextCtrl(this, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
 	FlexGridSizer2->Add(TextCtrl_Name, 1, wxALL|wxEXPAND, 5);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("First Channel (absolute):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
+	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("First channel (absolute)"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
 	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	SpinCtrl_FirstChannel = new wxSpinCtrl(this, ID_SPINCTRL1, _T("1"), wxDefaultPosition, wxDefaultSize, 0, 1, 100, 1, _T("ID_SPINCTRL1"));
 	SpinCtrl_FirstChannel->SetValue(_T("1"));
@@ -84,6 +86,7 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer4 = new wxFlexGridSizer(0, 3, 0, 0);
 	FlexGridSizer4->AddGrowableCol(1);
+	FlexGridSizer4->AddGrowableRow(0);
 	Panel1 = new wxPanel(this, ID_PANEL1, wxDefaultPosition, wxSize(36,0), wxTAB_TRAVERSAL, _T("ID_PANEL1"));
 	FlexGridSizer4->Add(Panel1, 1, wxALL|wxEXPAND, 5);
 	SingleNodeGrid = new wxGrid(this, ID_GRID_COROFACES, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID_COROFACES"));
@@ -94,7 +97,7 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	SingleNodeGrid->SetColLabelSize(20);
 	SingleNodeGrid->SetRowLabelSize(150);
 	SingleNodeGrid->SetDefaultColSize(250, true);
-	SingleNodeGrid->SetColLabelValue(0, _("Node Offsets From First Channel"));
+	SingleNodeGrid->SetColLabelValue(0, _("Node offsets from first channel"));
 	SingleNodeGrid->SetRowLabelValue(0, _("Mouth - AI"));
 	SingleNodeGrid->SetRowLabelValue(1, _("Mouth - E"));
 	SingleNodeGrid->SetRowLabelValue(2, _("Mouth - etc"));
@@ -111,12 +114,13 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer3 = new wxFlexGridSizer(0, 5, 0, 0);
 	FlexGridSizer3->AddGrowableCol(2);
-	Button_Save = new wxButton(this, ID_BUTTON3, _("Save Mapping"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
+	Button_Save = new wxButton(this, ID_BUTTON3, _("Save Mapping..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
 	FlexGridSizer3->Add(Button_Save, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Load = new wxButton(this, ID_BUTTON4, _("Load Mapping"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
+	Button_Load = new wxButton(this, ID_BUTTON4, _("Load Mapping..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
 	FlexGridSizer3->Add(Button_Load, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer3->Add(0,0,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
+	Button_Ok = new wxButton(this, ID_BUTTON1, _("Generate"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
+	Button_Ok->SetDefault();
 	FlexGridSizer3->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
 	FlexGridSizer3->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
@@ -138,6 +142,27 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
 	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&GenerateLyricsDialog::OnButton_CancelClick);
 	//*)
 
+    // wxSmith can only write these as pixels
+    Panel1->SetMinSize(FromDIP(wxSize(36, -1)));
+    SingleNodeGrid->SetColLabelSize(FromDIP(20));
+    SingleNodeGrid->SetRowLabelSize(FromDIP(150));
+    SingleNodeGrid->SetColSize(0, FromDIP(250));
+    int gridHeight = SingleNodeGrid->GetColLabelSize() + FromDIP(2);
+    for (int row = 0; row < SingleNodeGrid->GetNumberRows(); row++) {
+        gridHeight += SingleNodeGrid->GetRowSize(row);
+    }
+    SingleNodeGrid->SetMinSize(wxSize(-1, gridHeight));
+#ifdef __WXOSX__
+    // The main button is the last one on macOS
+    auto* buttons = Button_Ok->GetContainingSizer();
+    buttons->Detach(Button_Ok);
+    buttons->Add(Button_Ok, 1, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+    Button_Ok->MoveAfterInTabOrder(Button_Cancel);
+#endif
+    TimingDialogLayout::ScaleBorders(GetSizer(), this);
+    GetSizer()->SetSizeHints(this);
+    Center();
+
     SpinCtrl_FirstChannel->SetRange(1,channels);
 
     wxArrayString names;
@@ -155,6 +180,7 @@ GenerateLyricsDialog::GenerateLyricsDialog(wxWindow* parent, long channels, wxWi
     }
 
     SetEscapeId(Button_Cancel->GetId());
+    TextCtrl_Name->SetFocus();
 
     ValidateWindow();
 }
@@ -251,7 +277,7 @@ void GenerateLyricsDialog::Paint(wxPaintEvent& event)
     wxPanel* p = (wxPanel*)event.GetEventObject();
     wxPaintDC dc(p);
 
-    int x = 2;
+    int x = FromDIP(2);
     int y = SingleNodeGrid->GetColLabelSize();
 
     for (int i = 0; i < SingleNodeGrid->GetNumberRows(); i++)
@@ -305,6 +331,7 @@ void GenerateLyricsDialog::Paint(wxPaintEvent& event)
 void GenerateLyricsDialog::PaintFace(wxDC& dc, int x, int y, const char* xpm[])
 {
     wxImage i(xpm);
+    i.Rescale(FromDIP(i.GetWidth()), FromDIP(i.GetHeight()), wxIMAGE_QUALITY_HIGH);
     wxBitmap bmp(i);
 
     dc.DrawBitmap(bmp, x, y);

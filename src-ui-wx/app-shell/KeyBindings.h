@@ -38,6 +38,9 @@ public:
     static bool IsShiftedKey(wxKeyCode ch) noexcept;
     static std::string ParseKey(const std::string& key, bool& ctrl, bool& alt, bool& shift, bool &rcontrol) noexcept;
     static bool IsControlEqual(KeyBinding const& key, const bool& ctrl, const bool& rctrl);
+    static wxString KeyName(wxKeyCode key);
+    // How menus on this platform write a shortcut, such as Ctrl+Shift+K.
+    static wxString ShortcutText(bool control, bool alt, bool shift, bool rawControl, const wxString& key);
 
     explicit KeyBinding(wxKeyCode k, bool disabled, const std::string& type, bool control = false, bool alt = false, bool shift = false, bool rcontrol = false);
     explicit KeyBinding(const std::string& k, bool disabled, const std::string& type, bool control = false, bool alt = false, bool shift = false, bool rcontrol = false);
@@ -86,7 +89,7 @@ public:
         _tip = "Apply setting to selected effects.";
     }
 	explicit KeyBinding(bool disabled, const std::string& k, const std::string& eff, const std::string& ver, bool control, bool alt, bool shift, bool rcontrol)
-		: _type("APPLYSETTING"), _effectString(eff), _effectDataVersion(ver), _control(control), _alt(alt), _shift(shift), _disabled(disabled)
+		: _type("APPLYSETTING"), _effectString(eff), _effectDataVersion(ver), _control(control), _rcontrol(rcontrol), _alt(alt), _shift(shift), _disabled(disabled)
 	{
         _id = __nextid++;
         _key = DecodeKey(k);
@@ -115,6 +118,8 @@ public:
     bool IsDisabled() const noexcept { return _disabled; }
     std::string Description() const noexcept;
     std::string KeyDescription() const noexcept;
+    // For people to read, empty without a key.
+    wxString ShortcutText() const;
     bool IsEquivalentKey(wxKeyCode key) const noexcept;
     int GetId() const noexcept { return _id; }
     void SetControl(bool ctrl) { _control = ctrl; }

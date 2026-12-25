@@ -41,7 +41,7 @@ FPPUploadProgressDialog::FPPUploadProgressDialog(wxWindow* parent,wxWindowID id)
     FlexGridSizer1 = new wxFlexGridSizer(3, 1, 0, 0);
     FlexGridSizer1->AddGrowableCol(0);
     FlexGridSizer1->AddGrowableRow(1);
-    ActionLabel = new wxStaticText(this, ID_STATICTEXT1, _("Action"), wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE, _T("ID_STATICTEXT1"));
+    ActionLabel = new wxStaticText(this, ID_STATICTEXT1, _("Action"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
     FlexGridSizer1->Add(ActionLabel, 1, wxALL|wxEXPAND, 5);
     scrolledWindow = new wxScrolledWindow(this, ID_SCROLLEDWINDOW1, wxDefaultPosition, wxDefaultSize, wxVSCROLL, _T("ID_SCROLLEDWINDOW1"));
     scrolledWindow->SetMinSize(wxDLG_UNIT(this,wxSize(400,0)));
@@ -185,8 +185,11 @@ void FPPUploadProgressDialog::setSequences(const std::vector<std::string>& names
     // Rows: header, action, gauges/completed splitter, overall, buttons.
     sizer->SetRows(0);
     sizer->RemoveGrowableRow(1);
-    sizer->Insert(0, _sequenceHeader, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);
-    sizer->Insert(3, _overallLabel, 0, wxLEFT | wxRIGHT | wxEXPAND, 5);
+    sizer->Insert(0, _sequenceHeader, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, FromDIP(10));
+    sizer->Insert(3, _overallLabel, 0, wxLEFT | wxRIGHT | wxEXPAND, FromDIP(10));
+    sizer->GetItem(ActionLabel)->SetBorder(FromDIP(10));
+    sizer->GetItem(ActionLabel)->SetFlag(wxLEFT | wxRIGHT | wxTOP | wxEXPAND);
+    sizer->GetItem(splitter)->SetBorder(FromDIP(10));
     sizer->AddGrowableRow(2, 1);
 
     _totalTime.Start();
@@ -363,7 +366,7 @@ void FPPUploadProgressDialog::finish(bool wasCancelled, int returnCode, bool sta
 
 void FPPUploadProgressDialog::RequestCancel()
 {
-    CancelButton->SetLabelText("Canceling...");
+    CancelButton->SetLabelText(_("Cancelling..."));
     CancelButton->Enable(false);
     cancelled = true;
 }
@@ -375,11 +378,11 @@ void FPPUploadProgressDialog::setActionLabel(const std::string &action) {
 
 wxGauge *FPPUploadProgressDialog::addGauge(const std::string &name) {
     wxStaticText *label = new wxStaticText(scrolledWindow, wxID_ANY, name);
-    scrolledWindowSizer->Add(label,1, wxALL |wxEXPAND,3);
+    scrolledWindowSizer->Add(label,1, wxALL |wxEXPAND,FromDIP(3));
     wxGauge *g = new wxGauge(scrolledWindow, wxID_ANY, 100);
     g->SetValue(0);
-    g->SetMinSize(wxSize(200, -1));
-    scrolledWindowSizer->Add(g, 1, wxALL |wxEXPAND,3);
+    g->SetMinSize(FromDIP(wxSize(200, -1)));
+    scrolledWindowSizer->Add(g, 1, wxALL |wxEXPAND,FromDIP(3));
     g->SetRange(1000);
     return g;
 }

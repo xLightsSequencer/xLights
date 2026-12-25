@@ -11,6 +11,8 @@
 #include "tmGridCell.h"
 
 #include "utils/string_utils.h"
+#include <algorithm>
+
 #include <wx/renderer.h>
 
 wxGridCellButtonRenderer::
@@ -30,7 +32,11 @@ void wxGridCellButtonRenderer::
 Draw(wxGrid &grid, wxGridCellAttr &attr, wxDC &dc, const wxRect &rect, int row, int col, bool isSelected)
 {
     if( m_strLabel == xlEMPTY_STRING ) {
-        DrawCloseButton(dc, rect);
+        wxDCBrushChanger setBrush(dc, attr.GetBackgroundColour());
+        wxDCPenChanger setPen(dc, *wxTRANSPARENT_PEN);
+        dc.DrawRectangle(rect);
+        const int size = std::min(rect.width, rect.height);
+        DrawCloseButton(dc, wxRect(0, 0, size, size).CentreIn(rect));
     } else {
         DrawTextButton(dc, rect, grid);
     }
@@ -167,12 +173,12 @@ void wxGridCellButtonRenderer::DrawCloseButton(wxDC& dc, const wxRect &rect)
     wxColour glyphColor("#FF605C");
     wxColour lineColor(0,0,0);
     wxRect circleRect(rect);
-    circleRect.Deflate(2);
+    circleRect.Deflate(dc.FromDIP(2));
     wxDCBrushChanger setBrush(dc, glyphColor);
     wxDCPenChanger setPen(dc, glyphColor);
     dc.DrawEllipse(circleRect);
     wxRect centerRect(rect);
-    centerRect.Deflate(5);
+    centerRect.Deflate(dc.FromDIP(5));
     centerRect.height++;
     centerRect.width++;
     dc.SetPen(lineColor);

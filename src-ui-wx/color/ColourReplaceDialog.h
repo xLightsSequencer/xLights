@@ -10,58 +10,35 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(ColourReplaceDialog)
-#include <wx/button.h>
-#include <wx/checkbox.h>
+#include <string>
+
 #include <wx/dialog.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
 
 class ColoursList;
-class xLightsFrame;
 class ColorCurveButton;
+class wxButton;
+class wxCheckBox;
+class wxStaticText;
+class xLightsFrame;
 
-class ColourReplaceDialog: public wxDialog
+class ColourReplaceDialog : public wxDialog
 {
-    xLightsFrame* _frame = nullptr;
-    ColorCurveButton* _ccb = nullptr;
+public:
+    ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent, wxWindowID id = wxID_ANY);
+    virtual ~ColourReplaceDialog();
 
-	public:
+private:
+    void OnReplace(wxCommandEvent& event);
+    void OnColorCurve(wxCommandEvent& event);
+    void UpdateExistingColours();
+    void ShowNewColour();
+    std::string GetNewColour() const;
 
-		ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent, wxWindowID id = wxID_ANY, const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize);
-		virtual ~ColourReplaceDialog();
-
-		//(*Declarations(ColourReplaceDialog)
-		ColoursList* BitmapButton_ExistingColour;
-		wxButton* Button_Close;
-		wxButton* Button_Replace;
-		wxCheckBox* CheckBox_SelectedEffectsOnly;
-		wxStaticText* StaticText1;
-		wxStaticText* StaticText2;
-		//*)
-
-	protected:
-
-		//(*Identifiers(ColourReplaceDialog)
-		static const long ID_STATICTEXT1;
-		static const long ID_CUSTOM1;
-		static const long ID_STATICTEXT2;
-		static const long ID_CHECKBOX1;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
-
-	private:
-
-		//(*Handlers(ColourReplaceDialog)
-		void OnButton_ReplaceClick(wxCommandEvent& event);
-		void OnButton_CloseClick(wxCommandEvent& event);
-		void OnCheckBox_SelectedEffectsOnlyClick(wxCommandEvent& event);
-		//*)
-
-		void OnCCChanged(wxCommandEvent& event);
-        void UpdateExistingColours();
-
-		DECLARE_EVENT_TABLE()
+    xLightsFrame* _frame;
+    ColoursList* _existing;
+    ColorCurveButton* _ccb;
+    wxStaticText* _newColour;
+    wxStaticText* _noColours;
+    wxCheckBox* _selectedOnly;
+    wxButton* _replace;
 };
