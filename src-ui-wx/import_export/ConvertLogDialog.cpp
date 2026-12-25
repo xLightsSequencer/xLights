@@ -10,23 +10,41 @@
 
 #include "ConvertLogDialog.h"
 
-//(*InternalHeaders(ConvertLogDialog)
+#include <algorithm>
+
+#include <wx/display.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/sizer.h>
+#include <wx/textctrl.h>
 
-#include <log.h>
+ConvertLogDialog::ConvertLogDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Conversion Log"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX) {
+    const int gap = FromDIP(8);
+    TextCtrlLog = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrlLog->SetMinSize(FromDIP(wxSize(300, 160)));
 
-//(*IdInit(ConvertLogDialog)
-const long ConvertLogDialog::ID_TEXTCTRL_LOG = wxNewId();
-//*)
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(TextCtrlLog, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
+    sizer->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxEXPAND | wxALL, gap);
+    SetEscapeId(wxID_CLOSE);
+    SetSizerAndFit(sizer);
+    wxSize s = FromDIP(wxSize(600, 440));
+    s.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(s);
+}
 
-BEGIN_EVENT_TABLE(ConvertLogDialog,wxDialog)
-	//(*EventTable(ConvertLogDialog)
-	//*)
-END_EVENT_TABLE()
+void ConvertLogDialog::ShowBesideParent() {
+    if (!IsShown()) {
+        const wxRect parent = GetParent()->GetRect();
+        const wxRect screen = wxDisplay(GetParent()).GetClientArea();
+        const wxSize size = GetSize();
+        Move(std::max(screen.x, std::min(parent.x + parent.width, screen.x + screen.width - size.x)),
+             std::max(screen.y, std::min(parent.y, screen.y + screen.height - size.y)));
+        Show();
+    }
+}
 
-void ConvertLogDialog::AppendConvertStatus(const wxString &msg, bool flushBuffer) {
+void ConvertLogDialog::AppendConvertStatus(const wxString& msg, bool flushBuffer) {
     if (flushBuffer && !msgBuffer.IsEmpty()) {
         msgBuffer.append(msg);
         TextCtrlLog->AppendText(msgBuffer);
@@ -44,35 +62,6 @@ void ConvertLogDialog::AppendConvertStatus(const wxString &msg, bool flushBuffer
     }
 }
 
-void ConvertLogDialog::Done()
-{
-    AppendConvertStatus("\nDONE!!!\n");
-}
-
-ConvertLogDialog::ConvertLogDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(ConvertLogDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-
-	Create(parent, wxID_ANY, _("Conversion Log"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	TextCtrlLog = new wxTextCtrl(this, ID_TEXTCTRL_LOG, wxEmptyString, wxDefaultPosition, wxSize(584,401), wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_LOG"));
-	FlexGridSizer1->Add(TextCtrlLog, 1, wxALL|wxEXPAND, 2);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-}
-
-ConvertLogDialog::~ConvertLogDialog()
-{
-	//(*Destroy(ConvertLogDialog)
-	//*)
-}
-
-void ConvertLogDialog::OnButtonCloseClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CLOSE);
+void ConvertLogDialog::Done() {
+    AppendConvertStatus("\nDone.\n");
 }
