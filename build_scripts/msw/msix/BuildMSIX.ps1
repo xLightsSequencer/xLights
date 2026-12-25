@@ -270,14 +270,15 @@ if (-not $SkipVCRuntime) {
         if (Test-Path $vswhere) {
             $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
         }
-        if (-not $msbuild) { $msbuild = 'msbuild.exe' }
+        if (-not $msbuild) { $msbuild = (Get-Command 'msbuild.exe' -ErrorAction SilentlyContinue).Source }
+        if (-not $msbuild) { throw "MSBuild not found. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime." }
         $redist = & $msbuild (Join-Path $repo 'xLights\xLights.vcxproj') -p:Configuration=Release -p:Platform=x64 -getProperty:VCToolsRedistInstallDir
-        if ($LASTEXITCODE -ne 0) { throw "MSBuild could not read xLights.vcxproj: $redist" }
+        if ($LASTEXITCODE -ne 0 -or -not $redist) { throw "MSBuild did not name the VC runtime for xLights.vcxproj. $redist" }
         $VCRedistDir = "$redist".TrimEnd('\') + '\x64\Microsoft.VC*.CRT'
     }
     $runtime = @(Get-ChildItem -Path "$VCRedistDir\*.dll" -ErrorAction SilentlyContinue)
     if (-not $runtime) {
-        throw "No VC runtime DLLs in '$VCRedistDir'. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime."
+        throw "No VC runtime DLLs in '$VCRedistDir'. Install the C++ build tools of Visual Studio, or pass -VCRedistDir (a Microsoft.VC*.CRT folder) or -SkipVCRuntime."
     }
     Write-Host "VC runtime: $($runtime[0].DirectoryName)"
     foreach ($d in $runtime) { $files.Add([pscustomobject]@{ Src = $d.FullName; Dest = $d.Name }) }
