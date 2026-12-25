@@ -86,6 +86,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
     -enh (ryanbuzzanca)          Layout: a show without models offers its first three steps in the
                                  preview, and a line above the preview explains the active model tool
+    -enh (ryanbuzzanca)          Save in the main toolbar saves the tab in front, as Ctrl+S does. A
+                                 dot before a tab's name shows edits that are not saved yet
+    -bug (ryanbuzzanca)          Locking, disabling or describing an effect, Convert Effects to Per
+                                 Model and color replace did not count as unsaved changes
+    -bug (ryanbuzzanca)          Edits made while Render on Save renders are no longer taken as saved
 
 
 2026.24  December 24, 2026

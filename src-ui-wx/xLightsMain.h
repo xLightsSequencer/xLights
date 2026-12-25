@@ -1287,6 +1287,14 @@ public:
     xlUnsavedFlag UnsavedNetworkChanges{ "Network Setup" };
     unsigned int mSavedChangeCount = 0;
     unsigned int mLastAutosaveCount = 0;
+    // The change count once the opening sequence was matched to the layout.
+    unsigned int _matchedChangeCount = 0;
+    // The change count after the last change nobody made: rows added while
+    // opening, or a write that came only from selecting an effect. Only for the
+    // dot on the tab: saving goes by mSavedChangeCount.
+    unsigned int _selectionChangeCount = 0;
+    bool _layoutMarkedUnsaved = false;
+    bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
     ModelPreview* modelPreview = nullptr;
     EffectPanelManager effectPanelManager{&effectManager};
@@ -1389,6 +1397,9 @@ public:
 
     void CollectUserEmail();
     void UpdateLayoutSave();
+    bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    bool HasSequenceEdits() const;
+    void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
     void UpdateToolbarsMenu();
@@ -1567,7 +1578,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
-    void UpdateSaveToolTips();
+    void UpdateSaveCommands();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -2144,6 +2155,9 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Settings and palette, if the panels changed them after the selection.
+    std::optional<std::pair<std::string, std::string>> _settledPanelText;
+    void NoteTextOfSettledPanels(Effect* effect);
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;

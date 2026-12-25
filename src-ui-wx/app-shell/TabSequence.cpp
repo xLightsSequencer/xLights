@@ -1794,7 +1794,7 @@ bool xLightsFrame::RenameObject(const std::string OldName, const std::string& Ne
 
 void xLightsFrame::OnBitmapButtonSaveSeqClick(wxCommandEvent& event)
 {
-    SaveSequence();
+    SaveCurrentTab();
 }
 
 static std::string chooseNewName(xLightsFrame* parent, std::vector<std::string>& names,
@@ -2621,6 +2621,8 @@ bool xLightsFrame::SaveSequence()
     SetStatusText(_("Saving ") + CurrentSeqXmlFile->GetFullPath() + _(" ... Saving xsq."));
     spdlog::info("Saving XSQ file.");
     const bool xsqSaved = CurrentSeqXmlFile->Save(_sequenceElements);
+    // Effects can be edited while Render on Save renders; those edits are not in the file.
+    const auto savedChangeCount = _sequenceElements.GetChangeCount();
     if (!xsqSaved) {
         wxMessageDialog msgDlg(this, "Error Saving Sequence to " + CurrentSeqXmlFile->GetFullPath(),
                                "Error Saving Sequence", wxOK | wxCENTRE);
@@ -2670,7 +2672,7 @@ bool xLightsFrame::SaveSequence()
         RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
-        RenderGridToSeqData([this, sw] (bool aborted) {
+        RenderGridToSeqData([this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2699,8 +2701,10 @@ bool xLightsFrame::SaveSequence()
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
             EnableSequenceControls(true);
-            mSavedChangeCount = _sequenceElements.GetChangeCount();
-            mLastAutosaveCount = mSavedChangeCount;
+            if (xsqSaved) {
+                mSavedChangeCount = savedChangeCount;
+                mLastAutosaveCount = mSavedChangeCount;
+            }
         } );
         return xsqSaved;
     }
@@ -2720,8 +2724,10 @@ bool xLightsFrame::SaveSequence()
     spdlog::info("{}", displayBuff.utf8_string());
     CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     EnableSequenceControls(true);
-    mSavedChangeCount = _sequenceElements.GetChangeCount();
-    mLastAutosaveCount = mSavedChangeCount;
+    if (xsqSaved) {
+        mSavedChangeCount = _sequenceElements.GetChangeCount();
+        mLastAutosaveCount = mSavedChangeCount;
+    }
     return xsqSaved;
 }
 
@@ -3068,11 +3074,9 @@ void xLightsFrame::EnableSequenceControls(bool enable)
 
     if (enable && _seqData.NumFrames() == 0) {
         //no file is loaded, disable save/render buttons
-        EnableToolbarButton(MainToolBar, ID_AUITOOLBAR_SAVE, false);
         EnableToolbarButton(MainToolBar, ID_AUITOOLBAR_SAVEAS, false);
         EnableToolbarButton(MainToolBar, ID_AUITOOLBAR_RENDERALL, false);
         Menu_Settings_Sequence->Enable(false);
-        MenuItem_File_Save->Enable(false);
         MenuItem_File_SaveAs_Sequence->Enable(false);
         MenuItem_File_Close_Sequence->Enable(false);
         MenuItem_File_Export_Video->Enable(false);
@@ -3087,6 +3091,7 @@ void xLightsFrame::EnableSequenceControls(bool enable)
         MenuItem_ColorReplace->Enable(false);
         if (revertToMenuItem) revertToMenuItem->Enable(false);
     }
+    UpdateSaveCommands();
     if (!enable && _seqData.NumFrames() > 0) {
         //file is loaded, but we're doing something that requires controls disabled (such as rendering)
         //we need to also disable the quit button

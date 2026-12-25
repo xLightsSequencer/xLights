@@ -228,8 +228,8 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     if (_sequenceElements.GetNumberOfTimingElements() > 0) {
         _sequenceElements.GetTimingElement(0)->SetActive(true);
     }
-    MenuItem_File_Save->Enable(true);
     MenuItem_File_SaveAs_Sequence->Enable(true);
+    UpdateSaveCommands();
     MenuItem_File_Close_Sequence->Enable(true);
     MenuItem_File_Export_Video->Enable(true);
     MenuItem_PackageSequence->Enable(true);
@@ -1190,6 +1190,7 @@ bool xLightsFrame::CloseSequence()
 
     ResetAllPanelDefaultSettings();
     _sequenceElements.Clear();
+    _selectionChangeCount = 0; // the count starts again
     mSavedChangeCount = _sequenceElements.GetChangeCount();
     mLastAutosaveCount = mSavedChangeCount;
 

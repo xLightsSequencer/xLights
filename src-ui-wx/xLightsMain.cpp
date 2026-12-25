@@ -2322,7 +2322,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     SetAudioControls();
 
-    UpdateSaveToolTips();
+    UpdateSaveCommands();
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
@@ -2377,9 +2377,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
 
-    MenuItem_File_Save->Enable(true);
-    MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
-
     ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
@@ -2397,6 +2394,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _postStartupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DoPostStartupCommands(); });
     _postStartupTimer.StartOnce(3000);
     wxIdleEvent::SetMode(wxIDLE_PROCESS_SPECIFIED);
+
+    // The sequence's change count moves in core code, without an event for it.
+    SetExtraStyle(GetExtraStyle() | wxWS_EX_PROCESS_IDLE);
+    Bind(wxEVT_IDLE, [this](wxIdleEvent& event) {
+        UpdateUnsavedMarks();
+        event.Skip();
+    });
 
     UpdateLayoutSave();
 
@@ -3260,8 +3264,6 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
         SetStatusText(_(""));
-        MenuItem_File_Save->Enable(!readOnlyMode);
-        MenuItem_File_Save->SetItemLabel("Save Layout\tCTRL-s");
         layoutPanel->RestoreFloatingPanes();
         if (IsControllerListVisible()) {
             RefreshControllerStatusNow();
@@ -3274,12 +3276,10 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
             _effectPresetsInitialized = true;
         }
         EffectSettingsTimer.Start(50, wxTIMER_ONE_SHOT);
-        MenuItem_File_Save->SetItemLabel("Save Sequence\tCTRL-s");
-        MenuItem_File_Save->Enable(MenuItem_File_SaveAs_Sequence->IsEnabled());
     } else {
-        MenuItem_File_Save->SetItemLabel("Save");
         SetStatusText(_(""));
     }
+    UpdateSaveCommands();
     SetAudioControls();
 }
 
@@ -4458,15 +4458,55 @@ void xLightsFrame::SetRenderOnSave(bool b)
 {
     if (mRenderOnSave != b) {
         mRenderOnSave = b;
-        UpdateSaveToolTips();
+        UpdateSaveCommands();
     }
 }
 
-void xLightsFrame::UpdateSaveToolTips()
+// File > Save and the toolbar button both save the tab in front.
+void xLightsFrame::UpdateSaveCommands()
 {
-    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, mRenderOnSave ? _("Render All and Save") : _("Save"));
+    const bool layout = Notebook1->GetSelection() == LAYOUTTAB;
+    // Like Save As, a sequence can only be saved once it is completely open.
+    const bool enable = layout ? !readOnlyMode : MenuItem_File_SaveAs_Sequence->IsEnabled();
+
+    MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCTRL-s") : _("Save Sequence\tCTRL-s"));
+    MenuItem_File_Save->Enable(enable);
+
+#ifdef __WXOSX__
+    const wxString key = " (Cmd+S)";
+#else
+    const wxString key = " (Ctrl+S)";
+#endif
+    const wxString tip = layout ? _("Save Layout") : (mRenderOnSave ? _("Render All and Save Sequence") : _("Save Sequence"));
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, tip + key);
     MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, mRenderOnSave ? _("Render All and Save As") : _("Save As"));
-    MainToolBar->Realize();
+    MainToolBar->EnableTool(ID_AUITOOLBAR_SAVE, enable);
+    MainToolBar->Refresh();
+}
+
+// Whether the sequence has unsaved changes that didn't come only from opening it or selecting effects.
+bool xLightsFrame::HasSequenceEdits() const
+{
+    const unsigned int count = _sequenceElements.GetChangeCount();
+    return count != mSavedChangeCount && count != _selectionChangeCount;
+}
+
+// Puts a dot before the name of a tab that has unsaved changes.
+void xLightsFrame::UpdateUnsavedMarks()
+{
+    auto mark = [this](size_t tab, const wxString& name, bool unsaved, bool& marked) {
+        if (unsaved == marked) {
+            return;
+        }
+        marked = unsaved;
+        Notebook1->SetPageText(tab, unsaved ? wxString(L"\u2022 ") + name : name);
+        Notebook1->SetPageToolTip(tab, unsaved ? _("Unsaved changes") : wxString());
+    };
+    mark(LAYOUTTAB, _("Layout"), HasUnsavedLayoutChanges(), _layoutMarkedUnsaved);
+    // Opening and batch rendering move the change count without an edit.
+    if (!IsSequenceBusy() && !_renderMode) {
+        mark(NEWSEQUENCER, _("Sequencer"), CurrentSeqXmlFile != nullptr && HasSequenceEdits(), _sequenceMarkedUnsaved);
+    }
 }
 
 void xLightsFrame::SetLowDefinitionRender(bool b)
@@ -10186,6 +10226,7 @@ void xLightsFrame::UpdateReadOnlyState()
     } else {
         layoutPanel->ButtonSavePreview->UnsetToolTip();
     }
+    UpdateSaveCommands();
 }
 
 void xLightsFrame::OnLayoutLockChanged()

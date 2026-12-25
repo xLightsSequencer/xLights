@@ -966,6 +966,8 @@ void xLightsFrame::CheckForValidModels()
             }
         }
     } while (!toMap.empty());
+
+    _matchedChangeCount = _sequenceElements.GetChangeCount();
 }
 
 void xLightsFrame::LoadAudioData(SequenceFile& xml_file)
@@ -1064,6 +1066,13 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
         spdlog::warn("LoadSequencer: failed to load {}", (const char*)xml_file.GetFullPath().c_str());
         PopTraceContext();
         return;
+    }
+
+    // Loading adds rows for models the saved view lists but the sequence lacks.
+    // Nobody edited anything, so that alone does not show the unsaved dot. Set
+    // here, because the dialogs below can edit the sequence.
+    if (mSavedChangeCount == _matchedChangeCount) {
+        _selectionChangeCount = _sequenceElements.GetChangeCount();
     }
 
     // Desktop UI on top of the shared load:
@@ -1681,12 +1690,19 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
                 selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
                 selectedEffect = effect;
+                NoteTextOfSettledPanels(effect);
 
                 if (effect->GetPaletteMap().empty() || resetStrings || effect->SettingsChanged(selectedEffectString)) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
+                    // Disabled panels give only part of the settings, and a linked
+                    // effect passes the change on: those are real changes.
+                    const bool onlySelecting = !HasSequenceEdits() && !effect->IsLinkedToSymbol() && blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
                     _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
                         e.SetPalette(selectedEffectPalette);
                         e.SetSettings(selectedEffectString, true);
                     }, false);
+                    if (onlySelecting) {
+                        _selectionChangeCount = _sequenceElements.GetChangeCount();
+                    }
                     if (!_suspendRender) {
                         RenderEffectForModel(effect->GetParentEffectLayer()->GetParentElement()->GetModelName(),
                             effect->GetStartTimeMS(),
@@ -2931,6 +2947,35 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
     }
 }
 
+// Selecting an effect posts the last updates of its panels (EVT_APPLYLAST to
+// the frame, then EVT_VALIDATEWINDOW to the panel). The settings timer writes
+// what they changed into the effect; keep that text, taken before any input is
+// handled, so the write can be told from an edit.
+void xLightsFrame::NoteTextOfSettledPanels(Effect* effect)
+{
+    _settledPanelText.reset();
+    // Validating a Moving Head can link it to the next effect: a real change.
+    if (effect->IsLinkedToSymbol() || effect->GetEffectIndex() == EffectManager::eff_MOVINGHEAD) {
+        return;
+    }
+    CallAfter([this, effect] {
+        wxWindow* panel = EffectsPanel1->GetSelectedPanel();
+        if (panel == nullptr) {
+            return;
+        }
+        panel->CallAfter([this, effect] {
+            if (selectedEffect != effect) {
+                return;
+            }
+            std::string palette;
+            std::string settings = GetEffectTextFromWindows(palette);
+            if (settings != selectedEffectString || palette != selectedEffectPalette) {
+                _settledPanelText.emplace(std::move(settings), std::move(palette));
+            }
+        });
+    });
+}
+
 void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) {
@@ -3003,9 +3048,14 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
             // A burst of panel edits to one effect is one undo step that
             // restores the effect's whole type, settings and palette.
             if (el->GetParentElement()->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
+                const bool onlySelecting = !newName.has_value() && !HasSequenceEdits() && _settledPanelText == std::pair(effectText, palette);
+                _settledPanelText.reset();
                 _panelEditCoalescer.Apply(_sequenceElements, eff, std::move(newName),
                                           EffectEditCoalescer::ReplaceSettingsKeepingX(*eff, effectText),
                                           SettingsChange::ReplaceWith(palette));
+                if (onlySelecting) {
+                    _selectionChangeCount = _sequenceElements.GetChangeCount();
+                }
                 AddTraceMessage("  Effect settings updated");
 
                 selectedEffectName = eff->GetEffectName();
