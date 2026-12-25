@@ -1610,6 +1610,134 @@ bool xLightsFrame::SaveEffectsFile(bool backup)
     return true;
 }
 
+void xLightsFrame::MarkPerspectivesUnsaved(const std::string& reason)
+{
+    const bool only = !UnsavedRgbEffectsChanges || UnsavedRgbEffectsChanges.Generation() == _perspectivesOnlyGeneration;
+    UnsavedRgbEffectsChanges = { true, reason };
+    if (only) {
+        _perspectivesOnlyGeneration = UnsavedRgbEffectsChanges.Generation();
+    }
+}
+
+static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id, const std::string& name)
+{
+    pugi::xml_node found;
+    if (!id.empty()) {
+        found = list.find_child_by_attribute("perspective", LayoutObjectId::ATTRIBUTE, id.c_str());
+    }
+    return found ? found : list.find_child_by_attribute("perspective", "name", name.c_str());
+}
+
+// What the user would lose; ids and the format version do not count.
+static std::string PerspectiveContent(pugi::xml_node perspective)
+{
+    std::string content;
+    for (const char* attr : { "name", "settings", "gridSpacing", "iconSize" }) {
+        content += perspective.attribute(attr).as_string();
+        content += '\n';
+    }
+    return content;
+}
+
+bool xLightsFrame::SavePerspectives(const std::string& replaceable)
+{
+    if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
+        UpdateLayoutSave();
+        return false;
+    }
+
+    wxFileName effectsFile;
+    effectsFile.AssignDir(CurrentDir);
+    effectsFile.SetFullName(_(XLIGHTS_RGBEFFECTS_FILE));
+    const std::string realPath = effectsFile.GetFullPath().ToStdString();
+    auto& guard = ShowFileGuard::Instance();
+
+    const auto onDisk = guard.ReadFile(realPath);
+    if (onDisk && !onDisk->second.exists) {
+        // A new show, or the file was deleted: there is nothing to patch.
+        return SaveEffectsFile();
+    }
+
+    StringSerializingVisitor visitor;
+    SerializePerspectives(visitor);
+    pugi::xml_document mine;
+    pugi::xml_document doc;
+    pugi::xml_node root;
+    if (onDisk && mine.load_string(visitor.GetResult().c_str()) &&
+        doc.load_buffer(onDisk->first.data(), onDisk->first.size(), pugi::parse_default | pugi::parse_declaration | pugi::parse_comments)) {
+        root = doc.child("xrgb");
+    }
+
+    const bool changedByOthers = guard.HasChangedOnDisk(realPath);
+    bool saved = false;
+    std::string own;
+    if (root) {
+        pugi::xml_node myList = mine.document_element();
+        pugi::xml_node list = root.child("perspectives");
+        if (!list) {
+            root.append_copy(myList);
+        } else if (!changedByOthers) {
+            root.insert_copy_before(myList, list);
+            root.remove_child(list);
+        } else if (mCurrentPerpective != nullptr) {
+            // Someone else saved the layout since it was loaded here: add only
+            // this perspective, so that theirs are not undone.
+            const pugi::xml_node my = myList.find_child_by_attribute("perspective", "name", mCurrentPerpective->name.c_str());
+            const pugi::xml_node theirs = FindPerspective(list, mCurrentPerpective->objectId, mCurrentPerpective->name);
+            if (theirs) {
+                const std::string content = PerspectiveContent(theirs);
+                pugi::xml_document base;
+                base.load_string(guard.RecordedText(realPath).value_or("").c_str());
+                const pugi::xml_node before = FindPerspective(base.child("xrgb").child("perspectives"), LayoutObjectId::Read(theirs), theirs.attribute("name").as_string());
+                if (content != PerspectiveContent(my) && content != replaceable && !_ownSavedPerspectives.contains(content) && (!before || content != PerspectiveContent(before))) {
+                    wxMessageDialog ask(this,
+                                        wxString::Format(_("Someone else saved the perspective \"%s\" in this show folder since you opened it. "
+                                                           "Replace theirs with yours?\n\n"
+                                                           "If you keep theirs, yours stays open here and is marked as unsaved."),
+                                                         wxString(theirs.attribute("name").as_string())),
+                                        _("Perspective Changed by Someone Else"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING);
+                    ask.SetYesNoLabels(_("Replace"), _("Keep Theirs"));
+                    if (ask.ShowModal() != wxID_YES) {
+                        UpdateLayoutSave();
+                        return false;
+                    }
+                    // The file may have changed again while the question was open.
+                    return SavePerspectives(content);
+                }
+                list.insert_copy_before(my, theirs);
+                list.remove_child(theirs);
+            } else {
+                list.append_copy(my);
+            }
+            own = PerspectiveContent(my);
+        }
+
+        std::ostringstream out;
+        doc.save(out, "  ");
+        std::unique_lock<std::mutex> lock(saveLock, std::try_to_lock);
+        saved = lock.owns_lock() && guard.SavePatchedFile(realPath, out.str());
+    }
+    if (!saved) {
+        DisplayError("Unable to save the perspective to " + realPath, this);
+        UpdateLayoutSave();
+        return false;
+    }
+    if (!own.empty()) {
+        _ownSavedPerspectives.insert(own);
+    }
+
+    const std::string autosave = ShowAutosave::LayoutAutosavePath(CurrentDir.ToStdString(), XLIGHTS_RGBEFFECTS_FILE);
+    if (!changedByOthers && UnsavedRgbEffectsChanges.Generation() == _perspectivesOnlyGeneration) {
+        ShowAutosave::RemoveIfMine(autosave);
+        UnsavedRgbEffectsChanges = false;
+    } else if (!changedByOthers && FileExists(autosave)) {
+        // The autosave of the other changes was based on the file as it was before.
+        SaveEffectsFile(true);
+    }
+    UpdateLayoutSave();
+    return true;
+}
+
 void xLightsFrame::SavePresetsFile(bool backup)
 {
     wxFileName presetsFile;

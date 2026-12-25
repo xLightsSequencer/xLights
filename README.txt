@@ -107,6 +107,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a show without controllers says how to find or add one
     -bug (ryanbuzzanca)          Layout, Controllers: in a low or narrow panel the buttons no longer cover
                                  each other; the list and the properties scroll instead
+    -bug (ryanbuzzanca)          View > Perspectives: Save Current and Save As New save only the
+                                 perspectives. They no longer save unsaved layout changes along with
+                                 them, and Save As New no longer asks a second question
 
 
 2026.24  December 24, 2026

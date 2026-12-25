@@ -455,7 +455,7 @@ void xLightsFrame::CheckForAndCreateDefaultPerpective()
         LogPerspective(perspective);
         _perspectives.push_back(pv);
         mCurrentPerpective = &_perspectives.back();
-        UnsavedRgbEffectsChanges = { true, "default perspective created" };
+        MarkPerspectivesUnsaved("default perspective created");
         UpdateLayoutSave();
     } else {
         RepointCurrentPerspective();
@@ -3874,7 +3874,7 @@ void xLightsFrame::ViewSizePreferencesChanged()
     if (mCurrentPerpective != nullptr &&
         (mCurrentPerpective->gridSpacing != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
         CapturePerspectiveViewSettings(*mCurrentPerpective);
-        MarkRgbEffectsChanged();
+        MarkPerspectivesUnsaved();
     }
 }
 
@@ -3994,7 +3994,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     SplitPerspectiveSettings(perspective->settings, settings, layoutSettings);
     if (name.ToStdString() != _currentPerspectiveName) {
         _currentPerspectiveName = name.ToStdString();
-        UnsavedRgbEffectsChanges = true;
+        MarkPerspectivesUnsaved();
         mCurrentPerpective = perspective;
     }
     if (perspective->settings.empty()) {
@@ -4125,30 +4125,37 @@ void xLightsFrame::LoadPerspective(wxCommandEvent& event)
 void xLightsFrame::OnMenuItemViewSavePerspectiveSelected(wxCommandEvent& event)
 {
     // Perspectives are kept in the layout file, which is not written during a session.
-    if (RefuseIfLayoutLocked()) {
+    if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
         return;
     }
-    SyncFloatingPanePositions();
 
     if (mCurrentPerpective != nullptr)
     {
-        wxMessageDialog confirm(this, _("Are you sure you want to save the current view as perpective \"") + mCurrentPerpective->name + "\"?", _("Confirm"), wxYES | wxNO);
+        wxMessageDialog confirm(this, _("Are you sure you want to save the current view as perspective \"") + mCurrentPerpective->name + "\"?", _("Confirm"), wxYES | wxNO);
         if (confirm.ShowModal() == wxID_YES)
         {
-            wxString p = BuildPerspectiveSettings();
-            mCurrentPerpective->settings = p.ToStdString();
-            mCurrentPerpective->version = "3.0";
-            CapturePerspectiveViewSettings(*mCurrentPerpective);
-            spdlog::debug("Saved perspective.");
-            LogPerspective(p);
-            SaveEffectsFile();
+            SaveCurrentPerspective();
         }
     }
 }
 
+void xLightsFrame::SaveCurrentPerspective()
+{
+    SyncFloatingPanePositions();
+    wxString p = BuildPerspectiveSettings();
+    mCurrentPerpective->settings = p.ToStdString();
+    mCurrentPerpective->version = "3.0";
+    CapturePerspectiveViewSettings(*mCurrentPerpective);
+    _currentPerspectiveName = mCurrentPerpective->name;
+    spdlog::debug("Saved perspective.");
+    LogPerspective(p);
+    MarkPerspectivesUnsaved();
+    SavePerspectives();
+}
+
 void xLightsFrame::OnMenuItemViewSaveAsPerspectiveSelected(wxCommandEvent& event)
 {
-    if (RefuseIfLayoutLocked()) {
+    if (RefuseIfLayoutLocked() || RefuseIfCollabHostOnly("save perspectives")) {
         return;
     }
     wxString name = wxGetTextFromUser("Enter name of perspective", "Perspective Name");
@@ -4171,11 +4178,9 @@ void xLightsFrame::OnMenuItemViewSaveAsPerspectiveSelected(wxCommandEvent& event
         pv.version = "3.0";
         _perspectives.push_back(pv);
         mCurrentPerpective = &_perspectives.back();
-        OnMenuItemViewSavePerspectiveSelected(event);
-        PerspectivesChanged(event);
+        SaveCurrentPerspective();
+        LoadPerspectivesMenu();
         DoLoadPerspective(mCurrentPerpective);
-        wxCommandEvent eventPerspectivesChanged(EVT_PERSPECTIVES_CHANGED);
-        wxPostEvent(this, eventPerspectivesChanged);
     }
 }
 
@@ -4192,7 +4197,11 @@ void xLightsFrame::PlayJukeboxItem(wxCommandEvent& event)
 void xLightsFrame::PerspectivesChanged(wxCommandEvent& event)
 {
     LoadPerspectivesMenu();
-    UnsavedRgbEffectsChanges = true;
+    if (event.GetEventType() == EVT_PERSPECTIVES_CHANGED) {
+        MarkPerspectivesUnsaved();
+    } else {
+        UnsavedRgbEffectsChanges = true; // EVT_RGBEFFECTS_CHANGED: views and others
+    }
     UpdateLayoutSave();
     UpdateViewMenu();
 }
