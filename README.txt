@@ -65,6 +65,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Custom Model: importing from a Twinkly controller or fading the background image and then
                                  pressing Cancel lost the change without asking
     -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
+    -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
     -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
     -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
     -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that

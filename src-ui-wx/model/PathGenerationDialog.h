@@ -38,6 +38,9 @@ class PathGenerationDialog: public wxDialog
 
     int Border() const { return Panel1->FromDIP(5); }
     void RegenerateImage();
+    void FlipX();
+    void FlipY();
+    void SwapXY();
     std::list<std::pair<float, float>>::iterator GetPoint(int index);
     wxPoint CreatePoint(const std::pair<float, float>& pt) const;
     float TotalLength() const;

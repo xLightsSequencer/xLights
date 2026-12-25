@@ -107,6 +107,10 @@ PathGenerationDialog::PathGenerationDialog(wxWindow* parent, const std::string& 
     Button_FlipX->Bind(wxEVT_BUTTON, &PathGenerationDialog::OnButton_FlipXClick, this);
     Button_FlipY->Bind(wxEVT_BUTTON, &PathGenerationDialog::OnButton_FlipYClick, this);
     Button_Rotate->Bind(wxEVT_BUTTON, &PathGenerationDialog::OnButton_RotateClick, this);
+    // On Windows a clicked button keeps the focus, and Ctrl+Z must undo the turn from there too.
+    for (auto* button : { Button_FlipX, Button_FlipY, Button_Rotate }) {
+        button->Bind(wxEVT_KEY_DOWN, &PathGenerationDialog::OnPanel1KeyDown, this);
+    }
     Button_Load->Bind(wxEVT_BUTTON, &PathGenerationDialog::OnButton_LoadClick, this);
     Button_Generate->Bind(wxEVT_BUTTON, &PathGenerationDialog::OnButton_GenerateClick, this);
     Button_Generate->Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(TotalLength() > 0); });
@@ -432,6 +436,19 @@ void PathGenerationDialog::OnPanel1KeyDown(wxKeyEvent& event)
                 auto it = GetPoint(index);
                 *it = pos;
             }
+            else if (action == "flipx")
+            {
+                FlipX();
+            }
+            else if (action == "flipy")
+            {
+                FlipY();
+            }
+            else if (action == "rotate")
+            {
+                SwapXY();
+                FlipX();
+            }
             Panel1->Refresh(true);
         }
     }
@@ -714,33 +731,51 @@ void PathGenerationDialog::RegenerateImage()
     Panel1->Refresh(true);
 }
 
-void PathGenerationDialog::OnButton_FlipXClick(wxCommandEvent& event)
+void PathGenerationDialog::FlipX()
 {
-    unsaved = true;
     for (auto& pt : _points)
     {
         pt.first = 1.0 - pt.first;
     }
+}
+
+void PathGenerationDialog::FlipY()
+{
+    for (auto& pt : _points)
+    {
+        pt.second = 1.0 - pt.second;
+    }
+}
+
+void PathGenerationDialog::SwapXY()
+{
+    for (auto& pt : _points)
+    {
+        std::swap(pt.first, pt.second);
+    }
+}
+
+void PathGenerationDialog::OnButton_FlipXClick(wxCommandEvent& event)
+{
+    unsaved = true;
+    FlipX();
+    _undo.push_back({ -1, "flipx", {} });
     Panel1->Refresh(true);
 }
 
 void PathGenerationDialog::OnButton_FlipYClick(wxCommandEvent& event)
 {
     unsaved = true;
-    for (auto& pt : _points)
-    {
-        pt.second = 1.0 - pt.second;
-    }
+    FlipY();
+    _undo.push_back({ -1, "flipy", {} });
     Panel1->Refresh(true);
 }
 
 void PathGenerationDialog::OnButton_RotateClick(wxCommandEvent& event)
 {
-    // flip x
-    OnButton_FlipXClick(event);
-    // swap x and y
-    for (auto& pt : _points)
-    {
-        std::swap(pt.first, pt.second);
-    }
+    unsaved = true;
+    FlipX();
+    SwapXY();
+    _undo.push_back({ -1, "rotate", {} });
+    Panel1->Refresh(true);
 }
