@@ -131,6 +131,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
+    -bug (ryanbuzzanca)          Windows: toolbars, status bar and panels keep the right size when the window moves to a
+                                 screen with another scaling, or when a saved layout or perspective is from one
+    -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
+    -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
 
 
 2026.24  December 24, 2026

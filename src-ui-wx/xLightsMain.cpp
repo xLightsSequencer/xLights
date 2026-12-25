@@ -1671,6 +1671,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     spdlog::debug("xLightsFrame constructor UI code done.");
 
+    StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
+    StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
+    StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
+
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
     StatusBarSizer->Fit(AUIStatusBar);
@@ -1783,9 +1787,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     // Who else is editing the layout or controllers in a shared show folder.
     _presenceHint = new wxStaticText(AUIStatusBar, wxID_ANY, wxEmptyString);
-    _presenceHint->SetForegroundColour(wxColour(0xD0, 0x70, 0x00));
+    _presenceHint->SetForegroundColour(NoticeOrange());
     _presenceHint->Hide();
-    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
@@ -9876,6 +9880,16 @@ void xLightsFrame::OnSysColourChanged(wxSysColourChangedEvent& event)
 {
     event.Skip();
     color_mgr.SysColorChanged();
+
+    if (_presenceHint == nullptr || _showFileBannerText == nullptr) {
+        return; // still starting
+    }
+    const wxColour text = wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT);
+    FileNameText->SetForegroundColour(text);
+    StatusText->SetForegroundColour(_statusTextIsWarning ? NoticeRed() : text);
+    _presenceHint->SetForegroundColour(NoticeOrange());
+    _showFileBannerText->SetForegroundColour(NoticeBlue());
+    AUIStatusBar->Refresh();
 }
 
 void xLightsFrame::SetHardwareVideoAccelerated(bool b)

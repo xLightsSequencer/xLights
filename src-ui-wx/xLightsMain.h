@@ -542,7 +542,7 @@ public:
     void MarkModelsAsNeedingRender();
     void CheckUnsavedChanges();
     void SetStatusText(const wxString &msg, int filename = 0) override;
-    void SetStatusTextColor(const wxString &msg, const wxColor& colour);
+    void SetStatusTextWarning(const wxString& msg);
 	std::string GetChannelToControllerMapping(int32_t channel);
     void GetControllerDetailsForChannel(int32_t channel, std::string& controllername, std::string& type, std::string& protocol, std::string& description, int32_t& channeloffset, std::string &ip, std::string& u, std::string& inactive, std::string& baud, int& start_universe, int& start_universe_channel);
 
@@ -1772,6 +1772,7 @@ public:
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
     wxTimer _presenceTimer;
     wxStaticText* _presenceHint = nullptr;
+    bool _statusTextIsWarning = false;
     // Presence file I/O runs on a worker thread (the show folder can be a
     // stalled network share). The worker posts its result back only while
     // `alive`, which closing the frame clears under `lock`.

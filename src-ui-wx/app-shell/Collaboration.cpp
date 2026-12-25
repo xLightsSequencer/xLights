@@ -613,13 +613,12 @@ void DesktopCollab::CreateUI(wxMenu* fileMenu, wxMenuItem* insertAfter) {
     _statusButton = new wxButton(_frame->AUIStatusBar, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _statusButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowSessionWindow(); });
     _statusButton->Hide();
-    _frame->StatusBarSizer->Add(_statusButton, wxGBPosition(0, 6), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    _frame->StatusBarSizer->Add(_statusButton, wxGBPosition(0, 6), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, _frame->FromDIP(2));
 
     _notice = new wxPanel(_frame->AUIStatusBar, wxID_ANY);
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     _noticeText = new wxStaticText(_notice, wxID_ANY, wxEmptyString);
-    _noticeText->SetForegroundColour(wxColour(0x20, 0x70, 0xD0));
-    sizer->Add(_noticeText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+    sizer->Add(_noticeText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, _frame->FromDIP(6));
     _noticeAction = new wxButton(_notice, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _noticeAction->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         auto cb = _noticeCallback;
@@ -628,13 +627,13 @@ void DesktopCollab::CreateUI(wxMenu* fileMenu, wxMenuItem* insertAfter) {
             cb();
         }
     });
-    sizer->Add(_noticeAction, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    sizer->Add(_noticeAction, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, _frame->FromDIP(4));
     auto* dismiss = new wxButton(_notice, wxID_ANY, "Dismiss", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     dismiss->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { HideNotice(); });
     sizer->Add(dismiss, 0, wxALIGN_CENTER_VERTICAL);
     _notice->SetSizer(sizer);
     _notice->Hide();
-    _frame->StatusBarSizer->Add(_notice, wxGBPosition(0, 7), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    _frame->StatusBarSizer->Add(_notice, wxGBPosition(0, 7), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, _frame->FromDIP(2));
     UpdateVisibility();
 }
 
@@ -703,6 +702,7 @@ void DesktopCollab::ShowNotice(const wxString& text, const wxString& action, std
     if (_notice == nullptr || _frame->IsExiting()) {
         return;
     }
+    _noticeText->SetForegroundColour(NoticeBlue());
     _noticeText->SetLabel(text);
     _noticeText->SetToolTip(text);
     _noticeAction->SetLabel(action);

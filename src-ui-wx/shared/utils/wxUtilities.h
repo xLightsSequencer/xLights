@@ -156,6 +156,10 @@ void ConfigureVampPath();
 void SetConfigBool(const std::string& key, bool value);
 bool GetConfigBool(const std::string& key, bool defaultValue = false);
 
+// Readable as small text on the window background in both modes.
+wxColor NoticeRed();
+wxColor NoticeOrange();
+wxColor NoticeBlue();
 wxColor CyanOrBlue();
 wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();

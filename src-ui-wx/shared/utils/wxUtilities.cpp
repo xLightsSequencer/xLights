@@ -551,6 +551,15 @@ bool IsValidLocalIP(const wxIPV4address& ip) {
     return ip_utils::IsValidLocalIP(ip.IPAddress().ToStdString());
 }
 
+wxColor NoticeRed() {
+    return IsDarkMode() ? wxColour(0xFF, 0x6B, 0x6B) : wxColour(0xC0, 0x00, 0x00);
+}
+wxColor NoticeOrange() {
+    return IsDarkMode() ? wxColour(0xE0, 0x8A, 0x20) : wxColour(0xA8, 0x55, 0x00);
+}
+wxColor NoticeBlue() {
+    return IsDarkMode() ? wxColour(0x6A, 0xA9, 0xFF) : wxColour(0x1A, 0x5F, 0xB4);
+}
 wxColor CyanOrBlue() {
     if (IsDarkMode()) {
         // In Dark Mode blue is hard to read, use cyan for some things

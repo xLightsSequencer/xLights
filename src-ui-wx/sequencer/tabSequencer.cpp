@@ -384,7 +384,7 @@ void xLightsFrame::InitSequencer()
                 ReinitSeqData(GetMaxNumChannels(), CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
                 _sequenceElements.IncrementChangeCount(nullptr);
 
-                SetStatusTextColor("Render buffer recreated. A render all is required.", *wxRED);
+                SetStatusTextWarning("Render buffer recreated. A render all is required.");
             } else {
                 spdlog::error("Could not abort in-flight render before reallocating sequence data; skipping reallocation to avoid a crash.");
             }
