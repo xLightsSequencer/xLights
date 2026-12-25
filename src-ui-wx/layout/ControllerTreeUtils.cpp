@@ -122,8 +122,9 @@ wxBitmap CreateLedBitmap(const wxColour& color, int size) {
 
 wxBitmapBundle CreateLedBitmapBundle(const wxColour& color, int size) {
     wxVector<wxBitmap> bitmaps;
-    for (int scale = 1; scale <= 3; ++scale) {
-        bitmaps.push_back(CreateLedBitmap(color, size * scale));
+    // wx takes the nearest of these as it is, without scaling it.
+    for (double scale : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0 }) {
+        bitmaps.push_back(CreateLedBitmap(color, wxRound(size * scale)));
     }
     return wxBitmapBundle::FromBitmaps(bitmaps);
 }

@@ -309,8 +309,9 @@ void ControllerListPanel::CreateTree() {
     LayoutUtils::CreateImageList(bundles);
     _ledIcons = AppendControllerLedIcons(bundles);
 
-    wxImageList* imgList = wxBitmapBundle::CreateImageList(_tree, bundles);
-    _tree->AssignImageList(imgList);
+    // The bundles are what is drawn. SetItemImage() does nothing without an image list as well.
+    _tree->SetImages(bundles);
+    _tree->AssignImageList(wxBitmapBundle::CreateImageList(_tree, bundles));
 
     // Column 0 (Name) is fixed; the rest are appended in saved order because
     // wxTreeListCtrl cannot programmatically reorder columns after creation.
@@ -377,6 +378,17 @@ void ControllerListPanel::CreateTree() {
     // EVT_TREELIST_ITEM_CONTEXT_MENU(wxID_ANY, ...), which would otherwise
     // pop up the model-tree menu on top of ours.
     _tree->Bind(wxEVT_TREELIST_ITEM_CONTEXT_MENU, &ControllerListPanel::OnContextMenu, this);
+
+#ifdef wxHAS_GENERIC_DATAVIEWCTRL
+    // The generic control (Windows) has just scaled widths that were already measured
+    // at the new scaling, and made them fixed.
+    _tree->Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        for (unsigned i = 0; i < _tree->GetColumnCount(); i++) {
+            _tree->SetColumnWidth(i, wxCOL_WIDTH_AUTOSIZE);
+        }
+    });
+#endif
 }
 
 int ControllerListPanel::ColIndex(const wxString& title) const {
