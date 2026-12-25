@@ -156,11 +156,11 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 119 | Python `xlights.ShowFolder`, `UserScriptsFolder`, `SystemScriptsFolder`, plus old globals `showfolder`, `userscriptsfolder`/`systemscriptsfolder` (and the old misspelt `userscripsfolder`/`systemscripsfolder`); script, user and system folders prepended to `sys.path` so scripts can import each other | `PythonRunner.cpp:318-325,412-421` | 🚫 | Row 105 |
 | **J. Script runner UI** |
 | 120 | Tools → Run Scripts dialog | `src-ui-wx/xLightsMain.cpp:1029-1030,1295,8994-8999`; `wxsmith/xLightsframe.wxs:883` | 🚫 | Row 105 |
-| 121 | Script discovery from `<showdir>/scripts/` and the bundled system scripts dir, `*.lua` + `*.py` | `src-ui-wx/automation/ScriptsDialog.cpp:201-248`; folders from `LuaRunner.cpp:28-31` (user) and `:33-40` (system) | 🚫 | Row 105 |
-| 122 | Runner dispatch by extension (`.lua` → LuaRunner, `.py` → PythonRunner) | `ScriptsDialog.cpp:260-270,277-305` | 🚫 | Row 105 |
-| 123 | Script output/log pane + Clear | `ScriptsDialog.cpp:127-136` | 🚫 | Row 105 |
-| 124 | Download community scripts | `ScriptsDialog.cpp:307` | 🚫 | Row 105 |
-| 125 | Lua header comment shown as script description on selection | `ScriptsDialog.cpp:364-375` | 🚫 | Row 105 |
+| 121 | Script discovery from `<showdir>/scripts/` and the bundled system scripts dir, `*.lua` + `*.py` | `src-ui-wx/automation/ScriptsDialog.cpp:242-297`; folders from `LuaRunner.cpp:28-31` (user) and `:33-40` (system) | 🚫 | Row 105 |
+| 122 | Runner dispatch by extension (`.lua` → LuaRunner, `.py` → PythonRunner) | `ScriptsDialog.cpp:299-355` | 🚫 | Row 105 |
+| 123 | Script output/log pane + Clear | `ScriptsDialog.cpp:85-100,164` | 🚫 | Row 105 |
+| 124 | Download community scripts | `ScriptsDialog.cpp:357` | 🚫 | Row 105 |
+| 125 | Lua header comment shown as script description on selection | `ScriptsDialog.cpp:439-500` | 🚫 | Row 105 |
 | **K. Desktop command-line switches** (`src-ui-wx/xLightsApp.cpp:870-893`, evaluated `:995-1767`) |
 | 126 | `-h` / `--help` | `xLightsApp.cpp:872` | 🚫 | iOS apps have no argv the user controls |
 | 127 | `-r` / `--render` — render the named sequences and exit | `:910`, handled `:1118` | 🚫 | Interactive equivalent: `BatchRenderSheet.swift` |
@@ -218,4 +218,4 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 - **Row 150 is the largest unclaimed opportunity in this theme.** The iPad has no App Intents / Shortcuts surface at all. It is also the only automation shape iOS actually sanctions — Shortcuts actions for "render this sequence", "upload to controller", or "open sequence" would give the iPad a legitimate automation story that the REST/Lua/xlDo stack can never have there, without violating App Store rule 2.5.2.
 - **Care needed reading the desktop verb list.** `xLightsAutomations.cpp:1491-1593` is one large comment block containing 25 further `cmd == "…"` branches that all return 504. Grepping for `cmd ==` without checking compilation status inflates the verb count by half; only lines 110-1400 are live (row 104 records the dead set).
 - **`importSequence` is not a verb; `importXLightsSequence` is.** A `cmd == "importSequence"` branch exists at `xLightsAutomations.cpp:1582` but sits inside the dead comment block (row 104), so it is never compiled. The live batch-import path is `importXLightsSequence` (`:1163-1189`, row 98), which is what the shipped `resources/scripts/BatchImportSequences.lua:86` actually calls. Any doc or issue citing an `importSequence` automation command is describing the dead branch.
-- **`runScript` runs Lua only.** Despite `ScriptsDialog.cpp:260-270` dispatching both `.lua` and `.py`, the `runScript` automation verb hardcodes `LuaRunner` (`xLightsAutomations.cpp:865-866`). Python is reachable only from the interactive dialog.
+- **`runScript` runs Lua only.** Despite `ScriptsDialog.cpp:299-325` dispatching both `.lua` and `.py`, the `runScript` automation verb hardcodes `LuaRunner` (`xLightsAutomations.cpp:865-866`). Python is reachable only from the interactive dialog.

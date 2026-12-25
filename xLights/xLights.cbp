@@ -1944,7 +1944,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/IPEntryDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ImportPreviewsModelsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/JukeboxPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/KeyBindingEditDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LMSImportChannelMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LayerSelectDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/LayoutPanel.wxs" />
@@ -1976,7 +1975,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/RenameTextDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/RenderProgressDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ResizeImageDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/ScriptsDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SearchPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SelectPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/SelectTimingsDialog.wxs" />
@@ -2154,9 +2152,7 @@
 					<wxPanel wxs="../src-ui-wx/wxsmith/SearchPanel.wxs" src="../src-ui-wx/diagnostics/SearchPanel.cpp" hdr="../src-ui-wx/diagnostics/SearchPanel.h" fwddecl="0" i18n="1" name="SearchPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/MovingHeadPanel.wxs" src="../src-ui-wx/effectpanels/MovingHeadPanel.cpp" hdr="../src-ui-wx/effectpanels/MovingHeadPanel.h" fwddecl="0" i18n="1" name="MovingHeadPanel" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/BulkEditColourPickerDialog.wxs" src="../src-ui-wx/sequencer/BulkEditColourPickerDialog.cpp" hdr="../src-ui-wx/sequencer/BulkEditColourPickerDialog.h" fwddecl="0" i18n="1" name="BulkEditColourPickerDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/KeyBindingEditDialog.wxs" src="../src-ui-wx/app-shell/KeyBindingEditDialog.cpp" hdr="../src-ui-wx/app-shell/KeyBindingEditDialog.h" fwddecl="0" i18n="1" name="KeyBindingEditDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/MediaImportOptionsDialog.wxs" src="../src-ui-wx/media/MediaImportOptionsDialog.cpp" hdr="../src-ui-wx/media/MediaImportOptionsDialog.h" fwddecl="0" i18n="1" name="MediaImportOptionsDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/ScriptsDialog.wxs" src="../src-ui-wx/automation/ScriptsDialog.cpp" hdr="../src-ui-wx/automation/ScriptsDialog.h" fwddecl="0" i18n="1" name="ScriptsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ColourReplaceDialog.wxs" src="../src-ui-wx/color/ColourReplaceDialog.cpp" hdr="../src-ui-wx/color/ColourReplaceDialog.h" fwddecl="0" i18n="1" name="ColourReplaceDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ModelRemap.wxs" src="../src-ui-wx/import_export/ModelRemap.cpp" hdr="../src-ui-wx/import_export/ModelRemap.h" fwddecl="0" i18n="1" name="ModelRemap" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/BulkEditComboDialog.wxs" src="../src-ui-wx/sequencer/BulkEditComboDialog.cpp" hdr="../src-ui-wx/sequencer/BulkEditComboDialog.h" fwddecl="0" i18n="1" name="BulkEditComboDialog" language="CPP" />

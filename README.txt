@@ -20,6 +20,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
                                  could not be made smaller than 1000 by 800
     -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
+    -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
+                                 in a form below the list. Save keeps the changes and Cancel drops them
+    -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
+                                 that fit every screen scaling and small screens. The palette follows light and dark mode, and
+                                 one click runs a command
+    -bug (ryanbuzzanca)          Key bindings: clearing the shortcut of Add a timing mark set every shortcut back to its default
+    -bug (ryanbuzzanca)          Key bindings: a changed or cleared default shortcut, such as F10 for a backup, came back when
+                                 xLights started again
+    -bug (ryanbuzzanca)          Key bindings: Page Down came back as P, and Control on a Mac was lost from effect setting
+                                 shortcuts, when xLights started again
+    -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
+    -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
 
 
 2026.24  December 24, 2026
