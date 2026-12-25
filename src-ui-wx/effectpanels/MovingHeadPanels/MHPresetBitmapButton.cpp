@@ -27,6 +27,15 @@ MHPresetBitmapButton::MHPresetBitmapButton(wxWindow* parent, wxWindowID id, cons
     const wxString& name)
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
+#ifdef __WXMSW__
+    // The picture is drawn for one size, which changes with the display scaling.
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (!mSettings.empty()) {
+            RenderNewBitmap();
+        }
+    });
+#endif
     //Connect(wxEVT_LEFT_DOWN, wxMouseEventHandler(DragValueCurveBitmapButton::OnMouseLeftDown));
 }
 
@@ -58,7 +67,9 @@ void MHPresetBitmapButton::RenderNewBitmap() {
     wxSize sz = GetSize();
     int w = sz.GetWidth()  > 8 ? sz.GetWidth()  : 48;
     int h = sz.GetHeight() > 8 ? sz.GetHeight() : 24;
-    SetBitmap(CreateImage(w, h, GetContentScaleFactor()));
+    wxBitmap bmp = CreateImage(w, h, GetContentScaleFactor());
+    SetBitmapScale(bmp, this);
+    SetBitmap(bmp);
 }
 
 wxBitmap MHPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
