@@ -12,6 +12,7 @@
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 
+#include <wx/display.h>
 #include <wx/frame.h>
 
 //(*InternalHeaders(RenderProgressDialog)
@@ -48,27 +49,28 @@ RenderProgressDialog::RenderProgressDialog(wxWindow* parent)
 	scrolledWindowSizer->SetSizeHints(scrolledWindow);
 	FlexGridSizer1->Add(scrolledWindow, 1, wxALL|wxEXPAND, 5);
 	ButtonSizer = new wxStdDialogButtonSizer();
-	ButtonSizer->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
+	ButtonSizer->AddButton(new wxButton(this, wxID_OK, _("Close")));
 	ButtonSizer->Realize();
-	FlexGridSizer1->Add(ButtonSizer, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer1->Add(ButtonSizer, 1, wxALL|wxEXPAND, 5);
 	SetSizer(FlexGridSizer1);
 	FlexGridSizer1->Fit(this);
 	FlexGridSizer1->SetSizeHints(this);
 	//*)
 
+	FlexGridSizer1->GetItem(scrolledWindow)->SetBorder(FromDIP(8));
+	FlexGridSizer1->GetItem(ButtonSizer)->SetBorder(FromDIP(5));
+
 	// Restore the size and position of the dialog
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("RenderProgress", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 450)
-            sz.SetWidth(450);
-        if (sz.GetHeight() < 400)
-            sz.SetHeight(400);
         SetPosition(loc);
-        SetSize(sz);
-        Layout();
     }
+    sz.IncTo(FromDIP(wxSize(450, 400)));
+    sz.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(sz);
+    Layout();
     EnsureWindowHeaderIsOnScreen(this);
 }
 

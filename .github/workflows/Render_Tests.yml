@@ -8,6 +8,9 @@ name: Render Tests
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CCACHE_REMOTE_URL:
+        required: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-render
@@ -22,6 +25,7 @@ jobs:
 
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_REMOTE_ONLY: "true"
 
     steps:
     - uses: actions/checkout@v4
@@ -40,27 +44,14 @@ jobs:
         ref: ${{ steps.data.outputs.rev }}
         path: xLights-test-data
 
-    # Same cache family as Ubuntu CI so a normal CI build warms this one.
-    - name: Restore ccache
-      uses: actions/cache@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-render-${{ github.sha }}
-        restore-keys: |
-          ccache-render-
-          ccache-ubuntu-
-
-    - name: Configure ccache
-      run: |
-        ccache --max-size=2G
-        ccache --set-config=compression=true
-        ccache --zero-stats
-
+    # Same shared ccache as Ubuntu CI, so a normal CI build warms this one.
     - name: Make
+      env:
+        CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL || 'http://kulplights.com/ccache|layout=flat|read-only=true|connect-timeout=1000|operation-timeout=15000' }}
       run: PATH=/usr/lib/ccache:$PATH make -j $(nproc)
 
     - name: ccache stats
-      run: ccache --show-stats
+      run: ccache --show-stats -v
 
     # The app initializes GTK before it parses its command line, so even --headless needs a display.
     - name: Install a virtual display

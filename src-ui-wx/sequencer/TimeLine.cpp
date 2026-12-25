@@ -15,8 +15,10 @@
 #include <wx/textdlg.h>
 #include <wx/colordlg.h>
 #include <wx/dcbuffer.h>
+#include <wx/renderer.h>
 
 #include "TimeLine.h"
+#include "TimingDialogLayout.h"
 #include "CollabOverlay.h"
 #include "Waveform.h"
 #include "MainSequencer.h"
@@ -43,19 +45,23 @@
 class ColorSwatchPanel : public wxPanel
 {
 public:
-    ColorSwatchPanel(wxWindow* parent, uint32_t colorARGB, int index, std::function<void(int)> onSelect)
-        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxSize(28, 28), wxFULL_REPAINT_ON_RESIZE)
+    ColorSwatchPanel(wxWindow* parent, uint32_t colorARGB, int index, const wxString& name, std::function<void(int)> onSelect)
+        : wxPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL | wxFULL_REPAINT_ON_RESIZE)
         , _colorARGB(colorARGB)
         , _index(index)
         , _onSelect(std::move(onSelect))
     {
-        SetMinSize(wxSize(28, 28));
-        SetMaxSize(wxSize(28, 28));
+        SetName(name);
+        SetToolTip(name);
+        SetMinSize(FromDIP(wxSize(30, 30)));
         SetBackgroundStyle(wxBG_STYLE_PAINT);
         SetCursor(wxCursor(wxCURSOR_HAND));
 
         Bind(wxEVT_PAINT, &ColorSwatchPanel::OnPaint, this);
         Bind(wxEVT_LEFT_UP, &ColorSwatchPanel::OnClick, this);
+        Bind(wxEVT_KEY_DOWN, &ColorSwatchPanel::OnKeyDown, this);
+        Bind(wxEVT_SET_FOCUS, &ColorSwatchPanel::OnFocus, this);
+        Bind(wxEVT_KILL_FOCUS, &ColorSwatchPanel::OnFocus, this);
     }
 
     void SetSelected(bool sel) { _selected = sel; Refresh(); }
@@ -72,13 +78,37 @@ private:
         uint8_t g = (_colorARGB >> 8) & 0xFF;
         uint8_t b = _colorARGB & 0xFF;
 
-        dc.SetBrush(wxBrush(wxColour(r, g, b)));
+        dc.SetBackground(wxBrush(GetParent()->GetBackgroundColour()));
+        dc.Clear();
+        const int radius = FromDIP(4);
         if (_selected) {
-            dc.SetPen(wxPen(wxColour(255, 255, 255), 2));
-        } else {
-            dc.SetPen(wxPen(wxColour(80, 80, 80), 1));
+            const int ring = FromDIP(2);
+            dc.SetBrush(*wxTRANSPARENT_BRUSH);
+            dc.SetPen(wxPen(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), ring));
+            dc.DrawRoundedRectangle(ring / 2, ring / 2, sz.x - ring, sz.y - ring, radius);
         }
-        dc.DrawRoundedRectangle(1, 1, sz.x - 2, sz.y - 2, 4);
+        const int gap = FromDIP(4);
+        dc.SetBrush(wxBrush(wxColour(r, g, b)));
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.DrawRoundedRectangle(gap, gap, sz.x - 2 * gap, sz.y - 2 * gap, radius);
+        if (HasFocus()) {
+            wxRendererNative::Get().DrawFocusRect(this, dc, wxRect(sz).Deflate(gap));
+        }
+    }
+
+    void OnFocus(wxFocusEvent& event)
+    {
+        Refresh();
+        event.Skip();
+    }
+
+    void OnKeyDown(wxKeyEvent& event)
+    {
+        if (event.GetKeyCode() == WXK_SPACE) {
+            if (_onSelect) _onSelect(_index);
+        } else {
+            event.Skip();
+        }
     }
 
     void OnClick(wxMouseEvent& event)
@@ -96,31 +126,24 @@ class SongRegionEditDialog : public wxDialog
 {
 public:
     SongRegionEditDialog(wxWindow* parent, const wxString& name, uint32_t currentColorARGB)
-        : wxDialog(parent, wxID_ANY, "Edit Region", wxDefaultPosition, wxDefaultSize,
+        : wxDialog(parent, wxID_ANY, "Edit Region - " + name, wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE)
         , _selectedColorARGB(currentColorARGB)
     {
-        wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+        auto* page = new wxPanel(this);
+        _nameCtrl = new wxTextCtrl(page, wxID_ANY, name, wxDefaultPosition, FromDIP(wxSize(260, -1)));
 
-        // Name input
-        wxStaticText* nameLabel = new wxStaticText(this, wxID_ANY, "Region Name:");
-        mainSizer->Add(nameLabel, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-
-        _nameCtrl = new wxTextCtrl(this, wxID_ANY, name, wxDefaultPosition, wxSize(280, -1));
-        mainSizer->Add(_nameCtrl, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 12);
-
-        // Color swatches
-        wxStaticText* colorLabel = new wxStaticText(this, wxID_ANY, "Color:");
-        mainSizer->Add(colorLabel, 0, wxLEFT | wxRIGHT | wxTOP, 12);
-
+        auto* colors = new wxPanel(page);
         wxBoxSizer* swatchSizer = new wxBoxSizer(wxHORIZONTAL);
+        static const wxString COLOR_NAMES[] = { "Blue", "Green", "Orange", "Purple", "Teal", "Red", "Slate", "Amber" };
+        static_assert(WXSIZEOF(COLOR_NAMES) == SongStructureManager::PALETTE_SIZE);
 
         for (int i = 0; i < SongStructureManager::PALETTE_SIZE; i++) {
             uint32_t paletteColor = SongStructureManager::GetPaletteColor(i);
-            ColorSwatchPanel* swatch = new ColorSwatchPanel(this, paletteColor, i,
+            ColorSwatchPanel* swatch = new ColorSwatchPanel(colors, paletteColor, i, COLOR_NAMES[i],
                 [this](int idx) { SelectSwatch(idx); });
             _swatches.push_back(swatch);
-            swatchSizer->Add(swatch, 0, wxRIGHT, 4);
+            swatchSizer->Add(swatch, 0, wxRIGHT, FromDIP(2));
 
             // Pre-select if matching current color (compare RGB only, ignore alpha)
             if ((paletteColor & 0x00FFFFFF) == (currentColorARGB & 0x00FFFFFF)) {
@@ -129,13 +152,16 @@ public:
             }
         }
 
-        mainSizer->Add(swatchSizer, 0, wxLEFT | wxRIGHT | wxTOP, 12);
+        colors->SetSizer(swatchSizer);
 
-        // OK / Cancel buttons
-        wxSizer* btnSizer = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
-        mainSizer->Add(btnSizer, 0, wxALIGN_RIGHT | wxALL, 12);
-
-        SetSizerAndFit(mainSizer);
+        PreferencesLayout layout(page);
+        layout.AddRow("Name", _nameCtrl);
+        layout.AddRow("Color", colors);
+        layout.Finish();
+        wxButton* ok = TimingDialogLayout::AddButtons(this, page);
+        // without a name the region would keep the old one
+        _nameCtrl->Bind(wxEVT_TEXT, [this, ok](wxCommandEvent&) { ok->Enable(!_nameCtrl->IsEmpty()); });
+        ok->Enable(!_nameCtrl->IsEmpty());
         CentreOnParent();
 
         _nameCtrl->SetFocus();
@@ -1936,11 +1962,11 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
                     }
                     m.SetRegionColor(regionIdx, newColor);
                 });
-            }
 
-            RaiseSequenceChange();
-            Refresh(false);
-            if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
+                RaiseSequenceChange();
+                Refresh(false);
+                if (ms && ms->PanelEffectGrid) ms->PanelEffectGrid->Refresh(false);
+            }
         }
     } else if (id == ID_SONG_CLEAR_STRUCTURE) {
         if (wxMessageBox("Are you sure you want to clear all song structure regions?",
