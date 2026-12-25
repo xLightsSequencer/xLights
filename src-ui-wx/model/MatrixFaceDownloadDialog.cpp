@@ -558,6 +558,10 @@ MatrixFaceDownloadDialog::~MatrixFaceDownloadDialog()
 {
     GetCache().Save();
 
+    // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
+    _filling = true;
+    TreeCtrl_Navigator->DeleteAllItems();
+
     while (_faces.size() > 0)
     {
         delete _faces.front();
