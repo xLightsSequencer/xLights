@@ -21,7 +21,7 @@ bool xlPasswordEntryDialog::Create(wxWindow* parent,
                                    const wxPoint& pos) {
     bool b = wxPasswordEntryDialog::Create(parent, message, caption, value, style, pos);
 
-    savePasswordCheckbox = new wxCheckBox(this, wxID_ANY, _("Save Password"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_PWD"));
+    savePasswordCheckbox = new wxCheckBox(this, wxID_ANY, _("Save password"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_PWD"));
     savePasswordCheckbox->SetValue(false);
 
     wxSizerFlags flagsBorder2;
@@ -29,8 +29,10 @@ bool xlPasswordEntryDialog::Create(wxWindow* parent,
 
 #if wxUSE_SECRETSTORE
     GetSizer()->Insert(2, savePasswordCheckbox, flagsBorder2);
+    // wx fixes the height to what the window needed without the check box, which hid the buttons.
+    SetMaxSize(wxDefaultSize);
     GetSizer()->SetSizeHints(this);
-    GetSizer()->Fit(this);
+    SetMaxSize(wxSize(wxDefaultCoord, GetSize().y));
 #endif
     return b;
 }

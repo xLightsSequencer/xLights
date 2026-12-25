@@ -15,10 +15,13 @@
 #include <wx/button.h>
 #include <wx/dialog.h>
 #include <wx/menu.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/timer.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -68,9 +71,20 @@ public:
         wxDialog(parent, wxID_ANY, "Automation Edit Request", wxDefaultPosition, wxDefaultSize, wxCAPTION | wxSTAY_ON_TOP),
         _answered(std::move(answered)) {
         auto* sizer = new wxBoxSizer(wxVERTICAL);
-        auto* text = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(message));
+        // The caller writes part of the text and may ask for hundreds of rows:
+        // scroll it, so that the buttons stay on the screen.
+        auto* page = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+        auto* text = new wxStaticText(page, wxID_ANY, wxString::FromUTF8(message));
         text->Wrap(FromDIP(420));
-        sizer->Add(text, 1, wxALL | wxEXPAND, FromDIP(12));
+        auto* pageSizer = new wxBoxSizer(wxVERTICAL);
+        pageSizer->Add(text, 0, wxALL, FromDIP(12));
+        page->SetSizer(pageSizer);
+        page->SetScrollRate(0, FromDIP(10));
+        const wxSize best = pageSizer->GetMinSize();
+        const int height = std::min(best.y, FromDIP(420));
+        const int bar = height < best.y ? wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) : 0;
+        page->SetMinSize(wxSize(best.x + bar, height));
+        sizer->Add(page, 1, wxEXPAND);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         auto* deny = new wxButton(this, wxID_ANY, "Deny");
         auto* allow = new wxButton(this, wxID_ANY, "Allow");
@@ -87,6 +101,7 @@ public:
         sizer->Add(buttons, 0, wxALL | wxALIGN_RIGHT, FromDIP(12));
         SetSizerAndFit(sizer);
         deny->SetDefault();
+        SetEscapeId(deny->GetId());
         deny->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Answer(false); });
         allow->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Answer(true); });
         CentreOnParent();

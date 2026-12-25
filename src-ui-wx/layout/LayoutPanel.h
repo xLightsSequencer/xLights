@@ -48,6 +48,7 @@ namespace Collab { struct LayoutFiles; }
 #include "render/LayoutAlign.h"
 #include "render/ViewCube.h"
 #include <wx/aui/aui.h>
+#include <wx/settings.h>
 
 #include <algorithm>
 #include <functional>
@@ -86,6 +87,27 @@ class impTreeItemData;
 class Motion3DEvent;
 
 wxDECLARE_EVENT(EVT_LISTITEM_CHECKED, wxCommandEvent);
+
+// Dock art of the Sequencer and Layout panes.
+#ifdef __WXOSX__
+// wxWidgets draws the titles with wxSYS_COLOUR_INACTIVECAPTION on macOS, which
+// is a window frame colour: light grey on light grey in light mode.
+class PaneDockArt : public wxAuiDefaultDockArt {
+public:
+    PaneDockArt() { SetTitleColour(); }
+    void UpdateColoursFromSystem() override {
+        wxAuiDefaultDockArt::UpdateColoursFromSystem();
+        SetTitleColour();
+    }
+
+private:
+    void SetTitleColour() {
+        SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, wxSystemSettings::GetColour(wxSYS_COLOUR_INACTIVECAPTIONTEXT));
+    }
+};
+#else
+using PaneDockArt = wxAuiDefaultDockArt;
+#endif
 
 // Wrapper that owns a pugi::xml_document and exposes its root as a pugi::xml_node.
 // Keeps the document alive as long as this object exists.
@@ -167,6 +189,10 @@ class LayoutPanel: public wxPanel
 		void ShowLoadingOverlay(const wxString& message);
 		void HideLoadingOverlay();
 
+		// Brings the "Set up your show" card, the line above the preview and the
+		// empty model list's text in line with the show and the active tool.
+		void UpdateStartHints();
+
 		wxPanel* PanelGroups = nullptr;
 		wxPanel* PanelControllers = nullptr;
 
@@ -192,14 +218,26 @@ class LayoutPanel: public wxPanel
         void ShowSettingsPropGrid();
         wxPanel* _loadingOverlay = nullptr;
         wxStaticText* _loadingOverlayLabel = nullptr;
+        wxScrolledWindow* _startCard = nullptr;     // shown in place of modelPreview
+        wxStaticText* _previewHint = nullptr;
+        wxStaticText* _noModelsText = nullptr;
+        bool _startCardAllowed = true;
+        bool _startCardDismissed = false;           // by a right-click, until a model exists
+        bool _startHintsQueued = false;
+        void CreateStartCard();
+        void ChooseHousePhoto();
+        void ShowAddModelMenu(wxWindow* button);
+        // UpdateStartHints() once the current event is done.
+        void QueueStartHintsUpdate();
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
         int _savedSashPos = -1;
+        bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();
         void ReapplyPaneAttributes();
         void DockPanesOnMissingDisplays();
-        int LeftPanelMinWidth() const; // 18% of splitter width, floor kMinPaneWidth
+        int LeftPanelDefaultWidth() const;
 		wxTreeListCtrl* TreeListViewModels = nullptr;
         wxDataViewModel* TreeListMiewInternalModel = nullptr;
         wxTreeListCtrl* TreeListViewGroups = nullptr;
@@ -404,6 +442,9 @@ class LayoutPanel: public wxPanel
         void OnModelFilterCancelBtn(wxCommandEvent& event);
         void OnGroupFilterTextChanged(wxCommandEvent& event);
         void OnGroupFilterCancelBtn(wxCommandEvent& event);
+        void ApplyModelFilter();
+        void ApplyGroupFilter();
+        void ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text);
         void DockAll();
         void ResetToDefaults();
         void HideFloatingPanes();
@@ -504,7 +545,8 @@ class LayoutPanel: public wxPanel
         void ReloadModelList();
         void refreshModelList();
         void refreshObjectList();
-        void resetPropertyGrid();
+        // With nothing selected it shows the background properties, unless told not to.
+        void resetPropertyGrid(bool showBackground = true);
         void updatePropertyGrid();
         void ClearSelectedModelGroup();
 
@@ -636,8 +678,6 @@ class LayoutPanel: public wxPanel
         void PreviewModelFlipH();
         Model *CreateNewModel(const std::string &type) const;
 
-        bool _firstTreeLoadModels = true;
-        bool _firstTreeLoadGroups = true;
         bool m_dragging = false;
         bool _dragUndoTaken = false;
         bool m_creating_bound_rect = false;
@@ -795,6 +835,18 @@ class LayoutPanel: public wxPanel
         TreeChanColumns modelsTreeCols;
         TreeChanColumns groupsTreeCols;
 
+        struct TreeColumnWidths {
+            // in the order the columns were added
+            int wanted[4] = {}; // for the contents, 0 until measured
+            int given[4] = {};  // the part of it the list has room for, 0 until set
+            int last = 0;       // the last visible column, which the control stretches
+        };
+        TreeColumnWidths modelsTreeWidths;
+        TreeColumnWidths groupsTreeWidths;
+        TreeColumnWidths& TreeWidths(const wxTreeListCtrl* tree) { return tree == TreeListViewGroups ? groupsTreeWidths : modelsTreeWidths; }
+        void MeasureTreeColumns(wxTreeListCtrl* tree);
+        void FitTreeColumns(wxTreeListCtrl* tree);
+
         ModelPreview *modelPreview = nullptr;
         wxImage *background = nullptr;
         wxString backgroundFile = "";
@@ -858,6 +910,8 @@ class LayoutPanel: public wxPanel
         void ProcessLeftMouseClick3D(wxMouseEvent& event);
         wxTreeListCtrl* CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols);
         int AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false);
+        void AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
+        void AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
         bool RefreshGroupTreeNode(ModelGroup* grp);
         void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
         wxTreeListCtrl* ActiveModelTree() const;
@@ -874,10 +928,25 @@ class LayoutPanel: public wxPanel
         wxSearchCtrl* ModelFilterCtrl = nullptr;
         wxString _filterString;
         wxFilterQuery _filterQuery;
+        FilterDelay _modelFilterDelay{ [this] { ApplyModelFilter(); } };
+        // What a filter disturbs in a tree, to put it back when the filter is cleared.
+        struct TreeFilterState {
+            std::vector<wxString> rowsInView;                // when the filter began
+            std::vector<std::list<std::string>> selection;   // when the filter began
+            std::list<std::string> hiddenExpanded;           // expanded rows the filter took out
+        };
+        TreeFilterState _modelTreeFilterState;
 
         wxSearchCtrl* GroupFilterCtrl = nullptr;
         wxString _groupFilterString;
         wxFilterQuery _groupFilterQuery;
+        FilterDelay _groupFilterDelay{ [this] { ApplyGroupFilter(); } };
+        TreeFilterState _groupTreeFilterState;
+
+        bool _applyingTreeFilter = false;
+        // Selected rows the filter took out of the tree, selected again when
+        // they return unless something else was selected meanwhile.
+        std::vector<std::list<std::string>> _selectionHiddenByFilter;
 
         static bool MatchesFilter(Model* model, const wxString& filterString, const wxFilterQuery& query);
 
