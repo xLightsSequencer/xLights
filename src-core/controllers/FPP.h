@@ -86,9 +86,6 @@ class FPP : public BaseController
     bool canZipUpload = false;
     // the controller converts FSEQ files compressed with zstd by itself, so they are sent as they are
     bool canUploadZstdFseq = false;
-    // an ESPixelStick has been given the time during this upload run; ResetUnreachable, which
-    // starts a run, clears it, because the controller may have restarted since the last one
-    bool clockSent = false;
 
     UICallbacks *_ui = nullptr;
     DiscoveryDelegate *_authDelegate = nullptr;
@@ -121,7 +118,6 @@ class FPP : public BaseController
     void ResetUnreachable() {
         unreachable = false;
         unreachableError.clear();
-        clockSent = false;
     }
     // Records that this FPP gives no answer, telling the user once.
     void MarkUnreachable(const std::string& url, const std::string& error);
@@ -306,7 +302,8 @@ private:
     bool uploadFile(const std::string &filename,
                     const std::string &file,
                     bool forceStore = false);
-    void SendClockToESPixelStick();
+    enum class ClockResult { Upload, Unreachable, Cancelled };
+    void SendClockToESPixelStick(std::function<void(ClockResult)>&& done, size_t attempt = 0);
     bool uploadFileV7(const std::string &filename,
                       const std::string &file,
                       const std::string &dir);
