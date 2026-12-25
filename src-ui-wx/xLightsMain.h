@@ -291,6 +291,13 @@ public:
 
     wxSize &GetAbsoluteMinSize() {return m_absoluteMinSize;}
     wxSize GetMinSize() const override {return m_absoluteMinSize;}
+
+    // Takes all tools from index first on out of the toolbar, or puts them back as they were.
+    // FindTool() does not find them in between. The pane needs its new best size after this.
+    void ShowToolsFrom(size_t first, bool show);
+
+private:
+    std::vector<std::unique_ptr<wxAuiToolBarItem>> _hiddenTools;
 };
 
 class FPSEvent
@@ -2208,6 +2215,7 @@ public:
     int GetACIntensity();
     void GetACRampValues(int& a, int& b);
     void UpdateACToolbar(bool forceState = true); // if force state is false then it will force disable the AC toolbar
+    void ShowACTools(bool show);
     void SetACSettings(ACTOOL tool);
     void SetACSettings(ACSTYLE style);
     void SetACSettings(ACMODE mode);

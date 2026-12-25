@@ -91,6 +91,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Locking, disabling or describing an effect, Convert Effects to Per
                                  Model and color replace did not count as unsaved changes
     -bug (ryanbuzzanca)          Edits made while Render on Save renders are no longer taken as saved
+    -enh (ryanbuzzanca)          The window buttons in the toolbar show which panels are open. The AC
+                                 toolbar shows only the AC button until AC mode is on
+    -bug (ryanbuzzanca)          Toolbar: Select Effects has its own icon again, and the On tooltip in
+                                 the AC toolbar names the right key (N)
 
 
 2026.24  December 24, 2026
