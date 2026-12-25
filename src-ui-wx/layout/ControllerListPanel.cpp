@@ -385,6 +385,11 @@ void ControllerListPanel::CreateTree() {
         event.Skip();
         _draggedColumns.insert(event.GetColumn());
     });
+    // A double click on the divider fits the column to its contents, so measure it again too
+    _tree->GetDataView()->GenericGetHeader()->Bind(wxEVT_HEADER_SEPARATOR_DCLICK, [this](wxHeaderCtrlEvent& event) {
+        event.Skip();
+        _draggedColumns.erase(event.GetColumn());
+    });
     // The generic control (Windows) has just scaled every width and made it fixed. That
     // suits a dragged width, but automatic ones were already measured at the new scaling.
     _tree->Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
