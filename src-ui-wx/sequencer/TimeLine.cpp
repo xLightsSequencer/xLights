@@ -1580,14 +1580,15 @@ void TimeLine::render( wxDC& dc ) {
                 }
             }
             // near and past the end, keep the hatching out of the text
-            const bool hatched = x + dc.GetTextExtent(sTime).x / 2 >= hashStart;
+            const int textWidth = dc.GetTextExtent(sTime).x;
+            const bool hatched = x + (x+mStartPixelOffset == 0 ? textWidth + FromDIP(3) : textWidth / 2) >= hashStart;
             dc.SetBackgroundMode(hatched ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
             if (x+mStartPixelOffset == 0) {
                 // centred on its tick it would be cut off at the left edge
                 r.x = x + FromDIP(3);
                 dc.DrawLabel(sTime.Trim(false), r, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
             } else if ((x+mStartPixelOffset)/PIXELS_PER_MAJOR_HASH%2 == 0 ||
-                       dc.GetTextExtent(sTime).x + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
+                       textWidth + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
                 // the ticks do not follow the scaling, so where the labels do not fit every second one is left out
                 dc.DrawLabel(sTime, r, wxALIGN_CENTER);
             }

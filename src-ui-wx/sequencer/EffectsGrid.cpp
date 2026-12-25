@@ -8252,6 +8252,8 @@ void EffectsGrid::DrawTimingEffects(int row) {
     int toffset = 0;
     float factor = translateToBacking(1.0);
     const xlFontInfo& font = xlFontInfo::FindFont(curFontSize);
+    // Not every size has a font. The labels are centered with the next smaller one, in whole pixels to stay sharp.
+    const float fontGap = ((curFontSize - font.getSize()) / 2) / factor;
 
     for (int effectIndex = 0; effectIndex < effectLayer->GetEffectCount(); effectIndex++) {
         Effect* eff = effectLayer->GetEffect(effectIndex);
@@ -8355,7 +8357,7 @@ void EffectsGrid::DrawTimingEffects(int row) {
                         name = name.substr(0, name.size() - 1);
                     }
                     float inset = std::clamp((width - drawnWidth(name)) / 2.0f, 1.0f, 4.0f); // small in a narrow box
-                    font.populate(*texts, label_start + inset, y2 + toffset, name, factor);
+                    font.populate(*texts, label_start + inset, y2 + toffset - fontGap, name, factor);
                 } else {
                     linesLeft->AddVertex(x1, y);
                     linesLeft->AddVertex(x1 + half_width, y);
