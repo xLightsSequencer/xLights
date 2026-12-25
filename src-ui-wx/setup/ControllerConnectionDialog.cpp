@@ -110,6 +110,18 @@ ControllerConnectionDialog::ControllerConnectionDialog(wxWindow* parent, control
 	ColorOrder->Append(_("WGRB"));
 	ColorOrder->Append(_("WBGR"));
 	ColorOrder->Append(_("WBRG"));
+	ColorOrder->Append(_("RGBWW"));
+    ColorOrder->Append(_("RBGWW"));
+    ColorOrder->Append(_("GBRWW"));
+    ColorOrder->Append(_("GRBWW"));
+    ColorOrder->Append(_("BGRWW"));
+    ColorOrder->Append(_("BRGWW"));
+    ColorOrder->Append(_("WWRGB"));
+    ColorOrder->Append(_("WWRBG"));
+    ColorOrder->Append(_("WWGBR"));
+    ColorOrder->Append(_("WWGRB"));
+    ColorOrder->Append(_("WWBGR"));
+    ColorOrder->Append(_("WWBRG"));
 	ColorOrder->Disable();
 	FlexGridSizer2->Add(ColorOrder, 1, wxALL|wxEXPAND, 2);
 	CheckBox_StartNullNodes = new wxCheckBox(this, ID_CHECKBOX2, _("Set Start Null Nodes"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
