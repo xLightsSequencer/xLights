@@ -136,12 +136,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
                                  Block and Sphere model icons, are readable and have no white box
     -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
-    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off,
-                                 nor on macOS the lock and ? buttons in Layer Blending, and
-                                 Layer Settings no longer needs a horizontal scroll bar there
-    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller
-                                 columns follow the screen scaling, also after moving xLights to
-                                 another screen
+    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
+    -bug (ryanbuzzanca)          macOS: a narrow Layer Blending or Layer Settings panel no longer cuts off buttons
+    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller columns follow the screen
+                                 scaling, also after moving xLights to another screen
     -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
                                  off at the right
     -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show

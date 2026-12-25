@@ -35,6 +35,10 @@
 #include <log.h>
 #include "shared/utils/wxUtilities.h"
 
+static wxColour GroupNameColour() {
+    return IsDarkMode() ? wxColour(100, 100, 255) : *wxBLUE;
+}
+
 // This event is fired when a model is dropped between lists
 wxDEFINE_EVENT(EVT_MGDROP, wxCommandEvent);
 
@@ -323,8 +327,8 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
 	Connect(ID_LISTCTRL2, wxEVT_COMMAND_LIST_ITEM_ACTIVATED, (wxObjectEventFunction)&ModelGroupPanel::OnListBoxModelsInGroupItemActivated);
 	//*)
 
-    // The panel only scrolls up and down, so everything has to fit the width of the pane.
-    for (wxWindow* w : std::initializer_list<wxWindow*>{ TextCtrl_ModelGroupName, ChoiceModelLayoutType, Choice_DefaultCamera, SizeSpinCtrl, ChoicePreviews }) {
+    // Without these the panel would need a horizontal scroll bar at the usual width of the pane.
+    for (wxWindow* w : std::initializer_list<wxWindow*>{ TextCtrl_ModelGroupName, ChoiceModelLayoutType, Choice_DefaultCamera, SizeSpinCtrl, SpinCtrl_XCentreOffset, SpinCtrl_YCentreOffset, ChoicePreviews }) {
         w->SetMinSize(FromDIP(wxSize(60, -1)));
     }
     ButtonAliases->SetWindowStyleFlag(ButtonAliases->GetWindowStyleFlag() | wxBU_EXACTFIT);
@@ -379,8 +383,16 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
     Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
         event.Skip();
         CallAfter([this]() {
-            if (!mGroup.empty()) {
-                UpdatePanel(mGroup);
+            for (wxListCtrl* list : { ListBoxModelsInGroup, ListBoxAddToModelGroup }) {
+                for (int i = 0; i < list->GetItemCount(); ++i) {
+                    const std::string name = list->GetItemText(i).ToStdString();
+                    Model* m = mModels[name];
+                    if (m != nullptr && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                        list->SetItemTextColour(i, GroupNameColour());
+                    } else if (m != nullptr && Contains(name, "/")) {
+                        list->SetItemTextColour(i, OrangeOrDarkOrange());
+                    }
+                }
             }
         });
     });
@@ -490,7 +502,6 @@ std::string ModelGroupPanel::WildcardToRegex(const std::string& wildcard) {
 void ModelGroupPanel::UpdatePanel(const std::string& group)
 {
     // 
-    static wxColour BLUE_ON_DARK(100, 100, 255);
     const wxColour subModelColour = OrangeOrDarkOrange();
 
     Choice_DefaultCamera->Clear();
@@ -540,9 +551,7 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
             long item = ListBoxModelsInGroup->InsertItem(ListBoxModelsInGroup->GetItemCount(), it);
             if (mModels[it] != nullptr) {
                 if (mModels[it]->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    ListBoxModelsInGroup->SetItemTextColour(item,
-                                                            IsDarkMode()
-                                                                ? BLUE_ON_DARK : *wxBLUE);
+                    ListBoxModelsInGroup->SetItemTextColour(item, GroupNameColour());
                 }
                 else if (Contains(it, "/")) {
                     ListBoxModelsInGroup->SetItemTextColour(item, subModelColour);
@@ -578,10 +587,7 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
                         if (matches) {
                             long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), it.first);
                             if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                                ListBoxAddToModelGroup->SetItemTextColour(item,
-                                    IsDarkMode()
-                                    ? BLUE_ON_DARK
-                                    : *wxBLUE);
+                                ListBoxAddToModelGroup->SetItemTextColour(item, GroupNameColour());
                             }
                         }
                     }

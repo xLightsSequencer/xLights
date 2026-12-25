@@ -1027,7 +1027,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     sw->SetSizer(sizer);
     model_grp_panel = new ModelGroupPanel(sw, xlights->AllModels, this);
     sizer->Add( model_grp_panel, 1, wxEXPAND | wxALL, 1 );
-    sw->SetScrollRate(0, FromDIP(5));
+    sw->SetScrollRate(FromDIP(5), FromDIP(5));
     sw->Hide();
 
     spdlog::debug("LayoutPanel model group panel created");
@@ -1200,6 +1200,17 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         CallAfter([this]() {
             UpdateDirectoriesFooter();
             LabelDirectoriesFooter->Refresh();
+        });
+    });
+    // The padlock of the collaboration is drawn for light or dark mode
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            m_imageList[_collabLockIcon] = wxArtProvider::GetBitmapBundle("xlART_PADLOCK_CLOSED", wxART_LIST);
+            for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
+                tree->SetImages(m_imageList);
+                tree->GetView()->Refresh();
+            }
         });
     });
     ButtonOpenShowFolder = new wxBitmapButton(layoutControlsBar, wxID_ANY, wxArtProvider::GetBitmapBundle("wxART_FOLDER_OPEN", wxART_BUTTON));
