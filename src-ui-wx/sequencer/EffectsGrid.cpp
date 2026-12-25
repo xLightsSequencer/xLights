@@ -2274,7 +2274,7 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
             } else if (!eff->IsLocked() && yNearTop && checkFadeOut && abs(position - outTransitionStart) <= FADE_HANDLE_HIT_SLOP) {
                 selectionType = HitLocation::FADE_OUT_HANDLE;
             } else if (!eff->IsLocked()) {
-            // Effects do not get wider with the scaling: the edges leave a third to move the effect by.
+            // Effects do not get wider with the scaling: the edges leave the middle to move it by, as at 100%.
             const int edge = std::clamp((endPos - startPos) / 6, 6, FromDIP(6));
             if ((endPos - startPos) < FromDIP(8)) {
                 // too small to really differentiate, just
@@ -8258,8 +8258,8 @@ void EffectsGrid::DrawTimingEffects(int row) {
 
         EFFECT_SCREEN_MODE mode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
 
-        int y1 = (row * DEFAULT_ROW_HEADING_HEIGHT) + 4;
-        int y2 = ((row + 1) * DEFAULT_ROW_HEADING_HEIGHT) - 4;
+        int y1 = (row * DEFAULT_ROW_HEADING_HEIGHT) + FromDIP(4);
+        int y2 = ((row + 1) * DEFAULT_ROW_HEADING_HEIGHT) - FromDIP(4);
         int y = (row * DEFAULT_ROW_HEADING_HEIGHT) + (DEFAULT_ROW_HEADING_HEIGHT / 2.0);
         int x1, x2, x3, x4;
 
@@ -8347,8 +8347,8 @@ void EffectsGrid::DrawTimingEffects(int row) {
                     linesLeft->AddVertex(label_start, y);
                     linesRight->AddVertex(label_start + width, y);
                     linesRight->AddVertex(x2, y);
-                    backgrounds->AddRectAsTriangles(label_start, y1 - 2, label_start + width, y2 + 2, label_color);
-                    timingLines->AddRectAsLines(label_start - 0.4, y1 - 2 - 0.4, label_start + width + 0.4, y2 + 2 + 0.4, xlights->color_mgr.GetColor(ColorManager::COLOR_LABEL_OUTLINE));
+                    backgrounds->AddRectAsTriangles(label_start, y1 - FromDIP(2), label_start + width, y2 + FromDIP(2), label_color);
+                    timingLines->AddRectAsLines(label_start - 0.4, y1 - FromDIP(2) - 0.4, label_start + width + 0.4, y2 + FromDIP(2) + 0.4, xlights->color_mgr.GetColor(ColorManager::COLOR_LABEL_OUTLINE));
                     // trim the text to fit
                     std::string name = eff->GetEffectName();
                     while (name != "" && drawnWidth(name) > width - 2) {

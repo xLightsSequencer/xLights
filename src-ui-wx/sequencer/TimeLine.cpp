@@ -1554,8 +1554,6 @@ void TimeLine::render( wxDC& dc ) {
         // Draw time label
         if((x+mStartPixelOffset)%PIXELS_PER_MAJOR_HASH==0)
         {
-            // past the end, keep the hatching out of the text
-            dc.SetBackgroundMode(x >= hashStart ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
             float t = GetTimeMSfromPosition(x+mStartPixelOffset);
             wxRect r(x-FromDIP(25),h/2-FromDIP(10),FromDIP(50),FromDIP(12));
             minutes = t/60000;
@@ -1581,6 +1579,9 @@ void TimeLine::render( wxDC& dc ) {
                         sTime = wxString::Format("%2d.%.2d", seconds, subsecs / 10);
                 }
             }
+            // near and past the end, keep the hatching out of the text
+            const bool hatched = x + dc.GetTextExtent(sTime).x / 2 >= hashStart;
+            dc.SetBackgroundMode(hatched ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
             if (x+mStartPixelOffset == 0) {
                 // centred on its tick it would be cut off at the left edge
                 r.x = x + FromDIP(3);
