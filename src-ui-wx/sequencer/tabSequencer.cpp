@@ -308,6 +308,7 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
 
     if (m_mgr != nullptr && !_defaultSequencerPerspective.empty()) {
         LoadDefaultSequencerPerspective();
+        _sequencerArranged = true;
         if (Notebook1->GetSelection() != NEWSEQUENCER) {
             // Off the Sequencer tab the floating panes are stashed in
             // savedPaneShown; drop the stash or returning to the tab would
@@ -3872,9 +3873,15 @@ wxString xLightsFrame::SaveSequencerPerspective()
 wxString xLightsFrame::BuildPerspectiveSettings()
 {
     // Until the Sequencer tab has been arranged, m_mgr only holds the sizes from
-    // a window that was not at its real size yet.  Leave that half empty instead
-    // of saving them; DoLoadPerspective then uses the default for the window.
-    wxString sequencer = _sequencerArranged ? SaveSequencerPerspective() : wxString();
+    // a window that was not at its real size yet.  Keep that half as the current
+    // perspective has it, or empty: DoLoadPerspective then uses the default.
+    wxString sequencer;
+    if (_sequencerArranged) {
+        sequencer = SaveSequencerPerspective();
+    } else if (mCurrentPerpective != nullptr) {
+        wxString unused;
+        SplitPerspectiveSettings(mCurrentPerpective->settings, sequencer, unused);
+    }
     wxString layout = layoutPanel != nullptr ? layoutPanel->GetLayoutPerspective() : wxString();
     if (layout.empty()) {
         return sequencer;

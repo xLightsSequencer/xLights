@@ -1999,7 +1999,7 @@ public:
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
-    // Set once an arrangement was applied to the Sequencer tab in this session.
+    // Set once an arrangement was applied to the Sequencer tab for this show.
     bool _sequencerArranged = false;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 

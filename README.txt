@@ -16,6 +16,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
                                  cut off on macOS
+    -bug (ryanbuzzanca)          Saving a perspective before opening the Sequencer tab no longer
+                                 replaces its Sequencer layout
 
 2026.24  December 24, 2026
 
