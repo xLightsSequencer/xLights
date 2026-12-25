@@ -362,6 +362,14 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
         SetLargeWaveform();
     }
 
+    // The same colour as the time display, the ruler and the row headings. Set last and as our own,
+    // so that the controls in here keep theirs.
+    SetOwnBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        SetOwnBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        Refresh();
+    });
     // The rows have to follow the new scaling, once the frame has laid itself out for it.
     Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         event.Skip();
