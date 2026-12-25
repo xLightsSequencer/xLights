@@ -459,6 +459,26 @@ std::list<Model*> Vendor::GetModels(const std::string& categoryId) const {
 }
 
 // ---------------------------------------------------------------
+// Suppress list
+// ---------------------------------------------------------------
+
+bool IsInSuppressList(const std::string& list, const std::string& vendor) {
+    if (vendor.empty()) return false;
+    const auto names = Split(list, '|');
+    return std::find(names.begin(), names.end(), vendor) != names.end();
+}
+
+std::string UpdateSuppressList(const std::string& list, const std::string& vendor, bool suppress) {
+    std::string out;
+    for (const auto& name : Split(list, '|')) {
+        if (!name.empty() && name != vendor) out += name + "|";
+    }
+    if (suppress) out += vendor + "|";
+    // Never empty, so that the setting does not go back to its default.
+    return out.empty() ? "|" : out;
+}
+
+// ---------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------
 

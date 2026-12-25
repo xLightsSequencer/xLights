@@ -28,10 +28,7 @@
 #include <wx/stopwatch.h>
 #include <wx/progdlg.h>
 #include "settings/XLightsConfigAdapter.h"
-#include <wx/dir.h>
 #include <wx/tokenzr.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
 #include <wx/regex.h>
 
 #include "CachedFileDownloader.h"
@@ -40,6 +37,8 @@
 #include "shared/utils/wxFilterQuery.h"
 #include "utils/ExternalHooks.h"
 #include "import_export/VendorCatalog.h"
+#include "utils/ZipUtils.h"
+#include "utils/string_utils.h"
 
 // R-VendorCatalog (2026-05-13): the data classes + XML parser
 // for the vendor catalog moved to `src-core/import_export/`
@@ -361,7 +360,7 @@ bool VendorModelDialog::LoadTree(wxProgressDialog* prog, int low, int high)
                     }
                 }
 
-                if (name != "" && IsVendorSuppressed(name))
+                if (vendor_catalog::IsInSuppressList(SuppressList(), name))
                 {
                     MVendor* mv = new MVendor(name);
                     _vendors.push_back(mv);
@@ -380,7 +379,12 @@ bool VendorModelDialog::LoadTree(wxProgressDialog* prog, int low, int high)
                                 prog->Update(high, "Parsing " + name + " data.");
                             MVendor* mv = new MVendor(*d, maxModels);
                             _vendors.push_back(mv);
+                            _listNames[mv] = name;
                             delete d;
+                            if (vendor_catalog::IsInSuppressList(SuppressList(), mv->_name)) {
+                                // saved by an earlier release, which used the name in the vendor's own file
+                                SuppressVendor(mv, true);
+                            }
                             spdlog::debug("Vendor {} downloaded.", name);
                         } else {
                             delete d;
@@ -566,9 +570,6 @@ void VendorModelDialog::RebuildTreeUI()
     // stale id after DeleteAllItems reads a deleted item.
     _lastSearchItem = wxTreeItemId();
 
-    // Hoist the suppress-list read; IsVendorSuppressed hits wxConfig per call.
-    std::string const suppressList = GetXLightsConfig()->Read("xLightsVendorSuppress", "DMX Fixture Library|");
-
     TreeCtrl_Navigator->UnselectAll();
     TreeCtrl_Navigator->DeleteAllItems();
     wxTreeItemId root = TreeCtrl_Navigator->AddRoot("Vendors");
@@ -577,7 +578,7 @@ void VendorModelDialog::RebuildTreeUI()
         const wxString vendorLower = wxString::FromUTF8(it->_name).Lower();
         wxTreeItemId v = TreeCtrl_Navigator->AppendItem(root, wxString::FromUTF8(it->_name), -1, -1, new MVendorTreeItemData(it));
         int added = 0;
-        if (!Contains(suppressList, it->_name)) {
+        if (!IsVendorSuppressed(it)) {
             added = AddHierarchy(v, it, it->_categories);
             auto um = _uncategorizedModels.find(it);
             if (um != _uncategorizedModels.end()) {
@@ -693,75 +694,20 @@ bool VendorModelDialog::DownloadModel(MModelWiring* wiring)
     const wxFileName xmodelPath(wiring->_xmodelFile);
     if (xmodelPath.GetExt().Lower() == "zip") {
         // we need to open the zip ... place the files in the "modeldownload" folder in the show folder
-        spdlog::debug("    opening zipped model " + _modelFile);
-
-        auto dir = _showFolder + GetPathSeparator() + "modeldownload";
-        if (!wxDir::Exists(dir)) {
-            spdlog::debug("Creating modeldownload directory " + dir);
-            wxMkdir(dir);
-        }
+        spdlog::debug("    opening zipped model " + wiring->_xmodelFile);
 
         // files should be .jpg/png/bmp/obj ... and one xmodel file
-        wxFileInputStream fin(xmodelPath.GetFullPath());
-        if (fin.IsOk()) {
-            wxZipInputStream zin(fin);
-            if (zin.IsOk()) {
-                wxZipEntry* ent = zin.GetNextEntry();
-                while (ent != nullptr) {
-
-                    // create any needed subfolders
-                    if (ent->GetName().Contains('\\') || ent->GetName().Contains('/')) {
-                        wxArrayString aa = wxSplit(ent->GetName(), '\\');
-                        wxArrayString bb = wxSplit(ent->GetName(), '/');
-
-                        auto createdirs = [](const wxString& parent, const wxString& sub) {
-                            auto d = parent + wxFileName::GetPathSeparator() + sub;
-                            if (!wxDir::Exists(d)) {
-                                spdlog::debug("Creating modeldownload subdirectory " + d.ToStdString());
-                                wxMkdir(d);
-                            }
-                            return d;
-                        };
-
-                        wxString parent = dir;
-                        for (size_t i = 0; i < aa.size() - 1; i++) {
-                            parent = createdirs(parent, aa[i]);
-                        }
-
-                        parent = dir;
-                        for (size_t i = 0; i < bb.size() - 1; i++) {
-                            parent = createdirs(parent, bb[i]);
-                        }
-                    }
-
-                    auto file = dir + GetPathSeparator() + ent->GetName();
-                    if (wxFileName(ent->GetName()).GetExt().Lower() == "xmodel") {
-                        _modelFile = file;
-                        _modelWidthMM = wiring->GetWidthMM();
-                        _modelHeightMM = wiring->GetHeightMM();
-                        _modelDepthMM = wiring->GetDepthMM();
-                    }
-
-                    if (!FileExists(file)) {
-                        spdlog::debug("        model file " + file.ToStdString() + " downloaded.");
-                        wxFileOutputStream fout(file);
-                        zin.Read(fout);
-                    }
-                    else {
-                        spdlog::warn("        skipping file " + file.ToStdString() + " it already exists.");
-                    }
-
-                    ent = zin.GetNextEntry();
-                }
-            }
-            else {
-                spdlog::error("Failed to open zip file.");
-                return false;
-            }
-        }
-        else {
-            spdlog::error("Failed to open zip file.");
+        const auto files = ZipUtils::ExtractAll(wiring->_xmodelFile, _showFolder + GetPathSeparator() + "modeldownload");
+        if (!files) {
             return false;
+        }
+        for (const auto& file : *files) {
+            if (EndsWith(::Lower(file), ".xmodel")) {
+                _modelFile = file;
+                _modelWidthMM = wiring->GetWidthMM();
+                _modelHeightMM = wiring->GetHeightMM();
+                _modelDepthMM = wiring->GetDepthMM();
+            }
         }
     }
     else {
@@ -1038,7 +984,7 @@ void VendorModelDialog::PopulateVendorPanel(MVendor* vendor)
         return;
     }
 
-    CheckBox_DontDownload->SetValue(IsVendorSuppressed(vendor->_name));
+    CheckBox_DontDownload->SetValue(IsVendorSuppressed(vendor));
 
     const bool hasLogo = FileExists(vendor->_logoFile) && _vendorImage.LoadFile(wxString(vendor->_logoFile));
     StaticBitmap_VendorImage->Show(hasLogo);
@@ -1151,7 +1097,7 @@ void VendorModelDialog::OnCheckBox_DontDownloadClick(wxCommandEvent& event)
 {
     if (_shownVendor == nullptr) return;
 
-    SuppressVendor(_shownVendor->_name, event.IsChecked());
+    SuppressVendor(_shownVendor, event.IsChecked());
 
     if (!event.IsChecked())
     {
@@ -1159,32 +1105,28 @@ void VendorModelDialog::OnCheckBox_DontDownloadClick(wxCommandEvent& event)
     }
 }
 
-bool VendorModelDialog::IsVendorSuppressed(const std::string& vendor)
+std::string VendorModelDialog::SuppressList()
 {
-    auto* config = GetXLightsConfig();
-
-    std::string const suppress = config->Read("xLightsVendorSuppress", "DMX Fixture Library|");
-
-    return Contains(suppress, vendor);
+    return GetXLightsConfig()->Read("xLightsVendorSuppress", "DMX Fixture Library|");
 }
 
-void VendorModelDialog::SuppressVendor(const std::string& vendor, bool suppress)
+std::string VendorModelDialog::ListName(const MVendor* vendor) const
 {
-    auto* config = GetXLightsConfig();
+    const auto it = _listNames.find(vendor);
+    return it == _listNames.end() || it->second.empty() ? vendor->_name : it->second;
+}
 
-    std::string s = config->Read("xLightsVendorSuppress", "DMX Fixture Library|");
+bool VendorModelDialog::IsVendorSuppressed(const MVendor* vendor) const
+{
+    const std::string list = SuppressList();
+    return vendor_catalog::IsInSuppressList(list, ListName(vendor)) || vendor_catalog::IsInSuppressList(list, vendor->_name);
+}
 
-    if (suppress && !Contains(s, vendor))
-    {
-        if (!EndsWith(s, "|")) s += "|";
-        s += vendor;
-    }
-    else if (!suppress && Contains(s, vendor))
-    {
-        Replace(s, vendor, "");
-        Replace(s, "||", "|");
-    }
-    config->Write("xLightsVendorSuppress", s);
+void VendorModelDialog::SuppressVendor(const MVendor* vendor, bool suppress)
+{
+    // Only the list's name is kept: it is the one known before the vendor's file is downloaded.
+    const std::string list = vendor_catalog::UpdateSuppressList(SuppressList(), vendor->_name, false);
+    GetXLightsConfig()->Write("xLightsVendorSuppress", vendor_catalog::UpdateSuppressList(list, ListName(vendor), suppress));
 }
 
 void VendorModelDialog::OnTextCtrl_SearchText(wxCommandEvent& event)

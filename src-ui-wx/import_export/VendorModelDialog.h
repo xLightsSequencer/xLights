@@ -75,6 +75,8 @@ class VendorModelDialog: public wxDialog
     std::unordered_map<const MVendorCategory*, wxString> _categorySearchText;
     std::unordered_map<const MVendorCategory*, std::vector<MModel*>> _categoryModels;
     std::unordered_map<const MVendor*, std::vector<MModel*>> _uncategorizedModels;
+    // The name in the list of vendors, which can differ from the one in the vendor's own file.
+    std::unordered_map<const MVendor*, std::string> _listNames;
     wxTimer _filterTimer;
     wxString _insertLabel;
     MVendor* _shownVendor = nullptr;
@@ -101,8 +103,10 @@ class VendorModelDialog: public wxDialog
     void ShowDownloadFailed();
     void LoadModelImage(const std::list<std::string>& imageFiles, int image);
     void LoadImage(wxGenericStaticBitmap* sb, wxImage* img) const;
-    [[nodiscard]] bool IsVendorSuppressed(const std::string& vendor);
-    void SuppressVendor(const std::string& vendor, bool suppress);
+    [[nodiscard]] static std::string SuppressList();
+    [[nodiscard]] std::string ListName(const MVendor* vendor) const;
+    [[nodiscard]] bool IsVendorSuppressed(const MVendor* vendor) const;
+    void SuppressVendor(const MVendor* vendor, bool suppress);
 	[[nodiscard]] bool DownloadModel(MModelWiring* wiring);
     [[nodiscard]] std::vector<MModelWiring*> GetSelectedWirings();
     void DownloadSelectedModels();
