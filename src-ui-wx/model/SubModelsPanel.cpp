@@ -1972,9 +1972,11 @@ void SubModelsPanel::ValidateWindow()
         {
             TypeNotebook->Disable();
             TextCtrl_Name->Disable();
+            ShowNameProblem(wxString());
         }
     } else {
         TextCtrl_Name->Disable();
+        ShowNameProblem(wxString());
         DeleteButton->Disable();
         ButtonCopy->Disable();
         NodesGrid->Disable();
