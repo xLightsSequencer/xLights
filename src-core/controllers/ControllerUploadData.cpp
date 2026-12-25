@@ -1142,8 +1142,8 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         else {
             for (const auto& it : _models) {
                 if (Lower(it->GetProtocol()) != Lower(_protocol)) {
-                    // the other strings of the model can be on other ports, so the port does not count
-                    if (modelMessages->insert("Mixed protocols " + it->GetModel()->GetName()).second) {
+                    // once per model: its other strings can be on other ports with the same protocol
+                    if (modelMessages->insert("Mixed protocols " + Lower(_protocol) + " " + it->GetModel()->GetName()).second) {
                         res += fmt::format("ERR: Model {} on pixel port {} has protocol {} but port protocol has been set to {}. This is because you have mixed protocols on your models.\n", it->GetModel()->GetName(), _port, it->GetProtocol(), _protocol);
                     }
                     success = false;
