@@ -12487,9 +12487,13 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "ServoNumServos") {
         int v = asInt(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->GetNumServos() != v) {
-            ds->SetNumServos(v); changed = YES;
+            ds->SetNumServos(v);
+            ds->SetUpdateNodeNames(true);
+            changed = YES;
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->GetNumServos() != v) {
-            ds3->SetNumServos(v); changed = YES;
+            ds3->SetNumServos(v);
+            ds3->UpdateNodeNames();
+            changed = YES;
         }
     } else if (k == "Servo3dNumStatic") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -19858,8 +19862,28 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
 // controller / port.
 - (void)reworkAndRecalcStartChannels {
     if (!_context || !_context->HasModelManager()) return;
-    _context->GetModelManager().ReworkStartChannel();
-    _context->GetModelManager().RecalcStartChannels();
+    auto& models = _context->GetModelManager();
+    auto& outputs = _context->GetOutputManager();
+    std::map<std::string, std::pair<std::string, std::string>> before;
+    for (const auto& [name, m] : models.GetModels()) {
+        before[name] = { m->GetModelStartChannel(), m->GetModelChain() };
+    }
+    const auto oldChannels = outputs.GetTotalChannels();
+
+    models.ReworkStartChannel();
+    models.RecalcStartChannels();
+
+    // Saving writes only what is marked as changed, and the rework moves
+    // the models behind the edited one too.
+    for (const auto& [name, m] : models.GetModels()) {
+        const auto it = before.find(name);
+        if (it != before.end() && (it->second.first != m->GetModelStartChannel() || it->second.second != m->GetModelChain())) {
+            _context->MarkLayoutModelDirty(name);
+        }
+    }
+    if (outputs.GetTotalChannels() != oldChannels) {
+        _context->MarkControllersDirty();
+    }
 }
 
 #pragma mark - J-31.6 — Controller upload
