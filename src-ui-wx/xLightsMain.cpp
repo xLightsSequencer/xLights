@@ -1182,7 +1182,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu1->Append(MenuItem_RemapCustom);
     Menu_GenerateAIImage = new wxMenuItem(Menu1, ID_MENUITEM_GenerateAIImage, _("Generate AI Image"), _("Create images using AI - if configured."), wxITEM_NORMAL);
     Menu1->Append(Menu_GenerateAIImage);
-    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phenomes from data"), wxITEM_NORMAL);
+    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phonemes from data"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateLyrics);
     MenuItem_GenerateMovingHeadSong = new wxMenuItem(Menu1, ID_MNU_GENERATEMOVINGHEADSONG, _("Generate &Moving Head Effects"), _("Add moving head effects driven by bars and sections timing tracks"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateMovingHeadSong);

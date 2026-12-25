@@ -21,6 +21,7 @@
 #include "render/CommandExecutor.h"
 #include "render/SequenceElementCommands.h"
 #include "render/SequenceElements.h"
+#include "sequencer/TimingDialogLayout.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 #include "utils/FileUtils.h"
@@ -94,9 +95,9 @@ SequenceFacesPanel::SequenceFacesPanel(wxWindow* parent, SequenceElements* seqEl
     FacesGrid->CreateGrid(10, 2);
     FacesGrid->EnableEditing(true);
     FacesGrid->EnableGridLines(true);
-    FacesGrid->SetColLabelSize(20);
-    FacesGrid->SetRowLabelSize(150);
-    FacesGrid->SetDefaultColSize(200, true);
+    FacesGrid->SetColLabelSize(FromDIP(20));
+    FacesGrid->SetRowLabelSize(FromDIP(150));
+    FacesGrid->SetDefaultColSize(FromDIP(200), true);
     FacesGrid->SetColLabelValue(0, _("Eyes Open"));
     FacesGrid->SetColLabelValue(1, _("Eyes Closed"));
     int row = 0;
@@ -106,6 +107,7 @@ SequenceFacesPanel::SequenceFacesPanel(wxWindow* parent, SequenceElements* seqEl
     FacesGrid->SetDefaultCellFont(FacesGrid->GetFont());
     FacesGrid->SetDefaultCellTextColour(FacesGrid->GetForegroundColour());
     mainSizer->Add(FacesGrid, 1, wxALL | wxEXPAND, 5);
+    TimingDialogLayout::ScaleBorders(mainSizer, this);
 
     SetSizer(mainSizer);
 

@@ -60,6 +60,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
+    -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
+                                 long names, and sizes that suit small screens and display scaling
+    -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long
+    -enh (ryanbuzzanca)          Song region colors can be chosen with the keyboard and are named
+    -bug (ryanbuzzanca)          Windows: Import Lyrics counted a long line that wrapped as two phrases
+    -bug (ryanbuzzanca)          Import Notes: the MIDI track could change to another one, a label file with one note was refused,
+                                 and .xml files were not listed
+    -bug (ryanbuzzanca)          Vamp plugins: list settings that do not start at 0 sent the wrong value, and small settings were
+                                 rounded to 0.1
+    -bug (ryanbuzzanca)          Sequence Settings: a data layer between two others could not be moved down, Re-Import and
+                                 Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
+                                 frame interval or the audio file in the new sequence wizard went on anyway
+    -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
 
 
 2026.24  December 24, 2026
