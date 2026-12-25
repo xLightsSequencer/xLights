@@ -10,55 +10,48 @@
 
 #include "shared/dialogs/OptionChooser.h"
 
-//(*InternalHeaders(OptionChooser)
 #include <wx/button.h>
 #include <wx/intl.h>
+#include <wx/listbox.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
-//(*IdInit(OptionChooser)
-const long OptionChooser::ID_STATICTEXT_Option_Select = wxNewId();
-const long OptionChooser::ID_LISTBOX_Options = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(OptionChooser,wxDialog)
-	//(*EventTable(OptionChooser)
-	//*)
-END_EVENT_TABLE()
-
-OptionChooser::OptionChooser(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+OptionChooser::OptionChooser(wxWindow* parent)
+: wxDialog(parent, wxID_ANY, _("Select Options"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 {
-	//(*Initialize(OptionChooser)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    const int margin = FromDIP(12);
+    auto* top = new wxBoxSizer(wxVERTICAL);
+    StaticText_Option_Select = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    top->Add(StaticText_Option_Select, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    ListBox_Options = new wxListBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_MULTIPLE);
+    ListBox_Options->SetMinSize(FromDIP(wxSize(300, 160)));
+    top->Add(ListBox_Options, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
+    top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, margin);
 
-	Create(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	StaticText_Option_Select = new wxStaticText(this, ID_STATICTEXT_Option_Select, _("Select Options:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_Option_Select"));
-	FlexGridSizer1->Add(StaticText_Option_Select, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ListBox_Options = new wxListBox(this, ID_LISTBOX_Options, wxDefaultPosition, wxDLG_UNIT(this,wxSize(120,80)), 0, 0, wxLB_MULTIPLE, wxDefaultValidator, _T("ID_LISTBOX_Options"));
-	FlexGridSizer1->Add(ListBox_Options, 1, wxALL|wxEXPAND, wxDLG_UNIT(this,wxSize(5,0)).GetWidth());
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
+    // The callers take an empty choice for Cancel.
+    wxWindow* ok = FindWindow(wxID_OK);
+    ok->Disable();
+    ListBox_Options->Bind(wxEVT_LISTBOX, [this, ok](wxCommandEvent&) {
+        wxArrayInt selections;
+        ok->Enable(ListBox_Options->GetSelections(selections) > 0);
+    });
+
+    SetSizerAndFit(top);
+    ListBox_Options->SetFocus();
 }
 
 OptionChooser::~OptionChooser()
 {
-	//(*Destroy(OptionChooser)
-	//*)
 }
 
 void OptionChooser::SetInstructionText(const wxString& text)
 {
-    StaticText_Option_Select->SetLabel(text);
-    Fit();
+    StaticText_Option_Select->SetLabelText(text);
+    StaticText_Option_Select->Wrap(FromDIP(300));
+    GetSizer()->SetSizeHints(this);
+    SetSize(FromDIP(wxSize(360, 340)));
+    CentreOnParent();
 }
 
 void OptionChooser::SetOptions(const wxArrayString& options)

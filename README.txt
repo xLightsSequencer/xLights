@@ -12,6 +12,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
+                                 have clear titles and wording, fit small screens and follow the display scaling
+    -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
+                                 without saying so. It now asks first, and Delete is no longer the choice Enter makes
+    -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
+                                 could not be made smaller than 1000 by 800
+    -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
     -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
                                  in a form below the list. Save keeps the changes and Cancel drops them
     -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
@@ -24,6 +32,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+
 
 2026.24  December 24, 2026
 
