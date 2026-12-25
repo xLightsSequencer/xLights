@@ -2421,6 +2421,7 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
     std::list<wxTreeListItem> toExpand;
     if (wasExpanded) toExpand.push_back(groupItem);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
+    UpdateCollabBadges(TreeListViewGroups);
 
     return true;
 }
