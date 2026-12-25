@@ -9,54 +9,49 @@
  **************************************************************/
 
 #include "SelectTimingsDialog.h"
+#include "TimingDialogLayout.h"
 
-//(*InternalHeaders(SelectTimingsDialog)
 #include <wx/intl.h>
-#include <wx/button.h>
+#include <wx/panel.h>
 #include <wx/string.h>
-//*)
 
-//(*IdInit(SelectTimingsDialog)
-const long SelectTimingsDialog::ID_CHECKLISTBOX1 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(SelectTimingsDialog,wxDialog)
-	//(*EventTable(SelectTimingsDialog)
-	//*)
-END_EVENT_TABLE()
-
-SelectTimingsDialog::SelectTimingsDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+SelectTimingsDialog::SelectTimingsDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size) :
+    wxDialog(parent, id, _("Export Timing Tracks"), pos, size, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-	//(*Initialize(SelectTimingsDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
+    auto* page = new wxPanel(this);
+    CheckListBox_Timings = new wxCheckListBox(page, wxID_ANY);
+    CheckListBox_Timings->SetMinSize(FromDIP(wxSize(260, 120)));
+    auto* all = new wxButton(page, wxID_ANY, _("Select All"));
+    auto* none = new wxButton(page, wxID_ANY, _("Select None"));
+    auto* select = new wxBoxSizer(wxHORIZONTAL);
+    select->Add(all, 0, wxRIGHT, FromDIP(8));
+    select->Add(none);
 
-	Create(parent, id, _("Select Timings"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	CheckListBox_Timings = new wxCheckListBox(this, ID_CHECKLISTBOX1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHECKLISTBOX1"));
-	FlexGridSizer1->Add(CheckListBox_Timings, 1, wxALL|wxEXPAND, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
+    PreferencesLayout layout(page);
+    layout.AddText(_("Choose the timing tracks to put in the file."));
+    layout.AddWide(CheckListBox_Timings, true);
+    layout.AddWide(select);
+    layout.Finish();
+    TimingDialogLayout::AddButtons(this, page, _("Export"));
+    TimingDialogLayout::SetOpeningSize(this, 380, 420);
 
-    SetSize(200, 400);
-    SetMinSize(wxSize(200, 400));
-    SetEscapeId(wxID_CANCEL);
+    all->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(true); });
+    none->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CheckAll(false); });
+    // The caller fills and ticks the list, which sends no events.
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) {
+        wxArrayInt checked;
+        event.Enable(CheckListBox_Timings->GetCheckedItems(checked) > 0);
+    }, wxID_OK);
+    CheckListBox_Timings->SetFocus();
 }
 
 SelectTimingsDialog::~SelectTimingsDialog()
 {
-	//(*Destroy(SelectTimingsDialog)
-	//*)
 }
 
+void SelectTimingsDialog::CheckAll(bool check)
+{
+    for (unsigned int i = 0; i < CheckListBox_Timings->GetCount(); i++) {
+        CheckListBox_Timings->Check(i, check);
+    }
+}

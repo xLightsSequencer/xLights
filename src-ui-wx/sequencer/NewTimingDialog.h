@@ -10,12 +10,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(NewTimingDialog)
 #include <wx/choice.h>
 #include <wx/dialog.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
+
+class wxStaticText;
 
 class NewTimingDialog: public wxDialog
 {
@@ -32,22 +30,11 @@ class NewTimingDialog: public wxDialog
 
         void RemoveChoice(const wxString selection);
 
-		//(*Declarations(NewTimingDialog)
 		wxChoice* Choice_New_Fixed_Timing;
-		wxStaticText* StaticText1;
-		//*)
-
-	protected:
-
-		//(*Identifiers(NewTimingDialog)
-		static const long ID_STATICTEXT1;
-		static const long ID_CHOICE_New_Fixed_Timing;
-		//*)
 
 	private:
 
-		//(*Handlers(NewTimingDialog)
-		//*)
+		void UpdateDescription();
 
-		DECLARE_EVENT_TABLE()
+		wxStaticText* _description;
 };

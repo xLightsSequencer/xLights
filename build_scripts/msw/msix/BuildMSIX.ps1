@@ -262,26 +262,26 @@ Add-Dir 'resources/palettes'       'palettes'
 # ---------------------------------------------------------------------------
 if (-not $SkipVCRuntime) {
     if (-not $VCRedistDir) {
-        $search = @()
-        if ($env:VCToolsRedistDir) { $search += (Join-Path $env:VCToolsRedistDir 'x64') }
-        $search += Get-ChildItem -Path "$env:ProgramFiles\Microsoft Visual Studio","${env:ProgramFiles(x86)}\Microsoft Visual Studio" `
-            -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                Get-ChildItem -Path "$($_.FullName)\*\VC\Redist\MSVC\*\x64" -Directory -ErrorAction SilentlyContinue
-            } | ForEach-Object { $_.FullName }
-        foreach ($s in $search) {
-            $crt = Get-ChildItem -Path $s -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue |
-                Sort-Object Name -Descending | Select-Object -First 1
-            if ($crt) { $VCRedistDir = $crt.FullName; break }
+        # Ask the project for the runtime of the toolset it is built with. Visual Studio
+        # can have older runtimes installed too, and xLights can't start with those.
+        # MSBuild is found the same way as in build_VS_x64.cmd.
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $msbuild = $null
+        if (Test-Path $vswhere) {
+            $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
         }
+        if (-not $msbuild) { $msbuild = (Get-Command 'msbuild.exe' -ErrorAction SilentlyContinue).Source }
+        if (-not $msbuild) { throw "MSBuild not found. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime." }
+        $redist = & $msbuild (Join-Path $repo 'xLights\xLights.vcxproj') -p:Configuration=Release -p:Platform=x64 -getProperty:VCToolsRedistInstallDir
+        if ($LASTEXITCODE -ne 0 -or -not $redist) { throw "MSBuild did not name the VC runtime for xLights.vcxproj. $redist" }
+        $VCRedistDir = "$redist".TrimEnd('\') + '\x64\Microsoft.VC*.CRT'
     }
-    if ($VCRedistDir -and (Test-Path $VCRedistDir)) {
-        Write-Host "VC runtime: $VCRedistDir"
-        Get-ChildItem -Path $VCRedistDir -Filter '*.dll' | ForEach-Object {
-            $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = $_.Name })
-        }
-    } else {
-        Write-Warning "VC runtime redist DLLs not found - package may fail to launch. Pass -VCRedistDir or -SkipVCRuntime to silence."
+    $runtime = @(Get-ChildItem -Path "$VCRedistDir\*.dll" -ErrorAction SilentlyContinue)
+    if (-not $runtime) {
+        throw "No VC runtime DLLs in '$VCRedistDir'. Install the C++ build tools of Visual Studio, or pass -VCRedistDir (a Microsoft.VC*.CRT folder) or -SkipVCRuntime."
     }
+    Write-Host "VC runtime: $($runtime[0].DirectoryName)"
+    foreach ($d in $runtime) { $files.Add([pscustomobject]@{ Src = $d.FullName; Dest = $d.Name }) }
 }
 
 # Assets + manifest.

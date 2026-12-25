@@ -476,6 +476,7 @@ private:
 
     wxPanel* AddInstanceHeader(wxString const& h);
 
+    [[nodiscard]] bool AnyControllerIncluded() const;
     [[nodiscard]] bool GetCheckValue(wxString const& col) const;
     [[nodiscard]] wxString GetChoiceValue(wxString const& col) const;
     [[nodiscard]] int GetChoiceValueIndex(wxString const& col) const;
@@ -507,6 +508,9 @@ private:
     void UploadFile(ControllerEthernet* controller);
     void ExtractFirmware(ControllerEthernet* controller);
     void UploadSchedules(ControllerEthernet* controller);
+
+    wxStaticText* _playlistHint = nullptr;
+    wxStaticText* _scheduleHint = nullptr;
 
     // fseq path -> its cloud-only xsq; checked rows showing "(cloud only)" read their media from it when stored
     mutable std::map<wxString, wxString> m_cloudXsq;
