@@ -110,13 +110,13 @@ BlendingPanel::BlendingPanel(wxWindow* parent, wxWindowID /*id*/,
     JsonEffectPanel(parent, LoadBlendingMetadata(), /*deferBuild*/ true) {
     BuildFromJson(metadata_);
 
-#ifdef __WXOSX__
-    // At their default 150 these four pushed the right end of the other rows out of a narrow panel.
-    for (const char* id : { "In_Transition_Adjust", "In_Transition_Blur", "Out_Transition_Adjust", "Out_Transition_Blur" }) {
-        auto* info = GetPropertyInfo(id);
-        if (info && info->slider) info->slider->SetMinSize(FromDIP(wxSize(100, -1)));
+    // Cache pointers to the framework-built controls used by the validate
+    // / serialize / default-reset logic. All guarded because lookup can
+    // legitimately return nullptr if the JSON changes.
+    if (auto* p = GetPropertyInfo("LayerMethodRow")) {
+        // Custom row — _layerMethodChoice set directly in BuildLayerMethodRow.
+        (void)p;
     }
-#endif
 
     // Populate layer method choice in the legacy (non-alphabetical) order.
     // The JSON property is `LayerMethodRow` (custom), but the actual choice
@@ -268,7 +268,7 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
         typeChoice->Append(t);
     }
     typeChoice->SetStringSelection("Fade");
-    row->Add(typeChoice, 1, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    row->Add(typeChoice, 2, wxALL | wxALIGN_CENTER_VERTICAL, 2); // 2:1, as equal shares make the time box as wide as this
     typeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) { ValidateWindow(); e.Skip(); });
 
     // "Time (s)" label
@@ -292,7 +292,7 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
     }
     fadeCombo->SetValue("0.00");
     fadeCombo->SetBESliderType(BE_FLOAT2);
-    // lets the row shrink a little before a narrow panel gets a scroll bar
+    // lets the row shrink before a narrow panel gets a scroll bar
     fadeCombo->SetMinSize(parentWin->FromDIP(wxSize(70, -1)));
     row->Add(fadeCombo, 1, wxALL | wxALIGN_CENTER_VERTICAL, 2);
     // Bind directly and explicitly start the save timer via FireChangeEvent.

@@ -79,6 +79,10 @@ BufferPanel::BufferPanel(wxWindow* parent, wxWindowID /*id*/,
     if (auto* xform = GetPropertyInfo("BufferTransform")) {
         if (xform->choice) {
             xform->choice->Bind(wxEVT_CHOICE, &BufferPanel::OnBufferTransformSelect, this);
+#ifdef __WXOSX__
+            // its longest text would give a narrow panel a scroll bar
+            xform->choice->SetMinSize(FromDIP(wxSize(150, -1)));
+#endif
         }
     }
 
