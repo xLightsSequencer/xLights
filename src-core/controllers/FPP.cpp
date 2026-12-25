@@ -23,6 +23,7 @@
 #include <unordered_set>
 #include <cinttypes>
 #include <cmath>
+#include <ctime>
 #include <spdlog/fmt/fmt.h>
 
 #include <curl/curl.h>
@@ -140,7 +141,7 @@ FPP::FPP(const FPP &c)
     : BaseController(c), hostName(c.hostName), description(c.description), ipAddress(c.ipAddress), fullVersion(c.fullVersion), platform(c.platform),
     model(c.model), majorVersion(c.majorVersion), minorVersion(c.minorVersion), patchVersion(c.patchVersion),
     ranges(c.ranges), mode(c.mode), pixelControllerType(c.pixelControllerType), username(c.username), password(c.password),
-    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
+    fppType(c.fppType), canZipUpload(c.canZipUpload), canUploadZstdFseq(c.canUploadZstdFseq), clockSent(c.clockSent), _ui(nullptr), capeInfo(c.capeInfo), outputFile(nullptr) {
 
 }
 
@@ -925,6 +926,40 @@ static bool IsZstdFseqFile(const std::string& path) {
         && (header[20] & 0x0F) == FSEQFile::CompressionType::zstd;
 }
 
+// An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
+// sets the time while it is open in a browser; without that, uploaded files get no date.
+// Sent once per controller and upload run, asked again as retryDelaysMs says when there is no
+// answer. A controller that answers but does not take it is uploaded to anyway; one that gives
+// no answer at all after the retries is marked unreachable, so that the files of the run are
+// not each tried in turn.
+void FPP::SendClockToESPixelStick() {
+    if (fppType != FPP_TYPE::ESPIXELSTICK || clockSent || unreachable) {
+        return;
+    }
+    clockSent = true;
+    // not through MakeFullURL: this is the controller's own route, not one of its FPP routes
+    std::string ipAddForGet;
+    std::string const fullUrl = BaseURL(ipAddForGet) + "/settime?newtime=" + std::to_string((long long)std::time(nullptr));
+    int rc = 0;
+    size_t attempt = 0;
+    std::string resp;
+    bool cancelled = false;
+    while (true) {
+        rc = 0;
+        resp = CurlManager::INSTANCE.doGet(fullUrl, rc);
+        cancelled = _progress.IsCancelled && _progress.IsCancelled();
+        if (!IsRetryableResponse(rc) || attempt >= retryDelaysMs.size() || cancelled) {
+            break;
+        }
+        PumpFor(retryDelaysMs[attempt++]);
+    }
+    if (rc == 0 && !cancelled) {
+        MarkUnreachable("GET " + fullUrl, resp);
+    } else if (rc != 200) {
+        spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); uploaded files will have no date", ipAddress, fullUrl, rc);
+    }
+}
+
 bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
     std::string filename = utfFilename;
 
@@ -937,6 +972,15 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
 
     curlInputBuffer.clear();
 
+    // Nothing goes to the controller for a file that can't be read; that is reported below.
+    if (fppType == FPP_TYPE::ESPIXELSTICK && std::ifstream(fullFileName, std::ios::binary)) {
+        SendClockToESPixelStick();
+    }
+    if (unreachable) {
+        faileduploads.push_back(filename);
+        updateProgress(1000, false);
+        return false;
+    }
 
     std::string fullUrl;
     bool usingMove = true;
