@@ -73,6 +73,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
+    -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
+    -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
 
 
 2026.24  December 24, 2026
