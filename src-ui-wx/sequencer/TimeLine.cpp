@@ -1538,6 +1538,7 @@ void TimeLine::render( wxDC& dc ) {
     }
 
     dc.SetBrush(brush);
+    dc.SetTextBackground(brush.GetColour());
     int minutes=0;
     int seconds=0;
     int subsecs=0;
@@ -1550,9 +1551,11 @@ void TimeLine::render( wxDC& dc ) {
         {
             dc.DrawLine(x,h - FromDIP(10),x,h-1);
         }
-        // Draw time label, but not past the end (the marker can round to a pixel before its tick)
-        if((x+mStartPixelOffset)%PIXELS_PER_MAJOR_HASH==0 && x <= mSequenceEndMarker + 1)
+        // Draw time label
+        if((x+mStartPixelOffset)%PIXELS_PER_MAJOR_HASH==0)
         {
+            // past the end, keep the hatching out of the text
+            dc.SetBackgroundMode(x >= hashStart ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
             float t = GetTimeMSfromPosition(x+mStartPixelOffset);
             wxRect r(x-FromDIP(25),h/2-FromDIP(10),FromDIP(50),FromDIP(12));
             minutes = t/60000;
@@ -1589,6 +1592,8 @@ void TimeLine::render( wxDC& dc ) {
             }
         }
     }
+
+    dc.SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
 
     // draw timeline selection range or point
     if( mCurrentPlayMarkerStart >= 0 ) {

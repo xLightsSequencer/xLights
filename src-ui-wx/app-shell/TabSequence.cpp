@@ -155,10 +155,14 @@ void xLightsFrame::SerializeSettings(BaseSerializingVisitor &visitor)
     visitor.WriteCloseTag();
 }
 
-void xLightsFrame::ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p)
+void xLightsFrame::ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const
 {
     p.gridSpacing = node.attribute("gridSpacingDIP").as_int(0);
     p.gridSpacingPixels = p.gridSpacing > 0 ? 0 : node.attribute("gridSpacing").as_int(0);
+    if (p.gridSpacingPixels > 0) {
+        // once, so that the size does not change with the screen the window is on later
+        p.gridSpacing = GridSpacingFromPixels(p.gridSpacingPixels);
+    }
     p.iconSize = node.attribute("iconSize").as_int(0);
 }
 

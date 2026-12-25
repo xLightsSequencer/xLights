@@ -119,8 +119,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
                                  are readable in light mode
     -bug (ryanbuzzanca)          Windows: Sequencer rows, names, time display and grab areas follow the screen scaling
-    -bug (ryanbuzzanca)          Dark mode: the click and play lines on the ruler and waveform could hardly be seen
+    -bug (ryanbuzzanca)          Dark mode: the click line on the ruler and the click and play lines on the waveform
+                                 could hardly be seen
     -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
+    -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
+                                 a row with rendering disabled was hard to read on light rows
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)

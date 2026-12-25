@@ -2274,6 +2274,8 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
             } else if (!eff->IsLocked() && yNearTop && checkFadeOut && abs(position - outTransitionStart) <= FADE_HANDLE_HIT_SLOP) {
                 selectionType = HitLocation::FADE_OUT_HANDLE;
             } else if (!eff->IsLocked()) {
+            // Effects do not get wider with the scaling: the edges leave a third to move the effect by.
+            const int edge = std::clamp((endPos - startPos) / 6, 6, FromDIP(6));
             if ((endPos - startPos) < FromDIP(8)) {
                 // too small to really differentiate, just
                 // provide ability to make the effect larger
@@ -2282,15 +2284,15 @@ Effect* EffectsGrid::GetEffectAtRowAndTime(int row, int ms, int& index, HitLocat
                 } else {
                     selectionType = HitLocation::RIGHT_EDGE;
                 }
-            } else if (position > endPos - FromDIP(6)) {
+            } else if (position > endPos - edge) {
                 selectionType = HitLocation::RIGHT_EDGE;
-            } else if (position > endPos - FromDIP(12)) {
+            } else if (position > endPos - 2 * edge) {
                 selectionType = HitLocation::RIGHT_EDGE_DISCONNECT;
             } else if (position > mid + FromDIP(8)) {
                 selectionType = HitLocation::RIGHT;
-            } else if (position < startPos + FromDIP(6)) {
+            } else if (position < startPos + edge) {
                 selectionType = HitLocation::LEFT_EDGE;
-            } else if (position < startPos + FromDIP(12)) {
+            } else if (position < startPos + 2 * edge) {
                 selectionType = HitLocation::LEFT_EDGE_DISCONNECT;
             } else if (position < mid - FromDIP(8)) {
                 selectionType = HitLocation::LEFT;
@@ -7859,15 +7861,15 @@ int EffectsGrid::DrawEffectBackground(const Row_Information_Struct* ri, const Ef
     return result;
 }
 
-float ComputeFontSize(int& toffset, const float factor) {
-    double fontSize = DEFAULT_ROW_HEADING_HEIGHT - 10;
+static float ComputeFontSize(int& toffset, const float factor, const double scaling) {
+    double fontSize = DEFAULT_ROW_HEADING_HEIGHT - 10 * scaling;
     toffset = 0;
-    if (fontSize < 10) {
+    if (fontSize < 10 * scaling) {
         if (factor > 1.5) {
-            fontSize = 9;
+            fontSize = 9 * scaling;
             toffset = 1;
         } else {
-            fontSize = 10;
+            fontSize = 10 * scaling;
             toffset = 2;
         }
     }
@@ -8325,7 +8327,11 @@ void EffectsGrid::DrawTimingEffects(int row) {
                 int half_width = (x2 - x1) / 2;
                 if (eff->GetEffectName() != "" && (x2 - x1) > 20) {
                     int max_width = x2 - x1 - 18;
-                    int text_width = font.widthOf(eff->GetEffectName(), factor) + 8;
+                    // populate() moves every letter a little further to the right
+                    const auto drawnWidth = [&font, factor](const std::string& text) {
+                        return font.widthOf(text, factor) + 0.25f / factor * text.size();
+                    };
+                    int text_width = std::ceil(drawnWidth(eff->GetEffectName())) + 8;
                     int width = std::min(text_width, max_width);
                     int center = x1 + (x2 - x1) / 2;
                     int label_start = center - width / 2;
@@ -8345,10 +8351,10 @@ void EffectsGrid::DrawTimingEffects(int row) {
                     timingLines->AddRectAsLines(label_start - 0.4, y1 - 2 - 0.4, label_start + width + 0.4, y2 + 2 + 0.4, xlights->color_mgr.GetColor(ColorManager::COLOR_LABEL_OUTLINE));
                     // trim the text to fit
                     std::string name = eff->GetEffectName();
-                    while (name != "" && font.widthOf(name, factor) > width - 2) {
+                    while (name != "" && drawnWidth(name) > width - 2) {
                         name = name.substr(0, name.size() - 1);
                     }
-                    float inset = std::clamp((width - font.widthOf(name, factor)) / 2.0f, 1.0f, 4.0f); // small in a narrow box
+                    float inset = std::clamp((width - drawnWidth(name)) / 2.0f, 1.0f, 4.0f); // small in a narrow box
                     font.populate(*texts, label_start + inset, y2 + toffset, name, factor);
                 } else {
                     linesLeft->AddVertex(x1, y);
@@ -8434,7 +8440,7 @@ void EffectsGrid::Draw() {
     if (mSequenceElements) {
         float factor = translateToBacking(1.0);
         int toffset;
-        float fontSize = ComputeFontSize(toffset, factor) * factor;
+        float fontSize = ComputeFontSize(toffset, factor, FromDIP(100) / 100.0) * factor;
         if (curFontSize != fontSize) {
             if (fontTexture) {
                 delete fontTexture;

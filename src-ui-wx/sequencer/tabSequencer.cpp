@@ -3940,14 +3940,9 @@ void xLightsFrame::DoForceSequencerRefresh()
     ResizeMainSequencer();
 }
 
-int xLightsFrame::PerspectiveGridSpacing(const Perspective& p) const
-{
-    return p.gridSpacingPixels > 0 ? GridSpacingFromPixels(p.gridSpacingPixels) : p.gridSpacing;
-}
-
 void xLightsFrame::CapturePerspectiveViewSettings(Perspective& p) const
 {
-    if (PerspectiveGridSpacing(p) != mGridSpacing) {
+    if (p.gridSpacing != mGridSpacing) {
         p.gridSpacing = mGridSpacing;
         p.gridSpacingPixels = 0;
     }
@@ -3960,7 +3955,7 @@ void xLightsFrame::ViewSizePreferencesChanged()
     mIconSizePreference = mIconSize;
 
     if (mCurrentPerpective != nullptr &&
-        (PerspectiveGridSpacing(*mCurrentPerpective) != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
+        (mCurrentPerpective->gridSpacing != mGridSpacing || mCurrentPerpective->iconSize != mIconSize)) {
         CapturePerspectiveViewSettings(*mCurrentPerpective);
         MarkPerspectivesUnsaved();
     }
@@ -3972,9 +3967,8 @@ void xLightsFrame::ApplyPerspectiveViewSettings(const Perspective& p)
     static const std::set<int> validIconSize = { 16, 24, 32, 48 };
 
     bool changed = false;
-    const int gridSpacing = PerspectiveGridSpacing(p);
-    if (gridSpacing != mGridSpacing && validGridSpacing.contains(gridSpacing)) {
-        SetGridSpacing(gridSpacing);
+    if (p.gridSpacing != mGridSpacing && validGridSpacing.contains(p.gridSpacing)) {
+        SetGridSpacing(p.gridSpacing);
         changed = true;
     }
     if (p.iconSize != mIconSize && validIconSize.contains(p.iconSize)) {

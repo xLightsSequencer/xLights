@@ -258,6 +258,8 @@ RowHeading::~RowHeading()
 {
 }
 
+static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m);
+
 void RowHeading::ProcessTooltip(wxMouseEvent& event)
 {
     int mSelectedRow = event.GetY() / DEFAULT_ROW_HEADING_HEIGHT;
@@ -277,8 +279,9 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
             dc.SetFont(font);
             wxSize size = dc.GetTextExtent(label);
 
+            const int iconSpace = HasRowIcon(rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]) ? ICON_SPACE : 0;
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - ICON_SPACE) {
+            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - iconSpace) {
                 tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
@@ -2859,10 +2862,8 @@ void RowHeading::render( wxPaintEvent& event )
 
         // display model name in red if the model has rendering disabled
         if (rowInfo->element->IsRenderDisabled()) {
-            xlColor disabledColor(255, 128, 128);
-            if (!disabledColor.HasSufficientContrast(rowHeaderColor)) {
-                disabledColor.Set(140, 0, 0);
-            }
+            // dark red where black is readable, light red on all darker rows
+            const xlColor disabledColor = xlBLACK.HasSufficientContrast(rowHeaderColor) ? xlColor(140, 0, 0) : xlColor(255, 128, 128);
             dc.SetTextForeground(xlColorToWxColour(disabledColor));
         }
 
