@@ -1026,6 +1026,24 @@ TEST_CASE("UDController Check lists mixed protocols once for each model", "[fpp3
     CHECK(Count(port3, "ERR: Model Spread on pixel port 3 has protocol apa102") == 1);
 }
 
+TEST_CASE("UDController Check lists mixed protocols for each port protocol of a model", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.OnPort("A1", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("A2", "apa102", 2, 2, "!Ctl:7");
+    s.OnPort("A3", "ws2811", 3, 2, "!Ctl:13");
+    s.Add(ManyStrings("Spread", "tm1814", 1, "!Ctl:19")); // ports 1 to 3
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetControllerPixelPort(3)->GetModelCount() == 2);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK(Count(res, "ERR: Model Spread on pixel port 1 has protocol tm1814 but port protocol has been set to ws2811. ") == 1);
+    CHECK(Count(res, "ERR: Model Spread on pixel port 2 has protocol tm1814 but port protocol has been set to apa102. ") == 1);
+    CHECK(Count(res, "mixed protocols") == 2);
+}
+
 TEST_CASE("UDController LOR enhanced serial ports check unit overlap", "[fpp3][uploaddata][check]") {
     RuleShow s("Strict");
     // two strings: the second one starts on the next unit ID, at port channel 511
