@@ -20219,8 +20219,13 @@ public:
 
         // No conflict — hold it until the user confirms the add.
         // A device answering on several IPs (e.g. wifi + ethernet) is one controller.
+        // The same device id is the surest sign; MatchConfiguredController above has recorded it on eth.
+        const std::string discoveredUUID = Discovery::UsableUUID(eth->GetUUID());
         bool sameNamePending = std::any_of(_pendingDiscoveredControllers.begin(), _pendingDiscoveredControllers.end(),
-                                           [eth](const auto& p) {
+                                           [eth, &discoveredUUID](const auto& p) {
+                                               if (!discoveredUUID.empty() && Discovery::UsableUUID(p->GetUUID()) == discoveredUUID) {
+                                                   return true;
+                                               }
                                                return p->GetName() == eth->GetName() && p->GetProtocol() == eth->GetProtocol();
                                            });
         if (sameNamePending) continue;

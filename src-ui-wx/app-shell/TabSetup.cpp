@@ -1545,7 +1545,8 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
         it.ipsPerUUID = ipsPerUUID[it.uuid];
         if (it.ipsPerUUID > 1) {
             auto res = IPOutput::Ping(it.ip, "");
-            it.isPingable = (res == Output::PINGSTATE::PING_OK);
+            // IPOutput::Ping only does ICMP on Windows; elsewhere it does an HTTP GET and returns PING_WEBOK
+            it.isPingable = (res == Output::PINGSTATE::PING_OK || res == Output::PINGSTATE::PING_WEBOK);
         }
         isPingable[it.ip] = it.isPingable;
         it.isUniqueHostname = (uniqueHostnames[it.hostname].size() == 1);
@@ -1630,7 +1631,11 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
             if (!updated) {
                 if (isPingable[it->GetIP()]) {
                     // a device answering on several IPs (e.g. wifi + ethernet) is one controller
+                    const std::string discoveredUUID = Discovery::UsableUUID(discovered->uuid);
                     bool sameNameQueued = std::any_of(newControllers.begin(), newControllers.end(), [&](const auto& p) {
+                        if (!discoveredUUID.empty() && Discovery::UsableUUID(p.first->uuid) == discoveredUUID) {
+                            return true;
+                        }
                         return p.first->controller->GetName() == it->GetName()
                             && p.first->controller->GetProtocol() == it->GetProtocol();
                     });

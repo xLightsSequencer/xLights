@@ -145,6 +145,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  added without a message when no words were found
     -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
+    -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
+                                 IP address, such as an FPP also reachable over Tailscale
+    -enh (cybercop23)            Discover lists a controller that answers on several IP addresses once, using its
+                                 device id to tell it is the same device
 
 2026.24  December 24, 2026
 
