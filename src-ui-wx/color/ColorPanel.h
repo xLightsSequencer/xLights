@@ -93,6 +93,7 @@ private:
     void OnColourChoiceDropDown(wxCommandEvent& event);
     void OnColourChoiceSelect(wxCommandEvent& event);
     void OnListPopup(wxCommandEvent& event);
+    void OnSysColourChanged(wxSysColourChangedEvent& event);
 #ifdef __XLIGHTS_HAS_TOUCHBARS__
     void UpdateTouchBarSlider(wxScrollEvent& event);
 #endif
@@ -113,6 +114,7 @@ private:
     void SavePalette(bool saveAs);
     void DeletePalette();
     void UpdateColor(bool colorsOnly = false);
+    void SetColourListMaxWidth();
 
     // Menu action IDs
     static const wxWindowID ID_MNU_UPDATE;

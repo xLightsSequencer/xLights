@@ -31,6 +31,7 @@ class wxWindow;
 class wxButton;
 class wxDialog;
 class wxImage;
+class wxBitmap;
 class wxColour;
 class wxFileName;
 class wxIPV4address;
@@ -155,6 +156,10 @@ wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();
 wxColor RedOrLightRed();
 bool IsDarkMode();
+
+// Marks a bitmap that was drawn in the real pixels of a control. Without it Windows
+// takes the bitmap for a 100% picture and doubles it above 150% scaling.
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window);
 #ifdef __WXMSW__
 void SetSuppressDarkMode(bool suppress);
 bool IsSuppressDarkMode();

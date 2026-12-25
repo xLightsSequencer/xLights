@@ -616,6 +616,12 @@ bool IsDarkMode() {
         ;
 }
 
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window) {
+#ifdef __WXMSW__
+    bitmap.SetScaleFactor(window->GetDPIScaleFactor());
+#endif
+}
+
 // ExternalHooks wx-dependent fallback implementations (non-macOS)
 #ifndef __APPLE__
 bool FileExists(const wxString &s, bool waitForDownload) {
