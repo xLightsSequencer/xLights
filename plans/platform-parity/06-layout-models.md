@@ -88,7 +88,7 @@ read-only category header (`ModelPropertyAdapter.cpp:307`); the iPad likewise sh
 |---|---|---|---|---|
 | **Shell / navigation** |
 | 1 | Layout tab embedded in the main notebook | `xLightsMain.cpp` notebook; panel ctor `LayoutPanel.cpp:628` | 🟡 | Separate window opened from a Tools menu item, not a tab — `XLightsCommands.swift:1040-1051`, root `LayoutEditorView.swift:14579` |
-| 2 | Split view: object roster ⟷ preview canvas | `SplitterWindow2` `LayoutPanel.cpp:643`, sash persisted `:9335` | ✅ | `NavigationSplitView` sidebar + canvas, `LayoutEditorView.swift:123`, canvas `:3041` |
+| 2 | Split view: object roster ⟷ preview canvas | `SplitterWindow2` `LayoutPanel.cpp:643`, sash persisted, default width until the user moves it (`LeftPanelDefaultWidth`) | ✅ | `NavigationSplitView` sidebar + canvas, `LayoutEditorView.swift:123`, canvas `:3041`; own stored width, default 380 (`sidebarStoredWidth`) |
 | 3 | Object pages: Models / Groups / 3D Objects / Controllers | `LayoutPanel.cpp:661-662`, `:729`, `:731` | 🟡 | Models / Groups / Objects tabs exist (`LayoutEditorView.swift:1183`, `:1252`); Controllers page is a separate `ControllerVisualizeView.swift` window (theme 07) |
 | 4 | Model name filter box | `ModelFilterCtrl` `LayoutPanel.cpp:786-805`, matching via the shared `xl::FilterQuery` (`src-core/utils/FilterMatch.h`) / `wxFilterQuery` — words in any order, optional separators, `*`/`?` wildcards, `/regex/`. Core-side matcher, so the iPad can adopt the same rules without reimplementing them | ✅ | Roster search field, `LayoutEditorView.swift:1889` region; sort menu `:78` (`ModelSortMode`) |
 | 5 | Group name filter box | `GroupFilterCtrl` `LayoutPanel.cpp:824-838` | ✅ | Same roster search applies to the Groups tab, `LayoutEditorView.swift:1183-1236` |

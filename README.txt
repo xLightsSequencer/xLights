@@ -81,6 +81,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  cut off on macOS
     -bug (ryanbuzzanca)          Saving a perspective before opening the Sequencer tab no longer
                                  replaces its Sequencer layout
+    -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
+                                 Chan in sight beside long names
+    -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
 
 
 2026.24  December 24, 2026
