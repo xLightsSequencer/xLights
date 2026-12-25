@@ -25,8 +25,9 @@ classic installer can't:
   override with `-SdkBinDir`).
 - **Visual Studio** — for the VC++ runtime redist DLLs that are bundled
   app-locally (`VC_redist.exe` can't run inside a package). The newest installed
-  one is used, and the build stops if it is older than the toolset that built
-  `xLights.exe`. Override with `-VCRedistDir`, or skip with `-SkipVCRuntime`.
+  one is used. The build stops if there is none or if it is older than the
+  toolset that built `xLights.exe`. Override with `-VCRedistDir`, or skip with
+  `-SkipVCRuntime`.
 - A completed VS/MSBuild Release build (the `.msix` packages those outputs;
   nothing is recompiled here). Pass `-Layout CMake` to package a Ninja `bin\`
   tree instead.

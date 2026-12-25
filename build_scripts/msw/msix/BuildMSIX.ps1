@@ -276,33 +276,31 @@ function Get-LinkerVersion([string]$path) {
 
 if (-not $SkipVCRuntime) {
     if (-not $VCRedistDir) {
-        # A developer prompt names the runtime of its toolset. Otherwise take the newest
-        # one installed: Visual Studio can also carry the runtimes of older toolsets.
-        $found = $null
-        if ($env:VCToolsRedistDir) {
-            $found = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC*.CRT\msvcp140.dll') -ErrorAction SilentlyContinue
+        # Take the newest runtime: it also runs what older toolsets built, and Visual
+        # Studio can have the runtimes of older toolsets installed beside its own.
+        $search = @("$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*", "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*")
+        if ($env:VCToolsRedistDir) { $search += $env:VCToolsRedistDir.TrimEnd('\') }
+        $newest = $search | ForEach-Object { Get-ChildItem -Path "$_\x64\Microsoft.VC*.CRT\msvcp140.dll" -ErrorAction SilentlyContinue } |
+            Sort-Object { Get-DllVersion $_.FullName } -Descending | Select-Object -First 1
+        if (-not $newest) {
+            throw "No VC runtime found. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime."
         }
-        if (-not $found) {
-            $found = Get-ChildItem -Path "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll",
-                "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll" -ErrorAction SilentlyContinue
-        }
-        $newest = $found | Sort-Object { Get-DllVersion $_.FullName } -Descending | Select-Object -First 1
-        if ($newest) { $VCRedistDir = $newest.DirectoryName }
+        $VCRedistDir = $newest.DirectoryName
     }
-    if ($VCRedistDir -and (Test-Path $VCRedistDir)) {
-        # A runtime older than the toolset that built xLights crashes it before its
-        # window opens (0xc0000142), so don't make a package that can't start.
-        $runtime = Get-DllVersion (Join-Path $VCRedistDir 'msvcp140.dll')
-        $toolset = Get-LinkerVersion ($files | Where-Object { $_.Dest -eq 'xLights.exe' } | Select-Object -First 1).Src
-        Write-Host "VC runtime: $runtime from $VCRedistDir (xLights.exe built with $toolset)"
-        if ($runtime -lt $toolset) {
-            throw "VC runtime $runtime is older than the $toolset toolset that built xLights.exe. Install the matching redist or pass -VCRedistDir."
-        }
-        Get-ChildItem -Path $VCRedistDir -Filter '*.dll' | ForEach-Object {
-            $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = $_.Name })
-        }
-    } else {
-        Write-Warning "VC runtime redist DLLs not found - package may fail to launch. Pass -VCRedistDir or -SkipVCRuntime to silence."
+    $msvcp = Join-Path $VCRedistDir 'msvcp140.dll'
+    if (-not (Test-Path $msvcp)) {
+        throw "No msvcp140.dll in '$VCRedistDir'. -VCRedistDir must be a Microsoft.VC*.CRT folder."
+    }
+    # A runtime older than the toolset that built xLights crashes it before its
+    # window opens (0xc0000142), so don't make a package that can't start.
+    $runtime = Get-DllVersion $msvcp
+    $toolset = Get-LinkerVersion ($files | Where-Object { $_.Dest -eq 'xLights.exe' } | Select-Object -First 1).Src
+    Write-Host "VC runtime: $runtime from $VCRedistDir (xLights.exe built with $toolset)"
+    if ($runtime -lt $toolset) {
+        throw "VC runtime $runtime in '$VCRedistDir' is older than the $toolset toolset that built xLights.exe. Install that toolset's C++ redistributable in Visual Studio, or pass its Microsoft.VC*.CRT folder as -VCRedistDir."
+    }
+    Get-ChildItem -Path $VCRedistDir -Filter '*.dll' | ForEach-Object {
+        $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = $_.Name })
     }
 }
 
