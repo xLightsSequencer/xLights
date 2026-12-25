@@ -301,7 +301,8 @@ private:
                           const std::string &dir);
     bool uploadFile(const std::string &filename,
                     const std::string &file,
-                    bool forceStore = false);
+                    bool forceStore = false,
+                    bool deleteFile = false); // deleteFile: remove file once it is no longer needed
     enum class ClockResult { Upload, Unreachable, Cancelled };
     void SendClockToESPixelStick(std::function<void(ClockResult)>&& done, size_t attempt = 0);
     bool uploadFileV7(const std::string &filename,

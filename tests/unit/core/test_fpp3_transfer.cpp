@@ -540,6 +540,51 @@ TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3
     CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
 }
 
+TEST_CASE("ESPixelStick sequence upload leaves no temporary file behind", "[fpp3][transfer][sequence]") {
+    TempDir dir;
+    TempDir tmpDir;
+    TmpDirOverride tmp(tmpDir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    int posts = 0;
+    size_t failures = 0;
+    bool cancel = false;
+    SECTION("sent") {
+        posts = 1;
+    }
+    SECTION("rejected, sent again uncompressed and rejected again") {
+        srv.Post("/fpp?path=uploadFile&filename=show.xlz", 500);
+        posts = 2;
+        failures = 1;
+    }
+    SECTION("the controller doesn't answer") {
+        DropClocks(srv, -1, 10, 3);
+        failures = 1;
+    }
+    SECTION("cancelled") {
+        cancel = true;
+    }
+    CHECK_FALSE(f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::none, false));
+    REQUIRE(f->NeedCustomSequence());
+    std::vector<uint8_t> frame(60);
+    for (uint32_t fr = 0; fr < 4; fr++) {
+        f->AddFrameToUpload(fr, frame.data());
+    }
+    CHECK_FALSE(std::filesystem::is_empty(tmpDir.path));
+    f->setProgress({ [](int) {}, [&] { return cancel; }, [] {} });
+    f->FinalizeUploadSequence();
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(CountPosts(srv) == posts);
+    CHECK(f->faileduploads.size() == failures);
+    CHECK(std::filesystem::is_empty(tmpDir.path));
+    CHECK(std::filesystem::exists(path));
+}
+
 TEST_CASE("ESPixelStick that converts compressed FSEQ files is sent a zstd file without a zip", "[fpp3]") {
     TempDir dir;
     FppServer srv;

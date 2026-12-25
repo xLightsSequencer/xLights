@@ -133,6 +133,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
+                                 not sent again uncompressed
+    -bug (dkulp)                 FPP Connect: a sequence sent to an ESPixelStick a second time left its
+                                 temporary file behind
 
 2026.24  December 24, 2026
 
