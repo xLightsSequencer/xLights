@@ -7,6 +7,7 @@
 #include "utils/Base64.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -303,6 +304,172 @@ TEST_CASE("SequenceData swaps file-backed frames for zeroed storage in place", "
         CHECK(AllPat(sd));
         sd.init(0, 0, 50);
         CHECK(OpenFds() == fds);
+    }
+}
+#endif
+
+#ifdef __APPLE__
+TEST_CASE("WriteFrame stores exactly the bytes it is given", "[sequence][seqdata]") {
+    struct Restore {
+        ~Restore() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetBlockSizeLimitForTesting(0);
+            SequenceData::FailTempFilesForTesting(-1, -1);
+            SequenceData::FailDirectWritesForTesting(-1);
+        }
+    } restore;
+    constexpr size_t PAGE = SequenceData::DIRECT_WRITE_PAGE;
+    constexpr unsigned CHANNELS = 5 * PAGE + 1236; // frames start all over a page
+    constexpr unsigned FRAMES = 7;
+    SequenceData sd;
+
+    // Writes one span over a filled sequence and checks every byte of it.
+    auto writeSpan = [&](unsigned frame, size_t start, size_t len) {
+        Fill(sd);
+        std::vector<unsigned char> memory(CHANNELS + PAGE);
+        unsigned char* src = memory.data();
+        src += ((uintptr_t)&sd[frame][0] - (uintptr_t)src) % PAGE;
+        for (size_t i = 0; i < len; ++i) {
+            src[start + i] = (unsigned char)(i * 7 + 3);
+        }
+        sd.WriteFrame(frame, start, src + start, len);
+        size_t wrong = 0;
+        for (unsigned f = 0; f < FRAMES; ++f) {
+            for (unsigned c = 0; c < CHANNELS; ++c) {
+                const bool inside = f == frame && c >= start && c < start + len;
+                wrong += sd[f][c] != (inside ? (unsigned char)((c - start) * 7 + 3) : Pat(f, c));
+            }
+        }
+        return wrong;
+    };
+
+    SECTION("file-backed, at every kind of page edge") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(3 * CHANNELS); // 3 frames a block
+        sd.init(CHANNELS, FRAMES, 50);
+        REQUIRE(sd.NumChannels() == CHANNELS);
+        REQUIRE(sd.PrefersDirectWrites());
+        const int fds = OpenFds();
+        for (unsigned frame : { 0u, 1u, 2u, 3u, FRAMES - 1 }) {
+            const size_t toPage = (PAGE - frame % 3 * CHANNELS % PAGE) % PAGE; // in the file
+            for (size_t start : { (size_t)0, toPage, toPage + 1, toPage + PAGE - 1 }) {
+                for (size_t len : { (size_t)0, (size_t)100, PAGE - 1, PAGE, PAGE + 1, 3 * PAGE, CHANNELS - start }) {
+                    INFO("frame " << frame << " start " << start << " len " << len);
+                    const size_t head = (toPage + PAGE - start % PAGE) % PAGE;
+                    const auto writes = SequenceData::directWrites.load();
+                    CHECK(writeSpan(frame, start, len) == 0);
+                    CHECK(SequenceData::directWrites.load() - writes == (len >= head + PAGE ? 1 : 0));
+                }
+            }
+        }
+        CHECK(OpenFds() == fds);
+    }
+    SECTION("memory-backed") {
+        sd.init(CHANNELS, FRAMES, 50);
+        const auto writes = SequenceData::directWrites.load();
+        CHECK(writeSpan(2, 10, 3 * PAGE) == 0);
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("the write fails") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(CHANNELS, FRAMES, 50);
+        const int fds = OpenFds();
+        SequenceData::FailDirectWritesForTesting(0);
+        const auto writes = SequenceData::directWrites.load();
+        CHECK(writeSpan(2, 10, 3 * PAGE) == 0);
+        CHECK(SequenceData::directWrites.load() == writes);
+        CHECK(OpenFds() == fds);
+    }
+    SECTION("a block that became plain memory") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(CHANNELS, FRAMES, 50);
+        SequenceData::FailTempFilesForTesting(-1, 0);
+        CHECK_FALSE(sd.ZeroFileBackedBlocks());
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        const auto writes = SequenceData::directWrites.load();
+        CHECK(writeSpan(2, 10, 3 * PAGE) == 0);
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("only a sequence too big for memory prefers it") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(CHANNELS, FRAMES, 50);
+        SequenceData::SetFileBackedForTesting(false); // the blocks stay file-backed
+        CHECK_FALSE(sd.PrefersDirectWrites());
+    }
+    SECTION("a span outside the frame is ignored") {
+        SequenceData::SetFileBackedForTesting(true);
+        sd.init(CHANNELS, FRAMES, 50);
+        Fill(sd);
+        const std::vector<unsigned char> src(2 * PAGE, 0xEE);
+        sd.WriteFrame(FRAMES, 0, src.data(), src.size());
+        sd.WriteFrame(1, CHANNELS - 10, src.data(), 11);
+        CHECK(AllPat(sd));
+    }
+}
+#endif
+
+#ifdef __APPLE__
+// Races with the writers on purpose; what it reads is not used.
+__attribute__((no_sanitize("thread"))) static void TouchFrame(const unsigned char* data, size_t len) {
+    for (size_t c = 0; c < len; c += SequenceData::DIRECT_WRITE_PAGE / 4) {
+        (void)*(const volatile unsigned char*)(data + c);
+    }
+}
+
+TEST_CASE("WriteFrame is seen by threads reading the frames as it writes", "[sequence][seqdata]") {
+    struct Restore {
+        ~Restore() { SequenceData::SetFileBackedForTesting(false); }
+    } restore;
+    SequenceData::SetFileBackedForTesting(true);
+    constexpr size_t PAGE = SequenceData::DIRECT_WRITE_PAGE;
+    constexpr unsigned ROWS = 3;
+    constexpr unsigned ROW = 6 * PAGE + 700; // rows and frames meet in the middle of pages
+    constexpr unsigned FRAMES = 60;
+    SequenceData sd;
+    sd.init(ROWS * ROW, FRAMES, 50);
+    REQUIRE(sd.NumChannels() == ROWS * ROW);
+    for (int round = 0; round < 10; ++round) {
+        REQUIRE(sd.ZeroFileBackedBlocks()); // empty files again
+        std::atomic<bool> writing{ true };
+        const auto writes = SequenceData::directWrites.load();
+        std::vector<std::thread> readers;
+        for (unsigned r = 0; r < 3; ++r) {
+            readers.emplace_back([&, r] {
+                for (unsigned f = r * 20; writing; f = (f + 1) % FRAMES) {
+                    TouchFrame(&sd[f][0], ROWS * ROW);
+                }
+            });
+        }
+        std::vector<std::thread> writers;
+        for (unsigned row = 0; row < ROWS; ++row) {
+            writers.emplace_back([&, row] {
+                std::vector<unsigned char> memory(ROWS * ROW + PAGE);
+                for (unsigned f = 0; f < FRAMES; ++f) {
+                    unsigned char* src = memory.data();
+                    src += ((uintptr_t)&sd[f][0] - (uintptr_t)src) % PAGE;
+                    for (unsigned c = row * ROW; c < (row + 1) * ROW; ++c) {
+                        src[c] = Pat(f + round, c);
+                    }
+                    sd.WriteFrame(f, row * ROW, src + row * ROW, ROW);
+                }
+            });
+        }
+        for (auto& t : writers) {
+            t.join();
+        }
+        writing = false;
+        for (auto& t : readers) {
+            t.join();
+        }
+        size_t wrong = 0;
+        for (unsigned f = 0; f < FRAMES; ++f) {
+            for (unsigned c = 0; c < ROWS * ROW; ++c) {
+                wrong += sd[f][c] != Pat(f + round, c);
+            }
+        }
+        INFO("round " << round);
+        CHECK(wrong == 0);
+        CHECK(SequenceData::directWrites.load() - writes == ROWS * FRAMES);
     }
 }
 #endif
