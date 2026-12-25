@@ -83,14 +83,14 @@ EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLaye
 void EffectTimingDialog::OnOk(wxCommandEvent& event)
 {
     // Enter gets here before the box being typed in loses focus.
+    for (auto* spin : { SpinCtrl_StartTime, SpinCtrl_Duration, SpinCtrl_EndTime }) {
+        spin->CommitText();
+    }
     if (SpinCtrl_StartTime->GetValue() != _start) {
-        SpinCtrl_StartTime->SetValue(SpinCtrl_StartTime->GetValue());
         StartTimeChange();
     } else if (SpinCtrl_EndTime->GetValue() != _end) {
-        SpinCtrl_EndTime->SetValue(SpinCtrl_EndTime->GetValue());
         EndTimeChange();
     } else if (SpinCtrl_Duration->GetValue() != _end - _start) {
-        SpinCtrl_Duration->SetValue(SpinCtrl_Duration->GetValue());
         DurationChange();
     }
     if (FindWindow(wxID_OK)->IsEnabled()) {

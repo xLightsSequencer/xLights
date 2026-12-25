@@ -65,6 +65,13 @@ public:
             wxPostEvent(_parent, event);
         }
     }
+
+    // Takes over typed text. On macOS GetValue only sees it once the box loses focus.
+    void CommitText()
+    {
+        long value = 0;
+        SetValue(GetTextValue().ToLong(&value) ? (int)std::clamp<long>(value, GetMin(), GetMax()) : GetValue());
+    }
 };
 
 class EffectTimingDialog : public wxDialog
