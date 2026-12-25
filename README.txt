@@ -48,8 +48,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Model dialogs (start channel, dimming curve, aliases, submodel generator, names and more)
                                  are simpler, say what is wrong when OK is off, and fit small and scaled screens
     -bug (ryanbuzzanca)          DMX 3D servos - the 16-bit option in the setup dialog did nothing
-    -bug (ryanbuzzanca)          Start channel dialog - a universe that no longer exists, and on macOS also a model or
-                                 controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          DMX servos - with more servos than channels, the channels were added but the models after it
+                                 kept their old start channels
+    -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
+                                 channels changed, and 16-bit servos shared channels until they were renumbered by hand
+    -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
+                                 model or controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
+                                 the next node, and repeated names were not numbered
+    -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
+                                 hold were kept
+    -bug (ryanbuzzanca)          Aliases - spaces before or after an alias were saved, so it never matched
     -bug (ryanbuzzanca)          Dimming curve dialog - the curve of a missing file was drawn at twice the brightness, and
                                  choosing another type kept showing the curves of the previous one
     -bug (ryanbuzzanca)          Generate SubModels - grids were limited by the size of the slice type chosen before
