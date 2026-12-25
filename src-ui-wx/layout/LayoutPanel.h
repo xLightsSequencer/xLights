@@ -231,7 +231,7 @@ class LayoutPanel: public wxPanel
         void QueueStartHintsUpdate();
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
-        int _savedSashPos = -1;
+        int _savedSashPos = -1; // DIP
         bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();

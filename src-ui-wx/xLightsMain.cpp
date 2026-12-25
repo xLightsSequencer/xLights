@@ -960,6 +960,26 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Bind(EVT_RENDER_RANGE, &xLightsFrame::RenderRange, this);
     wxHTTP::Initialize();
 
+    // Moving between monitors with different scaling: keep the frame's pixel size (see
+    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
+    // This handler ends the event, so it has to be bound before the AUI manager binds its
+    // own: the last one bound runs first, and that one scales the panes.
+    MainAuiManager = nullptr;
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        if (event.GetEventObject() != this || MainAuiManager == nullptr) {
+            event.Skip();
+            return;
+        }
+        Layout();
+        FitToolbarPanes();
+        // The text can need a little more than the scaled height
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
+            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+        }
+        MainAuiManager->Update();
+    });
+
     //(*Initialize(xLightsFrame)
     wxFlexGridSizer* FlexGridSizerPreview;
     wxMenu* Menu2;
@@ -1616,17 +1636,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
 
-    // Moving between monitors with different scaling: keep the frame's pixel size (see
-    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
-    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
-        if (event.GetEventObject() != this) {
-            event.Skip();
-            return;
-        }
-        Layout();
-        MainAuiManager->Update();
-    });
-
     auto* config = GetXLightsConfig();
     if (config == nullptr) {
         spdlog::error("Null config ... this wont end well.");
@@ -1938,7 +1947,17 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("IconBundle creation done.");
 
     SetName("xLights");
-    wxPersistenceManager::Get().RegisterAndRestore(this);
+    if (!wxPersistenceManager::Get().RegisterAndRestore(this)) {
+        // First start: the size set above is in pixels and may not fit the screen.
+        const wxRect screen = wxDisplay(this).GetClientArea();
+        wxSize size = FromDIP(GetSize());
+        const bool fillsScreen = size.x >= screen.width && size.y >= screen.height;
+        size.DecTo(screen.GetSize());
+        SetSize(wxRect(size).CentreIn(screen));
+        if (fillsScreen) {
+            Maximize();
+        }
+    }
     spdlog::debug("Window Location Restored.");
 
     effGridPrevX = 0;
@@ -2385,6 +2404,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     UpdateACToolbar();
+    // Saved sizes can be from another scaling or from the other of light and dark mode.
+    // Only now, because UpdateACToolbar() moves toolbars by the change of a saved size.
+    FitToolbarPanes();
+    MainAuiManager->Update();
 
     DoBackupPurge();
 
@@ -7351,6 +7374,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     }
     MainAuiManager->Update();
     UpdateToolbarsMenu();
+}
+
+void xLightsFrame::FitToolbarPanes()
+{
+    wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
+    for (size_t i = 0; i < panes.size(); ++i) {
+        const wxAuiToolBar* toolbar = wxDynamicCast(panes[i].window, wxAuiToolBar);
+        if (toolbar != nullptr && panes[i].IsDocked()) {
+            panes[i].BestSize(toolbar->GetHintSize(panes[i].dock_direction));
+        }
+    }
 }
 
 void xLightsFrame::UpdateToolbarsMenu()

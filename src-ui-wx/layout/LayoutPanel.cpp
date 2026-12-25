@@ -156,7 +156,7 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 static constexpr int kPaneMinHeight        = 50;  // absolute floor: prevents panes from being fully hidden
 static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
-static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
+static constexpr int kListHeightFallback   = 200; // list height on a first launch and after a reset, and the least after docking (DIP)
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
 static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
@@ -939,7 +939,12 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     auto* config = GetXLightsConfig();
     int msp = config->Read("LayoutModelSplitterSash", -1);
-    int sp = config->Read("LayoutMainSplitterSash", -1);
+    int sp = config->Read("LayoutMainSplitterSashDIP", -1);
+    if (sp != -1) {
+        sp = FromDIP(sp);
+    } else {
+        sp = config->Read("LayoutMainSplitterSash", -1); // older versions stored pixels
+    }
     is_3d = config->ReadBool("LayoutMode3D", false);
     CheckBox_3D->SetValue(is_3d);
     static_cast<ModelPreview*>(xlights->GetHousePreview())->Set3D(is_3d);
@@ -10673,7 +10678,7 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         return;
     }
     auto* config = GetXLightsConfig();
-    config->Write("LayoutMainSplitterSash", event.GetSashPosition());
+    config->Write("LayoutMainSplitterSashDIP", ToDIP(event.GetSashPosition()));
 }
 
 void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
@@ -13635,8 +13640,6 @@ void LayoutPanel::ResetToDefaults() {
     // recompute that cached size, so a pane previously dragged to ~0 height would
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
-    int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13661,7 +13664,7 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
-        .BestSize(-1, halfHeight)
+        .BestSize(-1, FromDIP(kListHeightFallback))
         .FloatingSize(600, 1000)
         .MinSize(300, kListPaneMinHeight));
 
@@ -13698,6 +13701,7 @@ void LayoutPanel::ResetToDefaults() {
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
     config->DeleteEntry("LayoutAUIPerspective2");
+    config->DeleteEntry("LayoutMainSplitterSashDIP");
     config->DeleteEntry("LayoutMainSplitterSash");
     config->DeleteEntry("LayoutModelSplitterSash");
 
@@ -13887,7 +13891,7 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // All panes are floating or hidden — collapse the left panel so the
         // preview canvas expands to fill the full available width.
         if (SplitterWindow2->IsSplit()) {
-            _savedSashPos = SplitterWindow2->GetSashPosition();
+            _savedSashPos = ToDIP(SplitterWindow2->GetSashPosition());
             SplitterWindow2->SetMinimumPaneSize(0);
             SplitterWindow2->Unsplit(LeftPanel);
             // The GL canvas got a new (larger) size from the sizer but the GL
@@ -13900,7 +13904,7 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
+        int targetW = (FromDIP(_savedSashPos) >= kMinPaneWidth) ? FromDIP(_savedSashPos) : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);

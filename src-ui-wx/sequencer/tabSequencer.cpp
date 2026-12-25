@@ -23,6 +23,7 @@
 #include <wx/choicdlg.h>
 #include <wx/radiobut.h>
 #include <wx/utils.h>
+#include <wx/display.h>
 #include <wx/tokenzr.h>
 #include <wx/clipbrd.h>
 #include <wx/filename.h>
@@ -139,12 +140,12 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("        Model preview.");
     _modelPreviewPanel = new ModelPreview(PanelSequencer, this);
     m_mgr->AddPane(_modelPreviewPanel, wxAuiPaneInfo().Name(wxT("ModelPreview")).Caption(wxT("Model Preview")).
-                   Left().Layer(1).PaneBorder(true).BestSize(250,250).MaximizeButton(true).Dockable(IsDockable("MP")));
+                   Left().Layer(1).PaneBorder(true).BestSize(FromDIP(wxSize(250, 250))).MaximizeButton(true).Dockable(IsDockable("MP")));
 
     spdlog::debug("        House preview.");
     _housePreviewPanel = new HousePreviewPanel(PanelSequencer, this, _playControlsOnPreview, PreviewModels, false, 0, true);
     m_mgr->AddPane(_housePreviewPanel, wxAuiPaneInfo().Name(wxT("HousePreview")).Caption(wxT("House Preview")).
-        Left().Layer(1).BestSize(250, 250).MaximizeButton(true).Dockable(IsDockable("HP")));
+        Left().Layer(1).BestSize(FromDIP(wxSize(250, 250))).MaximizeButton(true).Dockable(IsDockable("HP")));
 
     spdlog::debug("        Effects.");
     effectsPnl = new TopEffectsPanel(PanelSequencer);
@@ -162,7 +163,7 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("        Effect assist.");
     sEffectAssist = new EffectAssist(PanelSequencer);
     m_mgr->AddPane(sEffectAssist,wxAuiPaneInfo().Name(wxT("EffectAssist")).Caption(wxT("Effect Assist")).
-                   Left().Layer(1).BestSize(250,250).Hide());
+                   Left().Layer(1).BestSize(FromDIP(wxSize(250, 250))).Hide());
     sEffectAssist->Layout();
     sEffectAssist->Hide();
 
@@ -207,10 +208,13 @@ void xLightsFrame::CreateSequencer()
                    .Float().MaximizeButton(true));
     // Hide the panel on start.
     wxAuiPaneInfo & info = m_mgr->GetPane("DisplayElements");
-    info.BestSize(wxSize(750, 1050));
-    int w, h;
-    displayElementsPanel->GetSize(&w, &h);
-    info.FloatingSize(std::max(750, w), std::max(1050, h));
+    wxSize displayElementsSize = FromDIP(wxSize(750, 1050));
+    // Above 100% it can be too high for the screen
+    displayElementsSize.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    displayElementsSize.IncTo(wxSize(750, 1050));
+    info.BestSize(displayElementsSize);
+    displayElementsSize.IncTo(displayElementsPanel->GetSize());
+    info.FloatingSize(displayElementsSize);
     info.Hide();
 
     m_mgr->AddPane(perspectivePanel,wxAuiPaneInfo().Name(wxT("Perspectives")).Caption(wxT("Perspectives")).Left().Layer(1).Hide());
@@ -235,7 +239,7 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("CreateSequencer: Adding Effect Presets Panel.");
     EffectTreeDlg = new EffectTreeDialog(PanelSequencer);
     m_mgr->AddPane(EffectTreeDlg, wxAuiPaneInfo().Name(wxT("EffectPresets")).Caption(wxT("Effect Presets"))
-        .Float().BestSize(700, 600).Hide());
+        .Float().BestSize(FromDIP(wxSize(700, 600))).Hide());
     // The three shared panels use an internal wxScrolledWindow so they can
     // shrink below the natural content size. MinSize on the AUI pane lets
     // the user drag below the natural content height — the inner scroll
@@ -1389,7 +1393,10 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     int h = effectsPnl->GetSize().GetHeight();
     if(w>10 && h>50)
     {
-        s = wxSize(w-10,h-60);
+        // Below the row of buttons, whose height depends on the scaling. Same margin at the bottom as on the left.
+        effectsPnl->Layout();
+        const wxPoint pos = EffectsPanel1->GetPosition();
+        s = wxSize(std::max(w - 2 * pos.x, 1), std::max(h - pos.y - pos.x, 1));
     }
     else
     {
