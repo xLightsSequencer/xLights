@@ -126,6 +126,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Effect Assist could copy one effect's settings into another
     -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
                                  big matrices
+    -enh (ryanbuzzanca)          Shape effect draws circles much faster
 
 
 2026.24  December 24, 2026
