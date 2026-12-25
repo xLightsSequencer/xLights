@@ -33,7 +33,8 @@ std::vector<std::string> ListEntries(const std::string& zipPath);
 
 // Extract every file into `folder`, creating it and the subfolders. Returns the
 // paths in archive order, or std::nullopt when a file can't be read or written.
-// Entries that would land outside `folder` (absolute, "..") are left out.
+// Entries that would land outside `folder` (absolute, ".."), and
+// names the system does not allow, are left out.
 // A file that is already there is kept, unless it holds only the beginning of
 // the entry: that is what an interrupted extraction leaves behind.
 std::optional<std::vector<std::string>> ExtractAll(const std::string& zipPath, const std::string& folder);

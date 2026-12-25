@@ -49,8 +49,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  taken for the download
     -bug (ryanbuzzanca)          Zipped models and matrix faces: a file that was only partly extracted before was used again, and
                                  a zip file could write outside its folder
-    -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed, and Undo in Layout still held
-                                 steps of the old show
+    -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed
     -bug (ryanbuzzanca)          Download Models: not downloading one vendor could hide another with a similar name
     -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix
     -bug (ryanbuzzanca)          Import options: Cancel did not undo Restore Defaults

@@ -11,6 +11,7 @@
 #include "ZipUtils.h"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 
@@ -72,6 +73,15 @@ std::string SafeRelativePath(const std::string& entryName) {
         path += part;
     }
     return path;
+}
+
+// Archives made on macOS can hold names that Windows does not allow, such as "Icon\r".
+bool IsNameAllowed([[maybe_unused]] const std::string& path) {
+#ifdef _WIN32
+    return std::none_of(path.begin(), path.end(), [](unsigned char c) { return c < 32 || strchr("<>\"|?*", c) != nullptr; });
+#else
+    return true;
+#endif
 }
 
 bool WriteEntry(const std::filesystem::path& target, const std::string& content) {
@@ -173,6 +183,10 @@ std::optional<std::vector<std::string>> ExtractAll(const std::string& zipPath, c
         const std::string relative = SafeRelativePath(*name);
         if (relative.empty()) {
             spdlog::warn("ZipUtils: skipping entry with unsafe path '{}'", *name);
+            continue;
+        }
+        if (!IsNameAllowed(relative)) {
+            spdlog::warn("ZipUtils: skipping '{}', the system does not allow this name", *name);
             continue;
         }
         const std::filesystem::path target = (std::filesystem::path(folder) / relative).make_preferred();

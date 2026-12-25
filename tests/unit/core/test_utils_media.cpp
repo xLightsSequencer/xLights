@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cstdint>
@@ -227,6 +228,16 @@ TEST_CASE("ZipUtils never extracts outside the folder", "[utils]") {
     CHECK(*files == std::vector<std::string>{ Native(d.File("out/good.txt")) });
     CHECK(ReadAll(outside) == "mine");
     CHECK_FALSE(std::filesystem::exists("/tmp/xl_unit_escaped.txt"));
+}
+
+TEST_CASE("ZipUtils extraction goes on after a name the system does not allow", "[utils]") {
+    TempDir d;
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "Icon\r", "" }, { "what?.png", "png" }, { "a.xmodel", "model" } }));
+
+    auto files = ZipUtils::ExtractAll(zip, d.File("out"));
+    REQUIRE(files.has_value());
+    CHECK(files->back() == Native(d.File("out/a.xmodel")));
+    CHECK(ReadAll(d.File("out/a.xmodel")) == "model");
 }
 
 TEST_CASE("ZipUtils extraction replaces an incomplete file and keeps a changed one", "[utils]") {
