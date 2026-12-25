@@ -129,6 +129,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Shape effect draws circles much faster
     -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
+    -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
 
 
 2026.24  December 24, 2026
