@@ -45,6 +45,7 @@
 #include "sequencer/SubBufferPanel.h"
 #include "model/SubModelGenerateDialog.h"
 #include "model/EditSubmodelAliasesDialog.h"
+#include "model/ModelEditorLayout.h"
 #include "model/NodeSelectGrid.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
@@ -308,9 +309,11 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
         wxStaticBoxSizer* animSizer = new wxStaticBoxSizer(animBox, wxHORIZONTAL);
         animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Speed")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
         Spin_AnimSpeed = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_SPEED, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(55, -1)), wxSP_ARROW_KEYS, 1, 10, 9);
+        ModelEditorLayout::ConfirmOnEnter(Spin_AnimSpeed);
         animSizer->Add(Spin_AnimSpeed, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
         animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Trail")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
         Spin_AnimTrail = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_TRAIL, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(55, -1)), wxSP_ARROW_KEYS, 1, 10, 5);
+        ModelEditorLayout::ConfirmOnEnter(Spin_AnimTrail);
         animSizer->Add(Spin_AnimTrail, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
         Button_PlayAnim = new wxButton(animBox, ID_BUTTON_PLAY_ANIM, _("Play"));
         animSizer->Add(Button_PlayAnim, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);

@@ -17,6 +17,7 @@
 #include "shared/utils/NodesGridCellEditor.h"
 #include "layout/ModelPreview.h"
 #include "render/DimmingCurve.h"
+#include "model/ModelEditorLayout.h"
 #include "model/SevenSegmentDialog.h"
 #include "model/NodeSelectGrid.h"
 #include "models/Model.h"
@@ -266,6 +267,7 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
         col->Add(new wxStaticText(NodeRangePanel, wxID_ANY, _("Speed (ms)"), wxDefaultPosition, wxDefaultSize, 0), 0, wxALIGN_LEFT|wxBOTTOM, 2);
         Spin_StateSpeed = new wxSpinCtrl(NodeRangePanel, ID_SLIDER_STATE_SPEED, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(70, -1)), wxSP_ARROW_KEYS, 50, 5000, 500);
+        ModelEditorLayout::ConfirmOnEnter(Spin_StateSpeed);
         col->Add(Spin_StateSpeed, 0, wxEXPAND, 0);
         FlexGridSizer6->Add(col, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
     }

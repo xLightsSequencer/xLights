@@ -301,6 +301,8 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     const wxSize spinSize = wxSize(FromDIP(80), -1);
     _widthSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 7680, currentPreviewWidth);
     _heightSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 16, 4320, currentPreviewHeight);
+    ModelEditorLayout::ConfirmOnEnter(_widthSpin);
+    ModelEditorLayout::ConfirmOnEnter(_heightSpin);
 
     auto* config = GetXLightsConfig();
     _originalShowNames = config->ReadBool(SHOW_NAMES_KEY, false);
@@ -348,6 +350,7 @@ LayoutPrintPreviewDialog::LayoutPrintPreviewDialog(wxWindow* parent, xLightsFram
     _labelSizeSpin = new wxSpinCtrl(options, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 4, 72,
                                      (int)config->Read(LABEL_SIZE_KEY, (long)DEFAULT_LABEL_POINTS));
     _labelSizeSpin->SetToolTip(_("Text size in points when printed on Letter or A4 paper."));
+    ModelEditorLayout::ConfirmOnEnter(_labelSizeSpin);
 
     wxString colorStr = wxBLACK->GetAsString(wxC2S_HTML_SYNTAX);
     config->Read(LABEL_COLOR_KEY, &colorStr, colorStr);

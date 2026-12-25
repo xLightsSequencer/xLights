@@ -12,6 +12,7 @@
 
 #include <wx/colour.h>
 #include <wx/display.h>
+#include <wx/spinctrl.h>
 #include <wx/stattext.h>
 #include <wx/toplevel.h>
 
@@ -40,6 +41,31 @@ inline void LimitToScreen(wxTopLevelWindow* window) {
     wxSize size = window->GetSize();
     size.DecTo(wxDisplay(window).GetClientArea().GetSize());
     window->SetSize(size);
+}
+
+// Makes a number box check and report the number typed in it, as it does when it loses the focus.
+inline void ConfirmNumber(wxSpinCtrl* box) {
+#ifdef __WXGTK__
+    // GTK does not check the number in response to a focus event.
+    wxSpinEvent event(wxEVT_SPINCTRL, box->GetId());
+    event.SetPosition(box->GetValue());
+#else
+    wxFocusEvent event(wxEVT_KILL_FOCUS, box->GetId());
+#endif
+    event.SetEventObject(box);
+    box->ProcessWindowEvent(event);
+}
+
+// Enter in the box confirms its number instead of pressing the default button of the dialog.
+inline void ConfirmOnEnter(wxSpinCtrl* box) {
+    box->Bind(wxEVT_CHAR_HOOK, [box](wxKeyEvent& event) {
+        if (event.GetKeyCode() != WXK_RETURN && event.GetKeyCode() != WXK_NUMPAD_ENTER) {
+            event.Skip();
+            return;
+        }
+        ConfirmNumber(box);
+        box->SetSelection(-1, -1);
+    });
 }
 
 }

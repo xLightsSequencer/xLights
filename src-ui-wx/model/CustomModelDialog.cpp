@@ -443,6 +443,9 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     SpinCtrl_Depth = new wxSpinCtrl(_tools, ID_SPINCTRL3, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 100, 1);
     SpinCtrl_Depth->SetMinSize(WidthSpin->GetBestSize());
     SpinCtrl_Depth->SetToolTip(_("Use more than one layer for a 3D model. Each layer has its own page."));
+    ModelEditorLayout::ConfirmOnEnter(WidthSpin);
+    ModelEditorLayout::ConfirmOnEnter(HeightSpin);
+    ModelEditorLayout::ConfirmOnEnter(SpinCtrl_Depth);
 
     auto bitmapButton = [this](wxWindowID id, const wxString& art, const wxString& tip) {
         auto* button = new wxBitmapButton(_tools, id, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
@@ -471,6 +474,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     CheckBoxAutoNumber->SetToolTip(_("Each cell you click gets the next node number."));
     CheckBoxAutoIncrement = new wxCheckBox(_tools, ID_CHECKBOX_AUTO_INCREMENT, _("Count up after each click"));
     SpinCtrlNextChannel = new wxSpinCtrl(_tools, ID_SPINCTRL_NEXT_CHANNEL, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 9999999, 1);
+    ModelEditorLayout::ConfirmOnEnter(SpinCtrlNextChannel);
 
     FilePickerCtrl1 = new ImageFilePickerCtrl(_tools, ID_FILEPICKERCTRL1, wxEmptyString, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
     CheckBox_ShowImage = new wxCheckBox(_tools, wxID_ANY, _("Show image"));
@@ -1296,11 +1300,10 @@ void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 
 void CustomModelDialog::OnButtonOkClick(wxCommandEvent& event)
 {
-    // Enter in a size box can press OK before that box reports its new number.
-    if (GetActiveGrid()->GetNumberCols() != WidthSpin->GetValue() || GetActiveGrid()->GetNumberRows() != HeightSpin->GetValue() ||
-        (int)Notebook1->GetPageCount() != SpinCtrl_Depth->GetValue()) {
-        ResizeCustomGrid();
-    }
+    // On macOS a click on a button leaves the focus in a size box, which has then not reported its new number.
+    ModelEditorLayout::ConfirmNumber(WidthSpin);
+    ModelEditorLayout::ConfirmNumber(HeightSpin);
+    ModelEditorLayout::ConfirmNumber(SpinCtrl_Depth);
 
     UpdatePreview(_saveWidth, _saveHeight, _saveDepth, _saveModelData);
     _model->GetModelScreenLocation().SetWorldPosition(_saveWorldPos);
