@@ -6409,7 +6409,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     DmxModel* dmx = dynamic_cast<DmxModel*>(m);
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const std::string& name : dmx->GenerateNodeNames()) {
+    for (const std::string& name : dmx->GenerateValidNodeNames()) {
         [out addObject:XLShowString(name)];
     }
     return out;

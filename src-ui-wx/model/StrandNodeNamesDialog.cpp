@@ -211,20 +211,14 @@ void StrandNodeNamesDialog::ValidateWindow() {
 void StrandNodeNamesDialog::OnButtonGenNamesClick(wxCommandEvent& event) {
     if (m->IsDMXModel()) {
         DmxModel* dmx = (DmxModel*)m;
-        auto names = dmx->GenerateNodeNames();
-        std::set<std::string> used;
+        std::set<std::string> taken;
         // A model with fewer channels than before still has the names of the old ones.
-        for (int x = (int)names.size(); x < NodesGrid->GetNumberRows(); x++) {
-            used.insert(Trim(NodesGrid->GetCellValue(x, 0).ToStdString()));
+        for (int x = dmx->GetDmxChannelCount(); x < NodesGrid->GetNumberRows(); x++) {
+            taken.insert(Trim(NodesGrid->GetCellValue(x, 0).ToStdString()));
         }
+        const auto names = dmx->GenerateValidNodeNames(taken);
         for (int x = 0; x < std::min((int)names.size(), NodesGrid->GetNumberRows()); x++) {
-            // The description of a preset is free text: it can hold characters a name cannot, or be used twice.
-            const std::string base = Trim(Model::SafeModelName(names[x]));
-            std::string name = base;
-            for (int n = 2; !name.empty() && !used.insert(name).second; n++) {
-                name = base + " " + std::to_string(n);
-            }
-            NodesGrid->SetCellValue(x, 0, name);
+            NodesGrid->SetCellValue(x, 0, names[x]);
         }
         ValidateWindow();
     }
