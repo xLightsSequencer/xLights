@@ -298,9 +298,9 @@ struct DisabledOptionCallbacks : public SequenceCheckerCallbacks {
     bool IsCheckOptionDisabled(const std::string& option) const override { return option == disabled; }
 };
 
-// The warnings / errors Check Sequence lists for the show's controller from the vendor rules.
-std::vector<std::string> VendorIssues(VendorShow& show, CheckSequenceReport::ReportIssue::Type type,
-                                      const std::string& disabledOption = "") {
+// The warnings / errors Check Sequence lists in a section, those whose category starts with `category`.
+std::vector<std::string> SectionIssues(VendorShow& show, const std::string& section, const std::string& category,
+                                       CheckSequenceReport::ReportIssue::Type type, const std::string& disabledOption = "") {
     REQUIRE(show.ctl->GetControllerCaps() != nullptr); // without them the vendor rules are skipped
     CheckSequenceReport report;
     for (const auto& s : CheckSequenceReport::REPORT_SECTIONS) {
@@ -312,35 +312,46 @@ std::vector<std::string> VendorIssues(VendorShow& show, CheckSequenceReport::Rep
     callbacks.disabled = disabledOption;
     SequenceChecker checker(ctx._sequenceElements, show.mm, show.om, &seqFile, "", &callbacks);
     checker.RunControllerChecks(report);
+    checker.RunModelChecks(report);
     std::vector<std::string> out;
     for (const auto& s : report.GetSections()) {
-        if (s.id != "controllers") continue;
+        if (s.id != section) continue;
         for (const auto& i : s.issues) {
-            if (i.type == type && i.category.rfind("vendor:", 0) == 0) out.push_back(i.message);
+            if (i.type == type && i.category.rfind(category, 0) == 0) out.push_back(i.message);
         }
     }
     return out;
+}
+
+// Those for the show's controller from the vendor rules.
+std::vector<std::string> VendorIssues(VendorShow& show, CheckSequenceReport::ReportIssue::Type type,
+                                      const std::string& disabledOption = "") {
+    return SectionIssues(show, "controllers", "vendor:", type, disabledOption);
 }
 
 using Issue = CheckSequenceReport::ReportIssue;
 
 } // namespace
 
-TEST_CASE("Controller checks list warnings when the controller has no errors", "[diagnostics][checksequence][controllerwarnings]") {
-    VendorShow show("Falcon", "F16V4", kVariant, 4);
-    show.Pixels("A", 1, 10, 1);
-    show.Pixels("B", 1, 10, 61); // 30 channels left out on the port
-
-    CHECK(VendorIssues(show, Issue::CRITICAL).empty());
-    CHECK(VendorIssues(show, Issue::WARNING) ==
-          std::vector<std::string>{ "WARN: Gap in models on pixel port 1 channel 30 to 61." });
+TEST_CASE("Check Sequence lists a gap between two models on a port once", "[diagnostics][checksequence][controllerwarnings]") {
+    auto check = [](const std::string& ip, size_t underControllers, size_t underModels) {
+        VendorShow show("Falcon", "F16V4", kVariant, 4, OUTPUT_E131, 510, 1, ip);
+        show.Pixels("A", 1, 10, 1);
+        show.Pixels("B", 1, 10, 61); // 30 channels left out on the port
+        show.Pixels("C", 1, 10, 201);
+        CHECK(VendorIssues(show, Issue::WARNING).size() == underControllers);
+        CHECK(SectionIssues(show, "models", "overlapgap", Issue::WARNING).size() == underModels);
+        CHECK(VendorIssues(show, Issue::WARNING, "NonContigChOnPort").empty());
+        CHECK(SectionIssues(show, "models", "overlapgap", Issue::WARNING, "NonContigChOnPort").empty());
+    };
+    SECTION("with the names of the models") { check("192.168.1.50", 0, 2); }
+    SECTION("the model checks leave out multicast") { check("MULTICAST", 2, 0); }
 }
 
 TEST_CASE("Controller checks list warnings beside errors", "[diagnostics][checksequence][controllerwarnings]") {
     VendorShow show("Falcon", "F16V4", kVariant, 4);
-    show.Pixels("A", 1, 10, 1);
-    show.Pixels("B", 1, 10, 61);
     show.Pixels("Far", 200, 10, 121); // no such port
+    show.Pixels("Over", 1, 40, 1951); // the four universes end at 2040
 
     CHECK(VendorIssues(show, Issue::CRITICAL).size() == 1);
     CHECK(VendorIssues(show, Issue::WARNING).size() == 1);
@@ -356,13 +367,13 @@ TEST_CASE("Controller checks list a model that runs past the controller's channe
 }
 
 TEST_CASE("Controller checks leave out port gaps when that check is turned off", "[diagnostics][checksequence][controllerwarnings]") {
-    VendorShow show("Falcon", "F16V4", kVariant, 1);
-    show.Pixels("A", 1, 10, 1);
-    show.Pixels("B", 1, 200, 61); // a gap, and past the end of the only universe
+    VendorShow show("Falcon", "F16V4", kVariant, 2);
+    show.Pixels("Arches", 1, 50, 1, "", "ws2811", 4); // channels 1-600
+    show.Pixels("Star", 2, 50, 901); // a gap, and past the end of the two universes
 
     CHECK(VendorIssues(show, Issue::WARNING).size() == 2);
     CHECK(VendorIssues(show, Issue::WARNING, "NonContigChOnPort") ==
-          std::vector<std::string>{ "WARN: Model B uses channels not being sent to this controller." });
+          std::vector<std::string>{ "WARN: Model Star uses channels not being sent to this controller." });
 }
 
 namespace {
