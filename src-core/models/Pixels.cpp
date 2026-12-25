@@ -103,7 +103,9 @@
 // |                |                        | TM1809, TM1812, TM1914, UCS1903, UCS1904,         |                                        |
 // |                |                        | UCS1909, UCS1912, UCS2903, UCS2909, UCS2912,      |                                        |
 // |                |                        | UCS9812, WS2811, WS2812, WS2813, WS2815, WS2818   |                                        |
-// ----------------------------------------------------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------------------------------------------------|
+// | WS2805         | RGBWW, 8 bit, 3 wire   |                                                   |                                        |
+// |--------------------------------------------------------------------------------------------------------------------------------------|
 //
 // GE8822 and PL9823 join the WS2811 group on the same basis as the SK6822 and TM1803 already
 // in it: a controller that can set its bit cell drives them as distinct parts, and one that
@@ -164,7 +166,8 @@ const static std::vector<std::vector<std::string>> __equivalentPixels =
     { "rgb+" }, // not sure if these have a functional equivalent ... if they do these should be moved to artificial
     { "rgbw+" }, // not sure if these have a functional equivalent ... if they do these should be moved to artificial
     { "ucs7604", "rgbw+2" },
-    { "sm16825", "sm16825 (16)" }
+    { "sm16825", "sm16825 (16)" },
+    { "ws2805" }
 };
 
 const static std::vector<std::vector<std::string>> __equivalentSerial = {
@@ -177,7 +180,9 @@ const static std::vector<std::vector<std::string>> __equivalentSerial = {
     { "genericserial" },
     { "pixelnet" },
     { "pixelnet-lynx" },
-    { "pixelnet-open" }
+    { "pixelnet-open" },
+    { "firegod" },
+    { "grinch" }
 };
 
 const static std::vector<std::string> __artificalTypes =
@@ -390,7 +395,7 @@ int GetChannelsPerPixel(const std::string& protocol)
     if (std::find(begin(fourChanPixels), end(fourChanPixels), p) != end(fourChanPixels)) {
         return 4;
     }
-    const static std::vector<std::string> fiveChanPixels = { "sm16825", "sm16825 (16)" };
+    const static std::vector<std::string> fiveChanPixels = { "sm16825", "sm16825 (16)"/*, "ws2805"*/ };
     if (std::find(begin(fiveChanPixels), end(fiveChanPixels), p) != end(fiveChanPixels)) {
         return 5;
     }
