@@ -77,6 +77,11 @@ EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLaye
     Bind(wxEVT_BUTTON, &EffectTimingDialog::OnOk, this, wxID_OK);
 
     ValidateWindow();
+    // A corrected time is checked by OK, before the box loses focus.
+    Bind(wxEVT_TEXT, [this](wxCommandEvent& event) {
+        FindWindow(wxID_OK)->Enable();
+        event.Skip();
+    });
     SpinCtrl_StartTime->SetFocus();
 }
 
@@ -92,6 +97,8 @@ void EffectTimingDialog::OnOk(wxCommandEvent& event)
         EndTimeChange();
     } else if (SpinCtrl_Duration->GetValue() != _end - _start) {
         DurationChange();
+    } else {
+        ValidateWindow();
     }
     if (FindWindow(wxID_OK)->IsEnabled()) {
         EndDialog(wxID_OK);
