@@ -136,6 +136,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
                                  Block and Sphere model icons, are readable and have no white box
     -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
+    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller
+                                 columns follow the screen scaling, also after moving xLights to
+                                 another screen
+    -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
+                                 off at the right
+    -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
+                                 folder and the Save button are readable in light and dark mode
 
 
 2026.24  December 24, 2026
