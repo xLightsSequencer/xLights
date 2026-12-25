@@ -603,6 +603,33 @@ private:
     std::string subModel;
 };
 
+// A model button's picture, drawn from the original in exactly the size a display scaling needs.
+class ModelButtonBundleImpl : public wxBitmapBundleImpl {
+public:
+    ModelButtonBundleImpl(const wxImage& image, int size) :
+        _image(image), _size(size, size) {}
+
+    wxSize GetDefaultSize() const override { return _size; }
+    wxSize GetPreferredBitmapSizeAtScale(double scale) const override { return _size * scale; }
+
+    wxBitmap GetBitmap(const wxSize& size) override {
+        if (!_bitmap.IsOk() || _bitmap.GetSize() != size) {
+#ifdef __WXMSW__
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
+#else
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
+#endif
+            _bitmap = wxBitmap(_image.Scale(size.x, size.y, quality));
+        }
+        return _bitmap;
+    }
+
+private:
+    const wxImage _image;
+    const wxSize _size;
+    wxBitmap _bitmap;
+};
+
 class NewModelBitmapButton : public wxBitmapButton
 {
 public:
@@ -631,23 +658,11 @@ public:
         return wxBitmapBundle::FromBitmaps(originalImage.Scale(24, 24, wxIMAGE_QUALITY_HIGH), originalImage.Scale(48, 48, wxIMAGE_QUALITY_HIGH));
     }
 
+    // iconSize is in DIP: the button picks the size for its screen itself, also after a move.
     void UpdateIconSize(int iconSize) {
-#ifdef __WXMSW__
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
-#else
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
-#endif
-        double sf = GetContentScaleFactor();
-        wxImage imgScaled = originalImage.Scale(iconSize, iconSize, quality);
-        wxImage disScaled = originalDisabled.Scale(iconSize, iconSize, quality);
-        wxImage presScaled = originalPressed.Scale(iconSize, iconSize, quality);
-        wxImage imgScaledSF = originalImage.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage disScaledSF = originalDisabled.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage presScaledSF = originalPressed.Scale(iconSize * sf, iconSize * sf, quality);
-
-        bitmap = wxBitmapBundle::FromBitmaps(imgScaled, wxBitmap(imgScaledSF, sf));
-        bitmapDisabled = wxBitmapBundle::FromBitmaps(disScaled, wxBitmap(disScaledSF, sf));
-        pressedBitmap = wxBitmapBundle::FromBitmaps(presScaled, wxBitmap(presScaledSF, sf));
+        bitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalImage, iconSize));
+        bitmapDisabled = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalDisabled, iconSize));
+        pressedBitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalPressed, iconSize));
 
         SetState(state);
         InvalidateBestSize();
@@ -1361,8 +1376,7 @@ std::string LayoutPanel::GetCurrentPreview() const
 NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const char *data[]) {
 
     wxImage image(data);
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
-    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, iconSize, type);
+    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, xlights->ToolIconSize(), type);
     ToolSizer->Add(button, 1, wxALL, 0);
     buttons.push_back(button);
     Connect(button->GetId(), wxEVT_BUTTON, (wxObjectEventFunction)&LayoutPanel::OnNewModelTypeButtonClicked);
@@ -1370,9 +1384,8 @@ NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const
 }
 
 void LayoutPanel::UpdateModelButtonSizes() {
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
     for (auto *btn : buttons) {
-        btn->UpdateIconSize(iconSize);
+        btn->UpdateIconSize(xlights->ToolIconSize());
     }
     ToolSizer->Layout();
     TopBarSizer->Layout();
