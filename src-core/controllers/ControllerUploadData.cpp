@@ -1130,6 +1130,8 @@ static bool AllChannelsUsed(const UDControllerPort::ChannelRanges& used, int32_t
 bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels, std::set<std::string>* modelMessages) const {
 
     bool success = true;
+    std::set<std::string> ownMessages;
+    if (modelMessages == nullptr) modelMessages = &ownMessages;
 
     // protocols must be valid for these output types and controller
     if (pixel) {
@@ -1140,7 +1142,10 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         else {
             for (const auto& it : _models) {
                 if (Lower(it->GetProtocol()) != Lower(_protocol)) {
-                    res += fmt::format("ERR: Model {} on pixel port {} has protocol {} but port protocol has been set to {}. This is because you have mixed protocols on your models.\n", it->GetName(), _port, it->GetProtocol(), _protocol);
+                    // the other strings of the model can be on other ports, so the port does not count
+                    if (modelMessages->insert("Mixed protocols " + it->GetModel()->GetName()).second) {
+                        res += fmt::format("ERR: Model {} on pixel port {} has protocol {} but port protocol has been set to {}. This is because you have mixed protocols on your models.\n", it->GetModel()->GetName(), _port, it->GetProtocol(), _protocol);
+                    }
                     success = false;
                 }
             }
@@ -1253,8 +1258,6 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         ch = it->GetEndChannel();
     }
 
-    std::set<std::string> ownMessages;
-    if (modelMessages == nullptr) modelMessages = &ownMessages;
     for (const auto& it : _models) {
         // all models must be fully contained within the outputs on this controller
         std::string messages;
@@ -2136,8 +2139,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
         for (const auto& it : _pixelPorts) {
             for (const auto& it2 : it.second->GetModels()) {
                 if (it2->GetSmartRemote() != 0) {
-                    const std::string message = fmt::format("ERR: Port {} has model {} with smart remote set ... but this controller does not support smart remotes.",
-                        it.second->GetPort(), it2->GetModel()->GetName());
+                    const std::string message = fmt::format("ERR: Model {} has a smart remote set but this controller does not support smart remotes.", it2->GetModel()->GetName());
                     if (modelMessages.insert(message).second) res += message + "\n";
                     success = false;
                 }
@@ -2286,7 +2288,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
             for (const auto& it2 : it.second->GetModels()) {
                 CO = it2->GetColourOrder("RGB");
                 if (strlen(CO.c_str()) > 3) {
-                    const std::string message = fmt::format("ERR: Controller does NOT Support Color Order {}.", CO);
+                    const std::string message = fmt::format("ERR: Model {} has color order {} but this controller does not support it.", it2->GetModel()->GetName(), CO);
                     if (modelMessages.insert(message).second) res += message + "\n";
                     success = false;
                 }
