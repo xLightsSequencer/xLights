@@ -312,8 +312,8 @@ wxString xLightsFrame::DefaultSequencerPerspective() const
     ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, FromDIP(360));
     // Model Preview and House Preview
     ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, FromDIP(250));
-    // Display Elements floats, and ToDisplayScale() does not convert floating sizes
-    const wxSize displayElements = DefaultDisplayElementsSize(this);
+    // Display Elements floats: its size is in pixels on its own screen, where a reset leaves it
+    const wxSize displayElements = DefaultDisplayElementsSize(wxGetTopLevelParent(displayElementsPanel));
     const size_t pane = perspective.find("name=DisplayElements;");
     ReplaceSize(perspective, "floatw=", displayElements.x, pane);
     ReplaceSize(perspective, "floath=", displayElements.y, pane);
