@@ -103,6 +103,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  type and keep the selection
     -bug (ryanbuzzanca)          Sequencer: Enter in the prop filter goes to the first match in the full
                                  list; Escape goes back to where you were
+    -enh (ryanbuzzanca)          Layout, Controllers: Add, Discover and FPP Connect are above the list, and
+                                 a show without controllers says how to find or add one
+    -bug (ryanbuzzanca)          Layout, Controllers: in a low or narrow panel the buttons no longer cover
+                                 each other; the list and the properties scroll instead
 
 
 2026.24  December 24, 2026

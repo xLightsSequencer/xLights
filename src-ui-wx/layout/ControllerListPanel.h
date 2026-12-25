@@ -12,8 +12,10 @@
 
 #include <wx/panel.h>
 #include <wx/regex.h>
+#include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/treelist.h>
+#include <wx/utils.h>
 
 #include <list>
 #include <memory>
@@ -40,7 +42,7 @@ class wxStaticBitmap;
 class wxSearchCtrl;
 class wxWrapSizer;
 
-class ControllerListPanel : public wxPanel {
+class ControllerListPanel : public wxScrolledWindow {
 public:
     ControllerListPanel(wxWindow* parent, xLightsFrame* frame, LayoutPanel* layoutPanel);
     virtual ~ControllerListPanel();
@@ -61,6 +63,13 @@ public:
     void SetControllerObjectVisibility(const std::string& controllerName, ControllerObject::Visibility vis);
     void RefreshControllerPlacementProperties(ControllerObject* co);
     void UpdateControllerObjectStatusColors();
+
+protected:
+    // Scrolling on the click that gives the list the focus would move another
+    // row under the mouse, and a drag would start from that row.
+    bool ShouldScrollToChildOnFocus(wxWindow* child) override {
+        return _tree == nullptr || !_tree->IsDescendant(child) || !wxGetMouseState().ButtonIsDown(wxMOUSE_BTN_ANY);
+    }
 
 private:
     void OnControllerPropertyGridChange(wxPropertyGridEvent& event);
@@ -93,6 +102,8 @@ private:
     bool ControllerMatchesFilter(const Controller* controller) const;
     void ApplyControllerFilter();
     void OnFullColumnsClick(wxCommandEvent& event);
+    wxSizer* CreateGlobalButtons();
+    void UpdateNoSelectionHint();
 
     xLightsFrame* _frame = nullptr;
     LayoutPanel* _layoutPanel = nullptr;
@@ -117,7 +128,7 @@ private:
 
     xlPropertyGrid* _propGrid = nullptr;
     std::unique_ptr<ControllerPropertyAdapter> _adapter;
-    wxPanel* _propsPanel = nullptr;
+    wxScrolledWindow* _propsPanel = nullptr;
     wxStaticText* _noSelectionHint = nullptr;
     wxStaticBitmap* _ledPing = nullptr;
     ControllerTree::ControllerLedBitmaps _ledPingBitmaps;

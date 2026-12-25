@@ -22,6 +22,7 @@
 #include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
+#include <wx/textwrapper.h>
 #include <wx/wrapsizer.h>
 
 #include <wx/statbmp.h>
@@ -231,11 +232,37 @@ void HighlightModelRow(ModelPreview* preview, const CtrlRowData* md, ModelManage
         preview->SetPortChannelHighlight(m, first, last);
     }
 }
+
+// The default flags would stretch the last button on each row to fill the leftover width.
+constexpr int WRAP_ROW_FLAGS = wxWRAPSIZER_DEFAULT_FLAGS & ~wxEXTEND_LAST_ON_EACH_LINE;
+constexpr int WRAP_ROW_BORDER = 2; // DIP
+constexpr int HINT_BORDER = 6;     // DIP
+
+// A scrolled window asks for the height it has to scroll before it lays out its
+// new width, and wxWrapSizer answers that from the previous layout. This one
+// answers for the width the window has now.
+class WidthFirstWrapSizer : public wxWrapSizer {
+public:
+    WidthFirstWrapSizer() : wxWrapSizer(wxHORIZONTAL, WRAP_ROW_FLAGS) {}
+    wxSize CalcMin() override {
+        const wxWindow* w = GetContainingWindow();
+        if (w == nullptr) return wxWrapSizer::CalcMin();
+        const wxSize size = CalcMinSizeFromKnownDirection(wxHORIZONTAL, w->GetClientSize().GetWidth() - 2 * w->FromDIP(WRAP_ROW_BORDER), -1);
+        return wxSize(0, size.GetHeight());
+    }
+};
 } // namespace
 
 ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, LayoutPanel* layoutPanel) :
-    wxPanel(parent, wxID_ANY), _frame(frame), _layoutPanel(layoutPanel) {
+    wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL), _frame(frame), _layoutPanel(layoutPanel) {
+    // The list pane can be lower than the rows above the list need.
+    SetScrollRate(0, FromDIP(5));
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
+        InvalidateBestSize();
+        e.Skip();
+    });
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(CreateGlobalButtons(), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WRAP_ROW_BORDER));
 
     wxBoxSizer* filterSizer = new wxBoxSizer(wxHORIZONTAL);
     _controllerFilterCtrl = new wxSearchCtrl(this, ID_TEXTCTRL_CONTROLLER_FILTER,
@@ -264,6 +291,8 @@ ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, 
     sizer->Add(filterSizer, 0, wxEXPAND);
 
     CreateTree();
+    _controllerFilterCtrl->SetMinSize(FromDIP(wxSize(30, -1)));
+    _tree->SetMinSize(FromDIP(wxSize(50, 80)));
     sizer->Add(_tree, 1, wxEXPAND | wxALL, 0);
     SetSizer(sizer);
 }
@@ -1192,40 +1221,10 @@ void ControllerListPanel::OnCharHook(wxKeyEvent& event) {
     }
 }
 
-static const char* const NO_CONTROLLER_HINT =
-    "No controller selected. Pick a controller in the list to see its properties, "
-    "channel range and assigned models. The settings below apply to all controllers.";
+wxSizer* ControllerListPanel::CreateGlobalButtons() {
+    WidthFirstWrapSizer* buttonSizer = new WidthFirstWrapSizer();
 
-wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
-    _propsPanel = new wxPanel(parent, wxID_ANY);
-    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
-
-    _noSelectionHint = new wxStaticText(_propsPanel, wxID_ANY, "");
-    _noSelectionHint->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-    _propsPanel->Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
-        if (_noSelectionHint->IsShown()) {
-            _noSelectionHint->SetLabel(NO_CONTROLLER_HINT);
-            _noSelectionHint->Wrap(std::max(120, e.GetSize().GetWidth() - 12));
-            _noSelectionHint->InvalidateBestSize();
-        }
-        _propsPanel->InvalidateBestSize();
-        e.Skip();
-    });
-
-    wxBoxSizer* headerSizer = new wxBoxSizer(wxHORIZONTAL);
-    wxBoxSizer* leftColSizer = new wxBoxSizer(wxVERTICAL);
-
-    _ledPingBitmaps = CreateControllerLedBitmaps(20);
-    _ledPing = new wxStaticBitmap(_propsPanel, wxID_ANY, _ledPingBitmaps.gray, wxDefaultPosition, FromDIP(wxSize(20, 20)));
-    _ledPing->Disable();
-    _ledPing->SetToolTip("Controller status - click to check now");
-    _ledPing->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent& e) {
-        _frame->PingControllerAsync(GetFirstSelectedController());
-        e.Skip();
-    });
-    leftColSizer->Add(_ledPing, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
-
-    _btnAddController = new wxButton(_propsPanel, wxID_ANY, "Add");
+    _btnAddController = new wxButton(this, wxID_ANY, "Add", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _btnAddController->SetToolTip("Add Controller");
     _btnAddController->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         if (!NetworkChangesAllowed()) return;
@@ -1237,41 +1236,109 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
         mnu.Append(ID_CTRL_MNU_ADDETHERNET, ethernet);
         mnu.Append(ID_CTRL_MNU_ADDNULL, "Add NULL");
         mnu.Append(ID_CTRL_MNU_ADDSERIAL, "Add DMX/LOR/DLight/Renard");
-        
+
         mnu.Bind(wxEVT_MENU, &ControllerListPanel::OnPopup, this);
-        // On the button, not on this panel: the properties panel is reparented
-        // into the layout tab's settings pane, so this panel's view can be
-        // detached from any window when the button is clicked, and AppKit
-        // raises "View is not in any window" out of the popup.
         _btnAddController->PopupMenu(&mnu);
     });
-    leftColSizer->Add(_btnAddController, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
+    _btnDiscover = new wxButton(this, wxID_ANY, "Discover", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    _btnDiscover->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
+        if (!NetworkChangesAllowed()) return;
+        _frame->OnButtonDiscoverClick(e);
+    });
+    _btnFPPConnect = new wxButton(this, wxID_ANY, "FPP Connect", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    _btnFPPConnect->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
+        if (!NetworkChangesAllowed()) return;
+        _frame->OnMenuItem_FPP_ConnectSelected(e);
+    });
+    for (wxButton* b : { _btnAddController, _btnDiscover, _btnFPPConnect }) {
+        buttonSizer->Add(b, 0, wxALL, FromDIP(2));
+    }
+    return buttonSizer;
+}
 
-    headerSizer->Add(leftColSizer, 0, wxALL | wxALIGN_TOP, 2);
+void ControllerListPanel::UpdateNoSelectionHint() {
+    wxString hint;
+    if (!_frame->GetOutputManager()->GetControllers().empty()) {
+        hint = "No controller selected. Pick a controller in the list to see its properties, "
+               "channel range and assigned models. ";
+    } else {
+        hint = "No controllers yet. ";
+        if (NetworkChangesAllowed()) {
+            hint += "Discover finds controllers that are switched on and in the same network, or use Add. ";
+        }
+        hint += "You can design a show without one. ";
+    }
+    hint += "The settings below apply to all controllers.";
 
-    // wraps onto extra rows when the properties column is narrow; default
-    // flags include wxEXTEND_LAST_ON_EACH_LINE, which would stretch the last
-    // button on each row to fill the leftover width
-    wxWrapSizer* buttonSizer = new wxWrapSizer(wxHORIZONTAL, wxWRAPSIZER_DEFAULT_FLAGS & ~wxEXTEND_LAST_ON_EACH_LINE);
+    // wxStaticText::Wrap() does nothing when the width is the same as last time,
+    // which left the text on one line after a change of height only.
+    struct : wxTextWrapper {
+        wxString text;
+        void OnOutputLine(const wxString& line) override { text += line; }
+        void OnNewLine() override { text += '\n'; }
+    } wrapped;
+    wrapped.Wrap(_noSelectionHint, hint, std::max(FromDIP(80), _propsPanel->GetClientSize().GetWidth() - 2 * FromDIP(HINT_BORDER)));
+    _noSelectionHint->SetLabel(wrapped.text);
+    _noSelectionHint->InvalidateBestSize();
+}
+
+wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
+    // Clicking a property must not move another one under the mouse.
+    class PropsPanel : public wxScrolledWindow {
+    public:
+        using wxScrolledWindow::wxScrolledWindow;
+
+    protected:
+        bool ShouldScrollToChildOnFocus(wxWindow* child) override {
+            if (!wxGetMouseState().ButtonIsDown(wxMOUSE_BTN_ANY)) {
+                return true;
+            }
+            for (; child != nullptr && child != this; child = child->GetParent()) {
+                if (dynamic_cast<wxPropertyGrid*>(child) != nullptr) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+    _propsPanel = new PropsPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+    _propsPanel->SetScrollRate(0, FromDIP(5));
+    wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
+
+    _noSelectionHint = new wxStaticText(_propsPanel, wxID_ANY, "");
+    _noSelectionHint->SetMinSize(FromDIP(wxSize(50, -1)));
+    _propsPanel->Bind(wxEVT_SIZE, [this](wxSizeEvent& e) {
+        if (_noSelectionHint->IsShown()) {
+            UpdateNoSelectionHint();
+        }
+        _propsPanel->InvalidateBestSize();
+        e.Skip();
+    });
+
+    WidthFirstWrapSizer* buttonSizer = new WidthFirstWrapSizer();
+
+    _ledPingBitmaps = CreateControllerLedBitmaps(20);
+    _ledPing = new wxStaticBitmap(_propsPanel, wxID_ANY, _ledPingBitmaps.gray, wxDefaultPosition, FromDIP(wxSize(20, 20)));
+    _ledPing->Disable();
+    _ledPing->SetToolTip("Controller status - click to check now");
+    _ledPing->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent& e) {
+        _frame->PingControllerAsync(GetFirstSelectedController());
+        e.Skip();
+    });
+    buttonSizer->Add(_ledPing, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(4));
+
     _btnVisualise = new wxButton(_propsPanel, wxID_ANY, "Visualise");
     _btnUploadInput = new wxButton(_propsPanel, wxID_ANY, "Upload Input");
     _btnUploadOutput = new wxButton(_propsPanel, wxID_ANY, "Upload Output");
     _btnOpen = new wxButton(_propsPanel, wxID_ANY, "Open");
     _btnOpenProxy = new wxButton(_propsPanel, wxID_ANY, "Open Proxy");
     for (wxButton* b : { _btnVisualise, _btnUploadInput, _btnUploadOutput, _btnOpen, _btnOpenProxy }) {
-        buttonSizer->Add(b, 0, wxALL, 2);
+        buttonSizer->Add(b, 0, wxALL, FromDIP(2));
         b->Enable(false);
     }
-    // global actions — not tied to the selected controller
-    _btnFPPConnect = new wxButton(_propsPanel, wxID_ANY, "FPP Connect");
-    _btnDiscover = new wxButton(_propsPanel, wxID_ANY, "Discover");
-    for (wxButton* b : { _btnFPPConnect, _btnDiscover }) {
-        buttonSizer->Add(b, 0, wxALL, 2);
-    }
-    headerSizer->Add(buttonSizer, 1, wxEXPAND | wxALL, 2);
-    topSizer->Add(headerSizer, 0, wxEXPAND | wxALL, 2);
+    topSizer->Add(buttonSizer, 0, wxEXPAND | wxALL, FromDIP(WRAP_ROW_BORDER));
 
-    topSizer->Add(_noSelectionHint, 1, wxEXPAND | wxALL, 6);
+    topSizer->Add(_noSelectionHint, 0, wxEXPAND | wxALL, FromDIP(HINT_BORDER));
 
     _propGrid = new xlPropertyGrid(_propsPanel, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                    wxPG_SPLITTER_AUTO_CENTER | wxPG_DEFAULT_STYLE);
@@ -1284,7 +1351,8 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
     _propGrid->Bind(wxEVT_PG_CHANGED, &ControllerListPanel::OnControllerPropertyGridChange, this);
     _propGrid->Bind(wxEVT_PG_ITEM_COLLAPSED, &ControllerListPanel::OnControllerPropertyGridCollapsed, this);
     _propGrid->Bind(wxEVT_PG_ITEM_EXPANDED, &ControllerListPanel::OnControllerPropertyGridExpanded, this);
-    topSizer->Add(_propGrid, 1, wxEXPAND | wxALL, 2);
+    _propGrid->SetMinSize(FromDIP(wxSize(50, 120)));
+    topSizer->Add(_propGrid, 1, wxEXPAND | wxALL, FromDIP(2));
 
     _propsPanel->SetSizer(topSizer);
 
@@ -1330,14 +1398,6 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
             ::wxLaunchDefaultBrowser("http://" + ip_utils::WebHost(_frame->GetOutputManager()->GetGlobalFPPProxy()));
         }
     });
-    _btnFPPConnect->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
-        if (!NetworkChangesAllowed()) return;
-        _frame->OnMenuItem_FPP_ConnectSelected(e);
-    });
-    _btnDiscover->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
-        if (!NetworkChangesAllowed()) return;
-        _frame->OnButtonDiscoverClick(e);
-    });
 
     return _propsPanel;
 }
@@ -1359,22 +1419,18 @@ void ControllerListPanel::UpdateControllerProperties() {
 
     _btnFPPConnect->Enable(NetworkChangesAllowed());
     _btnDiscover->Enable(NetworkChangesAllowed());
-    if (_btnAddController != nullptr) {
-        _btnAddController->Enable(NetworkChangesAllowed());
-    }
+    _btnAddController->Enable(NetworkChangesAllowed());
 
     bool haveController = selections.size() == 1 && om->GetController(selections.front()) != nullptr;
     wxSizer* sizer = _propsPanel->GetSizer();
     if (!haveController) {
-        _noSelectionHint->SetLabel(NO_CONTROLLER_HINT);
-        _noSelectionHint->Wrap(std::max(120, _propsPanel->GetClientSize().GetWidth() - 12));
-        _noSelectionHint->InvalidateBestSize();
+        UpdateNoSelectionHint();
         sizer->Show(_noSelectionHint, true);
     } else {
         sizer->Show(_noSelectionHint, false);
     }
     sizer->Show(_propGrid, true);
-    _propsPanel->Layout();
+    _propsPanel->FitInside();
 
     if (!haveController) {
         _adapter.reset();
@@ -1575,7 +1631,7 @@ void ControllerListPanel::UpdateControllerProperties() {
     }
     if (_propsPanel != nullptr) {
         _propsPanel->InvalidateBestSize();
-        _propsPanel->Layout();
+        _propsPanel->FitInside();
     }
 }
 
