@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <wxsmith>
 	<object class="wxDialog" name="FPPConnectDialog">
-		<title>FPP Upload</title>
+		<title>FPP Connect</title>
 		<minsize>800,-1</minsize>
 		<id_arg>0</id_arg>
 		<style>wxCAPTION|wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX</style>
@@ -41,8 +41,8 @@
 									<object class="sizeritem">
 										<object class="wxChoice" name="ID_CHOICE_FILTER" variable="ChoiceFilter" member="yes">
 											<content>
-												<item>Recursive Search</item>
-												<item>Only Current Directory</item>
+												<item>Include Subfolders</item>
+												<item>This Folder Only</item>
 											</content>
 											<selection>0</selection>
 											<handler function="OnChoiceFilterSelect" entry="EVT_CHOICE" />
@@ -84,7 +84,9 @@
 												<border>0</border>
 											</object>
 											<object class="sizeritem">
-												<object class="wxStaticText" name="ID_STATICTEXT4" variable="ShowDirLabel" member="yes" />
+												<object class="wxStaticText" name="ID_STATICTEXT4" variable="ShowDirLabel" member="yes">
+													<style>wxST_ELLIPSIZE_MIDDLE</style>
+												</object>
 												<flag>wxALL|wxEXPAND</flag>
 												<border>5</border>
 												<option>1</option>
@@ -127,7 +129,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxButton" name="ID_BUTTON2" variable="ReDiscover" member="yes">
-							<label>Re-Discover</label>
+							<label>Search Again</label>
 							<handler function="OnFPPReDiscoverClick" entry="EVT_BUTTON" />
 						</object>
 						<flag>wxALL</flag>
@@ -154,7 +156,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxCheckBox" name="ID_CHECKBOX1" variable="KeepWinOpen" member="yes">
-							<label>Keep Open</label>
+							<label>Keep open after upload</label>
 						</object>
 						<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>
 						<border>5</border>

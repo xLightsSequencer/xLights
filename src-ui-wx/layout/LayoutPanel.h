@@ -210,11 +210,12 @@ class LayoutPanel: public wxPanel
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
         int _savedSashPos = -1;
+        bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();
         void ReapplyPaneAttributes();
         void DockPanesOnMissingDisplays();
-        int LeftPanelMinWidth() const; // 18% of splitter width, floor kMinPaneWidth
+        int LeftPanelDefaultWidth() const;
 		wxTreeListCtrl* TreeListViewModels = nullptr;
         wxDataViewModel* TreeListMiewInternalModel = nullptr;
         wxTreeListCtrl* TreeListViewGroups = nullptr;
@@ -519,7 +520,8 @@ class LayoutPanel: public wxPanel
         void ReloadModelList();
         void refreshModelList();
         void refreshObjectList();
-        void resetPropertyGrid();
+        // With nothing selected it shows the background properties, unless told not to.
+        void resetPropertyGrid(bool showBackground = true);
         void updatePropertyGrid();
         void ClearSelectedModelGroup();
 
@@ -651,8 +653,6 @@ class LayoutPanel: public wxPanel
         void PreviewModelFlipH();
         Model *CreateNewModel(const std::string &type) const;
 
-        bool _firstTreeLoadModels = true;
-        bool _firstTreeLoadGroups = true;
         bool m_dragging = false;
         bool _dragUndoTaken = false;
         bool m_creating_bound_rect = false;
@@ -809,6 +809,18 @@ class LayoutPanel: public wxPanel
         };
         TreeChanColumns modelsTreeCols;
         TreeChanColumns groupsTreeCols;
+
+        struct TreeColumnWidths {
+            // in the order the columns were added
+            int wanted[4] = {}; // for the contents, 0 until measured
+            int given[4] = {};  // the part of it the list has room for, 0 until set
+            int last = 0;       // the last visible column, which the control stretches
+        };
+        TreeColumnWidths modelsTreeWidths;
+        TreeColumnWidths groupsTreeWidths;
+        TreeColumnWidths& TreeWidths(const wxTreeListCtrl* tree) { return tree == TreeListViewGroups ? groupsTreeWidths : modelsTreeWidths; }
+        void MeasureTreeColumns(wxTreeListCtrl* tree);
+        void FitTreeColumns(wxTreeListCtrl* tree);
 
         ModelPreview *modelPreview = nullptr;
         wxImage *background = nullptr;

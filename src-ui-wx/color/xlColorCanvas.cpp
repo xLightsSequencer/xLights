@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "xlColorCanvas.h"
+#include "shared/utils/wxUtilities.h"
 #include <algorithm>
 #include <cmath>
 
@@ -413,7 +414,7 @@ void xlColorCanvas::DrawWheel(xlGraphicsContext* ctx) {
         background->Finalize(false, true);
     }
 
-    static const xlColor BG(48, 48, 48);
+    const xlColor BG = wxColourToXlColor(GetParent()->GetBackgroundColour());
     uint32_t idx = 0;
 
     for (int col = 0; col <= iXrange; col++) {

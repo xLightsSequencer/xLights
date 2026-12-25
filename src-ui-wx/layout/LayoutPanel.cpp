@@ -158,6 +158,7 @@ static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
 static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
+static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -167,8 +168,6 @@ static inline handles::Modifier ModsFromEvent(const wxKeyboardState& event) {
     if (event.ControlDown()) mods = mods | handles::Modifier::Control;
     return mods;
 }
-// Left-panel target width is computed dynamically in UpdateLayoutSplitter() as
-// 18% of the splitter width (floor kMinPaneWidth) so it scales with screen resolution.
 
 // Custom AUI dock art to draw a modern, clean, subtle gripper instead of cluttered dots.
 class LayoutDockArt : public wxAuiDefaultDockArt {
@@ -895,7 +894,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     comparator.SetFrame(xlights);
     TreeListViewModels->SetItemComparator(&comparator);
-    InstallTreeListColumnVisibility(TreeListViewModels, "LayoutModelListColsHidden");
+    InstallTreeListColumnVisibility(TreeListViewModels, "LayoutModelListColsHidden", {}, [this] { MeasureTreeColumns(TreeListViewModels); });
 
     wxFlexGridSizer* FlexGridSizerGroups = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizerGroups->AddGrowableCol(0);
@@ -931,7 +930,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     groups_panel_holder->SetSizer(groupsSizer);
     groupsSizer->SetSizeHints(groups_panel_holder);
     TreeListViewGroups->SetItemComparator(&comparator);
-    InstallTreeListColumnVisibility(TreeListViewGroups, "LayoutGroupListColsHidden");
+    InstallTreeListColumnVisibility(TreeListViewGroups, "LayoutGroupListColsHidden", {}, [this] { MeasureTreeColumns(TreeListViewGroups); });
 
     ModelSplitter->ReplaceWindow(SecondPanel, propertyEditor);
     SecondPanel->Destroy();
@@ -1048,10 +1047,25 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         if (objPage >= 0) Notebook_Objects->RemovePage(objPage);
     }
 
+    // Whatever size the window gets, the preview takes the difference.
+    SplitterWindow2->SetSashGravity(0.0);
     if (sp != -1) {
-        SplitterWindow2->SetSashGravity(0.0);
         SplitterWindow2->SetSashPosition(sp);
+    } else {
+        _defaultSash = true;
     }
+    // The splitter has no real size yet, so the default is applied as it gets one.
+    SplitterWindow2->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (_defaultSash && SplitterWindow2->IsSplit()) {
+            SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth(), false);
+        }
+    });
+    // Only sent while the user drags the sash.
+    SplitterWindow2->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, [this](wxSplitterEvent& event) {
+        event.Skip();
+        _defaultSash = false;
+    });
     // Replace ModelSplitter with an AUI-managed container.
     wxSizer* lps = LeftPanel->GetSizer();
 
@@ -1102,7 +1116,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
     FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
-    int listHeight = (msp > 0) ? msp : kListHeightFallback;
+    int listHeight = (msp > 0) ? msp : FromDIP(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
         .Caption("")
@@ -1183,16 +1197,6 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     PreviewGLPanel->Layout();
 
     UpdateDirectoriesFooter();
-
-    TreeListViewModels->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewModels->SetColumnWidth(1, TreeListViewModels->WidthFor(CHNUMWIDTH));
-    TreeListViewModels->SetColumnWidth(2, TreeListViewModels->WidthFor(CHNUMWIDTH));
-    TreeListViewModels->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewGroups->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewGroups->SetColumnWidth(1, TreeListViewGroups->WidthFor(CHNUMWIDTH));
-    TreeListViewGroups->SetColumnWidth(2, TreeListViewGroups->WidthFor(CHNUMWIDTH));
-    TreeListViewGroups->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-
 }
 
 wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols)
@@ -1275,7 +1279,26 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
     tree->SetSortColumn(sortcol, sortasc);
     tree->GetDataView()->Bind(wxEVT_DATAVIEW_COLUMN_REORDERED, [this, tree, colOrderKey](wxDataViewEvent&) {
         SaveTreeListColumns(tree, colOrderKey);
+        // On Windows the columns only move after this event.
+        CallAfter([this, tree] { MeasureTreeColumns(tree); });
     });
+    // At startup the show is loaded before the list has its real width.
+    tree->Bind(wxEVT_SIZE, [this, tree](wxSizeEvent& event) {
+        event.Skip();
+        FitTreeColumns(tree);
+    });
+#ifdef wxHAS_GENERIC_DATAVIEWCTRL
+    // Only the generic control (Windows) scales its column widths itself.
+    tree->Bind(wxEVT_DPI_CHANGED, [this, tree](wxDPIChangedEvent& event) {
+        event.Skip();
+        TreeColumnWidths& widths = TreeWidths(tree);
+        for (int col = 0; col < 4; col++) {
+            widths.wanted[col] = event.ScaleX(widths.wanted[col]);
+            widths.given[col] = event.ScaleX(widths.given[col]);
+        }
+        FitTreeColumns(tree);
+    });
+#endif
 
     return tree;
 }
@@ -1899,7 +1922,7 @@ void LayoutPanel::ClearSelectedModelGroup()
     if (model_grp_panel != nullptr) model_grp_panel->UpdatePanel("");
 }
 
-void LayoutPanel::resetPropertyGrid() {
+void LayoutPanel::resetPropertyGrid(bool showBackground) {
     spdlog::debug("        resetPropertyGrid.");
 
     // On the Controllers page the equivalent refresh is the controller pane -
@@ -1908,6 +1931,11 @@ void LayoutPanel::resetPropertyGrid() {
         if (controllers_panel != nullptr) {
             controllers_panel->UpdateControllerProperties();
         }
+        return;
+    }
+
+    if (selectedBaseObject == nullptr && showBackground) {
+        showBackgroundProperties();
         return;
     }
 
@@ -2002,12 +2030,25 @@ std::string LayoutPanel::TreeModelName(const Model* model, bool fullname)
     }
 }
 
+// By the order they were added in: on macOS the index of a column changes when
+// it is moved.
+static wxDataViewColumn* GetTreeColumn(wxTreeListCtrl* tree, int col) {
+    wxDataViewCtrl* view = tree->GetDataView();
+    unsigned int i = 0;
+    while (i + 1 < view->GetColumnCount() && view->GetColumn(i)->GetModelColumn() != (unsigned int)col) {
+        i++;
+    }
+    return view->GetColumn(i);
+}
+
 void LayoutPanel::FreezeTreeListView(wxTreeListCtrl* tree, wxDataViewModel* internalModel, TreeSortState& sortState) {
     tree->Freeze();
 
     //turn off the column width auto-resize.  Makes it REALLY slow to populate the tree
-    tree->SetColumnWidth(0, tree->GetColumnWidth(0));
-    tree->SetColumnWidth(3, tree->GetColumnWidth(3));
+    for (int col : { 0, (tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols).contConn }) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        column->SetWidth(column->GetWidth());
+    }
     sortState.sorted = tree->GetSortColumn(&sortState.col, &sortState.ascending);
 
     //turn off the sorting as that is ALSO really slow
@@ -2025,31 +2066,112 @@ void LayoutPanel::FreezeTreeListView(wxTreeListCtrl* tree, wxDataViewModel* inte
 #endif
 }
 
+#ifdef __WXOSX__
+static constexpr int kTreeColumnGap = 17; // NSTableView's spacing, not part of the column width
+#else
+static constexpr int kTreeColumnGap = 0;
+#endif
+static constexpr int kTreeNameMinWidth = 150; // DIP
+
+// Not the client size of the inner control, which changes with its scrollbar.
+static int GetTreeRoom(wxTreeListCtrl* tree) {
+    return tree->GetClientSize().GetWidth() - tree->GetDataView()->GetWindowBorderSize().GetWidth() -
+           wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, tree);
+}
+
+void LayoutPanel::MeasureTreeColumns(wxTreeListCtrl* tree) {
+    const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
+    TreeColumnWidths& widths = TreeWidths(tree);
+
+    int last = 0;
+    int lastPosition = -1;
+    for (int col = 0; col < 4; col++) {
+        const wxDataViewColumn* column = GetTreeColumn(tree, col);
+        const int position = tree->GetDataView()->GetColumnPosition(column);
+        if (!column->IsHidden() && position > lastPosition) {
+            lastPosition = position;
+            last = col;
+        }
+    }
+
+    for (int col = 0; col < 4; col++) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        const bool channel = col == cols.startChan || col == cols.endChan;
+        if (channel && widths.given[col] != 0 && column->GetWidth() != widths.given[col] && col != last && col != widths.last) {
+            continue; // set by the user
+        }
+        int width = 0;
+#ifndef __WXGTK__ // where it does nothing
+        column->SetWidth(wxCOL_WIDTH_AUTOSIZE);
+        width = column->GetWidth();
+#endif
+        if (width < 20) {
+            width = col == 0 ? tree->FromDIP(300) : tree->WidthFor(channel ? CHNUMWIDTH : CONTCONNCOLNAME) + tree->FromDIP(10);
+        }
+#ifdef __WXOSX__
+        if (col == 0) {
+            // The automatic width leaves out the gap beside the icon and the sort
+            // arrow, which shortens the longest name, or the heading of an empty list.
+            width += tree->FromDIP(24);
+        }
+#endif
+        column->SetWidth(width); // a hidden column would stay automatic, which is slow to fill
+        widths.wanted[col] = width;
+        widths.given[col] = 0;
+    }
+    widths.last = last;
+    FitTreeColumns(tree);
+}
+
+void LayoutPanel::FitTreeColumns(wxTreeListCtrl* tree) {
+    const int conn = (tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols).contConn;
+    TreeColumnWidths& widths = TreeWidths(tree);
+    if (widths.wanted[0] == 0) {
+        return;
+    }
+
+    // The channel columns stay in sight beside the names, at least in a list of the
+    // default width (less borders and scrollbar). The controller connection may be out
+    // of sight if it is last.
+    int sharing = 0;
+    for (int col = 1; col < 4; col++) {
+        if (!GetTreeColumn(tree, col)->IsHidden() && !(col == conn && col == widths.last)) {
+            sharing++;
+        }
+    }
+    int room = std::max(GetTreeRoom(tree), tree->FromDIP(kDefaultLeftPanelWidth - 40));
+    const int limit = (room - tree->FromDIP(kTreeNameMinWidth) - (sharing + 1) * kTreeColumnGap) / std::max(1, sharing);
+
+    room = GetTreeRoom(tree) - kTreeColumnGap;
+    for (int col = 1; col < 4; col++) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        if (column->IsHidden()) {
+            continue;
+        }
+        int width = column->GetWidth(); // 0 on GTK until it is first shown
+        if (col == widths.last || widths.given[col] == 0 || width == 0 || width == widths.given[col]) {
+            width = col == conn && col == widths.last ? widths.wanted[col] : std::min(widths.wanted[col], limit);
+            if (width != widths.given[col]) {
+                widths.given[col] = width;
+                column->SetWidth(width);
+            }
+        }
+        room -= width + kTreeColumnGap;
+    }
+    if (widths.last == conn) {
+        // Names of up to 200 go before the controller connection.
+        room = std::max(room, std::min(room + widths.given[conn] + kTreeColumnGap, tree->FromDIP(200)));
+    }
+    const int minWidth = std::min(widths.wanted[0], tree->FromDIP(kTreeNameMinWidth));
+    GetTreeColumn(tree, 0)->SetWidth(std::clamp(room, minWidth, widths.wanted[0]));
+}
+
 void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const std::list<wxTreeListItem> &toExpand, const TreeSortState& sortState) {
 #ifdef __WXOSX__
     // re-associate the model
     tree->GetDataView()->AssociateModel(internalModel);
 #endif
 
-    // Only set the column sizes the very first time we load it
-    bool& firstLoad = (tree == TreeListViewGroups) ? _firstTreeLoadGroups : _firstTreeLoadModels;
-    if (firstLoad) {
-        firstLoad = false;
-
-        tree->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
-        int width = tree->GetColumnWidth(1);
-        if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
-        }
-        tree->SetColumnWidth(1, width);
-
-        tree->SetColumnWidth(2, wxCOL_WIDTH_AUTOSIZE);
-        width = tree->GetColumnWidth(2);
-        if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
-        }
-        tree->SetColumnWidth(2, width);
-    }
     //turn the sorting back on
     tree->SetItemComparator(&comparator);
     if (sortState.sorted) {
@@ -2068,28 +2190,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
     tree->Thaw();
     tree->Refresh();
 
-    tree->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    {
-        int w = tree->GetColumnWidth(0);
-        if (w < 20) {
-            w = tree->GetClientSize().GetWidth() / 3;
-        }
-        if (w < 20) {
-            w = 150;
-        }
-        tree->SetColumnWidth(0, w);
-    }
-    tree->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-    {
-        int w = tree->GetColumnWidth(3);
-        if (w < 20) {
-            w = tree->WidthFor(CONTCONNCOLNAME);
-        }
-        if (w < 20) {
-            w = 100;
-        }
-        tree->SetColumnWidth(3, w);
-    }
+    MeasureTreeColumns(tree);
 }
 
 void LayoutPanel::SetTreeListViewItemText(wxTreeListCtrl* tree, wxTreeListItem &item, int col, const wxString &txt) {
@@ -4020,7 +4121,7 @@ void LayoutPanel::AddSelectedToExistingGroups() {
     // Filterable picker - group lists get long. Groups you have already ticked
     // stay visible when you change the filter, so you can search, tick, search
     // again and tick more without losing your earlier choices.
-    CheckboxSelectDialog dlg(this, _("Select existing groups to add selections to"), choices);
+    CheckboxSelectDialog dlg(this, _("Add to Groups"), choices, wxArrayString(), _("Add the selected models to these groups:"));
     OptimiseDialogPosition(&dlg);
 
     std::string selectgroupName;
@@ -4085,7 +4186,8 @@ void LayoutPanel::RemoveSelectedFromExistingGroups() {
                 choices.Add(it);
             }
             // Same filterable picker as the add-to-groups path above.
-            CheckboxSelectDialog dlg(this, _("Select groups to remove model from"), choices);
+            CheckboxSelectDialog dlg(this, _("Remove from Groups"), choices, wxArrayString(),
+                                     wxString::Format(_("Remove \"%s\" from these groups:"), wxString(selectedModel)));
             OptimiseDialogPosition(&dlg);
 
             bool reload = false;
@@ -10559,6 +10661,10 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         //event during creation
         return;
     }
+    if (_defaultSash) {
+        // moved by a window that got smaller, not by the user
+        return;
+    }
     auto* config = GetXLightsConfig();
     config->Write("LayoutMainSplitterSash", event.GetSashPosition());
 }
@@ -13462,7 +13568,7 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     UpdateLayoutSplitter();
     if (setModelListHeight) {
         int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-        if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+        if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
         layout_mgr->GetPane("ModelList").BestSize(-1, halfHeight);
     }
     layout_mgr->Update();
@@ -13523,7 +13629,7 @@ void LayoutPanel::ResetToDefaults() {
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
     int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13567,18 +13673,20 @@ void LayoutPanel::ResetToDefaults() {
         .MinSize(0, kPaneMinHeight));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
-    // Also discard any saved sash position so the default 18% width is used on the
+    // Also discard any saved sash position so the default width is used on the
     // next float/dock cycle (UpdateLayoutSplitter reads _savedSashPos).
     _savedSashPos = -1;
     UpdateLayoutSplitter();
     layout_mgr->Update();
 
-    // Reset the vertical sash to the default 18% position with proportional
-    // gravity (same behaviour as first launch with no saved config).
-    int targetW = LeftPanelMinWidth();
-    SplitterWindow2->SetSashGravity(0.5);
-    SplitterWindow2->SetSashPosition(targetW);
+    // The same width as on a first launch with no saved config.
+    _defaultSash = true;
+    SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
     SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+    for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
+        TreeWidths(tree) = {};
+        MeasureTreeColumns(tree);
+    }
 
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
@@ -13691,9 +13799,13 @@ wxString LayoutPanel::GetLayoutPerspective() {
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     if (layout_mgr == nullptr || perspective.empty()) return;
 
+    // The title names what the pane shows now, not what it showed when the
+    // perspective was saved.
+    const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
     if (!layout_mgr->LoadPerspective(perspective, false)) {
         return;
     }
+    layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);
     _savedFloatingPerspective.clear();
     ReapplyPaneAttributes();
     DockPanesOnMissingDisplays();
@@ -13745,10 +13857,10 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
-int LayoutPanel::LeftPanelMinWidth() const
+int LayoutPanel::LeftPanelDefaultWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(totalW * 18 / 100, kMinPaneWidth);
+    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), kMinPaneWidth);
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13777,11 +13889,11 @@ void LayoutPanel::UpdateLayoutSplitter() {
             if (modelPreview) modelPreview->Refresh();
         }
     } else {
-        // Target width: 18% of splitter width, floor kMinPaneWidth.  This is where the
+        // Target width: LeftPanelDefaultWidth().  This is where the
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelMinWidth();
+        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
@@ -14239,7 +14351,7 @@ void LayoutPanel::HandleSelectionChanged() {
     ActiveModelTree()->GetSelections(selectedItems);
 
     UnSelectAllModels(false);
-    resetPropertyGrid();
+    resetPropertyGrid(false); // filled for the new selection below
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::HandleSelectionChanged after reset of property grid {}ms", sw.Time());

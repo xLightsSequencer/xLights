@@ -251,7 +251,7 @@ wxDECLARE_EVENT(EVT_TIPOFDAY_READY, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SET_EFFECT_DURATION, wxCommandEvent);
 
 static const wxString xlights_base_name       = "xLights";
-static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled)|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
+static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
 static const wxString strSequenceSaveAsFileTypes = "xLights Sequences(*.xsq)|*.xsq|Old xLights Sequences(*.xml)|*.xml";
 
 #define PRESET_MODEL_NAME "PRESET_Matrix_XYZZY"
@@ -1999,6 +1999,8 @@ public:
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // Set once an arrangement was applied to the Sequencer tab for this show.
+    bool _sequencerArranged = false;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2373,6 +2375,8 @@ private:
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
+    wxString DefaultSequencerPerspective() const;
+    void LoadDefaultSequencerPerspective();
     wxString BuildPerspectiveSettings();
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();

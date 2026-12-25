@@ -10,15 +10,12 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(SeqExportDialog)
-#include <wx/button.h>
 #include <wx/dialog.h>
-#include <wx/listbox.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
-//*)
 
 #include <string>
+
+class wxButton;
+class wxListBox;
 
 class SeqExportDialog: public wxDialog
 {
@@ -31,8 +28,7 @@ class SeqExportDialog: public wxDialog
 
 public:
 
-    SeqExportDialog(wxWindow* parent, const std::string& model, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-    virtual ~SeqExportDialog();
+    SeqExportDialog(wxWindow* parent, const std::string& model);
     void ModelExportTypes(bool noVideo, bool isGroup = false);
     void SetExportType(bool selectedEffects, bool render);
 
@@ -42,30 +38,10 @@ public:
     // the dialog returns wxID_OK.
     const std::string& GetExportFilename() const { return _filename; }
 
-    //(*Declarations(SeqExportDialog)
-    wxButton* ButtonCancel;
     wxButton* ButtonOk;
     wxListBox* ListBoxFormat;
-    wxStaticText* StaticText1;
-    //*)
-
-protected:
-
-    //(*Identifiers(SeqExportDialog)
-    static const long ID_STATICTEXT1;
-    static const long ID_LISTBOX1;
-    static const long ID_BUTTON2;
-    static const long ID_BUTTON3;
-    //*)
 
 private:
 
-    //(*Handlers(SeqExportDialog)
-    void OnListBoxFormatSelect(wxCommandEvent& event);
-    void OnListBoxFormatDClick(wxCommandEvent& event);
     void OnButtonOkClick(wxCommandEvent& event);
-    void OnButtonCancelClick(wxCommandEvent& event);
-    //*)
-
-    DECLARE_EVENT_TABLE()
 };

@@ -10,25 +10,30 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-#include <wx/checkbox.h>
+#include <wx/arrstr.h>
 #include <wx/dialog.h>
-#include <wx/listbox.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
 
 #include <string>
 #include <vector>
 
+class wxCheckBox;
+class wxListBox;
+class wxTextCtrl;
+
 class SelectModelDialog : public wxDialog
 {
 public:
-    SelectModelDialog(wxWindow* parent, const std::vector<std::string>& modelNames);
+    SelectModelDialog(wxWindow* parent, const std::vector<std::string>& modelNames, const std::string& missingName);
     virtual ~SelectModelDialog() = default;
 
     std::string GetSelectedModel() const;
     bool ShouldAddAlias() const;
 
 private:
+    void ShowModels();
+
+    wxArrayString _modelNames;
+    wxTextCtrl* TextCtrlSearch = nullptr;
     wxListBox* ListBoxModels = nullptr;
     wxCheckBox* CheckBoxAddAlias = nullptr;
 };

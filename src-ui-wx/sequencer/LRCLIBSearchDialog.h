@@ -59,8 +59,6 @@ private:
     void OnSearchTextEnter(wxCommandEvent& event);
     void OnResultSelected(wxListEvent& event);
     void OnResultActivated(wxListEvent& event);
-    void OnOKClick(wxCommandEvent& event);
-    void OnCancelClick(wxCommandEvent& event);
 
     void DoSearch();
     void UpdatePreview();
@@ -72,7 +70,6 @@ private:
     wxTextCtrl* m_previewText = nullptr;
     wxStaticText* m_statusText = nullptr;
     wxButton* m_okButton = nullptr;
-    wxButton* m_cancelButton = nullptr;
 
     std::vector<LRCLIBResult> m_results;
     int m_selectedIndex = -1;
@@ -80,8 +77,6 @@ private:
     static const long ID_SEARCH_TEXT;
     static const long ID_SEARCH_BUTTON;
     static const long ID_RESULTS_LIST;
-    static const long ID_OK_BUTTON;
-    static const long ID_CANCEL_BUTTON;
 
     DECLARE_EVENT_TABLE()
 };
