@@ -10,7 +10,6 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(ValueCurveDialog)
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
@@ -19,12 +18,13 @@
 #include <wx/slider.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
-//*)
 
 #include "shared/utils/xlCustomControl.h"
 #include "render/ValueCurve.h"
 #include <wx/dir.h>
+#include <vector>
 
+class CurvePresetList;
 class Element;
 class wxAutoBufferedPaintDC;
 
@@ -34,6 +34,7 @@ public:
     ValueCurvePanel(wxWindow* parent, Element* timingElement, int start, int end, wxWindowID id, const wxPoint &pos = wxDefaultPosition,
         const wxSize &size = wxDefaultSize, long style = 0);
     virtual ~ValueCurvePanel() {};
+    virtual bool AcceptsFocusFromKeyboard() const override { return false; }
     virtual void SetValue(const std::string &val) override {};
     void SetValue(ValueCurve* vc) { _vc = vc; }
     void SetType(std::string type) { _type = type; }
@@ -45,6 +46,7 @@ public:
     void ClearUndo() { _undo.clear(); }
     bool IsDirty() const { return _undo.size() > 0; }
     bool HasSelected() const { return _grabbedPoint != -1; }
+    bool CanEditPoints() const;
     float ToReal(float y);
     float ToNormalised(float y);
 
@@ -83,7 +85,16 @@ class ValueCurveDialog: public wxDialog
     ValueCurve* _vc;
     ValueCurve _backup;
     bool _slideridd;
+    wxString _help;
+    std::vector<wxWindow*> _timingRow;
+    std::vector<wxWindow*> _filterRows;
     void ValidateWindow();
+    void UpdateReverseAndFlip();
+    void UpdateHelp();
+    void FitContents();
+    void SelectAudioTrack();
+    void LoadCurve(const wxString& filename);
+    void LoadPreset(const wxString& filename);
     void SetParameter(int p, float v);
     void SetParameter100(int p, float v);
     ValueCurvePanel* _vcp;
@@ -99,14 +110,11 @@ class ValueCurveDialog: public wxDialog
 
     public:
 
-		ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slideridd, SequenceElements* sequenceElements, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~ValueCurveDialog();
+		ValueCurveDialog(wxWindow* parent, ValueCurve* vc, bool slideridd, SequenceElements* sequenceElements, wxWindowID id=wxID_ANY);
         bool DidExport() const { return _exported; }
 
-		//(*Declarations(ValueCurveDialog)
 		wxButton* ButtonExport;
 		wxButton* ButtonLoad;
-		wxButton* Button_Cancel;
 		wxButton* Button_Flip;
 		wxButton* Button_Ok;
 		wxButton* Button_Reverse;
@@ -114,21 +122,19 @@ class ValueCurveDialog: public wxDialog
 		wxCheckBox* CheckBox_WrapValues;
 		wxChoice* Choice1;
 		wxChoice* Choice_TimingTrack;
-		wxFlexGridSizer* PresetSizer;
+		CurvePresetList* PresetList;
 		wxSlider* Slider_Parameter1;
 		wxSlider* Slider_Parameter2;
 		wxSlider* Slider_Parameter3;
 		wxSlider* Slider_Parameter4;
 		wxSlider* Slider_TimeOffset;
-		wxStaticText* StaticText1;
-		wxStaticText* StaticText2;
-		wxStaticText* StaticText3;
-		wxStaticText* StaticText4;
 		wxStaticText* StaticText_BottomValue;
+		wxStaticText* StaticText_Help;
 		wxStaticText* StaticText_P1;
 		wxStaticText* StaticText_P2;
 		wxStaticText* StaticText_P3;
 		wxStaticText* StaticText_P4;
+		wxStaticText* StaticText_TimingHelp;
 		wxStaticText* StaticText_TopValue;
 		wxTextCtrl* TextCtrl_FilterLabel;
 		wxTextCtrl* TextCtrl_Parameter1;
@@ -136,54 +142,34 @@ class ValueCurveDialog: public wxDialog
 		wxTextCtrl* TextCtrl_Parameter3;
 		wxTextCtrl* TextCtrl_Parameter4;
 		wxTextCtrl* TextCtrl_TimeOffset;
-		//*)
-
-        // Audio track choice (outside wxSmith guard)
         wxStaticText* StaticText_AudioTrack = nullptr;
         wxChoice* Choice_AudioTrack = nullptr;
 
 	protected:
 
-		//(*Identifiers(ValueCurveDialog)
-		static const long ID_STATICTEXT3;
-		static const long ID_STATICTEXT7;
-		static const long ID_STATICTEXT4;
 		static const long ID_CHOICE1;
-		static const long ID_STATICTEXT1;
 		static const long ID_SLIDER_Parameter1;
 		static const long IDD_TEXTCTRL_Parameter1;
-		static const long ID_STATICTEXT2;
 		static const long ID_SLIDER_Parameter2;
 		static const long IDD_TEXTCTRL_Parameter2;
-		static const long ID_STATICTEXT5;
 		static const long ID_SLIDER_Parameter3;
 		static const long IDD_TEXTCTRL_Parameter3;
-		static const long ID_STATICTEXT6;
 		static const long ID_SLIDER_Parameter4;
 		static const long IDD_TEXTCTRL_Parameter4;
 		static const long ID_CHECKBOX_WrapValues;
 		static const long ID_BUTTON5;
 		static const long ID_BUTTON6;
-		static const long ID_STATICTEXT8;
 		static const long ID_SLIDER1;
 		static const long ID_TEXTCTRL1;
-		static const long ID_STATICTEXT9;
 		static const long ID_CHOICE2;
-		static const long ID_STATICTEXT10;
 		static const long ID_TEXTCTRL2;
 		static const long ID_CHECKBOX1;
 		static const long ID_BUTTON3;
 		static const long ID_BUTTON4;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
-
-        // Audio track ID (outside wxSmith guard)
         static const long ID_CHOICE_AudioTrack;
 
 	private:
 
-		//(*Handlers(ValueCurveDialog)
 		void OnButton_OkClick(wxCommandEvent& event);
 		void OnButton_CancelClick(wxCommandEvent& event);
 		void OnChoice1Select(wxCommandEvent& event);
@@ -197,10 +183,8 @@ class ValueCurveDialog: public wxDialog
 		void OnSlider_Parameter4CmdSliderUpdated(wxScrollEvent& event);
 		void OnTextCtrl_Parameter4Text(wxCommandEvent& event);
 		void OnCheckBox_WrapValuesClick(wxCommandEvent& event);
-		void OnResize(wxSizeEvent& event);
 		void OnButtonLoadClick(wxCommandEvent& event);
 		void OnButtonExportClick(wxCommandEvent& event);
-		void OnButtonPresetClick(wxCommandEvent& event);
 		void OnButton_ReverseClick(wxCommandEvent& event);
 		void OnSlider_TimeOffsetCmdSliderUpdated(wxScrollEvent& event);
 		void OnTextCtrl_TimeOffsetText(wxCommandEvent& event);
@@ -208,7 +192,6 @@ class ValueCurveDialog: public wxDialog
 		void OnChoice_TimingTrackSelect(wxCommandEvent& event);
 		void OnTextCtrl_FilterLabelText(wxCommandEvent& event);
 		void OnCheckBox_FilterLabelRegexClick(wxCommandEvent& event);
-		//*)
 
 		DECLARE_EVENT_TABLE()
 };

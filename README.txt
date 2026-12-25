@@ -32,6 +32,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
+                                 windows are clearer: they say how to use them, show only the settings that apply, and fit
+                                 small and high resolution screens
+    -bug (ryanbuzzanca)          Color Curve: Escape, Enter and Tab did nothing, a new color stop was always black,
+                                 undoing a drag turned the color black, and Blend Mode did not follow a loaded curve
+    -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded curve did
+                                 not show its timing track, label filter or audio track, and Reverse and Flip stayed on
+                                 when Cycles of a Custom curve went above 1
+    -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
+                                 picked when the new color was left alone
+    -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
+    -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
+                                 failed
 
 
 2026.24  December 24, 2026
