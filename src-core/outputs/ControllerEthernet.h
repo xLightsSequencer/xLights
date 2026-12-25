@@ -42,6 +42,8 @@ protected:
     bool _expanded = false;
     bool _universePerString = false;
     std::future<Output::PINGSTATE> _asyncPing;
+
+    void PassForceLocalIPs(Output* output) const;
 #pragma endregion
 
 public:
@@ -106,7 +108,7 @@ public:
     void SetForceSizes(bool force) { if (_forceSizes != force) { _forceSizes = force; _dirty = true; } }
 
     // Output list manipulation for adapters
-    void AppendOutput(Output* output) { _outputs.push_back(output); }
+    void AppendOutput(Output* output);
     void ClearOutputs() {
         while (_outputs.size()) {
             delete _outputs.back();

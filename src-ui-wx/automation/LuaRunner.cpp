@@ -89,7 +89,7 @@ std::list<std::string> LuaRunner::PromptMultiSelection(sol::object const& items,
     wxArrayString itemList = getArrayString(items);
 
     // pre-select all items
-    CheckboxSelectDialog dlg(_frame, message, itemList, itemList);
+    CheckboxSelectDialog dlg(_frame, _("Select Items"), itemList, itemList, message);
 
     std::list<std::string> result;
     if (dlg.ShowModal() == wxID_OK) {
