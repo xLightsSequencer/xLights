@@ -17,56 +17,74 @@
 
 #include <wx/sizer.h>
 #include <wx/button.h>
+#include <wx/settings.h>
+#include <wx/stattext.h>
 #include <wx/textdlg.h>
 #include <wx/msgdlg.h>
+
+#include <algorithm>
 
 enum {
     ID_SYMBOL_LIST = wxID_HIGHEST + 1,
     ID_DELETE_BUTTON,
-    ID_RENAME_BUTTON,
-    ID_CLOSE_BUTTON
+    ID_RENAME_BUTTON
 };
 
 BEGIN_EVENT_TABLE(EffectSymbolDialog, wxDialog)
     EVT_BUTTON(ID_DELETE_BUTTON, EffectSymbolDialog::OnDeleteClick)
     EVT_BUTTON(ID_RENAME_BUTTON, EffectSymbolDialog::OnRenameClick)
-    EVT_BUTTON(ID_CLOSE_BUTTON, EffectSymbolDialog::OnCloseClick)
+    EVT_LIST_ITEM_ACTIVATED(ID_SYMBOL_LIST, EffectSymbolDialog::OnSymbolActivated)
     EVT_LIST_ITEM_SELECTED(ID_SYMBOL_LIST, EffectSymbolDialog::OnSymbolSelected)
     EVT_LIST_ITEM_DESELECTED(ID_SYMBOL_LIST, EffectSymbolDialog::OnSymbolDeselected)
 END_EVENT_TABLE()
 
 EffectSymbolDialog::EffectSymbolDialog(wxWindow* parent, SequenceElements* sequenceElements)
-    : wxDialog(parent, wxID_ANY, "Effect Symbol Library", wxDefaultPosition, wxSize(500, 400),
+    : wxDialog(parent, wxID_ANY, "Effect Symbol Library", wxDefaultPosition, wxDefaultSize,
                wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
     , m_sequenceElements(sequenceElements)
 {
+    const int margin = FromDIP(12);
     wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
 
-    // Create list control
-    m_symbolList = new wxListCtrl(this, ID_SYMBOL_LIST, wxDefaultPosition, wxDefaultSize,
-                                   wxLC_REPORT | wxLC_SINGLE_SEL);
-    m_symbolList->InsertColumn(0, "Symbol Name", wxLIST_FORMAT_LEFT, 180);
-    m_symbolList->InsertColumn(1, "Effect Type", wxLIST_FORMAT_LEFT, 120);
-    m_symbolList->InsertColumn(2, "Linked Effects", wxLIST_FORMAT_CENTER, 100);
+    auto* help = new wxStaticText(this, wxID_ANY,
+                                  "Effects linked to a symbol all change together. To make a symbol, right-click an effect "
+                                  "in the sequencer and choose Create Symbol from Effect.");
+    help->Wrap(FromDIP(476));
+    mainSizer->Add(help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
-    mainSizer->Add(m_symbolList, 1, wxEXPAND | wxALL, 10);
+    // Create list control
+    m_symbolList = new wxListCtrl(this, ID_SYMBOL_LIST, wxDefaultPosition, FromDIP(wxSize(400, 140)),
+                                  wxLC_REPORT | wxLC_SINGLE_SEL);
+    m_symbolList->InsertColumn(0, "Symbol Name", wxLIST_FORMAT_LEFT, FromDIP(180));
+    m_symbolList->InsertColumn(1, "Effect Type", wxLIST_FORMAT_LEFT, FromDIP(120));
+    m_symbolList->InsertColumn(2, "Linked Effects", wxLIST_FORMAT_CENTER, FromDIP(110));
+    m_symbolList->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        SizeColumns();
+        event.Skip();
+    });
+
+    mainSizer->Add(m_symbolList, 1, wxEXPAND | wxALL, margin);
 
     // Button sizer
     wxBoxSizer* buttonSizer = new wxBoxSizer(wxHORIZONTAL);
 
+    m_renameButton = new wxButton(this, ID_RENAME_BUTTON, "Rename...");
     m_deleteButton = new wxButton(this, ID_DELETE_BUTTON, "Delete");
-    m_renameButton = new wxButton(this, ID_RENAME_BUTTON, "Rename");
-    m_closeButton = new wxButton(this, ID_CLOSE_BUTTON, "Close");
+    auto* closeButton = new wxButton(this, wxID_CLOSE);
+    closeButton->SetDefault();
+    SetEscapeId(wxID_CLOSE);
 
-    buttonSizer->Add(m_deleteButton, 0, wxRIGHT, 5);
-    buttonSizer->Add(m_renameButton, 0, wxRIGHT, 5);
+    buttonSizer->Add(m_renameButton, 0, wxRIGHT, FromDIP(5));
+    buttonSizer->Add(m_deleteButton, 0, wxRIGHT, margin);
     buttonSizer->AddStretchSpacer();
-    buttonSizer->Add(m_closeButton, 0);
+    buttonSizer->Add(closeButton, 0);
 
-    mainSizer->Add(buttonSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 10);
+    mainSizer->Add(buttonSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
 
-    SetSizer(mainSizer);
-    mainSizer->SetSizeHints(this);
+    SetSizerAndFit(mainSizer);
+    wxSize start = FromDIP(wxSize(500, 400));
+    start.IncTo(GetSize());
+    SetSize(start);
 
     PopulateSymbolList();
     UpdateButtonStates();
@@ -76,6 +94,13 @@ EffectSymbolDialog::EffectSymbolDialog(wxWindow* parent, SequenceElements* seque
 
 EffectSymbolDialog::~EffectSymbolDialog()
 {
+}
+
+void EffectSymbolDialog::SizeColumns()
+{
+    const int others = m_symbolList->GetColumnWidth(1) + m_symbolList->GetColumnWidth(2);
+    const int width = m_symbolList->GetSize().x - others - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) - FromDIP(6);
+    m_symbolList->SetColumnWidth(0, std::max(width, FromDIP(120)));
 }
 
 void EffectSymbolDialog::PopulateSymbolList()
@@ -126,17 +151,16 @@ void EffectSymbolDialog::OnDeleteClick(wxCommandEvent& event)
     wxString message;
     if (linkedCount > 0) {
         message = wxString::Format(
-            "Are you sure you want to delete the symbol '%s'?\n\n"
-            "This symbol has %zu linked effect(s). These effects will be "
-            "converted to regular effects with their current settings preserved.",
+            linkedCount == 1 ? "Delete the symbol '%s'?\n\nIts %zu linked effect keeps its current settings and becomes an ordinary effect."
+                             : "Delete the symbol '%s'?\n\nIts %zu linked effects keep their current settings and become ordinary effects.",
             symbolName.c_str(), linkedCount);
     } else {
         message = wxString::Format(
-            "Are you sure you want to delete the symbol '%s'?",
+            "Delete the symbol '%s'?",
             symbolName.c_str());
     }
 
-    if (wxMessageBox(message, "Confirm Delete Symbol",
+    if (wxMessageBox(message, "Delete Symbol",
                      wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
         return;
     }
@@ -188,11 +212,15 @@ void EffectSymbolDialog::OnRenameClick(wxCommandEvent& event)
 
     // Refresh the list
     PopulateSymbolList();
+    if (selectedIndex < m_symbolList->GetItemCount()) {
+        m_symbolList->SetItemState(selectedIndex, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+    }
+    UpdateButtonStates();
 }
 
-void EffectSymbolDialog::OnCloseClick(wxCommandEvent& event)
+void EffectSymbolDialog::OnSymbolActivated(wxListEvent& event)
 {
-    EndModal(wxID_CLOSE);
+    OnRenameClick(event);
 }
 
 void EffectSymbolDialog::OnSymbolSelected(wxListEvent& event)

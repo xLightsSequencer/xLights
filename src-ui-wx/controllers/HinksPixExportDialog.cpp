@@ -11,6 +11,7 @@
 #include <wx/volume.h>
 #include <wx/wfstream.h>
 #include <wx/artprov.h>
+#include <wx/display.h>
 #include <wx/numdlg.h>
 
 #include "media/AudioManager.h"
@@ -262,8 +263,8 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
 	StaticText1 = new wxStaticText(Panel1, ID_STATICTEXT1, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
 	BoxSizer3->Add(StaticText1, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	ChoiceFilter = new wxChoice(Panel1, ID_CHOICE_FILTER, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_FILTER"));
-	ChoiceFilter->SetSelection( ChoiceFilter->Append(_("Recursive Search")) );
-	ChoiceFilter->Append(_("Only Current Directory"));
+	ChoiceFilter->SetSelection( ChoiceFilter->Append(_("Include Subfolders")) );
+	ChoiceFilter->Append(_("This Folder Only"));
 	BoxSizer3->Add(ChoiceFilter, 0, wxALL, 5);
 	StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Folder:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
 	BoxSizer3->Add(StaticText2, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
@@ -289,11 +290,11 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
 	GridSchedule->CreateGrid(0,6);
 	GridSchedule->EnableEditing(true);
 	GridSchedule->EnableGridLines(true);
-	GridSchedule->SetColLabelValue(0, _("PlayList"));
+	GridSchedule->SetColLabelValue(0, _("Playlist"));
 	GridSchedule->SetColLabelValue(1, _("Start Hour"));
-	GridSchedule->SetColLabelValue(2, _("Start Min"));
+	GridSchedule->SetColLabelValue(2, _("Start Minute"));
 	GridSchedule->SetColLabelValue(3, _("End Hour"));
-	GridSchedule->SetColLabelValue(4, _("End Min"));
+	GridSchedule->SetColLabelValue(4, _("End Minute"));
 	GridSchedule->SetColLabelValue(5, _("Enabled"));
 	GridSchedule->SetDefaultCellFont( GridSchedule->GetFont() );
 	GridSchedule->SetDefaultCellTextColour( GridSchedule->GetForegroundColour() );
@@ -332,15 +333,44 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
 	Connect(wxID_ANY, wxEVT_CLOSE_WINDOW, (wxObjectEventFunction)&HinksPixExportDialog::OnClose);
 	//*)
 
-    AddInstanceHeader("Create");
+    NotebookExportItems->SetMinSize(FromDIP(wxSize(740, 340)));
+    BitmapButtonMoveUp->SetMinSize(FromDIP(wxSize(28, 28)));
+    BitmapButtonMoveUp->SetToolTip(_("Move the selected sequences up"));
+    BitmapButtonMoveDown->SetMinSize(FromDIP(wxSize(28, 28)));
+    BitmapButtonMoveDown->SetToolTip(_("Move the selected sequences down"));
+    SetEscapeId(wxID_Close);
+    FlexGridSizer1->GetItem(NotebookExportItems)->SetBorder(FromDIP(10));
+    for (auto* choice : { ChoicePlaylists, ChoiceFilter, ChoiceFolder }) {
+        choice->GetContainingSizer()->GetItem(choice)->SetFlag(wxALL | wxALIGN_CENTER_VERTICAL);
+    }
+    FlexGridSizer2->GetItem(BoxSizer2)->SetFlag(wxALIGN_TOP);
+
+    _playlistHint = new wxStaticText(Panel1, wxID_ANY, _("Choose Add to make a playlist, then tick the sequences to play in it."));
+    FlexGridSizer2->SetRows(0);
+    FlexGridSizer2->Insert(2, 0, 0);
+    FlexGridSizer2->Insert(3, _playlistHint, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(5));
+    FlexGridSizer2->RemoveGrowableRow(1);
+    FlexGridSizer2->AddGrowableRow(2);
+    _scheduleHint = new wxStaticText(Panel4, wxID_ANY, _("There is nothing to schedule yet. Add a playlist on the Playlists page first."));
+    FlexGridSizer4->Insert(0, _scheduleHint, 0, wxALL, FromDIP(10));
+    FlexGridSizer4->RemoveGrowableRow(0);
+    FlexGridSizer4->AddGrowableRow(1);
+    GridSchedule->SetRowLabelSize(FromDIP(110));
+    for (int col = 0; col < GridSchedule->GetNumberCols(); ++col) {
+        GridSchedule->SetColSize(col, FromDIP(100));
+    }
+
+    HinkControllerSizer->SetCols(10);
+    AddInstanceHeader("Include");
     AddInstanceHeader("IP Address");
-    AddInstanceHeader("Description");
+    AddInstanceHeader("Name");
     AddInstanceHeader("Model");
     AddInstanceHeader("Mode");
     AddInstanceHeader("Drive");
-    AddInstanceHeader("Foreign1");
-    AddInstanceHeader("Foreign2");
+    AddInstanceHeader("Foreign Controller 1");
+    AddInstanceHeader("Foreign Controller 2");
     AddInstanceHeader("Audio");
+    AddInstanceHeader("Commands");
 
     CheckListBox_Sequences->EnableCheckBoxes();
 
@@ -353,6 +383,12 @@ HinksPixExportDialog::HinksPixExportDialog(wxWindow* parent, OutputManager* outp
     PopulateControllerList(outputManager);
     GetFolderList(xLightsFrame::CurrentDir);
     LoadSettings();
+
+    GetSizer()->SetSizeHints(this);
+    wxSize initial = FromDIP(wxSize(1100, 560));
+    initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(initial);
+    CentreOnParent();
 }
 
 HinksPixExportDialog::~HinksPixExportDialog() {
@@ -390,12 +426,13 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         HinkControllerSizer->Add(CheckBox1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
         std::string l = it->GetIP();
         wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, l, wxDefaultPosition, wxDefaultSize, 0, "ID_IPADDRESS_" + rowStr);
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         label = new wxStaticText(HinkControllerList, wxID_ANY, it->GetName(), wxDefaultPosition, wxDefaultSize, 0, "ID_DESCRIPTION_" + rowStr);
         label->Connect(wxEVT_CONTEXT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::ControllerPopupMenu, nullptr, this);
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        wxStaticText* nameLabel = label;
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
         label = new wxStaticText(HinkControllerList, wxID_ANY, it->GetModel(), wxDefaultPosition, wxDefaultSize, 0, "ID_MODEL_" + rowStr);
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->Add(label, 1, wxLEFT | wxRIGHT | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(6));
 
         wxChoice* Choice1 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, MODE_COL + rowStr);
 
@@ -407,12 +444,12 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         } else {
             Choice1->SetSelection(1);
         }
-        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
 
         Choice1 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, DISK_COL + rowStr);
         Choice1->Append(m_drives);
 
-        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice1, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
 
         wxChoice* Choice2 = new wxChoice(HinkControllerList, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, SLAVE1_COL + rowStr);
         Choice2->Append(_(""));
@@ -425,8 +462,8 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         Choice2->SetSelection(0);
         Choice3->SetSelection(0);
 
-        HinkControllerSizer->Add(Choice2, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
-        HinkControllerSizer->Add(Choice3, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
+        HinkControllerSizer->Add(Choice2, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
+        HinkControllerSizer->Add(Choice3, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
         if (otherControllers.size() == 0) {
             Choice2->Enable(false);
             Choice3->Enable(false);
@@ -436,19 +473,27 @@ void HinksPixExportDialog::PopulateControllerList(OutputManager* outputManager) 
         wxCheckBox* CheckBoxMedia = new wxCheckBox(HinkControllerList, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, MEDIA_COL + rowStr);
         CheckBoxMedia->SetValue(true);
         HinkControllerSizer->Add(CheckBoxMedia, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 1);
+        wxButton* moreButton = new wxButton(HinkControllerList, wxID_ANY, _("More..."));
+        moreButton->SetToolTip(_("Set the time or mode of this controller, or upload schedules, firmware or a file to it"));
+        moreButton->Bind(wxEVT_BUTTON, [this, nameLabel, moreButton](wxCommandEvent&) {
+            wxContextMenuEvent menuEvent(wxEVT_CONTEXT_MENU, wxID_ANY, moreButton->ClientToScreen(wxPoint(0, moreButton->GetSize().y)));
+            menuEvent.SetEventObject(nameLabel);
+            ControllerPopupMenu(menuEvent);
+        });
+        HinkControllerSizer->Add(moreButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(3));
         row++;
     }
 
     if (m_hixControllers.empty()) {
-        wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, "No HinksPix Found", wxDefaultPosition, wxDefaultSize, 0, _T("ID_IPADDRESS_0"));
-        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 1);
+        HinkControllerSizer->ShowItems(false);
+        wxStaticText* label = new wxStaticText(HinkControllerList, wxID_ANY, _("No HinksPix controllers found. Add one on the Controllers tab of the main xLights window and set its vendor to HinksPix."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_IPADDRESS_0"));
+        HinkControllerSizer->Add(label, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, FromDIP(10));
     }
 
     Connect(wxID_ANY, wxEVT_CHOICE, (wxObjectEventFunction)&HinksPixExportDialog::OnChoiceSelected);
 
     HinkControllerList->FitInside();
     HinkControllerList->SetScrollRate(10, 10);
-    HinkControllerList->ShowScrollbars(wxSHOW_SB_ALWAYS, wxSHOW_SB_ALWAYS);
     HinkControllerList->Thaw();
 }
 
@@ -537,7 +582,8 @@ void HinksPixExportDialog::ControllerPopupMenu(wxContextMenuEvent& event) {
         }
     });
 
-    PopupMenu(&mnu);
+    wxPoint const pos = event.GetPosition();
+    PopupMenu(&mnu, pos == wxDefaultPosition ? pos : ScreenToClient(pos));
 }
 
 void HinksPixExportDialog::ExtractFirmware(ControllerEthernet* controller) {
@@ -1042,8 +1088,10 @@ void HinksPixExportDialog::LoadSequences() {
         freqDir = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + folder;
     }
 
-    CheckListBox_Sequences->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    CheckListBox_Sequences->SetColumnWidth(1, wxLIST_AUTOSIZE);
+    for (int col = 0; col < 2; ++col) {
+        CheckListBox_Sequences->SetColumnWidth(col, wxLIST_AUTOSIZE);
+        CheckListBox_Sequences->SetColumnWidth(col, std::max(CheckListBox_Sequences->GetColumnWidth(col), FromDIP(250)));
+    }
 }
 
 void HinksPixExportDialog::CreateDriveList() {
@@ -1193,10 +1241,12 @@ void HinksPixExportDialog::LoadSettings()
     if (!loaded) {
         ChoiceFolder->SetSelection(0);
         LoadSequences();
-        RedrawPlayList(wxString());
-    } else if (ChoicePlaylists->GetStrings().size() > 0) {
+    }
+    if (ChoicePlaylists->GetCount() > 0) {
         ChoicePlaylists->SetSelection(0);
-        RedrawPlayList(ChoicePlaylists->GetStrings()[0], false);
+        RedrawPlayList(ChoicePlaylists->GetString(0), false);
+    } else {
+        RedrawPlayList(wxString(), false);
     }
 }
 
@@ -1252,7 +1302,7 @@ void HinksPixExportDialog::OnGridScheduleCellRightClick(wxGridEvent& event)
 {
     wxMenu mnu;
     mnu.Append(ID_MNU_SETALL, "Set All");
-    mnu.Append(ID_MNU_SETALLPLAY, "Set All - PlayList");
+    mnu.Append(ID_MNU_SETALLPLAY, "Set All - Playlist");
     mnu.Append(ID_MNU_SETALLDAYS, "Copy Row to Other Days");
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&HinksPixExportDialog::OnPopupGrid, nullptr, this);
     PopupMenu(&mnu);
@@ -1311,7 +1361,11 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
     StoreToObjectSchedule();
 
     if (m_playLists.empty()) {
-        DisplayError("No Playlists found\nPlease Add a Playlist");
+        DisplayError("Add a playlist on the Playlists page first.", this);
+        return;
+    }
+    if (!AnyControllerIncluded()) {
+        DisplayError("Tick Include for at least one controller on the Controllers page.", this);
         return;
     }
     int totalProgress{ 0 };
@@ -1355,7 +1409,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
 
         if (!slaveName1.IsEmpty() && slaveName1 == slaveName2) {
             error = true;
-            errorMsg = wxString::Format("Slave Controller 1 and 2 cannot not be the same: '%s'", slaveName1);
+            errorMsg = wxString::Format("Foreign Controller 1 and 2 cannot be the same: '%s'", slaveName1);
             continue;
         }
 
@@ -1375,7 +1429,7 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
         if (slave1 || slave2) {
             if (!CheckSlaveControllerSizes(hix, slave1, slave2)) {
                 error = true;
-                errorMsg = wxString::Format("Too Many Slave Controller Universes for '%s'", hix->GetName());
+                errorMsg = wxString::Format("Too Many Foreign Controller Universes for '%s'", hix->GetName());
                 continue;
             }
         }
@@ -1487,7 +1541,11 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
     StoreToObjectSchedule();
 
     if (m_playLists.empty()) {
-        DisplayError("No Playlists found\nPlease Add a Playlist");
+        DisplayError("Add a playlist on the Playlists page first.", this);
+        return;
+    }
+    if (!AnyControllerIncluded()) {
+        DisplayError("Tick Include for at least one controller on the Controllers page.", this);
         return;
     }
     //int totalProgress{ 0 };
@@ -1555,7 +1613,7 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
 
         if (!slaveName1.IsEmpty() && slaveName1 == slaveName2) {
             error = true;
-            errorMsg = wxString::Format("Slave Controller 1 and 2 cannot not be the same: '%s'", slaveName1);
+            errorMsg = wxString::Format("Foreign Controller 1 and 2 cannot be the same: '%s'", slaveName1);
             continue;
         }
 
@@ -1575,7 +1633,7 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
         if (slave1 || slave2) {
             if (!CheckSlaveControllerSizes(hix, slave1, slave2)) {
                 error = true;
-                errorMsg = wxString::Format("Too Many Slave Controller Universes for '%s'", hix->GetName());
+                errorMsg = wxString::Format("Too Many Foreign Controller Universes for '%s'", hix->GetName());
                 continue;
             }
         }
@@ -1722,10 +1780,17 @@ void HinksPixExportDialog::OnButtonAddPlaylistClick(wxCommandEvent& event)
 void HinksPixExportDialog::OnButtonRemoveClick(wxCommandEvent& event)
 {
     int selected = ChoicePlaylists->GetSelection();
+    if (selected == wxNOT_FOUND) {
+        return;
+    }
     auto selectedTxt = ChoicePlaylists->GetStringSelection();
+    if (wxMessageBox(wxString::Format(_("Remove the playlist '%s'? It is also removed from the schedule."), selectedTxt), _("Remove Playlist"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
+        return;
+    }
     ChoicePlaylists->Delete(selected);
     DeletePlayList(selectedTxt);
     if (ChoicePlaylists->GetStrings().size() > 0) {
+        ChoicePlaylists->SetSelection(ChoicePlaylists->GetCount() - 1);
         RedrawPlayList(ChoicePlaylists->GetStrings().Last());
     } else {
         RedrawPlayList(wxString());
@@ -1774,13 +1839,13 @@ void HinksPixExportDialog::OnChoiceSelected(wxCommandEvent& event) {
                             return;
                         }
                         if (name == SLAVE1_COL + rowStr && slaveName2 == text) {
-                            DisplayError(wxString::Format("Cannot Set Slave Controller 1 and 2 as the same '%s' ", text));
+                            DisplayError(wxString::Format("Cannot Set Foreign Controller 1 and 2 as the same '%s' ", text));
                             cb->SetSelection(0);
                             event.Skip();
                             return;
                         }
                         if (name == SLAVE2_COL + rowStr && slaveName1 == text) {
-                            DisplayError(wxString::Format("Cannot Set Slave Controller 1 and 2 as the same '%s' ", text));
+                            DisplayError(wxString::Format("Cannot Set Foreign Controller 1 and 2 as the same '%s' ", text));
                             cb->SetSelection(0);
                             event.Skip();
                             return;
@@ -1789,7 +1854,7 @@ void HinksPixExportDialog::OnChoiceSelected(wxCommandEvent& event) {
                     }
 
                     if (text == slaveName1 || text == slaveName2) {
-                        DisplayError(wxString::Format("Cannot use the Same Slave Controller across multiple HinksPix Controllers '%s' ", text));
+                        DisplayError(wxString::Format("Cannot use the Same Foreign Controller across multiple HinksPix Controllers '%s' ", text));
                         cb->SetSelection(0);
                         event.Skip();
                         return;
@@ -2045,7 +2110,7 @@ bool HinksPixExportDialog::CheckSlaveControllerSizes(ControllerEthernet* control
         if (slave1->GetOutputCount() > 32) {
             spdlog::error("HinksPixExportDialog export - Slave Controller '{}' has too many Universes, Max is 32 Currently Used is {}", slave1->GetName(), slave1->GetOutputCount());
 
-            DisplayError(fmt::format("Slave Controller '{}' has too many Universes, Max is 32 Currently Used is {}", slave1->GetName(), slave1->GetOutputCount()));
+            DisplayError(fmt::format("Foreign Controller '{}' has too many Universes, Max is 32 Currently Used is {}", slave1->GetName(), slave1->GetOutputCount()));
             return false;
         }
         slaveUni -= slave1->GetOutputCount();
@@ -2055,7 +2120,7 @@ bool HinksPixExportDialog::CheckSlaveControllerSizes(ControllerEthernet* control
         if (slave2->GetOutputCount() > 16) {
             spdlog::error("HinksPixExportDialog export - Slave Controller '{}' has too many Universes, Max is 16 Currently Used is {}", slave2->GetName(), slave2->GetOutputCount());
 
-            DisplayError(fmt::format("Slave Controller '{}' has too many Universes, Max is 16 Currently Used is {}", slave2->GetName(), slave2->GetOutputCount()));
+            DisplayError(fmt::format("Foreign Controller '{}' has too many Universes, Max is 16 Currently Used is {}", slave2->GetName(), slave2->GetOutputCount()));
             return false;
         }
         slaveUni -= slave2->GetOutputCount();
@@ -2067,7 +2132,7 @@ bool HinksPixExportDialog::CheckSlaveControllerSizes(ControllerEthernet* control
 
     spdlog::error("HinksPixExportDialog export - too many Slave Controller Universes - '{}' : Max {} Used {}", controller->GetName(), slaveUni2, (slaveUni2 - slaveUni));
 
-    DisplayError(fmt::format("Too Many Slave Controller Universes off '{}': Max {} Used {}\n", controller->GetName(), slaveUni2, (slaveUni2 - slaveUni)));
+    DisplayError(fmt::format("Too Many Foreign Controller Universes off '{}': Max {} Used {}\n", controller->GetName(), slaveUni2, (slaveUni2 - slaveUni)));
 
     return false;
 }
@@ -2177,6 +2242,15 @@ bool HinksPixExportDialog::createTestFile(wxString const& drive) const {
 #else
     return true;
 #endif
+}
+
+bool HinksPixExportDialog::AnyControllerIncluded() const {
+    for (size_t row = 0; row < m_hixControllers.size(); ++row) {
+        if (GetCheckValue(CHECK_COL + std::to_string(row))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool HinksPixExportDialog::GetCheckValue(wxString const& col) const {
@@ -2314,6 +2388,13 @@ void HinksPixExportDialog::RedrawPlayList(std::string const& new_playlist, bool 
         CheckListBox_Sequences->Disable();
         m_selectedPlayList.clear();
     }
+    bool const hasPlaylist = !new_playlist.empty();
+    ChoicePlaylists->Enable(hasPlaylist);
+    ButtonRemove->Enable(hasPlaylist);
+    BitmapButtonMoveUp->Enable(hasPlaylist);
+    BitmapButtonMoveDown->Enable(hasPlaylist);
+    _playlistHint->Show(!hasPlaylist);
+    Panel1->Layout();
 
     RedrawSchedules();
 }
@@ -2437,6 +2518,8 @@ void HinksPixExportDialog::RedrawSchedules()
     if (row < currentRows) {
         GridSchedule->DeleteRows(row, currentRows - row);
     }
+    _scheduleHint->Show(row == 0);
+    Panel4->Layout();
 }
 
 bool HinksPixExportDialog::CheckSchedules()
