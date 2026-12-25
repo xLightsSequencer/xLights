@@ -131,6 +131,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
+    -bug (ryanbuzzanca)          Windows: icons and small buttons in the Sequencer's settings panels are no longer cut off
+                                 or left at the old size when the screen scaling is above 100% or changes
+    -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
+                                 Block and Sphere model icons, are readable and have no white box
+    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
 
 
 2026.24  December 24, 2026
