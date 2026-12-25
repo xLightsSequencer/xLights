@@ -12,6 +12,26 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
+                                 have clear titles and wording, fit small screens and follow the display scaling
+    -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
+                                 without saying so. It now asks first, and Delete is no longer the choice Enter makes
+    -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
+                                 could not be made smaller than 1000 by 800
+    -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
+    -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
+                                 in a form below the list. Save keeps the changes and Cancel drops them
+    -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
+                                 that fit every screen scaling and small screens. The palette follows light and dark mode, and
+                                 one click runs a command
+    -bug (ryanbuzzanca)          Key bindings: clearing the shortcut of Add a timing mark set every shortcut back to its default
+    -bug (ryanbuzzanca)          Key bindings: a changed or cleared default shortcut, such as F10 for a backup, came back when
+                                 xLights started again
+    -bug (ryanbuzzanca)          Key bindings: Page Down came back as P, and Control on a Mac was lost from effect setting
+                                 shortcuts, when xLights started again
+    -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
+    -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
     -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
                                  windows are clearer: they say how to use them, show only the settings that apply, and fit
                                  small and high resolution screens
@@ -25,6 +45,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+
 
 2026.24  December 24, 2026
 

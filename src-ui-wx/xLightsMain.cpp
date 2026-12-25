@@ -2835,7 +2835,7 @@ std::vector<std::string> xLightsFrame::ChooseFromList(
     for (const auto& ps : preSelected) {
         wxPreSelected.push_back(ps);
     }
-    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), prompt, wxOptions, wxPreSelected);
+    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), _("Select Items"), wxOptions, wxPreSelected, prompt);
     if (dlg.ShowModal() == wxID_OK) {
         wxArrayString selected = dlg.GetSelectedItems();
         std::vector<std::string> result;
@@ -2994,26 +2994,13 @@ void xLightsFrame::OnAbout(wxCommandEvent& event)
     ver += wxString::Format("\nGCC %d.%d.%d", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
 #endif
 #endif
-    AboutDialog dlg(this);
+    const wxIconBundle icons = wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON);
+    wxBitmap icon, icon2x;
+    icon.CopyFromIcon(icons.GetIcon(wxSize(64, 64)));
+    icon2x.CopyFromIcon(icons.GetIcon(wxSize(128, 128)));
 
-    dlg.IconBitmap->SetIcon(wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON).GetIcon(wxSize(128, 128)));
-
-    dlg.VersionLabel->SetLabel(ver);
-    dlg.SetTitle(hdg);
-    dlg.LegalTextLabel->SetLabel(XLIGHTS_LICENSE);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    dlg.LegalTextLabel->Wrap(dlg.LegalTextLabel->GetClientSize().GetWidth() - 10);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    if (IsFromAppStore()) {
-        dlg.EULAHyperlinkCtrl->SetLabel("End User License Agreement");
-        dlg.EULAHyperlinkCtrl->SetURL("http://kulplights.com/xlights/eula.html");
-        dlg.EULAHyperlinkCtrl->Show();
-    }
-
+    AboutDialog dlg(this, hdg, wxBitmapBundle::FromBitmaps(icon, icon2x), ver, XLIGHTS_LICENSE,
+                    IsFromAppStore() ? "http://kulplights.com/xlights/eula.html" : "");
     dlg.ShowModal();
 }
 
@@ -8289,11 +8276,7 @@ void xLightsFrame::HandleReleaseList(const std::string& resp, bool canSkipUpdate
     if ((urlVersion != configver) && (urlVersion != xlights_version_string) && IsVersionOlder(urlVersion, xlights_version_string))
 #endif
     {
-        UpdaterDialog* dialog = new UpdaterDialog(this);
-
-        dialog->urlVersion = urlVersion;
-        dialog->downloadUrl = downloadURL;
-        dialog->StaticTextUpdateLabel->SetLabel("You are currently running xLights " + xlights_version_string + "\n" + "Whereas the current release is " + urlVersion);
+        UpdaterDialog* dialog = new UpdaterDialog(this, xlights_version_string, urlVersion, downloadURL);
         if (!allowIgnore) {
             dialog->DisableIgnore();
         }
@@ -9893,11 +9876,13 @@ void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
     _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
+        _tod.ShowNoTip();
+    }
 #else
     if (!_tod->DoTipOfDay(true)) {
-#endif
-        wxBell();
+        _tod->ShowNoTip();
     }
+#endif
 }
 
 void xLightsFrame::OnMenuItem_RemapCustomSelected(wxCommandEvent& event)

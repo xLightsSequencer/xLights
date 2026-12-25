@@ -1,48 +1,24 @@
-#ifndef ABOUTDIALOG_H
-#define ABOUTDIALOG_H
+#pragma once
 
-//(*Headers(AboutDialog)
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
 #include <wx/dialog.h>
-class wxFlexGridSizer;
-class wxHyperlinkCtrl;
-class wxStaticBitmap;
-class wxStaticText;
-class wxStdDialogButtonSizer;
-//*)
+
+class wxBitmapBundle;
 
 class AboutDialog: public wxDialog
 {
-	public:
+public:
 
-		AboutDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~AboutDialog();
-
-		//(*Declarations(AboutDialog)
-		wxFlexGridSizer* IconSizer;
-		wxFlexGridSizer* MainSizer;
-		wxHyperlinkCtrl* EULAHyperlinkCtrl;
-		wxHyperlinkCtrl* PrivacyHyperlinkCtrl;
-		wxStaticBitmap* IconBitmap;
-		wxStaticText* LegalTextLabel;
-		wxStaticText* VersionLabel;
-		//*)
-
-	protected:
-
-		//(*Identifiers(AboutDialog)
-		static const long ID_STATICBITMAP1;
-		static const long ID_STATICTEXT1;
-		static const long ID_STATICTEXT2;
-		static const long ID_HYPERLINKCTRL1;
-		static const long ID_HYPERLINKCTRL2;
-		//*)
-
-	private:
-
-		//(*Handlers(AboutDialog)
-		//*)
-
-		DECLARE_EVENT_TABLE()
+    // licenseUrl adds a link to the End User License Agreement when it is not empty.
+    AboutDialog(wxWindow* parent, const wxString& title, const wxBitmapBundle& icon, const wxString& version, const wxString& legalText, const wxString& licenseUrl);
+    virtual ~AboutDialog();
 };
-
-#endif

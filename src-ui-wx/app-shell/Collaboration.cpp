@@ -22,6 +22,7 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/dirdlg.h>
@@ -42,6 +43,7 @@
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "layout/LayoutPanel.h"
+#include "preferences/PreferencesLayout.h"
 #include "models/BaseObject.h"
 #include "models/Model.h"
 #include "models/SubModel.h"
@@ -120,6 +122,32 @@ void ForEachLayer(SequenceElements& seq, F&& fn) {
     }
 }
 
+// The device kinds sent between the computers of a session.
+wxString DeviceLabel(const std::string& kind) {
+    if (kind == "mac") {
+        return "Mac";
+    }
+    if (kind == "windows") {
+        return "Windows PC";
+    }
+    if (kind == "linux") {
+        return "Linux PC";
+    }
+    return kind == "ipad" ? wxString("iPad") : wxString::FromUTF8(kind);
+}
+
+// Makes room for text that has just appeared, and otherwise leaves the window at the size the user gave it.
+void GrowToFit(wxTopLevelWindow* window) {
+    const wxSize needed = window->GetSizer()->ComputeFittingWindowSize(window);
+    window->SetMinSize(needed);
+    wxSize size = window->GetSize();
+    size.IncTo(needed);
+    if (size != window->GetSize()) {
+        window->SetSize(size);
+    }
+    window->Layout();
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -129,47 +157,48 @@ void ForEachLayer(SequenceElements& seq, F&& fn) {
 class CollabJoinDialog : public wxDialog {
 public:
     explicit CollabJoinDialog(wxWindow* parent) : wxDialog(parent, wxID_ANY, "Join Collaboration Session", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
-        auto* sizer = new wxBoxSizer(wxVERTICAL);
-#ifdef __WXOSX__
-        sizer->Add(new wxStaticText(this, wxID_ANY, "Sessions on this network or in your SharePlay call:"), 0, wxALL, 8);
-#else
-        sizer->Add(new wxStaticText(this, wxID_ANY, "Sessions on this network:"), 0, wxALL, 8);
-#endif
-        _list = new wxListBox(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(420, 160)));
-        sizer->Add(_list, 1, wxLEFT | wxRIGHT | wxEXPAND, 8);
-        _error = new wxStaticText(this, wxID_ANY, wxEmptyString);
-        _error->SetForegroundColour(wxColour(0xC0, 0x30, 0x30));
-        sizer->Add(_error, 0, wxLEFT | wxRIGHT | wxTOP, 8);
-        auto* row = new wxBoxSizer(wxHORIZONTAL);
-        _codeLabel = new wxStaticText(this, wxID_ANY, "Pairing code:");
-        row->Add(_codeLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-        _code = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(100, -1)));
+        auto* page = new wxPanel(this);
+        PreferencesLayout layout(page);
+        _heading = new wxStaticText(page, wxID_ANY, HeadingText());
+        layout.AddWide(_heading);
+        _list = new wxListBox(page, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(420, 130)));
+        layout.AddWide(_list, true);
+        _code = new wxTextCtrl(page, wxID_ANY);
         _code->SetMaxLength(6);
-        row->Add(_code, 0, wxALIGN_CENTER_VERTICAL);
-        sizer->Add(row, 0, wxALL, 8);
+        layout.AddRow("Pairing code", _code);
         if (Collab::LanJoinByAddressAvailable()) {
             // For a host this computer can't find by browsing (no network
             // discovery on one side, or a network that blocks it).
-            auto* addrRow = new wxBoxSizer(wxHORIZONTAL);
-            addrRow->Add(new wxStaticText(this, wxID_ANY, "Or join by address:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
-            _address = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(200, -1)));
+            _address = new wxTextCtrl(page, wxID_ANY);
             _address->SetHint("192.168.1.20:50000");
-            _address->SetToolTip("The address the host's session window shows. Only hosts on Windows or Linux can be joined this way.");
-            addrRow->Add(_address, 1, wxALIGN_CENTER_VERTICAL);
-            sizer->Add(addrRow, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 8);
-            _address->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { UpdateCode(); });
+            layout.AddRow("Or join by address", _address);
+            layout.AddText("If a session on Windows or Linux isn't listed, enter the address its host's session window shows.");
+            _address->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
+                SetError(wxEmptyString);
+                UpdateCode();
+            });
         }
-        _fetch = new wxCheckBox(this, wxID_ANY, "Fetch show files that differ from the host's");
-        _fetch->SetToolTip("Copies the host's layout, audio and media where they differ from yours. Your show folder is never changed.");
-        sizer->Add(_fetch, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
-        auto* buttons = CreateStdDialogButtonSizer(wxOK | wxCANCEL);
+        _fetch = new wxCheckBox(page, wxID_ANY, "Fetch show files that differ from the host's");
+        layout.AddCheckBox(_fetch, "Copies the host's layout, audio and media where they differ from yours. Your show folder is never changed.");
+        _error = new wxStaticText(page, wxID_ANY, wxEmptyString);
+        _error->SetForegroundColour(RedOrLightRed());
+        layout.AddWide(_error);
+        layout.Finish();
+
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->Add(page, 1, wxEXPAND);
+        auto* buttons = CreateSeparatedButtonSizer(wxOK | wxCANCEL);
         if (auto* ok = dynamic_cast<wxButton*>(FindWindow(wxID_OK))) {
             ok->SetLabel("Join");
         }
-        sizer->Add(buttons, 0, wxALL | wxEXPAND, 8);
+        sizer->Add(buttons, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, FromDIP(12));
         SetSizerAndFit(sizer);
+        _code->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { SetError(wxEmptyString); });
         Bind(wxEVT_BUTTON, &CollabJoinDialog::OnOK, this, wxID_OK);
-        _list->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { UpdateCode(); });
+        _list->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) {
+            SetError(wxEmptyString);
+            UpdateCode();
+        });
         _list->Bind(wxEVT_LISTBOX_DCLICK, [this](wxCommandEvent&) {
             if (SelectedIsGroup()) {
                 wxCommandEvent ok(wxEVT_BUTTON, wxID_OK);
@@ -184,6 +213,7 @@ public:
     // `groupId`: the offered SharePlay session among `sessions` (empty: none).
     void SetSessions(const std::vector<Collab::SessionAdvert>& sessions, const std::string& groupId = std::string()) {
         std::string selected = Selected() ? Selected()->id : _preferred;
+        const bool firstFound = _sessions.empty() && !sessions.empty();
         _sessions = sessions;
         _groupId = groupId;
         _list->Clear();
@@ -202,7 +232,10 @@ public:
         if (sel >= 0) {
             _list->SetSelection(sel);
         }
-        _error->SetLabel(_sessions.empty() ? "Looking for sessions..." : "");
+        _heading->SetLabel(HeadingText());
+        if (firstFound) {
+            SetError(wxEmptyString); // it was about having none
+        }
         UpdateCode();
         Layout();
     }
@@ -210,8 +243,13 @@ public:
     void Prefer(const std::string& id) { _preferred = id; }
     bool SelectedIsGroup() const { return Selected() != nullptr && !_groupId.empty() && Selected()->id == _groupId; }
     void SetError(const wxString& e) {
+        if (e == _errorText) {
+            return;
+        }
+        _errorText = e;
         _error->SetLabel(e);
-        Layout();
+        _error->Wrap(_list->GetSize().x);
+        GrowToFit(this);
     }
     const Collab::SessionAdvert* Selected() const {
         if (!Address().empty()) {
@@ -246,13 +284,22 @@ private:
     // A SharePlay session is limited to the people in the call: no code.
     void UpdateCode() {
         bool group = SelectedIsGroup();
-        _codeLabel->Enable(!group);
+        _code->SetHint(group ? "Not needed in your SharePlay call" : "6 digits, shown to the host");
         _code->Enable(!group);
     }
 
+    wxString HeadingText() const {
+#ifdef __WXOSX__
+        return _sessions.empty() ? "Looking for sessions on this network or in your SharePlay call..." : "Sessions on this network or in your SharePlay call:";
+#else
+        return _sessions.empty() ? "Looking for sessions on this network..." : "Sessions on this network:";
+#endif
+    }
+
     wxListBox* _list = nullptr;
+    wxStaticText* _heading = nullptr;
     wxStaticText* _error = nullptr;
-    wxStaticText* _codeLabel = nullptr;
+    wxString _errorText; // before wrapping
     wxTextCtrl* _code = nullptr;
     wxTextCtrl* _address = nullptr;
     wxCheckBox* _fetch = nullptr;
@@ -270,57 +317,68 @@ class CollabSessionWindow : public wxDialog {
 public:
     CollabSessionWindow(wxWindow* parent, DesktopCollab& collab) :
         wxDialog(parent, wxID_ANY, "Live Collaboration", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER), _collab(collab) {
+        const int gap = FromDIP(8);
+        const int margin = FromDIP(12);
         auto* sizer = new wxBoxSizer(wxVERTICAL);
+        sizer->AddSpacer(margin);
         _status = new wxStaticText(this, wxID_ANY, wxEmptyString);
         wxFont bold = _status->GetFont();
         bold.MakeBold();
         _status->SetFont(bold);
-        sizer->Add(_status, 0, wxALL, 8);
+        sizer->Add(_status, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
         _codeLabel = new wxStaticText(this, wxID_ANY, "Pairing code - give it to the people joining:");
-        sizer->Add(_codeLabel, 0, wxLEFT | wxRIGHT, 8);
+        sizer->Add(_codeLabel, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
         _code = new wxStaticText(this, wxID_ANY, wxEmptyString);
         wxFont big = _code->GetFont();
         big.SetPointSize(big.GetPointSize() * 3);
         big.MakeBold();
         _code->SetFont(big);
-        sizer->Add(_code, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 8);
+        sizer->Add(_code, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, margin);
         _addresses = new wxStaticText(this, wxID_ANY, wxEmptyString);
-        sizer->Add(_addresses, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        sizer->Add(_addresses, 0, wxLEFT | wxRIGHT | wxBOTTOM, margin);
         _people = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(520, 140)), wxLC_REPORT | wxLC_SINGLE_SEL);
-        _people->AppendColumn("Name", wxLIST_FORMAT_LEFT, FromDIP(200));
-        _people->AppendColumn("Device", wxLIST_FORMAT_LEFT, FromDIP(70));
+        _people->AppendColumn("Name", wxLIST_FORMAT_LEFT, FromDIP(180));
+        _people->AppendColumn("Device", wxLIST_FORMAT_LEFT, FromDIP(90));
         _people->AppendColumn("Role", wxLIST_FORMAT_LEFT, FromDIP(70));
-        _people->AppendColumn(Collab::Labels::AssignedRows, wxLIST_FORMAT_LEFT, FromDIP(170));
+        _people->AppendColumn(Collab::Labels::AssignedRows, wxLIST_FORMAT_LEFT, FromDIP(160));
         _images = new wxImageList(FromDIP(12), FromDIP(12), false);
         _people->SetImageList(_images, wxIMAGE_LIST_SMALL);
         _people->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent&) { UpdateRoleButton(); });
         _people->Bind(wxEVT_LIST_ITEM_DESELECTED, [this](wxListEvent&) { UpdateRoleButton(); });
-        sizer->Add(_people, 1, wxLEFT | wxRIGHT | wxEXPAND, 8);
+        _people->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+            const int others = _people->GetColumnWidth(0) + _people->GetColumnWidth(1) + _people->GetColumnWidth(2);
+            const int width = _people->GetSize().x - others - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this) - FromDIP(6);
+            _people->SetColumnWidth(3, std::max(width, FromDIP(100)));
+            event.Skip();
+        });
+        sizer->Add(_people, 1, wxLEFT | wxRIGHT | wxEXPAND, margin);
         // The host's role controls.
         auto* roles = new wxBoxSizer(wxHORIZONTAL);
         _roleButton = new wxButton(this, wxID_ANY, Collab::Labels::MakeViewer);
         _roleButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ToggleRole(); });
-        roles->Add(_roleButton, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 8);
+        roles->Add(_roleButton, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, gap);
         _joinViewers = new wxCheckBox(this, wxID_ANY, Collab::Labels::JoinAsViewers);
         _joinViewers->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent& e) {
             _collab.Controller().SetJoinRole(e.IsChecked() ? Collab::ParticipantRole::Viewer : Collab::ParticipantRole::Editor);
         });
         roles->Add(_joinViewers, 0, wxALIGN_CENTER_VERTICAL);
-        sizer->Add(roles, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 8);
+        sizer->Add(roles, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
         _report = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(380, 90)), wxTE_MULTILINE | wxTE_READONLY);
-        sizer->Add(_report, 0, wxALL | wxEXPAND, 8);
+        sizer->Add(_report, 1, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, margin);
         auto* buttons = new wxBoxSizer(wxHORIZONTAL);
         _end = new wxButton(this, wxID_ANY, "End Session");
         _end->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { _collab.EndOrLeave(); });
-        buttons->Add(_end, 0, wxRIGHT, 6);
+        buttons->Add(_end, 0, wxRIGHT, gap);
         _saveCopy = new wxButton(this, wxID_ANY, "Save a Copy...");
         _saveCopy->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { _collab.SaveCopy(); });
-        buttons->Add(_saveCopy, 0, wxRIGHT, 6);
+        buttons->Add(_saveCopy, 0, wxRIGHT, gap);
         buttons->AddStretchSpacer();
         auto* close = new wxButton(this, wxID_CLOSE, "Close");
         close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Hide(); });
         buttons->Add(close, 0);
-        sizer->Add(buttons, 0, wxALL | wxEXPAND, 8);
+        sizer->Add(buttons, 0, wxALL | wxEXPAND, margin);
+        close->SetDefault();
+        SetEscapeId(wxID_CLOSE);
         SetSizerAndFit(sizer);
         Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent&) { Hide(); });
     }
@@ -333,12 +391,13 @@ public:
         bool host = ctl.GetRole() == Role::Host;
         bool live = ctl.GetState() != State::Ended && ctl.GetState() != State::Idle;
         bool group = ctl.SessionNetwork() == Collab::CollabController::Network::Group;
-        _codeLabel->SetLabel(group ? "Shared over SharePlay - everyone in the call can join:" : "Pairing code - give it to the people joining:");
-        _codeLabel->Show(host && live);
+        _codeLabel->SetLabel(!live ? "To start or join a session, choose File > Collaborate." : group ? "Shared over SharePlay - everyone in the call can join:" : "Pairing code - give it to the people joining:");
+        _codeLabel->Show(host || !live);
         _code->Show(host && live);
         _code->SetLabel(group ? wxString("SharePlay") : wxString::FromUTF8(code));
         const std::string& addrs = _collab.JoinAddressesText();
         _addresses->SetLabel(wxString::FromUTF8("If the session isn't listed for someone, they can join by address: " + addrs));
+        _addresses->Wrap(FromDIP(520));
         _addresses->Show(host && live && !group && !addrs.empty());
         _end->SetLabel(host ? "End Session" : "Leave Session");
         _end->Show(live);
@@ -360,9 +419,9 @@ public:
                 dc.Clear();
             }
             int img = _images->Add(swatch);
-            std::string name = p.name + (p.isLocal ? " (you)" : "") + (p.isHost ? " - host" : "");
-            long item = _people->InsertItem(row++, wxString::FromUTF8(name), img);
-            _people->SetItem(item, 1, wxString::FromUTF8(p.deviceKind));
+            std::string name = p.name + (p.isLocal ? " (you)" : "") + (p.isHost ? " (host)" : "");
+            long item = _people->InsertItem(row++, " " + wxString::FromUTF8(name), img); // Windows leaves no room after the picture
+            _people->SetItem(item, 1, DeviceLabel(p.deviceKind));
             _people->SetItem(item, 2, p.role == Collab::ParticipantRole::Viewer ? Collab::Labels::Viewer : Collab::Labels::Editor);
             std::string rows;
             for (const auto& r : p.assignedRows) {
@@ -379,8 +438,15 @@ public:
         _joinViewers->Show(host && active);
         _joinViewers->SetValue(ctl.JoinRole() == Collab::ParticipantRole::Viewer);
         UpdateRoleButton();
-        Layout();
-        Fit();
+        if (_fittedSize == wxDefaultSize || GetSize() == _fittedSize) {
+            SetMinSize(wxDefaultSize);
+            Fit();
+            SetMinSize(GetSize());
+            Layout();
+            _fittedSize = GetSize();
+        } else {
+            GrowToFit(this);
+        }
     }
 
 private:
@@ -407,10 +473,8 @@ private:
         }
     }
 
-public:
-
-private:
     DesktopCollab& _collab;
+    wxSize _fittedSize = wxDefaultSize; // still this size: the user has not resized the window
     wxStaticText* _status = nullptr;
     wxStaticText* _codeLabel = nullptr;
     wxStaticText* _code = nullptr;
