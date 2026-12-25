@@ -712,6 +712,10 @@ void LayoutPrintPreviewDialog::OnOwnerActivate(wxActivateEvent& event)
 
 void LayoutPrintPreviewDialog::OnPrint(wxCommandEvent& event)
 {
+    // On macOS a click on a button leaves the focus in a number box, which has then not reported its new number.
+    for (auto* box : { _widthSpin, _heightSpin, _labelSizeSpin }) {
+        ModelEditorLayout::ConfirmNumber(box);
+    }
     if (_refreshTimer.IsRunning()) {
         RefreshPreview(); // print the size just typed
     }

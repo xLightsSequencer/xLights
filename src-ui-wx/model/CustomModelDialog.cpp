@@ -854,6 +854,7 @@ void CustomModelDialog::Save(CustomModel *m) {
 
 void CustomModelDialog::OnWidthSpinChange(wxSpinEvent& event)
 {
+    if (WidthSpin->GetValue() == GetActiveGrid()->GetNumberCols()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
@@ -861,6 +862,7 @@ void CustomModelDialog::OnWidthSpinChange(wxSpinEvent& event)
 
 void CustomModelDialog::OnHeightSpinChange(wxSpinEvent& event)
 {
+    if (HeightSpin->GetValue() == GetActiveGrid()->GetNumberRows()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
@@ -868,6 +870,7 @@ void CustomModelDialog::OnHeightSpinChange(wxSpinEvent& event)
 
 void CustomModelDialog::OnSpinCtrl_DepthChange(wxSpinEvent& event)
 {
+    if (SpinCtrl_Depth->GetValue() == (int)Notebook1->GetPageCount()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
