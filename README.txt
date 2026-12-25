@@ -80,6 +80,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
     -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
                                  and changed typed times that fall between two frames to the next frame of the old time
+    -bug (ryanbuzzanca)          Windows: Effect Timing changed an emptied box to its lowest time
     -bug (ryanbuzzanca)          Effect Presets could move the first preset above the presets of the base show folder, which
                                  mixed the two up
     -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
