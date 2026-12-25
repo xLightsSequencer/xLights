@@ -15,6 +15,7 @@
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
+#include "models/TwoPointScreenLocation.h"
 #include "outputs/OutputManager.h"
 
 namespace {
@@ -778,9 +779,113 @@ TEST_CASE("Rendering a group makes the nodes of the groups inside it", "[models]
     f.Line("A", 5);
     ModelGroup* inner = f.Group("Inner", "A");
     ModelGroup* outer = f.Group("Outer", "Inner");
-    outer->EnsureNodesForRender();
+    outer->EnsureNodesForRender(false);
     CHECK(outer->HasNodes());
+    CHECK_FALSE(inner->HasNodes());
+    outer->EnsureNodesForRender(true);
     CHECK(inner->HasNodes());
+}
+
+TEST_CASE("Preparing a group for a render updates the nodes it already has", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5);
+    f.Line("B", 3, "16");
+    ModelGroup* g = f.Group("G", "A,B");
+    g->EnsureNodesForRender(false);
+    REQUIRE(g->GetBuiltNodeCount() == 8);
+    a->SetActive(false);
+    g->EnsureNodesForRender(false);
+    CHECK(g->HasNodes());
+    CHECK(g->GetBuiltNodeCount() == 3);
+}
+
+TEST_CASE("Making a nested group inactive updates the group containing it", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 3, "16");
+    f.Line("C", 4, "100");
+    ModelGroup* inner = f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner,C");
+    REQUIRE(outer->GetNodeCount() == 12);
+    inner->SetActive(false);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 4);
+    CHECK_FALSE(outer->ContainsChannel(0, 23));
+    CHECK(outer->ActiveModels().size() == 1);
+    // Settled: nothing is rebuilt again until something changes.
+    CHECK_FALSE(outer->CheckForChanges());
+    inner->SetActive(true);
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetNodeCount() == 12);
+
+    // Rebuilding a group that hasn't changed leaves the ones around it alone.
+    inner->RebuildBuffers();
+    CHECK_FALSE(outer->CheckForChanges());
+}
+
+TEST_CASE("Making a model inactive updates a group of its submodels", "[models][group][submodel]") {
+    ShowFixture f;
+    Model* tree = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="1" NodesPerString="10" StrandsPerString="1" StartChannel="1">
+        <subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/>
+    </model>)");
+    f.Line("C", 4, "100");
+    ModelGroup* g = f.Group("G", "T/h,C");
+    REQUIRE(g->GetNodeCount() == 9);
+    tree->SetActive(false);
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetNodeCount() == 4);
+    CHECK_FALSE(g->ContainsChannel(0, 14));
+    CHECK(g->ActiveModels().size() == 1);
+    CHECK_FALSE(g->CheckForChanges());
+}
+
+TEST_CASE("Only some buffer styles use the nodes of the groups inside a group", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5);
+    f.Line("B", 3, "16");
+    f.Group("Inner", "A,B");
+    ModelGroup* outer = f.Group("Outer", "Inner");
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Preview", "A 3D camera"));
+    CHECK(outer->StyleUsesNestedGroupNodes("Per Model Default", "2D"));
+    CHECK_FALSE(outer->StyleUsesNestedGroupNodes("", ""));
+
+    // A style said not to use them must lay the group out without making them.
+    int without = 0;
+    for (const auto& style : outer->GetBufferStyles()) {
+        INFO(style);
+        if (outer->StyleUsesNestedGroupNodes(style, "2D")) {
+            continue;
+        }
+        ++without;
+        ShowFixture f2;
+        f2.Line("A", 5);
+        f2.Line("B", 3, "16");
+        ModelGroup* inner2 = f2.Group("Inner", "A,B");
+        ModelGroup* outer2 = f2.Group("Outer", "Inner");
+        int wi = 0;
+        int ht = 0;
+        std::vector<NodeBaseClassPtr> nodes;
+        outer2->InitRenderBufferNodes(style, "2D", "None", nodes, wi, ht, 0);
+        CHECK(nodes.size() == 8);
+        CHECK_FALSE(inner2->HasNodes());
+    }
+    CHECK(without >= 5);
+
+    ModelGroup* stack = f.Group("Stack", "Inner", "layout=\"Vertical Stack\"");
+    CHECK(stack->StyleUsesNestedGroupNodes("Default", "2D"));
+}
+
+TEST_CASE("A group given other members of the same size gets their channels", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    f.Line("B", 5, "100");
+    ModelGroup* g = f.Group("G", "A");
+    REQUIRE_FALSE(g->HasNodes());
+    g->SetModels({ "B" });
+    CHECK(g->GetNodeCount() == 5);
+    CHECK(g->NodeStartChannel(0) == 99);
+    CHECK(g->ContainsChannel(99, 99));
+    CHECK_FALSE(g->ContainsChannel(0, 14));
 }
 
 TEST_CASE("A group with a changed member gives its new nodes", "[models][group]") {
@@ -829,4 +934,114 @@ TEST_CASE("The size of a per model default group does not make its nodes", "[mod
     g->GetBufferSize("Default", "2D", "None", wi, ht, 0);
     CHECK(wi == g->GetDefaultBufferWi());
     CHECK_FALSE(g->HasNodes());
+}
+
+TEST_CASE("Working out the channels again leaves a group alone when nothing moved", "[models][group]") {
+    ShowFixture f;
+    Model* tree = f.Add(R"(<model name="T" DisplayAs="Tree 360" NumStrings="1" NodesPerString="10" StrandsPerString="1" StartChannel="1">
+        <subModel name="h" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5"/>
+    </model>)");
+    Model* a = f.Line("A", 4, ">T:1");
+    ModelGroup* inner = f.Group("Inner", "T/h,A");
+    ModelGroup* outer = f.Group("Outer", "Inner");
+    f.mm.RecalcStartChannels();
+    outer->CheckForChanges();
+    const uint32_t innerBuilds = inner->GetRebuildCount();
+    const uint32_t outerBuilds = outer->GetRebuildCount();
+
+    f.mm.RecalcStartChannels();
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+    CHECK(inner->GetRebuildCount() == innerBuilds);
+    CHECK(outer->GetRebuildCount() == outerBuilds);
+
+    // A start channel the others follow.
+    tree->SetStartChannel("101");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->ContainsChannel(100, 100));
+    CHECK(outer->ContainsChannel(130, 130));
+    CHECK_FALSE(outer->ContainsChannel(0, 29));
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+
+    // Only the model A follows gets longer.
+    f.Line("Before", 6, "1");
+    a->SetStartChannel(">Before:1");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->ContainsChannel(18, 18));
+    f.Line("Before", 8, "1");
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK_FALSE(outer->ContainsChannel(18, 18));
+    CHECK(outer->ContainsChannel(24, 24));
+}
+
+TEST_CASE("Working out the channels again picks up a member that moved", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    Model* b = f.Line("B", 5, "16");
+    ModelGroup* g = f.Group("G", "A,B");
+    f.mm.RecalcStartChannels();
+    g->CheckForChanges();
+    const int width = g->GetDefaultBufferWi();
+    const int height = g->GetDefaultBufferHt();
+
+    // Straight to the location, which leaves the change count alone.
+    const float home = b->GetModelScreenLocation().GetWorldPos_Y();
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    REQUIRE_FALSE(g->CheckForChanges());
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetDefaultBufferHt() > height);
+
+    // Moved, copied by the group because the group was edited, and moved back.
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    g->RebuildBuffers(); // as an edit of the group does
+    CHECK(g->GetDefaultBufferHt() > height);
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(g->CheckForChanges());
+    CHECK(g->GetDefaultBufferWi() == width);
+    CHECK(g->GetDefaultBufferHt() == height);
+}
+
+TEST_CASE("A group containing the group of a moved member picks it up too", "[models][group]") {
+    ShowFixture f;
+    f.Line("A", 5, "1");
+    Model* b = f.Line("B", 5, "16");
+    f.Group("Inner", "B");
+    ModelGroup* outer = f.Group("Outer", "A,Inner");
+    f.mm.RecalcStartChannels();
+    outer->CheckForChanges();
+    const int height = outer->GetDefaultBufferHt();
+    const float home = b->GetModelScreenLocation().GetWorldPos_Y();
+
+    b->GetModelScreenLocation().SetWorldPos_Y(home + 150);
+    outer->RebuildBuffers();
+    REQUIRE(outer->GetDefaultBufferHt() > height);
+    b->GetModelScreenLocation().SetWorldPos_Y(home);
+    f.mm.RecalcStartChannels();
+    CHECK(outer->CheckForChanges());
+    CHECK(outer->GetDefaultBufferHt() == height);
+    f.mm.RecalcStartChannels();
+    CHECK_FALSE(outer->CheckForChanges());
+}
+
+TEST_CASE("Working out the channels leaves a model prepared for the 3D view", "[models][group]") {
+    ShowFixture f;
+    Model* a = f.Line("A", 5, "1");
+    f.Group("G", "A");
+    f.mm.RecalcStartChannels();
+    struct Peek : TwoPointScreenLocation {
+        static bool Is3D(const TwoPointScreenLocation& l) { return l.*(&Peek::draw_3d); }
+    };
+    auto& loc = dynamic_cast<TwoPointScreenLocation&>(a->GetModelScreenLocation());
+    loc.PrepareToDraw(true, false);
+    f.mm.RecalcStartChannels();
+    CHECK(Peek::Is3D(loc));
 }

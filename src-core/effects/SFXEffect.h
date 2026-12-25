@@ -49,6 +49,9 @@ public:
         int head = 0;
         // The model's place among the buffer's models with heads.
         int instance = 0;
+        // Which member of the group the head came in by, however deep (0 when
+        // the effect is on a single model).
+        int member = 0;
     };
     // The heads of a model, or of every model in a group (and its groups),
     // in member order.

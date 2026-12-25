@@ -15,6 +15,7 @@
 #include "Model.h"
 
 static const std::string KEEP_XY("Keep XY");
+static const std::string STACKED_STRANDS("Stacked Strands");
 
 class SubModel : public Model {
 public:
@@ -50,11 +51,19 @@ public:
     // A submodel with its own "Active" flag set is still not active if its parent model is inactive.
     [[nodiscard]] bool IsActive() const override { return parent->IsActive() && Model::IsActive(); }
 
+    // Its place and whether it is active come from the parent, so the parent's
+    // changes are its changes too.
+    [[nodiscard]] unsigned long GetChangeCount() const override { return changeCount + parent->GetChangeCount(); }
+
     static const std::vector<std::string> GetBufferStyleList() {
         return BUFFER_STYLES;
     }
     
     virtual const std::vector<std::string>& GetBufferStyles() const override;
+    // The DMX effect writes raw values, so a submodel with calibrated height
+    // channels gives it the Default buffer without the calibration.
+    static const std::string RAW_CHANNELS_BUFFER_STYLE;
+    [[nodiscard]] const std::string& GetDmxEffectBufferStyle() const override;
     virtual const std::string AdjustBufferStyle(const std::string &style) const override;
 
     virtual void GetBufferSize(const std::string &type, const std::string &camera, const std::string &transform, int &BufferWi, int &BufferHi, int stagger) const override;
@@ -85,8 +94,8 @@ public:
     
     int GetNumRanges() const { return _ranges.size(); }
     std::string GetRange(int idx) const { return _ranges[idx]; }
-    // A horizontal ranges submodel with the Default buffer style made of exactly these lines.
-    [[nodiscard]] bool HasDefaultLayout(const std::vector<std::string>& lines) const;
+    // A horizontal ranges submodel with exactly the lines and buffer style of `d`.
+    [[nodiscard]] bool HasDefaultLayout(const DefaultSubModel& d) const;
     // Replaces the lines of a ranges submodel; its nodes follow at the next Setup.
     void SetRangeLines(const std::vector<std::string>& lines);
     

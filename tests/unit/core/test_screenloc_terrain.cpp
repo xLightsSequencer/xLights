@@ -203,7 +203,7 @@ TEST_CASE("Terrain elevation drag raises a grid point and its brush", "[screenlo
     CHECK(g.Heights() == std::vector<float>{ 3, 0, 0, 0, 0, 0 });
 
     // a ray that misses the plane at the start anchors on the grid point
-    auto m = t.CreateDragSession("terrain", MakeId(Role::AxisArrow, 5, Axis::Y), flat);
+    auto m = t.CreateDragSession("terrain", MakeId(Role::AxisArrow, 5, Axis::Y), DownY(0, 500));
     REQUIRE(m);
     m->Update(DownZ(0, 12), Modifier::None);
     CHECK(t.GetGridHeight(5) == Approx(2.0f));

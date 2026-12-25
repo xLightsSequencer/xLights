@@ -14,6 +14,7 @@
 #include <map>
 #include <vector>
 #include <list>
+#include <optional>
 #include <tuple>
 
 class BaseSerializingVisitor;
@@ -78,10 +79,17 @@ class Model : public BaseObject
 
 public:
     // Submodels a model type offers for its own parts (a light bar's amber cells, ...): a horizontal ranges
-    // submodel with the Default buffer style, one line of 1-based node ranges per buffer row.
+    // submodel, one line of 1-based node ranges per buffer row, or (Stacked Strands) every line over the same row.
+    // Where a preview's state for this model was last brought to: the frame time,
+    // and the SequenceData::Version it was worked out from.
+    struct PreviewReplay {
+        uint32_t ms = 0;
+        uint64_t dataVersion = 0;
+    };
     struct DefaultSubModel {
         std::string name;
         std::vector<std::string> lines;
+        std::string bufferStyle = "Default";
         bool operator==(const DefaultSubModel&) const = default;
     };
 
@@ -137,6 +145,11 @@ public:
     const std::string GetStrandNames() const { return _strandNamesString; }
     void SetNodeNames(std::string const& nodes);
     void SetStrandNames(std::string const& strands);
+    // One entry per name the user can set, "" where none is stored. Never shorter than what is stored.
+    [[nodiscard]] std::vector<std::string> GetNodeNameList() const;
+    [[nodiscard]] std::vector<std::string> GetStrandNameList() const;
+    // The stored form of a name list: commas inside a name and blanks at the end are dropped
+    [[nodiscard]] static std::string JoinNameList(const std::vector<std::string>& names);
     void SetCustomColor(std::string const& color) { customColor = color; }
     [[nodiscard]] xlColor GetCustomColor() const { return customColor; }
     
@@ -438,6 +451,10 @@ protected:
     std::vector<std::string> nodeNames;
     std::string _nodeNamesString;
     std::string _strandNamesString;
+    // How many positions nodeNames can usefully have
+    [[nodiscard]] virtual size_t GetNodeNameSlots() const { return GetNodeCount(); }
+    // Built nodes hold a copy of their name
+    virtual void ApplyNodeNames();
     // parm1/2/3 removed - each model subclass now has its own named member variables
     bool IsLtoR = true;     // true = left to right, false = right to left
     std::vector<int32_t> stringStartChan;
@@ -470,6 +487,7 @@ protected:
     std::string _modelChain = "";
     std::string _motionParent;
     std::string _motionParentPart;
+    std::map<std::string, PreviewReplay> _previewReplays;
     [[nodiscard]] uint32_t ApplyLowDefinition(uint32_t val) const;
 
     // Called next to PrepareToDraw by each DisplayModelOnWindow so the model's
@@ -542,12 +560,32 @@ public:
     // from the current channel values, without drawing; for a preview that
     // shows frames far apart and steps through the ones in between.
     virtual void AdvancePreviewState(IModelPreview* preview) {}
+    // What ReplayPreviewFrames last brought the named preview's state to. Kept
+    // with the state, so previews that share a name (and so the state) share
+    // it, and a rebuilt model starts over.
+    [[nodiscard]] std::optional<PreviewReplay> GetPreviewReplay(const std::string& preview) const {
+        const auto it = _previewReplays.find(preview);
+        return it != _previewReplays.end() ? std::optional<PreviewReplay>(it->second) : std::nullopt;
+    }
+    void SetPreviewReplay(const std::string& preview, const PreviewReplay& replay) { _previewReplays[preview] = replay; }
     // Names of the moving parts other models can follow.
     [[nodiscard]] virtual std::vector<std::string> GetMotionParts() const { return {}; }
     // World points the 3D preview draws beyond the model's lights (a
     // fixture's body, the reach of its beams), so a picture framed on the
     // layout keeps them in. Placed as of the last PrepareToDraw.
-    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const {}
+    virtual void GetPreviewExtent(std::vector<glm::vec3>& points) const { GetArtworkExtent(points); }
+    // The part of that which is flat artwork (a label's text, a picture), drawn
+    // in the 2D view as well as in 3D.
+    virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const {}
+    // Whether files the preview draws are still downloading: a later draw will
+    // show more, and GetPreviewExtent may then reach further.
+    [[nodiscard]] virtual bool IsWaitingForFiles() const { return false; }
+    // Whether DisplayModelOnWindow draws anything in a preview of the whole
+    // layout; some types are drawn there even when inactive.
+    [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const { return IsActive(); }
+    // The world-space box around what the 3D preview draws for the model where
+    // the layout puts it, GetPreviewExtent included. False if it isn't finite.
+    [[nodiscard]] bool GetWorldBounds(glm::vec3& worldMin, glm::vec3& worldMax) const;
     // World-space transform taking the part from its rest pose to where it
     // is in the preview named `preview` (moving parts with a travel time are
     // somewhere different in each preview); "" for no particular preview.
@@ -578,6 +616,9 @@ public:
     [[nodiscard]] virtual std::vector<DefaultSubModel> GetDefaultSubModels() const { return {}; }
     // Adds each default submodel whose name no submodel has yet; returns how many it added.
     int AddDefaultSubModels();
+    // Brings the default submodels up to date after the model changed from having the ones in `before`: adds the
+    // new ones and moves those nobody edited. Returns the names of the submodels it added or moved.
+    std::vector<std::string> FollowDefaultSubModels(const std::vector<DefaultSubModel>& before);
     // The node a submodel of this model holds for node `idx`.
     [[nodiscard]] virtual NodeBaseClass* CreateSubModelNode(size_t idx) const;
     void ClearRenderCaches();
@@ -587,7 +628,7 @@ public:
 
     std::vector<std::string> GetSmartRemoteValues(int smartRemoteCount) const;
 
-    [[nodiscard]] unsigned long GetChangeCount() const {
+    [[nodiscard]] virtual unsigned long GetChangeCount() const {
         return changeCount;
     }
 
@@ -608,6 +649,9 @@ public:
     std::string _shadowModelFor{ "" };
 
     void UpdateChannels();
+    // UpdateChannels for a pass over every model, most of which it leaves as they were. Those keep their
+    // change count, so the groups containing them aren't rebuilt.
+    void RecalcChannels();
     void Setup() override;
     // Take on another model's size, position and rotation. Used when a
     // replacement model has to keep the geometry of the model it replaces.
@@ -664,6 +708,9 @@ public:
     static constexpr float NO_PREVIEW_POSITION = -1e9f;
     void GetNodePreviewPositions(IModelPreview* preview, std::vector<std::pair<float, float>>& pts);
     std::string GetNodeNear(IModelPreview* preview, xlPoint pt, bool flip);
+    // The 1-based node drawn nearest to a world position of the 2D layout, 0 when none is within maxDist.
+    // `dist` gets its distance. GetNodeNear is for a preview that shows just this model, fitted to the window.
+    int GetNodeNearWorldPoint(float worldX, float worldY, float maxDist, float& dist);
     std::vector<int> GetNodesInBoundingBox(IModelPreview* preview, xlPoint start, xlPoint end);
     std::vector<int> GetNodesNearPath(IModelPreview* preview, const std::vector<xlPoint>& path);
     bool IsMultiCoordsPerNode() const;
@@ -703,6 +750,9 @@ public:
 
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);
+    // Every node's colour from a frame of numChannels channels. A node whose channels
+    // aren't all in the frame is black, as the frames past the end of a sequence are.
+    void SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels);
     xlColor GetNodeColor(size_t nodenum) const;
     virtual const xlColor &GetNodeMaskColor(size_t nodenum) const;
     void SetNodeColor(size_t nodenum, const xlColor& c);
@@ -1016,6 +1066,15 @@ private:
     void BufCoordPreviewFrame(int w, int h, float& scale, float& ml, float& mb) const;
 
     ControllerConnection _controllerConnection;
+
+    // A hash of what a start channel pass can change in what a group copies from this model and its submodels, and
+    // of the 2D position. It leaves out the rest (RGBW handling, super string colours, a DMX model's channel jobs):
+    // an edit of those has to move the change count.
+    [[nodiscard]] uint64_t HashForGroups() const;
+    [[nodiscard]] std::vector<unsigned long> GetOwnChangeCounts() const;
+    // Both as RecalcChannels last left them.
+    uint64_t _recalcHash = 0;
+    std::vector<unsigned long> _recalcChangeCounts;
 
 protected:
     std::vector<int> layerSizes; // inside to outside

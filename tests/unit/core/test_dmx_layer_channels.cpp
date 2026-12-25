@@ -38,9 +38,10 @@ std::vector<int> Channels(const renderhelp::Rendered& r, int from, int count) {
 
 // The fountain's own DMX effect (10..80) on layer 1, and a red On on layer
 // 0 of `top` set to drive `channels`.
-renderhelp::Rendered Run(const std::string& top, const std::string& channels, const std::string& style) {
+renderhelp::Rendered Run(const std::string& top, const std::string& channels, const std::string& style, bool blending = true) {
     renderhelp::ShowSpec s;
     s.durationMs = 1500;
+    s.modelBlending = blending;
     s.models = kFountain + kLine;
     s.groups = R"(<modelGroup name="G" models="X,Line" layout="minimalGrid" GridSize="400"/>)";
     // Later rows blend over earlier ones.
@@ -97,6 +98,39 @@ TEST_CASE("Lights Only on a model's only layer leaves its other channels off", "
     auto r = renderhelp::Render(s);
     REQUIRE(r.rendered);
     CHECK(Channels(r, 0, 8) == std::vector<int>{ 0, 0, 255, 0, 0, 0, 255, 0 });
+}
+
+TEST_CASE("Without model blending a filtered layer leaves the other channels to earlier rows", "[dmx][layerchannels][group][render]") {
+    for (const char* style : { "Default", "Per Model Default" }) {
+        INFO(style);
+        const auto lights = Run("G", "Lights Only", style, false);
+        CHECK(Channels(lights, 0, 8) == std::vector<int>{ 10, 255, 0, 0, 50, 255, 0, 0 });
+        CHECK(Channels(lights, 40, 3) == std::vector<int>{ 255, 0, 0 });
+        const auto output = Run("G", "Output Only", style, false);
+        CHECK(Channels(output, 0, 8) == std::vector<int>{ 255, 20, 30, 40, 255, 60, 70, 80 });
+        CHECK(Channels(output, 40, 3) == std::vector<int>{ 255, 0, 0 });
+        // A row driving everything still replaces the earlier one.
+        CHECK(Channels(Run("G", "All", style, false), 0, 8) == std::vector<int>{ 255, 255, 0, 0, 255, 255, 0, 0 });
+    }
+}
+
+TEST_CASE("Without model blending, layers that drive both parts between them replace earlier rows", "[dmx][layerchannels][group][render]") {
+    renderhelp::ShowSpec s;
+    s.durationMs = 1500;
+    s.modelBlending = false;
+    s.models = kFountain + kLine;
+    s.groups = R"(<modelGroup name="G" models="X,Line" layout="minimalGrid" GridSize="400"/>)";
+    s.modelElements = { "X", "G" };
+    // The Lights Only layer ends first, so the lights then come from the row below.
+    s.effects = { renderhelp::Eff("X", 0, "DMX", 0, 1000, renderhelp::Pal("#FFFFFF"), DmxSliders(8)),
+                  renderhelp::Eff("G", 0, "On", 0, 700, renderhelp::Pal("#00FF00"), "T_CHOICE_DMXChannels=Lights Only"),
+                  renderhelp::Eff("G", 1, "On", 0, 1000, renderhelp::Pal("#FF0000"), "T_CHOICE_DMXChannels=Output Only") };
+    auto r = renderhelp::Render(s);
+    REQUIRE(r.rendered);
+    CHECK(Channels(r, 0, 8) == std::vector<int>{ 255, 0, 255, 0, 255, 0, 255, 0 });
+    CHECK(r.at(16, 0) == 255);
+    CHECK(r.at(16, 1) == 20);
+    CHECK(r.at(16, 6) == 70);
 }
 
 TEST_CASE("Output Only works when the GPU would blend the group", "[dmx][layerchannels][group][render][gpu]") {

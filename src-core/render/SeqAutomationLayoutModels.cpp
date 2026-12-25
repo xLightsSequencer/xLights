@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <memory>
 #include <ctime>
 #include <set>
 
@@ -309,7 +310,18 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
         nlohmann::json common = nlohmann::json::array();
         for (const auto& a : CommonModelAttributes()) common.push_back(AttrToJson(a, {}));
         body["common"] = common;
-        body["msg"] = "Pass a type for that type's attributes, location and notes; 'common' are the attributes every type has.";
+        body["msg"] = "Pass a type for that type's attributes, location and notes; 'common' are the attributes every type has. Type \"ModelGroup\" describes groups (setGroup's attributes).";
+        return Ok(body);
+    }
+    if (type == "ModelGroup") {
+        // What setGroup starts a new group with.
+        const std::map<std::string, std::string> defaults = { { "LayoutGroup", "Default" }, { "GridSize", "400" }, { "layout", "minimalGrid" }, { "DefaultCamera", "2D" } };
+        nlohmann::json attrs = nlohmann::json::array();
+        for (const auto& a : GroupAttributes()) attrs.push_back(AttrToJson(a, defaults));
+        body["type"] = type;
+        body["description"] = "A group of models, submodels and other groups that effects can be put on as one.";
+        body["attributes"] = attrs;
+        body["msg"] = "Make and edit groups with setGroup (members, layoutGroup and these attributes). A group has no channels, wiring or location of its own.";
         return Ok(body);
     }
     const ModelTypeInfo* info = nullptr;
@@ -322,6 +334,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
 
     std::map<std::string, std::string> defaults;
     std::vector<std::string> styles;
+    nlohmann::json subModels = nlohmann::json::array();
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
         pugi::xml_document doc = XmlSerializer().SerializeModel(m);
         for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
@@ -330,6 +343,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
             defaults[n] = a.value();
         }
         styles = m->GetBufferStyles();
+        for (const auto& d : m->GetDefaultSubModels()) subModels.push_back({ { "name", d.name }, { "lines", d.lines }, { "bufferStyle", d.bufferStyle } });
         delete m;
     }
 
@@ -345,6 +359,13 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     nlohmann::json bs = nlohmann::json::array();
     for (const auto& s : styles) bs.push_back({ { "name", s }, { "description", BufferStyleDescription(s) } });
     body["bufferStyles"] = bs;
+    if (!subModels.empty()) {
+        body["defaultSubModels"] = subModels;
+        notes.push_back("A new model of this type comes with submodels for its own parts (defaultSubModels, as they are with the default settings), "
+                        "each a row effects can go on. addModel makes them for the attributes given. setLayoutAttributes adds the ones a change "
+                        "brings and moves the ones nobody edited; one whose part is gone stays until deleteSubModel.");
+        body["notes"] = notes;
+    }
     nlohmann::json attrs = nlohmann::json::array();
     std::set<std::string> described;
     for (const auto& a : meta->attributes) {
@@ -421,9 +442,14 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
         }
     }
     if (auto bad = CheckLayoutRecordSize(rec); bad.code != 0) return bad;
-    Model* check = ScratchModel(host, rec);
+    // The default submodels fit the default model; make them again for this one.
+    while (rec.remove_child("subModel")) {
+    }
+    std::unique_ptr<Model> check(ScratchModel(host, rec));
     if (check == nullptr) return BadArgs(at + "with those attributes the new " + type + " isn't a valid model. Nothing was changed.");
-    delete check;
+    const std::vector<std::string> subModels = check->FollowDefaultSubModels({});
+    WriteSubModels(rec, *check, subModels);
+    check.reset();
     if (spec.contains("center") && !spec["center"].is_null()) {
         nlohmann::json change = { { "center", spec["center"] } };
         // "units" may sit beside center or inside it.
@@ -448,6 +474,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
         if (!why.empty()) return BadArgs(at + why + ". Nothing was changed.");
     }
     made = { { "name", name }, { "type", type } };
+    if (!subModels.empty()) made["subModels"] = subModels;
     return Ok();
 }
 
@@ -752,7 +779,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                     "every type has (string type, pixel style, start channel...). Without a type, lists the types and the common "
                     "attributes.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
-                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Tree\" or \"DmxColdSpark\"."}}})"),
+                        "type":{"type":"string","description":"A type from listModelTypes, for example \"Tree\" or \"DmxColdSpark\"; \"ModelGroup\" for groups."}}})"),
                     &CmdDescribeModelType, false, false, false });
 
     SeqAutomationCommand add{ "addModel",
@@ -815,7 +842,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "addMembers":{"type":"array","items":{"type":"string"}},
                         "removeMembers":{"type":"array","items":{"type":"string"}},
                         "layoutGroup":{"type":"string","description":"The layout preview group."},
-                        "attributes":{"type":"object","description":"Other group attributes (see getLayoutRecord); null removes one."},
+                        "attributes":{"type":"object","description":"Other group attributes (describeModelType with type \"ModelGroup\" explains them); null removes one."},
                         "label":{"type":"string"}},"required":["name"]})"),
                                 &CmdSetGroup, true, false, false };
     group.layout = true;

@@ -35,6 +35,7 @@
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 #include "outputs/OutputManager.h"
+#include "models/Model.h"
 #include "models/ModelManager.h"
 #include "models/OutputModelManager.h"
 #include "models/ViewObjectManager.h"
@@ -54,6 +55,8 @@
 #include <set>
 #include <string>
 #include <vector>
+
+class iPadModelPreview;
 
 class iPadRenderContext : public xLightsShowContext {
 public:
@@ -76,13 +79,35 @@ public:
         ModelMutationScope& operator=(const ModelMutationScope&) = delete;
     private:
         std::unique_lock<std::timed_mutex> _lock;
+        std::unique_lock<std::timed_mutex> _lifetime;
         bool _ok = false;
+    };
+
+    // Hold one of these while walking or drawing the models from outside a
+    // render: no ModelMutationScope can free them until it goes. With no wait
+    // (the main thread), `ok()` is false when the models are being changed and
+    // the caller must leave them alone.
+    // Not the mutation gate: a render only tries that one, so a draw holding it
+    // for a whole frame would make renders skip their pass.
+    // Never wait for the gate while holding this; a mutation takes them in the
+    // other order.
+    class ModelReadScope {
+    public:
+        explicit ModelReadScope(iPadRenderContext& ctx, int maxWaitMs = 0);
+        bool ok() const { return _lock.owns_lock(); }
+        ModelReadScope(const ModelReadScope&) = delete;
+        ModelReadScope& operator=(const ModelReadScope&) = delete;
+    private:
+        std::unique_lock<std::timed_mutex> _lock;
     };
 
     // Show folder management
     bool LoadShowFolder(const std::string& showDir);
+    // `progress` is called on the loading thread with a phase name and 0-100.
+    using LoadProgress = std::function<void(const std::string& status, int percent)>;
     bool LoadShowFolder(const std::string& showDir,
-                        const std::list<std::string>& mediaFolders);
+                        const std::list<std::string>& mediaFolders,
+                        const LoadProgress& progress = {});
 
     // Sequence management
     bool OpenSequence(const std::string& path);
@@ -240,8 +265,9 @@ public:
     // must never persist the buffer.
     bool RenderAll();
     // Main thread, before RenderAll on another one: the preview draws the
-    // models that the groups' nodes are made from.
-    void PrepareGroupsForRender();
+    // models that the groups' nodes are made from. False when RenderAll would
+    // skip the pass too: the models are being rebuilt, or no sequence is open.
+    bool PrepareGroupsForRender();
     // Makes a group's nodes for the Model Preview pane. False while the show's
     // models are being rebuilt.
     bool EnsureModelNodes(const std::string& name);
@@ -253,12 +279,21 @@ public:
     // quota; the next catalog/download repopulates. Defined in the .cpp
     // so the CachedFileDownloader header stays out of this header.
     void PurgeDownloadCache();
-    void SetModelColors(int frameMS);
+    // Only the models the House Preview draws (GetModelsForActivePreview), or
+    // the one the Model Preview shows: colouring every group too made up most of
+    // the time of a draw.
+    // False when a render is starting or the models are changing: the nodes
+    // still have the colours of an earlier frame.
+    // `preview` is about to draw them at frameMS: after a seek, models that
+    // remember earlier frames replay them for it, and its frame time is set.
+    // On false it keeps its old time, to match the colours.
+    bool SetHousePreviewColors(int frameMS, const std::vector<Model*>& models, iPadModelPreview& preview);
+    bool SetModelPreviewColors(int frameMS, const std::string& name, iPadModelPreview& preview);
     SequenceData& GetSequenceData() { return _seqData; }
 
     // Set while a house-preview video export renders offscreen on a background
     // thread. The live on-screen preview skips drawing so it doesn't race the
-    // export over per-model node colours (both call SetModelColors).
+    // export over per-model node colours (both call SetHousePreviewColors).
     void SetExportInProgress(bool v) { _exportInProgress.store(v); }
     bool IsExportInProgress() const { return _exportInProgress.load(); }
 
@@ -389,7 +424,7 @@ public:
     // `dictionaries/` resource folder (+ the show dir for
     // user overrides). Thread-safe is NOT required — callers are
     // on the main thread.
-    PhonemeDictionary& GetPhonemeDictionary();
+    PhonemeDictionary& GetPhonemeDictionary(bool showErrors = true);
     // Drop the cached dictionary so the next GetPhonemeDictionary()
     // re-reads the show folder's `user_dictionary` — used after the
     // User Lyric Dictionary editor rewrites that file.
@@ -524,7 +559,7 @@ public:
     // Expanded list of models to render for the active layout group.
     // Filters by layout_group and expands ModelGroup children exactly
     // like desktop UpdateModelsList (TabSequence.cpp:1209), minus
-    // duplicate suppression. Call once per frame.
+    // duplicate suppression. Call once per frame and pass the list on.
     std::vector<Model*> GetModelsForActivePreview() const;
 
     // Whether the active group draws view objects. Only "Default"
@@ -591,7 +626,12 @@ public:
     // Layout edits. Every edit marks what it changed; a save patches those
     // records from memory into the file (see utils/LayoutDirt.h), and the
     // marks move LayoutGeneration(), which a live session watches.
-    void MarkLayoutModelDirty(const std::string& modelName) { _layoutDirt.MarkModel(modelName); }
+    // Many edits write straight to the model's screen location, which leaves its
+    // change count alone; the groups containing it only rebuild when that moves.
+    void MarkLayoutModelDirty(const std::string& modelName) {
+        _layoutDirt.MarkModel(modelName);
+        if (Model* m = AllModels.GetModel(modelName)) m->IncrementChangeCount();
+    }
     void MarkLayoutViewObjectDirty(const std::string& objectName) { _layoutDirt.MarkViewObject(objectName); }
     void MarkViewObjectCreated(const std::string& objectName) { _layoutDirt.MarkViewObjectCreated(objectName); }
     void MarkViewObjectDeleted(const std::string& objectName) { _layoutDirt.MarkViewObjectDeleted(objectName); }
@@ -942,6 +982,8 @@ private:
     // ModelMutationScope to mutate, and via try_lock in every render kickoff.
     // It also guards reallocating _seqData and closing the sequence.
     std::timed_mutex _modelMutationGate;
+    // See ModelReadScope. Taken after _modelMutationGate.
+    std::timed_mutex _modelLifetimeLock;
     // No full render has finished, and no fseq was loaded, since the sequence was
     // opened, its frames were reallocated, or the last full render started:
     // frames may be blank. The engine's
@@ -960,10 +1002,11 @@ private:
     };
     std::map<std::string, DeferredEditRender> _deferredEditRenders;
     void DeferEditRender(const std::string& model, int startms, int endms, bool clear);
-    // SetModelColors' body with the gate already held by the caller — lets the
+    // Sets node colours with the gate already held by the caller — lets the
     // pixel getters take it once for the colour refresh and their own walk
     // (std::timed_mutex is not recursive).
     void SetModelColorsUnlocked(int frameMS);
+    void SetModelColorsUnlocked(int frameMS, const std::vector<Model*>& models, iPadModelPreview* preview = nullptr);
 
     // Read-only "From Base" preset library (the shared _effectPresetManager is
     // in the base).

@@ -13,6 +13,7 @@
 #include "aiPlugin.h"
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -57,6 +58,10 @@ public:
     [[nodiscard]] aiBase* findService(aiType::TYPE serviceType);
     [[nodiscard]] std::vector<aiBase*> findServices(aiType::TYPE serviceType);
 
+    // Runs service->GetAvailableModels(false) on a worker thread, then calls
+    // `done` on that thread. Call from the UI thread only.
+    void fetchModelsAsync(aiBase* service, std::function<void()> done);
+
     void setServiceSetting(std::string_view key, int value);
     void setServiceSetting(std::string_view key, bool value);
     void setServiceSetting(std::string_view key, std::string const& value);
@@ -94,4 +99,7 @@ private:
     IServiceSettingsStore* m_store = nullptr;
     std::vector<PluginLibrary> m_pluginLibraries; // must be declared before m_services
     std::vector<ServicePtr> m_services;
+    // Declared after m_services: destroying these waits for the running fetches,
+    // which use the services.
+    std::vector<std::future<void>> m_modelFetches;
 };

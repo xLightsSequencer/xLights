@@ -10,131 +10,406 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
-2026.24  December ??, 2026
-    -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent each string after
-                                 the previous one, not to its own start channel; shows saved before keep their channels
-    -bug (ryanbuzzanca)          Indiv Start Chans strings naming a deleted model, or left empty, went to channel 1, and
-                                 ones written with < or relative to a model later in name order weren't worked out
-    -bug (ryanbuzzanca)          MultiPoint strings: start nodes showed as 1, and pixel counts, string highlighting, the
-                                 wiring view and string starts without start nodes were wrong
-    -bug (ryanbuzzanca)          MultiPoint start nodes were dropped when the layout was saved
-    -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start Chans behind
-    -bug (ryanbuzzanca)          Video effect - A clip's last frame now shows until the clip ends. Loop could go
-                                 black at a wrap, and for longer when the file's audio outlasts its video
-    -bug (dkulp)                 Windows: a Video effect that starts at the beginning of its clip showed the second frame first
-    -bug (dkulp)                 Windows: Video effect with a start time after the video ends but before its audio does
-                                 showed nothing instead of the last frame
-    -bug (dkulp)                 Linux, or with hardware video off: AVI videos with B-frames showed each frame late, and
-                                 files whose audio runs well past the video were slow to render there
-    -bug (dkulp)                 Video effect - Slow/Accelerate, Manual and Manual and Loop lost part of a millisecond on
-                                 every frame, so clips ended early, and one stretched over a long effect never moved
-    -bug (dkulp)                 Video effect - Sample Spacing took its pixels off centre unless the clip was square and not cropped
-    -bug (dkulp)                 macOS and iPad: Video effect went blank at the end of a clip with several damaged frames there
-    -bug (ryanbuzzanca)          macOS and iPad: a video that starts later than its file stopped moving before its end, and
-                                 a trimmed one could stick on one picture when an effect started partway into it
-    -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was greyed out as an unsupported version
-    -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was running on the same Mac
-    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and a change of only the
-                                 stagger or the Per Preview camera from one effect to the next on a layer was ignored
-    -bug (dkulp)                 macOS: House Preview video export could crash, missed the chosen size by a pixel or two,
-                                 and kept its video memory afterwards
-    -bug (dkulp)                 House Preview video export came out blank, frozen or (Windows) showing the Layout tab when the
-                                 preview wasn't on screen. It no longer resizes the preview pane while it runs
-    -bug (dkulp)                 Linux: House Preview video export ignored the chosen size and used the preview pane's
-    -bug (dkulp)                 House Preview video export framed a panned 2D preview differently from the screen
-    -bug (dkulp)                 Crash when a sequence with Text effects was opened from the command line or by double-clicking it
-    -bug (dkulp)                 Crash when a sequence was closed while the missing models prompt was up for it
-    -bug (dkulp)                 Crash in the controller Visualise dialog when the show folder was changed by automation
-    -bug (dkulp)                 Crash importing timing tracks when a running render could not be stopped
+2026.25  December ??, 2026
 
-    -enh (ryanbuzzanca)          Shows with many or large groups use much less memory: a group no longer keeps a copy of
-                                 every member's nodes unless it is rendered or previewed
-    -enh (dkulp)                 SFX effect (Experimental): one pattern (wave, chase, shots, leapfrog, a drawn shape and more)
-                                 across the heads of fountain, flame, cold spark, CO2, smoke, snow, bubble, servo,
-                                 skull and light bar models or a group of them, timed to marks or the audio, with
-                                 each machine's limits kept and reported by Check Sequence
-    -enh (dkulp)                 FPP Connect, controller upload, discovery and controller web links use the web UI port
-                                 an FPP announces, for FPP installs whose web UI is not on port 80
-    -enh (scott)                 Layout - 3D Navigation Style preference (View): CAD (FreeCAD), Blender, SketchUp or Fusion 360
-                                 mouse controls in the 3D layout and 3D previews
-    -enh (scott)                 Layout - Zoom to Selection (F) frames the selected models, or the whole layout if none are selected
-    -enh (ryanbuzzanca)          Rendering uses less memory: most effect layers of a model or group take memory only
-                                 while an effect is on them, or about to start
-    -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout
-                                 names pictures or other files that can't be found
-    -bug (ryanbuzzanca)          iPad - The house preview and its exported video no longer cover models
-                                 in black when a model group contains their submodels
-    -bug (ryanbuzzanca)          iPad - Opening, creating or closing a sequence, or changing the show
-                                 folder, shows that it is loading instead of leaving the old screen up
-    -bug (dkulp)                 iPad - A sequence opened from Files or AirDrop while another is loading opens
-                                 when that finishes instead of being dropped
-    -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has says so
-                                 instead of rendering until the iPad restarts
-    -bug (dkulp)                 iPad - Possible crash when a sequence was closed just as its render was starting
-    -bug (ryanbuzzanca)          iPad - A low memory warning slows a render down instead of starting it again
-                                 from the beginning, unless xLights itself uses too much
-    -bug (ryanbuzzanca)          iPad - Render All on a large sequence no longer writes the whole sequence
-                                 to storage as zeros before it starts rendering
+
+2026.24  December 24, 2026
+
+    -change (Upercat)            Sequencer: clicking the ruler or waveform moves the playhead there
+                                 and previews that frame, pausing playback. A ruler click no longer
+                                 starts playback; dragging a range still plays it (#7433)
+    -change (dkulp)              Pixel effects on a submodel with a DMX Fountain's height channels
+                                 now use its Start Value and Max Value, as Per Head does. The DMX
+                                 effect still writes raw values
+    -change (dkulp)              A pixel effect on a submodel with a DMX Skull's eye brightness
+                                 channel now turns it fully on when lit, so the eye colors aren't
+                                 dimmed twice
+    -enh (dkulp)                 Layout: a view cube in the corner of the 3D layout. Click a face,
+                                 edge or corner to look from that side, or drag it to orbit. Alt-
+                                 click also centers and zooms to the selected models. The right-
+                                 click menu hides it
+    -enh (dkulp)                 Layout: an orthographic (no perspective) view for the 3D layout, so
+                                 models line up squarely from the front, top or side, with a grid
+                                 behind them. Click the label under the view cube, or use the right-
+                                 click menu. Saved viewpoints remember it
+    -enh (dkulp)                 Layout: Snap to Models and Snap to Grid in the right-click menu. A
+                                 dragged model snaps to the edges and centers of nearby models, with
+                                 guide lines, or to the grid
+    -enh (scott)                 Layout: Zoom to Selection (F) frames the selected models, or the
+                                 whole layout if none are selected (#7606)
+    -enh (scott)                 Preferences, View: a 3D Navigation Style setting for CAD (FreeCAD),
+                                 Blender, SketchUp or Fusion 360 mouse controls in the 3D layout and
+                                 3D previews (#7606)
+    -enh (scott)                 Print Layout: names and start channels are placed clear of the
+                                 models and each other, with a line to the model when moved away,
+                                 and print sharp at a size set in points
+    -enh (dkulp)                 New SFX effect (Experimental): one pattern (wave, chase, shots,
+                                 leapfrog, a drawn shape and more) across the heads of fountain,
+                                 flame, cold spark, CO2, smoke, snow, bubble, servo, skull and light
+                                 bar models or a group of them, timed to marks or the audio. Each
+                                 machine's limits are kept, including a new Max Flash Rate on light
+                                 bars, and reported by Check Sequence
+    -enh (frenchmakers)          Lyrics: words can be broken down in other languages. Put a
+                                 language's dictionary files in the show or a media folder; the
+                                 language of each phrase is found automatically or picked in the
+                                 menu (see documentation/Lyric Dictionaries.txt)
+    -enh (frenchmakers)          Lyrics: a hyphenated word that isn't in the dictionaries is broken
+                                 down from its parts
+    -enh (Upercat)               Sequencer: press comma or period to step backward or forward one
+                                 frame (#7432)
+    -enh (Upercat)               Sequencer: stopping with Space returns the playhead to where
+                                 playback started (#7433)
+    -enh (dkulp)                 New DMX Fountains get submodels for their pumps, valves and lights,
+                                 and for parts of ring, grid and square layouts. Submodels > Import
+                                 > Add Default SubModels adds them to an existing fountain
+    -enh (dkulp)                 New DMX Skulls get submodels for the eyes and each servo, models
+                                 with several servos get one per servo, and bubble machines with RGB
+                                 lights get Lights. Add Default SubModels adds them to an existing
+                                 model. Check Sequence warns when one ends up on another part's
+                                 channels
+    -enh (ryanbuzzanca)          Large shows use much less memory, both when open and while
+                                 rendering, most of all with many or large model groups
+    -enh (ryanbuzzanca)          Songs take about half the memory
+    -enh (ryanbuzzanca)          Show folders with many model groups open faster
+    -enh (ryanbuzzanca)          Shows on a network drive open much faster when the layout names
+                                 pictures or other files that can't be found
+    -enh (ryanbuzzanca)          New startup splash: the bulbs under the logo light up as xLights
+                                 loads. It follows light or dark mode and is sharp on high-DPI
+                                 screens
+    -enh (ryanbuzzanca)          Preferences: every page has the same layout, the page list on
+                                 Windows and Linux shows all pages, and Check Sequence options are
+                                 explained without hovering (#7721)
+    -enh (heffneil,scott)        Tools > Test: the selected row's model is shown beside the lists,
+                                 and the model previews can show node numbers and string starts (S1,
+                                 S2...) (off at first for models over 1,000 nodes)
+    -enh (scott,dkulp)           Tools > Run Scripts runs Python scripts as well as Lua, with Python
+                                 included on Windows and macOS. import xlights gives scripts the
+                                 same commands and prompts as Lua
+    -enh (dkulp)                 Automation and MCP: controllers can be added, changed, renamed,
+                                 reordered and deleted, Check Sequence problems are returned as
+                                 data, pictures can be orthographic from any side, and there are new
+                                 MCP tools to create, check and batch render sequences and export
+                                 preview videos
+    -enh (ryanbuzzanca)          Automation and MCP: resetHousePreview, resetModelPreview, and
+                                 wholeLayout for exportVideoPreview to show the whole layout
+                                 whatever the zoom and pan
+    -enh (dkulp)                 FPP Connect, controller upload, discovery and web links work with
+                                 an FPP whose web UI is not on port 80
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick that converts compressed FSEQ files is
+                                 sent V2 Sparse/zstd, unzipped (#7653)
     -enh (derwin12)              HinksPix Export: the AU audio file error now says why the file
                                  could not be created, and SD root paths no longer show a doubled \
-    -bug (ryanbuzzanca)          iPad - Saving while a render is running no longer writes an unfinished
-                                 .fseq; it is written when the render finishes
-    -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is running and
-                                 when it finishes, without moving the playhead
-    -bug (dkulp)                 iPad - Saving after changing a sequence's length or frame rate no longer
-                                 writes a mostly dark .fseq; it asks for Render All instead
-    -bug (dkulp)                 iPad - The render-complete bell no longer sounds when low memory stops
-                                 a render early
-    -enh (heffneil,scott)        Tools > Test: node numbers and string starts (S1, S2...) on the model
-                                 previews, with a Node numbers checkbox (off at first for models over 1,000 nodes)
-    -bug (ryanbuzzanca)          Automation - getRenderStatus reports that rendering is finished again once
-                                 a timing track has been added or edited
-    -bug (ryanbuzzanca)          iPad - Faster rendering of sequences with many Video effects: video is read
-                                 in batches instead of one frame at a time
-    -bug (dkulp)                 macOS/iPad - One damaged spot in a video blanked the Video effect up to the video's next
-                                 keyframe and could make a looping video restart early
-    -bug (ryanbuzzanca)          iPad - The sequencer uses much less memory on sequences with many rows: only
-                                 the row headings near the visible ones are created
-    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while a
-                                 sequence is rendering
-    -bug (ryanbuzzanca)          iPad - A render stopped by low memory or by leaving the app starts again by
-                                 itself, instead of leaving props dark until the next Render All
-    -enh (ryanbuzzanca)          Less memory used by large shows and while rendering: each copy of a model's
-                                 node takes 64 bytes instead of 80
-    -enh (ryanbuzzanca)          Less memory used late in a render: a row gives its memory back when it
-                                 finishes, not when the whole render does
-    -enh (scott)                 Print Layout: names and start channels are placed clear of the models and each other,
-                                 with a line to the model when moved away, and print sharp at a size set in points
+    -enh (dkulp)                 iPad - The 3D Layout Editor has a view cube: tap a face, edge or
+                                 corner to look from that side, or drag it to orbit. Touch and hold
+                                 also centers and zooms to the selected models
+    -enh (dkulp)                 iPad - Orthographic view for the 3D Layout Editor and House
+                                 Preview: the Ortho button turns off perspective so models line up
+                                 squarely. Saved viewpoints remember it
+    -enh (dkulp)                 iPad - The Align button in the Layout Editor snaps a dragged model
+                                 to the edges and centers of nearby models, with guide lines.
+                                 Square-on orthographic views have a grid behind the models
+    -enh (ryanbuzzanca)          iPad - The long Folders screen is now Settings: the show folder,
+                                 then one page per topic (media folders, backup, rendering, FSEQ
+                                 files, automation and more) (#7721)
+    -enh (ryanbuzzanca)          iPad - The show folder loading screen matches the desktop splash:
+                                 the bulbs light up as the show loads, it names what is loading, and
+                                 it follows light or dark mode
+    -enh (ryanbuzzanca)          iPad - The timeline scrolls more smoothly while a song plays, and
+                                 the sequencer uses much less memory on sequences with many rows
+    -enh (ryanbuzzanca)          iPad - The layout editor responds faster while a model is selected,
+                                 most of all for models with many nodes
+    -enh (ryanbuzzanca)          iPad - Faster rendering of sequences with many Video effects
+    -bug (entendu,dkulp)         3D layout and previews: zooming in stopped part way into the scene,
+                                 zooming in and out crept closer each time, and Zoom To Cursor slid
+                                 the view sideways when zoomed in (#7308, #7341)
+    -bug (dkulp)                 2D layout and previews: zooming in and back out did not return to
+                                 the same size, resizing, printing or exporting video while zoomed
+                                 in shifted the view, and trackpad and SpaceMouse panning was too
+                                 fast when zoomed in
+    -bug (dkulp)                 Zoom To Cursor turned itself back on, turning it off had no effect
+                                 in 2D, and a trackpad or touch pinch ignored it
+    -bug (dkulp)                 Layout and previews: a pinch zoomed the view or scaled the model
+                                 much further than your fingers moved, and could jump
+    -bug (dkulp)                 3D layout and previews: panning could go the wrong way when looking
+                                 from below or with a tilted view, and now keeps the model under the
+                                 mouse
+    -bug (dkulp)                 Layout: in a 3D top or side view, dragging a model's move or scale
+                                 arrows did nothing or made it jump, and the arrow pointing at you
+                                 took clicks meant for the model's center
+    -bug (dkulp)                 Layout: a 2D Grid Spacing of 0, or a preview with no height, could
+                                 hang xLights and use up all the memory
+    -bug (dkulp)                 Previews: after moving the playhead, DMX fountains, flames, other
+                                 effect machines, servos and moving heads now show what the earlier
+                                 frames left in the air or still moving
+    -bug (ryanbuzzanca,dkulp)    The previews, Node Values in the grid, Convert To Effect, Model
+                                 export and automation pictures could crash or use wrong colors for
+                                 a model with channels past the end of the sequence data
+    -bug (ryanbuzzanca,dkulp)    Groups with the grid layout were the wrong size after the group was
+                                 made or the preview size was changed, until the show was reloaded
+    -bug (dkulp)                 Making a model or group inactive left its lights in some of the
+                                 groups that contain it
+    -bug (dkulp)                 A damaged model group no longer stops the rest of the show folder
+                                 from loading
+    -bug (ryanbuzzanca,dkulp)    DMX models and 3D mesh objects with an empty or damaged OBJ file
+                                 got a huge size
+    -bug (dkulp)                 Strand/Node Names on a Custom model with unused node numbers didn't
+                                 list its last nodes
     -bug (scott)                 Print Layout: labels were white on white paper by default
-    -enh (ryanbuzzanca)          Less memory used during and after Render All on large shows
-    -enh (ryanbuzzanca)          Songs take about half the memory: the audio is no longer kept twice
-    -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and rendering a sequence with
-                                 nothing to render no longer leaks memory
-    -bug (dkulp)                 iPad - A low memory warning frees more memory on large shows
-    -bug (dkulp)                 Closing a sequence could hang after a render ran out of memory while starting
-    -bug (dkulp)                 A render that had to leave out a model for lack of memory now says it is incomplete:
-                                 in the status bar, and as an error from --headless. Batch render tries again
-    -bug (ryanbuzzanca)          Waveform: Non Vocals was silent on mono files
-    -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the Custom audio
-    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters played and drew about 6 ms late
-    -bug (dkulp)                 Waveform: with Perceptual (LUFS) selected, exported audio, speech to lyrics and VAMP
-                                 plugins got a loud buzz instead of the song
-    -bug (dkulp)                 Waveform: every Custom range tried kept its own copy of the song in memory
-    -bug (dkulp)                 Waveform: after more than one Custom range, resizing or zooming could draw the wrong one
-    -bug (dkulp)                 Waveform: a Custom range with the same low and high note was silent
-    -bug (dkulp)                 iPad - Closing a sequence or changing its audio right after picking a waveform filter, or
-                                 while separating stems, could crash
-    -bug (dkulp)                 iPad - Dragging the Custom Band sliders filtered the song again at every step
-    -bug (dkulp)                 VAMP plugins with a large step or block analysed the full song instead of the selected
-                                 filter or stem, stopped playback, and lost the audio if its file had moved
-    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters could click on loud songs
-    -bug (dkulp)                 Waveform: changing the filter while the song played or was paused was not heard until
-                                 the next seek (on Windows and Linux, only at speeds other than 1x)
-    -bug (dkulp)                 Windows and Linux: at slower playback speeds the song could play to its end and never stop
-    -bug (dkulp)                 Windows and Linux: the play position was wrong while scrubbing the waveform, and scrubbing
-                                 near the end could play noise
-    -bug (dkulp)                 macOS: rewind or fast forward 10 seconds while paused worked from the start of the song, not
-                                 the paused position, and switching audio tracks while paused went back to the start
+    -bug (ryanbuzzanca)          Icicles, Custom and MultiPoint models with Indiv Start Chans sent
+                                 each string after the previous one, not to its own start channel.
+                                 Shows saved before this release keep their channels (#7430)
+    -bug (ryanbuzzanca)          Indiv Start Chans: strings naming a deleted model, or left empty,
+                                 went to channel 1, and ones written with < or relative to a model
+                                 later in name order weren't worked out
+    -bug (ryanbuzzanca)          MultiPoint models: start nodes were dropped when the layout was
+                                 saved and showed as 1, and pixel counts, string highlighting and
+                                 the wiring view could be wrong
+    -bug (dkulp)                 Pixel effects on a submodel with a DMX Skull's or servo model's
+                                 servo channels could drive the servo past its limits. The DMX
+                                 effect still writes raw values
+    -bug (dkulp)                 DMX moving heads: color type Unused was not saved and came back as
+                                 RGBW, and crashed xLights with the Bars styles
+    -bug (dkulp)                 DMX Channels set to Lights Only or Output Only turned off the other
+                                 channels set by earlier rows when Model Blending was off
+    -bug (ryanbuzzanca,dkulp)    Sequencer: dragging a box over effects could change effects it only
+                                 passed over, and with the grid scrolled down, selecting,
+                                 highlighting, moving an effect up and the insert layer, expand and
+                                 enable/disable model shortcuts could act on the wrong row (#7731)
+    -bug (dkulp)                 Sequencer: dragging to select in the grid did nothing when a timing
+                                 track was active and the drag started outside its marks
+    -bug (dkulp)                 Sequencer: middle-button drag sped up as it went, row shading
+                                 jumped around while scrolling, and changing the grid spacing could
+                                 show the wrong number of rows
+    -bug (dkulp)                 Pasting an effect could give it settings, such as a fade, from the
+                                 effect that was selected before
+    -bug (dkulp)                 Picking an effect in the command palette with no grid cell selected
+                                 could replace the selected effect
+    -bug (ryanbuzzanca,dkulp)    Bulk edits left controls that depend on the edited setting out of
+                                 date until the effects were reselected (#7695)
+    -bug (dkulp)                 Moving Head effect: bulk editing Ignore Pan or Ignore Tilt had no
+                                 effect
+    -bug (dkulp)                 Some effect settings could be edited while a value curve was
+                                 driving them, which did nothing
+    -bug (dkulp)                 Buffer Stagger did nothing with a group's Default buffer style, and
+                                 a change of only the stagger or the Per Preview camera from one
+                                 effect to the next on a layer was ignored
+    -bug (dkulp)                 Playing from past the end of the music, or resuming a paused
+                                 sequence that has no music, continued from the wrong place
+    -bug (dkulp)                 Sequencer: the time display dropped leading zeros, so 12.050
+                                 seconds showed as 12.50
+    -bug (dkulp)                 Windows and Linux: at slower playback speeds the song could play to
+                                 its end and never stop, and scrubbing the waveform showed the wrong
+                                 position and could play noise near the end
+    -bug (dkulp)                 macOS: rewind or fast forward 10 seconds, or switching audio
+                                 tracks, while paused worked from the start of the song, not the
+                                 paused position
+    -bug (ryanbuzzanca,dkulp)    Waveform: Non Vocals on a mono file, or a Custom range with the
+                                 same low and high note, was silent
+    -bug (dkulp)                 Waveform: the Bass, Treble, Alto and Custom filters played and drew
+                                 slightly late, and could click on loud songs
+    -bug (dkulp)                 Waveform: choosing Raw after Custom kept playing and exporting the
+                                 Custom audio, using several Custom ranges could draw the wrong one,
+                                 and each range tried used more memory
+    -bug (dkulp)                 Waveform: with Perceptual (LUFS) selected, exported audio, speech
+                                 to lyrics and VAMP plugins got a loud buzz instead of the song
+    -bug (dkulp)                 Waveform: changing the filter while the song played or was paused
+                                 was not heard until the next seek (on Windows and Linux, only at
+                                 speeds other than 1x)
+    -bug (dkulp)                 Some VAMP plugins analysed the full song instead of the selected
+                                 filter or stem, and stopped playback
+    -bug (frenchmakers,dkulp)    Breaking down lyrics missed words with typographic apostrophes
+                                 (such as don't pasted from a web page), dashes or ellipses,
+                                 hyphenated words, words in parentheses, and accented or non-Latin
+                                 words of the user dictionary
+    -bug (dkulp)                 Breaking down lyrics kept using the user dictionary of the first
+                                 show folder after switching to another one
+    -bug (dkulp)                 Importing lyrics turned the Romanian letter Ș into an apostrophe
+                                 and left opening single quotes alone
+    -bug (frenchmakers,dkulp)    User lyric dictionary: deleting several selected rows deleted the
+                                 wrong words, deleting a word that replaced a standard one also
+                                 removed the standard one until a restart, and the Copy From preview
+                                 left out the first phoneme
+    -bug (ryanbuzzanca,dkulp)    Video effect: a clip's last frame now shows until the clip ends.
+                                 Loop could go black at a wrap, and on Windows a start time near the
+                                 end of the file could show nothing (#7670)
+    -bug (dkulp)                 Video effect: Slow/Accelerate, Manual, and Manual and Loop clips
+                                 ended early, and one stretched over a long effect never moved
+    -bug (dkulp)                 Video effect: Sample Spacing took its pixels off center unless the
+                                 clip was square and not cropped
+    -bug (ryanbuzzanca)          An MKV video added to a sequence ran to the next effect or the end,
+                                 and a trimmed MP4 was as long as before the trim, except on iPad
+                                 and on macOS with hardware video on (#7700)
+    -bug (ryanbuzzanca,dkulp)    Windows: many MP4 videos played up to two frames late or skipped
+                                 their first frame, and trimmed, joined, late-starting or looping
+                                 videos could show the wrong frames (#7691)
+    -bug (ryanbuzzanca,dkulp)    macOS and iPad: videos that were trimmed, joined, sped up or start
+                                 later than their file could freeze early or show the wrong frames
+                                 (#7702)
+    -bug (dkulp)                 macOS and iPad: a damaged spot in a video could blank the Video
+                                 effect or make a looping video restart early
+    -bug (dkulp)                 macOS and iPad: a video exported again under the same name could
+                                 show black or damaged frames until xLights was restarted
+    -bug (dkulp)                 macOS: the sequence video preview showed no picture, or an old one,
+                                 before a video that starts later than its file
+    -bug (ryanbuzzanca,dkulp)    Linux, or with hardware video off: some AVI videos showed each
+                                 frame late, files whose audio runs well past the video were slow to
+                                 render, and trimmed, joined or late-starting videos could end early
+                                 or show the wrong part
+    -bug (ryanbuzzanca)          Windows, Linux, and macOS with hardware video off: a video with its
+                                 start trimmed off could stop on its last frame when it looped
+    -bug (dkulp)                 Check Sequence ignored a Video effect's start time, so it didn't
+                                 warn when the rest of the video was too short
+    -bug (dkulp)                 House Preview video export came out blank, frozen or (Windows)
+                                 showing the Layout tab when the preview wasn't on screen. It no
+                                 longer resizes the preview while it runs
+    -bug (dkulp)                 House Preview video export: a panned 2D preview was framed
+                                 differently from the screen, Linux ignored the chosen size, and
+                                 macOS could crash or miss the size by a pixel or two
+    -bug (dkulp)                 A render that had to leave out a model for lack of memory now says
+                                 it is incomplete: in the status bar, and as an error from
+                                 --headless. Batch render tries again
+    -bug (dkulp)                 Closing a sequence gives back more memory on large shows, and no
+                                 longer hangs after a render ran out of memory while starting
+    -bug (ryanbuzzanca)          Fix a possible crash or hang when the render cache is purged while
+                                 a sequence is rendering (#7656)
+    -bug (dkulp)                 Fix crashes when opening a sequence with Text effects from the
+                                 command line or by double-clicking it, opening one with a missing
+                                 or zero frame time, closing one while the missing models prompt is
+                                 up, and importing timing tracks during a render
+    -bug (dkulp)                 Fix possible crashes when quitting within a few seconds of
+                                 starting, and in the controller Visualise dialog when automation
+                                 changed the show folder
+    -bug (dkulp)                 Opening an .xbkp backup opened the .xsq of the same name instead
+                                 when both were there
+    -bug (dkulp)                 Changes dropped with Don't Save could be offered back the next time
+                                 the sequence opened
+    -bug (dkulp)                 A slow or stalled download could freeze the window when a vendor
+                                 model, music or shader download was opened
+    -bug (dkulp)                 Windows and Linux: Cancel in Preferences kept changes made on the
+                                 Colors page, and on Windows the Video Decoder and Services changes
+                                 too
+    -bug (dkulp)                 Preferences, Output: saving cleared Force Local IP while its
+                                 network adapter was unplugged, and on macOS could save the previous
+                                 show's settings into a newly opened show
+    -bug (dkulp)                 macOS Preferences: changing Low Definition Render or Render on Save
+                                 took no effect on the models or the Save button tooltips until
+                                 later
+    -bug (ryanbuzzanca)          macOS Preferences: uneven spacing between the toolbar icons and
+                                 names, and a misdrawn highlight on the selected page (#7721)
+    -bug (frenchmakers,dkulp)    Preferences, Services: the window froze for up to 15 seconds when a
+                                 server didn't answer, each edit scrolled the list and took the
+                                 keyboard focus away, and a blank model setting showed the server's
+                                 first model as selected
+    -bug (frenchmakers,dkulp)    ChatGPT image generation failed because its default model was
+                                 retired. The defaults are now gpt-6-luna and gpt-image-2.6-flare,
+                                 the Gemini image model can be set, and a failed AI color palette
+                                 request says why
+    -bug (ryanbuzzanca,dkulp)    Tip of the Day: it could open while the show was still loading or
+                                 when a script starts xLights, crashed on macOS and Linux without a
+                                 show folder, and could skip tips or go back to the Beginner level
+    -bug (dkulp)                 Starting with -o or -q no longer stops on the email, Full Disk
+                                 Access or Windows 7 messages
+    -bug (dkulp)                 Controller discovery and FPP Connect found nothing while an FPP was
+                                 running on the same Mac
+    -bug (dkulp)                 ESPixelStick upload: zip is only used when the controller supports
+                                 it, a file that can't be read is reported as failed, and Add FPP no
+                                 longer turns zip off
+    -bug (dkulp)                 Serial controllers: changing the vendor from FPP to another one
+                                 kept sending to the FPP until the show was reloaded
+    -bug (dkulp)                 Merging show files: a start channel with a space before the
+                                 controller name didn't follow a renamed controller
+    -bug (ryanbuzzanca,dkulp)    Command line: Check Sequence (-cs) no longer stops on message
+                                 boxes, skips sequences that will not open and exits with an error
+                                 status when one could not be checked, and -r no longer turns off
+                                 the preference to prompt for issues during batch render (#7628)
+    -bug (ryanbuzzanca,dkulp)    Automation: newSequence and openSequence with force=true no longer
+                                 wait on the Save Changes dialog, newSequence checks its media file
+                                 and duration before closing anything, and a request can't close a
+                                 sequence that batch render is working on (#7626)
+    -bug (ryanbuzzanca)          Automation: checkSequence dropped the open sequence's unsaved
+                                 changes without asking. It is now refused (409) unless force=true,
+                                 and the sequence that is already open is checked as it is and stays
+                                 open (#7627)
+    -bug (ryanbuzzanca)          Automation: getRenderStatus reports that rendering is finished
+                                 again once a timing track has been added or edited (#7658)
+    -bug (frenchmakers)          Automation: breakdownLyrics made no phonemes until words had been
+                                 broken down in the window
+    -bug (ryanbuzzanca,dkulp)    Automation: exported pictures could cut off long labels, background
+                                 pictures and DMX meshes, and left room for inactive models, which
+                                 made the rest of the show small
+    -bug (dkulp)                 Scripts: RunCommand stopped a Lua script with an error when a value
+                                 was true, false or a number, and Batch Import Sequences counted a
+                                 sequence it could not create as imported
+    -bug (entendu,dkulp)         iPad - Preview gestures: zooming in on a 3D view stopped part way,
+                                 pinching didn't zoom around your fingers or jumped, dragging a 2D
+                                 view didn't keep it under your finger, and two-finger pan went the
+                                 wrong way in a rotated 3D view
+    -bug (dkulp)                 iPad - Fit All and Fit Selected could leave the models off center
+                                 or off the screen
+    -bug (ryanbuzzanca)          iPad - A sequence that needs more free storage than the iPad has
+                                 says so instead of rendering until the iPad restarts (#7674)
+    -bug (ryanbuzzanca,dkulp)    iPad - Low memory slows a render down instead of starting it over,
+                                 more memory is freed on large shows, and a render stopped by low
+                                 memory or by leaving the app starts again by itself (#7662, #7678)
+    -bug (ryanbuzzanca,dkulp)    iPad - The iPad could lock itself during a render, a playing song,
+                                 a video or GIF export or an FPP Connect upload, which could cut it
+                                 off. After a long render that is not in an FSEQ it stays on for up
+                                 to 30 minutes, or 4 hours when plugged in (#7708)
+    -bug (ryanbuzzanca,dkulp)    iPad - Saving while a render is running, or after changing a
+                                 sequence's length or frame rate, no longer writes an unfinished or
+                                 mostly dark .fseq (#7650)
+    -bug (ryanbuzzanca,dkulp)    iPad - Render All starts sooner on a large sequence, and the
+                                 render-complete bell no longer sounds when low memory stops a
+                                 render early (#7648)
+    -bug (dkulp)                 iPad - Groups now follow models that are moved, resized, aligned or
+                                 rotated, in the layout and in Render All
+    -bug (dkulp)                 iPad - A model with the same name as a group no longer disappears:
+                                 the group is left out and a warning says so
+    -bug (ryanbuzzanca,dkulp)    iPad - The house preview covered models in black when a group
+                                 contains their submodels, the Model Preview showed a submodel
+                                 without its colors, and an exported video could have a frame with
+                                 the colors of the one before it (#7644)
+    -bug (ryanbuzzanca)          iPad - The house and model previews update while a render is
+                                 running and when it finishes, without moving the playhead (#7647)
+    -bug (ryanbuzzanca,dkulp)    iPad - Opening, creating or closing a sequence, or changing the
+                                 show folder, shows that it is loading, and a sequence opened from
+                                 Files or AirDrop meanwhile opens when that finishes (#7654)
+    -bug (ryanbuzzanca,dkulp)    iPad - Playhead: dragging the position slider or ruler while
+                                 stopped could start the song, dragging the ruler during playback
+                                 did nothing, moving it with an effect selected jumped back, and
+                                 playing from past the end of the song went back to an earlier
+                                 position (#7712)
+    -bug (ryanbuzzanca,dkulp)    iPad - With several effects selected, the settings shown could be
+                                 those of a different effect than the one being edited, and
+                                 extending with Shift could count the starting effect twice
+    -bug (dkulp)                 iPad - Color Dropper, Node Inspect and the submodel editor could
+                                 pick the wrong model or lights
+    -bug (dkulp)                 iPad - Node Names on a Custom model showed the old names after a
+                                 save or named the wrong nodes, and saving Node or Strand Names
+                                 stored a made-up name for each one left unnamed
+    -bug (dkulp)                 iPad - With Snap on, slowly dragging a model in the 2D layout could
+                                 leave it stuck on a grid line
+    -bug (dkulp)                 iPad - Layout: Undo skipped a lock or unlock made on the bar over
+                                 the model, and that bar offered to swap the ends of a line from the
+                                 base show folder, which did nothing
+    -bug (ryanbuzzanca)          iPad - Changing a model's start channel left String1 of Indiv Start
+                                 Chans behind
+    -bug (dkulp)                 iPad - Dragging the Custom Band sliders filtered the song again at
+                                 every step
+    -bug (dkulp)                 iPad - FPP Connect could not upload to an ESPixelStick; it was
+                                 greyed out as an unsupported version
+    -bug (dkulp)                 iPad - A base show folder picked together with a new show folder
+                                 was lost, and Update From Base Now could merge into the open show
+                                 while another one was selected
+    -bug (dkulp)                 iPad - An autosave that could not be restored or saved as a copy
+                                 now says so
+    -bug (ryanbuzzanca)          iPad - The Tip of the Day opened before the show folder had loaded,
+                                 and the MCP address in the Automation settings had a comma in the
+                                 port number
+    -bug (dkulp)                 iPad - Fix possible crashes when closing a sequence as a render
+                                 starts or right after picking a waveform filter, selecting a model
+                                 whose names have unusual characters, and loading a show folder
+                                 while a preview drew
 
 2026.23  December 17, 2026
 

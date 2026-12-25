@@ -2103,7 +2103,7 @@ bool xLightsApp::OnInit()
     }
 
     // Launches from scripts or at show time have nobody to answer a startup prompt.
-    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q");
+    const bool unattended = parser.Found("cs") || parser.Found("o") || parser.Found("q") || parser.Found("r");
 
     //(*AppInitialize
     bool wxsOK = true;
@@ -2111,7 +2111,7 @@ bool xLightsApp::OnInit()
     BitmapCache::SetupArtProvider();
     if (wxsOK)
     {
-    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended);
+    	xLightsFrame* Frame = new xLightsFrame(nullptr, ab, -1, renderOnlyMode, unattended, parser.Found("cs"));
         if (Frame->CurrentDir == "") {
             spdlog::info("Show directory not set");
         }
@@ -2146,7 +2146,6 @@ bool xLightsApp::OnInit()
 
     if (parser.Found("cs")) {
         spdlog::info("-v: Check sequence mode is ON");
-        topFrame->_checkSequenceMode = true;
         topFrame->CallAfter(&xLightsFrame::OpenAndCheckSequence, sequenceFiles, true);
     }
 
@@ -2163,6 +2162,12 @@ bool xLightsApp::OnInit()
     spdlog::info("XLightsApp OnInit Done.");
 
     return wxsOK;
+}
+
+int xLightsApp::OnRun()
+{
+    const int rc = wxApp::OnRun();
+    return rc != 0 ? rc : exitCode;
 }
 
 void xLightsApp::WipeSettings()
@@ -2186,3 +2191,4 @@ wxString xLightsApp::mediaDir;
 wxString xLightsApp::showDir;
 wxString xLightsApp::cleanupDir;
 wxArrayString xLightsApp::sequenceFiles;
+int xLightsApp::exitCode = 0;

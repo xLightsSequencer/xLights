@@ -13,6 +13,7 @@
 #include <chrono>
 #include <thread>
 
+#include "support/PromptFreeScope.h"
 #include "support/TempDir.h"
 #include "render/DimmingCurve.h"
 #include "render/Effect.h"
@@ -22,6 +23,7 @@
 #include "render/IRenderProgressSink.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "models/SingleLineModel.h"
 #include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
 #include "render/RenderEngine.h"
@@ -33,6 +35,7 @@
 #include "utils/UtilFunctions.h"
 
 #include "test_render_common.h"
+#include "test_seq_automation_common.h"
 
 
 using namespace renderhelp;
@@ -458,6 +461,35 @@ TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
 #endif
 }
 
+TEST_CASE("ExportModelData exports black for nodes past the end of the data", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    // B's first node (channels 6-8) is in the data; its second (9-11) only partly.
+    SequenceData source;
+    source.init(10, 2, 50, false);
+    REQUIRE(source.NumChannels() == 10);
+    for (unsigned f = 0; f < 2; ++f) {
+        for (unsigned c = 0; c < 10; ++c) {
+            source[f][c] = 0x33;
+        }
+        // the bytes after the frame's channels, which the second node would read
+        std::fill_n(&source[f][0] + 10, 2, 0x77);
+    }
+    auto exp = eng->ExportModelData("B", source);
+    REQUIRE(exp.data != nullptr);
+    REQUIRE(exp.data->NumChannels() == 6);
+    for (unsigned f = 0; f < 2; ++f) {
+        INFO(f);
+        for (unsigned c = 0; c < 3; ++c) {
+            CHECK((*exp.data)[f][c] == 0x33);
+        }
+        for (unsigned c = 3; c < 6; ++c) {
+            CHECK((*exp.data)[f][c] == 0);
+        }
+    }
+}
+
 TEST_CASE("Render tree lists every model and rebuilds on change", "[render2][engine]") {
     ShowSpec s;
     s.models = SingleLine("A", 1, 2) + SingleLine("B", 7, 2);
@@ -807,6 +839,12 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     CHECK_FALSE(ctx.RenderAndWait(60000));
     REQUIRE(ctx.IsRenderDone());
     CHECK(ctx.thrown == 1);
+    CHECK(ctx.RowsLeftOutOfRender() == std::vector<std::string>{ "R0" });
+    seqauto_test::TestHost host(ctx);
+    nlohmann::json reply = nlohmann::json::object();
+    CHECK(SeqAuto::AddRenderCompleteness(host, reply));
+    CHECK(reply["incomplete"] == true);
+    CHECK(reply["skippedRows"] == nlohmann::json::array({ "R0" }));
     CHECK(row->GetWaitCount() == 0);
     // Still attached, the element's destructor would hang the test here.
     while (row->GetWaitCount() > 0) {
@@ -820,7 +858,13 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     ctx.armed = false;
     REQUIRE(ctx.RenderAndWait(60000));
     CHECK(lit(0));
+    CHECK(ctx.RowsLeftOutOfRender().empty());
+
+    ctx.armed = true;
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    CHECK_FALSE(ctx.RowsLeftOutOfRender().empty());
     CHECK(ctx.CloseSequence());
+    CHECK(ctx.RowsLeftOutOfRender().empty());
 }
 
 namespace {
@@ -2726,6 +2770,7 @@ const char* const kMarquee = "E_SLIDER_Marquee_Band_Size=2,E_SLIDER_Marquee_Skip
 } // namespace
 
 TEST_CASE("A layer with no effect holds no nodes or pixels", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     Show show(TwoModels());
     REQUIRE(show.result.rendered);
     Model* m = show.ctx->GetModel("A");
@@ -3132,6 +3177,7 @@ TEST_CASE("A layer is released only once the GPU work on it has finished", "[ren
 }
 
 TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     ShowSpec s = DeferralShow(8);
     s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
     Show show(s);
@@ -3172,6 +3218,7 @@ TEST_CASE("A parked layer comes back as it was laid out", "[render2][engine][idl
 }
 
 TEST_CASE("A released layer remembers its own size", "[render2][engine][idlelayers]") {
+    PromptFreeScope prompt;
     ShowSpec s = DeferralShow(8);
     s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
     Show show(s);
@@ -3327,4 +3374,76 @@ TEST_CASE("A window does not grow into layers its clones were not priced for", "
     REQUIRE(gpu.heldUpstream);
     CAPTURE(gpu.early.size());
     CHECK(gpu.late.size() <= 4);
+}
+
+namespace {
+// Runs out of memory whenever its nodes are copied.
+struct NoMemoryLine : SingleLineModel {
+    bool fail = false;
+    explicit NoMemoryLine(const ModelManager& m) : SingleLineModel(m) {}
+    void InitRenderBufferNodes(const std::string& type, const std::string& camera, const std::string& transform,
+                               std::vector<NodeBaseClassPtr>& nodes, int& wi, int& ht, int stagger, bool deep = false) const override {
+        if (fail) throw std::bad_alloc();
+        SingleLineModel::InitRenderBufferNodes(type, camera, transform, nodes, wi, ht, stagger, deep);
+    }
+};
+} // namespace
+
+TEST_CASE("A group whose nodes can't be made leaves the other rows rendering", "[render2][engine]") {
+    ShowSpec spec = TwoModels();
+    spec.groups = R"(<modelGroup name="G" models="B"/>)";
+    spec.modelElements = { "A", "G" };
+    spec.disabledElements = { "G" };
+    spec.effects = { Eff("A", 0, "On", 0, 1000, Pal("#FF0000")), Eff("G", 0, "On", 0, 1000, Pal("#00FF00")) };
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    auto& ctx = *show.ctx;
+    auto* line = new NoMemoryLine(ctx.AllModels);
+    line->SetName("B");
+    line->SetDisplayAs(DisplayAsType::SingleLine);
+    line->SetStringType("RGB Nodes");
+    line->SetNumLines(1);
+    line->SetNodesPerLine(2);
+    line->SetLightsPerNode(1);
+    line->SetStartChannel("7");
+    line->Setup();
+    ctx.AllModels.AddModel(line);
+    auto* group = dynamic_cast<ModelGroup*>(ctx.AllModels["G"]);
+    REQUIRE(group != nullptr);
+    REQUIRE_FALSE(group->HasNodes());
+    REQUIRE(group->GetBuiltNodeCount() == 2);
+
+    auto& sd = ctx._seqData;
+    FillAll(sd, 0);
+    auto* eng = ctx._renderEngine.get();
+    REQUIRE(eng != nullptr);
+    ctx._sequenceElements.GetElement("G")->SetRenderDisabled(false);
+    std::atomic<bool> incomplete{ false };
+    line->fail = true;
+    CHECK_NOTHROW(eng->Render(ctx._sequenceElements, sd, { ctx.AllModels["A"], group }, {}, 0, 19, nullptr, true,
+                              [&incomplete](bool aborted) { incomplete = aborted; }));
+    REQUIRE(WaitDone(ctx));
+    line->fail = false;
+    CHECK(incomplete);
+    CHECK_FALSE(group->HasNodes());
+    show.Capture();
+    CHECK(show.result.rgb(10, 0) == kRed);
+    CHECK(show.result.rgb(10, 2) == kBlack);
+}
+
+TEST_CASE("Rendering a group makes the nodes of a group inside it only for styles that use them", "[render2][engine]") {
+    auto innerHasNodes = [](const EffectSpec& effect) {
+        ShowSpec spec = TwoModels();
+        spec.groups = R"(<modelGroup name="Inner" models="A,B"/><modelGroup name="Outer" models="Inner"/>)";
+        spec.modelElements = { "Outer" };
+        spec.effects = { effect };
+        Show show(spec);
+        REQUIRE(show.result.rendered);
+        CHECK(show.result.rgb(10, 0) == kRed);
+        CHECK(show.result.rgb(10, 2) == kRed);
+        CHECK(show.ctx->AllModels["Outer"]->HasNodes());
+        return show.ctx->AllModels["Inner"]->HasNodes();
+    };
+    CHECK_FALSE(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"))));
+    CHECK(innerHasNodes(Eff("Outer", 0, "On", 0, 1000, Pal("#FF0000"), "B_CHOICE_BufferStyle=Vertical Stack")));
 }

@@ -16,6 +16,8 @@
 
 #include <wx/bmpbndl.h>
 
+class wxGraphicsContext;
+
 class SplashDialog: public wxDialog
 {
 	public:
@@ -23,7 +25,9 @@ class SplashDialog: public wxDialog
 		SplashDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~SplashDialog();
 
-        void SetStatus(const wxString& status);
+        // Names the current startup phase and lights that share of the logo's bulbs.
+        // Shows the splash again if it was hidden.
+        void SetStatus(const wxString& status, int percent);
 
 		//(*Declarations(SplashDialog)
 		//*)
@@ -41,6 +45,10 @@ class SplashDialog: public wxDialog
 
 		DECLARE_EVENT_TABLE()
 
-        wxBitmapBundle _image;
+        void DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& background, double unlitFade) const;
+
+        bool _dark = true;
+        wxBitmapBundle _logo;
         wxString _status;
+        int _percent = 5;
 };

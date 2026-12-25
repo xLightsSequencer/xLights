@@ -92,13 +92,13 @@ void ColorManager::Snapshot()
 	}
 }
 
-void ColorManager::RestoreSnapshot()
+bool ColorManager::RestoreSnapshot()
 {
-    colors.clear();
-    for (const auto& it : colors_backup)
-	{
-        colors[it.first] = it.second;
-	}
+    if (colors == colors_backup) {
+        return false;
+    }
+    colors = colors_backup;
+    return true;
 }
 
 wxColor ColorManager::CyanOrBlueOverride() {

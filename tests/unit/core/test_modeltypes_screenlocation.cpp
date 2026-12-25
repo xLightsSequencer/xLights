@@ -6,13 +6,19 @@
 
 #include <pugixml.hpp>
 
+#include "graphics/xlFontInfo.h"
 #include "models/BoxedScreenLocation.h"
+#include "models/CustomModel.h"
+#include "models/LabelModel.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "models/PolyPointScreenLocation.h"
 #include "models/ThreePointScreenLocation.h"
 #include "models/TwoPointScreenLocation.h"
 #include "outputs/OutputManager.h"
+#include "utils/xlImage.h"
+#include "support/NonFinite.h"
+#include "support/TempDir.h"
 #include "utils/FloatChecks.h"
 
 namespace {
@@ -74,6 +80,43 @@ ThreePointScreenLocation& ThreePt(Model* m) {
     auto* b = dynamic_cast<ThreePointScreenLocation*>(&m->GetModelScreenLocation());
     REQUIRE(b != nullptr);
     return *b;
+}
+
+std::string WritePicture(const TempDir& d) {
+    std::vector<uint8_t> png;
+    REQUIRE(xlImage(4, 2).SaveAsPNG(png));
+    return d.Write("picture.png", std::string(png.begin(), png.end()));
+}
+
+struct WorldBox {
+    glm::vec3 lo{ 0.0f };
+    glm::vec3 hi{ 0.0f };
+    explicit WorldBox(const Model* m) { REQUIRE(m->GetWorldBounds(lo, hi)); }
+};
+
+void CheckBox(const WorldBox& b, const glm::vec3& lo, const glm::vec3& hi) {
+    for (int axis = 0; axis < 3; ++axis) {
+        INFO("axis " << axis);
+        CHECK(b.lo[axis] == Catch::Approx(lo[axis]).margin(0.01));
+        CHECK(b.hi[axis] == Catch::Approx(hi[axis]).margin(0.01));
+    }
+}
+
+void CheckLightsInside(const Model* m, const WorldBox& b) {
+    const auto& l = m->GetModelScreenLocation();
+    l.PrepareToDraw(true, false);
+    for (uint32_t n = 0; n < m->GetNodeCount(); ++n) {
+        for (const auto& c : m->GetNode(n)->Coords) {
+            const P3 p = Map(l, c.screenX, c.screenY, c.screenZ);
+            INFO("node " << n << " at " << p.x << "," << p.y << "," << p.z);
+            CHECK(p.x >= b.lo.x - 0.01f);
+            CHECK(p.x <= b.hi.x + 0.01f);
+            CHECK(p.y >= b.lo.y - 0.01f);
+            CHECK(p.y <= b.hi.y + 0.01f);
+            CHECK(p.z >= b.lo.z - 0.01f);
+            CHECK(p.z <= b.hi.z + 0.01f);
+        }
+    }
 }
 
 } // namespace
@@ -611,4 +654,227 @@ TEST_CASE("Render size setters feed the bounds", "[models2][screenloc]") {
     CHECK(l.GetMWidth() == Catch::Approx(20.0f));
     CHECK(l.GetMHeight() == Catch::Approx(10.0f));
     CHECK(l.GetRight() - l.GetLeft() == Catch::Approx(20.0f));
+}
+
+TEST_CASE("World bounds of a matrix follow its rotation", "[models2][screenloc][worldbounds]") {
+    // 100 wide and 1000 high at (10, 20, 5)
+    const std::string placed = "WorldPosX=\"10\" WorldPosY=\"20\" WorldPosZ=\"5\" ScaleX=\"25\" ScaleY=\"333.33333\" ";
+    {
+        ShowFixture f;
+        INFO("not rotated: the same as the edges");
+        Model* m = f.Add(MatrixXml(placed));
+        const auto& l = m->GetModelScreenLocation();
+        WorldBox b(m);
+        CheckBox(b, { -40, -480, 5 }, { 60, 520, 5 });
+        CHECK(b.lo.x == Catch::Approx(l.GetLeft()));
+        CHECK(b.hi.x == Catch::Approx(l.GetRight()));
+        CHECK(b.lo.y == Catch::Approx(l.GetBottom()));
+        CHECK(b.hi.y == Catch::Approx(l.GetTop()));
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        INFO("about Z");
+        Model* m = f.Add(MatrixXml(placed + "RotateZ=\"90\""));
+        WorldBox b(m);
+        CheckBox(b, { -490, -30, 5 }, { 510, 70, 5 });
+        CheckLightsInside(m, b);
+        // the edges that aligning and resizing use don't turn
+        const auto& l = m->GetModelScreenLocation();
+        CHECK(l.GetLeft() == Catch::Approx(-40.0f));
+        CHECK(l.GetRight() == Catch::Approx(60.0f));
+    }
+    {
+        ShowFixture f;
+        INFO("about X");
+        Model* m = f.Add(MatrixXml(placed + "RotateX=\"90\""));
+        WorldBox b(m);
+        CheckBox(b, { -40, 20, -495 }, { 60, 20, 505 });
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        INFO("about Y");
+        Model* m = f.Add(MatrixXml(placed + "RotateY=\"90\""));
+        WorldBox b(m);
+        CheckBox(b, { 10, -480, -45 }, { 10, 520, 55 });
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        INFO("about all three");
+        Model* m = f.Add(MatrixXml(placed + "RotateX=\"25\" RotateY=\"-40\" RotateZ=\"70\""));
+        CheckLightsInside(m, WorldBox(m));
+    }
+}
+
+TEST_CASE("World bounds of lines take in what rises above or hangs below them", "[models2][screenloc][worldbounds]") {
+    {
+        ShowFixture f;
+        Model* m = f.Add(LineXml("WorldPosX=\"1\" WorldPosY=\"2\" WorldPosZ=\"3\" X2=\"-10\" Y2=\"20\" Z2=\"30\""));
+        WorldBox b(m);
+        CheckBox(b, { -9, 2, 3 }, { 1, 22, 33 });
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        Model* m = f.Add(ArchXml("WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" X2=\"100\" Y2=\"0\" Z2=\"0\""));
+        WorldBox b(m);
+        CHECK(b.hi.y > 40.0f);
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        Model* m = f.Add("<model name=\"I\" DisplayAs=\"Icicles\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"20\" DropPattern=\"3,4\" "
+                         "WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" X2=\"100\" Y2=\"0\" Z2=\"0\" Height=\"-0.5\"/>");
+        WorldBox b(m);
+        CHECK(b.lo.y < -10.0f);
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        // curved up from its two points, which are both at the bottom
+        Model* m = f.Add("<model name=\"P\" DisplayAs=\"Poly Line\" StartChannel=\"1\" NodesPerString=\"5\" NumPoints=\"2\" PointData=\"0.0,0.0,0.0,10.0,0.0,0.0\" "
+                         "cPointData=\"0,3.0,5.0,0.0,7.0,5.0,0.0\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"/>");
+        WorldBox b(m);
+        CHECK(b.hi.y > 3.0f);
+        CheckLightsInside(m, b);
+    }
+    {
+        ShowFixture f;
+        // a single point has no segment to measure
+        Model* m = f.Add("<model name=\"O\" DisplayAs=\"MultiPoint\" StartChannel=\"1\" NumPoints=\"1\" PointData=\"5.0,6.0,7.0\" "
+                         "WorldPosX=\"1\" WorldPosY=\"2\" WorldPosZ=\"3\"/>");
+        CheckBox(WorldBox(m), { 6, 8, 10 }, { 6, 8, 10 });
+    }
+}
+
+TEST_CASE("World bounds of a DMX fixture take in its body", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    // 400 x 60 x 60 with no beam, turned to face the side
+    Model* m = f.Add("<model name=\"D\" DisplayAs=\"DmxLightBar\" StartChannel=\"1\" StringType=\"Single Color White\" LightBarColumns=\"4\" "
+                     "LightBarCellChannels=\"RGB\" DmxBeamLength=\"0\" ScaleX=\"400\" ScaleY=\"60\" ScaleZ=\"60\" "
+                     "WorldPosX=\"0\" WorldPosY=\"100\" WorldPosZ=\"0\" RotateY=\"90\"/>");
+    CheckBox(WorldBox(m), { -30, 70, -200 }, { 30, 130, 200 });
+}
+
+TEST_CASE("World bounds of a label take in its text", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    const std::string text = "A rather long label";
+    const float textW = xlFontInfo::FindFont(20).widthOf(text, 20.0f);
+    REQUIRE(textW > 5.0f);
+    Model* m = f.Add("<model name=\"T\" DisplayAs=\"Label\" StartChannel=\"1\" LabelText=\"" + text + "\" LabelFontSize=\"20\" "
+                     "ScaleX=\"10\" ScaleY=\"10\" ScaleZ=\"10\" WorldPosX=\"100\" WorldPosY=\"50\" WorldPosZ=\"0\"/>");
+    CheckBox(WorldBox(m), { 100 - 5 * textW, 45, -5 }, { 100 + 5 * textW, 55, 5 });
+
+    Boxed(m).SetRotateZ(90.0f);
+    CheckBox(WorldBox(m), { 95, 50 - 5 * textW, -5 }, { 105, 50 + 5 * textW, 5 });
+}
+
+TEST_CASE("World bounds of a custom model take in its background picture", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    // 100 x 50 at (100, 50, 0), 10 to a cell
+    auto* m = dynamic_cast<CustomModel*>(f.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"10\" CustomHeight=\"5\" CustomModel=\"1,2\" "
+                                               "ScaleX=\"10\" ScaleY=\"10\" ScaleZ=\"10\" WorldPosX=\"100\" WorldPosY=\"50\" WorldPosZ=\"0\"/>"));
+    REQUIRE(m != nullptr);
+    m->SetCustomBkgScale(400);
+    const WorldBox without(m);
+    CHECK(without.hi.x - without.lo.x < 150.0f);
+
+    TempDir dir;
+    for (const std::string& bad : { std::string("no such picture.png"), dir.Write("bad.png", "not a picture") }) {
+        INFO(bad);
+        m->SetCustomBackground(bad);
+        CheckBox(WorldBox(m), without.lo, without.hi);
+    }
+
+    // 400 x 200, half a cell left, down and back
+    m->SetCustomBackground(WritePicture(dir));
+    CheckBox(WorldBox(m), { -105, -55, -5 }, { 295, 145, 0 });
+    CheckLightsInside(m, WorldBox(m));
+    m->SetActive(false);
+    CHECK(m->IsDrawnInLayoutPreview());
+    m->SetCustomBkgTransparency(100);
+    CHECK_FALSE(m->IsDrawnInLayoutPreview());
+    m->SetActive(true);
+    CheckBox(WorldBox(m), without.lo, without.hi);
+    m->SetCustomBkgTransparency(99);
+    Boxed(m).SetRotateZ(90.0f);
+    CheckBox(WorldBox(m), { 5, -155, -5 }, { 205, 245, 0 });
+}
+
+TEST_CASE("The extent of an Image model has all four corners of the picture", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    Model* m = f.Add("<model name=\"I\" DisplayAs=\"Image\" StartChannel=\"1\" ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" RotateZ=\"45\" "
+                     "WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"/>");
+    for (bool is3d : { false, true }) {
+        INFO("3D " << is3d);
+        m->GetModelScreenLocation().PrepareToDraw(is3d, false);
+        std::vector<glm::vec3> pts;
+        m->GetPreviewExtent(pts);
+        REQUIRE(pts.size() == 4);
+        glm::vec3 lo = pts[0], hi = pts[0];
+        for (const auto& p : pts) {
+            lo = glm::min(lo, p);
+            hi = glm::max(hi, p);
+        }
+        for (int axis = 0; axis < 2; ++axis) {
+            CHECK(lo[axis] == Catch::Approx(-70.71f).margin(0.1));
+            CHECK(hi[axis] == Catch::Approx(70.71f).margin(0.1));
+        }
+    }
+}
+
+TEST_CASE("World bounds that are not finite are refused", "[models2][screenloc][worldbounds]") {
+    const float nan = testsupport::NanF();
+    glm::vec3 lo, hi;
+    ShowFixture f;
+    Model* m = f.Add(MatrixXml("WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\""));
+    for (const glm::vec3& pos : { glm::vec3(nan, 0, 0), glm::vec3(0, nan, 0), glm::vec3(0, 0, nan) }) {
+        m->GetModelScreenLocation().SetWorldPosition(pos);
+        CHECK_FALSE(m->GetWorldBounds(lo, hi));
+    }
+    m->GetModelScreenLocation().SetWorldPosition(glm::vec3(1, 2, 3));
+    CHECK(m->GetWorldBounds(lo, hi));
+
+    // lights without a usable height don't make the box huge; whether glm::min keeps a NaN depends on fast math
+    Model* line = f.Add(LineXml("WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" X2=\"100\" Y2=\"20\" Z2=\"0\""));
+    for (uint32_t n = 0; n < line->GetNodeCount(); ++n) {
+        for (auto& c : line->GetNode(n)->Coords) {
+            c.screenY = nan;
+        }
+    }
+    CHECK((!line->GetWorldBounds(lo, hi) || (lo.y > -1000.0f && hi.y < 1000.0f)));
+}
+
+TEST_CASE("An inactive model is not drawn in a layout preview, except for its picture or text", "[models2][screenloc][worldbounds]") {
+    ShowFixture f;
+    Model* matrix = f.Add(MatrixXml(""));
+    CHECK(matrix->IsDrawnInLayoutPreview());
+    matrix->SetActive(false);
+    CHECK_FALSE(matrix->IsDrawnInLayoutPreview());
+
+    Model* dmx = f.Add("<model name=\"D\" DisplayAs=\"DmxLightBar\" StartChannel=\"1\" StringType=\"Single Color White\"/>");
+    dmx->SetActive(false);
+    CHECK_FALSE(dmx->IsDrawnInLayoutPreview());
+
+    Model* image = f.Add("<model name=\"I\" DisplayAs=\"Image\" StartChannel=\"1\"/>");
+    image->SetActive(false);
+    CHECK(image->IsDrawnInLayoutPreview());
+
+    Model* label = f.Add("<model name=\"T\" DisplayAs=\"Label\" StartChannel=\"1\" LabelText=\"Hello\"/>");
+    label->SetActive(false);
+    CHECK(label->IsDrawnInLayoutPreview());
+    dynamic_cast<LabelModel*>(label)->SetLabelText("");
+    CHECK_FALSE(label->IsDrawnInLayoutPreview());
+
+    auto* custom = dynamic_cast<CustomModel*>(f.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"2\" CustomHeight=\"1\" CustomModel=\"1,2\"/>"));
+    REQUIRE(custom != nullptr);
+    custom->SetActive(false);
+    CHECK_FALSE(custom->IsDrawnInLayoutPreview());
+    custom->SetCustomBackground("no such picture.png");
+    CHECK_FALSE(custom->IsDrawnInLayoutPreview());
+    TempDir dir;
+    custom->SetCustomBackground(WritePicture(dir));
+    CHECK(custom->IsDrawnInLayoutPreview());
 }

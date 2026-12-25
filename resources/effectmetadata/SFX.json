@@ -288,6 +288,19 @@
       "description": "Sends each command early by the head's own delay (pump rise, ignition) so the output peaks on the beat rather than starting on it."
     },
     {
+      "id": "SFX_TurnsBy",
+      "label": "Turns By",
+      "type": "enum",
+      "controlType": "choice",
+      "options": [
+        "Head",
+        "Model",
+        "Group Member"
+      ],
+      "default": "Head",
+      "description": "What takes a turn in the pattern. Head: every head on its own. Model: all the heads of a model together, so a chase goes from one fountain to the next. Group Member: everything in a member of the group together, so a group inside the group moves as one. Order places them by the middle of their heads, and Heads, Start At, Direction and the Per Head lights then count them rather than single heads. On a single model, Model and Group Member run all its heads together."
+    },
+    {
       "id": "SFX_Order",
       "label": "Order",
       "type": "enum",
@@ -302,6 +315,14 @@
       ],
       "default": "Group Order",
       "description": "The order the heads take their places in the pattern: the order of the model or group, or by where the heads are in the layout. Around goes round the middle of the heads (a ring, with a centre jet first), From Centre outwards from it. Start At and Direction then count along that order."
+    },
+    {
+      "id": "SFX_LevelTogether",
+      "label": "Level Heads Together",
+      "type": "bool",
+      "controlType": "checkbox",
+      "default": false,
+      "description": "Heads that line up across the Order share one turn, so a chase crosses the layout as a straight line, like a curtain: whole rows of a grid, or both sides of a ring at once. Heads within 5% of the layout's radius count as level, as models placed by hand never line up exactly. Heads, Start At and Direction then count these rows rather than single heads. Not used with Group Order."
     },
     {
       "id": "SFX_Heads",
@@ -428,6 +449,15 @@
     }
   ],
   "visibilityRules": [
+    {
+      "when": {
+        "property": "SFX_Order",
+        "notEquals": "Group Order"
+      },
+      "enable": [
+        "SFX_LevelTogether"
+      ]
+    },
     {
       "when": {
         "property": "SFX_Pattern",

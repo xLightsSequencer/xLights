@@ -48,14 +48,21 @@ namespace {
     const std::vector<MCPToolDef>& GetMCPTools() {
         static const std::vector<MCPToolDef> tools = {
             { "xlights_command",
-              "Call any xLights automation command by name. Use this for anything not covered by a "
-              "dedicated tool -- the full command list and their parameters are documented in "
-              "xLights' 'documentation/xlDo Commands.txt'.",
+              "Call an xLights automation command that has no tool of its own (use the tool when there is one). "
+              "Commands and their params: "
+              "listSequences; getSequenceInfo {filename}; changeShowFolder {folder, force}; importXLightsSequence {filename, mapfile, importmedia}; "
+              "exportModel {model, filename, format}; exportModelWithRender {model, filename, format}; exportModelsCSV {filename}; "
+              "packageSequence; getViews; makeMaster {view}; "
+              "getMediaIssues; convertMedia; embedMedia {file, type}; extractMedia {file, dir, type}; getMedia {type}; "
+              "getControllerIPs; getControllerPortMap {name or ip}; uploadController {ip}; uploadFPPConfig {ip, udp, models, displayMap}; "
+              "uploadSequence {ip, media, format, seq}; "
+              "playJukebox {button}; runScript {filename}; cleanupFileLocations; purgeRenderCache; packageLogFiles. "
+              "The reply's msg says what is missing or wrong. Full reference, for people: documentation/xlDo Commands.txt in the xLights source.",
               "",
               Schema(R"({
                 "type": "object",
                 "properties": {
-                    "cmd": { "type": "string", "description": "Automation command name, e.g. 'renderAll', 'uploadController', 'batchRender'." },
+                    "cmd": { "type": "string", "description": "Automation command name, e.g. 'uploadController'." },
                     "params": { "type": "object", "description": "Command-specific parameters as key/value pairs. An array value is flattened to name_0, name_1, ... automatically, matching the xlDoAutomation JSON protocol." }
                 },
                 "required": ["cmd"]
@@ -66,12 +73,15 @@ namespace {
               Schema(R"({"type":"object","properties":{}})") },
             { "getOpenSequence", "Get details of the currently open sequence, if any.", "getOpenSequence",
               Schema(R"({"type":"object","properties":{}})") },
-            { "openSequence", "Open a sequence file in xLights.", "openSequence",
+            { "openSequence", "Open a sequence file in xLights, closing the one that is open. Refused while the open one has unsaved changes "
+              "unless force is true, which DISCARDS them: saveSequence first unless the user wants them gone. When that sequence is already "
+              "the open one nothing is reloaded (alreadyOpen: true) unless reload is true.", "openSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
                     "seq": { "type": "string", "description": "Sequence filename or path to open." },
-                    "force": { "type": "boolean", "description": "Force opening even if a sequence is already open." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." },
+                    "reload": { "type": "boolean", "description": "Read the file from disk again even if it is the open sequence; with unsaved changes this needs force too, and loses them." },
                     "promptIssues": { "type": "boolean", "description": "Prompt for any issues found while opening." }
                 },
                 "required": ["seq"]
@@ -91,7 +101,58 @@ namespace {
                     "seq": { "type": "string", "description": "Filename to save as; omit to save using the sequence's current name." }
                 }
               })") },
-            { "renderAll", "Render the currently open sequence.", "renderAll",
+            { "newSequence", "Create a new sequence and open it. It needs mediaFile, or durationSecs for one without music. Refused when a sequence "
+              "is open unless force is true, which closes it and DISCARDS its unsaved changes. The new sequence has no file until "
+              "saveSequence gives it a name (seq).", "newSequence",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "mediaFile": { "type": "string", "description": "Audio or video file, a full path or one in the show or media folders. The reply's media says which file was used." },
+                    "durationSecs": { "type": "integer", "description": "Length in seconds; needed without a mediaFile." },
+                    "frameMS": { "type": "integer", "description": "Frame time in ms, e.g. 25 or 50 (default 50)." },
+                    "view": { "type": "string", "description": "View whose models go in the sequence: All Models (default), Empty, or one getViews lists." },
+                    "force": { "type": "boolean", "description": "Close the open sequence, discarding its unsaved changes." }
+                }
+              })") },
+            { "checkSequence", "Run the full Check Sequence on a sequence file and write its report as a web page for people; output is the path. "
+              "For the open sequence use getSequenceIssues instead, which returns the problems as data. The open sequence is checked as it is "
+              "and stays open; any other is opened, checked and closed, which closes the open one, so that is refused while it has unsaved "
+              "changes unless force is true, which DISCARDS them.", "checkSequence",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "seq": { "type": "string", "description": "Sequence filename or path." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." }
+                },
+                "required": ["seq"]
+              })") },
+            { "batchRender", "Open, render and save the FSEQ of several sequences, one after the other; the reply comes when all are done, which can take "
+              "many minutes. It closes the open sequence, so it is refused while that has unsaved changes unless force is true, which "
+              "DISCARDS them. incomplete lists sequences saved with models missing (skippedRows): render those again.", "batchRender",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "seqs": { "type": "array", "items": { "type": "string" }, "description": "Sequence filenames or paths." },
+                    "highdef": { "type": "boolean", "description": "Render at full definition even when low-definition rendering is on." },
+                    "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." }
+                },
+                "required": ["seqs"]
+              })") },
+            { "exportVideoPreview", "Write an MP4 of the house preview, with sound, for the open sequence or part of it. Render first. To look at the show "
+              "yourself use exportFrame or exportClip, which return pictures.", "exportVideoPreview",
+              Schema(R"({
+                "type": "object",
+                "properties": {
+                    "filename": { "type": "string", "description": "File to write; default the sequence's name with .mp4 in the show folder." },
+                    "width": { "type": "integer", "description": "Video width in pixels; give height too. Default: the house preview's size." },
+                    "height": { "type": "integer", "description": "Video height in pixels." },
+                    "start": { "type": "integer", "description": "Start of the part to export, in ms (default 0)." },
+                    "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." },
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
+                }
+              })") },
+            { "renderAll", "Render the whole open sequence and wait until it is done. incomplete: true in the reply means models were left out "
+              "(skippedRows) or the render was stopped: render again.", "renderAll",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -157,6 +218,10 @@ namespace {
                 },
                 "required": ["model", "layer", "id"]
               })") },
+            { "resetHousePreview", "Reset the House Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu. To export a video that ignores the current zoom and pan, without changing the user's view, use exportVideoPreview with wholeLayout instead.", "resetHousePreview",
+              Schema(R"({"type":"object","properties":{}})") },
+            { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
+              Schema(R"({"type":"object","properties":{}})") },
             { "lightsOn", "Turn output to lights on.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",

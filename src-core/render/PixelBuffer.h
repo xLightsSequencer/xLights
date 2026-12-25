@@ -442,6 +442,10 @@ private:
     int channelBlendLayer = -1;
     // During a CalcOutput: some layer drives only part of the channel nodes.
     bool channelFilter = false;
+    // Layer-0 nodes (ascending) no layer of the last CalcOutput drives, because
+    // every one is set to the other part. GetColors leaves their channels to
+    // the rows below.
+    std::vector<uint32_t> undrivenNodes;
     // During a CalcOutput: some layer holds raw channel values (the SFX
     // buffer style), so the layers' nodes disagree on what a colour means
     // and every layer's colour becomes a channel value by its own node.
@@ -508,6 +512,7 @@ private:
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
     static void BuildInputMap(RenderBuffer& rb);
+    void WriteDrivenNodes(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
     void WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 
     // both fg and bg may be modified, bg will contain the new, mixed color to be the bg for the next mix

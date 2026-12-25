@@ -733,6 +733,31 @@ TEST_CASE("Mesh object warns when its material file is missing", "[modelcore][me
     CHECK(noMtl);
 }
 
+TEST_CASE("Mesh object keeps its size when its obj file is empty or damaged", "[modelcore][mesh]") {
+    TempDir d;
+    ViewObjectManager vom(nullptr);
+    auto* m = dynamic_cast<MeshObject*>(vom.CreateAndAddObject("Mesh"));
+    REQUIRE(m != nullptr);
+    m->GetObjectScreenLocation().SetRenderSize(4.0f, 6.0f, 2.0f);
+    m->SetObjectFile(d.Write("bad.obj", ""));
+    int loads = 0;
+    // the obj file is prefetched in the background; keep drawing until it is in
+    for (int i = 0; i < 500 && loads == 0; ++i) {
+        FakePreview step(1000, 1000, true);
+        step.ctx.provideMeshes = true;
+        m->Draw(&step, &step.ctx, step.solid.get(), step.transparent.get(), false);
+        step.Run();
+        loads += step.ctx.meshes;
+        if (loads == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    REQUIRE(loads > 0);
+    CHECK(m->GetObjectScreenLocation().GetRenderWi() == Approx(4.0f));
+    CHECK(m->GetObjectScreenLocation().GetRenderHt() == Approx(6.0f));
+    CHECK(m->GetObjectScreenLocation().GetRenderDp() == Approx(2.0f));
+}
+
 TEST_CASE("Mesh object draws its mesh once it has loaded", "[modelcore][mesh]") {
     TempDir d;
     std::string obj = d.Write("tri.obj", kTriObj);

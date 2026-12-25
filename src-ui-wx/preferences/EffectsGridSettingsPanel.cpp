@@ -9,126 +9,88 @@
  **************************************************************/
 
 #include "EffectsGridSettingsPanel.h"
+#include "PreferencesLayout.h"
 
-//(*InternalHeaders(EffectsGridSettingsPanel)
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/intl.h>
-#include <wx/sizer.h>
-#include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/preferences.h>
 #include "xLightsMain.h"
 
-//(*IdInit(EffectsGridSettingsPanel)
 const wxWindowID EffectsGridSettingsPanel::ID_CHOICE1 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX1 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX2 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX7 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX3 = wxNewId();
-const wxWindowID EffectsGridSettingsPanel::ID_STATICTEXT1 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHOICE2 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX4 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX6 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX5 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX8 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX9 = wxNewId();
-const wxWindowID EffectsGridSettingsPanel::ID_STATICTEXT_PASTE_AS = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHOICE_PASTE_AS = wxNewId();
-//*)
 
 BEGIN_EVENT_TABLE(EffectsGridSettingsPanel,wxPanel)
-	//(*EventTable(EffectsGridSettingsPanel)
-	//*)
 END_EVENT_TABLE()
 
 EffectsGridSettingsPanel::EffectsGridSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id,const wxPoint& pos,const wxSize& size) : frame(f)
 {
-	//(*Initialize(EffectsGridSettingsPanel)
-	wxFlexGridSizer* GridSizer1;
-	wxStaticText* StaticText5;
-
 	Create(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("wxID_ANY"));
-	GridSizer1 = new wxFlexGridSizer(0, 3, 0, 0);
-	GridSizer1->AddGrowableCol(2);
-	StaticText5 = new wxStaticText(this, wxID_ANY, _("Spacing"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	GridSizer1->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	GridSpacingChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
 	GridSpacingChoice->Append(_("Extra Small"));
 	GridSpacingChoice->Append(_("Small"));
 	GridSpacingChoice->SetSelection( GridSpacingChoice->Append(_("Medium")) );
 	GridSpacingChoice->Append(_("Large"));
 	GridSpacingChoice->Append(_("Extra Large"));
-	GridSizer1->Add(GridSpacingChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	IconBackgroundsCheckBox = new wxCheckBox(this, ID_CHECKBOX1, _("Effect Backgrounds"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	IconBackgroundsCheckBox->SetValue(false);
 	IconBackgroundsCheckBox->SetToolTip(_("Show gif backgrounds for most effects"));
-	GridSizer1->Add(IconBackgroundsCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	NodeValuesCheckBox = new wxCheckBox(this, ID_CHECKBOX2, _("Node Values"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
 	NodeValuesCheckBox->SetValue(false);
-	GridSizer1->Add(NodeValuesCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	GroupEffectIndicator = new wxCheckBox(this, ID_CHECKBOX7, _("Group Effect Indicator"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX7"));
 	GroupEffectIndicator->SetValue(true);
 	GroupEffectIndicator->SetToolTip(_("Show bar on model box to indicate presence of an effect"));
-	GridSizer1->Add(GroupEffectIndicator, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	SnapToTimingCheckBox = new wxCheckBox(this, ID_CHECKBOX3, _("Snap to Timing Marks"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
 	SnapToTimingCheckBox->SetValue(false);
-	GridSizer1->Add(SnapToTimingCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Double Click Mode"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	GridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	DoubleClickChoice = new wxChoice(this, ID_CHOICE2, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE2"));
 	DoubleClickChoice->Append(_("Edit Text"));
 	DoubleClickChoice->SetSelection( DoubleClickChoice->Append(_("Play Timing")) );
-	GridSizer1->Add(DoubleClickChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	SmallWaveformCheckBox = new wxCheckBox(this, ID_CHECKBOX4, _("Small Waveform"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX4"));
 	SmallWaveformCheckBox->SetValue(false);
 	SmallWaveformCheckBox->SetToolTip(_("Reduce the vertical size of the waveform"));
-	GridSizer1->Add(SmallWaveformCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	TransistionMarksCheckBox = new wxCheckBox(this, ID_CHECKBOX6, _("Display Transition Marks"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX6"));
 	TransistionMarksCheckBox->SetValue(true);
-	GridSizer1->Add(TransistionMarksCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ColorUpdateWarnCheckBox = new wxCheckBox(this, ID_CHECKBOX5, _("Hide Color Update Warning"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX5"));
 	ColorUpdateWarnCheckBox->SetValue(false);
-	GridSizer1->Add(ColorUpdateWarnCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	ShowAlternateTimingFormatCheckBox = new wxCheckBox(this, ID_CHECKBOX8, _("Show Alternate Timing Format"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX8"));
 	ShowAlternateTimingFormatCheckBox->SetValue(false);
 	ShowAlternateTimingFormatCheckBox->SetToolTip(_("Sequencer timing will be displayed in seconds and milliseconds"));
-	GridSizer1->Add(ShowAlternateTimingFormatCheckBox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	BellOnRenderCompletion = new wxCheckBox(this, ID_CHECKBOX9, _("Bell on render completion or error"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX9"));
 	BellOnRenderCompletion->SetValue(false);
-	GridSizer1->Add(BellOnRenderCompletion, 1, wxALL|wxEXPAND, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticTextPasteAs = new wxStaticText(this, ID_STATICTEXT_PASTE_AS, _("Paste As"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_PASTE_AS"));
-	GridSizer1->Add(StaticTextPasteAs, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	PasteAsChoice = new wxChoice(this, ID_CHOICE_PASTE_AS, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_PASTE_AS"));
 	PasteAsChoice->SetSelection( PasteAsChoice->Append(_("Relative")) );
 	PasteAsChoice->Append(_("Layers"));
 	PasteAsChoice->SetToolTip(_("Relative: paste effects at the selected position. As Layers: paste preserving layer structure from copied effects."));
-	GridSizer1->Add(PasteAsChoice, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	GridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(GridSizer1);
-	GridSizer1->SetSizeHints(this);
+
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Appearance"));
+    layout.AddRow(_("Spacing"), GridSpacingChoice);
+    layout.AddCheckBox(IconBackgroundsCheckBox);
+    layout.AddCheckBox(NodeValuesCheckBox);
+    layout.AddCheckBox(GroupEffectIndicator);
+    layout.AddCheckBox(TransistionMarksCheckBox);
+    layout.AddCheckBox(SmallWaveformCheckBox);
+    layout.AddCheckBox(ShowAlternateTimingFormatCheckBox);
+    layout.AddHeading(_("Editing"));
+    layout.AddRow(_("Double Click Mode"), DoubleClickChoice);
+    layout.AddRow(_("Paste As"), PasteAsChoice);
+    layout.AddCheckBox(SnapToTimingCheckBox);
+    layout.AddHeading(_("Alerts"));
+    layout.AddCheckBox(ColorUpdateWarnCheckBox);
+    layout.AddCheckBox(BellOnRenderCompletion);
+    layout.Finish();
 
 	Connect(ID_CHOICE1, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnGridSpacingChoiceSelect);
 	Connect(ID_CHECKBOX1, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnIconBackgroundsCheckBoxClick);
@@ -142,13 +104,10 @@ EffectsGridSettingsPanel::EffectsGridSettingsPanel(wxWindow* parent, xLightsFram
 	Connect(ID_CHECKBOX8, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnShowAlternateTimingFormatCheckBoxClick);
 	Connect(ID_CHECKBOX9, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnBellOnRenderCompletionClick);
 	Connect(ID_CHOICE_PASTE_AS, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnPasteAsChoiceSelect);
-	//*)
 }
 
 EffectsGridSettingsPanel::~EffectsGridSettingsPanel()
 {
-	//(*Destroy(EffectsGridSettingsPanel)
-	//*)
 }
 
 

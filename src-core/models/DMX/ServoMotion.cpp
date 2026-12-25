@@ -76,6 +76,42 @@ std::shared_ptr<const DmxChannelNode::HeightTable> MakeTable(const Servo& s, Byt
     return table;
 }
 
+// The 1-based channels (up to `channels`) a servo or cylinder uses, and what
+// each carries.
+std::vector<std::pair<int, ByteKind>> ServoChannels(const Servo* s, int channels) {
+    std::vector<std::pair<int, ByteKind>> res;
+    if (s == nullptr || s->GetChannel() <= 0) {
+        return res;
+    }
+    auto add = [&](int ch, ByteKind kind) {
+        if (ch > 0 && ch <= channels) {
+            res.emplace_back(ch, kind);
+        }
+    };
+    if (s->IsPneumatic()) {
+        add(s->GetChannel(), ByteKind::Extend);
+        if (s->Is16Bit()) {
+            add(s->GetChannel() + 1, ByteKind::Extend);
+        }
+        if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
+            add(s->GetRetractChannel(), ByteKind::Retract);
+        }
+    } else {
+        add(s->GetChannel(), ByteKind::Coarse);
+        if (s->Is16Bit()) {
+            add(s->GetChannel() + 1, ByteKind::Fine);
+        }
+    }
+    return res;
+}
+
+DmxChannelNode* MakeNode(const Servo& s, ByteKind kind, const NodeBaseClass& modelNode) {
+    // the coarse byte of a 16 bit position is the table's high byte;
+    // everything else is its low byte
+    const auto part = kind == ByteKind::Coarse && s.Is16Bit() ? DmxChannelNode::Kind::HeightCoarse : DmxChannelNode::Kind::HeightFine;
+    return new DmxChannelNode(modelNode, part, 255, MakeTable(s, kind));
+}
+
 std::string FormatTime(int ms) {
     return fmt::format("{}:{:02d}.{:03d}", ms / 60000, (ms / 1000) % 60, ms % 1000);
 }
@@ -102,38 +138,33 @@ const std::vector<std::string>& BufferStyles() {
 void AppendNodes(const std::vector<const Servo*>& servos, const std::vector<NodeBaseClassPtr>& modelNodes,
                  std::vector<NodeBaseClassPtr>& out) {
     for (size_t i = 0; i < servos.size(); ++i) {
-        const Servo* s = servos[i];
-        if (s == nullptr || s->GetChannel() <= 0) {
-            continue;
-        }
-        auto add = [&](int ch, ByteKind kind) {
-            if (ch <= 0 || ch > (int)modelNodes.size()) {
-                return;
-            }
-            // the coarse byte of a 16 bit position is the table's high byte;
-            // everything else is its low byte
-            const auto part = kind == ByteKind::Coarse && s->Is16Bit() ? DmxChannelNode::Kind::HeightCoarse : DmxChannelNode::Kind::HeightFine;
-            out.push_back(NodeBaseClassPtr(new DmxChannelNode(*modelNodes[(size_t)ch - 1], part, 255, MakeTable(*s, kind))));
+        for (const auto& [ch, kind] : ServoChannels(servos[i], (int)modelNodes.size())) {
+            out.push_back(NodeBaseClassPtr(MakeNode(*servos[i], kind, *modelNodes[(size_t)ch - 1])));
             for (auto& coord : out.back()->Coords) {
                 coord.bufX = (int)i;
                 coord.bufY = 0;
             }
-        };
-        if (s->IsPneumatic()) {
-            add(s->GetChannel(), ByteKind::Extend);
-            if (s->Is16Bit()) {
-                add(s->GetChannel() + 1, ByteKind::Extend);
-            }
-            if (s->GetDrive() == Servo::Drive::PneumaticDouble) {
-                add(s->GetRetractChannel(), ByteKind::Retract);
-            }
-        } else {
-            add(s->GetChannel(), ByteKind::Coarse);
-            if (s->Is16Bit()) {
-                add(s->GetChannel() + 1, ByteKind::Fine);
+        }
+    }
+}
+
+NodeBaseClass* SubModelNode(const std::vector<const Servo*>& servos, const NodeBaseClass& modelNode, size_t idx) {
+    for (const Servo* s : servos) {
+        for (const auto& [ch, kind] : ServoChannels(s, (int)idx + 1)) {
+            if (ch == (int)idx + 1) {
+                return MakeNode(*s, kind, modelNode);
             }
         }
     }
+    return nullptr;
+}
+
+std::vector<int> Channels(const Servo* servo, int channels) {
+    std::vector<int> res;
+    for (const auto& [ch, kind] : ServoChannels(servo, channels)) {
+        res.push_back(ch);
+    }
+    return res;
 }
 
 float SlotX(int index, int count) {
@@ -280,6 +311,31 @@ std::vector<ServoTimingIssue> CheckAirSupplies(const std::vector<AirCylinder>& c
         }
     }
     return issues;
+}
+
+std::vector<Model::DefaultSubModel> DmxServoBase::GetDefaultSubModels() const {
+    std::vector<SubModelPart> parts;
+    const auto servos = GetServoList();
+    for (size_t i = 0; servos.size() > 1 && i < servos.size(); ++i) {
+        parts.push_back({ fmt::format("Servo {}", i + 1), ServoSlots::Channels(servos[i], (int)Nodes.size()) });
+    }
+    return PartSubModels(parts);
+}
+
+std::list<std::string> DmxServoBase::CheckServoSubModels() const {
+    std::vector<SubModelPart> parts;
+    const auto servos = GetServoList();
+    // past the last servo too, for the submodels of removed ones
+    constexpr size_t MAX_SERVOS = 24;
+    for (size_t i = 0; i < std::max(servos.size(), MAX_SERVOS); ++i) {
+        parts.push_back({ fmt::format("Servo {}", i + 1), ServoSlots::Channels(i < servos.size() ? servos[i] : nullptr, (int)Nodes.size()) });
+    }
+    return CheckPartSubModels(parts);
+}
+
+NodeBaseClass* DmxServoBase::CreateSubModelNode(size_t idx) const {
+    NodeBaseClass* n = ServoSlots::SubModelNode(GetServoList(), *Nodes[idx], idx);
+    return n != nullptr ? n : DmxModel::CreateSubModelNode(idx);
 }
 
 const std::vector<std::string>& DmxServoBase::GetBufferStyles() const {

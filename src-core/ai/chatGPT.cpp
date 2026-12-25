@@ -21,9 +21,24 @@ void chatGPT::SaveSettings() const {
 }
 
 void chatGPT::LoadSettings() {
+    std::string const defaultModel = model;
+    std::string const defaultImageModel = image_model;
     model = _sm->getServiceSetting("ChatGPTModel", model);
     image_model = _sm->getServiceSetting("ChatGPTImageModel", image_model);
-    token = _sm->getSecretServiceToken("ChatGPTBearerToken");
+    // Saving the preferences stores the defaults of the time, so an old default
+    // has to be replaced here. gpt-4o-mini works until 2027-01-14, so it is only
+    // replaced once: a user who picks it again keeps it. gpt-image-1 is gone.
+    if (!_sm->getServiceSetting("ChatGPTModelMigrated", false)) {
+        if (model == "gpt-4o-mini") {
+            model = defaultModel;
+            _sm->setServiceSetting("ChatGPTModel", model);
+        }
+        _sm->setServiceSetting("ChatGPTModelMigrated", true);
+    }
+    if (image_model == "gpt-image-1") {
+        image_model = defaultImageModel;
+    }
+    setEndpoint(base_url, _sm->getSecretServiceToken("ChatGPTBearerToken"));
     // Migrate from old single enable setting
     bool oldEnabled = _sm->getServiceSetting("ChatGPTEnable", false);
     for (auto t : GetTypes()) {
@@ -64,8 +79,7 @@ void chatGPT::SetProperty(const std::string& id, bool value) {
 
 void chatGPT::SetProperty(const std::string& id, const std::string& value) {
     if (id == "ChatGPT.Token") {
-        token = value;
-        clearModelCache(); // a different key may expose a different model list
+        setEndpoint(base_url, value);
     } else if (id == "ChatGPT.Model") {
         model = value;
     } else if (id == "ChatGPT.ImgModel") {

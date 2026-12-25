@@ -23,6 +23,7 @@
 #include <objbase.h>
 #include <cassert>
 #include "Parallel.h"
+#include "FFmpegVideoReader.h"
 #include "VideoPixelConvert.h"
 #include "utils/BackgroundRelease.h"
 #include <winerror.h>
@@ -672,6 +673,11 @@ WindowsHardwareVideoReader::WindowsHardwareVideoReader(const std::string& filena
         assert(_reader != nullptr);
         assert(_deviceManager != nullptr);
 
+        ApplyEditList();
+        if (_reader == nullptr) {
+            return; // the first read never came back
+        }
+
         spdlog::debug("WHVD: Hardware Video Decoder Initialised OK for video: {}", (const char*)filename.c_str());
     } else {
         SafeRelease(&_reader);
@@ -792,7 +798,49 @@ bool WindowsHardwareVideoReader::TakeRead(DWORD timeoutMS, HRESULT& status, DWOR
         return false;
     }
     _readPending = false;
+    timestamp -= _timeOffset;
     return true;
+}
+
+// Encoders write an MP4 edit list for every file with B-frames, to take off the
+// time the reordering adds, and for a video that starts later than its file. Some
+// versions of Media Foundation ignore it, which plays those files late or early.
+// What it did can't be asked, so it is worked out from the time of its first
+// sample, which is held for the first request. Files where that sample doesn't
+// show it don't come here (MediaFoundationMistimes).
+void WindowsHardwareVideoReader::ApplyEditList()
+{
+    constexpr int MAX_TICKS = 10; // reads that may come back without a sample
+    const EditListShift edits = FFmpegVideoReader::GetEditListShift(_filename);
+    if (edits.shift == 0 && edits.firstShown == 0) {
+        return;
+    }
+    DWORD flags = 0; // from every read, so a format change that came with a tick is acted on
+    for (int i = 0; i < MAX_TICKS && _heldSample == nullptr; ++i) {
+        if (FAILED(IssueRead())) {
+            break;
+        }
+        if (!TakeRead(ReadSampleTimeoutMS(), _heldStatus, _heldFlags, _heldTimestamp, &_heldSample)) {
+            HandleReadTimeout(0);
+            return;
+        }
+        flags |= _heldFlags;
+        _heldFlags = flags;
+        _held = true;
+        _heldPrepared = false;
+        if (FAILED(_heldStatus) || (_heldFlags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR)) != 0) {
+            break;
+        }
+    }
+    if (_heldSample == nullptr) {
+        spdlog::warn("WHVD: no first frame from {} to check its times against, so they are left as they are", _filename);
+        return;
+    }
+    _timeOffset = _heldTimestamp - edits.firstShown;
+    _heldTimestamp -= _timeOffset;
+    spdlog::debug("WHVD: times in {} are {}ms off its edit list", _filename, _timeOffset / TIME_DIV);
+    _firstFrameMS = (uint32_t)(std::max<LONGLONG>(_heldTimestamp, 0) / TIME_DIV);
+    _curPos = _firstFrameMS;
 }
 
 // Called once a frame has been served for a real timestamp, including a repeat
@@ -1056,6 +1104,7 @@ HRESULT WindowsHardwareVideoReader::SelectVideoStream(bool usenativeresolution, 
 
             if (SUCCEEDED(hr)) {
                 _duration = (uint32_t)(var.hVal.QuadPart / TIME_DIV);
+                _lastSeek = std::max<LONGLONG>(var.hVal.QuadPart - TIME_DIV, 0);
             }
 
             PropVariantClear(&var);
@@ -1205,7 +1254,16 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
     // More than half a frame short of pos, so the frame the scrub below stops on
     // is never the one wanted: its pixels are not extracted.
     const uint32_t lead = _frameMS + _frameMS / 2 + 2;
-    var.hVal.QuadPart = pos > lead ? (LONGLONG)(pos - lead) * TIME_DIV : 0;
+    // Closer than that to the first frame, start at the beginning of the file.
+    const bool fromStart = pos <= _firstFrameMS + lead;
+    const LONGLONG target = fromStart ? 0 : (LONGLONG)(pos - lead) * TIME_DIV;
+    var.hVal.QuadPart = fromStart ? 0 : std::max<LONGLONG>(target + _timeOffset, 0);
+    // Media Foundation refuses a position past the length the edit list leaves,
+    // though the times it is given run past that by _timeOffset. Go to the last
+    // one it takes and read on from there.
+    if (_timeOffset > 0 && var.hVal.QuadPart > _lastSeek) {
+        var.hVal.QuadPart = _lastSeek;
+    }
 
 #ifdef DETAILED_LOGGING
     spdlog::debug("WHVD: Seeking to {}", pos);
@@ -1248,7 +1306,7 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
         return false;
     }
 
-    if (var.hVal.QuadPart > 0) {
+    if (!fromStart) {
         bool first = true;
         do {
             uint32_t lastPos = _curPos;
@@ -1284,9 +1342,9 @@ bool WindowsHardwareVideoReader::Seek(uint32_t pos)
                 return false;
             }
             first = false;
-        } while (((LONGLONG)_curPos) * TIME_DIV < var.hVal.QuadPart);
+        } while (((LONGLONG)_curPos) * TIME_DIV < target);
     } else {
-        _curPos = 0;
+        _curPos = _firstFrameMS;
     }
     PropVariantClear(&var);
     return true;
@@ -1780,6 +1838,11 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
     if (_reader == nullptr || (timestampMS != 0xFFFFFFFF && timestampMS > GetDuration()))
         return nullptr;
 
+    // Until a delayed video starts, its first frame shows, as in the other readers.
+    if (timestampMS < _firstFrameMS) {
+        timestampMS = _firstFrameMS;
+    }
+
     if (timestampMS != 0xFFFFFFFF) {
         if (_lastRequestMS != 0xFFFFFFFF && timestampMS > _lastRequestMS) {
             _requestStepMS = timestampMS - _lastRequestMS;
@@ -1908,7 +1971,7 @@ AVFrame* WindowsHardwareVideoReader::GetNextFrame(uint32_t timestampMS, uint32_t
         }
 
         if (SUCCEEDED(hr)) {
-            _curPos = currentTime / TIME_DIV;
+            _curPos = (uint32_t)(std::max<LONGLONG>(currentTime, 0) / TIME_DIV);
 #ifdef DETAILED_LOGGING
             spdlog::debug("Read video at {}ms", _curPos);
 #endif

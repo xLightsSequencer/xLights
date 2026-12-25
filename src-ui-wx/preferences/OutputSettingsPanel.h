@@ -10,13 +10,12 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(OutputSettingsPanel)
+#include <string>
+#include <vector>
+
 #include <wx/panel.h>
 class wxCheckBox;
 class wxChoice;
-class wxGridBagSizer;
-class wxStaticText;
-//*)
 
 class xLightsFrame;
 class OutputSettingsPanel: public wxPanel
@@ -26,15 +25,12 @@ class OutputSettingsPanel: public wxPanel
 		OutputSettingsPanel(wxWindow* parent, xLightsFrame *f, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~OutputSettingsPanel();
 
-		//(*Declarations(OutputSettingsPanel)
 		wxCheckBox* FrameSyncCheckBox;
 		wxChoice* DuplicateSuppressChoice;
 		wxChoice* ForceLocalIPChoice;
 		wxChoice* NetworkAccessChoice;
 		wxChoice* ApprovalChoice;
 		wxChoice* xFadexScheduleChoice;
-		wxStaticText* StaticText1;
-		//*)
 
         virtual bool TransferDataFromWindow() override;
         wxCheckBox* EnableSFXOutputCheckBox = nullptr;
@@ -42,27 +38,25 @@ class OutputSettingsPanel: public wxPanel
 
 	protected:
 
-		//(*Identifiers(OutputSettingsPanel)
 		static const long ID_CHECKBOX1;
-		static const long ID_STATICTEXT1;
 		static const long ID_CHOICE1;
 		static const long ID_CHOICE2;
 		static const long ID_CHOICE3;
 		static const long ID_CHOICE4;
 		static const long ID_CHOICE5;
-		//*)
 
 	private:
         xLightsFrame *frame;
+        std::vector<std::string> _forceLocalIPs; // the address for each ForceLocalIPChoice entry
 
-		//(*Handlers(OutputSettingsPanel)
+        void LoadForceLocalIPs();
+
 		void OnFrameSyncCheckBoxClick(wxCommandEvent& event);
 		void OnForceLocalIPChoiceSelect(wxCommandEvent& event);
 		void OnDuplicateSuppressChoiceSelect(wxCommandEvent& event);
 		void OnxFadexScheduleChoiceSelect(wxCommandEvent& event);
 		void OnApprovalChoiceSelect(wxCommandEvent& event);
 		void OnNetworkAccessChoiceSelect(wxCommandEvent& event);
-		//*)
 
 		DECLARE_EVENT_TABLE()
 };

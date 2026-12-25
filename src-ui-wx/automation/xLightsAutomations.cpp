@@ -129,6 +129,9 @@ public:
         finished = true;
         return _f.AutomationRenderAll(highDefinition, why);
     }
+    bool LastFullRenderIncomplete() const override { return _f.LastFullRenderIncomplete(); }
+    bool IsCheckOptionDisabled(const std::string& option) const override { return xLightsFrame::IsCheckSequenceOptionDisabledS(option); }
+    std::string RenderCacheMode() const override { return _f.EnableRenderCache().ToStdString(); }
     bool SetOutputToLights(bool on, std::string& why) override {
         (void)why;
         if (on) {
@@ -157,7 +160,10 @@ public:
         }
         return _f.GetMainSequencer()->UndoOrRedo(redo);
     }
-    PhonemeDictionary* Phonemes() override { return &_f.dictionary; }
+    PhonemeDictionary* Phonemes() override {
+        _f.LoadPhonemeDictionaries(false);
+        return &_f.dictionary;
+    }
     bool IsCollabClient() const override {
         DesktopCollab* c = _f.GetCollab();
         return c != nullptr && c->Controller().GetRole() == Collab::CollabController::Role::Client;
@@ -313,6 +319,10 @@ static std::shared_ptr<MediaCacheEntry> LookupMediaEntry(SequenceMedia& media, c
 }
 
 
+bool xLightsFrame::IsModalDialogOpen() {
+    return ModalDialogs().Depth() > 0;
+}
+
 // The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
 // `path` is empty (save under the current name) or absolute.
 bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
@@ -358,6 +368,11 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         why = "No sequence open.";
         return false;
     }
+    if (!_seqData.IsValidData()) {
+        // RenderAll returns without rendering.
+        why = "The sequence has no data to render into.";
+        return false;
+    }
     auto ld = _lowDefinitionRender;
     if (highDefinition && _lowDefinitionRender) {
         // override definition
@@ -399,6 +414,12 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     // dialog's; none may change the sequence underneath the operation showing it.
     if (IsSequenceBusy() && cmd != "getVersion") {
         return sendResponse("xLights is busy (" + SequenceBusyReason() + "); try again when it has finished.", "msg", 503, false);
+    }
+    // A batch render services requests while it waits for its sequence to render. These
+    // would close that sequence, and the batch would go on with it unfinished.
+    static constexpr const char* BATCH_RENDER_RUNNING = "A batch render is running; try again when it has finished.";
+    if (_batchRenderStarted && (cmd == "closeSequence" || cmd == "newSequence" || cmd == "checkSequence" || cmd == "changeShowFolder")) {
+        return sendResponse(BATCH_RENDER_RUNNING, "msg", 503, false);
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
@@ -518,6 +539,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 j["alreadyOpen"] = true;
                 return sendResponse(j.dump(), "", 200, true);
             }
+            if (_batchRenderStarted) {
+                return sendResponse(BATCH_RENDER_RUNNING, "msg", 503, false);
+            }
             // Without promptIssues the open runs in render mode, where closing the
             // current sequence doesn't ask about unsaved changes, so refuse to throw
             // them away unless the caller says to.
@@ -529,7 +553,10 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (!prompt) _renderMode = true;
             _promptBatchRenderIssues = prompt; // off by default
             std::string why;
+            // With promptIssues the close would ask about them, holding this request.
+            _discardChangesOnClose = force;
             const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            _discardChangesOnClose = false; // the open can fail before it closes anything
             if (!opened) {
                 CloseHalfOpenedSequence();
             }
@@ -555,19 +582,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         auto force = ReadBool(params["force"]);
-        const auto savedChangeCount = mSavedChangeCount;
-        if (mSavedChangeCount != _sequenceElements.GetChangeCount()) {
-            if (force) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
-            } else {
-                return sendResponse("Sequence has unsaved changes.", "msg", 504, false);
-            }
+        if (!force && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("Sequence has unsaved changes.", "msg", 504, false);
         }
 
+        _discardChangesOnClose = force;
         AskCloseSequence();
         if (CurrentSeqXmlFile != nullptr) {
-            // A refused close keeps the sequence, so it keeps its unsaved changes too.
-            mSavedChangeCount = savedChangeCount;
             return sendResponse("Sequence not closed (see the log).", "msg", 503, false);
         }
         return sendResponse("Sequence closed.", "msg", 200, false);
@@ -592,11 +613,22 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequences cannot be created in read only mode.", "msg", 503, false);
         }
         std::string why;
+        // Before the open sequence is closed: its unsaved changes can't be brought back.
+        if (!CheckNewSequenceArgs(media, duration, why) || !ResolveNewSequenceMedia(CurrentDir.ToStdString(), media, why)) {
+            return sendResponse("Sequence not created: " + why, "msg", 503, false);
+        }
+        // force discards unsaved changes, as it does for closeSequence: NewSequence would
+        // otherwise ask about them in a dialog that holds this request.
+        _discardChangesOnClose = true;
         if (!NewSequence(media, duration, frameMS, view, &why) || CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not created: " + (why.empty() ? std::string("see the log.") : why), "msg", 503, false);
         }
         EnableSequenceControls(true);
-        return sendResponse("Sequence created.", "msg", 200, false);
+        nlohmann::json j;
+        j["msg"] = "Sequence created.";
+        // A mediaFile that isn't where the caller said may have been found elsewhere.
+        j["media"] = CurrentSeqXmlFile->GetMediaFile();
+        return sendResponse(AutomationJsonText(j), "", 200, true);
     } else if (cmd == "batchRender") {
         if (_batchRenderStarted) {
             return sendResponse("A batch render is already running.", "msg", 503, false);
@@ -635,6 +667,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _saveLowDefinitionRender = _lowDefinitionRender;
         // Cleared here too: a batch that ends before it starts doesn't clear it.
         _batchRenderOpenFailures.clear();
+        _batchRenderIncomplete.clear();
         OpenRenderAndSaveSequences(files, false);
 
         while (_renderMode) {
@@ -647,16 +680,28 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::batchRender");
             _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::batchRender");
         }
+        nlohmann::json j;
+        nlohmann::json incomplete = nlohmann::json::array();
+        for (const auto& [seq, skipped] : _batchRenderIncomplete) {
+            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped } });
+        }
+        j["incomplete"] = incomplete;
+        int code = 200;
+        std::string msg = "Sequence batch rendered.";
         if (!_batchRenderOpenFailures.empty()) {
             std::string failed;
             for (const auto& f : _batchRenderOpenFailures) {
                 failed += (failed.empty() ? "" : "; ") + f;
             }
-            return sendResponse(wxString::Format("%d of %d sequences not rendered, they could not be opened: %s",
-                                                 (int)_batchRenderOpenFailures.size(), (int)files.size(), failed),
-                                "msg", 503, false);
+            code = 503;
+            msg = std::to_string(_batchRenderOpenFailures.size()) + " of " + std::to_string(files.size()) +
+                  " sequences not rendered, they could not be opened: " + failed;
         }
-        return sendResponse("Sequence batch rendered.", "msg", 200, false);
+        if (!_batchRenderIncomplete.empty()) {
+            msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";
+        }
+        j["msg"] = msg;
+        return sendResponse(AutomationJsonText(j), "", code, true);
     } else if (cmd == "uploadController") {
         auto ip = params["ip"];
         Controller* c = _outputManager.GetControllerWithIP(ip);
@@ -875,6 +920,25 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Sequence not found.", "msg", 503, false);
         }
 
+        // The open sequence is checked as it is, unsaved changes included, and stays open.
+        const bool alreadyOpen = CurrentSeqXmlFile != nullptr &&
+                                 wxFileName(CurrentSeqXmlFile->GetFullPath()).SameAs(wxFileName(seq));
+        // Any other sequence replaces the open one in check mode, which doesn't ask about
+        // unsaved changes, so refuse to throw them away unless the caller says to.
+        if (!alreadyOpen && CurrentSeqXmlFile != nullptr && !ReadBool(params["force"]) &&
+            mSavedChangeCount != _sequenceElements.GetChangeCount()) {
+            return sendResponse("The open sequence has unsaved changes. Save or close it first, or pass force=true to discard them.", "msg", 409, false);
+        }
+
+        if (alreadyOpen) {
+            // The check aborts a running render, and this sequence stays open, so let it finish.
+            SequenceBusyScope busy(this, "Check Sequence");
+            while (!_renderEngine->IsRenderDone()) {
+                wxMilliSleep(10);
+                wxYield();
+            }
+        }
+
         bool prompt = ReadBool(params["promptIssues"]); // off by default
         auto oldPrompt = _promptBatchRenderIssues;
         auto oldRenderMode = _renderMode;
@@ -883,9 +947,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!prompt) _renderMode = true;
         _checkSequenceMode = true;
 
-        std::string why;
-        auto file = OpenAndCheckSequence(seq, &why);
+        // Any changes left in the sequence this replaces are to be discarded.
+        _discardChangesOnClose = !alreadyOpen;
 
+        std::string why;
+        auto file = alreadyOpen ? CheckSequence(false, true, &why) : OpenAndCheckSequence(seq, &why);
+
+        _discardChangesOnClose = false;
         _promptBatchRenderIssues = oldPrompt;
         _renderMode = oldRenderMode;
         _checkSequenceMode = oldCheckSequenceMode;
@@ -1209,6 +1277,17 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         std::string response = wxString::Format("{\"msg\":\"Log Files Packaged.\",\"output\":\"%s\"}", JSONSafe(filename));
         return sendResponse(response, "", 200, true);
 
+    } else if (cmd == "resetHousePreview" || cmd == "resetModelPreview") {
+        const bool house = cmd == "resetHousePreview";
+        const std::string name = house ? "House Preview" : "Model Preview";
+        ModelPreview* preview = house ? GetHousePreviewModelPreview() : _modelPreviewPanel;
+        if (preview == nullptr) {
+            return sendResponse("The " + name + " is not available.", "msg", 503, false);
+        }
+        preview->Reset();
+        preview->Refresh();
+        preview->Update();
+        return sendResponse(name + " reset.", "msg", 200, false);
     } else if (cmd == "exportVideoPreview") {
         if (CurrentSeqXmlFile == nullptr) {
             return sendResponse("Sequence not open.", "msg", 503, false);
@@ -1250,7 +1329,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!range) {
             return reply({ { "msg", error } }, 400);
         }
-        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error)) {
+        auto const wholeLayout = ReadExportFlag(params["wholeLayout"], "wholeLayout", error);
+        if (!wholeLayout) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout)) {
             const int frameMS = (int)_seqData.FrameTime();
             nlohmann::json response = { { "msg", "Export Video Preview." },
                                          { "output", filename },

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <list>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,12 @@ const std::vector<std::string>& BufferStyles();
 // i. `modelNodes` are the model's own (one per channel).
 void AppendNodes(const std::vector<const Servo*>& servos, const std::vector<NodeBaseClassPtr>& modelNodes,
                  std::vector<NodeBaseClassPtr>& out);
+// A submodel's node for 0-based channel `idx` when one of `servos` uses it:
+// a pixel's brightness moves the servo between its limits, as above. nullptr
+// when none does.
+[[nodiscard]] NodeBaseClass* SubModelNode(const std::vector<const Servo*>& servos, const NodeBaseClass& modelNode, size_t idx);
+// The 1-based channels a servo uses within the model's `channels`; none for nullptr.
+[[nodiscard]] std::vector<int> Channels(const Servo* servo, int channels);
 // Unit-box x of servo `index` of `count` in the preview, so a group's Per
 // Preview buffer spreads one model's servos across it.
 float SlotX(int index, int count);
@@ -137,6 +144,11 @@ public:
     void InitGroupMemberNodes(const std::string& type, const std::string& camera, const std::string& transform,
                               std::vector<NodeBaseClassPtr>& newNodes, int& BufferWi, int& BufferHi, int stagger) const override;
     [[nodiscard]] int GetGroupHeadCount() const override { return (int)GetServoList().size(); }
+    // One per servo, when there is more than one.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
+    // Warns when a servo's submodel is on another servo's channels.
+    [[nodiscard]] std::list<std::string> CheckServoSubModels() const;
     // The SFX effect moves each servo and cylinder as a head: a servo's level
     // is how far it is from its min limit to its max, a cylinder is out or back.
     [[nodiscard]] int GetSfxHeadCount() const override { return (int)GetServoList().size(); }

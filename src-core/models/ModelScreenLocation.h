@@ -33,6 +33,7 @@
 class IModelPreview;
 class PreviewCamera;
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <shared_mutex>
@@ -108,6 +109,8 @@ public:
 
     virtual void PrepareToDraw(bool is_3d, bool allow_selected) const = 0;
     virtual void TranslatePoint(float &x, float &y, float &z) const = 0;
+    // Where this puts a model's nodes in the 2D view, whichever view it was last prepared for.
+    [[nodiscard]] uint64_t Hash2DPlacement() const;
     virtual void ApplyModelViewMatrices(xlGraphicsContext *ctx) const = 0;
 
     virtual std::string GetDimension(float factor = 1.0) const = 0;
@@ -216,6 +219,10 @@ public:
     virtual float GetBottom() const = 0;
     virtual float GetFront() const = 0;
     virtual float GetBack() const = 0;
+    // The world-space box around what the 3D preview draws, given the box around
+    // the model's nodes. Unlike the edges above it takes in rotation, and a rise or
+    // drop away from the line between the end points. Placed as of the last PrepareToDraw.
+    virtual void GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const = 0;
     virtual void SetTop(float i) = 0;
     virtual void SetLeft(float i) = 0;
     virtual void SetRight(float i) = 0;
@@ -423,10 +430,24 @@ public:
     // part of another model (see Model::GetMotionTransform).
     void SetPreviewMotion(const glm::mat4& m) const { previewMotion = m; hasPreviewMotion = true; }
     void ClearPreviewMotion() const { hasPreviewMotion = false; }
+    // Identity when the model isn't following anything.
+    glm::mat4 GetPreviewMotion() const { return hasPreviewMotion ? previewMotion : glm::mat4(1.0f); }
 
 protected:
     ModelScreenLocation(int points);
     virtual ~ModelScreenLocation() {};
+    template <typename ToWorld>
+    static void GetCornerBounds(const glm::vec3& localMin, const glm::vec3& localMax, ToWorld toWorld, glm::vec3& worldMin, glm::vec3& worldMax) {
+        worldMin = glm::vec3(std::numeric_limits<float>::max());
+        worldMax = glm::vec3(std::numeric_limits<float>::lowest());
+        for (int i = 0; i < 8; ++i) {
+            const glm::vec3 p = toWorld(glm::vec3((i & 1) ? localMax.x : localMin.x,
+                                                  (i & 2) ? localMax.y : localMin.y,
+                                                  (i & 4) ? localMax.z : localMin.z));
+            worldMin = glm::min(worldMin, p);
+            worldMax = glm::max(worldMax, p);
+        }
+    }
     MSLPLANE GetBestIntersection( MSLPLANE prefer, bool& rotate, IModelPreview* preview );
 
     mutable float worldPos_x = 0.0f;

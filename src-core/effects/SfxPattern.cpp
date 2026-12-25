@@ -28,6 +28,8 @@ constexpr double kBloomOpens = 0.7;
 constexpr double kBloomSoft = 0.35;
 // The share of a Finale spent rising.
 constexpr double kFinaleRise = 0.4;
+// Heads this share of the layout's radius apart count as level.
+constexpr double kLevelShare = 0.05;
 // Dance moves per cycle.
 constexpr double kDanceMoves = 4.0;
 
@@ -550,7 +552,7 @@ HeadOrder HeadOrderFromName(const std::string& s) {
     return HeadOrder::Group;
 }
 
-std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order) {
+std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOrder order, bool together) {
     const size_t n = at.size();
     std::vector<int> place(n);
     std::iota(place.begin(), place.end(), 0);
@@ -570,6 +572,9 @@ std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOr
     // Round the ground plane, or the front view when the heads are spread
     // up and down more than front to back.
     const int v = hi[2] - lo[2] > hi[1] - lo[1] ? 2 : 1;
+    const double reach = std::max({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
+    // Models placed by hand never line up exactly.
+    const double levelWithin = kLevelShare * reach / 2.0;
     std::vector<double> key(n);
     for (size_t i = 0; i < n; ++i) {
         switch (order) {
@@ -589,13 +594,13 @@ std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOr
             const double across = at[i][0] - mid[0];
             // A head in the middle (a ring's centre jet) has no place round
             // it, and goes first.
-            const double reach = std::max({ hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2] });
-            if (std::hypot(up, across) <= 0.01 * reach) {
+            if (std::hypot(up, across) <= (together ? levelWithin : 0.01 * reach)) {
                 key[i] = -1.0;
                 break;
             }
             const double a = std::atan2(up, -across);
-            key[i] = a < -1e-9 ? a + 2.0 * kPi : std::max(0.0, a);
+            // Heads just short of all the way round are level with the left.
+            key[i] = a < (together ? -kLevelShare : -1e-9) ? a + 2.0 * kPi : std::max(0.0, a);
             break;
         }
         default:
@@ -606,6 +611,21 @@ std::vector<int> OrderPlaces(const std::vector<std::array<float, 3>>& at, HeadOr
     std::vector<int> byKey(n);
     std::iota(byKey.begin(), byKey.end(), 0);
     std::stable_sort(byKey.begin(), byKey.end(), [&](int a, int b) { return key[(size_t)a] < key[(size_t)b]; });
+    if (together) {
+        // Measured from the first head of each place, so a long run of
+        // closely spaced heads does not chain into one.
+        const double within = order == HeadOrder::Around ? kLevelShare : levelWithin;
+        double from = key[(size_t)byKey[0]];
+        int step = 0;
+        for (const int i : byKey) {
+            if (key[(size_t)i] - from > within) {
+                from = key[(size_t)i];
+                ++step;
+            }
+            place[(size_t)i] = step;
+        }
+        return place;
+    }
     for (size_t r = 0; r < n; ++r) {
         place[(size_t)byKey[r]] = (int)r;
     }

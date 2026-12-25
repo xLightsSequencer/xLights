@@ -9,12 +9,12 @@
  **************************************************************/
 
 #include "ToolbarsSettingsPanel.h"
+#include "PreferencesLayout.h"
 
 #include <wx/button.h>
 #include <wx/dataview.h>
 #include <wx/preferences.h>
 #include <wx/sizer.h>
-#include <wx/stattext.h>
 
 #include "effectpanels/EffectIconCache.h"
 #include "effects/RenderableEffect.h"
@@ -43,12 +43,6 @@ namespace {
 ToolbarsSettingsPanel::ToolbarsSettingsPanel(wxWindow* parent, xLightsFrame* f, wxWindowID id, const wxPoint& pos, const wxSize& size)
     : wxPanel(parent, id, pos, size, wxTAB_TRAVERSAL), frame(f)
 {
-    _mainSizer = new wxBoxSizer(wxVERTICAL);
-
-    _mainSizer->Add(new wxStaticText(this, wxID_ANY, _("Effects Toolbar")), 0, wxLEFT | wxTOP | wxRIGHT, 6);
-    _mainSizer->Add(new wxStaticText(this, wxID_ANY, _("Choose which effects appear in the toolbar, and their order:")),
-                     0, wxLEFT | wxRIGHT | wxBOTTOM, 6);
-
     _effectsToolbarList = new wxDataViewListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxDV_NO_HEADER | wxDV_SINGLE);
     _effectsToolbarList->AppendToggleColumn(_("Visible"), wxDATAVIEW_CELL_ACTIVATABLE, FromDIP(30), wxALIGN_CENTER);
     _effectsToolbarList->AppendIconTextColumn(_("Effect"));
@@ -65,22 +59,23 @@ ToolbarsSettingsPanel::ToolbarsSettingsPanel(wxWindow* parent, xLightsFrame* f, 
     _downButton = new wxButton(this, wxID_ANY, _("Move Down"));
     _upButton->Bind(wxEVT_BUTTON, &ToolbarsSettingsPanel::OnMoveUp, this);
     _downButton->Bind(wxEVT_BUTTON, &ToolbarsSettingsPanel::OnMoveDown, this);
-    buttonColumn->AddStretchSpacer(1);
-    buttonColumn->Add(_upButton, 0, wxEXPAND | wxBOTTOM, 6);
+    buttonColumn->Add(_upButton, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
     buttonColumn->Add(_downButton, 0, wxEXPAND, 0);
     buttonColumn->AddStretchSpacer(1);
     wxButton* resetButton = new wxButton(this, wxID_ANY, _("Reset to Defaults"));
     resetButton->Bind(wxEVT_BUTTON, &ToolbarsSettingsPanel::OnResetToDefaults, this);
     buttonColumn->Add(resetButton, 0, wxEXPAND);
-    listRow->Add(buttonColumn, 0, wxEXPAND | wxLEFT, 6);
+    listRow->Add(buttonColumn, 0, wxEXPAND | wxLEFT, FromDIP(8));
 
-    _mainSizer->Add(listRow, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, 6);
-
-    SetSizer(_mainSizer);
+    PreferencesLayout layout(this);
+    layout.AddHeading(_("Effects Toolbar"));
+    layout.AddText(_("Choose which effects appear in the toolbar, and their order."));
+    layout.AddWide(listRow, true);
+    layout.Finish();
 
     static const std::vector<std::pair<std::string, bool>> emptyLayout;
-    const auto& layout = frame != nullptr ? frame->GetEffectsToolbarLayout() : emptyLayout;
-    PopulateRows(layout);
+    const auto& effects = frame != nullptr ? frame->GetEffectsToolbarLayout() : emptyLayout;
+    PopulateRows(effects);
 }
 
 void ToolbarsSettingsPanel::PopulateRows(const std::vector<std::pair<std::string, bool>>& layout)

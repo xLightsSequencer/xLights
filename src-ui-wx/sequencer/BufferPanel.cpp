@@ -23,9 +23,13 @@
 #include "effects/BufferStyles.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
+#include "render/Effect.h"
+#include "render/EffectLayer.h"
+#include "render/Element.h"
 #include "render/PixelBuffer.h"
 #include "effectpanels/EffectPanelManager.h"
 #include "effectpanels/EffectPanelUtils.h"
+#include "sequencer/MainSequencer.h"
 #include "sequencer/SubBufferPanel.h"
 #include "xLightsMain.h"
 #include "xLightsApp.h"
@@ -167,10 +171,44 @@ void BufferPanel::OnBufferTransformSelect(wxCommandEvent& event) {
 }
 
 void BufferPanel::OnBufferStyleChoiceSelect(wxCommandEvent& event) {
+    UpdateCameraForBufferStyle();
+    ValidateWindow();
+    // Must Skip so HandleCommandChange on the parent fires and the save
+    // timer starts — otherwise the user's choice is silently discarded.
+    event.Skip();
+}
+
+// Give each selected effect the camera UpdateCameraForBufferStyle() would show for it.
+bool BufferPanel::BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* /*vc*/, const std::string& /*vcid*/) {
+    if (rawId != "ID_CHOICE_BufferStyle") return false;
+
+    xLightsFrame* frame = xLightsApp::GetFrame();
+    frame->GetMainSequencer()->ApplyCallbackToSelected("", [frame, &value](Effect* e) -> bool {
+        SettingsMap& settings = e->GetSettings();
+        const std::string before = settings.AsString();
+        const bool wasCamera = BufferStyles::CanRenderBufferUseCamera(settings.Get("B_CHOICE_BufferStyle", "Default"));
+        settings["B_CHOICE_BufferStyle"] = value;
+        if (!BufferStyles::CanRenderBufferUseCamera(value)) {
+            settings.erase("B_CHOICE_PerPreviewCamera");
+        } else if (!wasCamera) {
+            settings.erase("B_CHOICE_PerPreviewCamera");
+            Model* model = frame->GetModel(e->GetParentEffectLayer()->GetParentElement()->GetModelName());
+            if (auto* group = dynamic_cast<ModelGroup*>(model)) {
+                settings["B_CHOICE_PerPreviewCamera"] = group->GetDefaultCamera();
+            }
+        }
+        if (settings.AsString() == before) return false;
+        e->IncrementChangeCount();
+        return true;
+    });
+    UpdateCameraForBufferStyle();
+    return true;
+}
+
+void BufferPanel::UpdateCameraForBufferStyle() {
     auto* bsInfo = GetPropertyInfo("BufferStyle");
     auto* camInfo = GetPropertyInfo("PerPreviewCamera");
     if (!bsInfo || !camInfo || !bsInfo->choice || !camInfo->choice) {
-        event.Skip();
         return;
     }
 
@@ -201,11 +239,6 @@ void BufferPanel::OnBufferStyleChoiceSelect(wxCommandEvent& event) {
         camInfo->choice->SetStringSelection("2D");
     }
     _prevBufferStyle = bs;
-
-    ValidateWindow();
-    // Must Skip so HandleCommandChange on the parent fires and the save
-    // timer starts — otherwise the user's choice is silently discarded.
-    event.Skip();
 }
 
 void BufferPanel::UpdateBufferStyles(const Model* model) {

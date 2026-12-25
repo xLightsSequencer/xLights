@@ -358,7 +358,24 @@ std::list<std::string> DmxServo3d::CheckModelSettings()
         i++;
     }
 
+    res.splice(res.end(), CheckServoSubModels());
     res.splice(res.end(), Model::CheckModelSettings());
+    return res;
+}
+
+std::vector<const Mesh*> DmxServo3d::GetMeshes() const
+{
+    std::vector<const Mesh*> res;
+    for (int i = 0; i < num_static && i < (int)static_meshs.size(); ++i) {
+        if (static_meshs[i]) {
+            res.push_back(static_meshs[i].get());
+        }
+    }
+    for (int i = 0; i < num_motion && i < (int)motion_meshs.size(); ++i) {
+        if (motion_meshs[i]) {
+            res.push_back(motion_meshs[i].get());
+        }
+    }
     return res;
 }
 

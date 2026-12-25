@@ -19,6 +19,7 @@
 #include "UndoManager.h"
 #include "../lyrics/LyricBreakdown.h"
 #include "../lyrics/PhonemeDictionary.h"
+#include "../utils/string_utils.h"
 
 #include <algorithm>
 #include <climits>
@@ -454,6 +455,7 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
     auto end = GetInt(args, "end", err);
     const bool doWords = BoolOr(args, "words", true, err);
     const bool doPhonemes = BoolOr(args, "phonemes", true, err);
+    auto languageArg = GetString(args, "language", err);
     if (!err.empty()) return BadArgs(err);
     if (!name || name->empty()) return BadArgs("'track' is required.");
     TimingElement* t = FindTrack(host, *name);
@@ -464,9 +466,28 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
     const long long ws = start ? *start : LLONG_MIN;
     const long long we = end ? *end : LLONG_MAX;
     if (we <= ws) return BadArgs("'end' must be after 'start'.");
-    PhonemeDictionary* dict = host.Phonemes();
-    if (doPhonemes && dict == nullptr) {
-        return Error(503, "The phoneme dictionary is not available on this host; use \"phonemes\": false to build words only.");
+    const std::string language = languageArg && !languageArg->empty() ? Lower(*languageArg) : LYRIC_LANGUAGE_AUTO;
+    const bool otherLanguage = language != LYRIC_LANGUAGE_AUTO && language != LYRIC_LANGUAGE_ENGLISH;
+    PhonemeDictionary* dict = doPhonemes || otherLanguage ? host.Phonemes() : nullptr;
+    if (dict != nullptr) {
+        dict->LoadLanguage(language, false);
+    }
+    if (otherLanguage) {
+        const auto known = dict != nullptr ? dict->GetLanguages() : std::vector<std::string>();
+        if (std::find(known.begin(), known.end(), language) == known.end()) {
+            std::string why;
+            if (dict != nullptr) {
+                for (const auto& e : dict->LoadErrors()) why += " " + e;
+            }
+            return BadArgs("No usable dictionary for lyric language '" + language + "' on this host." + why);
+        }
+    }
+    if (doPhonemes && (dict == nullptr || dict->IsEmpty())) {
+        std::string why;
+        if (dict != nullptr) {
+            for (const auto& e : dict->LoadErrors()) why += " " + e;
+        }
+        return Error(503, "The phoneme dictionary is not available on this host; use \"phonemes\": false to build words only." + why);
     }
 
     const std::vector<Span> phrases = SpansIn(t->GetEffectLayer(0), ws, we);
@@ -531,14 +552,16 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
                 EnsureLayers(host, t, 3);
                 EffectLayer* pl = t->GetEffectLayer(2);
                 if (pl == nullptr) return Error(500, "Could not create the phoneme layer.");
+                const LyricTrackLanguage trackLanguage(*dict, t, language);
                 for (const Span& w : wordSpans) {
+                    const std::string wordLanguage = trackLanguage.At(w.start);
                     if (!clearRange(pl, w.start, w.end)) return Refused("Could not clear the existing phonemes.");
                     std::vector<std::string> probe;
-                    dict->BreakdownWord(w.text, probe);
+                    dict->BreakdownWord(w.text, probe, wordLanguage);
                     if (probe.empty() && seenUnknown.insert(w.text).second) {
                         unknown.push_back(w.text);
                     }
-                    BreakdownWord(pl, w.start, w.end, w.text, se.GetFrequency(), *dict, se.get_undo_mgr());
+                    BreakdownWord(pl, w.start, w.end, w.text, se.GetFrequency(), *dict, se.get_undo_mgr(), wordLanguage);
                     phonemes += (int)MarksIn(pl, w.start, w.end).size();
                 }
             }
@@ -548,6 +571,9 @@ SeqAutomationResult CmdBreakdownLyrics(ISeqAutomationHost& host, const nlohmann:
         body["words"] = words;
         body["phonemes"] = phonemes;
         body["unknownWords"] = unknown;
+        if (dict != nullptr && !dict->LoadErrors().empty()) {
+            body["warnings"] = dict->LoadErrors();
+        }
         return Ok(body);
     });
 }
@@ -747,6 +773,7 @@ void RegisterTimingCommands(std::vector<SeqAutomationCommand>& out) {
                         "end":{"type":"integer","description":"Window end in ms."},
                         "words":{"type":"boolean","description":"Rebuild words from phrases (default true)."},
                         "phonemes":{"type":"boolean","description":"Rebuild phonemes from words (default true)."},
+                        "language":{"type":"string","description":"Language of the lyrics: 'auto' (default, detected phrase by phrase), 'en', or the code of an installed one such as 'fr'."},
                         "label":{"type":"string","description":"Undo label."}},
                         "required":["track"]})"),
                     &CmdBreakdownLyrics, true, true, true });

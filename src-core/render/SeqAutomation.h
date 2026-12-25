@@ -142,6 +142,16 @@ public:
         why = "This app can't render from automation.";
         return false;
     }
+    // The last whole-sequence render was stopped or left something out, so the
+    // rendered data has dark or stale parts.
+    virtual bool LastFullRenderIncomplete() const { return false; }
+    // Check Sequence as the app is set up: checks the user turned off, and the
+    // render cache preference ("Disabled" / "Locked Only" / "Enabled").
+    virtual bool IsCheckOptionDisabled(const std::string& option) const {
+        (void)option;
+        return false;
+    }
+    virtual std::string RenderCacheMode() const { return "Enabled"; }
     virtual bool SetOutputToLights(bool on, std::string& why) {
         (void)on;
         why = "This app can't control output to the lights from automation.";
@@ -206,6 +216,15 @@ bool LayoutUndoTarget(const Collab::LayoutFiles& before, const Collab::LayoutFil
 // effects in `seq` on the model, submodel or strand rows. Empty when taking
 // the step back loses no effects.
 std::vector<std::string> LayoutUndoModelsWithEffects(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, SequenceElements& seq);
+
+// Whether the newSequence command's arguments can make a sequence, asked before
+// the host closes the open one. False, with `why`, when they can't: with no
+// audio there must be a length, or the app would have to ask for one.
+bool CheckNewSequenceArgs(const std::string& mediaFile, int durationMS, std::string& why);
+// Finds newSequence's audio, also asked before the open sequence is closed: the
+// path as given or, as when a sequence is opened, a file of that name in the show
+// and media folders. False, with `why`, when there is no such file.
+bool ResolveNewSequenceMedia(const std::string& showDir, std::string& mediaFile, std::string& why);
 
 // JSON text for a reply. Names from the show can hold bytes that aren't UTF-8
 // (an older file's labels); they become U+FFFD instead of throwing.

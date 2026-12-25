@@ -243,6 +243,23 @@ struct ContentView: View {
     /// `viewModel.isBusyLoading` onChanges below.
     @State private var pendingOpenURL: URL? = nil
 
+    private var isReadyForStartupTip: Bool {
+        viewModel.isShowFolderLoaded && !viewModel.isBusyLoading && pendingOpenURL == nil && scenePhase == .active
+    }
+
+    private var isUserBusy: Bool {
+        viewModel.isPlaying || viewModel.isPaused || viewModel.isOutputting || viewModel.isScrubbing || viewModel.activeDrag != nil ||
+            viewModel.layoutEditorOpen || viewModel.showFolderBackupInProgress || viewModel.showFolderBackupResult != nil
+    }
+
+    private static var isPresentingAnything: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState != .background }
+            .flatMap(\.windows)
+            .contains { $0.rootViewController?.presentedViewController != nil }
+    }
+
     /// User-facing error when an incoming package (`.xsqz` tapped
     /// in Files) can't be copied into the app sandbox. Non-nil
     /// values surface an alert; the caller sets this from the
@@ -573,9 +590,22 @@ struct ContentView: View {
             _ = viewModel.restorePersistedShowFolder()
             LaunchTiming.flushSidecar()
         }
-        // Help → Tip of the Day at startup. Show once per launch when
-        // the pref is on (mirrors desktop's startup TipOfTheDayDialog).
-        .task {
+        // Mirrors desktop's startup TipOfTheDayDialog. Loading that starts
+        // meanwhile cancels the task, and it runs again when that is done.
+        // After two minutes it is no longer a startup tip.
+        .task(id: isReadyForStartupTip) {
+            guard isReadyForStartupTip else { return }
+            let deadline = TipOfDayPrefs.startupDeadline ?? ContinuousClock.now + .seconds(120)
+            TipOfDayPrefs.startupDeadline = deadline
+            repeat {
+                guard !TipOfDayPrefs.shownThisLaunch else { return }
+                guard ContinuousClock.now < deadline else {
+                    TipOfDayPrefs.shownThisLaunch = true
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled else { return }
+            } while !isReadyForStartupTip || isUserBusy || Self.isPresentingAnything
             guard !TipOfDayPrefs.shownThisLaunch else { return }
             TipOfDayPrefs.shownThisLaunch = true
             if TipOfDayPrefs.showAtStartup {
@@ -884,6 +914,9 @@ struct ContentView: View {
     private func checkAutosaveRecovery() {
         let path = viewModel.document.currentSequencePath()
         guard !path.isEmpty, path != lastCheckedSequencePath else { return }
+        // Reopened after a failed restore, and that alert is still up.
+        // The next open asks again.
+        guard viewModel.autosaveRecoveryError == nil else { return }
         lastCheckedSequencePath = path
         autosaveRecovery = viewModel.recoverableBackup()
     }
@@ -1110,23 +1143,16 @@ struct ShowFolderSetupView: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("xLights™")
-                .font(.largeTitle)
-            if isRestoring {
-                ProgressView()
-                Text("Loading show folder…")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                Text("Large iCloud-backed folders may take a few moments.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else {
+        if isRestoring {
+            ShowLoadingCard(status: viewModel.showLoadStatus, percent: viewModel.showLoadPercent)
+        } else {
+            VStack(spacing: 20) {
+                Text("xLights™")
+                    .font(.largeTitle)
                 Text("Select your show folder to get started")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Button("Configure Folders…") {
+                Button("Set Up Show Folder…") {
                     showFolderConfig = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -1319,7 +1345,7 @@ struct SequencePickerView: View {
                         Button {
                             showFolderConfig = true
                         } label: {
-                            Image(systemName: "folder.badge.gearshape")
+                            Image(systemName: "folder.badge.gearshape").accessibilityLabel("Settings")
                         }
                     }
                 }
@@ -1698,7 +1724,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                     offer = nil
                 }
                 Button("Restore Anyway", role: .destructive) {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1707,7 +1733,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                 }
             case .legacy:
                 Button("Recover") {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: true) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: true) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1716,7 +1742,7 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
                 }
             default:
                 Button("Recover") {
-                    Task { _ = await viewModel.applyAutosaveBackup(keepingCurrent: false) }
+                    Task { await viewModel.applyAutosaveBackup(keepingCurrent: false) }
                     offer = nil
                 }
                 Button("Ignore", role: .cancel) {
@@ -1726,6 +1752,14 @@ private struct SequenceAutosaveRecoveryModifier: ViewModifier {
             }
         } message: { o in
             Text(AutosaveRecoveryText.message(o, what: "this sequence", file: "the sequence file"))
+        }
+        .alert("Autosave Not Recovered",
+               isPresented: Binding(
+                get: { viewModel.autosaveRecoveryError != nil },
+                set: { if !$0 { viewModel.autosaveRecoveryError = nil } })) {
+            Button("OK", role: .cancel) { viewModel.autosaveRecoveryError = nil }
+        } message: {
+            Text(viewModel.autosaveRecoveryError ?? "")
         }
     }
 }

@@ -158,9 +158,23 @@ inline bool LeftDownIsNavigation(Style style, const ButtonState& b) {
 constexpr int CLICK_TOLERANCE = 3;
 constexpr float DRAG_ZOOM_PER_PIXEL = 0.005f;
 
-// Delta for ModelPreview::SetZoomDelta; dragging up (negative dy) zooms in.
-inline float DragZoomDelta(int dy) {
-    return std::clamp(dy * DRAG_ZOOM_PER_PIXEL, -0.5f, 0.5f);
+// What a drag multiplies the camera's distance by; dragging up (negative dy) zooms in.
+// Exponential, so it does not matter how the mouse splits the movement into steps.
+inline float DragZoomFactor(int dy) {
+    return std::exp(dy * DRAG_ZOOM_PER_PIXEL);
+}
+
+// The same for a pinch, from the scale it had, since it started, at the last event and now.
+inline float PinchZoomFactor(double last, double now) {
+    return last > 0.0 && now > 0.0 ? (float)(last / now) : 1.0f;
+}
+
+// What a zoom delta (negative zooms in) multiplies the camera's distance by.
+// Equal and opposite deltas cancel out, so as long as no limit is reached (see
+// PreviewCamera::ZoomBy) zooming in and back out returns to the same place.
+inline float ZoomFactor(float delta) {
+    const float mag = std::min(std::fabs(delta), 0.5f);
+    return delta < 0.0f ? 1.0f - mag : 1.0f / (1.0f - mag);
 }
 
 struct Step {
@@ -322,6 +336,75 @@ inline Frame2DResult FrameBounds2D(float minX, float minY, float maxX, float max
     r.zoomCorrY = (windowH * r.zoom - windowH) / 2.0f;
     r.panX = windowW / 2.0f - corrXPerZoom - scale2d * (cx + offsetX);
     r.panY = windowH / 2.0f - corrYPerZoom - scale2d * cy;
+    return r;
+}
+
+// Like FrameBounds3D, but for a 3D view that keeps its angle: as close as leaves
+// the box's eight corners inside the margin, and centred as seen from there.
+// viewRotation is the rotation part of the view matrix.
+inline Frame3DResult FrameBounds3DFixedAngle(const glm::vec3& bmin, const glm::vec3& bmax,
+                                             const glm::vec3& cameraPos, float cameraDistance,
+                                             const glm::mat3& viewRotation, bool orthographic,
+                                             float aspect, float fovYDegrees = 45.0f) {
+    // OpenGL's near plane is 50 away when the depth buffer has fewer than 24 bits
+    constexpr float NEAR_CLEARANCE = 50.0f;
+
+    Frame3DResult r = FrameBounds3D(bmin, bmax, cameraPos, cameraDistance, aspect, fovYDegrees);
+    const float base = std::max(std::fabs(cameraDistance), 1.0f);
+
+    if (!(aspect > 0.0f) || !xl::isfinite(aspect)) {
+        aspect = 1.0f;
+    }
+    const float slopeY = std::tan(glm::radians(fovYDegrees) * 0.5f) * FRAME_MARGIN;
+    const float slope[2] = { slopeY * aspect, slopeY };
+
+    // From the box centre along the view's axes, z towards the camera
+    glm::vec3 corners[8];
+    const glm::vec3 half = (bmax - bmin) * 0.5f;
+    for (int i = 0; i < 8; i++) {
+        corners[i] = viewRotation * (half * glm::vec3((i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1));
+    }
+    // How much nearer than the pivot a corner is, as far as its size on the screen goes
+    auto nearer = [orthographic](const glm::vec3& c) { return orthographic ? 0.0f : c.z; };
+
+    float needed = 0.0f;
+    for (const auto& c : corners) {
+        needed = std::max(needed, nearer(c) + (orthographic ? FRAME_MIN_EXTENT : NEAR_CLEARANCE));
+    }
+    for (int axis = 0; axis < 2; axis++) {
+        float above = 0.0f;
+        float below = 0.0f;
+        for (const auto& c : corners) {
+            above = std::max(above, slope[axis] * nearer(c) + c[axis]);
+            below = std::max(below, slope[axis] * nearer(c) - c[axis]);
+        }
+        needed = std::max(needed, (above + below) / (2.0f * slope[axis]));
+    }
+
+    // The view matrix also moves everything by 1, 1
+    glm::vec3 shift(1.0f, 1.0f, 0.0f);
+    for (int axis = 0; axis < 2; axis++) {
+        float hi = 0.0f;
+        for (const auto& c : corners) {
+            hi = std::max(hi, std::fabs(c[axis]));
+        }
+        float lo = -hi;
+        for (int i = 0; i < 32; i++) {
+            const float mid = (lo + hi) * 0.5f;
+            float most = 0.0f;
+            float least = 0.0f;
+            for (const auto& c : corners) {
+                const float seen = (c[axis] - mid) / (needed - nearer(c));
+                most = std::max(most, seen);
+                least = std::min(least, seen);
+            }
+            (most + least > 0.0f ? lo : hi) = mid;
+        }
+        shift[axis] += (lo + hi) * 0.5f;
+    }
+
+    r.pan -= glm::transpose(viewRotation) * shift;
+    r.zoom = needed / base;
     return r;
 }
 

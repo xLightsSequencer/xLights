@@ -31,6 +31,8 @@ class ImageModel : public ModelWithScreenLocation<BoxedScreenLocation>
                                           bool highlightFirst = false, int highlightpixel = 0,
                                           float *boundingBox = nullptr) override;
         virtual void DisplayEffectOnWindow(IModelPreview* preview, double pointSize) override;
+        virtual void GetArtworkExtent(std::vector<glm::vec3>& points) const override;
+        [[nodiscard]] virtual bool IsDrawnInLayoutPreview() const override { return true; }
     
         [[nodiscard]] virtual bool SupportsExportAsCustom() const override { return false; }
         [[nodiscard]] virtual bool SupportsWiringView() const override { return false; }

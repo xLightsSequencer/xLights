@@ -224,7 +224,6 @@
 @interface XLSequenceDocument ()
 - (NSDictionary<NSString*, id>*)extrasFor:(Model*)m;
 - (NSDictionary<NSString*, id>*)controllerConnectionFor:(Model*)m;
-- (std::string)joinIndexedNames:(NSArray<NSString*>*)names;
 - (void)recalcModelStartChannels;
 - (void)reworkAndRecalcStartChannels;
 - (void)recalcAndMarkControllersDirty;
@@ -232,8 +231,24 @@
 - (void)registerStemTracks:(const std::vector<std::pair<std::string, std::string>>&)encoded;
 - (BOOL)sequenceUsesAudio:(AudioManager*)am;
 - (BOOL)breakdownPhraseAtRow:(int)rowIndex atIndex:(int)phraseIndex createUndoStep:(BOOL)createUndoStep;
-- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep;
+- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex dictionary:(PhonemeDictionary&)dictionary createUndoStep:(BOOL)createUndoStep;
 @end
+
+// Text from a show file, which can hold bytes that aren't UTF-8. stringWithUTF8String:
+// returns nil for those, and nil can't go in an array or dictionary.
+static NSString* XLShowString(const std::string& s) {
+    NSString* r = [NSString stringWithUTF8String:s.c_str()];
+    if (r) return r;
+    return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSISOLatin1StringEncoding] ?: @"";
+}
+
+static NSMutableArray<NSString*>* XLShowStrings(const std::vector<std::string>& list) {
+    NSMutableArray<NSString*>* out = [NSMutableArray arrayWithCapacity:list.size()];
+    for (const std::string& s : list) {
+        [out addObject:XLShowString(s)];
+    }
+    return out;
+}
 
 // Controller-property descriptor builders are defined further down
 // (alongside controllerPropertiesForName); forward-declare them so
@@ -421,11 +436,23 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
 }
 
 - (BOOL)loadShowFolder:(NSString*)path mediaFolders:(NSArray<NSString*>*)mediaFolders {
+    return [self loadShowFolder:path mediaFolders:mediaFolders progress:nil];
+}
+
+- (BOOL)loadShowFolder:(NSString*)path
+          mediaFolders:(NSArray<NSString*>*)mediaFolders
+              progress:(void (^)(NSString*, int))progress {
     std::list<std::string> folders;
     for (NSString* f in mediaFolders) {
         folders.push_back(std::string([f UTF8String]));
     }
-    return _context->LoadShowFolder(std::string([path UTF8String]), folders);
+    iPadRenderContext::LoadProgress report;
+    if (progress) {
+        report = [progress](const std::string& status, int percent) {
+            progress([NSString stringWithUTF8String:status.c_str()] ?: @"", percent);
+        };
+    }
+    return _context->LoadShowFolder(std::string([path UTF8String]), folders, report);
 }
 
 + (BOOL)obtainAccessToPath:(NSString*)path enforceWritable:(BOOL)enforceWritable {
@@ -1829,7 +1856,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         if (line.length == 0) continue;
         // Strip common smart-quote unicode + illegal XML bits.
         line = [line stringByReplacingOccurrencesOfString:@"’" withString:@"'"];
-        line = [line stringByReplacingOccurrencesOfString:@"Ș" withString:@"'"];
+        line = [line stringByReplacingOccurrencesOfString:@"‘" withString:@"'"];
         line = [line stringByReplacingOccurrencesOfString:@"“" withString:@"\""];
         line = [line stringByReplacingOccurrencesOfString:@"”" withString:@"\""];
         line = [line stringByReplacingOccurrencesOfString:@"\"" withString:@""];
@@ -2822,10 +2849,8 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         colors.reserve(numFrames);
         SingleLineModel ssModel(model->GetModelManager());
         ssModel.Reset(1, *model, strand, node);
-        const int32_t startChan = ssModel.NodeStartChannel(0);
-        if (startChan < 0 || (size_t)startChan >= seqData.NumChannels()) return;
         for (size_t f = 0; f < numFrames; ++f) {
-            ssModel.SetNodeChannelValues(0, &seqData[f][startChan]);
+            ssModel.SetNodeColorsFromFrame(&seqData[f][0], seqData.NumChannels());
             colors.push_back(ssModel.GetNodeColor(0));
         }
         total += ConvertDataRowToEffects(layer, colors, frameTime, false);
@@ -3482,10 +3507,10 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
 // only phonemes inside this word's window are replaced, so the rest
 // of the track's breakdown survives.
 - (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex {
-    return [self breakdownWordAtRow:rowIndex atIndex:wordIndex createUndoStep:YES];
+    return [self breakdownWordAtRow:rowIndex atIndex:wordIndex dictionary:_context->GetPhonemeDictionary() createUndoStep:YES];
 }
 
-- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex createUndoStep:(BOOL)createUndoStep {
+- (BOOL)breakdownWordAtRow:(int)rowIndex atIndex:(int)wordIndex dictionary:(PhonemeDictionary&)dictionary createUndoStep:(BOOL)createUndoStep {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);
     if (!row || !row->element) return NO;
@@ -3524,7 +3549,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     }
 
     BreakdownWord(phonemeLayer, startMS, endMS, word,
-                   se.GetFrequency(), _context->GetPhonemeDictionary(),
+                   se.GetFrequency(), dictionary,
                    undoMgr);
     te->SetCollapsed(false);
     se.PopulateRowInformation();
@@ -3558,9 +3583,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         return [b compare:a];
     }];
     _context->GetSequenceElements().get_undo_mgr().CreateUndoStep();
+    // Getting the dictionary lists the show and media folders, so only once.
+    PhonemeDictionary& dictionary = _context->GetPhonemeDictionary();
     int done = 0;
     for (NSNumber* n in ordered) {
-        if ([self breakdownWordAtRow:rowIndex atIndex:n.intValue createUndoStep:NO]) ++done;
+        if ([self breakdownWordAtRow:rowIndex atIndex:n.intValue dictionary:dictionary createUndoStep:NO]) ++done;
     }
     return done;
 }
@@ -4474,10 +4501,6 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 
 // MARK: - Model Preview
 
-- (void)setModelColorsAtMS:(int)frameMS {
-    _context->SetModelColors(frameMS);
-}
-
 - (void*)renderContext {
     return _context.get();
 }
@@ -4569,17 +4592,13 @@ static void SetElementMasterVisible(SequenceElements& se, Element* elem, bool vi
 // StrandNames / SetNodeNames. Commas inside an entry are
 // stripped (they'd corrupt the wire format). Empty slots stay
 // empty so the index ordering is preserved.
-- (std::string)joinIndexedNames:(NSArray<NSString*>*)names {
-    std::string out;
-    bool first = true;
-    for (NSString* s in names ?: @[]) {
-        std::string entry = s.UTF8String;
-        entry.erase(std::remove(entry.begin(), entry.end(), ','), entry.end());
-        if (!first) out += ',';
-        out += entry;
-        first = false;
+static std::string XLJoinNames(NSArray<NSString*>* names) {
+    std::vector<std::string> list;
+    list.reserve(names.count);
+    for (NSString* s in names) {
+        list.emplace_back(s.UTF8String);
     }
-    return out;
+    return Model::JoinNameList(list);
 }
 
 // J-20 — Controller Connection sub-dictionary. Mirrors desktop's
@@ -4808,44 +4827,30 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
 
     NSMutableArray<NSString*>* faceNames = [NSMutableArray array];
     for (const auto& [faceName, _attrs] : m->GetFaceInfo()) {
-        [faceNames addObject:[NSString stringWithUTF8String:faceName.c_str()]];
+        [faceNames addObject:XLShowString(faceName)];
     }
 
     NSMutableArray<NSString*>* stateNames = [NSMutableArray array];
     for (const auto& [stateName, _attrs] : m->GetStateInfo()) {
-        [stateNames addObject:[NSString stringWithUTF8String:stateName.c_str()]];
+        [stateNames addObject:XLShowString(stateName)];
     }
 
     NSMutableArray<NSString*>* submodelNames = [NSMutableArray array];
     for (Model* sm : m->GetSubModels()) {
         if (!sm) continue;
-        [submodelNames addObject:[NSString stringWithUTF8String:sm->GetName().c_str()]];
+        [submodelNames addObject:XLShowString(sm->GetName())];
     }
 
     NSMutableArray<NSString*>* aliasNames = [NSMutableArray array];
     for (const std::string& a : m->GetAliases()) {
-        [aliasNames addObject:[NSString stringWithUTF8String:a.c_str()]];
-    }
-
-    NSMutableArray<NSString*>* strandNames = [NSMutableArray array];
-    int numStrands = m->GetNumStrands();
-    for (int i = 0; i < numStrands; ++i) {
-        std::string s = m->GetStrandName(i, true);
-        [strandNames addObject:[NSString stringWithUTF8String:s.c_str()]];
-    }
-
-    NSMutableArray<NSString*>* nodeNames = [NSMutableArray array];
-    size_t nodeCount = m->GetNodeCount();
-    for (size_t i = 0; i < nodeCount; ++i) {
-        std::string s = m->GetNodeName(i, true);
-        [nodeNames addObject:[NSString stringWithUTF8String:s.c_str()]];
+        [aliasNames addObject:XLShowString(a)];
     }
 
     NSMutableArray<NSString*>* inGroups = [NSMutableArray array];
     if (_context && _context->HasModelManager()) {
         auto groups = _context->GetModelManager().GetGroupsContainingModel(m);
         for (const std::string& g : groups) {
-            [inGroups addObject:[NSString stringWithUTF8String:g.c_str()]];
+            [inGroups addObject:XLShowString(g)];
         }
     }
 
@@ -4859,10 +4864,21 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
         @"aliasCount":      @(aliasNames.count),
         @"aliasNames":      aliasNames,
         @"hasDimmingCurve": @(m->GetDimmingCurve() != nullptr ? YES : NO),
-        @"strandNames":     strandNames,
-        @"nodeNames":       nodeNames,
+        @"strandNames":     XLShowStrings(m->GetStrandNameList()),
+        @"strandNameCount": @(m->GetNumStrands()),
+        @"nodeNameCount":   @(m->GetNodeCount()),
         @"inModelGroups":   inGroups,
     };
+}
+
+- (XLLayoutActionBarState)layoutActionBarStateForModel:(NSString*)name {
+    XLLayoutActionBarState state = 0;
+    if (!_context || !_context->HasModelManager() || !name) return state;
+    Model* m = _context->GetModelManager()[std::string([name UTF8String])];
+    if (!m) return state;
+    if (m->GetModelScreenLocation().IsLocked()) state |= XLLayoutActionBarStateLocked;
+    if (m->SupportsSwapStartEnd() && !m->IsFromBase()) state |= XLLayoutActionBarStateCanSwapStartEnd;
+    return state;
 }
 
 - (nullable NSDictionary<NSString*, id>*)modelLayoutSummary:(NSString*)name {
@@ -6365,7 +6381,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    std::string joined = [self joinIndexedNames:names];
+    std::string joined = XLJoinNames(names);
     m->SetStrandNames(joined);
     m->IncrementChangeCount();
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
@@ -6379,7 +6395,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    std::string joined = [self joinIndexedNames:names];
+    std::string joined = XLJoinNames(names);
     m->SetNodeNames(joined);
     m->IncrementChangeCount();
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
@@ -6394,7 +6410,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
     for (const std::string& name : dmx->GenerateNodeNames()) {
-        [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+        [out addObject:XLShowString(name)];
     }
     return out;
 }
@@ -6423,10 +6439,9 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     for (const auto& [k, attrs] : info) {
         NSMutableDictionary<NSString*, NSString*>* attrDict = [NSMutableDictionary dictionary];
         for (const auto& [ak, av] : attrs) {
-            attrDict[[NSString stringWithUTF8String:ak.c_str()]] =
-                [NSString stringWithUTF8String:av.c_str()];
+            attrDict[XLShowString(ak)] = XLShowString(av);
         }
-        out[[NSString stringWithUTF8String:k.c_str()]] = attrDict;
+        out[XLShowString(k)] = attrDict;
     }
     return out;
 }
@@ -6955,7 +6970,7 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
         sm.name = d.name;
         sm.vertical = false;
         sm.isRanges = true;
-        sm.bufferStyle = "Default";
+        sm.bufferStyle = d.bufferStyle;
         sm.strands = d.lines;
         [out addObject:SubModelImportDataToDict(sm)];
     }
@@ -7505,6 +7520,13 @@ static NSDictionary* SubModelImportDataToDict(const XmlSerialize::SubModelImport
     return (NSInteger)m->GetBuiltNodeCount();
 }
 
+- (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName {
+    if (!_context || !_context->HasModelManager() || !modelName) return @[];
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return @[];
+    return XLShowStrings(m->GetNodeNameList());
+}
+
 - (BOOL)canSymmetrizeModel:(NSString*)modelName {
     if (!_context || !_context->HasModelManager() || !modelName) return NO;
     return SubModelSymmetrize::SupportsModel(_context->GetModelManager()[std::string(modelName.UTF8String)]);
@@ -8023,8 +8045,6 @@ static std::string LayoutGroupForNewItem(const std::string& active) {
     grp->SetGridSize(400);
     grp->SetDefaultCamera("2D");
     grp->SetLayoutGroup(LayoutGroupForNewItem(_context->GetActiveLayoutGroup()));
-    grp->SetPreviewSize(_context->GetPreviewWidth(),
-                         _context->GetPreviewHeight());
 
     mgr.AddModel(grp);
 
@@ -14780,8 +14800,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 
 // MARK: - Rendering
 
-- (void)prepareGroupsForRender {
-    if (_context) _context->PrepareGroupsForRender();
+- (BOOL)prepareGroupsForRender {
+    return _context && _context->PrepareGroupsForRender() ? YES : NO;
 }
 
 - (BOOL)renderAll {
@@ -14992,12 +15012,15 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS {
     auto* am = [self audioManager];
     if (!am || !am->IsOk()) return;
-    // Skip when the user is already playing back — the scrub burst
-    // would overlap with the live playback engine. The drag-to-scrub
-    // flow already pauses on its own through the view model.
-    if (am->GetPlayingState() == PLAYING) return;
+    // The view model doesn't call this during playback. The audio still says
+    // it is playing after an earlier burst has ended, so don't ask it.
     if (lengthMS <= 0) return;
     am->Play(positionMS, lengthMS);
+}
+
+- (long)audioLengthMS {
+    auto* am = [self audioManager];
+    return am ? am->LengthMS() : 0;
 }
 
 - (long)audioTellMS {
@@ -22153,14 +22176,16 @@ static std::string FPPFailureMessage(const FPP* f) {
         // Discovery admits only FPP and ESPixelStick (see the fppType
         // filter in the discovery path), so these are the only two
         // cases desktop's picker can present here. ESPixelStick is
-        // fixed at V2 Sparse/Uncompressed; a plain FPP takes desktop's
+        // fixed at V2 Sparse/Uncompressed, or V2 Sparse/zstd when it
+        // converts compressed files itself; a plain FPP takes desktop's
         // default for its mode — V2 zstd for a `master` instance, V2
         // Sparse/zstd for anything else (FPPConnectDialog.cpp:661).
         // Sparse costs a master player the channel ranges it needs to
         // drive its remotes.
         if (match->fppType == FPP_TYPE::ESPIXELSTICK) {
             ctx.fseqVersion = 2;
-            ctx.compressionType = FSEQFile::CompressionType::none;
+            ctx.compressionType = match->canUploadZstdFseq ? FSEQFile::CompressionType::zstd
+                                                           : FSEQFile::CompressionType::none;
             ctx.sparse = true;
         } else {
             ctx.fseqVersion = 2;

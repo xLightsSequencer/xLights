@@ -45,6 +45,7 @@
 #include "RenderProgressInfo.h"
 #include "RenderUtils.h"
 #include "models/ModelGroup.h"
+#include "models/Node.h"
 #include "UtilFunctions.h"
 #include "PixelBuffer.h"
 #include "Parallel.h"
@@ -4432,6 +4433,27 @@ private:
     RenderEngine* _engine;
 };
 
+// Whether a layer of this group's row can lay the groups inside it out from
+// their own nodes.
+static bool RowUsesNestedGroupNodes(ModelElement* me, const ModelGroup* group) {
+    // Every layer starts out with the Default style.
+    if (group->StyleUsesNestedGroupNodes("Default", "2D")) {
+        return true;
+    }
+    for (size_t l = 0; l < me->GetEffectLayerCount(); ++l) {
+        EffectLayer* layer = me->GetEffectLayer(l);
+        for (int i = 0; i < layer->GetEffectCount(); ++i) {
+            const Effect* e = layer->GetEffect(i);
+            // A Duplicate renders with another effect's settings.
+            if (e->GetEffectIndex() == EffectManager::eff_DUPLICATE ||
+                group->StyleUsesNestedGroupNodes(e->GetSetting("B_CHOICE_BufferStyle"), e->GetSetting("B_CHOICE_PerPreviewCamera"))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
                                   const std::list<Model*>& models,
                                   const std::list<Model*>& restrictToModels,
@@ -4444,8 +4466,15 @@ void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
         }
         ModelElement* me = dynamic_cast<ModelElement*>(seqElements.GetElement(m->GetName()));
         const bool cleared = clear && std::find(restrictToModels.begin(), restrictToModels.end(), m) != restrictToModels.end();
-        if (me != nullptr && RowIsRendered(me, cleared)) {
-            group->EnsureNodesForRender();
+        if (me == nullptr || !RowIsRendered(me, cleared)) {
+            continue;
+        }
+        // Most likely out of memory. The rest still render: this row's setup
+        // tries again, and leaves out just the row if that fails too.
+        try {
+            group->EnsureNodesForRender(RowUsesNestedGroupNodes(me, group));
+        } catch (const std::exception& ex) {
+            spdlog::error("Could not make the nodes of model group '{}' before the render: {}", m->GetName(), ex.what());
         }
     }
 }
@@ -4610,12 +4639,50 @@ void RenderEngine::DrainRenderSetupQueue() {
         // batch itself is completed by PerformRenderSetup's own guard.
         try {
             PerformRenderSetup(*req);
+            continue;
         } catch (const std::exception& ex) {
             spdlog::error("Render setup failed for frames {}-{}: {}", req->startFrame, req->endFrame, ex.what());
         } catch (...) {
             spdlog::error("Render setup failed for frames {}-{}: unknown exception", req->startFrame, req->endFrame);
         }
+        for (const Model* m : req->models) {
+            NoteRowSetup(m->GetName(), req->startFrame, req->endFrame, false);
+        }
     }
+}
+
+void RenderEngine::NoteRowSetup(const std::string& name, int startFrame, int endFrame, bool built) {
+    // Called where memory may just have run out; losing the note is better than
+    // losing the render.
+    try {
+        std::lock_guard<std::mutex> lock(_skippedRowsLock);
+        auto it = _skippedRows.find(name);
+        if (built) {
+            if (it != _skippedRows.end() && startFrame <= it->second.first && endFrame >= it->second.second) {
+                _skippedRows.erase(it);
+            }
+        } else if (it == _skippedRows.end()) {
+            _skippedRows[name] = { startFrame, endFrame };
+        } else {
+            it->second = { std::min(it->second.first, startFrame), std::max(it->second.second, endFrame) };
+        }
+    } catch (const std::exception& ex) {
+        spdlog::error("Could not note that '{}' was not rendered: {}", name, ex.what());
+    }
+}
+
+std::vector<std::string> RenderEngine::SkippedRows() const {
+    std::lock_guard<std::mutex> lock(_skippedRowsLock);
+    std::vector<std::string> names;
+    for (const auto& [name, frames] : _skippedRows) {
+        names.push_back(name);
+    }
+    return names;
+}
+
+void RenderEngine::ClearSkippedRows() {
+    std::lock_guard<std::mutex> lock(_skippedRowsLock);
+    _skippedRows.clear();
 }
 
 void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
@@ -4780,12 +4847,14 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
     auto tryBuildRow = [&](int r) {
         try {
             buildRow(r);
+            NoteRowSetup(modelVec[r]->GetName(), startFrame, endFrame, true);
             return;
         } catch (const std::exception& ex) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: {}", modelVec[r]->GetName(), ex.what());
         } catch (...) {
             spdlog::error("Render setup failed for '{}', which will not be rendered: unknown exception", modelVec[r]->GetName());
         }
+        NoteRowSetup(modelVec[r]->GetName(), startFrame, endFrame, false);
         pi->setupFailed.store(true);
     };
     // Small batches run serially. Handing four rows to the shared pool costs
@@ -4954,6 +5023,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
         // reach this polls IsRenderDone (the desktop status timer, headless's
         // wait loop), which fires the callback and deletes the entry.
         piGuard.handled = true;
+        seqData.MarkChanged(); // cleared above, with nothing to render over it
         pi->completed.store(true);
         // sink auto-deleted by unique_ptr
         return;
@@ -5257,12 +5327,21 @@ RenderEngine::ExportedModelData RenderEngine::ExportModelData(const std::string&
         return result; // no memory or storage for it
 
     int firstChan = model->NodeStartChannel(0);
+    const size_t numChannels = sourceData.NumChannels();
     for (size_t frame = 0; frame < sourceData.NumFrames(); ++frame) {
         for (size_t x = 0; x < buffer.GetNodeCount(); ++x) {
             int ostart = model->NodeStartChannel(x);
             int nstart = ostart - firstChan;
-            buffer.SetNodeChannelValues(x, &sourceData[frame][ostart]);
-            buffer.GetNodeChannelValues(x, &((*exportData)[frame][nstart]));
+            const NodeBaseClass* node = model->GetNode(x);
+            const size_t chans = node != nullptr ? node->GetChanCount() : 0;
+            if ((size_t)ostart < numChannels && chans <= numChannels - ostart) {
+                buffer.SetNodeChannelValues(x, &sourceData[frame][ostart]);
+                buffer.GetNodeChannelValues(x, &((*exportData)[frame][nstart]));
+            } else {
+                for (size_t c = 0; c < chans; ++c) {
+                    (*exportData)[frame][nstart + c] = 0;
+                }
+            }
         }
     }
 
@@ -6001,6 +6080,7 @@ void RenderEngine::NotifyJobFinished(RenderProgressInfo* rpi) {
     // flips, while the batch still keeps seqData alive.
     if (rpi->seqData != nullptr) {
         ApplyHeldChannels(*rpi->seqData, rpi->heldChannels, rpi->startFrame, rpi->endFrame);
+        rpi->seqData->MarkChanged();
     }
 
     bool expected = false;

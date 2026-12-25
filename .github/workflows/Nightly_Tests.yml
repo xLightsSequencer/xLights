@@ -47,21 +47,27 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     uses: ./.github/workflows/Unit_Tests.yml
+    secrets:
+      CCACHE_REMOTE_URL: ${{ secrets.CCACHE_REMOTE_URL }}
 
   unit-tests-windows:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     uses: ./.github/workflows/Unit_Tests_Windows.yml
+    secrets:
+      CCACHE_REMOTE_URL: ${{ secrets.CCACHE_REMOTE_URL }}
 
   render-tests:
     needs: gate
     if: ${{ needs.gate.outputs.should_run == 'true' }}
     uses: ./.github/workflows/Render_Tests.yml
+    secrets:
+      CCACHE_REMOTE_URL: ${{ secrets.CCACHE_REMOTE_URL }}
 
   # The unit tests again, in an unoptimized --coverage build, run once as a
   # single process (ctest would start one per test case, each writing every
   # counter file). Its pass/fail is the unit-tests job's to report; this job
-  # only measures. ccache keeps its own cache: the flags differ from Release.
+  # only measures.
   # The counters are updated atomically: the render engine runs tests on
   # several threads, and plain counters lose updates and can go negative.
   coverage:
@@ -72,6 +78,7 @@ jobs:
       image: ghcr.io/xlightssequencer/xlights-build-docker:master
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_REMOTE_ONLY: "true"
     steps:
     - uses: actions/checkout@v4
       with:
@@ -91,14 +98,6 @@ jobs:
         ref: ${{ steps.data.outputs.rev }}
         path: xLights-test-data
 
-    - name: Restore ccache
-      uses: actions/cache@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-unit-coverage-${{ github.sha }}
-        restore-keys: |
-          ccache-unit-coverage-
-
     - name: Tools
       run: |
         for t in cmake ninja gcovr; do
@@ -107,8 +106,6 @@ jobs:
         if [ -n "$NEED" ]; then
           apt-get update -qq && apt-get install -y -qq $(echo $NEED | sed 's/ninja/ninja-build/')
         fi
-        ccache --max-size=2G
-        ccache --set-config=compression=true
         gcovr --version | head -1
         # lavapipe, the software Vulkan device the [gpu] tests render on
         ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 2>&1 || \
@@ -127,7 +124,11 @@ jobs:
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
     - name: Build
-      run: cmake --build build-cov -j $(nproc)
+      env:
+        CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL || 'http://kulplights.com/ccache|layout=flat|read-only=true|connect-timeout=1000|operation-timeout=15000' }}
+      run: |
+        cmake --build build-cov -j $(nproc)
+        ccache --show-stats -v
 
     # A test that crashes takes the counters with it (they are written at exit),
     # so a failed run publishes no coverage rather than a number that is too low.
@@ -186,7 +187,7 @@ jobs:
         mkdir -p results
         if [ -s coverage.tar.gz ]; then tar xzf coverage.tar.gz coverage/totals.json || true; fi
         python3 ci_scripts/nightly_report.py --coverage coverage --results results \
-          --expect results-unit-linux-x64,results-unit-windows-x64,results-render-linux-x64,results-render-windows-x64 \
+          --expect results-unit-linux-x64,results-unit-windows-x64,results-render-linux-x64,results-render-windows-x64,results-automation-linux-x64 \
           --summary "$GITHUB_STEP_SUMMARY" --json nightly-results.json
         echo "failed=$(python3 -c "import json; print(json.load(open('nightly-results.json'))['totals']['failed'])")" >> "$GITHUB_OUTPUT"
 

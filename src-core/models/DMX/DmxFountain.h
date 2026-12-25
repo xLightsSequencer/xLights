@@ -12,6 +12,8 @@
 
 #include "DmxEmitter.h"
 
+#include <memory>
+
 // A row or ring of water jets. Each nozzle has a variable-height pump channel
 // (8 or 16 bit), an optional on/off valve and optional RGB(W) lights, and the
 // preview draws the water as ballistic drops coloured by the lights.
@@ -124,6 +126,13 @@ public:
     }
     [[nodiscard]] std::string GetTypeLabel() const override { return "Fountain"; }
 
+    // Pumps, Valves, Lights and White, for every nozzle and again for each
+    // part of the arrangement: Perimeter and Center (Ring With Center, a Grid
+    // with inner nozzles), or Front, Back, Left and Right (Square). One pixel
+    // is one nozzle.
+    [[nodiscard]] std::vector<DefaultSubModel> GetDefaultSubModels() const override;
+    std::list<std::string> CheckModelSettings() override;
+
 protected:
     [[nodiscard]] std::vector<ChannelGroup> GetChannelGroups() const override;
     [[nodiscard]] HeadState ReadHeadState(int head, const ChannelSource& value) const override;
@@ -137,10 +146,24 @@ protected:
     void AfterHistoriesAdvanced(PreviewState& st, int64_t now, bool reset) override;
     void EmitHeadExtras(const PreviewState& st, const Emission& base, int64_t now, xlVertexColorAccumulator* tvac) const override;
     enum TimingRule { kValveCycle = 0, kPumpCycle = 1 };
+    // In a submodel a pixel's brightness is a nozzle's height through the
+    // Start Value and Max Value, as in Per Head.
+    [[nodiscard]] std::vector<DmxChannelNode::Kind> GetSubModelChannelKinds() const override;
+    [[nodiscard]] NodeBaseClass* CreateSubModelNode(size_t idx) const override;
+    void PrepareSubModels() override;
     void FindTimingEvents(int head, const std::vector<HeadState>& states, int frameMs, std::vector<TimingEvent>& out) const override;
     [[nodiscard]] std::string TimingRuleMessage(int rule) const override;
 
 private:
+    // Named parts of the arrangement and their nozzles, in buffer order.
+    struct Region {
+        std::string name;
+        std::vector<int> heads;
+    };
+    [[nodiscard]] std::vector<Region> GetRegions() const;
+
+    // Channel value for each brightness, as of the last Setup.
+    std::shared_ptr<const DmxChannelNode::HeightTable> _subModelHeights;
     int _minValveCycleMs = 250;
     int _minPumpRestartS = 10;
     bool _hasValve = false;

@@ -26,6 +26,7 @@
 class wxRadioButton;
 #include <wx/clrpicker.h>
 #include "color/xlColourPickerButton.h"
+#include "UtilClasses.h"
 
 class wxStaticText;
 class xlEffectPanel;
@@ -332,6 +333,9 @@ std::string FixIdForPanel(std::string panel, std::string id);
 // (State: state vs timing track, Faces: phoneme vs timing track). Sets key on every
 // selected effect of effectName and removes clearKey, matching what the panel writes.
 void BulkEditSetExclusiveSetting(const std::string& effectName, const std::string& key, const std::string& value, const std::string& clearKey);
+// Bulk-edit helper for a control whose panel forces other settings when it changes:
+// runs edit on the settings of every selected effect of effectName.
+void BulkEditApplyToSettings(const std::string& effectName, const std::function<void(SettingsMap&)>& edit);
 // Right-click "Bulk Edit" menu for the source radio of such a pair: switches the panel's
 // radio, then every selected effect, to that source using the value shown in choice.
 void ShowExclusiveSourceBulkEditMenu(wxWindow* panel, wxRadioButton* radio, wxChoice* choice, const std::string& effectName,

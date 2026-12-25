@@ -210,13 +210,19 @@ void EffectPanelUtils::SyncValueCurveControls(ValueCurveButton* vcb)
     }
 }
 
+bool EffectPanelUtils::IsValueCurveActive(wxWindow* w) {
+    auto* vcb = dynamic_cast<ValueCurveButton*>(w);
+    return vcb != nullptr && vcb->GetValue() != nullptr && vcb->GetValue()->IsActive();
+}
+
 void EffectPanelUtils::enableControlsByName(wxWindow *window, const wxString &name, bool enable) {
-    auto enableIfFound = [&](const wxString& nm) {
+    auto setIfFound = [&](const wxString& nm, bool en) {
         wxWindow *w2 = window->FindWindow(nm);
         if (w2 != nullptr) {
-            w2->Enable(enable);
+            w2->Enable(en);
         }
     };
+    auto enableIfFound = [&](const wxString& nm) { setIfFound(nm, enable); };
 
     // Toggle the primary control as named.
     enableIfFound(name);
@@ -241,11 +247,12 @@ void EffectPanelUtils::enableControlsByName(wxWindow *window, const wxString &na
     // both, so we look up every variant. FindWindow returns nullptr for any
     // sibling that does not exist for this property, so over-broad lookups
     // are harmless.
-    enableIfFound("ID_SLIDER_" + bare);
-    enableIfFound("ID_TEXTCTRL_" + bare);
-    enableIfFound("IDD_SLIDER_" + bare);
-    enableIfFound("IDD_TEXTCTRL_" + bare);
     enableIfFound("ID_VALUECURVE_" + bare);
+    const bool enableValue = enable && !IsValueCurveActive(window->FindWindow("ID_VALUECURVE_" + bare));
+    setIfFound("ID_SLIDER_" + bare, enableValue);
+    setIfFound("ID_TEXTCTRL_" + bare, enableValue);
+    setIfFound("IDD_SLIDER_" + bare, enableValue);
+    setIfFound("IDD_TEXTCTRL_" + bare, enableValue);
     enableIfFound("ID_BITMAPBUTTON_SLIDER_" + bare);
     enableIfFound("ID_BITMAPBUTTON_CHECKBOX_" + bare);
     enableIfFound("ID_BITMAPBUTTON_CHOICE_" + bare);

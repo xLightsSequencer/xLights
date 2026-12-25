@@ -17,6 +17,7 @@
 #include "PixelBuffer.h"
 #include "ValueCurveConsts.h"
 #include "UtilClasses.h"
+#include "models/DMX/DmxChannelNode.h"
 #include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SingleLineModel.h"
@@ -3172,8 +3173,9 @@ void PixelBufferClass::InvalidateOutputMap() {
 
 bool PixelBufferClass::DeferNodeColors(const xlColor* colors, size_t count) {
     // A channel blend leaves channel values, not colours, for its channel
-    // nodes (SetFromChannels), which the map can't write.
-    if (BlendsChannelValues() || layers.empty() || layers[0] == nullptr || colors == nullptr ||
+    // nodes (SetFromChannels), which the map can't write. Nor can it leave out
+    // single nodes.
+    if (BlendsChannelValues() || !undrivenNodes.empty() || layers.empty() || layers[0] == nullptr || colors == nullptr ||
         count != layers[0]->buffer.Nodes.size() || !BuildOutputMap()) {
         deferredState = 0;
         deferredColors = nullptr;
@@ -3393,6 +3395,32 @@ void PixelBufferClass::WriteDeferredColors(unsigned char* fdata, const ChannelRe
     deferredState = 2;
 }
 
+// GetColors for a buffer with nodes that no layer drives: all but those.
+void PixelBufferClass::WriteDrivenNodes(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels) {
+    const auto& nodes = layers[0]->buffer.Nodes;
+    auto skip = undrivenNodes.begin();
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (skip != undrivenNodes.end() && *skip == i) {
+            ++skip;
+            continue;
+        }
+        if (nodes[i] == nullptr) {
+            continue;
+        }
+        NodeBaseClass& n = *nodes[i];
+        const size_t start = n.ActChan;
+        if (start >= numChannels || !IsInRange(restrictRange, start)) {
+            continue;
+        }
+        ApplyNodeDimmingCurve(n);
+        if (start + n.GetChanCount() > numChannels) {
+            WriteClampedNode(n, fdata, start, numChannels);
+        } else {
+            n.GetForChannels(&fdata[start]);
+        }
+    }
+}
+
 // Deliberately serial, like the post-blend node write-back in
 // MetalComputeUtilities.  Fanning the per-node copy out to the parallel pool
 // looks like it should pay on a big model, but it does not: the copy is a
@@ -3415,6 +3443,10 @@ void PixelBufferClass::GetColors(unsigned char* fdata, const ChannelRestriction&
             return;
         }
         FlushDeferredNodeColors();
+        if (!undrivenNodes.empty()) {
+            WriteDrivenNodes(fdata, restrictRange, numChannels);
+            return;
+        }
         if (!anyDimmingCurve) {
             // Fast path: no model on this buffer has a dimming curve, so
             // skip the per-node GetDimmingCurve()/apply() block entirely.
@@ -4429,11 +4461,25 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     // other channels of channel nodes to the layers below; the CPU blend
     // does that.
     channelFilter = false;
+    undrivenNodes.clear();
     if (!layers[saveLayer]->buffer.channelNodeIndices.empty()) {
+        bool drivesOutput = false;
+        bool drivesLights = false;
         for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
-            if (validLayers[l] && (int)l != dataLayer && layers[l]->dmxChannels != 0) {
-                channelFilter = true;
-                break;
+            if (!validLayers[l]) {
+                continue;
+            }
+            const int filter = (int)l == dataLayer ? 0 : layers[l]->dmxChannels;
+            channelFilter = channelFilter || filter != 0;
+            drivesOutput = drivesOutput || filter != 2;
+            drivesLights = drivesLights || filter != 1;
+        }
+        if (channelFilter && saveLayer == 0 && !saveToPixels && drivesOutput != drivesLights) {
+            const auto& nodes = layers[0]->buffer.Nodes;
+            for (const uint32_t x : layers[0]->buffer.channelNodeIndices) {
+                if (static_cast<const DmxChannelNode*>(nodes[x].get())->IsLight() != drivesLights) {
+                    undrivenNodes.push_back(x);
+                }
             }
         }
     }

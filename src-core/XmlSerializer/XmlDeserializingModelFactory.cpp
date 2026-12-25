@@ -1286,11 +1286,16 @@ Model* XmlDeserializingModelFactory::DeserializeModelGroup(pugi::xml_node node, 
     if (!modelsStr.empty()) {
         std::vector<std::string> modelNames;
         Split(modelsStr, ',', modelNames, true);
+        // All at once: AddModel looks every member up again for each one added.
+        std::vector<std::string> members;
+        std::set<std::string> seen;
         for (const auto& modelName : modelNames) {
-            if (!modelName.empty()) {
-                model->AddModel(modelName);
+            std::string member = Trim(modelName);
+            if (!member.empty() && seen.insert(member).second) {
+                members.push_back(member);
             }
         }
+        model->SetModels(members);
     }
 
     // Deserialize child elements (Aliases)

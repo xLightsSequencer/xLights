@@ -10,11 +10,14 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 
+#include <wx/timer.h>
 #include <wx/wx.h>
 
 #include "graphics/xlGraphicsBase.h"
@@ -29,6 +32,8 @@
 
 #include "layout/Mouse3DManager.h"
 #include "render/CameraNavigation.h"
+#include "render/LayoutAlign.h"
+#include "render/ViewCube.h"
 
 #include <glm/mat4x4.hpp>
 #include <glm/glm.hpp>
@@ -44,6 +49,7 @@ class Model;
 class ModelGroup;
 class ViewObject;
 class PreviewPane;
+class SequenceData;
 class LayoutGroup;
 class xLightsFrame;
 class xlVertex3Accumulator;
@@ -124,21 +130,43 @@ public:
 
 	void SetCameraView(int camerax, int cameray, bool latch, bool reset = false);
 	void SetCameraPos(int camerax, int cameray, bool latch, bool reset = false);
-    void SetZoomDelta(float delta);
+    // Under 1 zooms in. Holds still what is cursorDx, cursorDy pixels (y down) from the window's centre.
+    void ZoomBy(float factor, float cursorDx = 0.0f, float cursorDy = 0.0f);
     float GetCameraZoomForHandles() const override;
 
     void ZoomToBounds(const glm::vec3& bmin, const glm::vec3& bmax);
     CameraNavigation::Style GetNavigationStyle() const;
     static CameraNavigation::ButtonState ButtonsFromMouseEvent(const wxMouseEvent& event);
-    // panFn overrides the screen-delta-to-pan conversion; returns true if the camera changed.
-    bool ApplyNavigationStep(const CameraNavigation::Step& step, const std::function<void(float, float)>& panFn = {});
+    // Returns true if the camera changed.
+    bool ApplyNavigationStep(const CameraNavigation::Step& step);
+    // 3D only
+    void PanByMouseDelta(float new_x, float new_y);
     void EndNavigationAction(CameraNavigation::Action ended);
+
+    // The clickable orientation cube, drawn in 3D only. The owner offers it each
+    // mouse event first; true means the cube took the event.
+    void SetShowViewCube(bool show);
+    bool GetShowViewCube() const { return _showViewCube; }
+    // The grid behind square-on orthographic views, at the 2D grid's spacing
+    void SetShowAlignGrid(bool show) { _showAlignGrid = show; }
+    bool GetShowAlignGrid() const { return _showAlignGrid; }
+    // Lines showing what the current drag lined up with
+    void SetAlignGuides(const std::vector<LayoutAlign::Guide>& guides) { _alignGuides = guides; }
+    // The 3D view's projection. Part of the camera, so viewpoints carry it.
+    void SetOrthographic(bool orthographic);
+    bool IsOrthographic() const { return camera3d->IsOrthographic(); }
+    bool ViewCubeLeftDown(const wxMouseEvent& event);
+    bool ViewCubeMotion(const wxMouseEvent& event);
+    // frame gives what an Alt-click (or Ctrl/Cmd-click) should centre and fit.
+    bool ViewCubeLeftUp(const wxMouseEvent& event, const std::function<std::optional<ViewCube::Bounds>()>& frame);
+    void ViewCubeLeave();
     int GetHandleScale() const override;
 
     void DrawGroupCentre(float x, float y);
     void SetCenterOffset(ModelGroup* mg, int x, int y);
     void Render();
-    void Render(uint32_t frameTime, const unsigned char *data, bool swapBuffers=true);
+    // Draws the models as they are at `frameTime`, in frame `frame` of `data`.
+    void Render(uint32_t frameTime, const SequenceData& data, int frame, bool swapBuffers = true);
     void RenderModels(const std::vector<Model*>& models, bool selected, bool showFirstPixel);
     void RenderModel(Model* m, bool wiring = false, bool highlightFirst = false, int highlightpixel = 0);
     // Also the authority for whether a controller box can be picked - see
@@ -184,12 +212,18 @@ public:
     float GetCameraRotationX() const override { return (is3d ? camera3d->GetAngleX() : camera2d->GetAngleX()); }
     float GetCameraRotationY() const override { return (is3d ? camera3d->GetAngleY() : camera2d->GetAngleY()); }
     void SetPan(float deltax, float deltay, float deltaz);
-    struct View2DOffset { float panX, panY, zoomCorrX, zoomCorrY; };
-    View2DOffset Get2DViewOffset() const { return { camera2d->GetPanX(), camera2d->GetPanY(), camera2d->GetZoomCorrX(), camera2d->GetZoomCorrY() }; }
-    // The 2D offset is in window pixels: this is it for a window of another size,
-    // so that both frame the same part of the layout.
-    View2DOffset Scaled2DViewOffset(const wxSize& from, const wxSize& to) const;
-    void Set2DViewOffset(const View2DOffset& o) { camera2d->SetPanX(o.panX); camera2d->SetPanY(o.panY); camera2d->SetZoomCorrX(o.zoomCorrX); camera2d->SetZoomCorrY(o.zoomCorrY); }
+    // The 2D view's pan is in window pixels. Drawing keeps it right when the window changes size; call this
+    // before drawing at another size than the window's, so that a loaded viewpoint is taken to be for the window.
+    void Fit2DViewToWindow();
+    // The camera of the current mode, 2D or 3D.
+    PreviewCamera GetActiveCamera() const { return is3d ? *camera3d : *camera2d; }
+    void SetActiveCamera(const PreviewCamera& camera) { *(is3d ? camera3d : camera2d) = camera; }
+    // A camera that shows everything in a window of this size, whatever the user's
+    // zoom and pan: Reset's view, and in 3D also moved to fit all the models drawn.
+    PreviewCamera GetWholeLayoutCamera(int width, int height);
+    // Whether a model drawn here is still waiting for a file to download. It only knows its
+    // size once a later draw has loaded it, so GetWholeLayoutCamera's answer can still change.
+    bool IsWaitingForModelFiles();
     void Set3D(bool value) { is3d = value; }
     bool Is3D() const override { return is3d; }
     void SetControllerObjectContext(ControllerObjectContext c) { _controllerObjectContext = c; }
@@ -274,10 +308,19 @@ private:
     void mouseRightUp(wxMouseEvent& event);
     void ShowContextMenu();
 	void mouseLeftWindow(wxMouseEvent& event);
-    void PanByMouseDelta(float new_x, float new_y);
     void RefreshAfterCameraChange();
     void EndNavigation();
     void mouseCaptureLost(wxMouseCaptureLostEvent& event);
+
+    std::optional<ViewCube::Placement> GetViewCubePlacement() const;
+    ViewCube::Angles GetViewCubeAngles() const;
+    std::optional<ViewCube::Region> HitTestViewCube(const wxPoint& pt) const;
+    bool HitTestProjectionButton(const wxPoint& pt) const;
+    void DrawViewCube();
+    void EndViewCubePress();
+    void TurnToViewCubeRegion(const ViewCube::Region& region, const std::optional<ViewCube::Bounds>& frame);
+    void OnViewCubeTimer(wxTimerEvent& event);
+    void RedrawForViewCube();
 
     void OnZoomGesture(wxZoomGestureEvent& event);
 
@@ -328,9 +371,26 @@ private:
     bool m_mouse_down = false;
     bool m_wheel_down = false;
     int m_last_mouse_x = 0;
+    double _lastGestureZoom = 1.0;
     int m_last_mouse_y = 0;
     CameraNavigation::NavigationTracker _navTracker;
     bool _navRightPending = false;
+
+    bool _showViewCube = false;
+    std::optional<ViewCube::Region> _viewCubeHover;
+    std::optional<ViewCube::Region> _viewCubePressed;
+    bool _viewCubeDragging = false;
+    bool _showAlignGrid = false;
+    std::vector<LayoutAlign::Guide> _alignGuides;
+    bool _projectionButtonHover = false;
+    bool _projectionButtonPressed = false;
+    bool _viewCubePressFrames = false;
+    int _viewCubePressX = 0;
+    int _viewCubePressY = 0;
+    xlTexture* _viewCubeFont = nullptr;
+    wxTimer _viewCubeTimer;
+    std::chrono::steady_clock::time_point _viewCubeTurnStart;
+    ViewCube::Turn _viewCubeTurn;
     
     float last_minx = 0.0f;
     float last_miny = 0.0f;

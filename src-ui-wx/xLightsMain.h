@@ -45,6 +45,7 @@
 #include <wx/preferences.h>
 #include <wx/choicebk.h>
 #include <wx/filename.h>
+#include <wx/recguard.h>
 #include <wx/xml/xml.h>
 #include <wx/dir.h>
 
@@ -385,7 +386,7 @@ class xLightsFrame: public xlFrame, public xLightsShowContext, public UICallback
 {
 public:
 
-    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false);
+    xLightsFrame(wxWindow* parent, int ab, wxWindowID id = -1, bool renderOnlyMode = false, bool unattended = false, bool checkSequenceMode = false);
     virtual ~xLightsFrame();
 
     static bool IsCheckSequenceOptionDisabledS(const std::string& option);
@@ -429,9 +430,20 @@ public:
     #else
     TipOfTheDayDialog* _tod = nullptr;
     #endif
+    bool _fetchTips = false;       // Help > Tip of the Day needs the list even when no startup tip is due
+    bool _showStartupTip = false;  // somebody launched xLights to use it, not a script
+    bool _startupTipReady = false; // the tip content has arrived and no tip has been shown
+    int _startupTipRetries = 0;
+    wxTimer _startupTipTimer;
+    wxTimer _postStartupTimer;
+    bool _unattended = false;      // nobody is there to answer a startup prompt
 
     PhonemeDictionary dictionary;
-    void LoadPhonemeDictionaries();
+    std::vector<std::string> GetPhonemeDictionaryDirs() const;
+    void OnActivateApp(wxActivateEvent& event);
+    // Languages the breakdown menus can offer besides English.
+    std::vector<LyricLanguage> GetLyricLanguages();
+    void LoadPhonemeDictionaries(bool interactive = true, const std::string& language = LYRIC_LANGUAGE_ENGLISH);
 
     bool IsExiting() const { return _exiting; }
     void SetEffectControls(const std::string &modelName, const std::string &name,
@@ -585,9 +597,11 @@ public:
     void AddTraceMessage(const std::string &msg);
     void ClearTraceMessages();
     // frameCount <= 0 = to the end of the sequence. Given `error`, a failure is
-    // reported there instead of in a message box.
+    // reported there instead of in a message box. `wholeLayout` ignores the
+    // pane's zoom and pan, and leaves them as they are.
     bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
-                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr);
+                            int startFrame = 0, int frameCount = -1, std::string* error = nullptr,
+                            bool wholeLayout = false);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the
@@ -1303,6 +1317,8 @@ public:
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
     std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    bool _lastFullRenderIncomplete = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1358,6 +1374,7 @@ public:
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
     bool AutomationSaveSequence(const std::string& path, std::string& why);
     bool AutomationRenderAll(bool highDefinition, std::string& why);
+    bool LastFullRenderIncomplete() const { return _lastFullRenderIncomplete; }
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
                            std::map<std::string, std::string> &params,
                            const std::function<bool(const std::string &msg,
@@ -1536,9 +1553,7 @@ public:
 
     bool ModelBlendDefaultOff() const { return _modelBlendDefaultOff;}
     void SetModelBlendDefaultOff(bool b) { _modelBlendDefaultOff = b;}
-    void SetLowDefinitionRender(bool b) {
-        _lowDefinitionRender = b;
-    }
+    void SetLowDefinitionRender(bool b);
     bool IsLowDefinitionRender() const override {
         return _lowDefinitionRender;
     }
@@ -1552,6 +1567,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
+    void UpdateSaveToolTips();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -1623,6 +1639,7 @@ public:
 
     std::string GetMinTipLevel() const;
     void SetMinTipLevel(const wxString& level);
+    void SetTipsEnabled(bool enabled);
 
     const int& GetVideoExportBitrate() const { return _videoExportBitrate; }
     void SetVideoExportBitrate(int bitrate);
@@ -1681,10 +1698,11 @@ public:
     void OnMRUSequence(wxCommandEvent& event);
     bool SetDir(const wxString& dirname, bool permanent);
     // Set only while the startup splash is up, so show-folder loading can name its phase there.
-    std::function<void(const wxString&)> _loadStatusHook;
-    void ReportLoadStatus(const wxString& status) {
+    std::function<void(const wxString&, int)> _loadStatusHook;
+    // percent is how far through startup the phase begins.
+    void ReportLoadStatus(const wxString& status, int percent) {
         if (_loadStatusHook) {
-            _loadStatusHook(status);
+            _loadStatusHook(status, percent);
         }
     }
     void SetBaseShowDir(const wxString& baseShowDir);
@@ -1773,6 +1791,8 @@ public:
     int _automationDepth = 0;
     std::vector<std::string> _sequenceBusy;
     std::vector<std::function<void()>> _runWhenSequenceNotBusy;
+    wxRecursionGuardFlag _inSetDir = 0;
+    wxRecursionGuardFlag _inCloseSequence = 0;
     bool _checkSequenceMode = false;
 
     void SuspendAutoSave(bool dosuspend) override { _suspendAutoSave = dosuspend; }
@@ -1874,6 +1894,10 @@ public:
     std::string BuildEffectsXml();
     bool IsNewModel(Model* m) const;
     int GetCurrentPlayTime();
+    long GetPlaybackClockMS() const;
+    void SyncPausedPlaybackClock();
+    void MovePlaybackClock(int fromMS, int toMS);
+    void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
     void RenderGridToSeqData(std::function<void(bool)>&& callback);
     bool AbortRender(int maxTimeMs = 60000) override;
@@ -2005,6 +2029,13 @@ public:
     bool SaveSequence(); // false when the xsq was not written
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
+    // Set by an automation command with force=true: the next CloseSequence drops
+    // the unsaved changes, and their autosave, without asking.
+    bool _discardChangesOnClose = false;
+    // Set by OpenSequence for the close it makes: the file it is about to open.
+    wxString _autosaveToKeep;
+    // Only once nothing can refuse the close any more.
+    void DiscardSequenceChanges(const wxString& autosaveToKeep);
 
     // Held across an operation that runs nested event loops (modal dialogs) over
     // the open sequence, such as Import Effects. While held, anything that would
@@ -2021,6 +2052,9 @@ public:
         xLightsFrame* _frame;
     };
     bool IsSequenceBusy() const { return !_sequenceBusy.empty(); }
+    // Counts native dialogs (wxMessageBox, file pickers) too, which a scan of the
+    // top level windows for a modal wxDialog misses.
+    static bool IsModalDialogOpen();
     std::string SequenceBusyReason() const { return _sequenceBusy.empty() ? std::string() : _sequenceBusy.back(); }
     // Runs fn now if nothing holds a SequenceBusyScope, otherwise once the last one is released.
     void RunWhenSequenceNotBusy(std::function<void()> fn);
@@ -2097,6 +2131,9 @@ private:
     int playStartTime;
     int playOffsetTime;
     int playEndTime;
+    int playSelectionStartMS = -1; // selection when playback started
+    int playSelectionEndMS = -1;
+    bool steppedPastPlayEnd = false; // paused playback was stepped past playEndTime
     bool replaySection;
     double playSpeed;
     int playVolume;
@@ -2122,7 +2159,8 @@ private:
 public:
     //stuf used by layoutPanel for now
     void SetPreviewBackgroundScaled(bool scaled);
-    void SetPreviewSize(int width, int height);
+    // Returns whether that resized any model groups, which then need rendering again.
+    bool SetPreviewSize(int width, int height);
     void SetPreviewBackgroundImage(const wxString &filename);
     void SetDisplay2DBoundingBox(bool bb);
     bool GetDisplay2DBoundingBox() const;
@@ -2191,6 +2229,12 @@ public:
     // After an edit that may have removed effects (collaboration, automation): drops the settings panel's effect if it is gone.
     void ClearEffectSelectionIfRemoved();
     void ReloadSelectedEffectPanels();
+    // Also does now what a reload otherwise only posts, so the settings timer
+    // finds nothing to save.
+    void ReloadAndSettleSelectedEffectPanels();
+    // A bulk edit sets its control from code, which sends no change event, and
+    // edits the effects directly: bring the panels back in step with both.
+    void RefreshPanelsAfterBulkEdit();
     // The next settings-panel change to the selected effect starts a new undo step.
     void EndPanelEditBurst() { _panelEditCoalescer.EndBurst(); }
     // The next effect panel change joins the undo step just recorded (a
@@ -2258,6 +2302,9 @@ private:
 
     // Events
     void Scrub(wxCommandEvent& event);
+    void RenderScrubFrame(int ms, int frame, bool sendOutput = true);
+    void SeekToFrame(int timeMS, bool newStart, bool sendOutput = true);
+    bool SeekPlaybackAudio(AudioManager* audio, int ms);
     void Zoom(wxCommandEvent& event);
     void Scroll( wxCommandEvent& event);
     void WindowResized( wxCommandEvent& event);
@@ -2309,6 +2356,7 @@ private:
     void ShowHideAllPreviewWindows(wxCommandEvent& event);
     void SetEffectChoice(wxCommandEvent& event);
     void TipOfDayReady(wxCommandEvent& event);
+    void ShowStartupTip();
     void SetEffectDuration(wxCommandEvent& event);
 
     bool isRandom_(wxControl* ctl, const char*debug);
@@ -2376,6 +2424,7 @@ public:
     std::map<std::string, std::unique_ptr<LayoutGroup>> LayoutGroups;
     std::vector<ModelPreview *> PreviewWindows;
     ColorManager color_mgr;
+    void RefreshUIColors();
     EffectTreeDialog *EffectTreeDlg = nullptr;
     bool _effectPresetsInitialized = false;
 
