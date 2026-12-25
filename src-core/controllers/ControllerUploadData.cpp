@@ -43,9 +43,9 @@ bool compare_modelsc(const UDControllerPortModel* first, const UDControllerPortM
 #pragma region Private Functions
 bool UDControllerPortModel::ChannelsOnOutputs(const std::list<Output*>& outputs) const {
 
-    int32_t lastChecked = _startChannel - 1;
+    int32_t lastChecked = GetOneBasedStartChannel() - 1;
     int32_t ll = lastChecked;
-    while (lastChecked < _endChannel) {
+    while (lastChecked < GetOneBasedEndChannel()) {
         for (const auto& it : outputs) {
             if (lastChecked + 1 >= it->GetStartChannel() &&
                 lastChecked + 1 <= it->GetEndChannel()) {
@@ -844,7 +844,7 @@ int32_t UDControllerPort::GetStartChannel() const {
             return GetFirstModel()->GetStartChannel() - GetFirstModel()->GetDMXChannelOffset() + 1;
         }
         else {
-            return GetFirstModel()->GetStartChannel();
+            return GetFirstModel()->GetOneBasedStartChannel();
         }
     }
 }
@@ -862,7 +862,7 @@ int32_t UDControllerPort::GetEndChannel() const {
         return -1;
     }
     else {
-        return GetLastModel()->GetEndChannel();
+        return GetLastModel()->GetOneBasedEndChannel();
     }
 }
 

@@ -91,6 +91,9 @@ public:
     int32_t Channels() const { return _endChannel - _startChannel + 1; }
     int32_t GetStartChannel() const { return _startChannel; }
     int32_t GetEndChannel() const { return _endChannel; }
+    // GetStartChannel and GetEndChannel count from 0 for PWM outputs, as the FPP upload needs, and from 1 for all others. These always count from 1
+    int32_t GetOneBasedStartChannel() const { return IsPWMProtocol(_protocol) ? _startChannel + 1 : _startChannel; }
+    int32_t GetOneBasedEndChannel() const { return IsPWMProtocol(_protocol) ? _endChannel + 1 : _endChannel; }
     int GetDMXChannelOffset() const;
 
     int GetUniverse() const { return _universe; }

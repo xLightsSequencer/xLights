@@ -20396,8 +20396,8 @@ static NSDictionary* BuildWiringModelEntry(UDControllerPortModel* pm,
     }
     if (pm) {
         d[@"string"]               = @(pm->GetString());
-        d[@"startChannel"]         = @((long long)pm->GetStartChannel());
-        d[@"endChannel"]           = @((long long)pm->GetEndChannel());
+        d[@"startChannel"]         = @((long long)pm->GetOneBasedStartChannel());
+        d[@"endChannel"]           = @((long long)pm->GetOneBasedEndChannel());
         d[@"channels"]             = @((long long)pm->Channels());
         d[@"smartRemote"]          = @(pm->GetSmartRemote());
         char letter = pm->GetSmartRemoteLetter();
@@ -20464,10 +20464,11 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     // _protocol is empty, which is always true for ports the
     // user hasn't dropped a model onto yet. The empty case is
     // shown as a "Drop here" target in the UI, not as a
-    // hardware-validity error.
+    // hardware-validity error. Check only has rules for pixel and
+    // serial ports, so like UDController::Check leave out the others.
     bool valid = true;
     std::string reason;
-    if (port->GetModelCount() > 0 && caps) {
+    if ((type == "Pixel" || type == "Serial") && port->GetModelCount() > 0 && caps) {
         valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
@@ -20573,12 +20574,12 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     // PWM and Virtual Matrix still list only the ports that hold a model.
     for (int p = 1; p <= cud.GetMaxPWMPort(); ++p) {
         if (cud.HasPWMPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPWMPort(p), c, caps, false, &used)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPWMPort(p), c, caps, false)];
         }
     }
     for (int p = 1; p <= cud.GetMaxVirtualMatrixPort(); ++p) {
         if (cud.HasVirtualMatrixPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerVirtualMatrixPort(p), c, caps, false, &used)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerVirtualMatrixPort(p), c, caps, false)];
         }
     }
     // A controller can run several panel matrices at once, so show every one it
@@ -20589,7 +20590,7 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int hiPanel = std::max(capsPanel, cud.GetMaxLEDPanelMatrixPort());
     for (int p = 1; p <= hiPanel; ++p) {
         if (cud.HasLEDPanelMatrixPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerLEDPanelMatrixPort(p), c, caps, false, &used)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerLEDPanelMatrixPort(p), c, caps, false)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"ledPanelMatrix", p, "LED Panel")];
         }

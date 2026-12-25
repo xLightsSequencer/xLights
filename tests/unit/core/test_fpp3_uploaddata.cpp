@@ -905,6 +905,37 @@ TEST_CASE("UDController places PWM outputs on consecutive ports", "[fpp3][upload
     CHECK(cud.Check(s.Caps(), res));
 }
 
+TEST_CASE("PWM outputs are checked against the channels the controller sends", "[fpp3][uploaddata][check]") {
+    FppShow s("TestHat", OUTPUT_DDP, 40);
+    auto pwm = [&s](const std::string& name, int port, int nodes, const std::string& sc) {
+        s.Add("<model name=\"" + name + "\" DisplayAs=\"Single Line\" parm1=\"1\" parm2=\"" + std::to_string(nodes) +
+              "\" parm3=\"1\" StringType=\"Node Single Color\" StartChannel=\"" + sc + "\" Controller=\"Ctl\"><ControllerConnection Protocol=\"PWM\" Port=\"" +
+              std::to_string(port) + "\"/></model>");
+    };
+    pwm("First", 1, 1, "!Ctl:1");
+    pwm("Last", 2, 2, "!Ctl:40"); // its second output is past the end
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    auto check = [&](int port) {
+        std::string res;
+        CHECK(cud.GetControllerPWMPort(port)->GetFirstModel()->Check(s.ctl, s.Caps(), res));
+        return res;
+    };
+    REQUIRE(cud.GetMaxPWMPort() == 3);
+    CHECK(check(1).empty());
+    CHECK(check(2).empty());
+    CHECK(check(3) == "WARN: Model Last uses channels not being sent to this controller.\n");
+
+    // the upload takes the 0 based channel, everything shown counts from 1
+    auto* first = cud.GetControllerPWMPort(1)->GetFirstModel();
+    CHECK(first->GetStartChannel() == 0);
+    CHECK(first->GetOneBasedStartChannel() == 1);
+    CHECK(first->GetOneBasedEndChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->GetStartChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->GetEndChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->Channels() == 1);
+}
+
 TEST_CASE("UDController LOR enhanced serial ports check unit overlap", "[fpp3][uploaddata][check]") {
     RuleShow s("Strict");
     // two strings: the second one starts on the next unit ID, at port channel 511

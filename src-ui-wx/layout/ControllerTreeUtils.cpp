@@ -216,15 +216,15 @@ void PopulateControllerPorts(wxTreeListCtrl* tree, wxTreeListItem ctrlItem, xLig
             if (pm->GetSmartRemote() != 0) {
                 mLabel += wxString::Format("  [SR %c]", pm->GetSmartRemoteLetter());
             }
-            mLabel += wxString::Format("  ch %d-%d", pm->GetStartChannel(), pm->GetEndChannel());
+            mLabel += wxString::Format("  ch %d-%d", pm->GetOneBasedStartChannel(), pm->GetOneBasedEndChannel());
             int mClosedIcon = LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(m->GetDisplayAs()), LayoutUtils::GroupMode::Closed);
             int mOpenedIcon = LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(m->GetDisplayAs()), LayoutUtils::GroupMode::Opened);
             wxTreeListItem mi = tree->AppendItem(portItem, mLabel, mClosedIcon, mOpenedIcon);
             auto* md = new CtrlRowData(CtrlRowData::Kind::Model, ctrlName);
             md->modelName = m->name;
             md->stringIndex = (entryCount[m] > 1) ? -1 : pm->GetString();
-            md->startChannel = pm->GetStartChannel();
-            md->endChannel = pm->GetEndChannel();
+            md->startChannel = pm->GetOneBasedStartChannel();
+            md->endChannel = pm->GetOneBasedEndChannel();
             md->isShadow = m->IsShadowModel();
             md->shadowOf = m->GetShadowModelFor();
             tree->SetItemData(mi, md);
