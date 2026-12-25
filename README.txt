@@ -12,6 +12,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
 
 2026.24  December 24, 2026
 
