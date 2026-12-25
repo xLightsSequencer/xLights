@@ -15,6 +15,7 @@
 #include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/treelist.h>
+#include <wx/utils.h>
 
 #include <list>
 #include <memory>
@@ -61,6 +62,13 @@ public:
     void SetControllerObjectVisibility(const std::string& controllerName, ControllerObject::Visibility vis);
     void RefreshControllerPlacementProperties(ControllerObject* co);
     void UpdateControllerObjectStatusColors();
+
+protected:
+    // Scrolling on the click that gives the list the focus would move another
+    // row under the mouse, and a drag would start from that row.
+    bool ShouldScrollToChildOnFocus(wxWindow* child) override {
+        return _tree == nullptr || !_tree->IsDescendant(child) || !wxGetMouseState().ButtonIsDown(wxMOUSE_BTN_ANY);
+    }
 
 private:
     void OnControllerPropertyGridChange(wxPropertyGridEvent& event);

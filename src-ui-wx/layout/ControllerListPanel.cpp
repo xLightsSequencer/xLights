@@ -1242,7 +1242,25 @@ void ControllerListPanel::UpdateNoSelectionHint() {
 }
 
 wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
-    _propsPanel = new wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+    // Clicking a property must not move another one under the mouse.
+    class PropsPanel : public wxScrolledWindow {
+    public:
+        using wxScrolledWindow::wxScrolledWindow;
+
+    protected:
+        bool ShouldScrollToChildOnFocus(wxWindow* child) override {
+            if (!wxGetMouseState().ButtonIsDown(wxMOUSE_BTN_ANY)) {
+                return true;
+            }
+            for (; child != nullptr && child != this; child = child->GetParent()) {
+                if (dynamic_cast<wxPropertyGrid*>(child) != nullptr) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+    _propsPanel = new PropsPanel(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
     _propsPanel->SetScrollRate(0, FromDIP(5));
     wxBoxSizer* topSizer = new wxBoxSizer(wxVERTICAL);
 
