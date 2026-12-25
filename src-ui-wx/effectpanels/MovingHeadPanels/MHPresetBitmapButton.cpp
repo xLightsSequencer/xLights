@@ -69,7 +69,9 @@ void MHPresetBitmapButton::RenderNewBitmap() {
     int h = sz.GetHeight() > 8 ? sz.GetHeight() : 24;
 #ifdef __WXMSW__
     // The size is in pixels here, and the content scale always 1
-    SetBitmap(CreateImage(ToDIP(w), ToDIP(h), GetDPIScaleFactor()));
+    wxBitmap bmp = CreateImage(ToDIP(w), ToDIP(h), GetDPIScaleFactor());
+    SetBitmapScale(bmp, this);
+    SetBitmap(bmp);
 #else
     SetBitmap(CreateImage(w, h, GetContentScaleFactor()));
 #endif
@@ -225,10 +227,12 @@ wxBitmap MHPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
     dc.SetPen(*wxWHITE_PEN);
     dc.DrawRectangle(0, 0, width, height);
 
+#ifndef __WXMSW__ // where this constructor ignores the scale and garbles a picture of depth 8
     if (scaleFactor > 1.0f) {
         wxImage img = bmp.ConvertToImage();
         return wxBitmap(img, 8, scaleFactor);
     }
+#endif
     return bmp;
 }
 

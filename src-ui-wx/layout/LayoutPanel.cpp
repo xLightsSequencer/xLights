@@ -701,6 +701,8 @@ private:
     wxBitmapBundle pressedBitmap;
 };
 
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images);
+
 static wxString NoModelsText()
 {
     return _("No models yet. Pick a shape above the preview, then drag in the preview to draw it.");
@@ -1208,7 +1210,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         CallAfter([this]() {
             m_imageList[_collabLockIcon] = wxArtProvider::GetBitmapBundle("xlART_PADLOCK_CLOSED", wxART_LIST);
             for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
-                tree->SetImages(m_imageList);
+                SetTreeImages(tree, m_imageList);
                 tree->GetView()->Refresh();
             }
         });
@@ -1234,13 +1236,19 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     UpdateDirectoriesFooter();
 }
 
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images) {
+    // The bundles are what is drawn. SetItemImage() does nothing without an image list as well.
+    tree->SetImages(images);
+    tree->AssignImageList(wxBitmapBundle::CreateImageList(tree, images));
+}
+
 wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols)
 {
     wxTreeListCtrl* const
         tree = new wxTreeListCtrl(panel, id,
                                   wxDefaultPosition, wxDefaultSize,
                                   style, windowName);
-    tree->SetImages(m_imageList);
+    SetTreeImages(tree, m_imageList);
 
     tree->AppendColumn(nameColTitle,
                        wxCOL_WIDTH_AUTOSIZE,
