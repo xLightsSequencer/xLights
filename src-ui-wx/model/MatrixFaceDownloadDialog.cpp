@@ -669,7 +669,7 @@ void MatrixFaceDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent&
     if (startid != TreeCtrl_Navigator->GetSelection())
     {
         // selection changed while we were processing so lets try again
-        wxPostEvent(this, event);
+        wxPostEvent(TreeCtrl_Navigator, event);
     }
 }
 

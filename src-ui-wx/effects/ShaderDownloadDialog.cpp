@@ -21,20 +21,31 @@
 #include <wx/hyperlink.h>
 #include <wx/splitter.h>
 #include <wx/srchctrl.h>
-#include <wx/zipstrm.h>
-#include <wx/wfstream.h>
-#include <wx/dir.h>
+#include <wx/file.h>
+#include <wx/filename.h>
+
+#include <fstream>
+#include <iterator>
+
 #include "CachedFileDownloader.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxFilterQuery.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
+#include "utils/ZipUtils.h"
+#include "utils/string_utils.h"
 #include <log.h>
 
 #include "utils/CurlManager.h"
 #undef min
 #undef max
 
+static std::string ReadFileBytes(const std::string& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+}
 
 class MShader
 {
@@ -46,7 +57,6 @@ public:
     static std::string __webpagePattern;
     std::string _id = "";
     std::string _name = "";
-    std::string _fsFile = "";
     int _rating = 0;
     std::string _imageURL = "";
     std::string _imageFile = "";
@@ -115,99 +125,36 @@ public:
         }
     }
 
-    std::string ExtractFSFromZip(const std::string& zipFile)
+    // Gets the shader and the name of its file. The server answers with JSON, older links with a zip file.
+    // False when the answer holds no shader, such as an error page.
+    bool DownloadFS(std::string& fileName, std::string& source)
     {
-        std::string fn;
-
-        wxFileInputStream fin(zipFile);
-        wxZipInputStream zin(fin);
-        wxZipEntry* ent = zin.GetNextEntry();
-        while (ent != nullptr) {
-            if (wxFileName(ent->GetName()).GetExt().Lower() == "fs") {
-                fn = xLightsFrame::CurrentDir + "/Shaders/" + ent->GetName();
-                wxFileOutputStream fout(fn);
-                zin.Read(fout);
-                return fn;
-            }
-            ent = zin.GetNextEntry();
+        source.clear();
+        const std::string url = GetDownload();
+        const std::string temp = url.empty() ? url : ToStdString(wxFileName::CreateTempFileName("xlshader"));
+        if (temp.empty() || !CurlManager::HTTPSGetFile(url, temp)) {
+            return false;
         }
 
-        return "";
-    }
-
-    void DownloadFS()
-    {
-        if (xLightsFrame::CurrentDir == "") {
-            return;
-        }
-
-        auto download = GetDownload();
-
-        if (download != "") {
-            // make sure the shaders folder is there
-            wxMkDir(xLightsFrame::CurrentDir + "/Shaders", wxS_DIR_DEFAULT);
-            std::string fn = xLightsFrame::CurrentDir + "/Shaders/" + _name + ".fs";
-            if (CurlManager::HTTPSGetFile(download, fn)) {
-                wxFile f;
-                if (f.Open(fn)) {
-                    char token[3];
-                    memset(token, 0x00, sizeof(token));
-                    f.Read(token, sizeof(token) - 1);
-                    f.Close();
-                    if (strcmp(token, "PK") == 0) {
-                        wxRenameFile(fn, xLightsFrame::CurrentDir + "/Shaders/" + _name + ".zip", true);
-                        fn = ExtractFSFromZip(xLightsFrame::CurrentDir + "/Shaders/" + _name + ".zip");
-                    }
-                    else if (strcmp(token, "<!") == 0) {
-                        wxRemoveFile(fn);
-                        fn = "";
-                        spdlog::debug("Shader file download failed and returned a non fs file.");
-                    }
-                    else if (strcmp(token, "{\\\"")) {
-                        wxString newFile = xLightsFrame::CurrentDir + "/Shaders/" + _name + ".json";
-                        wxRenameFile(fn, newFile, true);
-
-                        wxFile ff(newFile);
-                        if (!ff.IsOpened()) {
-                            wxRemoveFile(fn);
-                            fn = "";
-                            spdlog::debug("Shader file download failed load fs file.");
-                        }
-                        else {
-                            wxString json;
-                            ff.ReadAll(&json);
-                            ff.Close();
-
-                            try {
-                                nlohmann::json root = nlohmann::json::parse(json.ToStdString());
-                                auto shader = root["rawFragmentSource"].get<std::string>();
-
-                                wxFile fff(fn, wxFile::OpenMode::write);
-                                if (fff.IsOpened()) {
-                                    fff.Write(shader);
-                                    fff.Close();
-                                } else {
-                                    spdlog::debug("Shader file download failed load to create fs file.");
-                                }
-                            } catch (std::exception& e) {
-                                wxRemoveFile(fn);
-                                fn = "";
-                                spdlog::debug("Shader file download failed load fs file. Error: {}, JSON: {}", 
-                                    e.what(), json.ToStdString().c_str());
-                                return;
-                            }
-                        }
-                    }
-                    else {
-                        wxRemoveFile(fn);
-                        fn = "";
-                        spdlog::debug("Shader file download failed and returned a non fs file.");
-                    }
+        fileName = _name + ".fs";
+        const std::string reply = ReadFileBytes(temp);
+        if (StartsWith(reply, "PK")) {
+            for (const auto& entry : ZipUtils::ListEntries(temp)) {
+                if (EndsWith(Lower(entry), ".fs")) {
+                    fileName = FileUtils::GetFilenameFromPath(entry);
+                    source = ZipUtils::ReadEntry(temp, entry).value_or("");
+                    break;
                 }
-
-                _fsFile = fn;
+            }
+        } else {
+            try {
+                source = nlohmann::json::parse(reply)["rawFragmentSource"].get<std::string>();
+            } catch (std::exception& e) {
+                spdlog::debug("Shader file download failed load fs file. Error: {}, reply: {}", e.what(), reply.substr(0, 200));
             }
         }
+        wxRemoveFile(temp);
+        return !source.empty();
     }
 };
 
@@ -476,7 +423,7 @@ void ShaderDownloadDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& eve
     if (startid != TreeCtrl_Navigator->GetSelection())
     {
         // selection changed while we were processing so lets try again
-        wxPostEvent(this, event);
+        wxPostEvent(TreeCtrl_Navigator, event);
     }
 }
 
@@ -544,18 +491,54 @@ bool ShaderDownloadDialog::DoDownload(const wxTreeItemId& treeitem)
     {
         return false;
     }
-    auto* shader = ((ShaderTreeItemData*)tid)->GetShader();
+    if (xLightsFrame::CurrentDir == "")
     {
-        wxBusyCursor busy;
-        shader->DownloadFS();
-    }
-    if (shader->_fsFile.empty())
-    {
-        wxMessageBox(xLightsFrame::CurrentDir == "" ? _("Choose a show folder first. The shader is saved in it.")
-                                                    : _("This shader could not be downloaded. Try again later or choose another one."),
-                     _("Download a Shader"), wxOK | wxICON_WARNING, this);
+        wxMessageBox(_("Choose a show folder first. The shader is saved in it."), GetTitle(), wxOK | wxICON_WARNING, this);
         return false;
     }
-    _shaderFile = shader->_fsFile;
+
+    std::string fileName;
+    std::string source;
+    bool downloaded = false;
+    {
+        wxBusyCursor busy;
+        downloaded = ((ShaderTreeItemData*)tid)->GetShader()->DownloadFS(fileName, source);
+    }
+    if (!downloaded)
+    {
+        wxMessageBox(_("This shader could not be downloaded. Try again later or choose another one."), GetTitle(), wxOK | wxICON_WARNING, this);
+        return false;
+    }
+
+    // make sure the shaders folder is there
+    const wxString folder = xLightsFrame::CurrentDir + "/Shaders";
+    wxMkDir(folder, wxS_DIR_DEFAULT);
+    const std::string file = ToStdString(folder) + "/" + fileName;
+    if (FileExists(file))
+    {
+        if (ReadFileBytes(file) == source)
+        {
+            _shaderFile = file;
+            return true;
+        }
+        wxMessageDialog ask(this, wxString::Format(_("The show folder already has a different version of this shader:\n%s\n\nReplace it with the download? Your changes to it would be lost."), file),
+                            GetTitle(), wxYES_NO | wxCANCEL | wxNO_DEFAULT | wxICON_QUESTION);
+        ask.SetYesNoLabels(_("Replace"), _("Use My File"));
+        const int answer = ask.ShowModal();
+        if (answer != wxID_YES)
+        {
+            _shaderFile = answer == wxID_NO ? file : "";
+            return answer == wxID_NO;
+        }
+    }
+
+    // wxTempFile leaves the existing file alone until all of the new one is written
+    wxTempFile out(file);
+    if (!out.IsOpened() || !out.Write(source.data(), source.size()) || !out.Commit())
+    {
+        wxMessageBox(wxString::Format(_("The shader could not be saved as:\n%s"), file), GetTitle(), wxOK | wxICON_WARNING, this);
+        return false;
+    }
+    _shaderFile = file;
     return true;
 }
