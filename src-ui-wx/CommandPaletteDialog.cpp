@@ -10,14 +10,18 @@
  **************************************************************/
 
 #include "CommandPaletteDialog.h"
+#include "app-shell/KeyBindings.h"
 #include "effects/EffectManager.h"
 #include "effects/RenderableEffect.h"
 #include "effectpanels/EffectIconCache.h"
+#include "shared/utils/wxUtilities.h"
 
 #include <wx/menu.h>
 #include <wx/vlbox.h>
 #include <wx/dcclient.h>
+#include <wx/display.h>
 #include <wx/settings.h>
+#include <wx/stattext.h>
 
 #ifdef __WXMAC__
 #include <objc/objc.h>
@@ -27,20 +31,24 @@
 #include <algorithm>
 #include <map>
 
-// --- Dark theme colors ---
+// --- Colors, all mixed from the system's so they follow light and dark mode ---
 namespace {
-    const wxColour CP_BG(30, 30, 30);
-    const wxColour CP_INPUT_BG(55, 55, 55);
-    const wxColour CP_BORDER(60, 60, 60);
-    const wxColour CP_SELECTED_BG(2, 80, 130);
-    const wxColour CP_TEXT(212, 212, 212);
-    const wxColour CP_TEXT_DIM(118, 118, 118);
-    const wxColour CP_TEXT_FAINT(80, 80, 80);
-    const wxColour CP_MATCH_HL(229, 192, 75);
-    const wxColour CP_ACCENT(0, 120, 212);
-    const wxColour CP_BADGE_BG(55, 55, 55);
-    const wxColour CP_EFFECT_DOT(80, 200, 120);
-    const wxColour CP_HOVER_BG(45, 45, 45);
+    wxColour Blend(const wxColour& over, const wxColour& under, double amount) {
+        auto mix = [amount](unsigned char o, unsigned char u) { return wxColour::AlphaBlend(o, u, amount); };
+        return wxColour(mix(over.Red(), under.Red()), mix(over.Green(), under.Green()), mix(over.Blue(), under.Blue()));
+    }
+
+    struct PaletteColours {
+        const wxColour background = wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX);
+        const wxColour text = wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOXTEXT);
+        const wxColour accent = wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT);
+        const wxColour match = CyanOrBlue();
+        const wxColour dimText = Blend(text, background, 0.65);
+        const wxColour border = Blend(text, background, 0.25);
+        const wxColour field = Blend(text, background, 0.08); // the search box, badges and the row under the mouse
+        const wxColour selected = Blend(accent, background, 0.3); // light enough to keep the normal text colors
+    };
+
     constexpr int CP_ROW_HEIGHT = 34;
     constexpr int CP_H_PAD = 16;
 }
@@ -83,9 +91,11 @@ public:
         : wxVListBox(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE)
         , _dialog(dlg)
     {
-        SetBackgroundColour(CP_BG);
+        SetBackgroundColour(_colours.background);
         Bind(wxEVT_MOTION, &CommandPaletteListBox::OnMouseMove, this);
         Bind(wxEVT_LEAVE_WINDOW, &CommandPaletteListBox::OnMouseLeave, this);
+        Bind(wxEVT_LEFT_DOWN, &CommandPaletteListBox::OnLeftDown, this);
+        Bind(wxEVT_LEFT_UP, &CommandPaletteListBox::OnLeftUp, this);
     }
 
     int GetHoveredRow() const { return _hoveredRow; }
@@ -110,80 +120,85 @@ protected:
         // Accent bar on selected row
         if (IsSelected(n)) {
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(CP_ACCENT));
-            dc.DrawRectangle(rect.x, rect.y + 6, 3, rect.height - 12);
+            dc.SetBrush(wxBrush(_colours.accent));
+            dc.DrawRectangle(rect.x, rect.y + FromDIP(6), FromDIP(3), rect.height - FromDIP(12));
         }
 
         // --- Right side: shortcut badge, then category ---
-        int rightEdge = rect.GetRight() - CP_H_PAD;
+        const int gap = FromDIP(12);
+        int x = rect.x + FromDIP(CP_H_PAD);
+        int rightEdge = rect.GetRight() - FromDIP(CP_H_PAD);
+        dc.SetFont(dimFont);
+        dc.SetTextForeground(_colours.dimText);
 
         if (!cmd.shortcut.IsEmpty()) {
-            dc.SetFont(dimFont);
-            int sw = dc.GetTextExtent(cmd.shortcut).GetWidth();
-            int sh = dc.GetTextExtent(cmd.shortcut).GetHeight();
-            int bx = rightEdge - sw - 8;
-            int by = y + (textH - sh) / 2 - 2;
+            const wxSize size = dc.GetTextExtent(cmd.shortcut);
+            const wxSize pad = FromDIP(wxSize(4, 2));
+            int bx = rightEdge - size.x - 2 * pad.x;
+            int by = rect.y + (rect.height - size.y) / 2 - pad.y;
 
             dc.SetPen(*wxTRANSPARENT_PEN);
-            dc.SetBrush(wxBrush(CP_BADGE_BG));
-            dc.DrawRoundedRectangle(bx, by, sw + 8, sh + 4, 3);
-            dc.SetTextForeground(CP_TEXT_DIM);
-            dc.DrawText(cmd.shortcut, bx + 4, by + 2);
-            rightEdge = bx - 12;
+            dc.SetBrush(wxBrush(Blend(_colours.text, _colours.background, 0.12)));
+            dc.DrawRoundedRectangle(bx, by, size.x + 2 * pad.x, size.y + 2 * pad.y, FromDIP(3));
+            dc.DrawText(cmd.shortcut, bx + pad.x, by + pad.y);
+            rightEdge = bx - gap;
         }
 
-        dc.SetFont(dimFont);
-        dc.SetTextForeground(IsSelected(n) ? CP_TEXT_DIM : CP_TEXT_FAINT);
-        int catW = dc.GetTextExtent(cmd.category).GetWidth();
-        dc.DrawText(cmd.category, rightEdge - catW, y + (textH - dc.GetCharHeight()) / 2);
+        // The name matters most, so a long menu path gives way to it.
+        const wxString category = wxControl::Ellipsize(cmd.category, dc, wxELLIPSIZE_MIDDLE, (rightEdge - x) * 2 / 5, wxELLIPSIZE_FLAGS_NONE);
+        rightEdge -= dc.GetTextExtent(category).GetWidth();
+        dc.DrawText(category, rightEdge, rect.y + (rect.height - dc.GetCharHeight()) / 2);
+        rightEdge -= gap;
 
         // --- Left side: icon + name with highlights ---
-        int x = rect.x + CP_H_PAD;
-
         if (cmd.isEffect) {
-            constexpr int iconColW = 28;
-            constexpr int logicalIconSize = 16;
-            double scale = GetDPIScaleFactor();
-            int physSize = (int)std::round(logicalIconSize * scale);
-            wxBitmap icon = GetCachedBundle(cmd.effectName).GetBitmap(wxSize(physSize, physSize));
+            const int iconColW = FromDIP(28);
+            wxBitmap icon = GetCachedBundle(cmd.effectName).GetBitmapFor(this);
             if (icon.IsOk()) {
-                icon.SetScaleFactor(scale);
-                int iconX = x + (iconColW - logicalIconSize) / 2;
-                int iconY = rect.y + (rect.height - logicalIconSize) / 2;
-                dc.DrawBitmap(icon, iconX, iconY, true);
+                const wxSize size = icon.GetLogicalSize();
+                dc.DrawBitmap(icon, x + (iconColW - size.x) / 2, rect.y + (rect.height - size.y) / 2, true);
             }
             x += iconColW;
         }
 
+        dc.SetFont(boldFont); // the widest it can get
+        const wxString name = wxControl::Ellipsize(cmd.name, dc, wxELLIPSIZE_END, rightEdge - x, wxELLIPSIZE_FLAGS_NONE);
         auto matchPositions = GetFuzzyMatchPositions(cmd.name, searchText);
+        if (name != cmd.name) {
+            size_t shown = 0;
+            while (shown < name.length() && name[shown] == cmd.name[shown]) {
+                ++shown;
+            }
+            matchPositions.erase(std::lower_bound(matchPositions.begin(), matchPositions.end(), shown), matchPositions.end());
+        }
         size_t matchIdx = 0;
         size_t spanStart = 0;
         dc.SetFont(nameFont);
 
-        while (spanStart < cmd.name.length()) {
+        while (spanStart < name.length()) {
             bool isMatch = (matchIdx < matchPositions.size() && matchPositions[matchIdx] == spanStart);
             size_t spanEnd = spanStart + 1;
 
             if (isMatch) {
                 matchIdx++;
-                while (spanEnd < cmd.name.length() &&
+                while (spanEnd < name.length() &&
                        matchIdx < matchPositions.size() &&
                        matchPositions[matchIdx] == spanEnd) {
                     matchIdx++;
                     spanEnd++;
                 }
             } else {
-                size_t nextMatch = (matchIdx < matchPositions.size()) ? matchPositions[matchIdx] : cmd.name.length();
+                size_t nextMatch = (matchIdx < matchPositions.size()) ? matchPositions[matchIdx] : name.length();
                 spanEnd = nextMatch;
             }
 
-            wxString span = cmd.name.Mid(spanStart, spanEnd - spanStart);
+            wxString span = name.Mid(spanStart, spanEnd - spanStart);
             if (isMatch) {
                 dc.SetFont(boldFont);
-                dc.SetTextForeground(CP_MATCH_HL);
+                dc.SetTextForeground(_colours.match);
             } else {
                 dc.SetFont(nameFont);
-                dc.SetTextForeground(CP_TEXT);
+                dc.SetTextForeground(_colours.text);
             }
             dc.DrawText(span, x, y);
             x += dc.GetTextExtent(span).GetWidth();
@@ -194,16 +209,16 @@ protected:
 
     wxCoord OnMeasureItem(size_t) const override
     {
-        return CP_ROW_HEIGHT;
+        return std::max(FromDIP(CP_ROW_HEIGHT), GetCharHeight() + FromDIP(12));
     }
 
     void OnDrawBackground(wxDC& dc, const wxRect& rect, size_t n) const override
     {
-        wxColour bg = CP_BG;
+        wxColour bg = _colours.background;
         if (IsSelected(n))
-            bg = CP_SELECTED_BG;
+            bg = _colours.selected;
         else if (static_cast<int>(n) == _hoveredRow)
-            bg = CP_HOVER_BG;
+            bg = _colours.field;
 
         dc.SetPen(*wxTRANSPARENT_PEN);
         dc.SetBrush(wxBrush(bg));
@@ -230,8 +245,27 @@ private:
         event.Skip();
     }
 
+    void OnLeftDown(wxMouseEvent& event)
+    {
+        _pressedRow = VirtualHitTest(event.GetPosition().y);
+        event.Skip();
+    }
+
+    void OnLeftUp(wxMouseEvent& event)
+    {
+        const int row = VirtualHitTest(event.GetPosition().y);
+        if (row != wxNOT_FOUND && row == _pressedRow && row == GetSelection()) {
+            _dialog->ActivateSelection();
+        } else {
+            event.Skip();
+        }
+        _pressedRow = wxNOT_FOUND;
+    }
+
     CommandPaletteDialog* _dialog;
+    const PaletteColours _colours;
     int _hoveredRow = -1;
+    int _pressedRow = wxNOT_FOUND;
 
     mutable std::map<wxString, wxBitmapBundle> _iconBundleCache;
 
@@ -253,21 +287,29 @@ private:
 // --- CommandPaletteDialog ---
 
 CommandPaletteDialog::CommandPaletteDialog(wxWindow* parent, wxMenuBar* menuBar, EffectManager* effectManager)
-    : wxDialog(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(650, 420), wxBORDER_NONE)
+    : wxDialog(parent, wxID_ANY, "Command Palette", wxDefaultPosition, wxDefaultSize, wxBORDER_NONE)
 {
-    SetBackgroundColour(CP_BORDER);
+    const PaletteColours colours;
+    SetBackgroundColour(colours.border);
+    const wxRect screen = wxDisplay(parent != nullptr ? parent : this).GetClientArea();
+    wxSize size = FromDIP(wxSize(650, 420));
+    size.DecTo(screen.GetSize());
+    SetSize(size);
 
     // Position top-center of parent, ~20% from top
     if (parent) {
         wxPoint pp = parent->GetScreenPosition();
         wxSize ps = parent->GetSize();
-        SetPosition(wxPoint(pp.x + (ps.x - 650) / 2, pp.y + ps.y / 5));
+        wxPoint pos(pp.x + (ps.x - size.x) / 2, pp.y + ps.y / 5);
+        pos.x = std::max(screen.x, std::min(pos.x, screen.GetRight() + 1 - size.x));
+        pos.y = std::max(screen.y, std::min(pos.y, screen.GetBottom() + 1 - size.y));
+        SetPosition(pos);
     }
 
     // Outer sizer with 1px margin creates the border effect
     auto* outerSizer = new wxBoxSizer(wxVERTICAL);
     auto* mainPanel = new wxPanel(this, wxID_ANY);
-    mainPanel->SetBackgroundColour(CP_BG);
+    mainPanel->SetBackgroundColour(colours.background);
     outerSizer->Add(mainPanel, 1, wxEXPAND | wxALL, 1);
     SetSizer(outerSizer);
 
@@ -297,13 +339,13 @@ CommandPaletteDialog::CommandPaletteDialog(wxWindow* parent, wxMenuBar* menuBar,
 
     // Search container - provides padding and vertical centering
     auto* searchContainer = new wxPanel(mainPanel, wxID_ANY);
-    searchContainer->SetBackgroundColour(CP_INPUT_BG);
+    searchContainer->SetBackgroundColour(colours.field);
 
     _searchCtrl = new wxTextCtrl(searchContainer, wxID_ANY, wxEmptyString,
                                   wxDefaultPosition, wxDefaultSize,
                                   wxTE_PROCESS_ENTER | wxBORDER_NONE);
-    _searchCtrl->SetBackgroundColour(CP_INPUT_BG);
-    _searchCtrl->SetForegroundColour(CP_TEXT);
+    _searchCtrl->SetBackgroundColour(colours.field);
+    _searchCtrl->SetForegroundColour(colours.text);
     wxFont searchFont = _searchCtrl->GetFont();
     searchFont.SetPointSize(searchFont.GetPointSize() + 2);
     _searchCtrl->SetFont(searchFont);
@@ -318,9 +360,9 @@ CommandPaletteDialog::CommandPaletteDialog(wxWindow* parent, wxMenuBar* menuBar,
 #endif
 
     auto* searchSizer = new wxBoxSizer(wxHORIZONTAL);
-    searchSizer->Add(_searchCtrl, 1, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 12);
+    searchSizer->Add(_searchCtrl, 1, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, FromDIP(12));
     searchContainer->SetSizer(searchSizer);
-    searchContainer->SetMinSize(wxSize(-1, 48));
+    searchContainer->SetMinSize(wxSize(-1, FromDIP(48)));
 
 #ifdef __WXMAC__
     // Round the search input container corners
@@ -337,16 +379,21 @@ CommandPaletteDialog::CommandPaletteDialog(wxWindow* parent, wxMenuBar* menuBar,
     }
 #endif
 
-    innerSizer->Add(searchContainer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
+    innerSizer->Add(searchContainer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(8));
 
     // Separator
     auto* sep = new wxPanel(mainPanel, wxID_ANY, wxDefaultPosition, wxSize(-1, 1));
-    sep->SetBackgroundColour(CP_BORDER);
-    innerSizer->Add(sep, 0, wxEXPAND | wxTOP, 4);
+    sep->SetBackgroundColour(colours.border);
+    innerSizer->Add(sep, 0, wxEXPAND | wxTOP, FromDIP(4));
 
     // Results list
     _listBox = new CommandPaletteListBox(mainPanel, this);
-    innerSizer->Add(_listBox, 1, wxEXPAND | wxTOP, 4);
+    innerSizer->Add(_listBox, 1, wxEXPAND | wxTOP, FromDIP(4));
+
+    _noMatches = new wxStaticText(mainPanel, wxID_ANY, "No commands match your search");
+    _noMatches->SetForegroundColour(colours.dimText);
+    _noMatches->Hide();
+    innerSizer->Add(_noMatches, 1, wxALL, FromDIP(CP_H_PAD));
 
     mainPanel->SetSizer(innerSizer);
 
@@ -357,9 +404,9 @@ CommandPaletteDialog::CommandPaletteDialog(wxWindow* parent, wxMenuBar* menuBar,
 
     _searchCtrl->Bind(wxEVT_TEXT, &CommandPaletteDialog::OnSearchTextChanged, this);
     _searchCtrl->Bind(wxEVT_KEY_DOWN, &CommandPaletteDialog::OnSearchKeyDown, this);
-    _listBox->Bind(wxEVT_LISTBOX_DCLICK, &CommandPaletteDialog::OnListDoubleClick, this);
     _listBox->Bind(wxEVT_KEY_DOWN, &CommandPaletteDialog::OnListKeyDown, this);
 
+    Layout();
     _searchCtrl->SetFocus();
 }
 
@@ -388,14 +435,35 @@ void CommandPaletteDialog::BuildCommandList(wxMenuBar* menuBar)
     }
 }
 
+// Menus spell shortcuts in several ways, such as CTRL-s and Ctrl+Shift+K.
 static wxString GetAccelText(const wxMenuItem* item)
 {
-    wxString label = item->GetItemLabel();
-    int tabPos = label.Find('\t');
+    wxString key;
+    const wxString label = item->GetItemLabel();
+    const int tabPos = label.Find('\t');
     if (tabPos != wxNOT_FOUND) {
-        return label.Mid(tabPos + 1);
+        key = label.Mid(tabPos + 1);
     }
-    return wxEmptyString;
+    if (key.empty()) {
+        return key;
+    }
+
+    bool control = false, alt = false, shift = false, rawControl = false;
+    const std::pair<const char*, bool*> modifiers[] = { { "rawctrl", &rawControl }, { "ctrl", &control }, { "cmd", &control }, { "alt", &alt }, { "shift", &shift } };
+    for (bool found = true; found;) {
+        found = false;
+        for (const auto& [name, pressed] : modifiers) {
+            wxString rest;
+            const wxString lower = key.Lower();
+            if ((lower.StartsWith(wxString(name) + "+", &rest) || lower.StartsWith(wxString(name) + "-", &rest)) && !rest.empty()) {
+                *pressed = true;
+                key = key.Right(rest.length());
+                found = true;
+                break;
+            }
+        }
+    }
+    return KeyBinding::ShortcutText(control, alt, shift, rawControl, key.length() == 1 ? key.Upper() : key);
 }
 
 void CommandPaletteDialog::CollectMenuItems(wxMenu* menu, const wxString& category)
@@ -524,6 +592,11 @@ void CommandPaletteDialog::UpdateResults()
         _filteredIndices.push_back(s.index);
     }
 
+    if (_noMatches->IsShown() != _filteredIndices.empty()) {
+        _noMatches->Show(_filteredIndices.empty());
+        _listBox->Show(!_filteredIndices.empty());
+        _listBox->GetParent()->Layout();
+    }
     _listBox->SetItemCount(_filteredIndices.size());
     if (!_filteredIndices.empty()) {
         _listBox->SetSelection(0);
@@ -574,11 +647,6 @@ void CommandPaletteDialog::OnSearchKeyDown(wxKeyEvent& event)
     } else {
         event.Skip();
     }
-}
-
-void CommandPaletteDialog::OnListDoubleClick(wxCommandEvent& event)
-{
-    ActivateSelection();
 }
 
 void CommandPaletteDialog::OnListKeyDown(wxKeyEvent& event)

@@ -251,7 +251,7 @@ wxDECLARE_EVENT(EVT_TIPOFDAY_READY, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SET_EFFECT_DURATION, wxCommandEvent);
 
 static const wxString xlights_base_name       = "xLights";
-static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled)|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
+static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
 static const wxString strSequenceSaveAsFileTypes = "xLights Sequences(*.xsq)|*.xsq|Old xLights Sequences(*.xml)|*.xml";
 
 #define PRESET_MODEL_NAME "PRESET_Matrix_XYZZY"
@@ -291,6 +291,13 @@ public:
 
     wxSize &GetAbsoluteMinSize() {return m_absoluteMinSize;}
     wxSize GetMinSize() const override {return m_absoluteMinSize;}
+
+    // Takes all tools from index first on out of the toolbar, or puts them back as they were.
+    // FindTool() does not find them in between. The pane needs its new best size after this.
+    void ShowToolsFrom(size_t first, bool show);
+
+private:
+    std::vector<std::unique_ptr<wxAuiToolBarItem>> _hiddenTools;
 };
 
 class FPSEvent
@@ -1077,6 +1084,7 @@ public:
     static const wxWindowID ID_MNU_SILENT;
     static const wxWindowID ID_IMPORT_EFFECTS;
     static const wxWindowID ID_IMPORT_FROM_ORIGINAL;
+    static const wxWindowID ID_MNU_FIND_COMMAND;
     static const wxWindowID ID_MNU_TOD;
     static const wxWindowID ID_MNU_MANUAL;
     static const wxWindowID ID_MNU_ZOOM;
@@ -1191,6 +1199,7 @@ public:
     wxMenuItem* MenuItem_File_Open_Sequence;
     wxMenuItem* MenuItem_File_Save;
     wxMenuItem* MenuItem_File_SaveAs_Sequence;
+    wxMenuItem* MenuItem_FindCommand;
     wxMenuItem* MenuItem_Generate2DPath;
     wxMenuItem* MenuItem_GenerateLyrics;
     wxMenuItem* MenuItem_GenerateMovingHeadSong;
@@ -1291,6 +1300,14 @@ public:
     xlUnsavedFlag UnsavedNetworkChanges{ "Network Setup" };
     unsigned int mSavedChangeCount = 0;
     unsigned int mLastAutosaveCount = 0;
+    // The change count once the opening sequence was matched to the layout.
+    unsigned int _matchedChangeCount = 0;
+    // The change count after the last change nobody made: rows added while
+    // opening, or a write that came only from selecting an effect. Only for the
+    // dot on the tab: saving goes by mSavedChangeCount.
+    unsigned int _selectionChangeCount = 0;
+    bool _layoutMarkedUnsaved = false;
+    bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
     ModelPreview* modelPreview = nullptr;
     EffectPanelManager effectPanelManager{&effectManager};
@@ -1393,6 +1410,9 @@ public:
 
     void CollectUserEmail();
     void UpdateLayoutSave();
+    bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    bool HasSequenceEdits() const;
+    void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
     void UpdateToolbarsMenu();
@@ -1571,7 +1591,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
-    void UpdateSaveToolTips();
+    void UpdateSaveCommands();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -2009,6 +2029,11 @@ public:
     std::set<std::string> _ownSavedPerspectives;
     void SaveCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // Set once an arrangement was applied to the Sequencer tab for this show.
+    bool _sequencerArranged = false;
+    // Saved perspectives contain the pane titles of the version that wrote them.
+    std::map<wxString, wxString> _sequencerPaneTitles;
+    void RestoreSequencerPaneTitles();
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2083,6 +2108,7 @@ public:
     void ShowSequenceSettings();
     bool HandleAllKeyBinding(wxKeyEvent& event);
     void OnCommandPalette(wxCommandEvent& event);
+    void UpdateFindCommandLabel();
 
 private:
     std::map<std::string, std::string> _xmlSettings;
@@ -2152,6 +2178,9 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Settings and palette, if the panels changed them after the selection.
+    std::optional<std::pair<std::string, std::string>> _settledPanelText;
+    void NoteTextOfSettledPanels(Effect* effect);
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2202,6 +2231,7 @@ public:
     int GetACIntensity();
     void GetACRampValues(int& a, int& b);
     void UpdateACToolbar(bool forceState = true); // if force state is false then it will force disable the AC toolbar
+    void ShowACTools(bool show);
     void SetACSettings(ACTOOL tool);
     void SetACSettings(ACSTYLE style);
     void SetACSettings(ACMODE mode);
@@ -2383,6 +2413,8 @@ private:
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
+    wxString DefaultSequencerPerspective() const;
+    void LoadDefaultSequencerPerspective();
     wxString BuildPerspectiveSettings();
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();
