@@ -16,6 +16,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  dot before a tab's name shows edits that are not saved yet
     -bug (ryanbuzzanca)          Locking, disabling or describing an effect, Convert Effects to Per
                                  Model and color replace did not count as unsaved changes
+    -bug (ryanbuzzanca)          Edits made while Render on Save renders are no longer taken as saved
 
 2026.24  December 24, 2026
 

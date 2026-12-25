@@ -2620,6 +2620,8 @@ bool xLightsFrame::SaveSequence()
     SetStatusText(_("Saving ") + CurrentSeqXmlFile->GetFullPath() + _(" ... Saving xsq."));
     spdlog::info("Saving XSQ file.");
     const bool xsqSaved = CurrentSeqXmlFile->Save(_sequenceElements);
+    // Effects can be edited while Render on Save renders; those edits are not in the file.
+    const auto savedChangeCount = _sequenceElements.GetChangeCount();
     if (!xsqSaved) {
         wxMessageDialog msgDlg(this, "Error Saving Sequence to " + CurrentSeqXmlFile->GetFullPath(),
                                "Error Saving Sequence", wxOK | wxCENTRE);
@@ -2669,7 +2671,7 @@ bool xLightsFrame::SaveSequence()
         RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
-        RenderGridToSeqData([this, sw, xsqSaved] (bool aborted) {
+        RenderGridToSeqData([this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2699,7 +2701,7 @@ bool xLightsFrame::SaveSequence()
             }
             EnableSequenceControls(true);
             if (xsqSaved) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
+                mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
             }
         } );
