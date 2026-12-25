@@ -14,6 +14,7 @@
 #include <wx/dataobj.h>
 #include <wx/dataview.h>
 #include <wx/dnd.h>
+#include <wx/headerctrl.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/tokenzr.h>
@@ -380,12 +381,18 @@ void ControllerListPanel::CreateTree() {
     _tree->Bind(wxEVT_TREELIST_ITEM_CONTEXT_MENU, &ControllerListPanel::OnContextMenu, this);
 
 #ifdef wxHAS_GENERIC_DATAVIEWCTRL
-    // The generic control (Windows) has just scaled widths that were already measured
-    // at the new scaling, and made them fixed.
+    _tree->GetDataView()->GenericGetHeader()->Bind(wxEVT_HEADER_END_RESIZE, [this](wxHeaderCtrlEvent& event) {
+        event.Skip();
+        _draggedColumns.insert(event.GetColumn());
+    });
+    // The generic control (Windows) has just scaled every width and made it fixed. That
+    // suits a dragged width, but automatic ones were already measured at the new scaling.
     _tree->Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
         event.Skip();
         for (unsigned i = 0; i < _tree->GetColumnCount(); i++) {
-            _tree->SetColumnWidth(i, wxCOL_WIDTH_AUTOSIZE);
+            if (!_draggedColumns.count(i)) {
+                _tree->SetColumnWidth(i, wxCOL_WIDTH_AUTOSIZE);
+            }
         }
     });
 #endif

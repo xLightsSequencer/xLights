@@ -608,7 +608,8 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
     } else if ("xlART_cc_time_xpm" == id) {
         return CreatePanelIconBundle(sz, "cc_time_xpm", {cc_time_xpm, cc_time_xpm});
     } else if ("xlART_cc_timelocked_xpm" == id) {
-        return CreatePanelIconBundle(sz, "cc_timelocked_xpm", {cc_timelocked_xpm, cc_timelocked_xpm});
+        // The grey (0x88) around the clock is a little darker than this box, so it stays, but dim.
+        return CreatePanelIconBundle(sz, "cc_timelocked_xpm", {cc_timelocked_xpm, cc_timelocked_xpm}, IconArt::Lines, 0x99);
     } else if ("xlART_cc_left_xpm" == id) {
         return CreatePanelIconBundle(sz, "cc_left_xpm", {cc_left_xpm, cc_left_xpm});
     } else if ("xlART_cc_right_xpm" == id) {

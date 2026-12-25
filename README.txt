@@ -135,6 +135,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or left at the old size when the screen scaling is above 100% or changes
     -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
                                  Block and Sphere model icons, are readable and have no white box
+    -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
     -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
     -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller
                                  columns follow the screen scaling, also after moving xLights to
