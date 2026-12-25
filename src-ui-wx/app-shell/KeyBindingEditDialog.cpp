@@ -9,548 +9,494 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*InternalHeaders(KeyBindingEditDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-#include <wx/headercol.h>
-#include <wx/propgrid/propgrid.h>
-#include <wx/propgrid/advprops.h>
+#include "KeyBindingEditDialog.h"
+
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/display.h>
+#include <wx/intl.h>
+#include <wx/listctrl.h>
+#include <wx/settings.h>
+#include <wx/sizer.h>
+#include <wx/srchctrl.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
 
 #include <algorithm>
 
-#include "KeyBindingEditDialog.h"
-#include "KeyBindings.h"
 #include "effects/EffectManager.h"
 #include "effects/RenderableEffect.h"
 #include "xLightsMain.h"
-#include "shared/utils/xlPropertyGrid.h"
+#include "shared/utils/wxUtilities.h"
 
-//(*IdInit(KeyBindingEditDialog)
-const long KeyBindingEditDialog::ID_STATICTEXT1 = wxNewId();
-const long KeyBindingEditDialog::ID_CHOICE1 = wxNewId();
-const long KeyBindingEditDialog::ID_LISTCTRL1 = wxNewId();
-const long KeyBindingEditDialog::ID_PANEL1 = wxNewId();
-const long KeyBindingEditDialog::ID_BUTTON1 = wxNewId();
-const long KeyBindingEditDialog::ID_BUTTON3 = wxNewId();
-const long KeyBindingEditDialog::ID_BUTTON2 = wxNewId();
-const long KeyBindingEditDialog::ID_BUTTON_SAVE = wxNewId();
-const long KeyBindingEditDialog::ID_BUTTON_CANCEL = wxNewId();
-//*)
+namespace {
+    enum Column { COL_ACTION, COL_SHORTCUT, COL_WHERE };
 
-BEGIN_EVENT_TABLE(KeyBindingEditDialog,wxDialog)
-	//(*EventTable(KeyBindingEditDialog)
-	//*)
-END_EVENT_TABLE()
+    // The effect, preset and setting shortcuts are made by the user; the others are xLights commands, which can only lose their key.
+    bool IsUserMade(const KeyBinding& b) {
+        return b.GetType() == "EFFECT" || b.GetType() == "PRESET" || b.GetType() == "APPLYSETTING";
+    }
 
-KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* keyBindings, EffectManager* effectManager, wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	_xLights = parent;
-	_keyBindings = keyBindings;
-	_effectManager = effectManager;
+    wxString ActionText(const KeyBinding& b) {
+        if (b.GetType() == "EFFECT") {
+            const wxString effect = _("Insert effect: ") + FromUTF8(b.GetEffectName());
+            return b.GetEffectString().empty() ? effect : effect + " (" + FromUTF8(b.GetEffectString()) + ")";
+        }
+        if (b.GetType() == "PRESET") {
+            return _("Insert preset: ") + FromUTF8(b.GetEffectName());
+        }
+        if (b.GetType() == "APPLYSETTING") {
+            return _("Apply setting: ") + FromUTF8(b.GetEffectString());
+        }
+        wxString tip = b.GetTip();
+        if (tip.EndsWith(".")) {
+            tip.RemoveLast();
+        }
+        return tip.empty() ? wxString(b.GetType()) : tip;
+    }
 
-	//(*Initialize(KeyBindingEditDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer4;
-	wxFlexGridSizer* FlexGridSizer5;
+    wxString WhereText(const KeyBinding& b) {
+        switch (b.GetScope()) {
+        case KBSCOPE::Setup:
+            return _("Controllers");
+        case KBSCOPE::Layout:
+            return _("Layout");
+        case KBSCOPE::Sequence:
+            return _("Sequencer");
+        default:
+            return _("Any tab");
+        }
+    }
 
-	Create(parent, id, _("Edit Keybindings"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(1);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer4->AddGrowableCol(1);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Scope:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer4->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Choice_Scope = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	FlexGridSizer4->Add(Choice_Scope, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	ListCtrl_Bindings = new wxListCtrl(this, ID_LISTCTRL1, wxDefaultPosition, wxDefaultSize, wxLC_REPORT|wxLC_SINGLE_SEL, wxDefaultValidator, _T("ID_LISTCTRL1"));
-	FlexGridSizer1->Add(ListCtrl_Bindings, 1, wxALL|wxEXPAND, 2);
-	Panel_Properties = new wxPanel(this, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-	FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer3->AddGrowableCol(0);
-	FlexGridSizer3->AddGrowableRow(0);
-	Panel_Properties->SetSizer(FlexGridSizer3);
-	FlexGridSizer3->Fit(Panel_Properties);
-	FlexGridSizer3->SetSizeHints(Panel_Properties);
-	FlexGridSizer1->Add(Panel_Properties, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer5 = new wxFlexGridSizer(0, 5, 0, 0);
-	Button_AddEffect = new wxButton(this, ID_BUTTON1, _("Add Effect"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer5->Add(Button_AddEffect, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonAddPreset = new wxButton(this, ID_BUTTON3, _("Add Preset"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-	FlexGridSizer5->Add(ButtonAddPreset, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonAddApplySetting = new wxButton(this, ID_BUTTON2, _("Add Apply Setting"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer5->Add(ButtonAddApplySetting, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonSave = new wxButton(this, ID_BUTTON_SAVE, _("Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SAVE"));
-	FlexGridSizer5->Add(ButtonSave, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Close = new wxButton(this, ID_BUTTON_CANCEL, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CANCEL"));
-	FlexGridSizer5->Add(Button_Close, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer5, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    // In the order of Choice_Scope, whose first entry shows everything.
+    constexpr KBSCOPE SCOPES[] = { KBSCOPE::Sequence, KBSCOPE::Layout, KBSCOPE::All };
+}
 
-	Connect(ID_CHOICE1,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&KeyBindingEditDialog::OnChoice_ScopeSelect);
-	Connect(ID_LISTCTRL1,wxEVT_COMMAND_LIST_DELETE_ITEM,(wxObjectEventFunction)&KeyBindingEditDialog::OnListCtrl_BindingsDeleteItem);
-	Connect(ID_LISTCTRL1,wxEVT_COMMAND_LIST_ITEM_SELECTED,(wxObjectEventFunction)&KeyBindingEditDialog::OnListCtrl_BindingsItemSelect);
-	Connect(ID_LISTCTRL1,wxEVT_COMMAND_LIST_ITEM_FOCUSED,(wxObjectEventFunction)&KeyBindingEditDialog::OnListCtrl_BindingsItemFocused);
-	Connect(ID_LISTCTRL1,wxEVT_COMMAND_LIST_KEY_DOWN,(wxObjectEventFunction)&KeyBindingEditDialog::OnListCtrl_BindingsKeyDown);
-	Connect(ID_LISTCTRL1,wxEVT_LIST_COL_CLICK,(wxObjectEventFunction)&KeyBindingEditDialog::OnListCtrl_BindingsColClick);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&KeyBindingEditDialog::OnButton_AddEffectClick);
-	Connect(ID_BUTTON3,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&KeyBindingEditDialog::OnButtonAddPresetClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&KeyBindingEditDialog::OnButtonAddApplySettingClick);
-	Connect(ID_BUTTON_SAVE,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&KeyBindingEditDialog::OnButtonSaveClick);
-	Connect(ID_BUTTON_CANCEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&KeyBindingEditDialog::OnButton_CancelClick);
-	//*)
+KeyBindingEditDialog::KeyBindingEditDialog(xLightsFrame* parent, KeyBindingMap* keyBindings, EffectManager* effectManager, wxWindowID id, const wxPoint& pos, const wxSize& size) :
+    wxDialog(parent, id, _("Edit Key Bindings"), pos, size, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    _keyBindings(keyBindings), _edited(*keyBindings) {
+    const int gap = FromDIP(5);
+    const int margin = FromDIP(12);
 
-	Panel_Properties->SetMinSize(wxSize(500, -1));
-	Layout();
-
-	//Choice_Scope->AppendString("Controller");
-	Choice_Scope->AppendString("Layout");
-	Choice_Scope->AppendString("Sequencer");
-	Choice_Scope->AppendString("All tabs");
-
-	Choice_Scope->SetStringSelection("Sequencer");
-
-	ListCtrl_Bindings->AppendColumn("Type");
-	ListCtrl_Bindings->AppendColumn("Key", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
+    SearchCtrl = new wxSearchCtrl(this, wxID_ANY);
+    SearchCtrl->SetDescriptiveText(_("Search actions and keys"));
 #ifdef __WXOSX__
-    ListCtrl_Bindings->AppendColumn("Command \u2318", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("Option \u2325", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("Shift \u21E7", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("Control \u2303", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-#else
-    ListCtrl_Bindings->AppendColumn("Control", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("Alt", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("Shift", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
-    ListCtrl_Bindings->AppendColumn("macOS Ctrl", wxLIST_FORMAT_CENTRE, wxLIST_AUTOSIZE_USEHEADER);
+    SearchCtrl->ShowCancelButton(true); // the Mac hides it by itself while there is no text
 #endif
-    ListCtrl_Bindings->AppendColumn("Details");
+    auto* scopeLabel = new wxStaticText(this, wxID_ANY, _("Show:"));
+    Choice_Scope = new wxChoice(this, wxID_ANY);
+    Choice_Scope->Append(_("All shortcuts"));
+    Choice_Scope->Append(_("Sequencer tab"));
+    Choice_Scope->Append(_("Layout tab"));
+    Choice_Scope->Append(_("Any tab"));
+    Choice_Scope->SetSelection(0);
+
+    CreateList();
+
+    Button_AddEffect = new wxButton(this, wxID_ANY, _("Add Effect"));
+    Button_AddEffect->SetToolTip(_("Add a shortcut that inserts an effect"));
+    ButtonAddPreset = new wxButton(this, wxID_ANY, _("Add Preset"));
+    ButtonAddPreset->SetToolTip(_("Add a shortcut that inserts an effect preset"));
+    ButtonAddApplySetting = new wxButton(this, wxID_ANY, _("Add Effect Setting"));
+    ButtonAddApplySetting->SetToolTip(_("Add a shortcut that changes a setting of the selected effects"));
+    Button_Remove = new wxButton(this, wxID_ANY, _("Clear Shortcut")); // the longer of its two names
+    Button_Remove->SetMinSize(Button_Remove->GetBestSize());
+
+    StaticText_Action = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+    StaticText_Action->SetFont(StaticText_Action->GetFont().Bold());
+
+    auto* form = new wxFlexGridSizer(2, gap, FromDIP(10));
+    form->AddGrowableCol(1);
+    auto newLabel = [this](const wxString& text) {
+#ifdef __WXOSX__
+        return new wxStaticText(this, wxID_ANY, text + ":");
+#else
+        return new wxStaticText(this, wxID_ANY, text);
+#endif
+    };
+    auto addLabel = [form](wxStaticText* label) {
+#ifdef __WXOSX__
+        form->Add(label, 0, wxALIGN_RIGHT | wxALIGN_CENTER_VERTICAL);
+#else
+        form->Add(label, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
+#endif
+    };
+
+    addLabel(newLabel(_("Shortcut")));
+#ifdef __WXOSX__
+    CheckBox_RawControl = new wxCheckBox(this, wxID_ANY, L"Control \u2303");
+    CheckBox_Alt = new wxCheckBox(this, wxID_ANY, L"Option \u2325");
+    CheckBox_Shift = new wxCheckBox(this, wxID_ANY, L"Shift \u21E7");
+    CheckBox_Control = new wxCheckBox(this, wxID_ANY, L"Command \u2318");
+    wxCheckBox* const modifiers[] = { CheckBox_RawControl, CheckBox_Alt, CheckBox_Shift, CheckBox_Control };
+#else
+    CheckBox_Control = new wxCheckBox(this, wxID_ANY, _("Ctrl"));
+    CheckBox_RawControl = new wxCheckBox(this, wxID_ANY, _("Ctrl (Control on a Mac)"));
+    CheckBox_Alt = new wxCheckBox(this, wxID_ANY, _("Alt"));
+    CheckBox_Shift = new wxCheckBox(this, wxID_ANY, _("Shift"));
+    wxCheckBox* const modifiers[] = { CheckBox_Control, CheckBox_RawControl, CheckBox_Alt, CheckBox_Shift };
+#endif
+    Choice_Key = new wxChoice(this, wxID_ANY);
+    Choice_Key->Append(_("No key"));
+    for (const auto& it : KeyBinding::GetPossibleKeys()) {
+        Choice_Key->Append(KeyBinding::KeyName(it));
+    }
+    auto* shortcut = new wxBoxSizer(wxHORIZONTAL);
+    for (auto* box : modifiers) {
+        shortcut->Add(box, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+        box->Bind(wxEVT_CHECKBOX, &KeyBindingEditDialog::OnShortcutChanged, this);
+    }
+    shortcut->Add(Choice_Key, 0, wxALIGN_CENTER_VERTICAL);
+    form->Add(shortcut);
+
+    StaticText_Preset = newLabel(_("Preset"));
+    addLabel(StaticText_Preset);
+    Choice_Preset = new wxChoice(this, wxID_ANY);
+    for (const auto& it : parent->GetPresets()) {
+        Choice_Preset->Append(FromUTF8(it));
+    }
+    Choice_Preset->SetMinSize(wxSize(FromDIP(200), -1));
+    form->Add(Choice_Preset, 0, wxEXPAND);
+    StaticText_Effect = newLabel(_("Effect"));
+    addLabel(StaticText_Effect);
+    Choice_Effect = new wxChoice(this, wxID_ANY);
+    for (const auto& it : *effectManager) {
+        Choice_Effect->Append(it->Name());
+    }
+    form->Add(Choice_Effect);
+    StaticText_Settings = newLabel(_("Settings"));
+    addLabel(StaticText_Settings);
+    TextCtrl_Settings = new wxTextCtrl(this, wxID_ANY);
+    TextCtrl_Settings->SetHint("T_TEXTCTRL_Fadein=1.00,T_TEXTCTRL_Fadeout=1.00");
+    form->Add(TextCtrl_Settings, 0, wxEXPAND);
+
+    // Room for the largest form, so the list keeps its size from one shortcut to the next.
+    form->Show(StaticText_Preset, false);
+    form->Show(Choice_Preset, false);
+    form->SetMinSize(wxSize(-1, form->CalcMin().y));
+
+    StaticText_Problem = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+    StaticText_Problem->SetForegroundColour(RedOrLightRed());
+
+    auto* filter = new wxBoxSizer(wxHORIZONTAL);
+    filter->Add(SearchCtrl, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    filter->Add(scopeLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    filter->Add(Choice_Scope, 0, wxALIGN_CENTER_VERTICAL);
+    auto* listButtons = new wxBoxSizer(wxHORIZONTAL);
+    listButtons->Add(Button_AddEffect, 0, wxRIGHT, gap);
+    listButtons->Add(ButtonAddPreset, 0, wxRIGHT, gap);
+    listButtons->Add(ButtonAddApplySetting, 0, wxRIGHT, margin);
+    listButtons->AddStretchSpacer();
+    listButtons->Add(Button_Remove);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(filter, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(ListCtrl_Bindings, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(listButtons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(StaticText_Action, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->AddSpacer(gap);
+    sizer->Add(form, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
+    sizer->Add(StaticText_Problem, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    if (auto* buttons = CreateSeparatedButtonSizer(wxOK | wxCANCEL)) {
+        sizer->Add(buttons, 0, wxEXPAND | wxALL, margin);
+    }
+    if (auto* save = FindWindow(wxID_OK)) {
+        save->SetLabel(_("Save"));
+    }
+
+    SearchCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { LoadList(); });
+    SearchCtrl->Bind(wxEVT_SEARCH_CANCEL, [this](wxCommandEvent&) { SearchCtrl->Clear(); });
+    Choice_Scope->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { LoadList(); });
+    Button_AddEffect->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        AddKey(KeyBinding(std::string(), false, "On", "", "2020.15", false, false, false));
+    });
+    ButtonAddPreset->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        AddKey(KeyBinding(false, std::string(), std::string(), false, false, false, false));
+    });
+    ButtonAddApplySetting->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        AddKey(KeyBinding(false, std::string(), std::string(), "2020.15", false, false, false, false));
+    });
+    Button_Remove->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { RemoveSelected(); });
+    Choice_Key->Bind(wxEVT_CHOICE, &KeyBindingEditDialog::OnShortcutChanged, this);
+    Choice_Effect->Bind(wxEVT_CHOICE, &KeyBindingEditDialog::OnShortcutChanged, this);
+    Choice_Preset->Bind(wxEVT_CHOICE, &KeyBindingEditDialog::OnShortcutChanged, this);
+    TextCtrl_Settings->Bind(wxEVT_TEXT, &KeyBindingEditDialog::OnShortcutChanged, this);
+    Bind(wxEVT_BUTTON, &KeyBindingEditDialog::OnButtonSaveClick, this, wxID_OK);
 
     LoadList();
 
-    ListCtrl_Bindings->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    ListCtrl_Bindings->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
-    ListCtrl_Bindings->SetColumnWidth(6, wxCOL_WIDTH_AUTOSIZE);
-
-	_propertyGrid = new xlPropertyGrid(Panel_Properties, wxID_ANY, wxDefaultPosition, wxDefaultSize,
-		// Here are just some of the supported window styles
-		//wxPG_AUTO_SORT | // Automatic sorting after items added
-		wxPG_SPLITTER_AUTO_CENTER | // Automatically center splitter until user manually adjusts it
-		// Default style
-		wxPG_DEFAULT_STYLE);
-	_propertyGrid->SetExtraStyle(wxWS_EX_PROCESS_IDLE | wxPG_EX_HELP_AS_TOOLTIPS);
-	FlexGridSizer3->Add(_propertyGrid, 1, wxALL | wxEXPAND, 5);
-	_propertyGrid->Connect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&KeyBindingEditDialog::OnControllerPropertyGridChange, 0, this);
-    _propertyGrid->SetValidationFailureBehavior(wxPGVFBFlags::MarkCell | wxPGVFBFlags::Beep);
-
-	// Constrain dialog size to fit within the display's client area
-	int targetWidth = 1200;
-	int targetHeight = 700;
-	int d = wxDisplay::GetFromWindow(this);
-	if (d < 0) d = 0;
-	wxDisplay display(d);
-	if (display.IsOk()) {
-		wxRect displayRect = display.GetClientArea();
-		// Leave some margin (50 pixels) around the edges
-		int maxWidth = displayRect.GetWidth() - 100;
-		int maxHeight = displayRect.GetHeight() - 100;
-		if (targetWidth > maxWidth) targetWidth = maxWidth;
-		if (targetHeight > maxHeight) targetHeight = maxHeight;
-	}
-	SetSize(targetWidth, targetHeight);
+    SetSizerAndFit(sizer);
+    wxSize start = FromDIP(wxSize(760, 640));
+    start.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(start);
+    CentreOnParent();
+    SearchCtrl->SetFocus();
 }
 
-int KeyBindingEditDialog::GetSelectedKeyBindingIndex() const {
+void KeyBindingEditDialog::CreateList() {
+    ListCtrl_Bindings = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(480, 120)), wxLC_REPORT | wxLC_SINGLE_SEL);
+    ListCtrl_Bindings->AppendColumn(_("Action"), wxLIST_FORMAT_LEFT, FromDIP(240));
+    ListCtrl_Bindings->AppendColumn(_("Shortcut"), wxLIST_FORMAT_LEFT, FromDIP(170));
+    ListCtrl_Bindings->AppendColumn(_("Works In"), wxLIST_FORMAT_LEFT, FromDIP(90));
 
-    return ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+    ListCtrl_Bindings->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        SizeColumns();
+        event.Skip();
+    });
+    ListCtrl_Bindings->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent&) { ShowSelected(); });
+    // Also sent when another row is about to be selected, so look only once that is done.
+    ListCtrl_Bindings->Bind(wxEVT_LIST_ITEM_DESELECTED, [this](wxListEvent&) { CallAfter(&KeyBindingEditDialog::ShowSelected); });
+    ListCtrl_Bindings->Bind(wxEVT_LIST_ITEM_ACTIVATED, [this](wxListEvent&) { Choice_Key->SetFocus(); });
+    ListCtrl_Bindings->Bind(wxEVT_LIST_KEY_DOWN, &KeyBindingEditDialog::OnListCtrl_BindingsKeyDown, this);
+    ListCtrl_Bindings->Bind(wxEVT_LIST_COL_CLICK, &KeyBindingEditDialog::OnListCtrl_BindingsColClick, this);
 }
 
-void KeyBindingEditDialog::SetKeyBindingProperties() {
+void KeyBindingEditDialog::SizeColumns() {
+    const int others = ListCtrl_Bindings->GetColumnWidth(COL_SHORTCUT) + ListCtrl_Bindings->GetColumnWidth(COL_WHERE);
+    const int scrollBar = wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this);
+    const int width = ListCtrl_Bindings->GetSize().x - others - scrollBar - FromDIP(6);
+    ListCtrl_Bindings->SetColumnWidth(COL_ACTION, std::max(width, FromDIP(150)));
+}
 
-	int index = GetSelectedKeyBindingIndex();
+KeyBinding* KeyBindingEditDialog::GetSelectedKeyBinding() {
+    const long row = ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+    return row < 0 ? nullptr : &_edited.GetBinding((int)ListCtrl_Bindings->GetItemData(row));
+}
 
-    _propertyGrid->Freeze();
+void KeyBindingEditDialog::LoadList() {
+#ifndef __WXOSX__
+    SearchCtrl->ShowCancelButton(!SearchCtrl->IsEmpty());
+#endif
+    const KeyBinding* selected = GetSelectedKeyBinding();
+    const int selectedId = selected == nullptr ? -1 : selected->GetId();
 
-    // save property grid location
-    auto save = _propertyGrid->SaveEditableState();
-    wxString selProp = "";
-    if (_propertyGrid->GetSelection() != nullptr) {
-        selProp = _propertyGrid->GetSelection()->GetName();
+    struct Row {
+        wxString text[3];
+        int id;
+    };
+    std::vector<Row> rows;
+    const wxString search = SearchCtrl->GetValue().Trim().Trim(false).Lower();
+    const int scope = Choice_Scope->GetSelection();
+    for (const auto& it : _edited.GetBindings()) {
+        if (it.InScope(KBSCOPE::Invalid) || (scope > 0 && !it.InScope(SCOPES[scope - 1]))) {
+            continue;
+        }
+        Row row{ { ActionText(it), it.ShortcutText(), WhereText(it) }, it.GetId() };
+        if (!search.empty() && !(row.text[COL_ACTION] + "\n" + row.text[COL_SHORTCUT] + "\n" + it.GetType()).Lower().Contains(search)) {
+            continue;
+        }
+        rows.push_back(row);
     }
+    std::stable_sort(rows.begin(), rows.end(), [this](const Row& a, const Row& b) {
+        const wxString& ta = a.text[_sortColumn];
+        const wxString& tb = b.text[_sortColumn];
+        if (ta.empty() != tb.empty()) {
+            return tb.empty(); // actions without a shortcut always come last
+        }
+        const int order = ta.CmpNoCase(tb);
+        return _sortAscending ? order < 0 : order > 0;
+    });
 
-    _propertyGrid->Clear();
-
-	if (index < 0) {
-		_propertyGrid->Thaw();
-		return;
-	}
-
-	int id = (int)ListCtrl_Bindings->GetItemData(index);
-
-	if (id < 0) {
-		_propertyGrid->Thaw();
-		return;
-	}
-
-	KeyBinding& b = _keyBindings->GetBinding(id);
-
-	wxPGProperty* p = _propertyGrid->Append(new wxStringProperty("Type", "KBType", b.GetType()));
-	p->ChangeFlag(wxPGFlags::ReadOnly, true);
-	p->SetHelpString(b.GetTip());
-
-	int k = b.GetKey();
-	if (k >= 65 && k <= 90) k += 32;
-
-	wxPGChoices choices;
-	int val = 0;
-	choices.Add("");
-	for (const auto& it : KeyBinding::GetPossibleKeys()) {
-		if (it == k) val = choices.GetCount();
-		choices.Add(KeyBinding::EncodeKey(it, false));
-	}
-	_propertyGrid->Append(new wxEnumProperty("Key", "KBKey", choices, val));
-
-	p = _propertyGrid->Append(new wxBoolProperty("Control", "KBControl", b.RequiresControl()));
-	p->SetEditor("CheckBox");
-
-	p = _propertyGrid->Append(new wxBoolProperty("Alt", "KBAlt", b.RequiresAlt()));
-	p->SetEditor("CheckBox");
-
-	p = _propertyGrid->Append(new wxBoolProperty("Shift", "KBShift", b.RequiresShift()));
-	p->SetEditor("CheckBox");
-
-    p = _propertyGrid->Append(new wxBoolProperty("RawControl", "KBRawControl", b.RequiresRawControl()));
-    p->SetEditor("CheckBox");
-
-	if (b.GetType() == "EFFECT")
-	{
-		wxPGChoices effchoices;
-		val = 0;
-		effchoices.Add("");
-		for (const auto& it : *_effectManager) {
-			if (it->Name() == b.GetEffectName()) val = effchoices.GetCount();
-			effchoices.Add(it->Name());
-		}
-
-		_propertyGrid->Append(new wxEnumProperty("Effect", "KBEffect", effchoices, val));
-	}
-
-	if (b.GetType() == "EFFECT" || b.GetType() == "APPLYSETTING")
-	{
-		_propertyGrid->Append(new wxStringProperty("Effect Setting", "KBEffectSetting", b.GetEffectString()));
-	}
-
-	if (b.GetType() == "PRESET")
-	{
-		wxPGChoices presetchoices;
-		val = 0;
-		presetchoices.Add("");
-		for (const auto& it : _xLights->GetPresets()) {
-			if (it == b.GetEffectName()) val = presetchoices.GetCount();
-			presetchoices.Add(it);
-		}
-		_propertyGrid->Append(new wxEnumProperty("Preset", "KBPreset", presetchoices, val));
-	}
-
-	// restore property grid location
-    _propertyGrid->RestoreEditableState(save);
-    if (selProp != "") {
-        auto p = _propertyGrid->GetPropertyByName(selProp);
-        if (p != nullptr) _propertyGrid->EnsureVisible(p);
+    ListCtrl_Bindings->Freeze();
+    ListCtrl_Bindings->DeleteAllItems();
+    for (const auto& row : rows) {
+        const long item = ListCtrl_Bindings->InsertItem(ListCtrl_Bindings->GetItemCount(), row.text[COL_ACTION]);
+        ListCtrl_Bindings->SetItemData(item, row.id);
     }
-
-    _propertyGrid->Thaw();
-
-    // This has to be done when the Property editor is not frozen ... as it is ignored if called when frozen
-    _propertyGrid->ExpandAll();
+    UpdateRows();
+    ListCtrl_Bindings->ShowSortIndicator(_sortColumn, _sortAscending);
+    ListCtrl_Bindings->Thaw();
+    SelectKey(selectedId);
 }
 
-void KeyBindingEditDialog::OnControllerPropertyGridChange(wxPropertyGridEvent& event) {
-
-	int index = GetSelectedKeyBindingIndex();
-	if (index < 0)
-	{
-		wxASSERT(false);
-		return;
-	}
-
-	int id = (int)ListCtrl_Bindings->GetItemData(index);
-	if (id < 0)
-	{
-		wxASSERT(false);
-		return;
-	}
-
-	KeyBinding& b = _keyBindings->GetBinding(id);
-
-	wxString name = event.GetPropertyName();
-
-	if (name == "KBKey") {
-		if (event.GetValue().GetLong() == 0) {
-			b.SetKey(WXK_NONE);
-		}
-		else
-		{
-			auto key = KeyBinding::GetPossibleKeys()[event.GetValue().GetLong() - 1];
-			b.SetKey(key);
-		}
-	}
-	else if (name == "KBControl") {
-		b.SetControl(event.GetValue().GetBool());
-	}
-    else if (name == "KBRawControl") {
-        b.SetRawControl(event.GetValue().GetBool());
+void KeyBindingEditDialog::UpdateRows() {
+    for (int i = 0; i < ListCtrl_Bindings->GetItemCount(); ++i) {
+        const KeyBinding& b = _edited.GetBinding((int)ListCtrl_Bindings->GetItemData(i));
+        const bool duplicate = b.GetKey() != WXK_NONE && _edited.IsDuplicateKey(b);
+        const wxString text[] = { ActionText(b), duplicate ? b.ShortcutText() + _(" (duplicate)") : b.ShortcutText(), WhereText(b) };
+        for (int col = COL_ACTION; col <= COL_WHERE; ++col) {
+            if (ListCtrl_Bindings->GetItemText(i, col) != text[col]) {
+                ListCtrl_Bindings->SetItem(i, col, text[col]);
+            }
+        }
+        if (duplicate) {
+            ListCtrl_Bindings->SetItemTextColour(i, RedOrLightRed());
+        } else if (ListCtrl_Bindings->GetItemTextColour(i) == RedOrLightRed()) {
+            ListCtrl_Bindings->SetItemTextColour(i, ListCtrl_Bindings->GetTextColour());
+        }
     }
-	else if (name == "KBAlt") {
-		b.SetAlt(event.GetValue().GetBool());
-	}
-	else if (name == "KBShift") {
-		b.SetShift(event.GetValue().GetBool());
-	}
-	else if (name == "KBEffect") {
-		if (event.GetValue().GetLong() == 0) {
-			b.SetEffectName("");
-		}
-		else {
-			int i = 1;
-			for (const auto& it : *_effectManager) {
-				if (i == event.GetValue().GetLong()) {
-					b.SetEffectName(it->Name());
-					break;
-				}
-				i++;
-			}
-		}
-	}
-	else if (name == "KBEffectSetting") {
-		b.SetEffectString(event.GetValue().GetString());
-	}
-	else if (name == "KBPreset")
-	{
-		if (event.GetValue().GetLong() == 0) {
-			b.SetEffectName("");
-		}
-		else {
-			int i = 1;
-			for (const auto& it : _xLights->GetPresets()) {
-				if (i == event.GetValue().GetLong()) {
-					b.SetEffectName(it);
-					break;
-				}
-				i++;
-			}
-		}
-	}
-
-	LoadList();
-	SelectKey(id);
-	SetKeyBindingProperties();
 }
 
-KeyBindingEditDialog::~KeyBindingEditDialog()
-{
-	// wxPropertyGrid commits any pending editor change from its own destructor
-	// (DoSelectProperty(nullptr) -> CommitChangesFromEditor), which fires
-	// wxEVT_PG_CHANGED. Without this disconnect that re-enters
-	// OnControllerPropertyGridChange after this dialog's members and sibling
-	// child widgets are already destroyed.
-	if (_propertyGrid != nullptr) {
-		_propertyGrid->Disconnect(wxEVT_PG_CHANGED, (wxObjectEventFunction)&KeyBindingEditDialog::OnControllerPropertyGridChange, 0, this);
-	}
-	//(*Destroy(KeyBindingEditDialog)
-	//*)
+void KeyBindingEditDialog::SelectKey(int id) {
+    long row = ListCtrl_Bindings->FindItem(-1, (wxUIntPtr)id);
+    if (row < 0 && ListCtrl_Bindings->GetItemCount() > 0) {
+        row = 0;
+    }
+    if (row >= 0) {
+        ListCtrl_Bindings->SetItemState(row, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+        ListCtrl_Bindings->EnsureVisible(row);
+    }
+    ShowSelected();
 }
 
-KBSCOPE EncodeScope(std::string scope)
-{
-	if (scope == "Controller") return KBSCOPE::Setup;
-	if (scope == "Layout") return KBSCOPE::Layout;
-	if (scope == "Sequencer") return KBSCOPE::Sequence;
-	return KBSCOPE::All;
+void KeyBindingEditDialog::ShowSelected() {
+    const KeyBinding* b = GetSelectedKeyBinding();
+    const std::string type = b == nullptr ? "" : b->GetType();
+
+    CheckBox_Control->SetValue(b != nullptr && b->RequiresControl());
+    CheckBox_RawControl->SetValue(b != nullptr && b->RequiresRawControl());
+    CheckBox_Alt->SetValue(b != nullptr && b->RequiresAlt());
+    CheckBox_Shift->SetValue(b != nullptr && b->RequiresShift());
+    int key = b == nullptr ? (int)WXK_NONE : (int)b->GetKey();
+    if (key >= 'A' && key <= 'Z') {
+        key += 'a' - 'A';
+    }
+    const auto& keys = KeyBinding::GetPossibleKeys();
+    const auto it = std::find(keys.begin(), keys.end(), (wxKeyCode)key);
+    if (it != keys.end()) {
+        Choice_Key->SetSelection(1 + (int)(it - keys.begin()));
+    } else {
+        Choice_Key->SetSelection(key == WXK_NONE ? 0 : wxNOT_FOUND);
+    }
+    for (wxWindow* w : { (wxWindow*)CheckBox_Control, (wxWindow*)CheckBox_RawControl, (wxWindow*)CheckBox_Alt, (wxWindow*)CheckBox_Shift, (wxWindow*)Choice_Key }) {
+        w->Enable(b != nullptr);
+    }
+#ifndef __WXOSX__
+    // Only differs from Ctrl on a Mac, but some default shortcuts have it, and a shared show folder can too.
+    CheckBox_RawControl->Show(b != nullptr && b->RequiresRawControl());
+#endif
+
+    if (type == "EFFECT" && !Choice_Effect->SetStringSelection(FromUTF8(b->GetEffectName()))) {
+        Choice_Effect->SetSelection(wxNOT_FOUND);
+    }
+    if (type == "PRESET") {
+        Choice_Preset->SetSelection(Choice_Preset->FindString(FromUTF8(b->GetEffectName()), true)); // presets can differ only in case
+    }
+    TextCtrl_Settings->ChangeValue(b == nullptr ? wxString() : FromUTF8(b->GetEffectString()));
+    StaticText_Effect->Show(type == "EFFECT");
+    Choice_Effect->Show(type == "EFFECT");
+    StaticText_Preset->Show(type == "PRESET");
+    Choice_Preset->Show(type == "PRESET");
+    StaticText_Settings->Show(type == "EFFECT" || type == "APPLYSETTING");
+    TextCtrl_Settings->Show(type == "EFFECT" || type == "APPLYSETTING");
+
+    ShowProblem(b);
+    Layout();
 }
 
-void KeyBindingEditDialog::LoadList()
-{
-	ListCtrl_Bindings->Freeze();
-	auto pos = ListCtrl_Bindings->GetScrollPos(wxVERTICAL);
-	ListCtrl_Bindings->DeleteAllItems();
-
-	std::vector<const KeyBinding*> bindings;
-	for (const auto& it : _keyBindings->GetBindings()) {
-		if (it.InScope(EncodeScope(Choice_Scope->GetStringSelection()))) {
-			bindings.push_back(&it);
-		}
-	}
-
-	if (_sortColumn == 0) {
-		std::stable_sort(bindings.begin(), bindings.end(), [this](const KeyBinding* a, const KeyBinding* b) {
-			return _sortAscending ? a->GetType() < b->GetType() : a->GetType() > b->GetType();
-		});
-	} else if (_sortColumn == 1) {
-		std::stable_sort(bindings.begin(), bindings.end(), [this](const KeyBinding* a, const KeyBinding* b) {
-			auto ka = KeyBinding::EncodeKey(a->GetKey(), a->RequiresShift());
-			auto kb = KeyBinding::EncodeKey(b->GetKey(), b->RequiresShift());
-			return _sortAscending ? ka < kb : ka > kb;
-		});
-	}
-
-	for (const auto* itp : bindings)
-	{
-		const auto& it = *itp;
-		auto item = ListCtrl_Bindings->InsertItem(ListCtrl_Bindings->GetItemCount(), it.GetType());
-		ListCtrl_Bindings->SetItem(item, 1, it.EncodeKey(it.GetKey(), it.RequiresShift()));
-		ListCtrl_Bindings->SetItem(item, 2, it.RequiresControl() ? _("Y") : _(""));
-		ListCtrl_Bindings->SetItem(item, 3, it.RequiresAlt() ? _("Y") : _(""));
-		ListCtrl_Bindings->SetItem(item, 4, it.RequiresShift() ? _("Y") : _(""));
-        ListCtrl_Bindings->SetItem(item, 5, it.RequiresRawControl() ? _("Y") : _(""));
-		if (it.GetEffectName() != "" && it.GetEffectString() != "")
-		{
-			ListCtrl_Bindings->SetItem(item, 6, it.GetEffectName() + ":" + it.GetEffectString());
-		}
-		else if (it.GetEffectString() != "")
-		{
-			ListCtrl_Bindings->SetItem(item, 6, it.GetEffectString());
-		}
-		else if (it.GetEffectName() != "")
-		{
-			ListCtrl_Bindings->SetItem(item, 6, it.GetEffectName());
-		}
-		ListCtrl_Bindings->SetItemData(item, it.GetId());
-		if (it.GetKey() != WXK_NONE && _keyBindings->IsDuplicateKey(it))
-		{
-			ListCtrl_Bindings->SetItemTextColour(item, *wxRED);
-		}
-	}
-	ListCtrl_Bindings->Thaw();
-	ListCtrl_Bindings->SetScrollPos(wxVERTICAL, pos);
-	ListCtrl_Bindings->Refresh();
+void KeyBindingEditDialog::ShowProblem(const KeyBinding* binding) {
+    wxString problem;
+    if (binding != nullptr) {
+        if (binding->GetKey() != WXK_NONE) {
+            const auto& all = _edited.GetBindings();
+            const auto other = std::find_if(all.begin(), all.end(), [binding](const KeyBinding& b) { return b.IsDuplicateKey(*binding); });
+            if (other != all.end()) {
+                problem = wxString::Format(_("Only one can work: this shortcut is also set for \"%s\"."), ActionText(*other));
+            }
+        }
+        if (binding->GetType() == "PRESET" && Choice_Preset->IsEmpty()) {
+            problem = _("There are no effect presets yet. Save one in the Effect Presets panel of the sequencer first.");
+        } else if (binding->GetType() == "PRESET" && Choice_Preset->GetSelection() == wxNOT_FOUND) {
+            problem = _("Choose a preset, or this shortcut does nothing.");
+        } else if (binding->GetType() == "APPLYSETTING" && binding->GetEffectString().empty()) {
+            problem = _("Enter at least one setting, or this shortcut is not kept.");
+        }
+    }
+    if (binding != nullptr) {
+        StaticText_Action->SetLabelText(ActionText(*binding));
+    } else {
+        StaticText_Action->SetLabelText(ListCtrl_Bindings->GetItemCount() == 0 ? _("Nothing matches your search") : _("Choose an action to change its shortcut"));
+    }
+    StaticText_Problem->SetLabelText(problem);
+    const bool userMade = binding != nullptr && IsUserMade(*binding);
+    Button_Remove->SetLabel(userMade ? _("Remove") : _("Clear Shortcut"));
+    Button_Remove->Enable(userMade || (binding != nullptr && binding->GetKey() != WXK_NONE));
 }
 
-void KeyBindingEditDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-	EndDialog(wxID_CLOSE);
+void KeyBindingEditDialog::AddKey(const KeyBinding& binding) {
+    const int id = _edited.AddKey(binding);
+    SearchCtrl->ChangeValue(wxEmptyString);
+    Choice_Scope->SetSelection(0);
+    LoadList();
+    SelectKey(id);
+    Choice_Key->SetFocus();
 }
 
-void KeyBindingEditDialog::OnChoice_ScopeSelect(wxCommandEvent& event)
-{
-	LoadList();
-	SetKeyBindingProperties();
+void KeyBindingEditDialog::RemoveSelected() {
+    KeyBinding* b = GetSelectedKeyBinding();
+    if (b == nullptr) {
+        return;
+    }
+    if (IsUserMade(*b)) {
+        const long row = ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
+        _edited.DeleteKey(b->GetId());
+        ListCtrl_Bindings->DeleteItem(row);
+        UpdateRows();
+        const int count = ListCtrl_Bindings->GetItemCount();
+        SelectKey(count == 0 ? -1 : (int)ListCtrl_Bindings->GetItemData(std::min(row, (long)count - 1)));
+    } else {
+        b->SetKey("");
+        b->SetShift(false);
+        b->SetAlt(false);
+        b->SetControl(false);
+        b->SetRawControl(false);
+        UpdateRows();
+        ShowSelected();
+    }
 }
 
-void KeyBindingEditDialog::OnListCtrl_BindingsColClick(wxListEvent& event)
-{
-	int col = event.GetColumn();
-	if (col != 0 && col != 1) return; // only Type and Key are sortable
-
-	if (_sortColumn == col) {
-		_sortAscending = !_sortAscending;
-	} else {
-		_sortColumn = col;
-		_sortAscending = true;
-	}
-	LoadList();
+void KeyBindingEditDialog::OnShortcutChanged(wxCommandEvent& event) {
+    KeyBinding* b = GetSelectedKeyBinding();
+    if (b == nullptr) {
+        return;
+    }
+    const int key = Choice_Key->GetSelection();
+    if (key == 0) {
+        b->SetKey(WXK_NONE);
+    } else if (key != wxNOT_FOUND) {
+        b->SetKey(KeyBinding::GetPossibleKeys()[key - 1]);
+    }
+    if (KeyBinding::IsShiftedKey(b->GetKey())) {
+        CheckBox_Shift->SetValue(true); // such a key can't be typed without it
+    }
+    b->SetControl(CheckBox_Control->GetValue());
+    b->SetRawControl(CheckBox_RawControl->GetValue());
+    b->SetAlt(CheckBox_Alt->GetValue());
+    b->SetShift(CheckBox_Shift->GetValue());
+    if (b->GetType() == "EFFECT" && Choice_Effect->GetSelection() != wxNOT_FOUND) {
+        b->SetEffectName(ToUTF8(Choice_Effect->GetStringSelection()));
+    }
+    if (b->GetType() == "PRESET" && Choice_Preset->GetSelection() != wxNOT_FOUND) {
+        b->SetEffectName(ToUTF8(Choice_Preset->GetStringSelection()));
+    }
+    if (b->GetType() == "EFFECT" || b->GetType() == "APPLYSETTING") {
+        b->SetEffectString(ToUTF8(TextCtrl_Settings->GetValue()));
+    }
+    UpdateRows();
+    ShowProblem(b);
 }
 
-void KeyBindingEditDialog::OnListCtrl_BindingsItemFocused(wxListEvent& event)
-{
-	SetKeyBindingProperties();
+void KeyBindingEditDialog::OnListCtrl_BindingsColClick(wxListEvent& event) {
+    if (event.GetColumn() < 0) {
+        return;
+    }
+    _sortAscending = _sortColumn != event.GetColumn() || !_sortAscending;
+    _sortColumn = event.GetColumn();
+    LoadList();
 }
 
-void KeyBindingEditDialog::OnListCtrl_BindingsItemSelect(wxListEvent& event)
-{
-	SetKeyBindingProperties();
+void KeyBindingEditDialog::OnListCtrl_BindingsKeyDown(wxListEvent& event) {
+    // The main delete key of a Mac keyboard is a backspace.
+    if (event.GetKeyCode() == WXK_DELETE || event.GetKeyCode() == WXK_BACK) {
+        RemoveSelected();
+    } else {
+        event.Skip();
+    }
 }
 
-void KeyBindingEditDialog::OnListCtrl_BindingsKeyDown(wxListEvent& event)
-{
-	if (event.GetKeyCode() == WXK_DELETE)
-	{
-		int index = GetSelectedKeyBindingIndex();
-		if (index >= 0) {
-			int id = (int)ListCtrl_Bindings->GetItemData(index);
-			if (id >= 0) {
-				KeyBinding& b = _keyBindings->GetBinding(id);
-				if (b.GetType() == "EFFECT" || b.GetType() == "PRESET" || b.GetType() == "APPLYSETTING")
-				{
-					_keyBindings->DeleteKey(id);
-				}
-				else
-				{
-					b.SetKey("");
-					b.SetShift(false);
-					b.SetAlt(false);
-					b.SetControl(false);
-                    b.SetRawControl(false);
-				}
-				LoadList();
-			}
-		}
-	}
-}
-
-void KeyBindingEditDialog::OnListCtrl_BindingsDeleteItem(wxListEvent& event)
-{
-}
-
-void KeyBindingEditDialog::SelectKey(int id)
-{
-	// unselect everything
-	int item = ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-	while (item >= 0) {
-		ListCtrl_Bindings->SetItemState(item, 0, wxLIST_STATE_SELECTED);
-		item = ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED);
-	}
-
-	// remove the focus from all items
-	item = ListCtrl_Bindings->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_FOCUSED);
-	if (item >= 0) {
-		ListCtrl_Bindings->SetItemState(item, 0, wxLIST_STATE_FOCUSED);
-	}
-
-	for (int i = 0; i < ListCtrl_Bindings->GetItemCount(); i++) {
-		auto iid = ListCtrl_Bindings->GetItemData(i);
-
-		if (iid == (wxUIntPtr)id) {
-			ListCtrl_Bindings->SetItemState(i, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
-			ListCtrl_Bindings->EnsureVisible(i);
-			break;
-		}
-	}
-}
-
-void KeyBindingEditDialog::OnButton_AddEffectClick(wxCommandEvent& event)
-{
-	int id = _keyBindings->AddKey(KeyBinding(_(""), false, _("On"), _(""), _("2020.15"), false, false, false));
-	LoadList();
-	SelectKey(id);
-	SetKeyBindingProperties();
-}
-
-void KeyBindingEditDialog::OnButtonAddApplySettingClick(wxCommandEvent& event)
-{
-	int id = _keyBindings->AddKey(KeyBinding(false, _(""), _(""), _("2020.15"), false, false, false, false));
-	LoadList();
-	SelectKey(id);
-	SetKeyBindingProperties();
-}
-
-void KeyBindingEditDialog::OnButtonAddPresetClick(wxCommandEvent& event)
-{
-	std::string empty;
-	int id = _keyBindings->AddKey(KeyBinding(false, _(""), _(""), false, false, false, false));
-	LoadList();
-	SelectKey(id);
-	SetKeyBindingProperties();
-}
-
-void KeyBindingEditDialog::OnButtonSaveClick(wxCommandEvent& event)
-{
+void KeyBindingEditDialog::OnButtonSaveClick(wxCommandEvent& event) {
+    *_keyBindings = _edited;
     _keyBindings->Save();
+    EndModal(wxID_OK);
 }

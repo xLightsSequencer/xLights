@@ -393,6 +393,7 @@ const wxWindowID xLightsFrame::ID_MNU_SUPERQUIET = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_SILENT = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_EFFECTS = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_FROM_ORIGINAL = wxNewId();
+const wxWindowID xLightsFrame::ID_MNU_FIND_COMMAND = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_TOD = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_MANUAL = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_ZOOM = wxNewId();
@@ -560,6 +561,58 @@ EVT_COMMAND(wxID_ANY, EVT_SET_EFFECT_DURATION, xLightsFrame::SetEffectDuration)
 EVT_SYS_COLOUR_CHANGED(xLightsFrame::OnSysColourChanged)
 END_EVENT_TABLE()
 
+namespace {
+// The disabled pictures of another bundle for a dark toolbar: see-through, so they fade into whatever is behind them.
+class DarkDisabledBundleImpl : public wxBitmapBundleImpl {
+public:
+    explicit DarkDisabledBundleImpl(const wxBitmapBundle& source) :
+        _source(source) {}
+
+    wxSize GetDefaultSize() const override { return _source.GetDefaultSize(); }
+    wxSize GetPreferredBitmapSizeAtScale(double scale) const override { return _source.GetPreferredBitmapSizeAtScale(scale); }
+
+    wxBitmap GetBitmap(const wxSize& size) override {
+        const wxBitmap bitmap = _source.GetBitmap(size);
+        wxImage image = bitmap.ConvertToImage().ConvertToDisabled();
+        if (!image.HasAlpha()) {
+            image.InitAlpha();
+        }
+        unsigned char* alpha = image.GetAlpha();
+        const size_t count = (size_t)image.GetWidth() * image.GetHeight();
+        for (size_t i = 0; i < count; ++i) {
+            alpha[i] = alpha[i] * 35 / 100;
+        }
+        return wxBitmap(image, wxBITMAP_SCREEN_DEPTH, bitmap.GetScaleFactor());
+    }
+
+private:
+    const wxBitmapBundle _source;
+};
+
+// By default wxAUI mixes disabled pictures with white. On a dark toolbar that makes them brighter than the enabled ones.
+class xlAuiToolBarArt : public wxAuiDefaultToolBarArt {
+public:
+    wxAuiToolBarArt* Clone() override { return new xlAuiToolBarArt(); }
+
+    void DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect) override {
+        // Not IsDarkMode(): it follows the suppress dark mode preference at once, the toolbars only after a restart.
+        if ((item.GetState() & wxAUI_BUTTON_STATE_DISABLED) && item.GetBitmapBundle().IsOk() &&
+            !item.GetDisabledBitmapBundle().IsOk() && wxSystemSettings::GetAppearance().IsDark()) {
+            wxAuiToolBarItem faded(item);
+            faded.SetDisabledBitmap(wxBitmapBundle::FromImpl(new DarkDisabledBundleImpl(item.GetBitmapBundle())));
+            wxAuiDefaultToolBarArt::DrawButton(dc, wnd, faded, rect);
+        } else {
+            wxAuiDefaultToolBarArt::DrawButton(dc, wnd, item, rect);
+        }
+    }
+};
+}
+
+xlAuiToolBar::xlAuiToolBar(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size, long style) :
+    wxAuiToolBar(parent, id, pos, size, style) {
+    SetArtProvider(new xlAuiToolBarArt());
+}
+
 // Rebuilds the Effects toolbar from _effectsToolbarLayout (Preferences >
 // Toolbars), showing only visible effects in the saved order. Called once at
 // startup (after loading the saved layout) and again any time the layout
@@ -612,6 +665,33 @@ void xLightsFrame::SetEffectsToolbarLayout(std::vector<std::pair<std::string, bo
 {
     _effectsToolbarLayout = std::move(layout);
     RebuildEffectsToolbar();
+}
+
+void xlAuiToolBar::ShowToolsFrom(size_t first, bool show)
+{
+    if (show ? _hiddenTools.empty() : m_items.size() <= first) {
+        return;
+    }
+    if (show) {
+        for (auto& item : _hiddenTools) {
+            if (wxWindow* window = item->GetWindow()) {
+                window->Show();
+                item->SetMinSize(window->GetEffectiveMinSize()); // the DPI may have changed meanwhile
+            }
+            m_items.Add(item.release());
+        }
+        _hiddenTools.clear();
+    } else {
+        while (m_items.size() > first) {
+            std::unique_ptr<wxAuiToolBarItem> item(m_items.Detach(first));
+            item->SetSizerItem(nullptr);
+            if (wxWindow* window = item->GetWindow()) {
+                window->Hide();
+            }
+            _hiddenTools.push_back(std::move(item));
+        }
+    }
+    Realize();
 }
 
 inline wxBitmapBundle GetToolbarBitmapBundle(const wxString& id)
@@ -916,23 +996,23 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     PlayToolBar->AddTool(ID_AUITOOLBAR_PLAY_NOW, _("Play"), GetToolbarBitmapBundle("xlART_PLAY"), wxNullBitmap, wxITEM_NORMAL, _("Play"), wxEmptyString, NULL);
     PlayToolBar->AddTool(ID_AUITOOLBAR_PAUSE, _("Pause"), GetToolbarBitmapBundle("xlART_PAUSE"), wxNullBitmap, wxITEM_NORMAL, _("Pause"), wxEmptyString, NULL);
     PlayToolBar->AddTool(ID_AUITOOLBAR_STOP, _("Stop"), GetToolbarBitmapBundle("xlART_STOP"), wxNullBitmap, wxITEM_NORMAL, _("Stop"), wxEmptyString, NULL);
-    PlayToolBar->AddTool(ID_AUITOOLBAR_FIRST_FRAME, _("Item label"), GetToolbarBitmapBundle("xlART_BACKWARD"), wxNullBitmap, wxITEM_NORMAL, _("First Frame"), wxEmptyString, NULL);
-    PlayToolBar->AddTool(ID_AUITOOLBAR_LAST_FRAME, _("Item label"), GetToolbarBitmapBundle("xlART_FORWARD"), wxNullBitmap, wxITEM_NORMAL, _("Last Frame"), wxEmptyString, NULL);
-    PlayToolBar->AddTool(ID_AUITOOLBAR_REPLAY_SECTION, _("Item label"), GetToolbarBitmapBundle("xlART_REPLAY"), wxNullBitmap, wxITEM_NORMAL, _("Replay Section"), wxEmptyString, NULL);
+    PlayToolBar->AddTool(ID_AUITOOLBAR_FIRST_FRAME, _("First Frame"), GetToolbarBitmapBundle("xlART_BACKWARD"), wxNullBitmap, wxITEM_NORMAL, _("First Frame"), wxEmptyString, NULL);
+    PlayToolBar->AddTool(ID_AUITOOLBAR_LAST_FRAME, _("Last Frame"), GetToolbarBitmapBundle("xlART_FORWARD"), wxNullBitmap, wxITEM_NORMAL, _("Last Frame"), wxEmptyString, NULL);
+    PlayToolBar->AddTool(ID_AUITOOLBAR_REPLAY_SECTION, _("Replay Section"), GetToolbarBitmapBundle("xlART_REPLAY"), wxNullBitmap, wxITEM_NORMAL, _("Replay Section"), wxEmptyString, NULL);
     PlayToolBar->AddTool(ID_CHECKBOX_LIGHT_OUTPUT, _("Output To Lights"), GetToolbarBitmapBundle("xlART_OUTPUT_LIGHTS"), wxNullBitmap, wxITEM_CHECK, _("Output To Lights"), wxEmptyString, NULL);
     PlayToolBar->Realize();
     MainAuiManager->AddPane(PlayToolBar, wxAuiPaneInfo().Name(_T("Play Tool Bar")).ToolbarPane().Caption(_("Play Tool Bar")).CloseButton(false).Layer(10).Position(11).Top().Gripper());
     WindowMgmtToolbar = new xlAuiToolBar(this, ID_AUIWINDOWTOOLBAR, wxDefaultPosition, wxDefaultSize, wxAUI_TB_DEFAULT_STYLE);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM2, _("Effect Settings"), GetToolbarBitmapBundle("xlART_EFFECTSETTINGS"), wxNullBitmap, wxITEM_CHECK, _("Effect Settings"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM5, _("Effect Colors"), GetToolbarBitmapBundle("xlART_COLORS"), wxNullBitmap, wxITEM_CHECK, _("Effect Colors"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM7, _("Layer Settings"), GetToolbarBitmapBundle("xlART_LAYERS"), wxNullBitmap, wxITEM_NORMAL, _("Layer Settings"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM3, _("Layer Blending"), GetToolbarBitmapBundle("xlART_LAYERS2"), wxNullBitmap, wxITEM_NORMAL, _("Layer Blending"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_TOGGLE_MODEL_PREVIEW, _("Model Preview"), GetToolbarBitmapBundle("xlART_MODEL_PREVIEW"), wxNullBitmap, wxITEM_NORMAL, _("Model Preview"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_TOGGLE_HOUSE_PREVIEW, _("House Preview"), GetToolbarBitmapBundle("xlART_HOUSE_PREVIEW"), wxNullBitmap, wxITEM_NORMAL, _("House Preview"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM6, _("Models"), GetToolbarBitmapBundle("xlART_SEQUENCE_ELEMENTS"), wxNullBitmap, wxITEM_NORMAL, _("Display Elements"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM8, _("Effects"), GetToolbarBitmapBundle("xlART_EFFECTS"), wxNullBitmap, wxITEM_NORMAL, _("Effects"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM9, _("Effects Assistant"), GetToolbarBitmapBundle("xlART_EFFECTASSISTANT"), wxNullBitmap, wxITEM_NORMAL, _("Effects Assistant"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM10, _("Select Effects"), GetToolbarBitmapBundle("xlART_EFFECTASSISTANT"), wxNullBitmap, wxITEM_NORMAL, _("Select Effects"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM5, _("Colors"), GetToolbarBitmapBundle("xlART_COLORS"), wxNullBitmap, wxITEM_CHECK, _("Colors"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM7, _("Layer Settings"), GetToolbarBitmapBundle("xlART_LAYERS"), wxNullBitmap, wxITEM_CHECK, _("Layer Settings"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM3, _("Layer Blending"), GetToolbarBitmapBundle("xlART_LAYERS2"), wxNullBitmap, wxITEM_CHECK, _("Layer Blending"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_TOGGLE_MODEL_PREVIEW, _("Model Preview"), GetToolbarBitmapBundle("xlART_MODEL_PREVIEW"), wxNullBitmap, wxITEM_CHECK, _("Model Preview"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_TOGGLE_HOUSE_PREVIEW, _("House Preview"), GetToolbarBitmapBundle("xlART_HOUSE_PREVIEW"), wxNullBitmap, wxITEM_CHECK, _("House Preview"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM6, _("Display Elements"), GetToolbarBitmapBundle("xlART_SEQUENCE_ELEMENTS"), wxNullBitmap, wxITEM_CHECK, _("Display Elements"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM8, _("Effect Dropper"), GetToolbarBitmapBundle("xlART_EFFECTS"), wxNullBitmap, wxITEM_CHECK, _("Effect Dropper"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM9, _("Effect Assist"), GetToolbarBitmapBundle("xlART_EFFECTASSISTANT"), wxNullBitmap, wxITEM_CHECK, _("Effect Assist"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM10, _("Select Effects"), GetToolbarBitmapBundle("xlART_SELECTEFFECTS"), wxNullBitmap, wxITEM_CHECK, _("Select Effects"), wxEmptyString, NULL);
     WindowMgmtToolbar->Realize();
     MainAuiManager->AddPane(WindowMgmtToolbar, wxAuiPaneInfo().Name(_T("Windows Tool Bar")).ToolbarPane().Caption(_("Windows Tool Bar")).CloseButton(false).Layer(10).Position(12).Top().Gripper());
     EditToolBar = new xlAuiToolBar(this, ID_AUITOOLBAR_EDIT, wxDefaultPosition, wxDefaultSize, wxAUI_TB_DEFAULT_STYLE);
@@ -957,6 +1037,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ChoiceParm1->Append(_T("80"));
     ChoiceParm1->Append(_T("90"));
     ChoiceParm1->Append(_T("100"));
+    ChoiceParm1->SetToolTip(_("Intensity in percent. For a ramp, one of its two levels; for Ramp Up/Down, the level at both ends"));
     ChoiceParm2 = new wxChoice(ACToolbar, ID_CHOICE_PARM2, wxPoint(476,11), wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_PARM2"));
     ChoiceParm2->Append(_T("0"));
     ChoiceParm2->Append(_T("10"));
@@ -973,11 +1054,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ChoiceParm2->Append(_T("80"));
     ChoiceParm2->Append(_T("90"));
     ChoiceParm2->SetSelection( ChoiceParm2->Append(_T("100")) );
-    ACToolbar->AddTool(ID_AUITOOLBARITEM_ACDISABLED, _("Disable"), GetToolbarBitmapBundle("xlAC_DISABLED"), wxNullBitmap, wxITEM_CHECK, wxEmptyString, wxEmptyString, NULL);
+    ChoiceParm2->SetToolTip(_("The other level of a ramp in percent. For Ramp Up/Down, the level in the middle"));
+    ACToolbar->AddTool(ID_AUITOOLBARITEM_ACDISABLED, _("AC mode"), GetToolbarBitmapBundle("xlAC_DISABLED"), wxNullBitmap, wxITEM_CHECK, _("AC mode: show the tools that draw On, Off, Shimmer, Twinkle and Ramp effects for AC lights"), wxEmptyString, NULL);
     ACToolbar->AddSeparator();
     ACToolbar->AddTool(ID_AUITOOLBARITEM_ACSELECT, _("Select"), GetToolbarBitmapBundle("xlAC_SELECT"), wxNullBitmap, wxITEM_CHECK, _("Select - SHIFT L"), wxEmptyString, NULL);
     ACToolbar->AddTool(ID_AUITOOLBARITEM_ACOFF, _("Off"), GetToolbarBitmapBundle("xlAC_OFF"), wxNullBitmap, wxITEM_CHECK, _("Off - DELETE"), wxEmptyString, NULL);
-    ACToolbar->AddTool(ID_AUITOOLBARITEM_ACON, _("On"), GetToolbarBitmapBundle("xlAC_ON"), wxNullBitmap, wxITEM_CHECK, _("On - O"), wxEmptyString, NULL);
+    ACToolbar->AddTool(ID_AUITOOLBARITEM_ACON, _("On"), GetToolbarBitmapBundle("xlAC_ON"), wxNullBitmap, wxITEM_CHECK, _("On - N"), wxEmptyString, NULL);
     ACToolbar->AddTool(ID_AUITOOLBARITEM_ACSHIMMER, _("Shimmer"), GetToolbarBitmapBundle("xlAC_SHIMMER"), wxNullBitmap, wxITEM_CHECK, _("Shimmer - S"), wxEmptyString, NULL);
     ACToolbar->AddTool(ID_AUITOOLBARITEM_ACTWINKLE, _("Twinkle"), GetToolbarBitmapBundle("xlAC_TWINKLE"), wxNullBitmap, wxITEM_CHECK, _("Twinkle - K"), wxEmptyString, NULL);
     ACToolbar->AddSeparator();
@@ -1182,7 +1264,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu1->Append(MenuItem_RemapCustom);
     Menu_GenerateAIImage = new wxMenuItem(Menu1, ID_MENUITEM_GenerateAIImage, _("Generate AI Image"), _("Create images using AI - if configured."), wxITEM_NORMAL);
     Menu1->Append(Menu_GenerateAIImage);
-    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phenomes from data"), wxITEM_NORMAL);
+    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phonemes from data"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateLyrics);
     MenuItem_GenerateMovingHeadSong = new wxMenuItem(Menu1, ID_MNU_GENERATEMOVINGHEADSONG, _("Generate &Moving Head Effects"), _("Add moving head effects driven by bars and sections timing tracks"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateMovingHeadSong);
@@ -1245,7 +1327,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuItem18->Append(MenuItemEffectAssist);
     MenuItemEffectPresets = new wxMenuItem(MenuItem18, ID_MENUITEM_EFFECT_PRESETS, _("Effect Presets"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemEffectPresets);
-    MenuItemSelectEffect = new wxMenuItem(MenuItem18, ID_MENUITEM_SELECT_EFFECT, _("Select Effect"), wxEmptyString, wxITEM_CHECK);
+    MenuItemSelectEffect = new wxMenuItem(MenuItem18, ID_MENUITEM_SELECT_EFFECT, _("Select Effects"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemSelectEffect);
     MenuItemSearchEffects = new wxMenuItem(MenuItem18, ID_MENUITEM_SEARCH_EFFECTS, _("Search Effects"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemSearchEffects);
@@ -1306,6 +1388,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu2->Append(ID_IMPORT_FROM_ORIGINAL, _("Open Original File"), ImportFromOriginalMenu, wxEmptyString);
     MenuBar->Append(Menu2, _("&Import"));
     MenuHelp = new wxMenu();
+    MenuItem_FindCommand = new wxMenuItem(MenuHelp, ID_MNU_FIND_COMMAND, _("Find a Command..."), _("Search every menu command and effect by name"), wxITEM_NORMAL);
+    MenuHelp->Append(MenuItem_FindCommand);
     MenuItem_TOD = new wxMenuItem(MenuHelp, ID_MNU_TOD, _("Tip of the Day"), wxEmptyString, wxITEM_NORMAL);
     MenuHelp->Append(MenuItem_TOD);
     MenuItem_UserManual = new wxMenuItem(MenuHelp, ID_MNU_MANUAL, _("User Manual"), wxEmptyString, wxITEM_NORMAL);
@@ -1494,6 +1578,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Connect(ID_MNU_SUPERQUIET, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_VQuietVolSelected);
     Connect(ID_MNU_SILENT, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_SilentVolSelected);
     Connect(ID_IMPORT_EFFECTS, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItemImportEffects);
+    Connect(ID_MNU_FIND_COMMAND, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnCommandPalette);
     Connect(ID_MNU_TOD, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_TODSelected);
     Connect(ID_MNU_MANUAL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_UserManualSelected);
     Connect(ID_MNU_ZOOM, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_ZoomSelected);
@@ -1813,6 +1898,14 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     ReportLoadStatus(_("Setting up the Sequencer tab..."), 10);
 
     CreateSequencer();
+    UpdateViewMenu();
+    // Maximizing a panel hides the other docked ones, but only after this event.
+    auto updateLater = [this](wxAuiManagerEvent& event) {
+        CallAfter(&xLightsFrame::UpdateViewMenu);
+        event.Skip();
+    };
+    m_mgr->Bind(wxEVT_AUI_PANE_MAXIMIZE, updateLater);
+    m_mgr->Bind(wxEVT_AUI_PANE_RESTORE, updateLater);
 
     spdlog::debug("xLightsFrame constructor sequencer creation done.");
 
@@ -2097,7 +2190,15 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
-    config->Read("xLightsGridSpacing", &mGridSpacing, 16);
+    if (!config->Read("xLightsGridSpacing", &mGridSpacing, 16)) {
+        // Rows are measured in pixels, so on a new installation start with a step that suits the screen scaling.
+        // FromDIP() leaves the size alone where the system scales, as on macOS.
+        for (int step : { 24, 32, 48 }) {
+            if (step <= FromDIP(16)) {
+                mGridSpacing = step;
+            }
+        }
+    }
     mGridSpacingPreference = mGridSpacing;
     SetGridSpacing(mGridSpacing);
     spdlog::debug("Grid spacing: {}.", mGridSpacing);
@@ -2322,7 +2423,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     SetAudioControls();
 
-    UpdateSaveToolTips();
+    UpdateSaveCommands();
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
@@ -2377,9 +2478,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
 
-    MenuItem_File_Save->Enable(true);
-    MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
-
     ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
@@ -2397,6 +2495,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _postStartupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DoPostStartupCommands(); });
     _postStartupTimer.StartOnce(3000);
     wxIdleEvent::SetMode(wxIDLE_PROCESS_SPECIFIED);
+
+    // The sequence's change count moves in core code, without an event for it.
+    SetExtraStyle(GetExtraStyle() | wxWS_EX_PROCESS_IDLE);
+    Bind(wxEVT_IDLE, [this](wxIdleEvent& event) {
+        UpdateUnsavedMarks();
+        event.Skip();
+    });
 
     UpdateLayoutSave();
 
@@ -2835,7 +2940,7 @@ std::vector<std::string> xLightsFrame::ChooseFromList(
     for (const auto& ps : preSelected) {
         wxPreSelected.push_back(ps);
     }
-    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), prompt, wxOptions, wxPreSelected);
+    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), _("Select Items"), wxOptions, wxPreSelected, prompt);
     if (dlg.ShowModal() == wxID_OK) {
         wxArrayString selected = dlg.GetSelectedItems();
         std::vector<std::string> result;
@@ -2994,26 +3099,13 @@ void xLightsFrame::OnAbout(wxCommandEvent& event)
     ver += wxString::Format("\nGCC %d.%d.%d", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
 #endif
 #endif
-    AboutDialog dlg(this);
+    const wxIconBundle icons = wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON);
+    wxBitmap icon, icon2x;
+    icon.CopyFromIcon(icons.GetIcon(wxSize(64, 64)));
+    icon2x.CopyFromIcon(icons.GetIcon(wxSize(128, 128)));
 
-    dlg.IconBitmap->SetIcon(wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON).GetIcon(wxSize(128, 128)));
-
-    dlg.VersionLabel->SetLabel(ver);
-    dlg.SetTitle(hdg);
-    dlg.LegalTextLabel->SetLabel(XLIGHTS_LICENSE);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    dlg.LegalTextLabel->Wrap(dlg.LegalTextLabel->GetClientSize().GetWidth() - 10);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    if (IsFromAppStore()) {
-        dlg.EULAHyperlinkCtrl->SetLabel("End User License Agreement");
-        dlg.EULAHyperlinkCtrl->SetURL("http://kulplights.com/xlights/eula.html");
-        dlg.EULAHyperlinkCtrl->Show();
-    }
-
+    AboutDialog dlg(this, hdg, wxBitmapBundle::FromBitmaps(icon, icon2x), ver, XLIGHTS_LICENSE,
+                    IsFromAppStore() ? "http://kulplights.com/xlights/eula.html" : "");
     dlg.ShowModal();
 }
 
@@ -3270,11 +3362,21 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
     } resetChanged;
 
     int pagenum = event.GetSelection(); // Notebook1->GetSelection();
+
+    // The Layout tab writes coordinates, or nothing, over a render's text.
+    // Before InitSequencer, which may ask for a Render All.
+    const wxString status = StatusText->GetLabel();
+    // Render on Save and Batch Render don't set mRendering.
+    if (mRendering || (!_sequenceControlsEnabled && !_renderEngine->GetRenderProgressInfo().empty())) {
+        if (status.empty() || status.StartsWith("x=")) {
+            SetStatusText(_("Rendering ..."));
+        }
+    } else if (status.StartsWith("x=") || (_sequenceControlsEnabled && pagenum != NEWSEQUENCER)) {
+        SetStatusText("");
+    }
+
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
-        SetStatusText(_(""));
-        MenuItem_File_Save->Enable(!readOnlyMode);
-        MenuItem_File_Save->SetItemLabel("Save Layout\tCTRL-s");
         layoutPanel->RestoreFloatingPanes();
         if (IsControllerListVisible()) {
             RefreshControllerStatusNow();
@@ -3287,12 +3389,9 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
             _effectPresetsInitialized = true;
         }
         EffectSettingsTimer.Start(50, wxTIMER_ONE_SHOT);
-        MenuItem_File_Save->SetItemLabel("Save Sequence\tCTRL-s");
-        MenuItem_File_Save->Enable(MenuItem_File_SaveAs_Sequence->IsEnabled());
     } else {
-        MenuItem_File_Save->SetItemLabel("Save");
-        SetStatusText(_(""));
     }
+    UpdateSaveCommands();
     SetAudioControls();
 }
 
@@ -4471,15 +4570,55 @@ void xLightsFrame::SetRenderOnSave(bool b)
 {
     if (mRenderOnSave != b) {
         mRenderOnSave = b;
-        UpdateSaveToolTips();
+        UpdateSaveCommands();
     }
 }
 
-void xLightsFrame::UpdateSaveToolTips()
+// File > Save and the toolbar button both save the tab in front.
+void xLightsFrame::UpdateSaveCommands()
 {
-    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, mRenderOnSave ? _("Render All and Save") : _("Save"));
+    const bool layout = Notebook1->GetSelection() == LAYOUTTAB;
+    // Like Save As, a sequence can only be saved once it is completely open.
+    const bool enable = layout ? !readOnlyMode : MenuItem_File_SaveAs_Sequence->IsEnabled();
+
+    MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCTRL-s") : _("Save Sequence\tCTRL-s"));
+    MenuItem_File_Save->Enable(enable);
+
+#ifdef __WXOSX__
+    const wxString key = " (Cmd+S)";
+#else
+    const wxString key = " (Ctrl+S)";
+#endif
+    const wxString tip = layout ? _("Save Layout") : (mRenderOnSave ? _("Render All and Save Sequence") : _("Save Sequence"));
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, tip + key);
     MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, mRenderOnSave ? _("Render All and Save As") : _("Save As"));
-    MainToolBar->Realize();
+    MainToolBar->EnableTool(ID_AUITOOLBAR_SAVE, enable);
+    MainToolBar->Refresh();
+}
+
+// Whether the sequence has unsaved changes that didn't come only from opening it or selecting effects.
+bool xLightsFrame::HasSequenceEdits() const
+{
+    const unsigned int count = _sequenceElements.GetChangeCount();
+    return count != mSavedChangeCount && count != _selectionChangeCount;
+}
+
+// Puts a dot before the name of a tab that has unsaved changes.
+void xLightsFrame::UpdateUnsavedMarks()
+{
+    auto mark = [this](size_t tab, const wxString& name, bool unsaved, bool& marked) {
+        if (unsaved == marked) {
+            return;
+        }
+        marked = unsaved;
+        Notebook1->SetPageText(tab, unsaved ? wxString(L"\u2022 ") + name : name);
+        Notebook1->SetPageToolTip(tab, unsaved ? _("Unsaved changes") : wxString());
+    };
+    mark(LAYOUTTAB, _("Layout"), HasUnsavedLayoutChanges(), _layoutMarkedUnsaved);
+    // Opening and batch rendering move the change count without an edit.
+    if (!IsSequenceBusy() && !_renderMode) {
+        mark(NEWSEQUENCER, _("Sequencer"), CurrentSeqXmlFile != nullptr && HasSequenceEdits(), _sequenceMarkedUnsaved);
+    }
 }
 
 void xLightsFrame::SetLowDefinitionRender(bool b)
@@ -7311,8 +7450,68 @@ void xLightsFrame::OnAC_OffClick(wxCommandEvent& event)
     }
 }
 
+// People who never use AC lights only see the AC button.
+void xLightsFrame::ShowACTools(bool show)
+{
+    ACToolbar->ShowToolsFrom(1, show);
+
+    wxAuiPaneInfo& pane = MainAuiManager->GetPane(ACToolbar);
+    // Not GetSize(): a toolbar docked at the side only turns vertical in its next idle event.
+    const wxSize size = pane.IsFloating() ? ACToolbar->GetBestSize() : ACToolbar->GetHintSize(pane.dock_direction);
+    if (size == pane.best_size) {
+        return;
+    }
+
+    if (pane.IsDocked() && pane.IsShown()) {
+        // wx pushes the toolbars behind this one away when it grows, but does not bring them back.
+        const int shorter = pane.IsHorizontal() ? pane.best_size.x - size.x : pane.best_size.y - size.y;
+        if (shorter > 0) {
+            std::vector<wxAuiPaneInfo*> behind;
+            wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
+            for (size_t i = 0; i < panes.size(); ++i) {
+                wxAuiPaneInfo& p = panes[i];
+                if (p.IsDocked() && p.IsShown() && p.dock_direction == pane.dock_direction && p.dock_layer == pane.dock_layer &&
+                    p.dock_row == pane.dock_row && p.dock_pos > pane.dock_pos) {
+                    behind.push_back(&p);
+                }
+            }
+            std::sort(behind.begin(), behind.end(), [](const wxAuiPaneInfo* a, const wxAuiPaneInfo* b) { return a->dock_pos < b->dock_pos; });
+
+            const int gripper = MainAuiManager->GetArtProvider()->GetMetricForWindow(wxAUI_DOCKART_GRIPPER_SIZE, ACToolbar);
+            auto endOf = [gripper](const wxAuiPaneInfo& p) {
+                return p.dock_pos + (p.IsHorizontal() ? p.best_size.x : p.best_size.y) + gripper;
+            };
+            int end = endOf(pane);
+            for (wxAuiPaneInfo* p : behind) {
+                if (p->dock_pos > end) {
+                    break; // placed with free space before it: wx would not push it back there later
+                }
+                end = endOf(*p);
+                p->dock_pos = std::max(p->dock_pos - shorter, pane.dock_pos + 1);
+            }
+        }
+    }
+
+    pane.BestSize(size).FloatingSize(wxDefaultSize).FloatingClientSize(wxDefaultSize);
+    if (pane.IsFloating() && pane.frame != nullptr) {
+        // The frame of a floating toolbar is only fitted to it when the frame is created.
+        // Hidden meanwhile, so that it does not push docked toolbars away.
+        const wxPoint pos = pane.floating_pos;
+        const bool shown = pane.IsShown();
+        pane.Dock().Hide();
+        MainAuiManager->Update();
+        pane.Float().Show(shown).FloatingPosition(pos).FloatingSize(wxDefaultSize).FloatingClientSize(wxDefaultSize);
+    }
+    MainAuiManager->Update();
+}
+
 void xLightsFrame::UpdateACToolbar(bool forceState)
 {
+    const bool acMode = Button_ACDisabled->IsChecked();
+    if (acMode) {
+        ShowACTools(true);
+    }
+
     if (Button_ACDisabled->IsChecked() && _seqData.NumFrames() != 0 && IsACToolbarVisible() && forceState) {
         wxAuiToolBarItem* button = ACToolbar->FindTool(ID_AUITOOLBARITEM_ACON);
         int state = button->GetState();
@@ -7353,6 +7552,10 @@ void xLightsFrame::UpdateACToolbar(bool forceState)
         EnableToolbarButton(ACToolbar, ID_AUITOOLBARITEM_ACBACKGROUND, false);
         ChoiceParm1->Enable(false);
         ChoiceParm2->Enable(false);
+    }
+    if (!acMode) {
+        // Only now, so that the tools go away unpressed and disabled.
+        ShowACTools(false);
     }
     mainSequencer->PanelEffectGrid->Refresh();
 }
@@ -8289,11 +8492,7 @@ void xLightsFrame::HandleReleaseList(const std::string& resp, bool canSkipUpdate
     if ((urlVersion != configver) && (urlVersion != xlights_version_string) && IsVersionOlder(urlVersion, xlights_version_string))
 #endif
     {
-        UpdaterDialog* dialog = new UpdaterDialog(this);
-
-        dialog->urlVersion = urlVersion;
-        dialog->downloadUrl = downloadURL;
-        dialog->StaticTextUpdateLabel->SetLabel("You are currently running xLights " + xlights_version_string + "\n" + "Whereas the current release is " + urlVersion);
+        UpdaterDialog* dialog = new UpdaterDialog(this, xlights_version_string, urlVersion, downloadURL);
         if (!allowIgnore) {
             dialog->DisableIgnore();
         }
@@ -8909,9 +9108,37 @@ void xLightsFrame::OnChar(wxKeyEvent& event)
     OnCharHook(event);
 }
 
+void xLightsFrame::UpdateFindCommandLabel()
+{
+    // OnCharHook always reacts to this one, whatever the key bindings say.
+    wxString key = "CTRL+SHIFT+K";
+    for (const auto& b : mainSequencer->keyBindings.GetBindings()) {
+        if (b.GetType() == "COMMAND_PALETTE" && !b.IsDisabled() && b.GetKey() != WXK_NONE) {
+            key = b.KeyDescription();
+            break;
+        }
+    }
+    key.Replace("RCTRL+", "Ctrl+");
+#ifdef __WXOSX__
+    key.Replace("CTRL+", "Cmd+");
+    key.Replace("ALT+", "Option+");
+#else
+    key.Replace("CTRL+", "Ctrl+");
+    key.Replace("ALT+", "Alt+");
+#endif
+    key.Replace("SHIFT+", "Shift+");
+
+    // In brackets, not after a tab: a tab would make it a second live shortcut.
+    MenuItem_FindCommand->SetItemLabel(_("Find a Command...") + " (" + wxControl::EscapeMnemonics(key) + ")");
+}
+
 void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
 {
+    // The palette lists every enabled menu item; it need not offer itself.
+    const bool wasEnabled = MenuItem_FindCommand->IsEnabled();
+    MenuItem_FindCommand->Enable(false);
     CommandPaletteDialog dlg(this, GetMenuBar(), &GetEffectManager());
+    MenuItem_FindCommand->Enable(wasEnabled);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.IsEffectSelected()) {
             wxString effectName = dlg.GetSelectedEffectName();
@@ -8962,6 +9189,14 @@ void xLightsFrame::OnCharHook(wxKeyEvent& event)
         return;
     case NEWSEQUENCER:
         if (!mainSequencer->HandleSequencerKeyBinding(event)) {
+            // It leaves plain keys to a control with the focus. That includes the tabs and
+            // toolbars, which have no use for Escape during a Render All.
+            if (mRendering && event.GetKeyCode() == WXK_ESCAPE) {
+                auto binding = mainSequencer->keyBindings.Find(event, KBSCOPE::Sequence);
+                if (binding != nullptr && binding->GetType() == "CANCEL_RENDER") {
+                    mainSequencer->CancelRender();
+                }
+            }
             event.Skip();
         }
         return;
@@ -9656,6 +9891,7 @@ void xLightsFrame::OnMenuItem_KeyBindingsSelected(wxCommandEvent& event)
     KeyBindingEditDialog dlg(this, &GetMainSequencer()->keyBindings, &effectManager);
 
     dlg.ShowModal();
+    UpdateFindCommandLabel();
 }
 
 void xLightsFrame::OnMenuItem_ExportControllerConnectionsSelected(wxCommandEvent& event)
@@ -9844,6 +10080,24 @@ void xLightsFrame::UpdateViewMenu()
             }
         }
     }
+
+    const std::pair<const char*, wxWindowID> buttons[] = {
+        { "Effect", ID_AUITOOLBARITEM2 },
+        { "Color", ID_AUITOOLBARITEM5 },
+        { "LayerSettings", ID_AUITOOLBARITEM7 },
+        { "LayerTiming", ID_AUITOOLBARITEM3 },
+        { "ModelPreview", ID_TOGGLE_MODEL_PREVIEW },
+        { "HousePreview", ID_TOGGLE_HOUSE_PREVIEW },
+        { "DisplayElements", ID_AUITOOLBARITEM6 },
+        { "EffectDropper", ID_AUITOOLBARITEM8 },
+        { "EffectAssist", ID_AUITOOLBARITEM9 },
+        { "SelectEffect", ID_AUITOOLBARITEM10 }
+    };
+    for (const auto& [name, id] : buttons) {
+        const wxAuiPaneInfo& pane = m_mgr->GetPane(name);
+        WindowMgmtToolbar->ToggleTool(id, pane.IsOk() && pane.IsShown());
+    }
+    WindowMgmtToolbar->Refresh();
 }
 
 void xLightsFrame::OnMenuItem_ColorReplaceSelected(wxCommandEvent& event)
@@ -9893,11 +10147,13 @@ void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
     _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
+        _tod.ShowNoTip();
+    }
 #else
     if (!_tod->DoTipOfDay(true)) {
-#endif
-        wxBell();
+        _tod->ShowNoTip();
     }
+#endif
 }
 
 void xLightsFrame::OnMenuItem_RemapCustomSelected(wxCommandEvent& event)
@@ -10201,6 +10457,7 @@ void xLightsFrame::UpdateReadOnlyState()
     } else {
         layoutPanel->ButtonSavePreview->UnsetToolTip();
     }
+    UpdateSaveCommands();
 }
 
 void xLightsFrame::OnLayoutLockChanged()
