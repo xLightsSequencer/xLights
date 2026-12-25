@@ -420,6 +420,9 @@ class LayoutPanel: public wxPanel
         void OnModelFilterCancelBtn(wxCommandEvent& event);
         void OnGroupFilterTextChanged(wxCommandEvent& event);
         void OnGroupFilterCancelBtn(wxCommandEvent& event);
+        void ApplyModelFilter();
+        void ApplyGroupFilter();
+        void ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text);
         void DockAll();
         void ResetToDefaults();
         void HideFloatingPanes();
@@ -885,6 +888,8 @@ class LayoutPanel: public wxPanel
         void ProcessLeftMouseClick3D(wxMouseEvent& event);
         wxTreeListCtrl* CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols);
         int AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded, std::list<wxTreeListItem> &toExpand, int nativeOrder, bool fullName = false);
+        void AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
+        void AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
         bool RefreshGroupTreeNode(ModelGroup* grp);
         void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
         wxTreeListCtrl* ActiveModelTree() const;
@@ -901,10 +906,25 @@ class LayoutPanel: public wxPanel
         wxSearchCtrl* ModelFilterCtrl = nullptr;
         wxString _filterString;
         wxFilterQuery _filterQuery;
+        FilterDelay _modelFilterDelay{ [this] { ApplyModelFilter(); } };
+        // What a filter disturbs in a tree, to put it back when the filter is cleared.
+        struct TreeFilterState {
+            std::vector<wxString> rowsInView;                // when the filter began
+            std::vector<std::list<std::string>> selection;   // when the filter began
+            std::list<std::string> hiddenExpanded;           // expanded rows the filter took out
+        };
+        TreeFilterState _modelTreeFilterState;
 
         wxSearchCtrl* GroupFilterCtrl = nullptr;
         wxString _groupFilterString;
         wxFilterQuery _groupFilterQuery;
+        FilterDelay _groupFilterDelay{ [this] { ApplyGroupFilter(); } };
+        TreeFilterState _groupTreeFilterState;
+
+        bool _applyingTreeFilter = false;
+        // Selected rows the filter took out of the tree, selected again when
+        // they return unless something else was selected meanwhile.
+        std::vector<std::list<std::string>> _selectionHiddenByFilter;
 
         static bool MatchesFilter(Model* model, const wxString& filterString, const wxFilterQuery& query);
 

@@ -99,6 +99,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  name, and shows the shortcut that opens it
     -enh (ryanbuzzanca)          Sequencer: each panel has the same name in View > Windows, in the
                                  toolbar and in its title
+    -enh (ryanbuzzanca)          Layout: the filters for models, groups and controllers work while you
+                                 type and keep the selection
+    -bug (ryanbuzzanca)          Sequencer: Enter in the prop filter goes to the first match in the full
+                                 list; Escape goes back to where you were
 
 
 2026.24  December 24, 2026

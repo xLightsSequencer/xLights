@@ -175,7 +175,12 @@ class MainSequencer: public wxPanel
         wxSearchCtrl* _seqFilterCtrl = nullptr;
 
         void ShowSeqFilterPanel(bool show);
+        void CloseSeqFilterPanel(const std::string& scrollToModel);
         void ApplySeqFilter(const wxString& filter);
+        int FindFirstModelRow(const std::string& model) const;
+        // The top row before filtering: its model, and the row within that model.
+        std::string _seqFilterReturnModel;
+        int _seqFilterReturnOffset = 0;
         void OnSeqFilterText(wxCommandEvent& event);
         void OnSeqFilterCancel(wxCommandEvent& event);
         void OnSeqFilterEnter(wxCommandEvent& event);

@@ -871,10 +871,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ModelFilterCtrl->Bind(wxEVT_SEARCHCTRL_SEARCH_BTN, &LayoutPanel::OnModelFilterTextChanged, this);
     ModelFilterCtrl->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, &LayoutPanel::OnModelFilterCancelBtn, this);
     ModelFilterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
-        _filterString = ModelFilterCtrl->GetValue().Trim();
-        _filterQuery = wxFilterQuery(_filterString);
-        if (_filterString.IsEmpty()) {
-            UpdateModelList(true);
+        const wxString text = ModelFilterCtrl->GetValue().Trim();
+        if (text.IsEmpty()) {
+            ApplyModelFilter();
+        } else {
+            _modelFilterDelay.TextChanged(text);
         }
         });
     filterSizer->Add(ModelFilterCtrl, 1, wxEXPAND | wxTOP, 2);
@@ -914,10 +915,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     GroupFilterCtrl->Bind(wxEVT_SEARCHCTRL_SEARCH_BTN, &LayoutPanel::OnGroupFilterTextChanged, this);
     GroupFilterCtrl->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, &LayoutPanel::OnGroupFilterCancelBtn, this);
     GroupFilterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
-        _groupFilterString = GroupFilterCtrl->GetValue().Trim();
-        _groupFilterQuery = wxFilterQuery(_groupFilterString);
-        if (_groupFilterString.IsEmpty()) {
-            UpdateModelList(true);
+        const wxString text = GroupFilterCtrl->GetValue().Trim();
+        if (text.IsEmpty()) {
+            ApplyGroupFilter();
+        } else {
+            _groupFilterDelay.TextChanged(text);
         }
         });
     groupFilterSizer->Add(GroupFilterCtrl, 1, wxEXPAND | wxTOP, 2);
@@ -2466,31 +2468,8 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         TreeListViewModels->DeleteAllItems();
         TreeListViewGroups->DeleteAllItems();
 
-        // add all the model groups to the Groups tree
-        wxTreeListItem groot = TreeListViewGroups->GetRootItem();
-        for (const auto& it : xlights->AllModels) {
-            Model *model = it.second;
-            if (model->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                if (currentLayoutGroup == "All Models" || model->GetLayoutGroup() == currentLayoutGroup
-                    || (model->GetLayoutGroup() == "All Previews" && currentLayoutGroup != "Unassigned")) {
-                    if (!GroupMatchesFilter(model)) continue;
-                    bool expand = (std::find(expandedGroups.begin(), expandedGroups.end(), model->GetName()) != expandedGroups.end());
-                    AddModelToTree(TreeListViewGroups, groupsTreeCols, model, &groot, expand, toExpandGroups, 0);
-                }
-            }
-        }
-
-        // add all the models to the Models tree
-        wxTreeListItem root = TreeListViewModels->GetRootItem();
-        for (const auto& it : models) {
-            Model *model = it;
-            if (model->GetDisplayAs() != DisplayAsType::ModelGroup && model->GetDisplayAs() != DisplayAsType::SubModel) {
-                if (!ModelMatchesFilter(model)) continue;
-                bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
-                AddModelToTree(TreeListViewModels, modelsTreeCols, model, &root, expand, toExpand, 0);
-            }
-        }
-
+        AddGroupsToTree(expandedGroups, toExpandGroups);
+        AddModelsToTree(models, expanded, toExpand);
     }
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::UpdateModelList");
 
@@ -2501,6 +2480,32 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::UpdateModelList took {}ms", sw.Time());
+}
+
+void LayoutPanel::AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand) {
+    wxTreeListItem root = TreeListViewGroups->GetRootItem();
+    for (const auto& it : xlights->AllModels) {
+        Model *model = it.second;
+        if (model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (currentLayoutGroup == "All Models" || model->GetLayoutGroup() == currentLayoutGroup
+                || (model->GetLayoutGroup() == "All Previews" && currentLayoutGroup != "Unassigned")) {
+                if (!GroupMatchesFilter(model)) continue;
+                bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
+                AddModelToTree(TreeListViewGroups, groupsTreeCols, model, &root, expand, toExpand, 0);
+            }
+        }
+    }
+}
+
+void LayoutPanel::AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand) {
+    wxTreeListItem root = TreeListViewModels->GetRootItem();
+    for (Model* model : models) {
+        if (model->GetDisplayAs() != DisplayAsType::ModelGroup && model->GetDisplayAs() != DisplayAsType::SubModel) {
+            if (!ModelMatchesFilter(model)) continue;
+            bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
+            AddModelToTree(TreeListViewModels, modelsTreeCols, model, &root, expand, toExpand, 0);
+        }
+    }
 }
 
 void LayoutPanel::UpdateModelsForPreview(const std::string &group, LayoutGroup* layout_grp, std::vector<Model *> &prev_models, bool filtering)
@@ -4301,6 +4306,7 @@ void LayoutPanel::UnSelectModelsOnly()
     selectedTreeGroups.clear();
     selectedTreeModels.clear();
     selectedTreeSubModels.clear();
+    _selectionHiddenByFilter.clear();
     // Programmatic, so no selection event comes back through
     // HandleSelectionChanged, which would clear the view objects as well.
     ActiveModelTree()->UnselectAll();
@@ -4336,6 +4342,7 @@ void LayoutPanel::UnSelectAllModels(bool addBkgProps)
     selectedTreeGroups.clear();
     selectedTreeModels.clear();
     selectedTreeSubModels.clear();
+    _selectionHiddenByFilter.clear();
 
     // process all models
     for (const auto& m : modelPreview->GetModels()) {
@@ -14300,6 +14307,10 @@ void LayoutPanel::ClearViewObjects()
 
 void LayoutPanel::OnSelectionChanged(wxTreeListEvent& event)
 {
+    if (_applyingTreeFilter) {
+        // ApplyTreeFilter() deals with the selection itself.
+        return;
+    }
     if (editing_models) {
         HandleSelectionChanged();
     } else {
@@ -14949,29 +14960,139 @@ int LayoutPanel::calculateNodeCountOfSelected()
 }
 
 void LayoutPanel::OnModelFilterCancelBtn(wxCommandEvent& event) {
-    ModelFilterCtrl->SetValue("");
-    _filterString = "";
-    _filterQuery = wxFilterQuery();
-    UpdateModelList(true);
+    ModelFilterCtrl->ChangeValue("");
+    ApplyModelFilter();
 }
 
 void LayoutPanel::OnModelFilterTextChanged(wxCommandEvent& event) {
-    _filterString = ModelFilterCtrl->GetValue().Trim();
-    _filterQuery = wxFilterQuery(_filterString);
-    UpdateModelList(true);
+    ApplyModelFilter();
+}
+
+void LayoutPanel::ApplyModelFilter() {
+    _modelFilterDelay.Stop();
+    ApplyTreeFilter(TreeListViewModels, ModelFilterCtrl->GetValue().Trim());
 }
 
 void LayoutPanel::OnGroupFilterCancelBtn(wxCommandEvent& event) {
-    GroupFilterCtrl->SetValue("");
-    _groupFilterString = "";
-    _groupFilterQuery = wxFilterQuery();
-    UpdateModelList(true);
+    GroupFilterCtrl->ChangeValue("");
+    ApplyGroupFilter();
 }
 
 void LayoutPanel::OnGroupFilterTextChanged(wxCommandEvent& event) {
-    _groupFilterString = GroupFilterCtrl->GetValue().Trim();
-    _groupFilterQuery = wxFilterQuery(_groupFilterString);
-    UpdateModelList(true);
+    ApplyGroupFilter();
+}
+
+void LayoutPanel::ApplyGroupFilter() {
+    _groupFilterDelay.Stop();
+    ApplyTreeFilter(TreeListViewGroups, GroupFilterCtrl->GetValue().Trim());
+}
+
+// Rebuilds one tree for a new filter. Unlike UpdateModelList(true) it leaves the
+// other tree and the preview alone and keeps the selection, so it is quick
+// enough to run while the user types.
+void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
+    const bool isGroups = (tree == TreeListViewGroups);
+    wxString& filterString = isGroups ? _groupFilterString : _filterString;
+    wxFilterQuery& filterQuery = isGroups ? _groupFilterQuery : _filterQuery;
+    TreeFilterState& state = isGroups ? _groupTreeFilterState : _modelTreeFilterState;
+
+    const wxFilterQuery newQuery(text);
+    bool changed = false;
+    std::set<Model*> validModels;
+    for (const auto& it : xlights->AllModels) {
+        Model* model = it.second;
+        validModels.insert(model);
+        if ((model->GetDisplayAs() == DisplayAsType::ModelGroup) == isGroups &&
+            MatchesFilter(model, filterString, filterQuery) != MatchesFilter(model, text, newQuery)) {
+            changed = true;
+        }
+    }
+
+    std::vector<std::list<std::string>> selection;
+    if (tree == ActiveModelTree()) {
+        selection = GetSelectedTreeModelPaths();
+        selection.insert(selection.end(), _selectionHiddenByFilter.begin(), _selectionHiddenByFilter.end());
+    }
+    if (filterString.IsEmpty()) {
+        state.rowsInView = LayoutUtils::GetTreeRowsInView(tree);
+        state.selection = selection;
+    }
+    filterString = text;
+    filterQuery = newQuery;
+    if (!changed) {
+        return;
+    }
+
+    std::list<std::string> expanded;
+    for (wxTreeListItem item = tree->GetFirstChild(tree->GetRootItem()); item.IsOk(); item = tree->GetNextSibling(item)) {
+        if (tree->IsExpanded(item)) {
+            expanded.push_back(tree->GetItemText(item));
+        }
+    }
+    expanded.splice(expanded.end(), state.hiddenExpanded);
+
+    _applyingTreeFilter = true;
+    wxDataViewModel* internalModel = isGroups ? TreeListGroupsInternalModel : TreeListMiewInternalModel;
+    TreeSortState sortState;
+    FreezeTreeListView(tree, internalModel, sortState);
+    tree->UnselectAll();
+    tree->DeleteAllItems();
+    std::list<wxTreeListItem> toExpand;
+    if (isGroups) {
+        AddGroupsToTree(expanded, toExpand);
+    } else {
+        // PreviewModels can still hold a model that was deleted since the last UpdateModelList().
+        std::vector<Model*> models;
+        for (Model* model : xlights->PreviewModels) {
+            if (validModels.count(model) != 0) {
+                models.push_back(model);
+            }
+        }
+        AddModelsToTree(models, expanded, toExpand);
+    }
+    ThawTreeListView(tree, internalModel, toExpand, sortState);
+    RefreshCollabBadges();
+
+    if (!text.IsEmpty()) {
+        state.hiddenExpanded = expanded;
+        for (wxTreeListItem item = tree->GetFirstChild(tree->GetRootItem()); item.IsOk(); item = tree->GetNextSibling(item)) {
+            state.hiddenExpanded.remove(tree->GetItemText(item).ToStdString());
+        }
+    }
+
+    wxTreeListItem firstSelected;
+    std::vector<std::list<std::string>> hidden;
+    for (const auto& path : selection) {
+        wxTreeListItem item = tree->GetRootItem();
+        for (const auto& name : path) {
+            if (item.IsOk()) item = GetTreeItemBranch(item, name);
+        }
+        if (!item.IsOk()) {
+            hidden.push_back(path);
+            continue;
+        }
+        tree->Select(item);
+        if (!firstSelected.IsOk()) {
+            firstSelected = item;
+            if (selectedBaseObject == nullptr) {
+                HandleSelectionChanged(); // makes this one the primary selection
+            }
+        }
+    }
+    _applyingTreeFilter = false;
+
+    if (!selection.empty()) {
+        // The lists of selected tree items still name the deleted rows.
+        HandleSelectionChanged();
+        _selectionHiddenByFilter = std::move(hidden);
+    }
+    if (text.IsEmpty()) {
+        LayoutUtils::ShowTreeRows(tree, state.rowsInView);
+    }
+    const bool sameSelection = std::is_permutation(selection.begin(), selection.end(), state.selection.begin(), state.selection.end());
+    if (firstSelected.IsOk() && (!text.IsEmpty() || !sameSelection)) {
+        tree->EnsureVisible(firstSelected);
+    }
 }
 
 bool LayoutPanel::MatchesFilter(Model* model, const wxString& filterString, const wxFilterQuery& query) {
