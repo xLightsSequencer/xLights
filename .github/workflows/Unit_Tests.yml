@@ -23,6 +23,9 @@ on:
       - '.github/workflows/Unit_Tests.yml'
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CCACHE_REMOTE_URL:
+        required: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-unit
@@ -37,6 +40,7 @@ jobs:
 
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_REMOTE_ONLY: "true"
 
     steps:
     - uses: actions/checkout@v4
@@ -56,26 +60,6 @@ jobs:
         repository: xLightsSequencer/xLights-test-data
         ref: ${{ steps.data.outputs.rev }}
         path: xLights-test-data
-
-    # Restore and save are separate steps so a compile cache is kept even when a
-    # test fails (actions/cache only saves when the whole job succeeds). Pull
-    # requests restore master's cache but don't save their own: a PR's cache is
-    # usable only by that PR, and those entries pushed master's out of the
-    # repository's cache quota.
-    - name: Restore ccache
-      id: ccache
-      uses: actions/cache/restore@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-unit-tests-${{ github.sha }}
-        restore-keys: |
-          ccache-unit-tests-
-
-    - name: Configure ccache
-      run: |
-        ccache --max-size=2G
-        ccache --set-config=compression=true
-        ccache --zero-stats
 
     - name: Tools
       run: |
@@ -102,8 +86,12 @@ jobs:
           -DCMAKE_C_COMPILER_LAUNCHER=ccache \
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+    # Objects come from a shared ccache server. Pull requests from forks don't get
+    # the secret, so they read the same objects through its public read-only URL.
     - name: Build
       id: build
+      env:
+        CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL || 'http://kulplights.com/ccache|layout=flat|read-only=true|connect-timeout=1000|operation-timeout=15000' }}
       run: cmake --build build-tests -j $(nproc)
 
     - name: Test
@@ -114,14 +102,7 @@ jobs:
 
     - name: ccache stats
       if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-      run: ccache --show-stats
-
-    - name: Save ccache
-      if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.ccache.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-unit-tests-${{ github.sha }}
+      run: ccache --show-stats -v
 
     - name: Upload results
       if: always()

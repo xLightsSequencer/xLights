@@ -123,8 +123,17 @@ namespace {
     const long ID_RANDOMIZE      = wxNewId();
     const long ID_SYSTEM_PICKER  = wxNewId();
     const long ID_RESET          = wxNewId();
-    const long ID_OK_BTN       = wxNewId();
-    const long ID_CANCEL_BTN   = wxNewId();
+
+    // Six digits, with or without the #.
+    bool ParseHex(wxString hex, xlColor& color)
+    {
+        hex.Trim().Trim(false);
+        hex.StartsWith("#", &hex);
+        unsigned long rgb = 0;
+        if (hex.length() != 6 || hex.find_first_not_of("0123456789abcdefABCDEF") != wxString::npos || !hex.ToULong(&rgb, 16)) return false;
+        color.Set((uint8_t)(rgb >> 16), (uint8_t)(rgb >> 8), (uint8_t)rgb);
+        return true;
+    }
 }
 
 BEGIN_EVENT_TABLE(xlColourPickerDialog, wxDialog)
@@ -141,8 +150,8 @@ BEGIN_EVENT_TABLE(xlColourPickerDialog, wxDialog)
     EVT_BUTTON(ID_RANDOMIZE,     xlColourPickerDialog::OnRandomize)
     EVT_BUTTON(ID_SYSTEM_PICKER, xlColourPickerDialog::OnSystemPicker)
     EVT_BUTTON(ID_RESET,         xlColourPickerDialog::OnReset)
-    EVT_BUTTON(ID_OK_BTN,     xlColourPickerDialog::OnOK)
-    EVT_BUTTON(ID_CANCEL_BTN, xlColourPickerDialog::OnCancel)
+    EVT_BUTTON(wxID_OK,          xlColourPickerDialog::OnOK)
+    EVT_BUTTON(wxID_CANCEL,      xlColourPickerDialog::OnCancel)
 END_EVENT_TABLE()
 
 // ---------------------------------------------------------------------------
@@ -160,11 +169,16 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     auto lbl = [&](const wxString& s) {
         return new wxStaticText(this, wxID_ANY, s);
     };
+    auto heading = [&](const wxString& s) {
+        auto* text = lbl(s);
+        text->SetFont(text->GetFont().Bold());
+        return text;
+    };
     // Fixed-width spin: 4 digits visible, scaled to 150% of that base width
     auto spin = [&](long sid, int lo, int hi, int val) {
         auto* s = new wxSpinCtrl(this, sid, wxEmptyString, wxDefaultPosition,
                                  wxDefaultSize, wxSP_ARROW_KEYS | wxTE_PROCESS_ENTER, lo, hi, val);
-        int base = s->GetTextExtent("8888").GetWidth() + 30;
+        int base = s->GetTextExtent("8888").GetWidth() + FromDIP(30);
         s->SetMinSize(wxSize(base * 3 / 2, -1));
         return s;
     };
@@ -173,18 +187,18 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     m_disc = new xlColorCanvas(this, ID_DISC, wxDefaultPosition, wxDefaultSize,
                                wxBORDER_SUNKEN | wxTAB_TRAVERSAL);
     m_disc->SetType(xlColorCanvas::DisplayType::TYPE_WHEEL);
-    m_disc->SetMinSize(wxSize(160, 160));
+    m_disc->SetMinSize(FromDIP(wxSize(160, 160)));
 
     // ── Value / brightness slider — fixed width, stretches tall with disc ──
     m_valueSlider = new xlColorCanvas(this, ID_VALUE_SLIDER, wxDefaultPosition, wxDefaultSize,
                                       wxBORDER_SUNKEN | wxTAB_TRAVERSAL);
     m_valueSlider->SetType(xlColorCanvas::DisplayType::TYPE_SLIDER);
     m_valueSlider->SetMode(MODE_BRIGHTNESS);
-    m_valueSlider->SetMinSize(wxSize(25, 160));
+    m_valueSlider->SetMinSize(FromDIP(wxSize(25, 160)));
 
     auto* sliderCol = new wxBoxSizer(wxVERTICAL);
-    sliderCol->Add(lbl("Value:"), 0, wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, 2);
-    sliderCol->Add(m_valueSlider, 1, wxEXPAND);
+    sliderCol->Add(lbl("Brightness"), 0, wxBOTTOM | wxALIGN_CENTER_HORIZONTAL, FromDIP(2));
+    sliderCol->Add(m_valueSlider, 1, wxALIGN_CENTER_HORIZONTAL);
 
     // ── Right column ──────────────────────────────────────────────────────
     m_hueSpin = spin(ID_HUE, 0, 360, 0);
@@ -195,76 +209,89 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     m_bluSpin = spin(ID_BLU, 0, 255, 0);
 
     // 3-row layout: HSV on left two columns, RGB on right two columns
-    auto* spinGrid = new wxFlexGridSizer(3, 4, 3, 6);
-    spinGrid->Add(lbl("H:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+    auto* spinGrid = new wxFlexGridSizer(3, 4, FromDIP(3), FromDIP(6));
+    spinGrid->Add(lbl("Hue"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
     spinGrid->Add(m_hueSpin);
-    spinGrid->Add(lbl("R:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, 8);
+    spinGrid->Add(lbl("Red"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, FromDIP(8));
     spinGrid->Add(m_redSpin);
-    spinGrid->Add(lbl("S:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+    spinGrid->Add(lbl("Saturation"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
     spinGrid->Add(m_satSpin);
-    spinGrid->Add(lbl("G:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, 8);
+    spinGrid->Add(lbl("Green"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, FromDIP(8));
     spinGrid->Add(m_grnSpin);
-    spinGrid->Add(lbl("V:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
+    spinGrid->Add(lbl("Brightness"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT);
     spinGrid->Add(m_valSpin);
-    spinGrid->Add(lbl("B:"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, 8);
+    spinGrid->Add(lbl("Blue"), 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, FromDIP(8));
     spinGrid->Add(m_bluSpin);
 
     // Hex field — textctrl expands to fill the full width of the right column
     m_hexField = new wxTextCtrl(this, ID_HEX, "#FF0000", wxDefaultPosition,
                                 wxDefaultSize, wxTE_PROCESS_ENTER);
     auto* hexRow = new wxBoxSizer(wxHORIZONTAL);
-    hexRow->Add(lbl("Hex:"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    hexRow->Add(lbl("Hex code"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     hexRow->Add(m_hexField,  1, wxALIGN_CENTER_VERTICAL);
 
     // Old / New preview panels — side by side
-    m_beforePanel = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(44, 32), wxBORDER_SUNKEN);
-    m_afterPanel  = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(44, 32), wxBORDER_SUNKEN);
+    m_beforePanel = new wxPanel(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(44, 32)), wxBORDER_SUNKEN);
+    m_afterPanel  = new wxPanel(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(44, 32)), wxBORDER_SUNKEN);
     m_beforePanel->SetBackgroundColour(initial);
     m_afterPanel->SetBackgroundColour(initial);
 
     auto* previewGrid = new wxBoxSizer(wxHORIZONTAL);
-    previewGrid->Add(lbl("Old:"),     0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 3);
-    previewGrid->Add(m_beforePanel,   1, wxEXPAND | wxRIGHT, 8);
-    previewGrid->Add(lbl("New:"),     0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 3);
+    previewGrid->Add(lbl("Old"),      0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    previewGrid->Add(m_beforePanel,   1, wxEXPAND | wxRIGHT, FromDIP(8));
+    previewGrid->Add(lbl("New"),      0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     previewGrid->Add(m_afterPanel,    1, wxEXPAND);
 
     // Assemble right column
     auto* rightCol = new wxBoxSizer(wxVERTICAL);
-    rightCol->Add(spinGrid,    0, wxBOTTOM, 6);
-    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, 4);
-    rightCol->Add(hexRow,      0, wxEXPAND | wxBOTTOM, 6);
-    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, 4);
-    rightCol->Add(previewGrid, 0, wxBOTTOM, 6);
-    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, 6);
+    rightCol->Add(spinGrid,    0, wxBOTTOM, FromDIP(6));
+    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, FromDIP(4));
+    rightCol->Add(hexRow,      0, wxEXPAND | wxBOTTOM, FromDIP(6));
+    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, FromDIP(4));
+    rightCol->Add(previewGrid, 0, wxEXPAND | wxBOTTOM, FromDIP(6));
+    rightCol->Add(new wxStaticLine(this), 0, wxEXPAND | wxBOTTOM, FromDIP(6));
     rightCol->Add(new wxButton(this, ID_RANDOMIZE, "Randomize"), 0, wxEXPAND);
 
     // ── Top section: disc expands, slider + right col are fixed ──────────
     auto* topRow = new wxBoxSizer(wxHORIZONTAL);
-    topRow->Add(m_disc,     1, wxEXPAND | wxRIGHT, 6);   // proportion=1 → expands
-    topRow->Add(sliderCol,  0, wxEXPAND | wxRIGHT, 10);
+    topRow->Add(m_disc,     1, wxEXPAND | wxRIGHT, FromDIP(6));   // proportion=1 → expands
+    topRow->Add(sliderCol,  0, wxEXPAND | wxRIGHT, FromDIP(10));
     topRow->Add(rightCol,   0, wxALIGN_TOP);
 
     // Helper — creates a bordered colour swatch panel
     auto makeSwatchPanel = [&](const wxColour& color) {
-        auto* p = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(SWATCH_W, SWATCH_H),
+        auto* p = new wxPanel(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(SWATCH_W, SWATCH_H)),
                               wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
         p->SetBackgroundColour(color);
         p->SetBackgroundStyle(wxBG_STYLE_PAINT);
         p->SetCursor(wxCURSOR_HAND);
-        p->Bind(wxEVT_PAINT, [p](wxPaintEvent&) {
+        p->Bind(wxEVT_PAINT, [this, p](wxPaintEvent&) {
             wxPaintDC dc(p);
             wxSize sz = p->GetSize();
             dc.SetBackground(wxBrush(p->GetBackgroundColour()));
             dc.Clear();
-            dc.SetPen(*wxBLACK_PEN);
+            // An unused recent color has the color of the window, where black is lost in dark mode.
+            dc.SetPen(p->GetBackgroundColour() == GetBackgroundColour() ? wxPen(LightOrMediumGrey()) : *wxBLACK_PEN);
             dc.SetBrush(*wxTRANSPARENT_BRUSH);
             dc.DrawRectangle(0, 0, sz.GetWidth(), sz.GetHeight());
         });
         return p;
     };
 
+    // Growable columns share out every pixel, so both grids end at the right margin.
+    auto makeSwatchGrid = []() {
+        auto* grid = new wxFlexGridSizer(CSS_COLS, 0, 0);
+        for (int i = 0; i < CSS_COLS; ++i) {
+            grid->AddGrowableCol(i, 1);
+        }
+        return grid;
+    };
+
     // ── CSS named color swatches — bordered panels, zero gaps
-    auto* cssGrid = new wxGridSizer(0, CSS_COLS, 0, 0);
+    auto* cssGrid = makeSwatchGrid();
+    for (int i = 0; i < CSS_COUNT / CSS_COLS; ++i) {
+        cssGrid->AddGrowableRow(i, 1);
+    }
     m_commonSwatches.resize(CSS_COUNT);
     for (int i = 0; i < CSS_COUNT; ++i) {
         const auto& c = CSS_COLORS[i];
@@ -279,10 +306,10 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     }
 
     // ── Recent swatches — same CSS_COLS-wide grid so cells match common swatch size
-    auto* recentGrid = new wxGridSizer(1, CSS_COLS, 0, 0);
+    auto* recentGrid = makeSwatchGrid();
     m_recentSwatches.resize(RECENT_COUNT);
     for (int i = 0; i < RECENT_COUNT; ++i) {
-        auto* p = makeSwatchPanel(wxColour(64, 64, 64));
+        auto* p = makeSwatchPanel(GetBackgroundColour());
         m_recentSwatches[i] = p;
         recentGrid->Add(p, 0, wxEXPAND);
         p->Bind(wxEVT_LEFT_DOWN, [this, i](wxMouseEvent&) {
@@ -293,39 +320,38 @@ xlColourPickerDialog::xlColourPickerDialog(wxWindow* parent, const wxColour& ini
     }
     // pad remaining columns so the grid row is full width
     for (int i = RECENT_COUNT; i < CSS_COLS; ++i)
-        recentGrid->Add(SWATCH_W, SWATCH_H);
+        recentGrid->Add(FromDIP(SWATCH_W), FromDIP(SWATCH_H));
     LoadRecentSwatches();
 
     // ── Bottom bar ────────────────────────────────────────────────────────
-    auto* resetBtn  = new wxButton(this, ID_RESET,         "Reset to Default");
-    auto* sysBtn    = new wxButton(this, ID_SYSTEM_PICKER, "System Picker...");
-    auto* okBtn     = new wxButton(this, ID_OK_BTN,        "OK");
-    auto* cancelBtn = new wxButton(this, ID_CANCEL_BTN,    "Cancel");
-    okBtn->SetDefault();
+    auto* resetBtn = new wxButton(this, ID_RESET,         "Reset");
+    auto* sysBtn   = new wxButton(this, ID_SYSTEM_PICKER, "System Picker...");
+    resetBtn->SetToolTip("Go back to the old color.");
 
     auto* bottomBar = new wxBoxSizer(wxHORIZONTAL);
     bottomBar->Add(resetBtn, 0, wxALIGN_CENTER_VERTICAL);
-    bottomBar->Add(sysBtn,   0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
+    bottomBar->Add(sysBtn,   0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(6));
     bottomBar->AddStretchSpacer(1);
-    bottomBar->Add(okBtn,     0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
-    bottomBar->Add(cancelBtn, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
+    bottomBar->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(6));
 
     // ── Main layout ───────────────────────────────────────────────────────
     // proportion=1 on topRow and cssGrid lets them share extra vertical space
     auto* main = new wxBoxSizer(wxVERTICAL);
-    main->Add(topRow,      1, wxEXPAND | wxALL, 8);
-    main->Add(lbl("Common Colors:"), 0, wxLEFT | wxRIGHT, 8);
-    main->Add(cssGrid,     1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
-    main->Add(lbl("Recent Colors:"), 0, wxLEFT | wxRIGHT, 8);
-    main->Add(recentGrid,  0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
-    main->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, 6);
-    main->Add(bottomBar,   0, wxEXPAND | wxALL, 8);
+    main->Add(topRow,      1, wxEXPAND | wxALL, FromDIP(8));
+    main->Add(heading("Common Colors"), 0, wxLEFT | wxRIGHT, FromDIP(8));
+    main->AddSpacer(FromDIP(3));
+    main->Add(cssGrid,     1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    main->Add(heading("Recent Colors"), 0, wxLEFT | wxRIGHT, FromDIP(8));
+    main->AddSpacer(FromDIP(3));
+    main->Add(recentGrid,  0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    main->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
+    main->Add(bottomBar,   0, wxEXPAND | wxALL, FromDIP(8));
     SetSizer(main);
     main->Fit(this);
     SetMinSize(GetSize());
-    SetEscapeId(ID_CANCEL_BTN);
 
     SyncAllFromColor(true);
+    m_hexField->Bind(wxEVT_TEXT, &xlColourPickerDialog::OnHexText, this);
 }
 
 // ---------------------------------------------------------------------------
@@ -351,8 +377,12 @@ void xlColourPickerDialog::SyncAllFromColor(bool syncDisc)
     m_redSpin->SetValue((int)m_color.red);
     m_grnSpin->SetValue((int)m_color.green);
     m_bluSpin->SetValue((int)m_color.blue);
-    m_hexField->ChangeValue(wxString::Format("#%02X%02X%02X",
-                                              m_color.red, m_color.green, m_color.blue));
+    // Leave a code alone that already says this, it may be being typed.
+    xlColor typed;
+    if (!ParseHex(m_hexField->GetValue(), typed) || typed != m_color) {
+        m_hexField->ChangeValue(wxString::Format("#%02X%02X%02X",
+                                                  m_color.red, m_color.green, m_color.blue));
+    }
     UpdateAfterPanel();
     m_updating = false;
 }
@@ -378,9 +408,9 @@ void xlColourPickerDialog::LoadRecentSwatches()
 {
     for (int i = 0; i < RECENT_COUNT; ++i) {
         wxColour wc = xlColourData::INSTANCE.GetCustomColour(i);
-        xlColor  c  = wc.IsOk() ? wxColourToXlColor(wc) : xlColor(64, 64, 64);
-        m_recentSwatches[i]->SetBackgroundColour(xlColorToWxColour(c));
-        m_recentSwatches[i]->SetToolTip(wxString::Format("#%02X%02X%02X", c.red, c.green, c.blue));
+        m_recentSwatches[i]->SetBackgroundColour(wc.IsOk() ? wc : GetBackgroundColour());
+        m_recentSwatches[i]->SetCursor(wc.IsOk() ? wxCURSOR_HAND : wxCURSOR_DEFAULT);
+        m_recentSwatches[i]->SetToolTip(wc.IsOk() ? wc.GetAsString(wxC2S_HTML_SYNTAX) : wxString());
         m_recentSwatches[i]->Refresh();   // EVT_PAINT handler redraws with new colour + border
     }
 }
@@ -495,14 +525,9 @@ void xlColourPickerDialog::OnRGBSpin(wxSpinEvent& /*event*/)
 void xlColourPickerDialog::OnHexText(wxCommandEvent& /*event*/)
 {
     if (m_updating) return;
-    wxString hex = m_hexField->GetValue().Trim();
-    if (hex.StartsWith("#")) hex = hex.Mid(1);
-    if (hex.Length() < 6) return;
-    char* end;
-    long rv = std::strtol(hex.Left(2).c_str(), &end, 16);
-    long gv = std::strtol(hex.Mid(2,2).c_str(), &end, 16);
-    long bv = std::strtol(hex.Mid(4,2).c_str(), &end, 16);
-    m_color.Set((uint8_t)rv, (uint8_t)gv, (uint8_t)bv);
+    xlColor typed;
+    if (!ParseHex(m_hexField->GetValue(), typed)) return;
+    m_color = typed;
     SyncAllFromColor(true);
 }
 
