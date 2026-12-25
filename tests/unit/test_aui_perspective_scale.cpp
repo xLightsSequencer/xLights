@@ -22,7 +22,7 @@ const std::string SEQUENCER_150 =
     "name=ModelPreview;caption=Model Preview;state=6309884;dir=4;layer=1;row=0;pos=1;prop=100000;"
     "bestw=375;besth=375;minw=-1;minh=-1;maxw=-1;maxh=-1;floatx=-1;floaty=-1;floatw=-1;floath=-1;floatw_cli=-1;floath_cli=-1|"
     "name=DisplayElements;caption=Display Elements;state=6293503;dir=4;layer=0;row=0;pos=0;prop=100000;"
-    "bestw=1125;besth=1575;minw=75;minh=0;maxw=-1;maxh=-1;floatx=300;floaty=200;floatw=1125;floath=1575;floatw_cli=1110;floath_cli=1502|"
+    "bestw=1125;besth=1575;minw=75;minh=0;maxw=-1;maxh=-1;floatx=300;floaty=200;floatw=750;floath=1050;floatw_cli=740;floath_cli=1001|"
     "dock_size(4,1,0)=375|dock_size(1,0,0)=248|dock_size(5,0,0)=33|";
 
 const std::string LAYOUT =
@@ -56,6 +56,16 @@ TEST_CASE("AUI perspective scales down", "[aui_perspective]") {
     CHECK(scaled.find("besth=200;minw=200;minh=67;") != std::string::npos);
     CHECK(scaled.find("bestw=-1;") != std::string::npos);
     CHECK(scaled.find("dock_size(1,0,0)=200|") != std::string::npos);
+}
+
+TEST_CASE("AUI perspective leaves the place and size of floating panes and toolbars alone", "[aui_perspective]") {
+    // Their screen did not change when only the main window moved to one with another scaling.
+    const std::string floating = "floatx=2100;floaty=80;floatw=616;floath=1039;floatw_cli=600;floath_cli=1000|";
+    const std::string saved = WithScale("layout3|name=ModelList;state=7342335;pos=0;bestw=-1;besth=200;" + floating, 100);
+    for (const bool toolbars : { false, true }) {
+        CHECK(ToScale(saved, 150, toolbars) == WithScale("layout3|name=ModelList;state=7342335;pos=0;bestw=-1;besth=300;" + floating, 150));
+        CHECK(ToScale(ToScale(saved, 150, toolbars), 100, toolbars) == saved);
+    }
 }
 
 TEST_CASE("AUI perspective scales toolbar positions only when asked", "[aui_perspective]") {

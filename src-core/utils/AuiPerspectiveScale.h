@@ -16,7 +16,7 @@
 
 // wxAuiManager::SavePerspective() writes sizes in pixels, which are wrong when the
 // string is loaded at another display scaling. These keep the scaling (in percent)
-// with the string and convert the sizes. Pure string work, so it can be tested.
+// with the string and convert the sizes of what is docked. Pure string work, so it can be tested.
 namespace AuiPerspective
 {
     // Follows the trailing '|' of the perspective and so starts with an empty part, which
@@ -28,8 +28,9 @@ namespace AuiPerspective
         return perspective.empty() ? perspective : perspective + std::string(SCALE_MARK) + std::to_string(percent);
     }
 
-    // One "name=value" part. Only sizes above 0 are scaled: -1 means not set. Floating
-    // positions are places on the desktop and stay.
+    // One "name=value" part. Only sizes above 0 are scaled: -1 means not set. The
+    // place and size of a floating pane stay: they are pixels on its own screen, whose
+    // scaling can differ from that of the main window.
     inline std::string ScalePart(const std::string& part, long from, long to, bool toolbars)
     {
         const size_t equals = part.find('=');
@@ -38,7 +39,7 @@ namespace AuiPerspective
         }
         const std::string name = part.substr(0, equals);
         bool scale = name.rfind("dock_size(", 0) == 0 || (toolbars && name == "pos");
-        for (const char* size : { "bestw", "besth", "minw", "minh", "maxw", "maxh", "floatw", "floath", "floatw_cli", "floath_cli" }) {
+        for (const char* size : { "bestw", "besth", "minw", "minh", "maxw", "maxh" }) {
             scale = scale || name == size;
         }
         char* end = nullptr;

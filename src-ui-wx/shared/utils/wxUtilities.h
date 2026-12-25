@@ -130,7 +130,8 @@ void EnsureWindowHeaderIsOnScreen(wxWindow* win);
 
 // For a wxAUI perspective, which holds sizes in pixels: the first adds the display scaling
 // to one that was just saved, the second converts it to the current scaling before it is
-// loaded. toolbars: it only has toolbars, whose positions are pixels too.
+// loaded, except for the sizes of floating panes. toolbars: it only has toolbars, whose
+// positions are pixels too.
 wxString WithDisplayScale(const wxString& perspective, const wxWindow* window);
 wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars = false);
 

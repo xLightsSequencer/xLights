@@ -425,6 +425,10 @@ void EffectsPanel::SetCollabNotice(const wxString& text)
         // Hand-added outside the wxSmith guards: a row above the choicebook,
         // which stays the sizer's only growable row.
         _collabNotice = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        _collabNotice->Bind(wxEVT_SYS_COLOUR_CHANGED, [text = _collabNotice](wxSysColourChangedEvent& event) {
+            event.Skip();
+            text->SetForegroundColour(NoticeOrange());
+        });
         wxFont f = _collabNotice->GetFont();
         f.MakeBold();
         _collabNotice->SetFont(f);

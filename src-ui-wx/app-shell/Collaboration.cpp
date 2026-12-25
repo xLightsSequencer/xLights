@@ -618,6 +618,10 @@ void DesktopCollab::CreateUI(wxMenu* fileMenu, wxMenuItem* insertAfter) {
     _notice = new wxPanel(_frame->AUIStatusBar, wxID_ANY);
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     _noticeText = new wxStaticText(_notice, wxID_ANY, wxEmptyString);
+    _noticeText->Bind(wxEVT_SYS_COLOUR_CHANGED, [text = _noticeText](wxSysColourChangedEvent& event) {
+        event.Skip();
+        text->SetForegroundColour(NoticeBlue());
+    });
     sizer->Add(_noticeText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, _frame->FromDIP(6));
     _noticeAction = new wxButton(_notice, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _noticeAction->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
