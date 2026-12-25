@@ -114,6 +114,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Sequencer tab, and changing tabs keeps the text of a running render
     -bug (ryanbuzzanca)          Sequencer: Escape cancels Render All also when a tab, toolbar or
                                  panel has the focus
+    -bug (ryanbuzzanca)          Dark mode: disabled toolbar buttons are now dimmed instead of looking
+                                 brighter than the enabled ones
 
 
 2026.24  December 24, 2026
