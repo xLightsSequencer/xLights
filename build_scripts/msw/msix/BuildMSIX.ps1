@@ -260,22 +260,44 @@ Add-Dir 'resources/palettes'       'palettes'
 # ---------------------------------------------------------------------------
 # VC++ runtime DLLs (app-local; replaces VC_redist.exe)
 # ---------------------------------------------------------------------------
+function Get-DllVersion([string]$path) {
+    $v = (Get-Item -LiteralPath $path).VersionInfo
+    return [version]::new($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart)
+}
+# The linker version in the PE header is the version of the MSVC toolset.
+function Get-LinkerVersion([string]$path) {
+    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($path))
+    try {
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32() + 26   # PE signature (4) + file header (20) + magic (2)
+        return [version]::new($reader.ReadByte(), $reader.ReadByte())
+    } finally { $reader.Dispose() }
+}
+
 if (-not $SkipVCRuntime) {
     if (-not $VCRedistDir) {
-        $search = @()
-        if ($env:VCToolsRedistDir) { $search += (Join-Path $env:VCToolsRedistDir 'x64') }
-        $search += Get-ChildItem -Path "$env:ProgramFiles\Microsoft Visual Studio","${env:ProgramFiles(x86)}\Microsoft Visual Studio" `
-            -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                Get-ChildItem -Path "$($_.FullName)\*\VC\Redist\MSVC\*\x64" -Directory -ErrorAction SilentlyContinue
-            } | ForEach-Object { $_.FullName }
-        foreach ($s in $search) {
-            $crt = Get-ChildItem -Path $s -Directory -Filter 'Microsoft.VC*.CRT' -ErrorAction SilentlyContinue |
-                Sort-Object Name -Descending | Select-Object -First 1
-            if ($crt) { $VCRedistDir = $crt.FullName; break }
+        # A developer prompt names the runtime of its toolset. Otherwise take the newest
+        # one installed: Visual Studio can also carry the runtimes of older toolsets.
+        $found = $null
+        if ($env:VCToolsRedistDir) {
+            $found = Get-ChildItem -Path (Join-Path $env:VCToolsRedistDir 'x64\Microsoft.VC*.CRT\msvcp140.dll') -ErrorAction SilentlyContinue
         }
+        if (-not $found) {
+            $found = Get-ChildItem -Path "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll",
+                "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll" -ErrorAction SilentlyContinue
+        }
+        $newest = $found | Sort-Object { Get-DllVersion $_.FullName } -Descending | Select-Object -First 1
+        if ($newest) { $VCRedistDir = $newest.DirectoryName }
     }
     if ($VCRedistDir -and (Test-Path $VCRedistDir)) {
-        Write-Host "VC runtime: $VCRedistDir"
+        # A runtime older than the toolset that built xLights crashes it before its
+        # window opens (0xc0000142), so don't make a package that can't start.
+        $runtime = Get-DllVersion (Join-Path $VCRedistDir 'msvcp140.dll')
+        $toolset = Get-LinkerVersion ($files | Where-Object { $_.Dest -eq 'xLights.exe' } | Select-Object -First 1).Src
+        Write-Host "VC runtime: $runtime from $VCRedistDir (xLights.exe built with $toolset)"
+        if ($runtime -lt $toolset) {
+            throw "VC runtime $runtime is older than the $toolset toolset that built xLights.exe. Install the matching redist or pass -VCRedistDir."
+        }
         Get-ChildItem -Path $VCRedistDir -Filter '*.dll' | ForEach-Object {
             $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = $_.Name })
         }
