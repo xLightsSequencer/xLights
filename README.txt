@@ -128,6 +128,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  big matrices
     -enh (ryanbuzzanca)          Shape effect draws circles much faster
     -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
+    -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
 
 
 2026.24  December 24, 2026
