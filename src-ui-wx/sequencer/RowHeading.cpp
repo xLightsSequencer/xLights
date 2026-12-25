@@ -60,6 +60,9 @@
 
 #define ICON_SPACE FromDIP(25)
 
+static float ComputeRHFontSize();
+static void SetFontPixelSize(wxFont& font, float f, const wxWindow* window);
+
 BEGIN_EVENT_TABLE(RowHeading, wxWindow)
 EVT_LEFT_DOWN(RowHeading::mouseLeftDown)
 EVT_LEFT_UP(RowHeading::mouseLeftUp)
@@ -272,10 +275,13 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
             // at this point to query text metrics until they can introduce a replacement.
             // https://github.com/wxWidgets/wxWidgets/issues/12486
             wxClientDC dc(this);
+            wxFont font = dc.GetFont();
+            SetFontPixelSize(font, ComputeRHFontSize(), this);
+            dc.SetFont(font);
             wxSize size = dc.GetTextExtent(e->GetName() + layers);
 
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - ICON_SPACE) {
+            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - ICON_SPACE) {
                 tip = e->GetName() + layers;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
@@ -2680,6 +2686,23 @@ void RowHeading::DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY)
     dc.DrawBitmap(bitmap, getWidth() - ICON_SPACE, startY + (DEFAULT_ROW_HEADING_HEIGHT - (int)bitmap.GetLogicalHeight()) / 2, true);
 }
 
+// Whether render() draws an icon or a colour box at the right of the row, which the name must not run into.
+static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m)
+{
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+        const auto* te = dynamic_cast<const TimingElement*>(rowInfo->element);
+        return te != nullptr && rowInfo->layerIndex == 0 &&
+               (te->GetSubType() == "FPP Commands" || te->GetSubType() == "FPP Effects" || te->GetEffectLayerCount() >= 2);
+    }
+    if (m == nullptr) {
+        return false;
+    }
+    if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        return true;
+    }
+    return (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") && m->GetNodeCount() > 0;
+}
+
 void RowHeading::render( wxPaintEvent& event )
 {
 #ifdef __LINUX__
@@ -2798,8 +2821,21 @@ void RowHeading::render( wxPaintEvent& event )
 
         // display model name in red if the model has rendering disabled
         if (rowInfo->element->IsRenderDisabled()) {
-            dc.SetTextForeground(wxColour(255, 128, 128));
+            xlColor disabledColor(255, 128, 128);
+            if (!disabledColor.HasSufficientContrast(rowHeaderColor)) {
+                disabledColor.Set(140, 0, 0);
+            }
+            dc.SetTextForeground(xlColorToWxColour(disabledColor));
         }
+
+        const bool hasIcon = HasRowIcon(rowInfo, m);
+        auto drawLabel = [&](wxString text, wxRect rect) {
+            if (hasIcon) {
+                rect.width -= ICON_SPACE;
+                text = wxControl::Ellipsize(text, dc, wxELLIPSIZE_END, rect.width, wxELLIPSIZE_FLAGS_NONE);
+            }
+            dc.DrawLabel(text, rect, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+        };
 
         if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {  // If effect layer = 0
             if (isDark) {
@@ -2822,20 +2858,20 @@ void RowHeading::render( wxPaintEvent& event )
                     }
                 }
                 if (rowInfo->nodeIndex >= 0) {
-                    dc.DrawLabel(name + layers, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+                    drawLabel(name + layers, r);
                 } else if (rowInfo->layerIndex == 0) {
                     wxString lay = name + layers;
                     if (!rowInfo->layerName.empty()) {
                         lay += rowInfo->layerName;
                     }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+                    drawLabel(lay, r);
                 } else {
                     dc.SetPen(*wxBLUE_PEN);
                     wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
                     if (!rowInfo->layerName.empty()) {
                         lay += rowInfo->layerName;
                     }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+                    drawLabel(lay, r);
                 }
             } else {
                 wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
@@ -2844,7 +2880,7 @@ void RowHeading::render( wxPaintEvent& event )
                 if (!rowInfo->layerName.empty()) {
                     lay += rowInfo->layerName;
                 }
-                dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+                drawLabel(lay, r);
             }
             dc.SetPen(penOutline);
             dc.SetBrush(brush2);
@@ -2877,7 +2913,7 @@ void RowHeading::render( wxPaintEvent& event )
             if (!rowInfo->layerName.empty()) {
                 lay += rowInfo->layerName;
             }
-            dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+            drawLabel(lay, r);
         }
 
         // Live collaboration: a row only one participant may edit, in their
