@@ -1465,6 +1465,8 @@ void xLightsFrame::UnselectEffect(){
     selectedEffectName = "";
     selectedEffectString = "";
     selectedEffectPalette = "";
+    _selectedEffectTextIncomplete = false;
+    _panelsNeedSaving = false;
     _modelPreviewPanel->Refresh();
     _housePreviewPanel->Refresh();
     mainSequencer->PanelEffectGrid->UnselectEffect(false);
@@ -1480,6 +1482,8 @@ void xLightsFrame::ClearEffectSelectionForDocumentChange() {
     selectedEffectName = "";
     selectedEffectString = "";
     selectedEffectPalette = "";
+    _selectedEffectTextIncomplete = false;
+    _panelsNeedSaving = false;
     // ClearSelection, not UnselectEffect: that one's event would land in
     // UnselectEffect above and stop playback.
     if (mainSequencer != nullptr) {
@@ -1513,9 +1517,30 @@ void xLightsFrame::ReloadSelectedEffectPanels() {
                       effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                       effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
     selectedEffectName = effect->GetEffectName();
-    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    NoteSelectedEffectText();
     if (m_mgr->GetPane("EffectAssist").IsShown()) {
         sEffectAssist->ForceRefresh();
+    }
+}
+
+// False in AC mode, during Render All and without a sequence, for example. The
+// panels' text then lacks most settings: never write it into an effect.
+bool xLightsFrame::AreEffectPanelsEnabled() const {
+    return blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
+}
+
+// Keeps the panels' text, so the settings timer can see what is edited.
+void xLightsFrame::NoteSelectedEffectText() {
+    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    _selectedEffectTextIncomplete = !AreEffectPanelsEnabled();
+    _panelsNeedSaving = false;
+}
+
+void xLightsFrame::SavePanelsOnceEnabled(const Effect* effect) {
+    // Only the selected effect: the settings timer saves the panels into that one.
+    if (effect != nullptr && effect == selectedEffect && !AreEffectPanelsEnabled()) {
+        _selectedEffectTextIncomplete = false;
+        _panelsNeedSaving = true;
     }
 }
 
@@ -1532,7 +1557,7 @@ void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
     if (panel != nullptr) {
         panel->ValidateWindow();
     }
-    selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+    NoteSelectedEffectText();
 }
 
 void xLightsFrame::RefreshPanelsAfterBulkEdit() {
@@ -1558,6 +1583,7 @@ void xLightsFrame::EffectChanged(wxCommandEvent& event)
                       effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                       effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
     selectedEffectString = "";  // force update to effect rendering
+    SavePanelsOnceEnabled(effect);
 }
 
 // flags something has changed in an effect but does not send the effect
@@ -1701,17 +1727,23 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                 SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
                     effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
                     effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
-                selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+                NoteSelectedEffectText();
                 selectedEffect = effect;
                 NoteTextOfSettledPanels(effect);
 
-                if (effect->GetPaletteMap().empty() || resetStrings || effect->SettingsChanged(selectedEffectString)) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
+                const bool panelsEnabled = AreEffectPanelsEnabled();
+                const bool needsPalette = effect->GetPaletteMap().empty();
+                if (needsPalette || resetStrings || (panelsEnabled && effect->SettingsChanged(selectedEffectString))) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
                     // Disabled panels give only part of the settings, and a linked
                     // effect passes the change on: those are real changes.
-                    const bool onlySelecting = !HasSequenceEdits() && !effect->IsLinkedToSymbol() && blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
+                    const bool onlySelecting = !HasSequenceEdits() && !effect->IsLinkedToSymbol() && panelsEnabled;
                     _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
-                        e.SetPalette(selectedEffectPalette);
-                        e.SetSettings(selectedEffectString, true);
+                        if (panelsEnabled || needsPalette) {
+                            e.SetPalette(selectedEffectPalette);
+                        }
+                        if (panelsEnabled) {
+                            e.SetSettings(selectedEffectString, true);
+                        }
                     }, false);
                     if (onlySelecting) {
                         _selectionChangeCount = _sequenceElements.GetChangeCount();
@@ -1850,7 +1882,7 @@ void xLightsFrame::EffectDroppedOnGrid(wxCommandEvent& event)
                           last_effect_created->GetEffectName(), last_effect_created->GetSettings(),
                           last_effect_created->GetPaletteMap(), last_effect_created->GetStartTimeMS(),
                           last_effect_created->GetEndTimeMS(), false);
-        selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+        NoteSelectedEffectText();
         selectedEffect = last_effect_created;
     }
 
@@ -2062,7 +2094,7 @@ void xLightsFrame::EffectFileDroppedOnGrid(wxCommandEvent& event)
             last_effect_created->GetEffectName(), last_effect_created->GetSettings(),
             last_effect_created->GetPaletteMap(), last_effect_created->GetStartTimeMS(),
             last_effect_created->GetEndTimeMS(), false);
-        selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+        NoteSelectedEffectText();
         selectedEffect = last_effect_created;
     }
 
@@ -2850,6 +2882,10 @@ void xLightsFrame::UpdateEffectPalette(wxCommandEvent& event) {
 
 void xLightsFrame::UpdateEffect(wxCommandEvent& event)
 {
+    if (!AreEffectPanelsEnabled()) {
+        return;
+    }
+
     std::string palette;
     std::string effectText = GetEffectTextFromWindows(palette);
     int effectIndex = EffectsPanel1->EffectChoicebook->GetSelection();
@@ -2937,7 +2973,7 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
                                   el->GetEffect(j)->GetStartTimeMS(),
                                   el->GetEffect(j)->GetEndTimeMS(),
                                   true);
-                selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
+                NoteSelectedEffectText();
                 selectedEffect = el->GetEffect(j);
                 startms = std::min(startms, el->GetEffect(j)->GetStartTimeMS());
                 endms = std::max(endms, el->GetEffect(j)->GetEndTimeMS());
@@ -3017,7 +3053,8 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
         }
     }
 
-    if (eff != nullptr && blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled()) {
+    if (eff != nullptr && AreEffectPanelsEnabled()) {
+        _panelsNeedSaving = false;
         AddTraceMessage("Effect not null and enabled");
 
         std::string palette;

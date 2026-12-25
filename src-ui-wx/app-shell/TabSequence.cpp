@@ -3173,9 +3173,9 @@ void xLightsFrame::EnableSequenceControls(bool enable)
     enableAllToolbarControls(ViewToolBar, enable);
     PlayToolBar->EnableTool(ID_CHECKBOX_LIGHT_OUTPUT, enable);
 
-    effectsPnl->ButtonUpdateEffect->Enable(enableSeq);
+    effectsPnl->ButtonUpdateEffect->Enable(enableSeqNotAC);
     effectsPnl->BitmapButtonRandomize->Enable(enableSeq);
-    effectsPnl->BitmapButtonSelectedEffect->Enable(enableSeq);
+    effectsPnl->BitmapButtonSelectedEffect->Enable(enableSeqNotAC);
 
     enableAllChildControls(EffectsPanel1, enableSeqNotAC);
     if (enableSeqNotAC) EffectsPanel1->ValidateWindow();
@@ -3196,6 +3196,14 @@ void xLightsFrame::EnableSequenceControls(bool enable)
     enableAllChildControls(jukeboxPanel, enableSeqNotAC);
     enableAllChildControls(_findDataPanel, enableSeq);
     // if (enableSeqNotAC) jukeboxPanel->ValidateWindow();
+    if (enableSeqNotAC && _panelsNeedSaving) {
+        // Changed from code while they were disabled: the settings timer saves them.
+        EffectSettingsTimer.StartOnce(25);
+    } else if (enableSeqNotAC && _selectedEffectTextIncomplete) {
+        // An effect was selected while the panels were disabled. Load it again,
+        // or the settings timer takes the difference for an edit.
+        ReloadAndSettleSelectedEffectPanels();
+    }
     UpdateACToolbar(enable);
 
     enableAllMenubarControls(MenuBar, enable);

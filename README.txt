@@ -120,6 +120,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  are readable in light mode
     -enh (ryanbuzzanca)          Windows: on a new installation the Sequencer grid starts with larger
                                  rows and names when the screen scaling is 150% or more
+    -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
 
 
 2026.24  December 24, 2026
