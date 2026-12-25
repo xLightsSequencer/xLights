@@ -230,6 +230,12 @@ public:
 
 
 
+// Fainter than the normal text, but still easy to read.
+static wxColour ReadableGrey()
+{
+    return IsDarkMode() ? wxColour(160, 160, 160) : wxColour(110, 110, 110);
+}
+
 xLightsImportTreeModel::xLightsImportTreeModel()
 {
 }
@@ -244,11 +250,9 @@ bool xLightsImportTreeModel::GetAttr(const wxDataViewItem &item, unsigned int co
     bool set = false;
 
     if (!node->_mappingExists) {
-        attr.SetBackgroundColour(*wxRED);
+        attr.SetColour(RedOrLightRed());
         set = true;
-    }
-
-    if (node->IsGroup()) {
+    } else if (node->IsGroup()) {
         attr.SetColour(ColorManager::instance()->CyanOrBlueOverride());
         set = true;
     }
@@ -261,7 +265,7 @@ bool xLightsImportTreeModel::GetAttr(const wxDataViewItem &item, unsigned int co
     if (col == 2 && node->_mapping.empty() && node->GetParent() == nullptr && node->HasMapping()) {
         bool expanded = _ctrl && _ctrl->IsExpanded(wxDataViewItem(const_cast<xLightsImportModelNode*>(node)));
         if (!expanded) {
-            attr.SetColour(wxColour(160, 160, 160));
+            attr.SetColour(ReadableGrey());
             set = true;
         }
     }
@@ -706,14 +710,6 @@ const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON_IMPORT_OPTIONS = wxNew
 const wxWindowID xLightsImportChannelMapDialog::ID_CHECKLISTBOX1 = wxNewId();
 const wxWindowID xLightsImportChannelMapDialog::ID_STATICTEXT2 = wxNewId();
 const wxWindowID xLightsImportChannelMapDialog::ID_TEXTCTRL2 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON3 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON4 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON5 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON7 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON6 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON2 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID xLightsImportChannelMapDialog::ID_BITMAPBUTTON_STASH = wxNewId();
 const wxWindowID xLightsImportChannelMapDialog::ID_PANEL1 = wxNewId();
 const wxWindowID xLightsImportChannelMapDialog::ID_STATICTEXT1 = wxNewId();
 const wxWindowID xLightsImportChannelMapDialog::ID_TEXTCTRL1 = wxNewId();
@@ -760,136 +756,84 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     _dragItem = wxDataViewItem(nullptr);
 
     //(*Initialize(xLightsImportChannelMapDialog)
-    wxButton* Button01;
-    wxButton* Button02;
-    wxFlexGridSizer* FlexGridSizer10;
-    wxFlexGridSizer* FlexGridSizer12;
-    wxFlexGridSizer* FlexGridSizer2;
     wxFlexGridSizer* FlexGridSizer3;
     wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer5;
-    wxFlexGridSizer* FlexGridSizer6;
-    wxFlexGridSizer* FlexGridSizer7;
-    wxFlexGridSizer* FlexGridSizer8;
-    wxFlexGridSizer* FlexGridSizer9;
 
-    Create(parent, wxID_ANY, _("Map Channels"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX|wxFULL_REPAINT_ON_RESIZE, _T("wxID_ANY"));
+    Create(parent, wxID_ANY, _("Import Effects"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX|wxFULL_REPAINT_ON_RESIZE, _T("wxID_ANY"));
     OldSizer = new wxFlexGridSizer(0, 1, 0, 0);
     OldSizer->AddGrowableCol(0);
     OldSizer->AddGrowableRow(0);
-    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
+    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
     SplitterWindow1->SetSashGravity(0.5);
     Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-    Panel1->SetMinSize(wxSize(500,-1));
     Sizer1 = new wxFlexGridSizer(0, 1, 0, 0);
     Sizer1->AddGrowableCol(0);
     Sizer1->AddGrowableRow(8);
     Sizer_TimeAdjust = new wxFlexGridSizer(0, 2, 0, 0);
-    StaticText_TimeAdjust = new wxStaticText(Panel1, wxID_ANY, _("Time Adjust (ms)"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+    StaticText_TimeAdjust = new wxStaticText(Panel1, wxID_ANY, _("Time adjustment (ms)"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
     Sizer_TimeAdjust->Add(StaticText_TimeAdjust, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     TimeAdjustSpinCtrl = new wxSpinCtrl(Panel1, ID_SPINCTRL1, _T("0"), wxDefaultPosition, wxDefaultSize, 0, -10000, 600000, 0, _T("ID_SPINCTRL1"));
     TimeAdjustSpinCtrl->SetValue(_T("0"));
     Sizer_TimeAdjust->Add(TimeAdjustSpinCtrl, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Sizer1->Add(Sizer_TimeAdjust, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
+    Sizer1->Add(Sizer_TimeAdjust, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
     FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-    CheckBox_MapCCRStrand = new wxCheckBox(Panel1, ID_CHECKBOX1, _("Map CCR/Strand"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    CheckBox_MapCCRStrand = new wxCheckBox(Panel1, ID_CHECKBOX1, _("Map strands and CCR ribbons"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
     CheckBox_MapCCRStrand->SetValue(false);
     FlexGridSizer1->Add(CheckBox_MapCCRStrand, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Sizer1->Add(FlexGridSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 1);
-    FlexGridSizer11 = new wxFlexGridSizer(0, 3, 0, 0);
+    Sizer1->Add(FlexGridSizer1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
+    FlexGridSizer11 = new wxFlexGridSizer(0, 2, 0, 0);
     CheckBox_EraseExistingEffects = new wxCheckBox(Panel1, ID_CHECKBOX11, _("Erase existing effects on imported models"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX11"));
     CheckBox_EraseExistingEffects->SetValue(false);
     FlexGridSizer11->Add(CheckBox_EraseExistingEffects, 1, wxALL|wxEXPAND, 5);
     CheckBox_LockEffects = new wxCheckBox(Panel1, ID_CHECKBOX4, _("Lock effects on import"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX4"));
     CheckBox_LockEffects->SetValue(true);
     FlexGridSizer11->Add(CheckBox_LockEffects, 1, wxALL|wxEXPAND, 5);
-    CheckBox_ConvertRenderStyle = new wxCheckBox(Panel1, ID_CHECKBOX5, _("Convert Render Style"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX5"));
+    CheckBox_ConvertRenderStyle = new wxCheckBox(Panel1, ID_CHECKBOX5, _("Convert render style"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX5"));
     CheckBox_ConvertRenderStyle->SetValue(false);
     CheckBox_ConvertRenderStyle->SetToolTip(_("When mapping model to group, convert render style to \'Per Model\' when applicable"));
-    FlexGridSizer11->Add(CheckBox_ConvertRenderStyle, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 5);
-    CheckBox_RecordDonor = new wxCheckBox(Panel1, wxID_ANY, _("Record donor sequence in this sequence\'s metadata"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("wxID_ANY"));
+    FlexGridSizer11->Add(CheckBox_ConvertRenderStyle, 1, wxALL|wxEXPAND, 5);
+    CheckBox_RecordDonor = new wxCheckBox(Panel1, wxID_ANY, _("Remember the source sequence"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("wxID_ANY"));
     CheckBox_RecordDonor->SetValue(true);
     CheckBox_RecordDonor->SetToolTip(_("Remember which sequence these effects were imported from, so it shows in Sequence Settings and can be re-opened from Import > Open Original File."));
     FlexGridSizer11->Add(CheckBox_RecordDonor, 1, wxALL|wxEXPAND, 5);
     Sizer1->Add(FlexGridSizer11, 1, wxALL|wxEXPAND, 1);
     FlexGridSizer_Blend_Mode = new wxFlexGridSizer(0, 2, 0, 0);
-    CheckBox_Import_Blend_Mode = new wxCheckBox(Panel1, ID_CHECKBOX2, _("Import Model Blend Mode"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
+    CheckBox_Import_Blend_Mode = new wxCheckBox(Panel1, ID_CHECKBOX2, _("Import model blending"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
     CheckBox_Import_Blend_Mode->SetValue(true);
     FlexGridSizer_Blend_Mode->Add(CheckBox_Import_Blend_Mode, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     StaticText_Blend_Type = new wxStaticText(Panel1, ID_STATICTEXT_BLEND_TYPE, _("Blend Mode"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_BLEND_TYPE"));
     FlexGridSizer_Blend_Mode->Add(StaticText_Blend_Type, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     Sizer1->Add(FlexGridSizer_Blend_Mode, 1, wxALL|wxEXPAND, 1);
     FlexGridSizerImportFaces = new wxFlexGridSizer(0, 1, 0, 0);
-    CheckBox_ImportFacesToSequence = new wxCheckBox(Panel1, ID_CHECKBOX_IMPORT_FACES_SEQ, _("Import matrix face definitions into the sequence (embedded)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_IMPORT_FACES_SEQ"));
+    CheckBox_ImportFacesToSequence = new wxCheckBox(Panel1, ID_CHECKBOX_IMPORT_FACES_SEQ, _("Store matrix face definitions in the sequence"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_IMPORT_FACES_SEQ"));
     CheckBox_ImportFacesToSequence->SetValue(true);
     CheckBox_ImportFacesToSequence->SetToolTip(_("When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected."));
     FlexGridSizerImportFaces->Add(CheckBox_ImportFacesToSequence, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
     Sizer1->Add(FlexGridSizerImportFaces, 1, wxALL|wxEXPAND, 1);
     FlexGridSizerImportMedia = new wxFlexGridSizer(0, 3, 0, 0);
-    CheckBoxImportMedia = new wxCheckBox(Panel1, ID_CHECKBOX3, _("Import Media"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
+    CheckBoxImportMedia = new wxCheckBox(Panel1, ID_CHECKBOX3, _("Import media"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
     CheckBoxImportMedia->SetValue(true);
     FlexGridSizerImportMedia->Add(CheckBoxImportMedia, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonImportOptions = new wxButton(Panel1, ID_BUTTON_IMPORT_OPTIONS, _("View/Change Options"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT_OPTIONS"));
+    ButtonImportOptions = new wxButton(Panel1, ID_BUTTON_IMPORT_OPTIONS, _("Media Options..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT_OPTIONS"));
     FlexGridSizerImportMedia->Add(ButtonImportOptions, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     Sizer1->Add(FlexGridSizerImportMedia, 1, wxALL|wxEXPAND, 1);
     TimingTrackPanel = new wxStaticBoxSizer(wxHORIZONTAL, Panel1, _("Timing Tracks"));
     TimingTrackListBox = new wxCheckListBox(TimingTrackPanel->GetStaticBox(), ID_CHECKLISTBOX1, wxDefaultPosition, wxDefaultSize, 0, 0, wxLB_MULTIPLE|wxVSCROLL, wxDefaultValidator, _T("ID_CHECKLISTBOX1"));
     TimingTrackPanel->Add(TimingTrackListBox, 1, wxALL|wxEXPAND, 0);
-    Sizer1->Add(TimingTrackPanel, 0, wxEXPAND | wxALL, 1);
+    Sizer1->Add(TimingTrackPanel, 0, wxALL|wxEXPAND, 5);
     FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
     FlexGridSizer4->AddGrowableCol(1);
     StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     FlexGridSizer4->Add(StaticText2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    TextCtrl_FindTo = new wxTextCtrl(Panel1, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL2"));
+    TextCtrl_FindTo = new wxTextCtrl(Panel1, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, wxDefaultValidator, _T("ID_TEXTCTRL2"));
     FlexGridSizer4->Add(TextCtrl_FindTo, 1, wxALL|wxEXPAND, 5);
     Sizer1->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
     SizerMap = new wxFlexGridSizer(1, 1, 0, 0);
     SizerMap->AddGrowableCol(0);
     SizerMap->AddGrowableRow(0);
     Sizer1->Add(SizerMap, 0, wxEXPAND, 0);
-    FlexGridSizer2 = new wxFlexGridSizer(0, 4, 0, 0);
-    FlexGridSizer2->AddGrowableCol(3);
-    FlexGridSizer5 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer7 = new wxFlexGridSizer(0, 3, 0, 0);
-    Button_Ok = new wxButton(Panel1, ID_BUTTON3, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-    FlexGridSizer7->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Cancel = new wxButton(Panel1, ID_BUTTON4, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-    FlexGridSizer7->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer5->Add(FlexGridSizer7, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(FlexGridSizer5, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer8 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer6 = new wxFlexGridSizer(0, 1, 0, 0);
-    Button_AutoMap = new wxButton(Panel1, ID_BUTTON5, _("Auto Map"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
-    FlexGridSizer6->Add(Button_AutoMap, 1, wxTOP|wxLEFT|wxRIGHT|wxEXPAND, 5);
-    Button_AIMap = new wxButton(Panel1, ID_BUTTON7, _("AI Map"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON7"));
-    FlexGridSizer6->Add(Button_AIMap, 1, wxALL|wxEXPAND, 5);
-    Button_UpdateAliases = new wxButton(Panel1, ID_BUTTON6, _("Update Aliases w/ Maps"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON6"));
-    FlexGridSizer6->Add(Button_UpdateAliases, 1, wxBOTTOM|wxLEFT|wxRIGHT|wxEXPAND, 5);
-    FlexGridSizer8->Add(FlexGridSizer6, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(FlexGridSizer8, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer9 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer10 = new wxFlexGridSizer(0, 2, 0, 4);
-    FlexGridSizer10->AddGrowableCol(0);
-    Button02 = new wxButton(Panel1, ID_BUTTON2, _("Save Map"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer10->Add(Button02, 1, wxTOP|wxLEFT|wxRIGHT|wxEXPAND, 5);
-    FlexGridSizer10->Add(FromDIP(28), 1, 0, wxTOP | wxRIGHT, 5);
-    Button01 = new wxButton(Panel1, ID_BUTTON1, _("Load Map"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer10->Add(Button01, 1, wxBOTTOM|wxLEFT|wxRIGHT|wxEXPAND, 5);
-    StashWarningButton = new wxBitmapButton(Panel1, ID_BITMAPBUTTON_STASH,
-        wxArtProvider::GetBitmapBundle(wxART_WARNING, wxART_BUTTON),
-        wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW | wxBORDER_NONE);
-    StashWarningButton->SetToolTip("Stashed mappings exist — click to view");
-    StashWarningButton->Hide();
-    FlexGridSizer10->Add(StashWarningButton, 0, wxBOTTOM | wxRIGHT | wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer9->Add(FlexGridSizer10, 1, wxALIGN_LEFT, 5);
-    FlexGridSizer2->Add(FlexGridSizer9, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer12 = new wxFlexGridSizer(0, 3, 0, 0);
-    FlexGridSizer12->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(FlexGridSizer12, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Sizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 0);
     Panel1->SetSizer(Sizer1);
     Panel2 = new wxPanel(SplitterWindow1, ID_PANEL2, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
-    Panel2->SetMinSize(wxSize(400,-1));
     Sizer2 = new wxFlexGridSizer(0, 1, 0, 0);
     Sizer2->AddGrowableCol(0);
     Sizer2->AddGrowableRow(1);
@@ -897,7 +841,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     FlexGridSizer3->AddGrowableCol(1);
     StaticText1 = new wxStaticText(Panel2, ID_STATICTEXT1, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
     FlexGridSizer3->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    TextCtrl_FindFrom = new wxTextCtrl(Panel2, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
+    TextCtrl_FindFrom = new wxTextCtrl(Panel2, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, wxDefaultValidator, _T("ID_TEXTCTRL1"));
     FlexGridSizer3->Add(TextCtrl_FindFrom, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
     Sizer2->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
     ListCtrl_Available = new wxListCtrl(Panel2, ID_LISTCTRL1, wxDefaultPosition, wxDLG_UNIT(Panel2,wxSize(100,-1)), wxLC_REPORT|wxVSCROLL, wxDefaultValidator, _T("ID_LISTCTRL1"));
@@ -912,14 +856,6 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     Connect(ID_CHECKBOX3, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnCheckBoxImportMediaClick);
     Connect(ID_BUTTON_IMPORT_OPTIONS, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButtonImportOptionsClick);
     Connect(ID_TEXTCTRL2, wxEVT_COMMAND_TEXT_UPDATED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnTextCtrl_FindToText);
-    Connect(ID_BUTTON3, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButton_OkClick);
-    Connect(ID_BUTTON4, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButton_CancelClick);
-    Connect(ID_BUTTON5, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButton_AutoMapClick);
-    Connect(ID_BUTTON7, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButton_AIMapClick);
-    Connect(ID_BUTTON6, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnButton_UpdateAliasesClick);
-    Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::SaveMapping);
-    Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::LoadMapping);
-    Connect(ID_BITMAPBUTTON_STASH, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnStashWarningClick);
     Connect(ID_TEXTCTRL1, wxEVT_COMMAND_TEXT_UPDATED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnTextCtrl_FindFromText);
     Connect(ID_LISTCTRL1, wxEVT_COMMAND_LIST_BEGIN_DRAG, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnListCtrl_AvailableBeginDrag);
     Connect(ID_LISTCTRL1, wxEVT_COMMAND_LIST_ITEM_SELECTED, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnListCtrl_AvailableItemSelect);
@@ -929,7 +865,39 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
 
     Connect(ID_LISTCTRL1, wxEVT_CONTEXT_MENU, (wxObjectEventFunction)&xLightsImportChannelMapDialog::RightClickModelsAvail);
 
-    SetSize(800, 600);
+    Panel1->SetMinSize(FromDIP(wxSize(440, -1)));
+    Panel2->SetMinSize(FromDIP(wxSize(300, -1)));
+
+    const int gap = FromDIP(8);
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto addButton = [this, buttons, gap](const wxString& label, const wxString& tip, void (xLightsImportChannelMapDialog::*handler)(wxCommandEvent&)) {
+        auto* button = new wxButton(this, wxID_ANY, label);
+        button->SetToolTip(tip);
+        button->Bind(wxEVT_BUTTON, handler, this);
+        buttons->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+        return button;
+    };
+    Button_AutoMap = addButton(_("Auto Map"), _("Map models to sources with the same name or a matching alias."), &xLightsImportChannelMapDialog::OnButton_AutoMapClick);
+    Button_AIMap = addButton(_("AI Map"), _("Let the AI service suggest mappings."), &xLightsImportChannelMapDialog::OnButton_AIMapClick);
+    addButton(_("Load Map..."), _("Load the mapping from a file."), &xLightsImportChannelMapDialog::LoadMapping);
+    addButton(_("Save Map..."), _("Save the mapping in a file for future imports."), &xLightsImportChannelMapDialog::SaveMapping);
+    Button_UpdateAliases = addButton(_("Update Aliases"), _("Add the mapped source names to your models as aliases, so Auto Map finds them next time."), &xLightsImportChannelMapDialog::OnButton_UpdateAliasesClick);
+    StashWarningButton = new wxBitmapButton(this, wxID_ANY, wxArtProvider::GetBitmapBundle(wxART_WARNING, wxART_BUTTON),
+                                            wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW | wxBORDER_NONE);
+    StashWarningButton->Bind(wxEVT_BUTTON, &xLightsImportChannelMapDialog::OnStashWarningClick, this);
+    StashWarningButton->Hide();
+    buttons->Add(StashWarningButton, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    buttons->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 1, wxALIGN_CENTER_VERTICAL);
+    Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
+    Button_Ok->SetLabel(_("Import"));
+    Button_Ok->Bind(wxEVT_BUTTON, &xLightsImportChannelMapDialog::OnButton_OkClick, this);
+    Button_Cancel = static_cast<wxButton*>(FindWindow(wxID_CANCEL));
+    Button_Cancel->Bind(wxEVT_BUTTON, &xLightsImportChannelMapDialog::OnButton_CancelClick, this);
+    OldSizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+
+    // The panes may be cut off in a very small window, the buttons may not.
+    SplitterWindow1->SetMinSize(FromDIP(wxSize(720, 300)));
+    OldSizer->SetSizeHints(this);
 
     if (_filename != "") {
         SetLabel(GetLabel() + " - " + _filename.GetFullName());
@@ -946,8 +914,10 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
 
     _dirty = false;
 
-    SetSize(1200, 800);
-    wxPoint loc;
+    wxSize startSize = FromDIP(wxSize(1200, 800));
+    startSize.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(startSize);
+    wxPoint loc = wxDefaultPosition;
     wxSize sz;
     LoadWindowPosition("xLightsImportDialogPosition", sz, loc);
     if (loc.x != -1) {
@@ -957,9 +927,11 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
         // mapping tree's fixed columns (Model/#Effects/Map To/Model Type/Color)
         // need, clipping Color off the right edge until the user manually
         // widens the window. Enforce a floor wide enough for all of them.
-        if (sz.GetWidth() < 900) sz.SetWidth(900);
-        if (sz.GetHeight() < 300) sz.SetHeight(300);
         SetPosition(loc);
+        wxSize floor = FromDIP(wxSize(900, 300));
+        floor.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        floor.IncTo(GetMinSize());
+        sz.IncTo(floor);
         SetSize(sz);
         Layout();
     } else {
@@ -1096,36 +1068,26 @@ void xLightsImportChannelMapDialog::OnPopupModels(wxCommandEvent& event)
 namespace {
 
 class ShowDisplayElementsDialog : public wxDialog {
-    ViewsModelsPanel* _panel;
-    std::function<void()> _onUpdate;
-
 public:
-    ShowDisplayElementsDialog(xLightsImportChannelMapDialog* parent, xLightsFrame* xlights,
-                               SequenceElements* seqElements, std::function<void()> onUpdate)
-        : wxDialog(parent, wxID_ANY, "Edit Display Elements",
-                   wxDefaultPosition, wxSize(700, 550),
+    ShowDisplayElementsDialog(xLightsImportChannelMapDialog* parent, xLightsFrame* xlights, SequenceElements* seqElements)
+        : wxDialog(parent, wxID_ANY, "Edit Display Elements", wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
-        , _onUpdate(std::move(onUpdate))
     {
-        _panel = new ViewsModelsPanel(xlights, this);
-        _panel->SetSequenceElementsModelsViews(&xlights->GetSeqData(), seqElements, xlights->GetViewsManager());
-        _panel->Initialize();
+        auto* panel = new ViewsModelsPanel(xlights, this);
+        panel->SetSequenceElementsModelsViews(&xlights->GetSeqData(), seqElements, xlights->GetViewsManager());
+        panel->Initialize();
 
         auto* mainSizer = new wxBoxSizer(wxVERTICAL);
-        mainSizer->Add(_panel, 1, wxEXPAND | wxALL, 5);
-
-        auto* btnSizer = new wxBoxSizer(wxHORIZONTAL);
-        btnSizer->AddStretchSpacer();
-        auto* updateBtn = new wxButton(this, wxID_ANY, "Update");
-        auto* doneBtn = new wxButton(this, wxID_OK, "Done");
-        btnSizer->Add(updateBtn, 0, wxRIGHT, 5);
-        btnSizer->Add(doneBtn, 0);
-        mainSizer->Add(btnSizer, 0, wxEXPAND | wxALL, 5);
-
+        mainSizer->Add(panel, 1, wxEXPAND | wxALL, FromDIP(5));
+        mainSizer->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxEXPAND | wxALL, FromDIP(8));
         SetSizer(mainSizer);
-        Layout();
+        SetEscapeId(wxID_CLOSE);
 
-        updateBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { _onUpdate(); });
+        wxSize size = FromDIP(wxSize(700, 550));
+        size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(size);
+        SetMinSize(FromDIP(wxSize(560, 420)));
+        CentreOnParent();
     }
 };
 
@@ -1138,10 +1100,9 @@ void xLightsImportChannelMapDialog::EditDisplayElements()
         snapshot.insert(_dataModel->GetNthChild(i)->_model);
     }
 
-    ShowDisplayElementsDialog dlg(this, xlights, mSequenceElements, [this, &snapshot]() {
-        AddNewMasterViewItems(snapshot);
-    });
+    ShowDisplayElementsDialog dlg(this, xlights, mSequenceElements);
     dlg.ShowModal();
+    AddNewMasterViewItems(snapshot);
     UpdateMasterViewIndexes();
     if (_dataModel->GetSortMasterView()) {
         RebuildMappingTree(CaptureMappingTreeState());
@@ -1394,8 +1355,8 @@ void xLightsImportChannelMapDialog::AddDonorGroupsAndMap(const std::vector<wxStr
 
     wxArrayString lines;
     if (added > 0) {
-        lines.Add(added == 1 ? wxString(_("The group is added to this screen and mapped. It will not be committed until you press Ok in the import window."))
-                             : wxString::Format(_("%d groups are added to this screen and mapped. They will not be committed until you press Ok in the import window."), added));
+        lines.Add(added == 1 ? wxString(_("The group is added to this screen and mapped. It will not be committed until you press Import."))
+                             : wxString::Format(_("%d groups are added to this screen and mapped. They will not be committed until you press Import."), added));
     }
     if (!skipped.IsEmpty()) {
         lines.Add(_("Not added: ") + JoinNames(skipped));
@@ -1687,7 +1648,10 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         const int COLS = (int)timingTracks.size() > 9 ? 4 : 3;
         int rows = ((int)timingTracks.size() + COLS - 1) / COLS;
 
-        auto* gridSizer = new wxFlexGridSizer(rows, COLS, 4, 8);
+        // Many tracks scroll, so they don't push the model list out of the window.
+        auto* scroller = new wxScrolledWindow(TimingTrackPanel->GetStaticBox(), wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+        scroller->SetScrollRate(0, FromDIP(10));
+        auto* gridSizer = new wxFlexGridSizer(rows, COLS, FromDIP(4), FromDIP(8));
         for (int c = 0; c < COLS; c++)
             gridSizer->AddGrowableCol(c, 1);
 
@@ -1696,7 +1660,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
             int item = TimingTrackListBox->Append(timingTracks[i]);
             TimingTrackListBox->Check(item, checked);
 
-            auto* cb = new wxCheckBox(TimingTrackPanel->GetStaticBox(), wxID_ANY, timingTracks[i]);
+            auto* cb = new wxCheckBox(scroller, wxID_ANY, timingTracks[i]);
             cb->SetValue(checked);
             gridSizer->Add(cb, 0, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
             _timingCheckboxes.push_back(cb);
@@ -1710,7 +1674,14 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         for (int i = 0; i < rem; i++)
             gridSizer->AddSpacer(0);
 
-        TimingTrackPanel->Add(gridSizer, 1, wxEXPAND | wxALL, 3);
+        scroller->SetSizer(gridSizer);
+        wxSize scrollerSize = gridSizer->CalcMin();
+        if (scrollerSize.y > FromDIP(90)) {
+            scrollerSize.x += wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this);
+            scrollerSize.y = FromDIP(90);
+        }
+        scroller->SetMinSize(scrollerSize);
+        TimingTrackPanel->Add(scroller, 1, wxEXPAND | wxALL, FromDIP(3));
 
         TimingTrackPanel->GetStaticBox()->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent& evt) {
             RightClickTimingTracks(evt);
@@ -1726,8 +1697,13 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     }
 
     TextCtrl_FindTo->SetHint(_("Filter models"));
-    TextCtrl_FindTo->SetToolTip(wxString::Format(_("Shows only matching models. Every action -- Ok, Save Map, Auto Map, Clear All -- still covers the hidden rows.\n%s"), wxFilterQuery::Hint()));
+    TextCtrl_FindTo->SetToolTip(wxString::Format(_("Shows only matching models. Every action (Import, Save Map, Auto Map, Clear All) still covers the hidden rows.\n%s"), wxFilterQuery::Hint()));
     _nameFilterTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ApplyNameFilter(); });
+    // Enter filters now; without this it would press Import.
+    TextCtrl_FindTo->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) {
+        _nameFilterTimer.Stop();
+        ApplyNameFilter();
+    });
 
     {
         wxSizer* findSizer = TextCtrl_FindTo->GetContainingSizer();
@@ -1737,9 +1713,9 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
             findRowSizer->Add(TextCtrl_FindTo, 1, wxEXPAND | wxRIGHT, 5);
             StaticText_FilterCount = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
             findRowSizer->Add(StaticText_FilterCount, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
-            CheckBox_HideUnmapped = new wxCheckBox(Panel1, wxID_ANY, _("Hide Unmapped"));
+            CheckBox_HideUnmapped = new wxCheckBox(Panel1, wxID_ANY, _("Hide unmapped"));
             findRowSizer->Add(CheckBox_HideUnmapped, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
-            wxButton* collapseAll = new wxButton(Panel1, wxID_ANY, _("Collapse All"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            wxButton* collapseAll = new wxButton(Panel1, wxID_ANY, _("Collapse All"));
             findRowSizer->Add(collapseAll, 0, wxALIGN_CENTER_VERTICAL);
             collapseAll->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CollapseAll(); });
             findSizer->Insert(1, findRowSizer, 1, wxEXPAND);
@@ -1757,13 +1733,17 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     TextCtrl_FindFrom->SetHint(_("Filter sources"));
     TextCtrl_FindFrom->SetToolTip(wxString::Format(_("Shows only matching sources. Mappings to hidden sources are kept, and Auto Map and Load Map still see every source.\n%s"), wxFilterQuery::Hint()));
     _availFilterTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { ApplyAvailFilter(); });
+    TextCtrl_FindFrom->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) {
+        _availFilterTimer.Stop();
+        ApplyAvailFilter();
+    });
     {
         wxSizer* findSizer = TextCtrl_FindFrom->GetContainingSizer();
         if (findSizer != nullptr) {
             findSizer->Detach(TextCtrl_FindFrom);
             findSizer->Detach(StaticText1);
             wxBoxSizer* labelSizer = new wxBoxSizer(wxHORIZONTAL);
-            CheckBox_ShowCompare = new wxCheckBox(Panel2, wxID_ANY, _("Show Compare"));
+            CheckBox_ShowCompare = new wxCheckBox(Panel2, wxID_ANY, _("Show compare"));
             labelSizer->Add(CheckBox_ShowCompare, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
             if (_xsqPkg == nullptr) {
                 CheckBox_ShowCompare->Disable();
@@ -1775,7 +1755,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
             StaticText_AvailFilterCount = new wxStaticText(Panel2, wxID_ANY, wxEmptyString);
             findRowSizer->Add(StaticText_AvailFilterCount, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8);
             if (_sequenceDurationMS > 0) {
-                CheckBox_ShowTimeline = new wxCheckBox(Panel2, wxID_ANY, _("Show Timeline"));
+                CheckBox_ShowTimeline = new wxCheckBox(Panel2, wxID_ANY, _("Show timeline"));
                 CheckBox_ShowTimeline->SetValue(GetXLightsConfig()->ReadBool("ImportShowTimeline", true));
                 findRowSizer->Add(CheckBox_ShowTimeline, 0, wxALIGN_CENTER_VERTICAL);
                 CheckBox_ShowTimeline->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
@@ -1816,6 +1796,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         _dataModel->Resort();
     }
 #endif
+    constexpr int MODEL_TYPE_WIDTH = 150;
+    constexpr int COLOR_WIDTH = 100;
     TreeListCtrl_Mapping = new wxDataViewCtrl(Panel1, ID_TREELISTCTRL1, wxDefaultPosition, wxDefaultSize, wxDV_HORIZ_RULES | wxDV_VERT_RULES | wxDV_MULTIPLE, wxDefaultValidator);
     TreeListCtrl_Mapping->Freeze();
     TreeListCtrl_Mapping->AssociateModel(_dataModel);
@@ -1826,16 +1808,16 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     TreeListCtrl_Mapping->Bind(wxEVT_DATAVIEW_ITEM_COLLAPSED, [this](wxDataViewEvent& evt) {
         _dataModel->ItemChanged(evt.GetItem());
     });
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model",new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_INERT, wxALIGN_LEFT), 0, 150, wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE | wxDATAVIEW_COL_SORTABLE));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model",new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_INERT, wxALIGN_LEFT), 0, FromDIP(150), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE | wxDATAVIEW_COL_SORTABLE));
     TreeListCtrl_Mapping->GetColumn(0)->SetSortOrder(true);
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("# Effects", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_CENTER | wxALIGN_CENTER_VERTICAL), 1, 60, wxALIGN_RIGHT, wxDATAVIEW_COL_RESIZABLE));
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Map To", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 2, 150, wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
-    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model Type", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 3, 150, wxALIGN_LEFT, 0));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("# Effects", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_CENTER | wxALIGN_CENTER_VERTICAL), 1, FromDIP(70), wxALIGN_CENTER, wxDATAVIEW_COL_RESIZABLE));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Map To", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 2, FromDIP(150), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
+    TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Model Type", new wxDataViewTextRenderer("string", wxDATAVIEW_CELL_ACTIVATABLE, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL), 3, FromDIP(MODEL_TYPE_WIDTH), wxALIGN_LEFT, 0));
     if (_allowColorChoice) {
-        TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Color", new ColorRenderer(), 4, 100, wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
+        TreeListCtrl_Mapping->AppendColumn(new wxDataViewColumn("Color", new ColorRenderer(), 4, FromDIP(COLOR_WIDTH), wxALIGN_LEFT, wxDATAVIEW_COL_RESIZABLE));
     }
 
-    TreeListCtrl_Mapping->SetMinSize(wxSize(0, 300));
+    TreeListCtrl_Mapping->SetMinSize(FromDIP(wxSize(0, 120)));
     SizerMap->Add(TreeListCtrl_Mapping, 1, wxALL | wxEXPAND, 5);
     SizerMap->Layout();
     Sizer1->Layout();
@@ -1850,6 +1832,8 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     //Connect(ID_TREELISTCTRL1, wxEVT_KEY_DOWN, (wxObjectEventFunction)&xLightsImportChannelMapDialog::OnKeyDown);
     Connect(ID_TREELISTCTRL1, wxEVT_DATAVIEW_ITEM_CONTEXT_MENU, (wxObjectEventFunction)&xLightsImportChannelMapDialog::RightClickModels);
 
+    // The pane never gets narrower than its two columns of options, which would cut their text.
+    Panel1->SetMinSize(wxSize(std::max(Panel1->GetMinWidth(), FlexGridSizer11->CalcMin().GetWidth() + FromDIP(12)), -1));
     if (_xsqPkg != nullptr) {
         CreateComparePane();
     }
@@ -1868,18 +1852,24 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     TreeListCtrl_Mapping->Thaw();
     TreeListCtrl_Mapping->Refresh();
 
+    // Every column except Map To. The control widens its last column to fill
+    // itself, so the current width of that one is not what it needs.
+    auto fixedColumnsWidth = [this]() {
+        int width = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
+                  + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
+                  + FromDIP(MODEL_TYPE_WIDTH);
+        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
+            width += FromDIP(COLOR_WIDTH);
+        return width;
+    };
+
     // Keep "Map To" (col 2) stretched to fill remaining width so no phantom
     // gap column appears when column sum is less than the control width.
-    auto stretchMapToCol = [this]() {
+    auto stretchMapToCol = [this, fixedColumnsWidth]() {
         if (TreeListCtrl_Mapping == nullptr || TreeListCtrl_Mapping->GetColumnCount() < 4) return;
         int w = TreeListCtrl_Mapping->GetClientSize().GetWidth();
-        int fixed = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
-                  + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
-                  + TreeListCtrl_Mapping->GetColumn(3)->GetWidth();
-        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
-            fixed += TreeListCtrl_Mapping->GetColumn(4)->GetWidth();
-        int mapToW = w - fixed - 4;
-        if (mapToW > 60)
+        int mapToW = w - fixedColumnsWidth() - 4;
+        if (mapToW > FromDIP(60))
             TreeListCtrl_Mapping->GetColumn(2)->SetWidth(mapToW);
     };
     TreeListCtrl_Mapping->Bind(wxEVT_SIZE, [stretchMapToCol](wxSizeEvent& evt) {
@@ -1899,20 +1889,14 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     // widths and panel sizes reflect the actual rendered dimensions.
     // Goal: give Map To and the Available name column equal visible width —
     // Map To values are model names sourced from that column.
-    CallAfter([this, stretchMapToCol]() {
+    CallAfter([this, stretchMapToCol, fixedColumnsWidth]() {
         if (SplitterWindow1 == nullptr || ListCtrl_Available == nullptr ||
             TreeListCtrl_Mapping == nullptr) return;
         int totalW = SplitterWindow1->GetClientSize().GetWidth();
         int sashW = SplitterWindow1->GetSashSize();
         if (totalW <= 0) return;
 
-        // Fixed columns in the mapping tree (everything except Map To, col 2).
-        int mappingFixed = TreeListCtrl_Mapping->GetColumn(0)->GetWidth()
-                         + TreeListCtrl_Mapping->GetColumn(1)->GetWidth()
-                         + TreeListCtrl_Mapping->GetColumn(3)->GetWidth()
-                         + 20; // scrollbar + panel borders
-        if (_allowColorChoice && TreeListCtrl_Mapping->GetColumnCount() > 4)
-            mappingFixed += TreeListCtrl_Mapping->GetColumn(4)->GetWidth();
+        int mappingFixed = fixedColumnsWidth() + 20; // scrollbar + panel borders
 
         // Fixed columns in the Available list (everything except the name, col 1).
         // Guard: only add col 2 as the effects column when it is NOT the timeline
@@ -1928,7 +1912,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
 
         // Symmetric: each "name" column gets half the remaining space.
         int sharedW = (totalW - mappingFixed - availFixed - sashW) / 2;
-        sharedW = std::max(sharedW, 150);
+        sharedW = std::max(sharedW, FromDIP(150));
 
         SplitterWindow1->SetSashPosition(mappingFixed + sharedW);
         if (_comparePanel != nullptr)
@@ -1956,8 +1940,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
 
 void xLightsImportChannelMapDialog::SetModelBlending(bool enabled)
 {
-    wxString text = wxString::Format("Model Blending is %s in source file.",( enabled ? "ENABLED" : "DISABLED"));
-    StaticText_Blend_Type->SetLabelText(text);
+    StaticText_Blend_Type->SetLabelText(enabled ? _("(on in the source sequence)") : _("(off in the source sequence)"));
 }
 
 bool xLightsImportChannelMapDialog::GetImportModelBlending() const
@@ -2101,7 +2084,7 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
     // normalisation issue: the icon list (16×16) and the timeline list (200×18)
     // stay in separate code paths, never mixed in one SetSmallImages call.
     ListCtrl_Available->AppendColumn("");          // col 0: icon
-    ListCtrl_Available->SetColumnWidth(0, 25);
+    ListCtrl_Available->SetColumnWidth(0, FromDIP(25));
     ListCtrl_Available->AppendColumn("Available"); // col 1: name
 
     if (ccr) {
@@ -2182,7 +2165,7 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
         if (showTimeline) {
             timelineColIdx = ListCtrl_Available->AppendColumn("Timeline"); // col 3
             _timelineCol = timelineColIdx;
-            ListCtrl_Available->SetColumnWidth(timelineColIdx, TIMELINE_W);
+            ListCtrl_Available->SetColumnWidth(timelineColIdx, FromDIP(TIMELINE_W));
         }
 
         // Decided over every source, so filtering never adds or drops the column.
@@ -2216,17 +2199,17 @@ void xLightsImportChannelMapDialog::PopulateAvailable(bool ccr)
             ListCtrl_Available->DeleteColumn(2); // delete # Effects (col 2)
             if (_timelineCol > 2) _timelineCol--;
         } else {
-            ListCtrl_Available->SetColumnWidth(colIndex, 60);
+            ListCtrl_Available->SetColumnWidth(colIndex, FromDIP(70));
         }
     }
 
     ApplyAvailSort();
 
     // Auto-size the name column (col 1) after population
-    ListCtrl_Available->SetColumnWidth(0, 25); // keep icon col fixed
+    ListCtrl_Available->SetColumnWidth(0, FromDIP(25)); // keep icon col fixed
     ListCtrl_Available->SetColumnWidth(1, wxLIST_AUTOSIZE);
-    if (ListCtrl_Available->GetColumnWidth(1) < 150) {
-        ListCtrl_Available->SetColumnWidth(1, 150);
+    if (ListCtrl_Available->GetColumnWidth(1) < FromDIP(150)) {
+        ListCtrl_Available->SetColumnWidth(1, FromDIP(150));
     }
 
     ListCtrl_Available->Thaw();
@@ -2596,12 +2579,12 @@ xLightsImportModelNode* xLightsImportChannelMapDialog::TreeContainsModel(std::st
 void xLightsImportChannelMapDialog::LoadMapping(wxCommandEvent& event)
 {
     if (_dirty) {
-        if (wxMessageBox("Are you sure you want to leave WITHOUT saving your mapping changes for future imports?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+        if (wxMessageBox("Your mapping changes are not saved in a mapping file.\n\nLoad another mapping anyway?", "Load Mapping", wxYES_NO | wxCENTER, this) == wxNO) {
             return;
         }
     }
 
-    wxFileDialog dlg(this, "Load mapping", wxEmptyString, wxEmptyString, "Mapping Files (*.xjmap;*.xmap;*.xmaphint)|*.xjmap;*.xmap;*.xmaphint|All Files (*.)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    wxFileDialog dlg(this, "Load Mapping", wxEmptyString, wxEmptyString, "Mapping Files (*.xjmap;*.xmap;*.xmaphint)|*.xjmap;*.xmap;*.xmaphint|All Files (*.*)|*.*", wxFD_OPEN | wxFD_FILE_MUST_EXIST);
     if (dlg.ShowModal() == wxID_OK) {
         LoadMappingFile( dlg.GetPath());
     }
@@ -2696,7 +2679,7 @@ void xLightsImportChannelMapDialog::UpdateStashWarning()
     if (_stashedMappings.empty()) {
         StashWarningButton->Hide();
     } else {
-        StashWarningButton->SetToolTip(wxString::Format("%zu stashed mapping(s) — click to view", _stashedMappings.size()));
+        StashWarningButton->SetToolTip(_("Some mappings were not applied. Click to see them."));
         StashWarningButton->Show();
     }
     StashWarningButton->GetParent()->Layout();
@@ -2704,14 +2687,14 @@ void xLightsImportChannelMapDialog::UpdateStashWarning()
 
 void xLightsImportChannelMapDialog::OnStashWarningClick(wxCommandEvent& event)
 {
-    wxDialog dlg(this, wxID_ANY, "Stashed Mappings", wxDefaultPosition, wxSize(550, 400),
+    wxDialog dlg(this, wxID_ANY, "Mappings Not Applied", wxDefaultPosition, FromDIP(wxSize(550, 400)),
                  wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
 
     wxStaticText* label = new wxStaticText(&dlg, wxID_ANY,
-        "These mappings were not applied because the destination was already mapped,\n"
-        "or the destination model was not found in the current sequence.");
-    sizer->Add(label, 0, wxALL, 8);
+        "These mappings were not applied because the model is already mapped or is not in this sequence.");
+    label->Wrap(FromDIP(520));
+    sizer->Add(label, 0, wxALL, FromDIP(8));
 
     wxTextCtrl* text = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
                                       wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP | wxHSCROLL);
@@ -2727,15 +2710,15 @@ void xLightsImportChannelMapDialog::OnStashWarningClick(wxCommandEvent& event)
                 dest += " / " + wxString(sm->_node);
             }
         }
-        content += dest + "  →  " + wxString(sm->_mapping) + "\n";
+        content += dest + L"  \u2192  " + wxString(sm->_mapping) + "\n";
     }
     text->SetValue(content);
-    sizer->Add(text, 1, wxALL | wxEXPAND, 8);
-
-    wxButton* closeBtn = new wxButton(&dlg, wxID_OK, "Close");
-    sizer->Add(closeBtn, 0, wxBOTTOM | wxRIGHT | wxALIGN_RIGHT, 8);
+    sizer->Add(text, 1, wxLEFT | wxRIGHT | wxEXPAND, FromDIP(8));
+    sizer->Add(dlg.CreateStdDialogButtonSizer(wxCLOSE), 0, wxALL | wxEXPAND, FromDIP(8));
 
     dlg.SetSizer(sizer);
+    dlg.SetEscapeId(wxID_CLOSE);
+    dlg.CentreOnParent();
     dlg.ShowModal();
 }
 
@@ -2839,7 +2822,7 @@ void xLightsImportChannelMapDialog::LoadJSONMapping(wxString const& filename, bo
         Element *modelEl = mSequenceElements->GetElement(model.ToStdString());
 
         if (!stashed && TreeContainsModel(model) == nullptr && !modelwarning) {
-            if (wxMessageBox("Model \"" + model + "\" not part of sequence.  Not mapping channels to this model. Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+            if (wxMessageBox("The model " + model + " is not in this sequence, so its channels are not mapped.\n\nShow this message for other models too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
             {
                 modelwarning = true;
             }
@@ -2868,7 +2851,7 @@ void xLightsImportChannelMapDialog::LoadJSONMapping(wxString const& filename, bo
 
             if (mi == nullptr || (msi == nullptr && !strand.empty()) || (mni == nullptr && !node.empty())) {
                 if (mi != nullptr && !strandwarning) {
-                    if (wxMessageBox(model + "/" + strand + "/" + node + " not found.  Has the models changed? Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+                    if (wxMessageBox(model + "/" + strand + "/" + node + " was not found. The model may have changed since the mapping was saved.\n\nShow this message for other rows too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
                     {
                         strandwarning = true;
                     }
@@ -2920,7 +2903,7 @@ void xLightsImportChannelMapDialog::LoadXMapMapping(wxString const& filename, bo
         std::string mn = text.ReadLine().ToStdString();
         if (TreeContainsModel(mn) == nullptr) {
             if (!modelwarning) {
-                if (wxMessageBox("Model " + mn + " not part of sequence.  Not mapping channels to this model. Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+                if (wxMessageBox("The model " + mn + " is not in this sequence, so its channels are not mapped.\n\nShow this message for other models too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
                 {
                     modelwarning = true;
                 }
@@ -2972,7 +2955,7 @@ void xLightsImportChannelMapDialog::LoadXMapMapping(wxString const& filename, bo
 
             if (mi == nullptr || (msi == nullptr && strand != "") || (mni == nullptr && node != "")) {
                 if (mi != nullptr && !strandwarning) {
-                    if (wxMessageBox(model + "/" + strand + "/" + node + " not found.  Has the models changed? Do you want to see future occurrences of this error during this import?", "", wxICON_WARNING | wxYES_NO, this) == wxNO)
+                    if (wxMessageBox(model + "/" + strand + "/" + node + " was not found. The model may have changed since the mapping was saved.\n\nShow this message for other rows too?", "Load Mapping", wxICON_WARNING | wxYES_NO, this) == wxNO)
                     {
                         strandwarning = true;
                     }
@@ -3023,7 +3006,7 @@ void xLightsImportChannelMapDialog::SaveMapping(wxCommandEvent& event)
     // save panel shows a path passed as the default file name verbatim in its name field.
     wxFileName fn(_mappingFile);
     wxString ext = fn.GetExt().Lower();
-    wxFileDialog dlg(this, "Save mapping", fn.GetPath(), fn.GetFullName(), "Text Maping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+    wxFileDialog dlg(this, "Save Mapping", fn.GetPath(), fn.GetFullName(), "Text Mapping (*.xmap)|*.xmap|JSON Mapping Files (*.xjmap)|*.xjmap|xMapHint (*.xmaphint)|*.xmaphint", wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
     dlg.SetFilterIndex(ext == "xjmap" ? 1 : (ext == "xmaphint" ? 2 : 0));
     if (dlg.ShowModal() == wxID_OK) {
         _mappingFile = dlg.GetPath();
@@ -3272,27 +3255,6 @@ void xLightsImportChannelMapDialog::SaveJSONMapping(wxString const& filename)
     _dirty = false;
 }
 
-void xLightsImportChannelMapDialog::OnResize(wxSizeEvent& event)
-{
-    /*
-    wxSize s = GetSize();
-    s.SetWidth(s.GetWidth()-15);
-    s.SetHeight(s.GetHeight()-75);
-
-    wxSize s2 = FlexGridSizer2->GetSize();
-
-    s.SetHeight(s.GetHeight()-s2.GetHeight());
-
-    TreeListCtrl_Mapping->SetSize(s);
-    TreeListCtrl_Mapping->SetMinSize(s);
-    TreeListCtrl_Mapping->SetMaxSize(s);
-
-    TreeListCtrl_Mapping->FitInside();
-    TreeListCtrl_Mapping->Refresh();
-    Layout();
-     */
-}
-
 wxDataViewItem xLightsImportChannelMapDialog::GetNextTreeItem(const wxDataViewItem item) const
 {
     int top = TreeListCtrl_Mapping->GetItemRect(item).GetTop();
@@ -3373,7 +3335,7 @@ wxDataViewItem xLightsImportChannelMapDialog::GetPriorTreeItem(const wxDataViewI
 void xLightsImportChannelMapDialog::OnButton_OkClick(wxCommandEvent& event)
 {
     if (_dirty) {
-        if (wxMessageBox("Are you sure you want to leave WITHOUT saving your mapping changes for future imports?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxYES) {
+        if (wxMessageBox("Your mapping is not saved in a mapping file for future imports.\n\nImport anyway?", "Import", wxYES_NO | wxCENTER, this) == wxYES) {
             EndDialog(wxID_OK);
         }
     } else {
@@ -3381,12 +3343,11 @@ void xLightsImportChannelMapDialog::OnButton_OkClick(wxCommandEvent& event)
     }
 }
 
-bool xLightsImportChannelMapDialog::ConfirmDiscard(bool closingWindow)
+bool xLightsImportChannelMapDialog::ConfirmDiscard()
 {
     wxString msg;
     if (_dirty) {
-        msg = closingWindow ? "Are you sure you want to exit WITHOUT saving your mapping changes for future imports?"
-                            : "Are you sure you want to cancel WITHOUT saving your mapping changes for future imports?";
+        msg = "Your mapping is not saved in a mapping file for future imports.\n\nClose without importing?";
     }
     // Adding a group does not mark the mapping dirty, so without this Cancel
     // would remove the groups without a word.
@@ -3405,16 +3366,16 @@ bool xLightsImportChannelMapDialog::ConfirmDiscard(bool closingWindow)
                                     : wxString::Format(_("The %d groups you added (%s) will be removed from your layout."),
                                                        (int)_groupsAddedThisSession.size(), list);
         if (msg.IsEmpty()) {
-            msg = closingWindow ? _("Are you sure you want to exit?") : _("Are you sure you want to cancel?");
+            msg = _("Close without importing?");
         }
         msg += "\n\n" + groups;
     }
-    return msg.IsEmpty() || wxMessageBox(msg, "Are you sure?", wxYES_NO | wxCENTER, this) == wxYES;
+    return msg.IsEmpty() || wxMessageBox(msg, "Cancel Import", wxYES_NO | wxCENTER, this) == wxYES;
 }
 
 void xLightsImportChannelMapDialog::OnButton_CancelClick(wxCommandEvent& event)
 {
-    if (ConfirmDiscard(false)) {
+    if (ConfirmDiscard()) {
         EndDialog(wxID_CANCEL);
     }
 }
@@ -3567,7 +3528,7 @@ void xLightsImportChannelMapDialog::CreateComparePane()
     _treeMinSize = TreeListCtrl_Mapping->GetMinSize();
     _availMinSize = ListCtrl_Available->GetMinSize();
     int listMin = FromDIP(250);
-    // Panel1's explicit minimum is smaller than its button row really needs, so
+    // Panel1's explicit minimum is smaller than its options may need, so
     // measure the sizer with the tree already at the width it will get.
     TreeListCtrl_Mapping->SetMinSize(wxSize(listMin, _treeMinSize.GetHeight()));
     const int leftNeeded = std::max(Panel1->GetMinWidth(), Sizer1->CalcMin().GetWidth());
@@ -4589,6 +4550,9 @@ void xLightsImportChannelMapDialog::MarkUsed()
 
     used.sort();
 
+    // Black means that the color preference is not set.
+    const bool customColour = *ColorManager::instance()->GetColorPtr(ColorManager::COLOR_TEXT_UNSELECTED) != xlBLACK;
+    const wxColour usedColour = customColour ? ColorManager::instance()->LightOrMediumGreyOverride() : ReadableGrey();
     int items = ListCtrl_Available->GetItemCount();
     ListCtrl_Available->Freeze();
     for (int i = 0; i < items; ++i) {
@@ -4602,7 +4566,7 @@ void xLightsImportChannelMapDialog::MarkUsed()
             }
         } else {
             //used
-            ListCtrl_Available->SetItemTextColour(i, ColorManager::instance()->LightOrMediumGreyOverride());
+            ListCtrl_Available->SetItemTextColour(i, usedColour);
         }
     }
     ListCtrl_Available->Thaw();
@@ -5839,7 +5803,7 @@ void xLightsImportChannelMapDialog::OnButton_UpdateAliasesClick(wxCommandEvent& 
 
 void xLightsImportChannelMapDialog::OnClose(wxCloseEvent& event)
 {
-    if (ConfirmDiscard(true)) {
+    if (ConfirmDiscard()) {
         EndDialog(wxID_CANCEL);
     }
 }

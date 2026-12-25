@@ -80,8 +80,8 @@
 										<object class="sizeritem">
 											<object class="wxChoice" name="ID_CHOICE_FILTER" variable="ChoiceFilter" member="yes">
 												<content>
-													<item>Recursive Search</item>
-													<item>Only Current Directory</item>
+													<item>Include Subfolders</item>
+													<item>This Folder Only</item>
 												</content>
 												<selection>0</selection>
 											</object>
@@ -156,11 +156,11 @@
 									<object class="wxGrid" name="ID_GRID_SCHEDULE" variable="GridSchedule" member="yes">
 										<cols>6</cols>
 										<collabels>
-											<item>PlayList</item>
+											<item>Playlist</item>
 											<item>Start Hour</item>
-											<item>Start Min</item>
+											<item>Start Minute</item>
 											<item>End Hour</item>
-											<item>End Min</item>
+											<item>End Minute</item>
 											<item>Enabled</item>
 										</collabels>
 										<pos>0,-112</pos>

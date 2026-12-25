@@ -46,6 +46,9 @@ void xLightsFrame::SetPreviewBackgroundImage(const wxString &filename)
     modelPreview->SetbackgroundImage(mBackgroundImage);
     _housePreviewPanel->GetModelPreview()->SetbackgroundImage(mBackgroundImage);
     GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "SetPreviewBackgroundImage");
+    if (layoutPanel != nullptr) {
+        layoutPanel->UpdateStartHints();
+    }
 }
 
 void xLightsFrame::SetDisplay2DBoundingBox(bool bb)
