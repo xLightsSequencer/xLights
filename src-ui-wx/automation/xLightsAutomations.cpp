@@ -33,6 +33,7 @@
 #include "controllers/ControllerCaps.h"
 #include "controllers/FPP.h"
 #include "controllers/Falcon.h"
+#include "utils/CurlManager.h"
 #include "utils/ip_utils.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
@@ -855,7 +856,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (seq) {
             // every frame is read in order below to build the upload
             seq->setReadPattern(FSEQFile::ReadPattern::Bulk);
-            fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse);
+            fpp->ResetUnreachable();
+            const size_t failuresBefore = fpp->faileduploads.size();
+            if (fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
+                res = false;
+            }
             static const int FRAMES_TO_BUFFER = 50;
             std::vector<std::vector<uint8_t>> frames(FRAMES_TO_BUFFER);
             for (size_t x = 0; x < frames.size(); x++) {
@@ -903,6 +908,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     res = false;
                 }
                 fpp->ClearTempFile();
+            }
+            // The files are only queued so far; one that fails is recorded once it has been sent.
+            while (CurlManager::INSTANCE.processCurls(CurlManager::PUMP_WAIT_MS)) {
+                CurlManager::INSTANCE.yield();
+            }
+            if (fpp->faileduploads.size() > failuresBefore) {
+                res = false;
             }
             delete seq;
         } else {

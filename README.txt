@@ -135,7 +135,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  with another scaling, or when a saved layout or perspective is from one
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
-
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
+                                 not sent again uncompressed
+    -bug (dkulp)                 FPP Connect: a sequence sent to an ESPixelStick a second time left its
+                                 temporary file behind
+    -bug (dkulp)                 The uploadSequence automation command answered before the files were
+                                 sent, so it reported success for an upload that then failed
 
 2026.24  December 24, 2026
 
