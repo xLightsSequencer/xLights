@@ -75,6 +75,10 @@ public:
                 m_model->UpdateNodeNames();
             }
             if (changed) {
+                int min_channels = m_model->GetNumServos() * (m_model->Is16Bit() ? 2 : 1);
+                if (m_model->GetDmxChannelCount() < min_channels) {
+                    m_model->UpdateChannelCount(min_channels, true);
+                }
                 m_model->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "DmxServo3d::ServoConfigDialogAdapter");

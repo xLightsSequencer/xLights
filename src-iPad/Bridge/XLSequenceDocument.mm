@@ -10892,6 +10892,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     BOOL ok = NO;
     BOOL changed = NO;
     std::string k = key.UTF8String;
+    const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
+    const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -12533,8 +12535,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         BOOL v = asBool(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->Is16Bit() != (bool)v) {
             ds->SetIs16Bit(v); changed = YES;
+            for (int i = 0; i < ds->GetNumServos(); ++i) {
+                if (Servo* s = ds->GetServo(i)) s->SetChannel(v ? i * 2 + 1 : i + 1);
+            }
+            ds->SetUpdateNodeNames(true);
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->Is16Bit() != (bool)v) {
             ds3->SetIs16Bit(v); changed = YES;
+            ds3->UpdateBits();
+            ds3->UpdateNodeNames();
         }
     } else if (k == "ServoBrightness") {
         double v = asDouble(&ok); if (!ok) return NO;
@@ -12709,6 +12717,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     if (changed) {
         m->IncrementChangeCount();
         m->Reinitialize();
+        // Reinitialize can raise the count too, to fit the servos.
+        if (dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) {
+            [self reworkAndRecalcStartChannels];
+        }
         _context->MarkLayoutModelDirty(modelName.UTF8String);
     }
     return changed;

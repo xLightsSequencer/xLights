@@ -36,7 +36,7 @@ ServoConfigDialog::ServoConfigDialog(wxWindow* parent) :
     layout.AddRow(_("Static meshes"), SpinCtrl_NumStatic);
     layout.AddRow(_("Motion meshes"), SpinCtrl_NumMotion);
     layout.AddText(_("There can be as many motion meshes as servos."));
-    layout.AddCheckBox(CheckBox_16bits, _("Finer movement, with two channels for each servo."));
+    layout.AddCheckBox(CheckBox_16bits, _("Finer movement, with two channels for each servo. Changing this renumbers the channels of all servos."));
     layout.Finish();
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
