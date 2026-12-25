@@ -51,6 +51,9 @@ class EffectPanelUtils
 {
 public:
     static void enableControlsByName(wxWindow *window, const wxString &name, bool enable);
+    // True if w is a value curve button whose curve is driving its setting. The
+    // setting's slider and text box must then stay disabled.
+    static bool IsValueCurveActive(wxWindow* w);
 
     static void OnLockButtonClick(wxCommandEvent& event);
     static void OnVCButtonClick(wxCommandEvent& event);
@@ -107,6 +110,10 @@ public:
     // Return true if this call was fully handled (including applying to the other
     // selected effects); return false to fall back to the generic behaviour.
     virtual bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) { return false; }
+
+    // Whether to reload the panel from its effect after a bulk edit. A panel that
+    // says no must bring its own controls in step in BulkEditApplySetting().
+    virtual bool ReloadAfterBulkEdit() const { return true; }
 
     void AddChangeListeners(wxTimer *timer);
 

@@ -152,6 +152,9 @@ struct TopChromeMetalGridView: UIViewRepresentable {
         // strip (y < rulerHeight); `.changed` ticks drive continuous
         // `onSeek` instead of the scroll path.
         var scrubbingFromRuler: Bool = false
+        // Where the ruler drag last put the play head; the end of the drag
+        // commits it with `onSeek`.
+        var rulerScrubMS: Int?
         // B32 loop-region inputs + live drag state.
         var loopStartMS: Int = 0
         var loopEndMS: Int = 0
@@ -813,6 +816,7 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
             if c.scrubbingFromRuler {
                 let ms = max(0, min(c.durationMS,
                                      Int((p.x + c.scrollOffsetX) / c.pixelsPerMS)))
+                c.rulerScrubMS = ms
                 (c.onScrubSeek ?? c.onSeek)(ms)
             } else {
                 c.panStartScrollX = c.scrollOffsetX
@@ -833,6 +837,7 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
             if c.scrubbingFromRuler, c.pixelsPerMS > 0 {
                 let ms = max(0, min(c.durationMS,
                                      Int((p.x + c.scrollOffsetX) / c.pixelsPerMS)))
+                c.rulerScrubMS = ms
                 (c.onScrubSeek ?? c.onSeek)(ms)
             } else {
                 let t = g.translation(in: self)
@@ -841,6 +846,10 @@ final class TopChromeMetalMTKView: MTKView, MTKViewDelegate {
             c.onUserInteraction?()
         case .ended, .cancelled, .failed:
             c.scrubbingFromRuler = false
+            if let ms = c.rulerScrubMS {
+                c.rulerScrubMS = nil
+                c.onSeek(ms)
+            }
             if c.boundaryDragIndex != nil {
                 c.boundaryDragIndex = nil
                 if g.state == .ended {

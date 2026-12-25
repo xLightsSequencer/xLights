@@ -351,6 +351,99 @@ TEST_CASE("ESPixelStick zip upload retries uncompressed after a failure", "[fpp3
     CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
 }
 
+TEST_CASE("ESPixelStick that converts compressed FSEQ files is sent a zstd file without a zip", "[fpp3]") {
+    TempDir dir;
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->canUploadZstdFseq = true;
+
+    SECTION("a zstd file goes as it is") {
+        auto path = WriteSeq(dir.path / "a.fseq", 2, FSEQFile::CompressionType::zstd);
+        std::string payload = ReadAll(path);
+        f->uploadFile("a.fseq", path);
+        DrainCurls();
+        INFO(srv.All());
+        auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+        REQUIRE(up.size() == 1);
+        CHECK(up[0].body == payload);
+        CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.xlz") == 0);
+    }
+    SECTION("any other file is zipped as before") {
+        FSEQFile::CompressionType ct = FSEQFile::CompressionType::zstd;
+        int version = 2;
+        SECTION("V2 uncompressed") { ct = FSEQFile::CompressionType::none; }
+        SECTION("V2 zlib") { ct = FSEQFile::CompressionType::zlib; }
+        SECTION("V1") { version = 1; ct = FSEQFile::CompressionType::none; }
+        auto path = WriteSeq(dir.path / "a.fseq", version, ct);
+        f->uploadFile("a.fseq", path);
+        DrainCurls();
+        INFO(srv.All());
+        auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.xlz");
+        REQUIRE(up.size() == 1);
+        CHECK(up[0].body.rfind("PK", 0) == 0);
+        CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.fseq") == 0);
+    }
+    CHECK(f->faileduploads.empty());
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
+TEST_CASE("ESPixelStick upload sends the file unzipped when the zip can't be made", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    // a directory where the zip would go makes zipOpen fail
+    std::filesystem::create_directory(dir.path / "a.fseq.zip");
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = true;
+    f->uploadFile("a.fseq", (dir.path / "a.fseq").string());
+    DrainCurls();
+    INFO(srv.All());
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=a.xlz") == 0);
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=a.fseq");
+    REQUIRE(up.size() == 1);
+    CHECK(up[0].body == "DATA");
+    CHECK(f->faileduploads.empty());
+    CHECK(ReadAll(dir.path / "a.fseq") == "DATA");
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+}
+
+TEST_CASE("An upload of a file that can't be read fails without sending anything", "[fpp3]") {
+    TempDir dir;
+    dir.Write("a.fseq", "DATA");
+    auto const path = dir.path / "a.fseq";
+    std::filesystem::permissions(path, std::filesystem::perms::none);
+    if (std::ifstream(path)) {
+        SKIP("this user can read any file");
+    }
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->canZipUpload = GENERATE(false, true);
+    f->uploadFile("a.fseq", path.string());
+    DrainCurls();
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    INFO(srv.All());
+    CHECK(srv.Requests().empty());
+    CHECK(f->faileduploads.size() == 1);
+    CHECK(f->messages.size() == 1);
+    CHECK(ReadAll(path) == "DATA");
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.raw"));
+    CHECK_FALSE(std::filesystem::exists(dir.path / "a.fseq.zip"));
+}
+
+TEST_CASE("A copied FPP keeps what the controller can take", "[fpp3]") {
+    FPP a("192.0.2.1", "", "");
+    a.fppType = FPP_TYPE::ESPIXELSTICK;
+    a.canZipUpload = true;
+    a.canUploadZstdFseq = true;
+    FPP b(a);
+    CHECK(b.canZipUpload);
+    CHECK(b.canUploadZstdFseq);
+}
+
 TEST_CASE("Media already on the FPP at the same size is not uploaded again", "[fpp3][transfer][media]") {
     TempDir dir;
     dir.Write("song.mp3", "0123456789");
@@ -560,6 +653,45 @@ TEST_CASE("Sequence upload to an unreachable FPP is not built", "[fpp3][transfer
         CHECK(g->faileduploads.size() == 1);
         CHECK(g->IsUnreachable());
     }
+}
+
+TEST_CASE("ESPixelStick that converts compressed FSEQ files gets a sparse zstd sequence", "[fpp3][transfer][sequence]") {
+    TempDir dir;
+    TmpDirOverride tmp(dir.path);
+    auto path = WriteSeq(dir.path / "show.fseq", 2, FSEQFile::CompressionType::zstd, 60, 3);
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    FppServer srv;
+    auto f = MakeFpp(srv, 9);
+    f->fppType = FPP_TYPE::ESPIXELSTICK;
+    f->ranges = "10-19,40";
+    f->canZipUpload = true;
+    f->canUploadZstdFseq = true;
+    // what FPP Connect asks for when the controller lists zstd under fseqCompression
+    CHECK_FALSE(f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, true));
+    REQUIRE(f->WillUploadSequence());
+    REQUIRE(f->NeedCustomSequence());
+    CHECK(f->GetUploadCompressionType() == FSEQFile::CompressionType::zstd);
+    CHECK(f->GetUploadSparse());
+    std::vector<uint8_t> frame(60);
+    for (uint32_t fr = 0; fr < 3; fr++) {
+        for (uint32_t c = 0; c < 60; c++) frame[c] = (uint8_t)(fr * 10 + c);
+        f->AddFrameToUpload(fr, frame.data());
+    }
+    f->FinalizeUploadSequence();
+    DrainCurls();
+    INFO(srv.All());
+    // the file itself, not a zip of it
+    CHECK(srv.Count("POST", "/fpp?path=uploadFile&filename=show.xlz") == 0);
+    auto up = srv.Sent("POST", "/fpp?path=uploadFile&filename=show.fseq");
+    REQUIRE(up.size() == 1);
+    REQUIRE(up[0].body.size() > 32);
+    CHECK(up[0].body.rfind("PSEQ", 0) == 0);
+    // byte 20 of an FSEQ V2 header: the compression type in its low four bits, 1 is zstd
+    CHECK((static_cast<uint8_t>(up[0].body[20]) & 0x0F) == 1);
+    dir.Write("got.fseq", up[0].body);
+    std::unique_ptr<FSEQFile> got(FSEQFile::openFSEQFile((dir.path / "got.fseq").string()));
+    REQUIRE(got);
+    CHECK(got->getNumFrames() == 3);
 }
 
 TEST_CASE("Sparse sequence upload builds a copy with this controller's channels", "[fpp3][transfer][sequence]") {

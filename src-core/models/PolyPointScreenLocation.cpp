@@ -1223,6 +1223,16 @@ float PolyPointScreenLocation::GetBack() const {
     return minZ * scalez + worldPos_z;
 }
 
+void PolyPointScreenLocation::GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const {
+    if (num_points < 2) {
+        // PrepareToDraw only measures segments, so a single point has no usable matrix
+        const glm::vec3 pt = mPos.empty() ? glm::vec3(0.0f) : mPos[0].AsVector();
+        worldMin = worldMax = pt * glm::vec3(scalex, scaley, scalez) + glm::vec3(worldPos_x, worldPos_y, worldPos_z);
+        return;
+    }
+    GetCornerBounds(localMin, localMax, [&](const glm::vec3& corner) { return glm::vec3(main_matrix * glm::vec4(corner, 1.0f)); }, worldMin, worldMax);
+}
+
 void PolyPointScreenLocation::SetTop(float i) {
 
     if (_locked) return;
@@ -1633,7 +1643,7 @@ public:
           _savedActivePos(activeHandlePos),
           _savedLocal(_isCp1 ? loc->GetCurveCp1(handleId.segment)
                               : loc->GetCurveCp0(handleId.segment)) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }
@@ -1698,18 +1708,10 @@ public:
     handles::Id GetHandleId() const override { return _handleId; }
 
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedActivePos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedActivePos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {
@@ -1746,7 +1748,7 @@ public:
           _handleId(handleId),
           _savedActivePos(activeHandlePos),
           _savedLocal(loc->GetPoint(handleId.index)) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedActivePos;
         }
@@ -1796,19 +1798,16 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        const glm::vec3 at = _loc->GetWorldPosition() + _loc->GetPoint(_handleId.index) * _loc->GetScaleMatrix();
+        return handles::AxisSnapSubject(_handleId.axis, at, false);
+    }
+
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedActivePos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedActivePos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedActivePos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {
@@ -1907,6 +1906,15 @@ public:
     }
 
     handles::Id GetHandleId() const override { return _handleId; }
+
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        if (_kind != PolyHandleKind::Vertex) return std::nullopt;
+        handles::SnapSubject s;
+        s.point = _loc->GetWorldPosition() + _loc->GetPoint(_segOrVertex) * _loc->GetScaleMatrix();
+        s.whole = false;
+        s.axes = glm::bvec3(true, true, false);
+        return s;
+    }
 
 private:
     PolyPointScreenLocation* _loc;
@@ -2065,7 +2073,7 @@ public:
           _modelName(std::move(modelName)),
           _handleId(handleId),
           _savedWorldPos(loc->GetWorldPosition()) {
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedWorldPos;
         }
@@ -2105,19 +2113,15 @@ public:
 
     handles::Id GetHandleId() const override { return _handleId; }
 
+    std::optional<handles::SnapSubject> GetSnapSubject() const override {
+        return handles::AxisSnapSubject(_handleId.axis, _loc->GetCenterPosition(), true);
+    }
+
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedWorldPos.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedWorldPos.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedWorldPos, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {
@@ -2155,7 +2159,7 @@ public:
         _savedCentroid = glm::vec3(loc->GetMinX() + (loc->GetMaxX() - loc->GetMinX()) / 2.0f,
                                     loc->GetMinY() + (loc->GetMaxY() - loc->GetMinY()) / 2.0f,
                                     0.0f) * _savedScale + _savedWorldPos;
-        ComputeConstraintPlane(handleId.axis);
+        ComputeConstraintPlane(handleId.axis, startRay);
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedCentroid;
         }
@@ -2236,18 +2240,10 @@ public:
     handles::Id GetHandleId() const override { return _handleId; }
 
 private:
-    void ComputeConstraintPlane(handles::Axis axis) {
-        switch (axis) {
-            case handles::Axis::X:
-            case handles::Axis::Y:
-                _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-                _planePoint  = glm::vec3(0.0f, 0.0f, _savedCentroid.z);
-                break;
-            case handles::Axis::Z:
-                _planeNormal = glm::vec3(0.0f, 1.0f, 0.0f);
-                _planePoint  = glm::vec3(0.0f, _savedCentroid.y, 0.0f);
-                break;
-        }
+    void ComputeConstraintPlane(handles::Axis axis, const handles::WorldRay& ray) {
+        const auto plane = handles::AxisDragPlane(axis, _savedCentroid, ray);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
     }
 
     bool Intersect(const handles::WorldRay& ray, glm::vec3& out) const {

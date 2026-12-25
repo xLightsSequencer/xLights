@@ -377,7 +377,7 @@ void xLightsFrame::UpdateRenderStatus()
             RenderDone();
             // The batch's own flag: the engine's count covers every batch and
             // any Render() resets it (see xLightsShowContext::IsRenderDone).
-            rpi->callback(rpi->abortRequested.load());
+            rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
             it = _renderEngine->GetRenderProgressInfo().erase(it);
@@ -422,8 +422,12 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& callback)
+void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 {
+    std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
+        _lastFullRenderIncomplete = aborted;
+        done(aborted);
+    };
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
         callback(false);

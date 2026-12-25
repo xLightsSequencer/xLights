@@ -17,6 +17,13 @@ final class PreviewSettings {
     /// J-2 — Layout Editor snap-to-grid for drag-to-move. Off by
     /// default so unaware users don't get unexpected stair-stepping.
     var snapToGrid: Bool
+    /// Drags snap to other models' edges and centers, with guide lines.
+    var snapToModels: Bool = false
+    /// The grid behind square-on orthographic views. Kept between launches.
+    var showAlignGrid: Bool {
+        didSet { UserDefaults.standard.set(showAlignGrid, forKey: Self.showAlignGridKey) }
+    }
+    private static let showAlignGridKey = "layoutEditor.showAlignGrid"
     /// J-2 — first-pixel highlight (cyan dot on each model's node 0).
     /// Off by default; mirrors desktop's `_showFirstPixel`.
     var showFirstPixel: Bool
@@ -35,6 +42,15 @@ final class PreviewSettings {
     /// Show Zone Indicator (desktop view preference) — DMX
     /// MovingHeadAdv models draw their position zones when on.
     var showZoneIndicator: Bool
+    /// 3D only: parallel projection. The camera owns it (viewpoints save it);
+    /// PreviewPaneView copies it back here after a viewpoint is applied.
+    var orthographic: Bool = false
+    /// The clickable orientation cube in the 3D Layout Editor.
+    /// Kept between launches.
+    var showViewCube: Bool {
+        didSet { UserDefaults.standard.set(showViewCube, forKey: Self.showViewCubeKey) }
+    }
+    private static let showViewCubeKey = "layoutEditor.showViewCube"
 
     init(is3DDefault: Bool, showViewObjectsDefault: Bool) {
         self.is3D = is3DDefault
@@ -48,6 +64,8 @@ final class PreviewSettings {
         self.lockAxis = 0
         self.handleScale = 1
         self.showZoneIndicator = false
+        self.showAlignGrid = UserDefaults.standard.object(forKey: Self.showAlignGridKey) as? Bool ?? true
+        self.showViewCube = UserDefaults.standard.object(forKey: Self.showViewCubeKey) as? Bool ?? true
     }
 }
 
@@ -514,6 +532,14 @@ private struct PreviewControlsOverlay: View {
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 96)
+
+                if settings.is3D {
+                    Toggle(isOn: $settings.orthographic) {
+                        Text("Ortho").font(.caption2)
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                }
             }
 
             if supportsViewObjects {

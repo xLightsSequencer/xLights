@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Dialog for selecting the show folder and configuring media folders.
+/// The Settings sheet: the show folder on the first page, then one page per
+/// topic.
 ///
 /// Presented at startup when no show folder has been configured, and from
-/// the sequence picker/sequencer toolbar via a gear button.
+/// the sequence picker's toolbar via a gear button.
 struct FolderConfigView: View {
     @Environment(SequencerViewModel.self) var viewModel
     @Environment(\.dismiss) var dismiss
@@ -200,345 +201,408 @@ struct FolderConfigView: View {
                     }
                 }
 
-                Section {
-                    if mediaFolderPaths.isEmpty {
-                        Text("No media folders configured")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(mediaFolderPaths, id: \.self) { path in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName(path))
-                                Text(path)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                        }
-                        .onDelete { indexSet in
-                            mediaFolderPaths.remove(atOffsets: indexSet)
-                        }
+                Section("Show") {
+                    settingsLink("Media Folders", "photo.on.rectangle", value: mediaFolderPaths.isEmpty ? "None" : "\(mediaFolderPaths.count)") { mediaPage }
+                    if showFolderPath != nil {
+                        settingsLink("Base Show Folder", "folder.badge.gearshape",
+                                     value: selectedShowIsLoaded ? (baseShowFolderPath.map(displayName) ?? "None") : "Available once this show is loaded") { baseShowFolderSection }
+                            .disabled(!selectedShowIsLoaded)
                     }
-                    Button("Add Media Folder…") {
-                        pickerMode = .addMediaFolder
-                    }
-                } header: {
-                    Text("Media Folders")
-                } footer: {
-                    Text("Media folders are searched for audio, shaders, and other assets referenced by sequences.")
+                    settingsLink("Backup", "externaldrive") { backupPage }
                 }
 
-                if showFolderPath != nil {
-                    baseShowFolderSection
+                Section("Sequences") {
+                    settingsLink("Saving and FSEQ Files", "square.and.arrow.down") { savingPage }
+                    settingsLink("Rendering", "film") { renderingPage }
                 }
 
-                Section {
-                    Toggle(isOn: $lowDefinitionRender) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Low Definition Render")
-                            Text("When on, large matrix/sphere models render effects into reduced-resolution buffers (which look blocky on high-resolution props) to lower memory use. Leave OFF for full-resolution output — the default, matching the desktop. Turn it on only if very large shows run out of memory. Applies when a sequence is opened.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Picker("Render Cache", selection: $renderCacheMode) {
-                            Text("Disabled").tag("Disabled")
-                            Text("Locked Only").tag("Locked Only")
-                            Text("Enabled").tag("Enabled")
-                        }
-                        Text("Caches rendered effect frames to disk so re-renders are faster. This costs both memory and disk, which are limited on iPad, so it's OFF by default. \"Locked Only\" caches just the effects you've locked (the desktop default); \"Enabled\" caches every supported effect. Takes effect on the next render.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Picker("Maximum Cache Size", selection: $renderCacheMaxMB) {
-                            Text("Unlimited").tag(0)
-                            Text("50 MB").tag(50)
-                            Text("100 MB").tag(100)
-                            Text("250 MB").tag(250)
-                            Text("500 MB").tag(500)
-                            Text("1 GB").tag(1024)
-                            Text("5 GB").tag(5120)
-                        }
-                        Text("Caps the on-disk render cache; oldest entries are evicted past the limit. 50 MB is the iPad default — keep it modest to leave room for the show. Takes effect on the next render.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Rendering")
-                } footer: {
-                    Text("App-wide settings (not saved in the sequence).")
-                }
-
-                Section {
-                    Toggle(isOn: $renderOnSave) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Render on Save")
-                            Text("When on, saving also writes the FSEQ playback file from the rendered data (the current behavior). Turn off to skip the FSEQ write on save — faster saves when you don't need a fresh FSEQ each time.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Picker("Default Model Blending", selection: $defaultModelBlending) {
-                        Text("Enabled").tag("Enabled")
-                        Text("Disabled").tag("Disabled")
-                    }
-                } header: {
-                    Text("New Sequences")
-                } footer: {
-                    Text("Default Model Blending applies when a new sequence is created; existing sequences keep their own setting (changed in Sequence Settings).")
-                }
-
-                Section {
-                    Toggle(isOn: $bellOnRenderComplete) {
-                        Text("Bell on Render Completion")
-                    }
-                    Toggle(isOn: $backupOnSave) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Backup on Save")
-                            Text("Snapshots the sequence into a Backup folder in the show folder on each save, keeping the 20 most recent.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle(isOn: $backupOnLaunch) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Back Up Show Folder on Open")
-                            Text("Copies the show's sequence and configuration files (under 30 MB) into a timestamped folder under Backup when the show folder is first opened.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle(isOn: $autoReloadShowFiles) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Bring In Others' Show Changes")
-                            Text("When someone else sharing the show folder saves the layout, controllers or presets, load their changes right away. Off: they are merged when you save.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle(isOn: $purgeDownloadCacheAtStartup) {
-                        Text("Purge Download Cache at Startup")
-                    }
-                    Toggle(isOn: $hidePresetPreviews) {
-                        Text("Hide Preset Previews")
-                    }
-                    Picker("Model Rename Alias", selection: $modelRenameAliasMode) {
-                        Text("Always Prompt").tag("Always Prompt")
-                        Text("Always Yes").tag("Always Yes")
-                        Text("Always No").tag("Always No")
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("Contact eMail (optional)", text: $xLightsEmail)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.emailAddress)
-                        Text("Attached to diagnostic reports you upload so we can follow up.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Other")
-                } footer: {
-                    Text("Model Rename Alias sets the default for the \"Add alias\" choice when reconciling missing models on sequence open.")
-                }
-
-                Section {
-                    Toggle(isOn: $collaborationEnabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Live collaboration (beta)")
-                            Text("Edit a sequence together with other Macs and iPads on the same network. Adds Collaborate to the sequencer toolbar and Join Session to the sequence list.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if collaborationEnabled {
-                        TextField("Your name in sessions", text: $collaborationName,
-                                  prompt: Text(UIDevice.current.name))
-                            .textInputAutocapitalization(.words)
-                            .autocorrectionDisabled()
-                    }
-                } header: {
-                    Text("Collaboration")
-                }
-                .onChange(of: collaborationEnabled) { _, on in
-                    viewModel.collabPreferenceChanged(on)
-                }
-
-                Section {
-                    Picker("Automation API", selection: $automationPort) {
-                        Text("Off").tag(0)
-                        Text("Port A (49913)").tag(1)
-                        Text("Port B (49914)").tag(2)
-                    }
-                    if automationPort != 0 {
-                        Picker("Access from", selection: $automationAllowNetwork) {
-                            Text("This iPad only").tag(false)
-                            Text("Other computers too").tag(true)
-                        }
-                        Picker("Edit approval", selection: $automationApproval) {
-                            Text("Auto (web pages and other computers)").tag(0)
-                            Text("Always").tag(1)
-                            Text("Never").tag(2)
-                        }
-                        Text(viewModel.automation.statusText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AutomationAddressView(port: automationPort == 2 ? 49914 : 49913, network: automationAllowNetwork)
-                        if !viewModel.automation.activeClients.isEmpty {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Allowed to edit: \(viewModel.automation.activeClients.joined(separator: ", "))")
-                                    .font(.caption)
-                                Button("End Automation Edit Sessions", role: .destructive) {
-                                    viewModel.endAutomationSessions()
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Automation")
-                } footer: {
-                    Text("Lets an assistant such as Claude Desktop or Claude Code edit the open sequence live (MCP at http://<this iPad's address>:\(automationPort == 2 ? 49914 : 49913)/mcp). Every change is one undo step, and it works only while xLights is on screen. To use it from a computer, set Access from to Other computers too; anything on the network can then read the show and the sequence without asking. Edit approval: Auto asks before web pages and other computers do anything that changes the show, and before any program, including one on this iPad, edits the open sequence or layout live (an edit session). Always asks before any client changes anything. Never turns the prompts off and trusts every caller, including web pages open in a browser on this iPad and, with Other computers too, other computers; Auto is recommended. File paths are still limited to programs on this iPad.")
-                }
-                .onChange(of: automationPort) { _, _ in viewModel.automationPreferencesChanged() }
-                .onChange(of: automationAllowNetwork) { _, _ in viewModel.automationPreferencesChanged() }
-                .onChange(of: automationApproval) { _, _ in viewModel.automationPreferencesChanged() }
-
-                Section {
-                    Toggle("Save FSEQ on save", isOn: $fseqEnabled)
-                    if fseqEnabled {
-                        if let path = fseqFolderPath {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayName(path))
-                                Text(path)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                            }
-                            Button("Change FSEQ Folder…") {
-                                pickerMode = .fseqFolder
-                            }
-                            Button("Use sequence's folder", role: .destructive) {
-                                fseqFolderPath = nil
-                            }
-                        } else {
-                            Text("Next to sequence file")
-                                .foregroundStyle(.secondary)
-                            Button("Choose FSEQ Folder…") {
-                                pickerMode = .fseqFolder
-                            }
-                        }
-
-                        // FSEQ-1 — compression format for written FSEQ files.
-                        VStack(alignment: .leading, spacing: 6) {
-                            Picker("Compression", selection: $fseqCompression) {
-                                Text("Zstd (default)").tag("zstd")
-                                Text("Zlib").tag("zlib")
-                                Text("None").tag("none")
-                            }
-                            if fseqCompression == "zstd" {
-                                Stepper(value: $fseqCompressionLevel, in: 1...22) {
-                                    Text("Zstd Level: \(fseqCompressionLevel)")
-                                }
-                            }
-                            Text("Compression shrinks the FSEQ at some render-time cost. Zstd is fastest and the desktop default (level 1 = fast/larger, 22 = slow/smaller); Zlib is slightly smaller but slower; None is uncompressed. Takes effect on the next save/render.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("FSEQ Files")
-                } footer: {
-                    Text("FSEQ files are pre-rendered playback files used by Falcon Player and other controllers. When no folder is chosen, the FSEQ is written next to the sequence file.")
+                Section("App") {
+                    settingsLink("Collaboration", "person.2") { sharingPage }
+                    settingsLink("Automation", "wand.and.stars", value: automationPort == 0 ? "Off" : "On") { automationPage }
+                    settingsLink("General", "gearshape") { generalPage }
                 }
             }
-            .navigationTitle("Folders")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        apply()
-                        dismiss()
-                    }
-                    .disabled(showFolderPath == nil)
-                }
+                ToolbarItem(placement: .confirmationAction) { doneButton }
             }
-            .onAppear {
-                recentFolders = RecentShowFolders.load()
-                baseShowFolderPath = viewModel.document.baseShowDirectory()
-                autoUpdateFromBase = viewModel.document.autoUpdateFromBaseShowDirectory()
-                if let deferred = FolderConfig.pendingBaseDirReselectMessage {
-                    FolderConfig.pendingBaseDirReselectMessage = nil
-                    reselectPrompt = ReselectPrompt(message: deferred)
-                }
+        }
+        .onAppear {
+            recentFolders = RecentShowFolders.load()
+            baseShowFolderPath = viewModel.document.baseShowDirectory()
+            autoUpdateFromBase = viewModel.document.autoUpdateFromBaseShowDirectory()
+            if let deferred = FolderConfig.pendingBaseDirReselectMessage {
+                FolderConfig.pendingBaseDirReselectMessage = nil
+                reselectPrompt = ReselectPrompt(message: deferred)
             }
-            .sheet(item: $pickerMode) { mode in
-                ShowFolderPicker { url in
-                    let path = url.path
-                    FolderConfig.registerBookmark(from: url)
-                    switch mode {
-                    case .showFolder:
-                        if let warning = showFolderWarning(for: url) {
-                            pendingShowFolder = PendingShowFolder(path: path,
-                                                                   message: warning)
-                        } else {
-                            showFolderPath = path
-                        }
-                    case .showFolderTemporary:
-                        // Load now without touching FolderConfig.showFolder
-                        // or the Recent list, then close the sheet.
-                        viewModel.loadShowFolderTemporarily(path: path, mediaFolders: mediaFolderPaths)
-                        pickerMode = nil
-                        dismiss()
-                        return
-                    case .addMediaFolder:
-                        if !mediaFolderPaths.contains(path) {
-                            mediaFolderPaths.append(path)
-                        }
-                    case .fseqFolder:
-                        fseqFolderPath = path
-                    case .baseShowFolder:
-                        baseShowFolderPath = path
-                    case .baseShowFolderRetryUpdate:
-                        baseShowFolderPath = path
-                        commitBaseShowDirectoryEdits()
-                        performUpdateFromBase()
+        }
+        .sheet(item: $pickerMode) { mode in
+            ShowFolderPicker { url in
+                let path = url.path
+                FolderConfig.registerBookmark(from: url)
+                switch mode {
+                case .showFolder:
+                    if let warning = showFolderWarning(for: url) {
+                        pendingShowFolder = PendingShowFolder(path: path,
+                                                               message: warning)
+                    } else {
+                        showFolderPath = path
                     }
+                case .showFolderTemporary:
+                    // Load now without touching FolderConfig.showFolder
+                    // or the Recent list, then close the sheet.
+                    viewModel.loadShowFolderTemporarily(path: path, mediaFolders: mediaFolderPaths)
                     pickerMode = nil
+                    dismiss()
+                    return
+                case .addMediaFolder:
+                    if !mediaFolderPaths.contains(path) {
+                        mediaFolderPaths.append(path)
+                    }
+                case .fseqFolder:
+                    fseqFolderPath = path
+                case .baseShowFolder:
+                    baseShowFolderPath = path
+                case .baseShowFolderRetryUpdate:
+                    baseShowFolderPath = path
+                    commitBaseShowDirectoryEdits()
+                    performUpdateFromBase()
+                }
+                pickerMode = nil
+            }
+        }
+        .alert(item: $updateResult) { result in
+            Alert(title: Text(result.title),
+                  message: Text(result.message),
+                  dismissButton: .default(Text("OK")))
+        }
+        .alert(item: $pendingShowFolder) { pending in
+            Alert(title: Text("Possibly Incorrect Folder"),
+                  message: Text(pending.message),
+                  primaryButton: .default(Text("Use Anyway")) {
+                      showFolderPath = pending.path
+                  },
+                  secondaryButton: .cancel(Text("Choose Another…")) {
+                      pickerMode = .showFolder
+                  })
+        }
+        .alert(item: $defaultFolderError) { err in
+            Alert(title: Text("Couldn't Create Show Folder"),
+                  message: Text(err.message),
+                  dismissButton: .default(Text("OK")))
+        }
+        .alert(item: $reselectPrompt) { prompt in
+            Alert(title: Text("Reselect Base Show Folder"),
+                  message: Text(prompt.message),
+                  primaryButton: .default(Text("Reselect…")) {
+                      pickerMode = .baseShowFolderRetryUpdate
+                  },
+                  secondaryButton: .cancel())
+        }
+    }
+
+    private var doneButton: some View {
+        Button("Done") {
+            apply()
+            dismiss()
+        }
+        .disabled(showFolderPath == nil)
+    }
+
+    /// A row on the first page that opens one group of settings.
+    private func settingsLink<Page: View>(_ title: String, _ icon: String, value: String = "",
+                                          @ViewBuilder page: @escaping () -> Page) -> some View {
+        NavigationLink {
+            Form { page() }
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { doneButton }
+                }
+        } label: {
+            LabeledContent {
+                Text(value)
+            } label: {
+                Label(title, systemImage: icon)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mediaPage: some View {
+        Section {
+            if mediaFolderPaths.isEmpty {
+                Text("No media folders configured")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(mediaFolderPaths, id: \.self) { path in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayName(path))
+                        Text(path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                .onDelete { indexSet in
+                    mediaFolderPaths.remove(atOffsets: indexSet)
                 }
             }
-            .alert(item: $updateResult) { result in
-                Alert(title: Text(result.title),
-                      message: Text(result.message),
-                      dismissButton: .default(Text("OK")))
+            Button("Add Media Folder…") {
+                pickerMode = .addMediaFolder
             }
-            .alert(item: $pendingShowFolder) { pending in
-                Alert(title: Text("Possibly Incorrect Folder"),
-                      message: Text(pending.message),
-                      primaryButton: .default(Text("Use Anyway")) {
-                          showFolderPath = pending.path
-                      },
-                      secondaryButton: .cancel(Text("Choose Another…")) {
-                          pickerMode = .showFolder
-                      })
+        } footer: {
+            Text("Media folders are searched for audio, shaders, and other assets referenced by sequences.")
+        }
+    }
+
+    @ViewBuilder
+    private var renderingPage: some View {
+        Section {
+            Toggle(isOn: $lowDefinitionRender) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Low Definition Render")
+                    Text("When on, large matrix/sphere models render effects into reduced-resolution buffers (which look blocky on high-resolution props) to lower memory use. Leave OFF for full-resolution output — the default, matching the desktop. Turn it on only if very large shows run out of memory. Applies when a sequence is opened.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .alert(item: $defaultFolderError) { err in
-                Alert(title: Text("Couldn't Create Show Folder"),
-                      message: Text(err.message),
-                      dismissButton: .default(Text("OK")))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Render Cache", selection: $renderCacheMode) {
+                    Text("Disabled").tag("Disabled")
+                    Text("Locked Only").tag("Locked Only")
+                    Text("Enabled").tag("Enabled")
+                }
+                Text("Caches rendered effect frames to disk so re-renders are faster. This costs both memory and disk, which are limited on iPad, so it's OFF by default. \"Locked Only\" caches just the effects you've locked (the desktop default); \"Enabled\" caches every supported effect. Takes effect on the next render.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            .alert(item: $reselectPrompt) { prompt in
-                Alert(title: Text("Reselect Base Show Folder"),
-                      message: Text(prompt.message),
-                      primaryButton: .default(Text("Reselect…")) {
-                          pickerMode = .baseShowFolderRetryUpdate
-                      },
-                      secondaryButton: .cancel())
+
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Maximum Cache Size", selection: $renderCacheMaxMB) {
+                    Text("Unlimited").tag(0)
+                    Text("50 MB").tag(50)
+                    Text("100 MB").tag(100)
+                    Text("250 MB").tag(250)
+                    Text("500 MB").tag(500)
+                    Text("1 GB").tag(1024)
+                    Text("5 GB").tag(5120)
+                }
+                Text("Caps the on-disk render cache; oldest entries are evicted past the limit. 50 MB is the iPad default — keep it modest to leave room for the show. Takes effect on the next render.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Toggle(isOn: $bellOnRenderComplete) {
+                Text("Bell on Render Completion")
+            }
+        } footer: {
+            Text("App-wide settings (not saved in the sequence).")
+        }
+    }
+
+    @ViewBuilder
+    private var savingPage: some View {
+        Section {
+            Toggle(isOn: $renderOnSave) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Render on Save")
+                    Text("When on, saving also writes the FSEQ playback file from the rendered data (the current behavior). Turn off to skip the FSEQ write on save — faster saves when you don't need a fresh FSEQ each time.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Toggle("Save FSEQ on save", isOn: $fseqEnabled)
+            if fseqEnabled {
+                if let path = fseqFolderPath {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(displayName(path))
+                        Text(path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                    Button("Change FSEQ Folder…") {
+                        pickerMode = .fseqFolder
+                    }
+                    Button("Use sequence's folder", role: .destructive) {
+                        fseqFolderPath = nil
+                    }
+                } else {
+                    Text("Next to sequence file")
+                        .foregroundStyle(.secondary)
+                    Button("Choose FSEQ Folder…") {
+                        pickerMode = .fseqFolder
+                    }
+                }
+
+                // FSEQ-1 — compression format for written FSEQ files.
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("Compression", selection: $fseqCompression) {
+                        Text("Zstd (default)").tag("zstd")
+                        Text("Zlib").tag("zlib")
+                        Text("None").tag("none")
+                    }
+                    if fseqCompression == "zstd" {
+                        Stepper(value: $fseqCompressionLevel, in: 1...22) {
+                            Text("Zstd Level: \(fseqCompressionLevel)")
+                        }
+                    }
+                    Text("Compression shrinks the FSEQ at some render-time cost. Zstd is fastest and the desktop default (level 1 = fast/larger, 22 = slow/smaller); Zlib is slightly smaller but slower; None is uncompressed. Takes effect on the next save/render.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            Text("FSEQ files are pre-rendered playback files used by Falcon Player and other controllers. When no folder is chosen, the FSEQ is written next to the sequence file.")
+        }
+        Section {
+            Picker("Default Model Blending", selection: $defaultModelBlending) {
+                Text("Enabled").tag("Enabled")
+                Text("Disabled").tag("Disabled")
+            }
+        } footer: {
+            Text("Applies when a new sequence is created; existing sequences keep their own setting (changed in Sequence Settings).")
+        }
+    }
+
+    @ViewBuilder
+    private var backupPage: some View {
+        Section {
+            Toggle(isOn: $backupOnSave) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Backup on Save")
+                    Text("Snapshots the sequence into a Backup folder in the show folder on each save, keeping the 20 most recent.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $backupOnLaunch) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Back Up Show Folder on Open")
+                    Text("Copies the show's sequence and configuration files (under 30 MB) into a timestamped folder under Backup when the show folder is first opened.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sharingPage: some View {
+        Section {
+            Toggle(isOn: $collaborationEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live collaboration (beta)")
+                    Text("Edit a sequence together with other Macs and iPads on the same network. Adds Collaborate to the sequencer toolbar and Join Session to the sequence list.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if collaborationEnabled {
+                TextField("Your name in sessions", text: $collaborationName,
+                          prompt: Text(UIDevice.current.name))
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+            }
+        }
+        .onChange(of: collaborationEnabled) { _, on in
+            viewModel.collabPreferenceChanged(on)
+        }
+        Section {
+            Toggle(isOn: $autoReloadShowFiles) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Bring In Others' Show Changes")
+                    Text("When someone else sharing the show folder saves the layout, controllers or presets, load their changes right away. Off: they are merged when you save.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var automationPage: some View {
+        Section {
+            Picker("Automation API", selection: $automationPort) {
+                Text("Off").tag(0)
+                Text("Port A (49913)").tag(1)
+                Text("Port B (49914)").tag(2)
+            }
+        } footer: {
+            Text("Lets an assistant such as Claude Desktop or Claude Code edit the open sequence live. Every change is one undo step, and it works only while xLights is on screen.")
+        }
+        .onChange(of: automationPort) { _, _ in viewModel.automationPreferencesChanged() }
+        if automationPort != 0 {
+            Section {
+                Picker("Access from", selection: $automationAllowNetwork) {
+                    Text("This iPad only").tag(false)
+                    Text("Other computers too").tag(true)
+                }
+            } footer: {
+                Text("With Other computers too, anything on the network can read the show and the sequence without asking. File paths are still limited to programs on this iPad.")
+            }
+            .onChange(of: automationAllowNetwork) { _, _ in viewModel.automationPreferencesChanged() }
+            Section {
+                Picker("Edit approval", selection: $automationApproval) {
+                    Text("Auto (web pages and other computers)").tag(0)
+                    Text("Always").tag(1)
+                    Text("Never").tag(2)
+                }
+            } footer: {
+                Text("Auto (recommended) asks before web pages and other computers do anything that changes the show, and before any program, including one on this iPad, edits the open sequence or layout live (an edit session).\n\nAlways asks before any client changes anything.\n\nNever turns the prompts off and trusts every caller, including web pages open in a browser on this iPad and, with Other computers too, other computers.")
+            }
+            .onChange(of: automationApproval) { _, _ in viewModel.automationPreferencesChanged() }
+            Section("Connection") {
+                Text(viewModel.automation.statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                AutomationAddressView(port: automationPort == 2 ? 49914 : 49913, network: automationAllowNetwork)
+                if !viewModel.automation.activeClients.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Allowed to edit: \(viewModel.automation.activeClients.joined(separator: ", "))")
+                            .font(.caption)
+                        Button("End Automation Edit Sessions", role: .destructive) {
+                            viewModel.endAutomationSessions()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var generalPage: some View {
+        Section {
+            Toggle(isOn: $purgeDownloadCacheAtStartup) {
+                Text("Purge Download Cache at Startup")
+            }
+            Toggle(isOn: $hidePresetPreviews) {
+                Text("Hide Preset Previews")
+            }
+        }
+        Section {
+            Picker("Model Rename Alias", selection: $modelRenameAliasMode) {
+                Text("Always Prompt").tag("Always Prompt")
+                Text("Always Yes").tag("Always Yes")
+                Text("Always No").tag("Always No")
+            }
+        } footer: {
+            Text("Sets the default for the \"Add alias\" choice when reconciling missing models on sequence open.")
+        }
+        Section {
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Contact eMail (optional)", text: $xLightsEmail)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+                Text("Attached to diagnostic reports you upload so we can follow up.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -573,8 +637,6 @@ struct FolderConfigView: View {
                     pickerMode = .baseShowFolder
                 }
             }
-        } header: {
-            Text("Base Show Folder")
         } footer: {
             Text("A base show folder lets this show pull in controllers, models, and view objects from a master folder. Turn on Auto Update to merge changes every time the show opens; tap Update From Base Now to merge on demand.")
         }
@@ -626,6 +688,15 @@ struct FolderConfigView: View {
             success: true,
             title: "Updated From Base",
             message: "Merged " + parts.joined(separator: ", ") + " from the base show folder.")
+    }
+
+    /// The base folder is part of the loaded show, so it can only be shown,
+    /// changed or merged while no other show is selected. The saved default
+    /// counts as the loaded show: it stays selected here while a temporary
+    /// show is open.
+    private var selectedShowIsLoaded: Bool {
+        viewModel.isShowFolderLoaded && !viewModel.loadInFlight &&
+            (showFolderPath == FolderConfig.showFolder || showFolderPath == viewModel.showFolderPath)
     }
 
     private func commitBaseShowDirectoryEdits() {
@@ -705,17 +776,18 @@ struct FolderConfigView: View {
     private func apply() {
         guard let path = showFolderPath else { return }
         let priorShowFolder = FolderConfig.showFolder
+        let editsLoadedShow = selectedShowIsLoaded // before the default changes below
 
         FolderConfig.showFolder = path
         FolderConfig.mediaFolders = mediaFolderPaths
         FolderConfig.fseqEnabled = fseqEnabled
         FolderConfig.fseqFolder = fseqEnabled ? fseqFolderPath : nil
 
-        if path == priorShowFolder {
-            // Same show: base-dir edits apply to the loaded OutputManager — flush them. Different show: edits target the about-to-be-unloaded OM; loadShowFolder brings up the new show's own base-dir state.
+        if editsLoadedShow {
             commitBaseShowDirectoryEdits()
             _ = viewModel.document.saveLayoutChanges()
-        } else {
+        }
+        if path != priorShowFolder {
             viewModel.loadShowFolder(path: path, mediaFolders: mediaFolderPaths)
         }
     }
@@ -732,12 +804,12 @@ private struct AutomationAddressView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if !network {
-                Text("MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
+                Text(verbatim: "MCP: http://127.0.0.1:\(port)/mcp (this iPad only)")
             } else if addresses.isEmpty {
                 Text("No network address: connect to Wi-Fi to use it from a computer.")
             } else {
                 ForEach(addresses, id: \.self) { ip in
-                    Text("MCP: http://\(ip):\(port)/mcp")
+                    Text(verbatim: "MCP: http://\(ip):\(port)/mcp")
                 }
             }
         }

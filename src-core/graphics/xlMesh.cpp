@@ -342,3 +342,7 @@ bool xlMeshFilePrefetch::Ready(const std::string& objFile) {
     return true;
 #endif
 }
+
+bool xlMeshFilePrefetch::Failed() const {
+    return _state && _state->load() == PREFETCH_FAILED;
+}

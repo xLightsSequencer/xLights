@@ -427,6 +427,27 @@ TEST_CASE("Moving head bar styles draw one bar per channel", "[dmx2]") {
     }
 }
 
+TEST_CASE("Moving head bar styles draw without a color type", "[dmx2]") {
+    for (const char* style : { "Moving Head Bars", "Moving Head TopBars", "Moving Head SideBars" }) {
+        INFO(style);
+        Show s;
+        auto* mh = AddHead(s, std::string("DmxColorType=\"3\" DmxStyle=\"") + style + "\"");
+        REQUIRE_FALSE(mh->HasColorAbility());
+        ClearChans(mh);
+        Chan(mh, 4, 255);
+        FakePreview p;
+        p.frameTime = 1000;
+        DrawEffect(mh, p);
+        const auto& v = p.SolidAcc().v;
+        REQUIRE(v.size() >= 10 * 6);
+        const size_t first = v.size() - 10 * 6;
+        CHECK(v[first + 0].c == xlColor(255, 51, 255));
+        // no longer a red channel, so it is drawn like any other
+        CHECK(v[first + 3 * 6].c == v[first + 4 * 6].c);
+        CHECK(v[first + 3 * 6 + 2].x - v[first + 3 * 6].x == Approx(0.8f));
+    }
+}
+
 TEST_CASE("Moving head 3D style draws a 3D beam and body", "[dmx2]") {
     for (uint16_t pan : { (uint16_t)0, (uint16_t)32768 }) {
         INFO(pan);
@@ -711,6 +732,34 @@ TEST_CASE("Advanced moving head head mesh sets the model size", "[dmx2]") {
     CHECK(sl.GetRenderWi() == Approx(2.0f));
     CHECK(sl.GetRenderHt() == Approx(3.0f));
     CHECK(sl.GetRenderDp() == Approx(4.0f));
+}
+
+TEST_CASE("Advanced moving head keeps a usable size when its mesh file is damaged", "[dmx2]") {
+    TempDir dir;
+    std::string obj;
+    std::string saved;
+    SECTION("empty file, in a layout saved with the size it used to give") {
+        obj = dir.Write("bad.obj", "");
+        saved = " Width=\"-19999998\" Height=\"-19999998\" Depth=\"-19999998\"";
+    }
+    SECTION("empty file") {
+        obj = dir.Write("bad.obj", "");
+    }
+    SECTION("faces without their vertices") {
+        obj = dir.Write("bad.obj", "v 0 0 0\nf 1 2 3\n");
+    }
+    Show s;
+    auto* mh = As<DmxMovingHeadAdv>(s.Add(Dmx("DmxMovingHeadAdv", "DmxChannelCount=\"12\"",
+        "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/><HeadMesh ObjFile=\"" + obj + "\"" + saved + "/>")));
+    FakePreview p;
+    p.frameTime = 1000;
+    DrawEffect(mh, p);
+    CHECK(mh->GetModelScreenLocation().GetRenderWi() == Approx(1.0f));
+    CHECK(mh->GetModelScreenLocation().GetRenderHt() == Approx(1.0f));
+    CHECK(mh->GetModelScreenLocation().GetRenderDp() == Approx(1.0f));
+    glm::vec3 lo, hi;
+    REQUIRE(mh->GetWorldBounds(lo, hi));
+    CHECK(hi.x - lo.x < 100000.0f);
 }
 
 TEST_CASE("Advanced moving head shutter and dimmer shape the beam", "[dmx2]") {
@@ -1188,6 +1237,52 @@ TEST_CASE("Skull draws head jaw and both eyes", "[dmx2]") {
     CHECK(p.ctx.loadedMeshes.size() == 4);
     CHECK(p.ctx.solids.size() == 4);
     CHECK(p.ctx.transparents.size() == 4);
+}
+
+TEST_CASE("The 3D extent takes in the meshes where they are drawn", "[dmx2][worldbounds]") {
+    CubeFiles cube; // 0 to 1 along each axis, so not centred
+    const std::string placed = " ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\"";
+    Show s;
+    Model* m = nullptr;
+    glm::mat4 place(1.0f);
+    SECTION("skull") {
+        // DisplayModelOnWindow shrinks and lowers the skull in the model's box
+        place = glm::translate(glm::scale(place, glm::vec3(0.7f)), glm::vec3(0.0f, -0.7f, 0.0f));
+        m = s.Add(Dmx("DmxSkull", "DmxChannelCount=\"26\" HasJaw=\"0\" HasPan=\"0\" HasTilt=\"0\" HasNod=\"0\" HasEyeUD=\"0\" HasEyeLR=\"0\" HasColor=\"0\"" + placed, SkullMeshes(cube)));
+    }
+    SECTION("advanced moving head") {
+        m = s.Add(Dmx("DmxMovingHeadAdv", "DmxChannelCount=\"12\" DmxBeamLength=\"0\"" + placed,
+                      "<PanMotor ChannelCoarse=\"1\"/><TiltMotor ChannelCoarse=\"3\"/>" + cube.Mesh("BaseMesh", "OffsetY=\"2\" RotateZ=\"90\"") + cube.Mesh("HeadMesh")));
+    }
+    SECTION("3D servo") {
+        m = s.Add(Dmx("DmxServo3d", "DmxChannelCount=\"2\" NumServos=\"1\" NumStatic=\"1\" NumMotion=\"1\"" + placed,
+                      cube.Mesh("StaticMesh1", "OffsetX=\"1\"") + cube.Mesh("MotionMesh1", "OffsetY=\"-2\"")));
+    }
+    REQUIRE(m != nullptr);
+    FakePreview p;
+    p.is3d = true;
+    DrawLayout(m, p, nullptr, true);
+    REQUIRE_FALSE(p.ctx.solids.empty());
+    CHECK_FALSE(m->IsWaitingForFiles());
+    m->GetModelScreenLocation().PrepareToDraw(true, false);
+    glm::vec3 lo, hi;
+    REQUIRE(m->GetWorldBounds(lo, hi));
+    glm::vec3 drawnLo(1e9f), drawnHi(-1e9f);
+    for (const auto& mesh : p.ctx.solids) {
+        for (int i = 0; i < 8; ++i) {
+            glm::vec3 c = Apply(place * mesh.matrix, glm::vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1));
+            m->GetModelScreenLocation().TranslatePoint(c.x, c.y, c.z);
+            drawnLo = glm::min(drawnLo, c);
+            drawnHi = glm::max(drawnHi, c);
+        }
+    }
+    CHECK((drawnHi.x > 51.0f || drawnHi.y > 51.0f || drawnHi.z > 51.0f));
+    for (int axis = 0; axis < 3; ++axis) {
+        INFO("axis " << axis << " box " << lo[axis] << ".." << hi[axis] << " drawn " << drawnLo[axis] << ".." << drawnHi[axis]);
+        // with the model's own box, 100 each way
+        CHECK(lo[axis] == Approx(std::min(drawnLo[axis], -50.0f)).margin(0.01));
+        CHECK(hi[axis] == Approx(std::max(drawnHi[axis], 50.0f)).margin(0.01));
+    }
 }
 
 TEST_CASE("Skull jaw servo opens the jaw", "[dmx2]") {

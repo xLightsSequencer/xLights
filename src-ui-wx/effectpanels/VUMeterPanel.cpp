@@ -174,8 +174,9 @@ void VUMeterPanel::ValidateWindow() {
 
     // Helper to enable/disable a slider+text+VC trio.
     auto setRowEnabled = [](wxWindow* slider, wxWindow* text, wxWindow* vc, bool enabled) {
-        if (slider) slider->Enable(enabled);
-        if (text) text->Enable(enabled);
+        const bool enableValue = enabled && !EffectPanelUtils::IsValueCurveActive(vc);
+        if (slider) slider->Enable(enableValue);
+        if (text) text->Enable(enableValue);
         if (vc) vc->Enable(enabled);
     };
 

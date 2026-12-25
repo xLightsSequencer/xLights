@@ -779,6 +779,9 @@ void ControllerListPanel::OnItemActivated(wxTreeListEvent& event) {
         if (controller != nullptr) {
             int usingip = _frame->GetOutputManager()->GetControllerCount(controller->GetType(), controller->GetColumn2Label());
             if (usingip == 1 && controller->CanVisualise()) {
+                // The dialog holds this Controller for its whole modal loop; a show folder
+                // change arriving in that loop (automation) would free it.
+                xLightsFrame::SequenceBusyScope busy(_frame, "Controller Visualise");
                 UDController cud(controller, _frame->GetOutputManager(), &_frame->AllModels, true);
                 ControllerModelDialog dlg(_frame, &cud, &_frame->AllModels, controller);
                 dlg.ShowModal();
@@ -1248,6 +1251,9 @@ wxWindow* ControllerListPanel::CreatePropertiesPanel(wxWindow* parent) {
         if (!NetworkChangesAllowed()) return;
         auto controller = GetFirstSelectedController();
         if (controller != nullptr) {
+            // The dialog holds this Controller for its whole modal loop; a show folder
+            // change arriving in that loop (automation) would free it.
+            xLightsFrame::SequenceBusyScope busy(_frame, "Controller Visualise");
             UDController cud(controller, _frame->GetOutputManager(), &_frame->AllModels, true);
             ControllerModelDialog dlg(_frame, &cud, &_frame->AllModels, controller);
             dlg.ShowModal();

@@ -15,6 +15,7 @@
 #include <wx/image.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 class wxChoice;
@@ -53,8 +54,13 @@ private:
     std::string GetSelectedGroupName() const;
     int GetPreviewWidth() const;
     int GetPreviewHeight() const;
+    // Re-renders the layout, then composes and shows the page.
     void RefreshPreview();
-    // Rescales the already-captured full-resolution image (cheap) to fit the
+    // Rebuilds the page from the last capture: inverts it and draws the labels
+    // in the space around the models. No re-render, so label options are cheap.
+    void ComposePage();
+    void OnInvertChanged();
+    // Rescales the already-composed full-resolution page (cheap) to fit the
     // scrolled preview area's *current* size and displays it -- called both
     // right after a capture and whenever that area is resized, so dragging
     // the dialog bigger grows the visible preview instead of leaving it a
@@ -85,9 +91,16 @@ private:
     wxCheckBox* _invertCheck = nullptr;
     wxScrolledWindow* _canvas = nullptr;
     wxStaticBitmap* _bitmapCtrl = nullptr;
-    // Full-resolution image from the last capture, kept around so resizing
-    // the dialog can rescale the display without re-rendering.
-    wxImage _lastCapturedImage;
+
+    struct CapturedModel {
+        std::string name;
+        std::string info;
+        bool labelled = true;
+        std::vector<std::pair<float, float>> points; // its lights, in _capture pixels
+    };
+    wxImage _capture; // models only, colors as rendered
+    std::vector<CapturedModel> _capturedModels;
+    wxImage _page; // what is previewed and printed
 
     // Borrowed from the Layout tab -- NOT created/owned by this dialog. Using
     // the live canvas (rather than a fresh standalone ModelPreview) means the

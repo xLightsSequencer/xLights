@@ -102,6 +102,16 @@ TEST_CASE("BreakdownPhrase keeps apostrophes and non ascii text inside words", "
     CHECK(std::get<2>(m[1]) == "caf\xc3\xa9");
 }
 
+TEST_CASE("BreakdownPhrase splits at typographic dashes, ellipses and spaces", "[impexp][lyrics][phrase]") {
+    Fixture f;
+    BreakdownPhrase(f.words, 0, 8000, "wait\xE2\x80\xA6what love\xE2\x80\x94you \xE2\x80\x93 \xC2\xAB\xC2\xA0oh\xC2\xA0\xC2\xBB don\xE2\x80\x99t", 20, f.Undo());
+    std::vector<std::string> labels;
+    for (const auto& m : Marks(f.words)) {
+        labels.push_back(std::get<2>(m));
+    }
+    CHECK(labels == std::vector<std::string>{ "wait", "what", "love", "you", "oh", "don\xE2\x80\x99t" });
+}
+
 TEST_CASE("BreakdownPhrase with one word fills the whole range", "[impexp][lyrics][phrase]") {
     Fixture f;
     BreakdownPhrase(f.words, 200, 900, "alone", 20, f.Undo());
@@ -312,4 +322,58 @@ TEST_CASE("Phoneme dictionary built in memory drives a breakdown", "[impexp][lyr
     d.InsertPhoneme({ "CAT", "K", "AE1", "T" });
     BreakdownWord(f.phonemes, 0, 400, "cat", 20, d, f.Undo());
     CHECK(Marks(f.phonemes) == std::vector<Mark>{ { 0, 50, "etc" }, { 50, 350, "AI" }, { 350, 400, "etc" } });
+}
+
+TEST_CASE("LyricTrackLanguage gives each word the language of its phrase", "[impexp][lyrics][language]") {
+    Fixture f;
+    auto* track = dynamic_cast<TimingElement*>(f.words->GetParentElement());
+    REQUIRE(track != nullptr);
+    // The fixture has two layers; here they are the phrases and the words.
+    EffectLayer* phrases = f.words;
+    EffectLayer* words = f.phonemes;
+    EffectLayer* phonemes = track->AddEffectLayer();
+    REQUIRE(track->GetEffectLayer(1) == words);
+    phrases->AddEffect(0, "hello big", "", "", 0, 1000, 0, false);
+    phrases->AddEffect(0, "bonjour big", "", "", 1000, 2000, 0, false);
+    words->AddEffect(0, "hello", "", "", 0, 500, 0, false);
+    words->AddEffect(0, "big", "", "", 500, 1000, 0, false);
+    words->AddEffect(0, "bonjour", "", "", 1000, 1500, 0, false);
+    words->AddEffect(0, "big", "", "", 1500, 2000, 0, false);
+    words->AddEffect(0, "hello", "", "", 3000, 3500, 0, false);
+
+    SECTION("English only: nothing to choose") {
+        Dict english;
+        CHECK(LyricTrackLanguage(english.d, track, LYRIC_LANGUAGE_AUTO).At(1000) == "en");
+    }
+    SECTION("with French installed") {
+        Dict base;
+        base.dir.Write("french_dictionary", "## code: fr\nBONJOUR  FR_B FR_ON\nNOEL  FR_ON\nBIG  FR_B\n");
+        base.dir.Write("french_phoneme_mapping", "FR_B MBP\nFR_ON O\n");
+        PhonemeDictionary d;
+        d.LoadDictionaries({ base.dir.path.string() });
+        d.LoadLanguage(LYRIC_LANGUAGE_AUTO);
+        phrases->AddEffect(0, "noel hello world", "", "", 4000, 5500, 0, false);
+        words->AddEffect(0, "noel", "", "", 4000, 4500, 0, false);
+        words->AddEffect(0, "hello", "", "", 4500, 5000, 0, false);
+        words->AddEffect(0, "world", "", "", 5000, 5500, 0, false);
+
+        const LyricTrackLanguage detected(d, track, LYRIC_LANGUAGE_AUTO);
+        CHECK(detected.At(0) == "en");
+        CHECK(detected.At(500) == "en");
+        CHECK(detected.At(1000) == "fr");
+        CHECK(detected.At(1500) == "fr");
+        CHECK(detected.At(3000) == "en");
+
+        // A French word in an English phrase is still found.
+        CHECK(detected.At(4000) == "fr");
+        CHECK(detected.At(4500) == "en");
+        CHECK(detected.At(5400) == "en");
+
+        const LyricTrackLanguage forced(d, track, "fr");
+        CHECK(forced.At(0) == "fr");
+
+        BreakdownWord(phonemes, 500, 1000, "big", 20, d, f.Undo(), detected.At(500));
+        BreakdownWord(phonemes, 1500, 2000, "big", 20, d, f.Undo(), detected.At(1500));
+        CHECK(Marks(phonemes).size() == 4);
+    }
 }

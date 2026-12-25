@@ -563,6 +563,10 @@ void BaseSerializingVisitor::AddDmxModelAttributes(const DmxModel& dmx_model, At
 
 void BaseSerializingVisitor::AddDmxMovingHeadCommAttributes(const DmxMovingHeadComm& model, AttrCollector& attrs) {
     AddDmxModelAttributes(model, attrs);
+    if (!model.HasColorAbility()) {
+        // A record without a colour type loads as RGBW.
+        attrs.Add(XmlNodeKeys::DmxColorTypeAttribute, std::to_string((int)DmxColorAbility::DMX_COLOR_TYPE::DMX_COLOR_UNUSED));
+    }
     attrs.Add(XmlNodeKeys::DmxFixtureAttribute, model.GetFixture());
     // NOTE: Motor child elements are NOT written here. The calling Visit method
     // must write them via WriteDmxMotorElement after calling WriteOpenTag.

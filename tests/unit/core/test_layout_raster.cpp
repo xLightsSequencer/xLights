@@ -2,15 +2,22 @@
 // lights.
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <glm/glm.hpp>
 
+#include "models/CustomModel.h"
+#include "render/LayoutAlign.h"
 #include "render/LayoutRaster.h"
 #include "render/SequenceData.h"
+#include "render/ViewpointMgr.h"
+#include "support/TempDir.h"
+#include "utils/xlImage.h"
 #include "test_dmx2_support.h"
 
 using namespace dmx2;
@@ -137,6 +144,72 @@ TEST_CASE("A DMX model's 3D extent takes in its body and its beams", "[render][l
     CHECK(none.empty());
 }
 
+TEST_CASE("Pictures make room for a background picture only when it is drawn", "[render][layoutraster]") {
+    TempDir dir;
+    std::vector<uint8_t> png;
+    REQUIRE(xlImage(4, 2).SaveAsPNG(png));
+    Show show;
+    auto* m = dynamic_cast<CustomModel*>(show.Add("<model name=\"C\" DisplayAs=\"Custom\" StartChannel=\"1\" CustomWidth=\"2\" CustomHeight=\"2\" CustomModel=\"1,2;3,4\" "
+                                                  "ScaleX=\"100\" ScaleY=\"100\" ScaleZ=\"100\" WorldPosX=\"0\" WorldPosY=\"0\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>"));
+    REQUIRE(m != nullptr);
+    m->SetCustomBkgScale(400);
+    const bool orbit = GENERATE(false, true);
+    INFO("orbit " << orbit);
+    auto lightsWidth = [&](LayoutRasterRenderer renderer) {
+        LayoutRasterOptions o;
+        o.models = { "C" };
+        o.orbit = orbit;
+        o.width = 400;
+        o.height = 400;
+        o.renderer = renderer;
+        LayoutRasterizer r(show.mm, o);
+        if (r.GpuMissing()) {
+            return -1;
+        }
+        REQUIRE(r.Error().empty());
+        std::vector<LayoutRasterModel> infos;
+        r.Draw(nullptr, -1, &infos);
+        REQUIRE(infos.size() == 1);
+        return infos[0].w;
+    };
+    const int without = lightsWidth(LayoutRasterRenderer::Cpu);
+    CHECK(without > 200);
+    m->SetCustomBackground(dir.Write("bkg.png", std::string(png.begin(), png.end())));
+    CHECK(std::abs(lightsWidth(LayoutRasterRenderer::Cpu) - without) <= 1);
+    if (const int gpu = lightsWidth(LayoutRasterRenderer::Gpu); gpu >= 0) {
+        CHECK(gpu < without / 2);
+    }
+}
+
+TEST_CASE("A picture of a whole preview leaves out inactive models", "[render][layoutraster]") {
+    Show show;
+    auto line = [&](const std::string& name, int x) {
+        return show.Add("<model name=\"" + name + "\" DisplayAs=\"Single Line\" StartChannel=\"1\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"5\" parm3=\"1\" "
+                        "X2=\"100\" Y2=\"0\" Z2=\"0\" WorldPosX=\"" + std::to_string(x) + "\" WorldPosY=\"0\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    };
+    line("Near", 0);
+    Model* far = line("Far", 5000);
+    auto boxes = [&](std::vector<std::string> names) {
+        LayoutRasterOptions o;
+        o.models = std::move(names);
+        o.width = 400;
+        o.renderer = LayoutRasterRenderer::Cpu;
+        LayoutRasterizer r(show.mm, o);
+        REQUIRE(r.Error().empty());
+        std::vector<LayoutRasterModel> infos;
+        r.Draw(nullptr, -1, &infos);
+        return infos;
+    };
+    REQUIRE(boxes({}).size() == 2);
+    far->SetActive(false);
+    const auto whole = boxes({});
+    REQUIRE(whole.size() == 1);
+    CHECK(whole[0].name == "Near");
+    CHECK(whole[0].w > 300);
+    // asked for by name, it shows
+    CHECK(boxes({ "Far" }).size() == 1);
+}
+
 TEST_CASE("3D pictures keep every light bar's beams in view", "[render][layoutraster][dmx][gpu]") {
     // Two bars side by side, A's cells red and B's blue: the picture frames
     // both bars' beams, and the second model drawn (one after the other in
@@ -195,6 +268,76 @@ TEST_CASE("3D pictures keep every light bar's beams in view", "[render][layoutra
         CHECK(red < 4 * blue);
         CHECK(blue < 4 * red);
     }
+}
+
+TEST_CASE("An orthographic camera's picture draws near and far lights the same size", "[render][layoutraster][ortho][gpu]") {
+    Show show;
+    show.Add(Bar("A", 0, 1));
+    SequenceData data;
+    data.init(64, 10, 50);
+    for (unsigned f = 0; f < 10; ++f) {
+        data[f][0] = 255;
+        for (int c = 0; c < 4; ++c) {
+            data[f][1 + 3 * c] = 255;
+        }
+    }
+    PreviewCamera cam(true);
+    cam.SetAngleX(0.0f);
+    cam.SetAngleY(0.0f);
+    // Width in pixels of the bar's red cells and beams
+    auto width = [&](bool ortho, float z) {
+        show.mm["A"]->SetDcenterPos(z);
+        cam.SetOrthographic(ortho);
+        LayoutRasterOptions o;
+        o.models = { "A" };
+        o.camera = &cam;
+        o.width = 640;
+        o.renderer = LayoutRasterRenderer::Gpu;
+        LayoutRasterizer r(show.mm, o);
+        if (r.GpuMissing()) {
+            SKIP("No GPU drawing here");
+        }
+        REQUIRE(r.Error().empty());
+        xlImage img = r.Draw(&data, 5, nullptr);
+        int lo = 1 << 20;
+        int hi = -1;
+        const uint8_t* p = img.GetData();
+        for (int y = 0; y < img.GetHeight(); ++y) {
+            for (int x = 0; x < img.GetWidth(); ++x) {
+                const uint8_t* q = p + (y * img.GetWidth() + x) * 4;
+                if (q[0] > 60 && q[0] > 2 * q[2]) {
+                    lo = std::min(lo, x);
+                    hi = std::max(hi, x);
+                }
+            }
+        }
+        REQUIRE(hi >= lo);
+        return hi - lo + 1;
+    };
+    const int atPivot = width(true, 0.0f);
+    CHECK(atPivot > 40);
+    CHECK(std::abs(width(true, -4000.0f) - atPivot) <= 1);
+    // Closer than the camera itself, which perspective could not show
+    CHECK(std::abs(width(true, 4000.0f) - atPivot) <= 1);
+    CHECK(width(false, -4000.0f) * 4 < width(false, 0.0f) * 3);
+}
+
+TEST_CASE("Alignment measures the lights: rotation and an arch's height count", "[layoutalign]") {
+    Show show;
+    Model* line = show.Add("<model name=\"Row\" DisplayAs=\"Matrix\" StartChannel=\"1\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"50\" parm3=\"1\" "
+                           "ScaleX=\"10\" ScaleY=\"1\" ScaleZ=\"1\" RotateZ=\"90\" WorldPosX=\"100\" WorldPosY=\"400\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    line->GetModelScreenLocation().PrepareToDraw(true, false);
+    auto b = LayoutAlign::BoxOf(*line);
+    REQUIRE(b.Valid());
+    CHECK(b.hi.y - b.lo.y > 10.0f * (b.hi.x - b.lo.x + 1.0f));
+    CHECK(std::abs(b.Center().x - 100.0f) < 10.0f);
+
+    Model* arch = show.Add("<model name=\"Arch\" DisplayAs=\"Arches\" StartChannel=\"200\" StringType=\"RGB Nodes\" parm1=\"1\" parm2=\"50\" parm3=\"1\" "
+                           "X2=\"400\" Y2=\"0\" Z2=\"0\" WorldPosX=\"0\" WorldPosY=\"10\" WorldPosZ=\"0\" LayoutGroup=\"Default\"/>");
+    arch->GetModelScreenLocation().PrepareToDraw(true, false);
+    b = LayoutAlign::BoxOf(*arch);
+    CHECK(std::abs(b.lo.y - 10.0f) < 5.0f);
+    CHECK(b.hi.y > 100.0f);
 }
 
 TEST_CASE("3D pictures frame a light bar's body and beams too", "[render][layoutraster][dmx]") {

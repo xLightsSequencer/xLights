@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class ServiceManager;
@@ -75,7 +76,8 @@ public:
     // network call; implementations cache the result. When forceRefresh is
     // false and a list has already been fetched the cached list is returned
     // without hitting the network. Returns an empty list when unsupported,
-    // not yet configured, or the request fails.
+    // not yet configured, or the request fails. Called on a worker thread, while
+    // the UI thread may be calling GetProperties() and SetProperty().
     [[nodiscard]] virtual std::vector<std::string> GetAvailableModels(bool forceRefresh = false) const { return {}; }
 
     [[nodiscard]] virtual std::pair<std::string, bool> CallLLM(const std::string& prompt) const = 0;
@@ -92,6 +94,19 @@ public:
     virtual void SetProperty(const std::string& id, int value) {}
     virtual void SetProperty(const std::string& id, const std::string& value) {}
 
+    // Set every property back to the value it has in `props`, a copy of an earlier
+    // GetProperties(). Used to undo edits that were not saved.
+    void RestoreProperties(const std::vector<ServiceProperty>& props) {
+        for (auto const& p : props) {
+            if (auto const* b = std::get_if<bool>(&p.value)) {
+                SetProperty(p.id, *b);
+            } else if (auto const* i = std::get_if<int>(&p.value)) {
+                SetProperty(p.id, *i);
+            } else if (auto const* s = std::get_if<std::string>(&p.value)) {
+                SetProperty(p.id, *s);
+            }
+        }
+    }
 
     // For ColorPalette generation:
     struct AIColor {
@@ -112,7 +127,8 @@ public:
     }
 
     // Result of an image generation call. On success pngBytes holds encoded
-    // PNG data (host decodes into wxBitmap / UIImage / NSImage as needed).
+    // image data, usually PNG but JPEG from some servers (host detects the
+    // format and decodes into wxBitmap / UIImage / NSImage as needed).
     // On failure pngBytes is empty and error is non-empty.
     struct AIImageResult {
         std::vector<uint8_t> pngBytes;

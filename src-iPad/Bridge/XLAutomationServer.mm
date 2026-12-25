@@ -174,7 +174,7 @@ public:
         BOOL (^handler)(BOOL) = s.undoRedoHandler;
         return handler != nil && handler(redo);
     }
-    PhonemeDictionary* Phonemes() override { return Context() != nullptr ? &Context()->GetPhonemeDictionary() : nullptr; }
+    PhonemeDictionary* Phonemes() override { return Context() != nullptr ? &Context()->GetPhonemeDictionary(false) : nullptr; }
     void ImportedVideos(const std::vector<std::string>& files) override {
         // The import sheet's GIF->Pictures rewrite, so imported GIF Video effects play now.
         if (iPadRenderContext* ctx = Context()) ctx->ConvertUnplayableGifVideoEffects(files);
@@ -296,6 +296,14 @@ public:
         NSString* err = handler();
         if (err != nil) why = err.UTF8String;
         return err == nil;
+    }
+    bool LastFullRenderIncomplete() const override {
+        iPadRenderContext* ctx = Context();
+        return ctx != nullptr && ctx->WasRenderAborted();
+    }
+    bool IsCheckOptionDisabled(const std::string& option) const override {
+        iPadRenderContext* ctx = Context();
+        return ctx != nullptr && ctx->IsCheckOptionDisabled(option);
     }
     bool SetOutputToLights(bool on, std::string& why) override {
         NSString* _Nullable (^handler)(BOOL) = _server.lightsHandler;

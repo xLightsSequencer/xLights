@@ -128,6 +128,7 @@ public:
 
     void PlayStarted();       // signal the start of play so timeline can adjust marks
     void PlayStopped();       // signal play stop so timeline can adjust marks
+    void SetPlayRangeStartMS(int ms); // start line of the range being played, -1 for none
     int GetNewStartTimeMS() const;  // return the time where to begin playing
     int GetNewEndTimeMS() const;    // return the time where to end playing
     int GetCurrentPlayMarkerMS() const { return mCurrentPlayMarkerMS; };
@@ -198,6 +199,7 @@ private:
     int mMousePositionMS;
     int mMousePosition;
     bool m_dragging;
+    int mMouseDownX = 0;
     bool timeline_initiated_play;
     bool mShowAlternateTimingFormat;
     bool mInFitZoom = false;

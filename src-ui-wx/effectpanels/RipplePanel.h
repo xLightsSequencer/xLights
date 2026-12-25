@@ -18,6 +18,7 @@ class RipplePanel : public JsonEffectPanel {
 public:
     RipplePanel(wxWindow* parent, const nlohmann::json& metadata);
     void ValidateWindow() override;
+    bool BulkEditApplySetting(const std::string& rawId, const std::string& value, ValueCurve* vc, const std::string& vcid) override;
     wxWindow* CreateCustomControl(wxWindow* parentWin, wxSizer* sizer, const nlohmann::json& prop, int cols) override;
 
 private:

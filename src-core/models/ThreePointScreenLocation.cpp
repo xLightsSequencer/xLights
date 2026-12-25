@@ -512,8 +512,9 @@ public:
           _savedAngle(loc->GetAngle()),
           _savedHeight(loc->GetHeight()),
           _savedShear(loc->GetShear()) {
-        _planeNormal = glm::vec3(0.0f, 0.0f, 1.0f);
-        _planePoint  = glm::vec3(0.0f, 0.0f, _savedShearPos.z);
+        const auto plane = handles::AxisDragPlane(handles::Axis::Y, _savedShearPos, startRay);
+        _planeNormal = plane.normal;
+        _planePoint  = plane.point;
         if (!Intersect(startRay, _savedIntersect)) {
             _savedIntersect = _savedShearPos;
         }

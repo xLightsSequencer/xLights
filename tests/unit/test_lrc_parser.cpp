@@ -51,6 +51,10 @@ TEST_CASE("SanitizePhraseText cleans phrase labels", "[lrc]") {
     CHECK(SanitizePhraseText(p));
     CHECK(p == "Hello, world. Yes");
 
+    std::string q = "\xE2\x80\x98""cause \xC8\x98i noi"; // left quote; the Romanian S stays
+    CHECK(SanitizePhraseText(q));
+    CHECK(q == "'cause \xC8\x98i noi");
+
     std::string e = " \t ";
     CHECK_FALSE(SanitizePhraseText(e));
     CHECK(e.empty());

@@ -130,6 +130,7 @@ public:
     virtual float GetBottom() const override;
     virtual float GetFront() const override;
     virtual float GetBack() const override;
+    virtual void GetWorldBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const override;
     virtual void SetTop(float i) override;
     virtual void SetLeft(float i) override;
     virtual void SetRight(float i) override;
@@ -166,6 +167,7 @@ protected:
     float perspective;
 
     void GetWorldZExtent(float& zMin, float& zMax) const;
+    void GetRotatedBounds(const glm::vec3& localMin, const glm::vec3& localMax, glm::vec3& worldMin, glm::vec3& worldMax) const;
 
     glm::vec3 nodeMin = glm::vec3(0.0f);
     glm::vec3 nodeMax = glm::vec3(0.0f);

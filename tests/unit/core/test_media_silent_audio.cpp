@@ -96,3 +96,21 @@ TEST_CASE("Very quiet audio gives a finite spectrogram", "[media]") {
         CHECK(v == 0.0f);
     }
 }
+
+TEST_CASE("Audio ending just into a frame has frame data to the end", "[media]") {
+    // the last frame is rounded up to 200 ms, which leaves whole spectrum windows past the end of the track
+    constexpr int frameMs = 200;
+    TempDir td;
+    std::vector<int16_t> samples(size_t(2.01 * kRate));
+    for (size_t i = 0; i < samples.size(); i++) {
+        samples[i] = int16_t(std::lround(8000.0 * std::sin(2.0 * kPi * 440.0 * double(i) / kRate)));
+    }
+    AudioManager am(td.Write("tail.wav", MakeWav(samples)), frameMs);
+    REQUIRE(am.IsOk());
+
+    const long samplesPerFrame = am.GetRate() * frameMs / 1000;
+    const int frames = int((am.LengthMS() + frameMs - 1) / frameMs);
+    REQUIRE(frames * samplesPerFrame - am.GetTrackSize() > 2 * 2048);
+
+    CheckFramesFinite(am, frames);
+}

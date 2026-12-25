@@ -167,9 +167,8 @@ struct SubmodelPreviewPane: UIViewRepresentable {
         var nodesEditable: Bool = true
         var lastHighlight: [Int] = []
         private let parent: String
-        private var pinchStartZoom: Float = 1.0
-        private var panStartX: Float = 0
-        private var panStartY: Float = 0
+        private var cameraPinch = CameraPinch()
+        private var panLastTranslation: CGPoint = .zero
         private var marqueeLayer: CAShapeLayer?
         private var marqueeStart: CGPoint = .zero
 
@@ -221,6 +220,11 @@ struct SubmodelPreviewPane: UIViewRepresentable {
             guard let bridge, let document else { return }
             bridge.setDrawableSize(view.drawableSize, scale: view.contentScaleFactor)
             bridge.drawModels(for: document, atMS: 0, pointSize: 4.0)
+            if bridge.modelsWereBusy() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+                    view?.setNeedsDisplay()
+                }
+            }
         }
 
         // MARK: - Gestures
@@ -229,11 +233,12 @@ struct SubmodelPreviewPane: UIViewRepresentable {
             guard let bridge else { return }
             switch g.state {
             case .began:
-                pinchStartZoom = bridge.cameraZoom()
+                cameraPinch.begin(g)
             case .changed:
-                let raw = max(0.05, min(50.0, pinchStartZoom * Float(g.scale)))
-                bridge.setCameraZoom(raw)
+                guard cameraPinch.apply(g, to: bridge) else { return }
                 mtkView?.setNeedsDisplay()
+            case .ended, .cancelled, .failed:
+                cameraPinch.end()
             default:
                 break
             }
@@ -243,13 +248,14 @@ struct SubmodelPreviewPane: UIViewRepresentable {
             guard let bridge, let view = g.view else { return }
             switch g.state {
             case .began:
-                panStartX = bridge.cameraPanX()
-                panStartY = bridge.cameraPanY()
+                panLastTranslation = .zero
             case .changed:
                 let t = g.translation(in: view)
-                let scale: CGFloat = 1.0 / CGFloat(max(bridge.cameraZoom(), 0.01))
-                bridge.setCameraPanX(panStartX + Float(t.x * scale),
-                                     panY: panStartY - Float(t.y * scale))
+                let dx = Float(t.x - panLastTranslation.x)
+                let dy = Float(t.y - panLastTranslation.y)
+                panLastTranslation = t
+                if cameraPinch.ownsCamera { return }
+                bridge.panCamera(byScreenDX: dx, dY: dy)
                 mtkView?.setNeedsDisplay()
             default:
                 break

@@ -125,6 +125,7 @@ struct FakeContext : xlGraphicsContext {
     int pops = 0;
 
     xlGraphicsContext* SetViewport(int, int, int, int, bool) override { return this; }
+    xlGraphicsContext* SetProjection(const glm::mat4&) override { return this; }
     xlVertexAccumulator* createVertexAccumulator() override { return new RecAcc(); }
     xlVertexColorAccumulator* createVertexColorAccumulator() override { return new RecColorAcc(); }
     xlVertexTextureAccumulator* createVertexTextureAccumulator() override { return new RecTexAcc(); }

@@ -1,4 +1,5 @@
 #include "HitTest.h"
+#include "DragSession.h"
 
 #include <cmath>
 #include <limits>
@@ -30,6 +31,23 @@ std::optional<glm::vec2> WorldToScreen(const glm::vec3& world,
     return screen;
 }
 
+// An arrow or cube pointing at the viewer, or a ring seen edge-on, sits on top
+// of the model's centre and can't be dragged. Leave the click to what's under it.
+bool IsUnusableAxisHandle(const Id& id, const glm::vec3& worldPos,
+                          const glm::mat4& projView, const glm::mat4& inverse) {
+    const glm::vec4 clip = projView * glm::vec4(worldPos, 1.0f);
+    const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+    glm::vec4 a = inverse * glm::vec4(ndc.x, ndc.y, -1.0f, 1.0f);
+    glm::vec4 b = inverse * glm::vec4(ndc.x, ndc.y, 0.0f, 1.0f);
+    const glm::vec3 dir = glm::vec3(b) / b.w - glm::vec3(a) / a.w;
+    if (!(glm::length(dir) > 0.0f)) return false;
+    if (id.role == Role::AxisRing) {
+        const float facing = glm::dot(glm::normalize(dir), AxisVector(NextAxis(id.axis)));
+        return std::fabs(facing) < std::sqrt(1.0f - AXIS_END_ON * AXIS_END_ON);
+    }
+    return IsAxisEndOn(id.axis, dir);
+}
+
 } // namespace
 
 std::optional<Hit> HitTest(
@@ -47,6 +65,7 @@ std::optional<Hit> HitTest(
     float bestDistSq = std::numeric_limits<float>::max();
     bool  bestIsAxis = false;
     bool  bestIsSegment = false;
+    std::optional<glm::mat4> inverse;
 
     for (const auto& d : descriptors) {
         if (opts.ignoreNonEditable && !d.editable) continue;
@@ -96,6 +115,10 @@ std::optional<Hit> HitTest(
             ? opts.axisHandleTolerance
             : opts.handleTolerance;
         if (distSq > effectiveTol * effectiveTol) continue;
+        if (isAxis) {
+            if (!inverse) inverse = glm::inverse(projection.projViewMatrix);
+            if (IsUnusableAxisHandle(d.id, d.worldPos, projection.projViewMatrix, *inverse)) continue;
+        }
 
         // Prefer axis-style handles when configured. They typically
         // overlap with the body of the model in screen space, so

@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <bit>
 #include <cassert>
 #include "ModelScreenLocation.h"
 
@@ -669,6 +670,28 @@ glm::vec2 ModelScreenLocation::GetScreenPosition(int screenwidth, int screenheig
         Identity                                              // Points must be pre-translated
     );
     return position;
+}
+
+uint64_t ModelScreenLocation::Hash2DPlacement() const
+{
+    const bool was3D = draw_3d;
+    PrepareToDraw(false, false);
+    uint64_t h = 0xcbf29ce484222325ULL;
+    // The transform is affine, so these points settle it.
+    for (const auto& p : { glm::vec3(0, 0, 0), glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1) }) {
+        float x = p.x;
+        float y = p.y;
+        float z = p.z;
+        TranslatePoint(x, y, z);
+        for (float f : { x, y, z }) {
+            h = (h ^ std::bit_cast<uint32_t>(f)) * 0x9E3779B97F4A7C15ULL;
+            h ^= h >> 32;
+        }
+    }
+    if (was3D) {
+        PrepareToDraw(true, false);
+    }
+    return h;
 }
 
 // Window-independent variant of GetScreenPosition: builds the same projection

@@ -59,6 +59,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // Show folder
 - (BOOL)loadShowFolder:(NSString*)path;
 - (BOOL)loadShowFolder:(NSString*)path mediaFolders:(NSArray<NSString*>*)mediaFolders;
+// `progress` runs on the loading thread with the phase name and 0-100.
+- (BOOL)loadShowFolder:(NSString*)path
+          mediaFolders:(NSArray<NSString*>*)mediaFolders
+              progress:(nullable void (^)(NSString* _Nonnull status, int percent))progress;
 
 // Register/refresh a persistent security-scoped bookmark for a folder path.
 // Call this whenever the user picks a folder via UIDocumentPicker so the
@@ -1445,9 +1449,6 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSArray<NSNumber*>*)effectStartTimesForRow:(int)rowIndex;
 - (NSArray<NSNumber*>*)effectEndTimesForRow:(int)rowIndex;
 
-// Model preview — sets channel data on models for a given frame
-- (void)setModelColorsAtMS:(int)frameMS;
-
 // Opaque pointer to iPadRenderContext for Metal bridge
 - (void*)renderContext;
 
@@ -1532,6 +1533,16 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 //   "stringCount"       — NSNumber (int)
 //   "nodeCount"         — NSNumber (int)
 - (nullable NSDictionary<NSString*, id>*)modelLayoutSummary:(NSString*)name;
+
+// What the inline action bar reads on every display tick, where
+// building the whole summary is too slow. 0 for unknown names.
+typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
+    XLLayoutActionBarStateLocked = 1 << 0,
+    // A line that isn't from the base show folder
+    XLLayoutActionBarStateCanSwapStartEnd = 1 << 1,
+};
+- (XLLayoutActionBarState)layoutActionBarStateForModel:(NSString*)name
+    NS_SWIFT_NAME(layoutActionBarState(forModel:));
 
 // Mutate a single layout-relevant property on `name`. Returns YES
 // if the value changed; NO if `name` was unknown, the property key
@@ -1846,6 +1857,14 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSInteger)nodeCountForModel:(NSString*)modelName
     NS_SWIFT_NAME(nodeCount(forModel:));
 
+// The stored node names, "" where a node has none (DMX models: their
+// default channel names). Entry N is node N+1, so a custom model with
+// unused node numbers has more entries than nodes. Not in the summary
+// itself, which is rebuilt on every property edit: a big model has
+// thousands.
+- (NSArray<NSString*>*)nodeNamesForModel:(NSString*)modelName
+    NS_SWIFT_NAME(nodeNames(forModel:));
+
 // Whether SubModels Symmetrize applies to this model's type (core
 // SubModelSymmetrize::SupportsModel — same gate as the desktop menu).
 - (BOOL)canSymmetrizeModel:(NSString*)modelName
@@ -1923,7 +1942,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(submodelDetails(fromXmodelFile:));
 
 // The submodels the model's type offers for its own parts (a light bar's
-// White / Amber / UV / Strobe cells; Model::GetDefaultSubModels). Same
+// White / Amber / UV / Strobe cells, a fountain's pumps and lights;
+// Model::GetDefaultSubModels). Same
 // dictionary shape; empty when the type offers none. Desktop: Import >
 // Add Default SubModels.
 - (NSArray<NSDictionary*>*)defaultSubmodelDetailsForModel:(NSString*)modelName
@@ -2726,11 +2746,19 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // nothing was rendered — the render-done flag will read YES immediately, so
 // callers must not treat that as completion or write the buffer out.
 - (BOOL)renderAll;
+/// Call on the main thread before `renderAll` on another one, once no earlier
+/// `renderAll` is still running. NO means `renderAll` would skip the pass too.
+- (BOOL)prepareGroupsForRender;
+// Bytes of free storage the open sequence needs to render, and what there was,
+// when the last attempt found too little; 0 otherwise.
+- (uint64_t)renderStorageNeeded;
+- (uint64_t)renderStorageAvailable;
 - (BOOL)isRenderDone;
 
 // YES if the most recent render had at least one job aborted before
-// completion (typically because of a memory-pressure signal — see
-// HandleMemoryWarning). Counter resets at every render start, so this
+// completion (a cancel, an edit, a critical memory signal, or a memory
+// warning while over the hard limit — see HandleMemoryWarning). Counter
+// resets at every render start, so this
 // reflects only the latest pass. Callers about to persist
 // `SequenceData` (fseq write, batch render) should consult it: an
 // aborted render leaves the data buffer partly stale.
@@ -2767,7 +2795,7 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (BOOL)abortRenderAndWait:(NSTimeInterval)timeoutSeconds;
 
 // Memory pressure
-- (void)handleMemoryWarning;
+- (BOOL)handleMemoryWarning; // YES when it stopped the render
 - (void)handleMemoryCritical;
 + (int64_t)availableMemoryMB;
 
@@ -2787,12 +2815,14 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // `positionMS`) without disturbing the main play/pause state. Used
 // to give an audible cue while the user drags the playhead. Safe
 // to call rapidly — AudioManager::Play(pos, len) handles overlapping
-// requests by re-seeking. No-op when audio isn't loaded or when
-// regular playback is in flight (we don't want to fight the
-// main playback engine).
+// requests by re-seeking. No-op when audio isn't loaded. Don't call it
+// during playback. The track counts as playing afterwards, so pause it
+// before a seek or the seek plays on from there.
 - (void)audioPlaySegmentFromMS:(long)positionMS lengthMS:(long)lengthMS
     NS_SWIFT_NAME(audioPlaySegment(fromMS:lengthMS:));
 - (long)audioTellMS;
+// Length of the track being played, which can be shorter than the sequence.
+- (long)audioLengthMS;
 - (int)audioPlayingState;  // 0=PLAYING, 1=PAUSED, 2=STOPPED
 - (void)setAudioVolume:(int)volume;
 - (int)audioVolume;

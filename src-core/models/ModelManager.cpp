@@ -1003,11 +1003,8 @@ void ModelManager::AddModelGroups(pugi::xml_node n, const std::string& mname, co
     XmlDeserializingModelFactory factory;
     Model* model = factory.Deserialize(tempNode, const_cast<ModelManager&>(*this), false);
     if (model != nullptr) {
-        model->GetModelScreenLocation().previewW = previewWidth;
-        model->GetModelScreenLocation().previewH = previewHeight;
         ModelGroup* mg = dynamic_cast<ModelGroup*>(model);
         if (mg != nullptr) {
-            mg->RebuildBuffers();
             AddModel(mg);
             NoteImportedGroup(nn);
             NoteImportedGroupName(fileGroupName, nn);
@@ -1077,6 +1074,48 @@ static StartChannelDeps GetStartChannelDeps(const Model* m, const std::map<std::
     return d;
 }
 
+bool ModelManager::SetPreviewSize(int w, int h)
+{
+    if (w == previewWidth && h == previewHeight) {
+        return false;
+    }
+    previewWidth = w;
+    previewHeight = h;
+    bool resized = false;
+    std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+    for (const auto& it : models) {
+        if (it.second == nullptr || it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            continue;
+        }
+        auto* g = static_cast<ModelGroup*>(it.second);
+        g->SetPreviewSize(w, h);
+        if (g->GetLayout() == "grid") {
+            g->IncrementChangeCount();
+            resized = true;
+        }
+    }
+    return resized;
+}
+
+void ModelManager::MarkGroupsWithMovedMembers() const
+{
+    // Not under _modelMutex, as in ResetModelGroups.
+    std::vector<ModelGroup*> groups;
+    {
+        std::lock_guard<std::recursive_mutex> lock(_modelMutex);
+        for (const auto& it : models) {
+            if (it.second != nullptr && it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                groups.push_back((ModelGroup*)(it.second));
+            }
+        }
+    }
+    for (auto* g : groups) {
+        if (g->MembersMoved()) {
+            g->IncrementChangeCount();
+        }
+    }
+}
+
 bool ModelManager::RecalcStartChannels() const
 {
 
@@ -1101,7 +1140,7 @@ bool ModelManager::RecalcStartChannels() const
             if (deps[it.first].all.empty()) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
-                it.second->UpdateChannels();
+                it.second->RecalcChannels();
                 if (oldsc != it.second->GetFirstChannel()) {
                     changed = true;
                 }
@@ -1132,7 +1171,7 @@ bool ModelManager::RecalcStartChannels() const
                     if (ready) {
                         modelsDone.emplace(it.first);
                         auto oldsc = it.second->GetFirstChannel();
-                        it.second->UpdateChannels();
+                        it.second->RecalcChannels();
                         if (oldsc != it.second->GetFirstChannel()) {
                             changed = true;
                         }
@@ -1153,7 +1192,7 @@ bool ModelManager::RecalcStartChannels() const
             if (!deps[it.first].all.empty() && !it.second->CouldComputeStartChannel) {
                 modelsDone.emplace(it.first);
                 auto oldsc = it.second->GetFirstChannel();
-                it.second->UpdateChannels();
+                it.second->RecalcChannels();
                 if (oldsc != it.second->GetFirstChannel()) {
                     changed = true;
                 }
@@ -1186,6 +1225,7 @@ bool ModelManager::RecalcStartChannels() const
     // recursive mutex would otherwise stay held through it from this frame.
     lock.unlock();
     ResetModelGroups();
+    MarkGroupsWithMovedMembers();
 
     // Commenting out as this doesn't need to happen unless we have changes and when we do it is redundant as the only
     // current caller of this method, xLightsMain>>RecalcStartChannels, already adds RELOAD_MODELLIST work if changes exist
@@ -1635,12 +1675,14 @@ bool ModelManager::ReworkStartChannel() const
             m->IncrementChangeCount();
         }
         m->ClearIndividualStartChannels();
-        m->UpdateChannels();
+        m->RecalcChannels();
         lastChannel += m->GetChanCount();
         if (osc != m->ModelStartChannel) {
             outputsChanged = true;
         }
     }
+
+    MarkGroupsWithMovedMembers();
 
     return outputsChanged;
 }
@@ -1702,13 +1744,44 @@ bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previe
     std::set<std::string> allModels;
     XmlDeserializingModelFactory factory;
 
+    // The factory builds each group with these.
+    previewWidth = previewW;
+    previewHeight = previewH;
+
     // _modelMutex is only taken around the map itself.  Deserialize and
     // RebuildBuffers take the group cache locks, which must never be taken
     // under _modelMutex (see ModelGroup::cacheLock for the order).  Loading
     // groups is a main thread operation, so nothing else is adding models.
-    auto publish = [this](Model* model) {
+    //
+    // Returns false when the record gave no group and nothing else has its name either, so nothing can contain it.
+    auto load = [&](pugi::xml_node node) {
+        const std::string name = Trim(node.attribute("name").as_string());
+        Model* model = nullptr;
+        // As in LoadModels, one bad record must not end the whole show load.
+        try {
+            model = factory.Deserialize(node, *this, false);
+        } catch (const std::exception& e) {
+            spdlog::error("Model group '{}' could not be loaded and was skipped: {}", name, e.what());
+        }
+        // The factory goes by DisplayAs first, so a damaged modelGroup record can come back as another model.
+        if (model != nullptr && model->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            spdlog::error("Model group '{}' could not be loaded and was skipped: it is not a group.", name);
+            delete model;
+            model = nullptr;
+        }
+        if (model == nullptr) {
+            return GetModel(name) != nullptr;
+        }
+        // The desktop asks what to do about these before it gets here.
+        const Model* existing = GetModel(model->GetName());
+        if (existing != nullptr && existing->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            DisplayWarning("Model group " + name + " has the same name as a model, so it was not loaded. Rename one of them.");
+            delete model;
+            return true;
+        }
         std::lock_guard<std::recursive_mutex> lock(_modelMutex);
         models[model->name] = model;
+        return true;
     };
 
     // do all the models without embedded groups first or where the model order means everything exists
@@ -1718,15 +1791,8 @@ bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previe
             if (!name.empty()) {
                 allModels.insert(name);
                 if (ModelGroup::AllModelsExist(e, *this)) {
-                    Model* model = factory.Deserialize(e, *this, false);
-                    if (model != nullptr) {
-                        model->GetModelScreenLocation().previewW = previewW;
-                        model->GetModelScreenLocation().previewH = previewH;
-                        ModelGroup* mg = dynamic_cast<ModelGroup*>(model);
-                        if (mg != nullptr) {
-                            mg->RebuildBuffers();
-                            publish(model);
-                        }
+                    if (!load(e)) {
+                        allModels.erase(name);
                     }
                 } else {
                     toBeDone.push_back(e);
@@ -1759,21 +1825,21 @@ bool ModelManager::LoadGroups(pugi::xml_node groupNode, int previewW, int previe
             maxIter--;
             std::list<pugi::xml_node> processing(toBeDone);
             toBeDone.clear();
+            bool failed = false;
             for (const auto& it : processing) {
                 if (ModelGroup::AllModelsExist(it, *this)) {
-                    Model* model = factory.Deserialize(it, *this, false);
-                    if (model != nullptr) {
-                        model->GetModelScreenLocation().previewW = previewW;
-                        model->GetModelScreenLocation().previewH = previewH;
-                        ModelGroup* mg = dynamic_cast<ModelGroup*>(model);
-                        if (mg != nullptr) {
-                            bool reset = mg->RebuildBuffers();
-                            assert(reset);
-                            publish(model);
-                        }
+                    if (!load(it)) {
+                        allModels.erase(it.attribute("name").as_string());
+                        failed = true;
                     }
                 } else {
                     toBeDone.push_back(it);
+                }
+            }
+            if (failed) {
+                // or the groups containing it would never be ready
+                for (const auto& it : toBeDone) {
+                    changed |= ModelGroup::RemoveNonExistentModels(it, allModels);
                 }
             }
         }

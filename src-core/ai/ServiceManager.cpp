@@ -20,7 +20,9 @@
 
 #include "utils/string_utils.h"
 
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -260,6 +262,16 @@ std::vector<aiBase*> ServiceManager::findServices(aiType::TYPE serviceType) {
         }
     }
     return ret;
+}
+
+void ServiceManager::fetchModelsAsync(aiBase* service, std::function<void()> done) {
+    std::erase_if(m_modelFetches, [](std::future<void> const& f) {
+        return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    m_modelFetches.push_back(std::async(std::launch::async, [service, done = std::move(done)]() {
+        (void)service->GetAvailableModels(false); // fills the service's cache
+        done();
+    }));
 }
 
 void ServiceManager::setServiceSetting(std::string_view key, int value) {

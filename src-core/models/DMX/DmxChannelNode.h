@@ -46,6 +46,8 @@ public:
     }
 
     [[nodiscard]] Kind GetKind() const { return _kind; }
+    // Goes through the model's height calibration.
+    [[nodiscard]] static bool IsHeightKind(Kind k) { return k == Kind::Height || k == Kind::HeightCoarse || k == Kind::HeightFine; }
     // A light (colour) channel, as opposed to the output, valve, aim or
     // anything else the head does.
     [[nodiscard]] bool IsLight() const {

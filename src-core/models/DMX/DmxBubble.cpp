@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include <spdlog/fmt/fmt.h>
 
@@ -106,6 +107,29 @@ std::vector<DmxEmitter::ChannelGroup> DmxBubble::GetChannelGroups() const {
         g.push_back({ { "Red", "Green", "Blue" }, { R::Red, R::Green, R::Blue } });
     }
     return g;
+}
+
+std::vector<Model::DefaultSubModel> DmxBubble::GetDefaultSubModels() const {
+    if (_colorMode != ColorMode::RGB) {
+        return {};
+    }
+    std::vector<int> all(_numHeads);
+    std::iota(all.begin(), all.end(), 0);
+    return { HeadSubModel("Lights", { ChannelRole::Red, ChannelRole::Green, ChannelRole::Blue }, all) };
+}
+
+std::list<std::string> DmxBubble::CheckModelSettings() {
+    SubModelPart lights{ "Lights", {} };
+    SubModelPart rest{ "the bubble output, fan or aim", {} };
+    const auto info = GetChannelInfo();
+    for (int ch = 0; ch < (int)info.size(); ++ch) {
+        const auto role = info[ch].role;
+        const bool light = role == ChannelRole::Red || role == ChannelRole::Green || role == ChannelRole::Blue;
+        (light ? lights : rest).channels.push_back(ch + 1);
+    }
+    auto res = CheckPartSubModels({ lights, rest });
+    res.splice(res.end(), DmxEmitter::CheckModelSettings());
+    return res;
 }
 
 DmxEmitter::HeadState DmxBubble::ReadHeadState(int head, const ChannelSource& value) const {

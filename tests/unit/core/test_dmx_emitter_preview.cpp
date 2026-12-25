@@ -659,6 +659,86 @@ TEST_CASE("Pictures far apart step the preview through the frames between", "[dm
     CHECK(StepPreviewFrames(*plain, data, 60, 10, [](uint32_t) {}) == 0);
 }
 
+TEST_CASE("A seek in an on-screen preview replays what the model remembers", "[dmx][fountain][preview][seek]") {
+    Show s;
+    // The pump runs from 1 to 1.5 s, so water is still falling just after.
+    auto* f = LeapingJet(s, "1");
+    REQUIRE(f->GetPreviewMemoryMs() > 0);
+    constexpr int kFrameMs = 25;
+    SequenceData data;
+    data.init(8, 200, kFrameMs); // 5 s
+    for (unsigned int fr = 40; fr < 60; ++fr) {
+        data[fr][0] = 255;
+    }
+    int replayed = 0;
+    // Draws `f` at each time in one on-screen preview; the last draw's points.
+    auto show = [&](const std::string& name, const std::vector<uint32_t>& times, bool replay = true) {
+        std::vector<std::pair<float, float>> pts;
+        for (uint32_t ms : times) {
+            FakePreview p;
+            p.name = name;
+            p.frameTime = ms;
+            replayed = replay ? ReplayPreviewFrames(*f, p, data, ms, [&](uint32_t t) { p.frameTime = t; }) : 0;
+            CHECK(p.frameTime == ms);
+            ModelFrameColours(*f, data, (int)(ms / kFrameMs));
+            DrawEffect(f, p);
+            pts.clear();
+            for (const auto& v : p.TransAcc().v) pts.emplace_back(v.x, v.y);
+        }
+        return pts;
+    };
+    auto same = [](const std::vector<std::pair<float, float>>& a, const std::vector<std::pair<float, float>>& b) {
+        REQUIRE(a.size() == b.size());
+        for (size_t i = 0; i < a.size(); ++i) {
+            CHECK(a[i].first == Approx(b[i].first).margin(1e-4));
+            CHECK(a[i].second == Approx(b[i].second).margin(1e-4));
+        }
+    };
+    std::vector<uint32_t> every;
+    for (uint32_t ms = 0; ms <= 1600; ms += kFrameMs) every.push_back(ms);
+    const auto played = show("played", every);
+    CHECK(replayed == 0);
+    REQUIRE(!played.empty());
+
+    // The pump is off at 1.6 s, so without the replay there is no water.
+    CHECK(show("plain", { 0, 1600 }, false).empty());
+    same(show("forward", { 0, 1600 }), played);
+    CHECK(replayed > 0);
+    same(show("back", { 4500, 1600 }), played);
+    same(show("fresh", { 1600 }), played);
+
+    // The same frame again replays nothing, nor does the next one.
+    same(show("fresh", { 1600 }), played);
+    CHECK(replayed == 0);
+    show("fresh", { 1610 });
+    CHECK(replayed == 0);
+    show("fresh", { 1625 });
+    CHECK(replayed == 0);
+    // Playback that skips frames fills in just those.
+    show("fresh", { 1735 });
+    CHECK(replayed == 3);
+    // Back within a frame loses the water too, so it replays.
+    show("fresh", { 1730 });
+    CHECK(replayed > 3);
+
+    // A render changed the frames before this one, so the same frame replays.
+    same(show("fresh", { 1600 }), played);
+    for (unsigned int fr = 40; fr < 60; ++fr) {
+        data[fr][0] = 0;
+    }
+    data.MarkChanged();
+    CHECK(show("fresh", { 1600 }).empty());
+    CHECK(replayed > 0);
+    show("fresh", { 1600 });
+    CHECK(replayed == 0);
+
+    auto* plain = s.Add(Dmx("DmxGeneral", "DmxChannelCount=\"3\""));
+    FakePreview p;
+    CHECK(ReplayPreviewFrames(*plain, p, data, 1600, [](uint32_t) {}) == 0);
+    // Past the end of the data there is nothing to replay.
+    CHECK(ReplayPreviewFrames(*f, p, data, 5000, [](uint32_t) {}) == 0);
+}
+
 TEST_CASE("A context without the fireball program falls back to points", "[dmx][flame][poofer][preview]") {
     struct FlameOnly : FakeContext {
         bool supportsProcedural(xlProceduralKind k) const override { return k == xlProceduralKind::Flame; }

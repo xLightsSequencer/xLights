@@ -24,9 +24,11 @@
 
 #include <spdlog/spdlog.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <system_error>
 #include <thread>
 
@@ -233,8 +235,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
 
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
+    // Shared: after a timeout the batch can still finish, and call this, later.
+    auto incomplete = std::make_shared<std::atomic<bool>>(false);
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
-                          0, (int)numFrames - 1, nullptr, true, [](bool) {});
+                          0, (int)numFrames - 1, nullptr, true,
+                          [incomplete](bool aborted) { *incomplete = aborted; });
 
     spdlog::info("HeadlessRenderContext: rendering {} frames x {} channels...",
                  numFrames, _seqData.NumChannels());
@@ -251,6 +256,10 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
             spdlog::warn("HeadlessRenderContext: render timed out after {} ms", timeoutMs);
             return false;
         }
+    }
+    if (*incomplete) {
+        spdlog::error("HeadlessRenderContext: the render is incomplete");
+        return false;
     }
     return true;
 }

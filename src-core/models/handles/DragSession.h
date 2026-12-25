@@ -21,6 +21,7 @@
 // No `latch` parameter — it's implicit in `BeginDrag` capturing
 // the start state. No `active_*` shared state across gestures.
 
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,6 +73,56 @@ struct WorldRay {
     glm::vec3 direction {0.0f}; // expected unit length
 };
 
+inline glm::vec3 AxisVector(Axis a) {
+    glm::vec3 v(0.0f);
+    v[static_cast<int>(a)] = 1.0f;
+    return v;
+}
+
+// An axis this close to the line of sight (the cosine of about 3 degrees) is
+// a dot on the screen: nothing can be dragged along it.
+constexpr float AXIS_END_ON = 0.9986f;
+
+inline bool IsAxisEndOn(Axis axis, const glm::vec3& viewDirection) {
+    return std::fabs(glm::dot(glm::normalize(viewDirection), AxisVector(axis))) > AXIS_END_ON;
+}
+
+struct DragPlane {
+    glm::vec3 point  {0.0f};
+    glm::vec3 normal {0.0f};
+};
+
+// The plane through `through` a drag along `axis` is measured on: XY for X and
+// Y, XZ for Z, unless that is nearly edge-on to the viewer (a drag in a top or
+// side view), when it is the other plane that holds the axis. With the axis
+// end-on both are edge-on and neither is better, so the usual one stays.
+inline DragPlane AxisDragPlane(Axis axis, const glm::vec3& through, const WorldRay& ray) {
+    constexpr float NEARLY_EDGE_ON = 0.15f;
+    const glm::vec3 usual = AxisVector(axis == Axis::Z ? Axis::Y : Axis::Z);
+    if (IsAxisEndOn(axis, ray.direction)) {
+        return { through, usual };
+    }
+    const glm::vec3 other = AxisVector(axis == Axis::X ? Axis::Y : Axis::X);
+    const glm::vec3 dir = glm::normalize(ray.direction);
+    const float usualFacing = std::fabs(glm::dot(dir, usual));
+    const bool useOther = usualFacing < NEARLY_EDGE_ON && std::fabs(glm::dot(dir, other)) > usualFacing;
+    return { through, useOther ? other : usual };
+}
+
+// What a drag moves, for lining it up with other models.
+struct SnapSubject {
+    glm::vec3 point{ 0.0f }; // now, in the world: the model's centre, or the one point being dragged
+    bool whole = true;       // the whole model moves, not just that point
+    glm::bvec3 axes{ true }; // the ones it can move along
+};
+inline SnapSubject AxisSnapSubject(Axis axis, const glm::vec3& point, bool whole) {
+    SnapSubject s;
+    s.point = point;
+    s.whole = whole;
+    s.axes = glm::bvec3(axis == Axis::X, axis == Axis::Y, axis == Axis::Z);
+    return s;
+}
+
 // Abstract base. One DragSession instance lives for one user
 // gesture (mouse-down → mouse-up, or touch-down → touch-up).
 class DragSession {
@@ -85,6 +136,11 @@ public:
     // captured by `BeginDrag`.
     virtual UpdateResult Update(const WorldRay& currentRay,
                                 Modifier modifiers) = 0;
+
+    // Set by drags that move something rather than turn or size it.
+    // Moving the ray given to `Update` by an offset along `axes` must move
+    // the point by that offset.
+    virtual std::optional<SnapSubject> GetSnapSubject() const { return std::nullopt; }
 
     // Roll back any mutations applied during this session. For
     // gesture cancel or undo. The caller's "before drag" undo

@@ -128,7 +128,11 @@ public:
     std::string proxy;
     std::string username;
     std::string password;
+    // the device answered /api/system/info, so the two flags below are what it reported
+    bool sysInfoRead = false;
     bool canZipUpload = false;
+    // the controller converts FSEQ files compressed with zstd by itself (its sysinfo lists "zstd" under "fseqCompression")
+    bool canUploadZstdFseq = false;
 
     nlohmann::json extraData;
 };

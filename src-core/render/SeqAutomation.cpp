@@ -756,11 +756,13 @@ const std::vector<SeqAutomationCommand>& SeqAutomationCommands() {
         SeqAuto::RegisterLayoutModelsCommands(t);
         SeqAuto::RegisterLayoutObjectsCommands(t);
         SeqAuto::RegisterLayoutWiringCommands(t);
+        SeqAuto::RegisterLayoutControllersCommands(t);
         SeqAuto::RegisterLayoutSubModelsCommands(t);
         SeqAuto::RegisterEffectMetaCommands(t);
         SeqAuto::RegisterSpliceCommands(t);
         SeqAuto::RegisterAudioCommands(t);
         SeqAuto::RegisterAppCommands(t);
+        SeqAuto::RegisterCheckCommands(t);
         SeqAuto::RegisterAgentCommands(t);
         for (auto& c : t) {
             if (!c.edits) continue;

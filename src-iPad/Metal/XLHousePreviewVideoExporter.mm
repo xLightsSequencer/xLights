@@ -32,8 +32,11 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -137,26 +140,12 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             // aspect recomputes for the export size, so copy the camera as-is.
             preview.Get3DCamera() = liveCam3d;
         } else {
-            // 2D pan + zoom-correction are window-pixel translations. The live
-            // pane fits the layout into liveCanvas via scale2d = min(H/vH, W/vW);
-            // the export fits into width×height with its own scale2d. Rescale the
-            // pixel terms by the ratio so the same fraction of the layout stays
-            // framed (the relative zoom copies directly — scale2d handles the
-            // absolute fit at the export resolution).
+            // The 2D pan is in window pixels, so say which window it is for;
+            // drawing converts it to the export's size.
             PreviewCamera cam = liveCam2d;
-            const int vW = ctx->GetPreviewWidth();
-            const int vH = ctx->GetPreviewHeight();
-            if (vW > 0 && vH > 0 && liveCanvasW > 0 && liveCanvasH > 0) {
-                float liveScale = std::min((float)liveCanvasH / vH, (float)liveCanvasW / vW);
-                float expScale = std::min((float)height / vH, (float)width / vW);
-                if (liveScale > 0.0f) {
-                    float f = expScale / liveScale;
-                    cam.SetPanX(cam.GetPanX() * f);
-                    cam.SetPanY(cam.GetPanY() * f);
-                    cam.SetZoomCorrX(cam.GetZoomCorrX() * f);
-                    cam.SetZoomCorrY(cam.GetZoomCorrY() * f);
-                }
-            }
+            cam.SetWindow2D((float)liveCanvasW, (float)liveCanvasH,
+                            (float)ctx->GetPreviewWidth(), (float)ctx->GetPreviewHeight(),
+                            ctx->GetDisplay2DCenter0());
             preview.Get2DCamera() = cam;
         }
     } else {
@@ -204,6 +193,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
 
     const int totalFrames = endFrame - startFrame;
     bool ok = true;
+    bool modelsBusy = false;
     try {
         VideoWriter writer([path UTF8String], params, /*videoOnly*/ !hasAudio);
 
@@ -211,8 +201,24 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
             @autoreleasepool {
                 const int dataFrame = std::min(endFrame - 1, startFrame + (int)frameIndex);
                 const int frameMS = dataFrame * frameTime;
-                ctx->SetModelColors(frameMS);
-                preview.SetCurrentFrameTime((uint32_t)frameMS);
+                // A frame drawn without its colours would stay in the file, so
+                // wait for a starting render or a model change to finish.
+                std::optional<iPadRenderContext::ModelReadScope> modelsAlive;
+                std::vector<Model*> models;
+                const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                while (true) {
+                    modelsAlive.emplace(*ctx, 100);
+                    if (modelsAlive->ok()) {
+                        models = ctx->GetModelsForActivePreview();
+                        if (ctx->SetHousePreviewColors(frameMS, models, preview)) break;
+                    }
+                    modelsAlive.reset();
+                    if (std::chrono::steady_clock::now() > giveUp) {
+                        modelsBusy = true;
+                        return false;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
 
                 if (preview.StartDrawing(2.0)) {
                     xlGraphicsContext* gctx = preview.getCurrentGraphicsContext();
@@ -276,7 +282,6 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     // Back-to-front by camera-space Z of each model's world
                     // centre, matching the live house preview's draw order so
                     // alpha-blended pixels composite correctly.
-                    std::vector<Model*> models = ctx->GetModelsForActivePreview();
                     const glm::mat4& vm = preview.GetViewMatrix();
                     std::vector<std::pair<Model*, float>> keyed;
                     keyed.reserve(models.size());
@@ -314,6 +319,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
 
                     preview.EndDrawing(false);  // commits + waits: `target` is finished
                 }
+                modelsAlive.reset();
 
                 // GPU fill: CoreImage the rendered texture straight into the
                 // encoder's NV12 pixel buffer, flipped to the video (top-down)
@@ -336,7 +342,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     progress((double)(frameIndex + 1) / (double)totalFrames);
                 }
             }
-            return false;  // nativeSurface (CVPixelBuffer) filled, not rgbBuffer
+            return vf.nativeSurface != nullptr;  // rgbBuffer is never filled here
         });
 
         if (hasAudio) {
@@ -371,6 +377,10 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
         writer.initialize();
         writer.exportFrames(totalFrames);
         writer.completeExport();
+        if (modelsBusy) {
+            NSLog(@"House preview video export stopped: the models stayed busy");
+            ok = false;
+        }
     } catch (const std::exception& e) {
         NSLog(@"House preview video export failed: %s", e.what());
         ok = false;

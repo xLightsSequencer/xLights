@@ -971,6 +971,13 @@ std::string MapName(const std::map<std::string, std::string>& map, const std::st
     return f == map.end() ? name : f->second;
 }
 
+// The controller of a "!Controller:1" start channel, which models read trimmed.
+std::string StartChannelController(const std::string& sc) {
+    std::string c = sc.substr(1, sc.find(':') == std::string::npos ? std::string::npos : sc.find(':') - 1);
+    const size_t b = c.find_first_not_of(" \t\r\n");
+    return b == std::string::npos ? std::string() : c.substr(b, c.find_last_not_of(" \t\r\n") - b + 1);
+}
+
 // ">Model:1", "@Model:1", "<Model:1": a start channel chained to a model.
 bool ChainedTarget(const std::string& sc, std::string& model, size_t& colon) {
     if (sc.size() < 2 || (sc[0] != '>' && sc[0] != '@' && sc[0] != '<')) {
@@ -1078,7 +1085,7 @@ void RewriteControllerRefs(pugi::xml_node root, const std::map<std::string, std:
             std::string sc = a.value();
             if (IsStartChannelAttr(a.name()) && sc.size() > 1 && sc[0] == '!') {
                 size_t colon = sc.find(':');
-                std::string ctrl = sc.substr(1, colon == std::string::npos ? std::string::npos : colon - 1);
+                std::string ctrl = StartChannelController(sc);
                 std::string mapped = MapName(map, ctrl);
                 if (mapped != ctrl) {
                     SetIfChanged(a, "!" + mapped + (colon == std::string::npos ? std::string() : sc.substr(colon)));
@@ -1598,7 +1605,7 @@ std::vector<ReferenceIssue> CheckReferences(const pugi::xml_document& rgbEffects
             if (ChainedTarget(sc, target, colon) && target != name && !names.count(target)) {
                 issues.push_back({ "models", name, "start channel '" + sc + "' refers to missing model '" + target + "'" });
             } else if (sc.size() > 1 && sc[0] == '!') {
-                std::string ctrl = sc.substr(1, sc.find(':') == std::string::npos ? std::string::npos : sc.find(':') - 1);
+                std::string ctrl = StartChannelController(sc);
                 if (!knownController(ctrl)) {
                     issues.push_back({ "models", name, "start channel '" + sc + "' refers to missing controller '" + ctrl + "'" });
                 }
@@ -1632,6 +1639,10 @@ std::vector<ReferenceIssue> CheckReferences(const pugi::xml_document& rgbEffects
         }
     }
     return issues;
+}
+
+void RenameControllerReferences(pugi::xml_node root, const std::string& from, const std::string& to) {
+    RewriteControllerRefs(root, { { from, to } });
 }
 
 } // namespace ShowFileMerge

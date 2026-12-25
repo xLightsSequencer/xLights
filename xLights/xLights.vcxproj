@@ -433,6 +433,18 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <Message Importance="high" Text="Compiling Vulkan compute shaders to SPIR-V headers" />
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\compile_vulkan_shaders.ps1&quot;" />
   </Target>
+  <!-- Windows file properties (Explorer > Properties > Details): resource.rc's VERSIONINFO
+       #includes xlights_rc_version.h, generated here from src-core\xLightsVersion.h so the
+       version is still bumped in one place.  The output dir has no trailing backslash on
+       purpose - rc.exe /I "dir\" would swallow the closing quote. -->
+  <Target Name="GenerateVersionResourceHeader" BeforeTargets="ResourceCompile">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\build_scripts\msw\write_version_resource_header.ps1&quot; -VersionHeader &quot;$(MSBuildProjectDirectory)\..\src-core\xLightsVersion.h&quot; -OutFile &quot;$(IntDir)rcgen\xlights_rc_version.h&quot;" />
+  </Target>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(IntDir)rcgen;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
   <!-- x64 links the Mbed TLS in the dependency bundle (XL_MBEDTLS_EXTERNAL, headers from
        dependencies-bundle\include); the bundle is x64 only, so ARM still compiles the
        dependencies\mbedtls submodule through src-core\collab\CollabTls*.c. -->
@@ -1044,6 +1056,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\OutputSettingsPanel.cpp" />
+    <ClCompile Include="..\src-ui-wx\preferences\PreferencesLayout.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\preferences\ViewSettingsPanel.cpp" />
@@ -1056,6 +1069,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\RemoteRenderScheduler.cpp" />
     <ClCompile Include="..\src-core\render\xLightsShowContext.cpp" />
     <ClCompile Include="..\src-core\render\ViewpointMgr.cpp" />
+    <ClCompile Include="..\src-core\render\ViewCube.cpp" />
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp" />
     <ClCompile Include="..\src-ui-wx\render\RenderUI.cpp" />
     <ClCompile Include="..\src-core\render\ModelGifExporter.cpp" />
     <ClCompile Include="..\src-core\render\ModelVideoExporter.cpp" />
@@ -1092,6 +1107,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\Element.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\MainSequencer.cpp" />
     <ClCompile Include="..\src-core\lyrics\LyricBreakdown.cpp" />
+    <ClCompile Include="..\src-core\lyrics\LyricLanguage.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RowHeading.cpp" />
     <ClCompile Include="..\src-core\render\SequenceElements.cpp" />
     <ClCompile Include="..\src-core\collab\CollabCommandInfo.cpp" />
@@ -1132,6 +1148,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationAgentCommands.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationAgents.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationCheck.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationMedia.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationRows.cpp" />
@@ -1144,6 +1161,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutLocation.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutModels.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp" />
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutControllers.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutSubModels.cpp" />
     <ClCompile Include="..\src-core\render\SeqAutomationConsent.cpp" />
@@ -1314,6 +1332,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\ai\OpenVINOImageGenerator.h" />
     <ClInclude Include="..\src-core\ai\OpenVINOService.h" />
     <ClInclude Include="..\src-core\ai\ServiceManager.h" />
+    <ClInclude Include="..\src-core\ai\ModelListCache.h" />
     <ClInclude Include="..\src-core\ai\ServiceProperty.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIColorPaletteDialog.h" />
     <ClInclude Include="..\src-ui-wx\ai\AIImageDialog.h" />
@@ -1519,6 +1538,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\import_export\LORMusic.h" />
     <ClInclude Include="..\src-core\import_export\LORPixelEditor.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\LyricLanguageMenu.h" />
     <ClInclude Include="..\src-ui-wx\model\MatrixFaceDownloadDialog.h" />
     <ClInclude Include="..\src-ui-wx\media\MediaImportOptionsDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\ModelChainDialog.h" />
@@ -1831,6 +1851,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ToolbarsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\OutputSettingsPanel.h" />
+    <ClInclude Include="..\src-ui-wx\preferences\PreferencesLayout.h" />
     <ClInclude Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\SequenceFileSettingsPanel.h" />
     <ClInclude Include="..\src-ui-wx\preferences\ViewSettingsPanel.h" />
@@ -1848,6 +1869,8 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-core\render\RenderUtils.h" />
     <ClInclude Include="..\src-core\render\ViewpointMgr.h" />
     <ClInclude Include="..\src-core\render\CameraNavigation.h" />
+    <ClInclude Include="..\src-core\render\ViewCube.h" />
+    <ClInclude Include="..\src-core\render\LayoutAlign.h" />
     <ClInclude Include="..\src-ui-wx\media\ResizeImageDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\RestoreBackupDialog.h" />
     <ClInclude Include="..\src-ui-wx\app-shell\SaveChangesDialog.h" />
@@ -1878,6 +1901,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\sequencer\ElementLayers.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\MainSequencer.h" />
     <ClInclude Include="..\src-core\lyrics\LyricBreakdown.h" />
+    <ClInclude Include="..\src-core\lyrics\LyricLanguage.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RowHeading.h" />
     <ClInclude Include="..\src-core\render\SequenceElements.h" />
     <ClInclude Include="..\src-core\collab\CollabCommandInfo.h" />

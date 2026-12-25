@@ -13,6 +13,7 @@
 #include "utils/ExternalHooks.h"
 
 #include <log.h>
+#include <atomic>
 #include <mutex>
 
 #include <cstdio>
@@ -34,7 +35,7 @@
 
 static std::string CreateTempFile(const std::string& prefix, const std::string& extension) {
     auto tempDir = std::filesystem::temp_directory_path();
-    static int counter = 0;
+    static std::atomic<int> counter{ 0 };
     std::string name = prefix + "_" + std::to_string(getpid()) + "_" + std::to_string(counter++);
     if (!extension.empty()) name += "." + extension;
     return (tempDir / name).string();
@@ -47,11 +48,9 @@ FileCacheItem::FileCacheItem(pugi::xml_node n)
     _cacheFor = (CACHEFOR)n.attribute("CacheFor").as_int(0);
 }
 
-FileCacheItem::FileCacheItem(const std::string& url, CACHEFOR cacheFor, const std::string& forceType, std::function<bool(int)> progressCallback, int low, int high, bool keepProgress)
+FileCacheItem::FileCacheItem(const std::string& url, CACHEFOR cacheFor, const std::string& fileName) :
+    _url(url), _cacheFor(cacheFor), _fileName(fileName)
 {
-    _url = url;
-    _cacheFor = cacheFor;
-    Download(forceType, progressCallback, low, high, keepProgress);
 }
 
 void FileCacheItem::Save(std::ofstream& f)
@@ -60,11 +59,6 @@ void FileCacheItem::Save(std::ofstream& f)
       << "\" FileName=\"" << _fileName
       << "\" CacheFor=\"" << _cacheFor
       << "\"/>\n";
-}
-
-void FileCacheItem::Download(const std::string& forceType, std::function<bool(int)> progressCallback, int low, int high, bool keepProgress)
-{
-    _fileName = DownloadURLToTemp(_url, forceType, progressCallback, low, high, keepProgress);
 }
 
 void FileCacheItem::Delete() const
@@ -430,37 +424,62 @@ std::string CachedFileDownloader::GetFile(const std::string& url, CACHEFOR cache
         return "";
     }
 
-    std::lock_guard<std::recursive_mutex> lock(_cacheItemsLock);
-    if (!Initialize())
+    std::string fileName;
+    bool known = false;
     {
-        // because we dont have a valid place to save the cache we cant cache anything beyond this session
-        cacheFor = CACHEFOR::CACHETIME_SESSION;
+        std::lock_guard<std::recursive_mutex> lock(_cacheItemsLock);
+        if (!Initialize())
+        {
+            // because we dont have a valid place to save the cache we cant cache anything beyond this session
+            cacheFor = CACHEFOR::CACHETIME_SESSION;
+        }
+        if (FileCacheItem* fci = Find(url))
+        {
+            known = true;
+            fileName = fci->GetFileName();
+        }
     }
 
-    FileCacheItem* fci = Find(url);
-    bool needsSave = false;
-    if (fci == nullptr)
+    if (fileName.empty())
     {
-        spdlog::debug("File Cache downloading file {}.", url);
-        fci = new FileCacheItem(url, cacheFor, forceType, progressCallback, low, high, keepProgress);
-        _cacheItems.push_back(fci);
-        needsSave = true;
-    }
-    else if (!fci->Exists())
-    {
-        spdlog::debug("File Cache re-downloading file {}.", url);
-        fci->Download(forceType, progressCallback, low, high, keepProgress);
-        needsSave = true;
+        // Not under the lock: a stalled transfer would block every other user of
+        // the cache, the UI thread included. Two callers may fetch the same URL
+        // at once; the first to finish is kept.
+        spdlog::debug("File Cache {} file {}.", known ? "re-downloading" : "downloading", url);
+        const std::string downloaded = FileCacheItem::DownloadURLToTemp(url, forceType, progressCallback, low, high, keepProgress);
+
+        std::lock_guard<std::recursive_mutex> lock(_cacheItemsLock);
+        FileCacheItem* fci = Find(url);
+        if (fci != nullptr && fci->Exists())
+        {
+            if (!downloaded.empty())
+            {
+                std::error_code ec;
+                std::filesystem::remove(downloaded, ec);
+            }
+        }
+        else
+        {
+            if (fci == nullptr)
+            {
+                fci = new FileCacheItem(url, cacheFor, downloaded);
+                _cacheItems.push_back(fci);
+            }
+            else
+            {
+                fci->SetFileName(downloaded);
+            }
+            if (fci->Exists())
+            {
+                SaveCache();
+            }
+        }
+        fileName = fci->GetFileName();
     }
 
-    if (fci->GetFileName() == "")
+    if (fileName.empty())
     {
         spdlog::debug("File Cache file {} could not be retrieved.", url);
-    }
-
-    if (needsSave && fci->Exists())
-    {
-        SaveCache();
     }
 
     if (progressCallback != nullptr)
@@ -468,5 +487,5 @@ std::string CachedFileDownloader::GetFile(const std::string& url, CACHEFOR cache
         progressCallback(high);
     }
 
-    return fci->GetFileName();
+    return fileName;
 }

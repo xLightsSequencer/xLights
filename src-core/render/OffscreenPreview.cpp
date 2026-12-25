@@ -73,6 +73,7 @@ bool OffscreenPreview::StartDrawing(double pointSize, bool fromPaint) {
     _ctx = _surface->Begin(_view.width, _view.height, _view.is3d);
     if (_ctx == nullptr) return false;
     _ctx->SetViewport(0, _view.height, _view.width, 0, _view.is3d);
+    if (_view.projection) _ctx->SetProjection(*_view.projection);
     _ctx->SetCamera(_view.view);
     _ctx->PushMatrix();
     _ctx->setContextualValue("modelPreview", static_cast<IModelPreview*>(this));
@@ -113,7 +114,7 @@ bool OffscreenPreview::Draw(const OffscreenPreviewView& view, const std::vector<
     std::lock_guard<std::mutex> guard(_lock);
     _view = view;
     _frameTime = frameTimeMS;
-    _proj = Projection(view.width, view.height, view.is3d);
+    _proj = view.projection.value_or(Projection(view.width, view.height, view.is3d));
     _projView = _proj * _view.view;
     _out = &out;
     _ok = false;

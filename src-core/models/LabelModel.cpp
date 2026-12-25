@@ -183,6 +183,23 @@ void LabelModel::DisplayModelOnWindow(IModelPreview* preview, xlGraphicsContext 
     }
 }
 
+void LabelModel::GetArtworkExtent(std::vector<glm::vec3>& points) const
+{
+    if (_labelText.empty()) {
+        return;
+    }
+    // The text is as high as the model's box but can be much wider.
+    const xlFontInfo& font = xlFontInfo::FindFont(std::max(8, std::min(_fontSize, 40)));
+    const float halfW = font.widthOf(_labelText, (float)font.getSize()) / 2.0f;
+    for (float x : { -halfW, halfW }) {
+        for (float y : { -0.5f, 0.5f }) {
+            glm::vec3 p(x, y, 0.0f);
+            GetModelScreenLocation().TranslatePoint(p.x, p.y, p.z);
+            points.push_back(p);
+        }
+    }
+}
+
 std::list<std::string> LabelModel::CheckModelSettings()
 {
     return std::list<std::string>();

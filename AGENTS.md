@@ -357,6 +357,16 @@ step on a developer Mac (it launches a re-signed copy of the app that shares the
 A bad dashboard entry is removed with a manual run of `Xcode_Cloud_Results.yml` (`drop_run` = the run id of the run that made it).
 Never md5 `.fseq` files; use `--fseqhash` / `--fseqcmp`.
 
+### Automation command tests
+
+`tests/automation/run.sh --bin <xLights> [--data <xLights-test-data>]` starts its own xLights (Linux, on a
+display such as `xvfb-run`) with a scratch home and a scratch copy of the same show, and sends it `/xlDoAutomation`
+commands. It covers what the commands do to the open sequence, which is in `src-ui-wx`, where the Catch2 tests
+can't reach. Each `test_*` function is a case; `--filter <substring>` picks some of them. Cases with
+`autosave` in their name run xLights with `XL_AUTOSAVE_SECONDS=1`, which shortens the autosave wait (the setting's minimum
+is a minute). The Linux job of
+`Render_Tests.yml` runs it, so its results are in the nightly report.
+
 ### Unit tests (Catch2)
 
 `tests/unit/` holds Catch2 tests for `src-core`. Every `tests/unit/test_*.cpp` is

@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <random>
 
 namespace SeqAuto {
@@ -65,14 +66,6 @@ std::vector<std::string> DirtyRows(ISeqAutomationHost& host, size_t limit) {
         }
     }
     return out;
-}
-
-bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty = nullptr) {
-    std::vector<std::string> rows = DirtyRows(host, 50);
-    const bool jobsDone = host.Show().IsRenderDone();
-    const bool remoteWaiting = host.Show().GetRemoteRenderScheduler().HasDeferred();
-    if (dirty != nullptr) *dirty = rows;
-    return jobsDone && rows.empty() && !remoteWaiting;
 }
 
 // Files are written only for callers trusted with the whole computer.
@@ -143,8 +136,13 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     const std::string camera = StringOr(args, "camera", "", err);
     auto yaw = GetInt(args, "yaw", err);
     auto pitch = GetInt(args, "pitch", err);
+    const std::string viewFrom = StringOr(args, "viewFrom", "", err);
+    const std::string projection = StringOr(args, "projection", "", err);
     const std::string renderer = StringOr(args, "renderer", "auto", err);
     if (!err.empty()) return BadArgs(err);
+    if (!projection.empty() && projection != "perspective" && projection != "orthographic") {
+        return BadArgs("'projection' must be \"perspective\" or \"orthographic\".");
+    }
     if (renderer == "auto") {
         o.renderer = LayoutRasterRenderer::Auto;
     } else if (renderer == "gpu") {
@@ -169,7 +167,20 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
     o.height = (int)height;
     o.pointSize = (int)pointSize;
     host.Show().GetRenderPreviewSize(o.virtualWidth, o.virtualHeight);
-    if (yaw || pitch) {
+    if (!projection.empty()) o.orthographic = projection == "orthographic";
+    if (!viewFrom.empty()) {
+        static const std::map<std::string, std::pair<float, float>> sides = {
+            { "front", { 0.0f, 0.0f } }, { "back", { 180.0f, 0.0f } }, { "right", { 90.0f, 0.0f } },
+            { "left", { -90.0f, 0.0f } }, { "top", { 0.0f, 90.0f } }, { "bottom", { 0.0f, -90.0f } },
+        };
+        auto side = sides.find(viewFrom);
+        if (side == sides.end()) return BadArgs("'viewFrom' must be \"front\", \"back\", \"left\", \"right\", \"top\" or \"bottom\".");
+        if (yaw || pitch || !camera.empty()) return BadArgs("Give one of 'viewFrom', 'yaw' / 'pitch' or 'camera'.");
+        o.orbit = true;
+        o.yaw = side->second.first;
+        o.pitch = side->second.second;
+        if (!o.orthographic) o.orthographic = true;
+    } else if (yaw || pitch) {
         o.orbit = true;
         o.yaw = (float)yaw.value_or(0);
         o.pitch = (float)pitch.value_or(0);
@@ -182,6 +193,8 @@ std::optional<SeqAutomationResult> ReadRasterArgs(ISeqAutomationHost& host, cons
             return NotFound("No 3D camera '" + camera + "'. Cameras: " + (list.empty() ? std::string("none (use yaw / pitch for a 3D view)") : list) + ".");
         }
         host.Show().GetRenderPreviewSize(o.cameraAspectW, o.cameraAspectH);
+    } else if (projection == "perspective") {
+        return BadArgs("The 2D front view has no perspective; add 'viewFrom', 'yaw' / 'pitch' or a 3D 'camera'.");
     }
     // The house preview's view objects (meshes, terrain, images) go with a
     // whole preview, not a chosen set of models.
@@ -260,7 +273,13 @@ SeqAutomationResult CmdGetRenderStatus(ISeqAutomationHost& host, const nlohmann:
     nlohmann::json body = nlohmann::json::object();
     body["idle"] = RenderIdle(host, &dirty);
     body["pendingRows"] = dirty;
-    body["msg"] = body["idle"].get<bool>() ? "Everything is rendered." : "Rendering; poll again in a second or so.";
+    if (!body["idle"].get<bool>()) {
+        body["msg"] = "Rendering; poll again in a second or so.";
+    } else if (AddRenderCompleteness(host, body)) {
+        body["msg"] = "The render finished incomplete: some models may be dark or out of date (skippedRows, when known). Run renderAll again.";
+    } else {
+        body["msg"] = "Everything is rendered.";
+    }
     return Ok(body);
 }
 
@@ -279,7 +298,7 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     if (auto bad = ReadRasterArgs(host, args, o)) return *bad;
     o.bufferView = view == "buffer";
     if (o.bufferView && o.models.size() != 1) return BadArgs("view \"buffer\" needs one 'model'.");
-    if (o.bufferView && (o.camera != nullptr || o.orbit)) return BadArgs("view \"buffer\" has no camera.");
+    if (o.bufferView && (o.camera != nullptr || o.orbit || o.orthographic)) return BadArgs("view \"buffer\" has no camera.");
     const int frame = TimeToFrame(host, *time);
     LayoutRasterizer raster(host.Show().AllModels, o);
     if (!raster.Error().empty()) return RasterError(raster);
@@ -735,14 +754,36 @@ constexpr const char* kRasterProps = R"(
     "camera":{"type":"string","description":"\"2D\" (default, front view), \"3D\" (the preview's saved 3D view) or a named 3D camera (exportLayoutImage lists them); keeps that camera's framing."},
     "yaw":{"type":"integer","description":"Orbit view: degrees around the layout's centre (0 front, positive from the right). Overrides camera."},
     "pitch":{"type":"integer","description":"Orbit view: degrees from above (positive) or below."},
+    "viewFrom":{"type":"string","enum":["front","back","left","right","top","bottom"],"description":"3D view square on from that side of the layout, fitted to the picture; right is the right-hand side seen from the front, and top has the front of the layout at the bottom. Orthographic unless projection says otherwise. Use instead of camera or yaw / pitch."},
+    "projection":{"type":"string","enum":["perspective","orthographic"],"description":"3D views: orthographic draws near and far lights at the same scale, so spacing and alignment can be judged; perspective is the default for yaw / pitch, and a camera has its own setting."},
     "file":{"type":"string","description":"Write the file here instead of returning it (programs on this computer only)."})";
 
 } // namespace
 
+bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty) {
+    std::vector<std::string> rows = DirtyRows(host, 50);
+    const bool jobsDone = host.Show().IsRenderDone();
+    const bool remoteWaiting = host.Show().GetRemoteRenderScheduler().HasDeferred();
+    if (dirty != nullptr) *dirty = rows;
+    return jobsDone && rows.empty() && !remoteWaiting;
+}
+
+bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body) {
+    nlohmann::json skipped = nlohmann::json::array();
+    for (const auto& name : host.Show().RowsLeftOutOfRender()) {
+        if (host.Show().AllModels.GetModel(name) != nullptr) skipped.push_back(name);
+    }
+    const bool incomplete = host.LastFullRenderIncomplete() || !skipped.empty();
+    body["incomplete"] = incomplete;
+    body["skippedRows"] = skipped;
+    return incomplete;
+}
+
 void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getRenderStatus",
-                    "Whether the sequence is fully rendered (idle) or edits are still rendering (pendingRows). Poll after editing "
-                    "and before exportFrame / getModelPixels.",
+                    "Whether rendering is done (idle) or edits are still rendering (pendingRows). Once idle, incomplete: true means the "
+                    "last render was stopped or had to leave models out (skippedRows), so they are dark or out of date: run renderAll "
+                    "again before you trust a picture or save. Poll after editing and before exportFrame / getModelPixels.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdGetRenderStatus, false, false, true });
     out.push_back({ "exportFrame",
                     "A picture (PNG) of the show at one moment as the house preview draws it (front view unless a camera is "

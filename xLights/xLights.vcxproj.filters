@@ -206,6 +206,12 @@
     <ClCompile Include="..\src-ui-wx\shared\utils\xlLockButton.cpp" />
     <ClCompile Include="..\src-ui-wx\model\ViewpointDialog.cpp" />
     <ClCompile Include="..\src-core\render\ViewpointMgr.cpp" />
+    <ClCompile Include="..\src-core\render\ViewCube.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\LayoutAlign.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\sequencer\LyricUserDictDialog.cpp" />
     <ClCompile Include="..\src-core\render\RenderCache.cpp">
       <Filter>render</Filter>
@@ -737,6 +743,9 @@
     <ClCompile Include="..\src-ui-wx\preferences\EffectsGridSettingsPanel.cpp">
       <Filter>Preferences</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-ui-wx\preferences\PreferencesLayout.cpp">
+      <Filter>Preferences</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.cpp">
       <Filter>Preferences</Filter>
     </ClCompile>
@@ -867,6 +876,7 @@
       <Filter>sequencer</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\lyrics\LyricBreakdown.cpp" />
+    <ClCompile Include="..\src-core\lyrics\LyricLanguage.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\RowHeading.cpp">
       <Filter>sequencer</Filter>
     </ClCompile>
@@ -987,6 +997,9 @@
     <ClCompile Include="..\src-core\render\SeqAutomationApp.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationCheck.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationAudio.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -1021,6 +1034,9 @@
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutObjects.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src-core\render\SeqAutomationLayoutControllers.cpp">
       <Filter>render</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\render\SeqAutomationLayoutWiring.cpp">
@@ -2117,7 +2133,14 @@
     <ClInclude Include="..\src-core\render\CameraNavigation.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\ViewCube.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\LayoutAlign.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\sequencer\LyricUserDictDialog.h" />
+    <ClInclude Include="..\src-ui-wx\sequencer\LyricLanguageMenu.h" />
     <ClInclude Include="..\src-core\render\RenderCache.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2658,6 +2681,9 @@
     <ClInclude Include="..\src-ui-wx\preferences\EffectsGridSettingsPanel.h">
       <Filter>Preferences</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-ui-wx\preferences\PreferencesLayout.h">
+      <Filter>Preferences</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-ui-wx\preferences\RandomEffectsSettingsPanel.h">
       <Filter>Preferences</Filter>
     </ClInclude>
@@ -2796,6 +2822,7 @@
       <Filter>sequencer</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\lyrics\LyricBreakdown.h" />
+    <ClInclude Include="..\src-core\lyrics\LyricLanguage.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\RowHeading.h">
       <Filter>sequencer</Filter>
     </ClInclude>
@@ -3368,6 +3395,9 @@
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\ai\IServiceSettingsStore.h">
+      <Filter>ai</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\ai\ModelListCache.h">
       <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\ai\ServiceProperty.h">

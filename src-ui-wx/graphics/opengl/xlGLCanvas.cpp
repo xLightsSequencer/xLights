@@ -74,7 +74,14 @@ static bool hasOpenGL3FramebufferObjects()
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
+#include "utils/xlImage.h"
+#include "graphics/xlOffscreenSurface.h"
+#include "xlGLOffscreenSurface.h"
 #include "xlOGL3GraphicsContext.h"
+
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#endif
 
 BEGIN_EVENT_TABLE(xlGLCanvas, wxGLCanvas)
     EVT_SIZE(xlGLCanvas::Resized)
@@ -276,10 +283,6 @@ xlGLCanvas::xlGLCanvas(wxWindow* parent,
 
 xlGLCanvas::~xlGLCanvas()
 {
-    if (m_exportReadbackBuffer) {
-        delete[] m_exportReadbackBuffer;
-        m_exportReadbackBuffer = nullptr;
-    }
     if (m_context && m_context != m_sharedContext) {
         // VAOs owned by m_context are freed automatically when the context is destroyed.
         // Do not call SetCurrent here: the window may already be hidden or destroyed
@@ -421,9 +424,8 @@ wxImage* xlGLCanvas::GrabImage(wxSize size /*=wxSize(0,0)*/)
         height = size.GetHeight();
     }
 
-    // We'll grab the image as 4-byte-aligned RGBA and then convert to the
-    // RGB format that wxImage uses; also doing a vertical flip along the way.
-    width += width % 4;
+    // We'll grab the image as RGBA and then convert to the RGB format that
+    // wxImage uses; also doing a vertical flip along the way.
 
     GLubyte* tmpBuf = new GLubyte[width * 4 * height];
 
@@ -500,19 +502,26 @@ void xlGLCanvas::SetCurrentGLContext()
     MakeGLContextCurrent();
 }
 
-bool xlGLCanvas::MakeGLContextCurrent()
+bool xlGLCanvas::CanUseGLContext()
 {
 #ifdef __WXGTK__
     // On Linux/GLX we only need a realized X window (valid XID), not a visible one.
     // A hidden-but-realized canvas still has a valid drawable for glXMakeCurrent.
-    if (GetXWindow() == 0) {
-        return false;
+    if (GetXWindow() == 0 && offscreenCapture && GetHandle() != nullptr) {
+        // Never shown: realizing it (and its parents) makes the X window.
+        gtk_widget_realize(GetHandle());
     }
+    return GetXWindow() != 0;
 #else
-    if (!IsShownOnScreen()) {
+    return offscreenCapture || IsShownOnScreen();
+#endif
+}
+
+bool xlGLCanvas::MakeGLContextCurrent()
+{
+    if (!CanUseGLContext()) {
         return false;
     }
-#endif
     static bool errorDisplayed = false;
     glGetError();
     if (m_context == nullptr) {
@@ -532,15 +541,9 @@ bool xlGLCanvas::MakeGLContextCurrent()
 }
 
 void xlGLCanvas::CreateGLContext() {
-#ifdef __WXGTK__
-    if (GetXWindow() == 0) {
+    if (!CanUseGLContext()) {
         return;
     }
-#else
-    if (!IsShownOnScreen()) {
-        return;
-    }
-#endif
     if (m_context == nullptr) {
         wxGLContext *base = m_sharedContext;
         //trying to detect OGL versions and stuff can result in unwanted logs
@@ -664,6 +667,9 @@ void xlGLCanvas::Resized(wxSizeEvent& evt)
 }
 
 double xlGLCanvas::translateToBacking(double x) const {
+    if (offscreenCapture) {
+        return x; // the window size is already in capture pixels
+    }
     return GetContentScaleFactor() * x;
 }
 double xlGLCanvas::mapLogicalToAbsolute(double x) const {
@@ -681,6 +687,9 @@ xlGraphicsContext *xlGLCanvas::PrepareContextForDrawing() {
     return PrepareContextForDrawing(ClearBackgroundColor());
 }
 xlGraphicsContext* xlGLCanvas::PrepareContextForDrawing(const xlColor &bg) {
+    if (offscreenCapture) {
+        return offscreenSurface->Begin((int)mWindowWidth, (int)mWindowHeight, RequiresDepthBuffer());
+    }
     if (s_oglContextInitFailed) {
         return nullptr;
     }
@@ -716,55 +725,81 @@ xlGraphicsContext* xlGLCanvas::PrepareContextForDrawing(const xlColor &bg) {
     return new xlOGL3GraphicsContext(this);
 }
 void xlGLCanvas::FinishDrawing(xlGraphicsContext* ctx, bool display) {
+    if (offscreenCapture) {
+        offscreenFrameReady = offscreenSurface->End(*offscreenFrame); // deletes ctx
+        return;
+    }
     if (display) {
         SwapBuffers();
     }
     delete ctx;
 }
 
+std::unique_ptr<xlOffscreenSurface> xlGLCanvas::createOffscreenSurface() {
+    // Making the context current also creates it, and the shared one, if no
+    // canvas has drawn yet.
+    if (!MakeGLContextCurrent() || s_oglContextInitFailed) {
+        return nullptr;
+    }
+    return CreateGLOffscreenSurface(this);
+}
+
+bool xlGLCanvas::renderOffscreen(int w, int h, const std::function<void()>& draw) {
+    if (w <= 0 || h <= 0 || offscreenCapture) {
+        return false;
+    }
+    struct Restore {
+        xlGLCanvas* c;
+        size_t w, h;
+        int resized;
+        ~Restore() {
+            c->mWindowWidth = w;
+            c->mWindowHeight = h;
+            c->mWindowResized = resized; // the window's own next frame still has to see it
+            c->offscreenCapture = false;
+        }
+    } restore{ this, mWindowWidth, mWindowHeight, mWindowResized };
+    offscreenFrameReady = false;
+    offscreenCapture = true;
+    if (offscreenSurface == nullptr) {
+        offscreenSurface = createOffscreenSurface();
+        if (offscreenSurface == nullptr) {
+            m_logger->error("{}: no offscreen surface to draw a {}x{} frame in", _name, w, h);
+            return false;
+        }
+        offscreenFrame = std::make_unique<xlImage>();
+        m_logger->info("{}: drawing offscreen with {}", _name, offscreenSurface->Name());
+    }
+    // After creating the surface: realizing the window sends it a size event.
+    restore.w = mWindowWidth;
+    restore.h = mWindowHeight;
+    restore.resized = mWindowResized;
+    mWindowWidth = w;
+    mWindowHeight = h;
+    offscreenSurface->Run(draw);
+    return offscreenFrameReady;
+}
+
+void xlGLCanvas::releaseCapture() {
+    offscreenSurface.reset();
+    offscreenFrame.reset();
+    offscreenFrameReady = false;
+}
+
 bool xlGLCanvas::getFrameForExport(VideoWriterFrame& frame) {
-    // OpenGL has no zero-copy native surface; always fill the CPU RGB buffer.
-    // The caller's buffer is sized exactly to w*h*3 (unpadded) -- any
-    // even-dimension padding the encoder needs is handled downstream by
-    // sws_scale, so this must not pad the buffer itself.
     const int w = frame.width;
     const int h = frame.height;
-    uint8_t *buffer = frame.rgbBuffer;
-    const int bufferSize = frame.rgbBufferSize;
-    if (buffer == nullptr) {
+    if (!offscreenFrameReady || frame.rgbBuffer == nullptr || w != offscreenFrame->GetWidth() || h != offscreenFrame->GetHeight() ||
+        (size_t)frame.rgbBufferSize < (size_t)w * h * 3) {
         return false;
     }
-    size_t rowBytes = (size_t)w * 3;
-    size_t reqSize = rowBytes * (size_t)h;
-    if ((size_t)bufferSize < reqSize) {
-        return false;
+    const uint8_t* src = offscreenFrame->GetData();
+    uint8_t* dst = frame.rgbBuffer;
+    for (size_t i = (size_t)w * h; i > 0; --i, src += 4, dst += 3) {
+        dst[0] = src[0];
+        dst[1] = src[1];
+        dst[2] = src[2];
     }
-
-    // Read as RGB directly (no per-pixel RGBA->RGB conversion needed) into a
-    // persistent readback buffer (no per-frame allocation). The frame comes
-    // back with origin at bottom-left, so we flip row-by-row via memcpy when
-    // copying into the caller's destination buffer.
-    if (reqSize > m_exportReadbackBufferSize) {
-        delete[] m_exportReadbackBuffer;
-        m_exportReadbackBuffer = new uint8_t[reqSize];
-        m_exportReadbackBufferSize = reqSize;
-    }
-    // Force tight row packing for the readback, then restore the previous
-    // setting so later GL operations that assume the default alignment aren't
-    // affected.
-    GLint previousPackAlignment = 4;
-    glGetIntegerv(GL_PACK_ALIGNMENT, &previousPackAlignment);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, m_exportReadbackBuffer);
-    glPixelStorei(GL_PACK_ALIGNMENT, previousPackAlignment);
-
-    unsigned char *dst = buffer;
-    for (int y = h - 1; y >= 0; --y) {
-        const unsigned char *src = m_exportReadbackBuffer + rowBytes * (size_t)y;
-        memcpy(dst, src, rowBytes);
-        dst += rowBytes;
-    }
-
     return true;
 }
 

@@ -20,8 +20,7 @@ void GenericClient::SaveSettings() const {
 }
 
 void GenericClient::LoadSettings() {
-    base_url = _sm->getServiceSetting("GenericClientBaseURL", base_url);
-    token = _sm->getSecretServiceToken("GenericClientAPIKey");
+    setEndpoint(_sm->getServiceSetting("GenericClientBaseURL", base_url), _sm->getSecretServiceToken("GenericClientAPIKey"));
     model = _sm->getServiceSetting("GenericClientModel", model);
     image_model = _sm->getServiceSetting("GenericClientImageModel", image_model);
     transcribe_model = _sm->getServiceSetting("GenericClientTranscribeModel", transcribe_model);
@@ -65,11 +64,9 @@ void GenericClient::SetProperty(const std::string& id, bool value) {
 
 void GenericClient::SetProperty(const std::string& id, const std::string& value) {
     if (id == "GenericClient.BaseURL") {
-        base_url = value;
-        clearModelCache(); // pointing at a different server changes the model list
+        setEndpoint(value, token);
     } else if (id == "GenericClient.APIKey") {
-        token = value;
-        clearModelCache();
+        setEndpoint(base_url, value);
     } else if (id == "GenericClient.Model") {
         model = value;
     } else if (id == "GenericClient.ImageModel") {

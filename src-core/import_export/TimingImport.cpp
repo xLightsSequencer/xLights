@@ -112,7 +112,10 @@ void SequenceFile::ProcessLSPTiming(const std::vector<std::string>& filenames, R
                         if (present & mask) {
                             std::string tname = UniqueTimingName(xLightsParent, DecodeLSPTTColour(mask) + "-" + name);
                             spdlog::info("  Adding timing track {}({})", tname, mask);
-                            Element* element = xLightsParent->AddTimingElement(tname);
+                            Element* element = AddTimingTrack(xLightsParent, tname);
+                            if (element == nullptr) {
+                                return;
+                            }
                             effectLayer = element->GetEffectLayer(0);
 
                             int last = 0;
@@ -229,7 +232,10 @@ void SequenceFile::ProcessXLightsTiming(const std::string& filename, const std::
         }
         TimingElement* ti = elements[idx];
         if (sequence_loaded) {
-            Element* element = xLightsParent->AddTimingElement(ti->GetName());
+            Element* element = AddTimingTrack(xLightsParent, ti->GetName());
+            if (element == nullptr) {
+                return;
+            }
             for (int x = 0; x < (int)ti->GetEffectLayerCount(); x++) {
                 EffectLayer* src = ti->GetEffectLayer(x);
                 EffectLayer* effectLayer = element->GetEffectLayer(x);
@@ -317,7 +323,10 @@ void SequenceFile::ProcessVixen3Timing(const std::string& filename, const std::v
 
         if (vixenFile.GetTimingType(sel) == "Phrase")
         {
-            TimingElement* element = xLightsParent->AddTimingElement(UniqueTimingName(xLightsParent, sel));
+            TimingElement* element = AddTimingTrack(xLightsParent, UniqueTimingName(xLightsParent, sel));
+            if (element == nullptr) {
+                return;
+            }
             EffectLayer* effectLayer = element->GetEffectLayer(0);
             if (effectLayer == nullptr) {
                 effectLayer = element->AddEffectLayer();
@@ -331,7 +340,10 @@ void SequenceFile::ProcessVixen3Timing(const std::string& filename, const std::v
         }
         else
         {
-            TimingElement* element = xLightsParent->AddTimingElement(UniqueTimingName(xLightsParent, sel));
+            TimingElement* element = AddTimingTrack(xLightsParent, UniqueTimingName(xLightsParent, sel));
+            if (element == nullptr) {
+                return;
+            }
             EffectLayer* effectLayer = element->GetEffectLayer(0);
             if (effectLayer == nullptr) {
                 effectLayer = element->AddEffectLayer();
@@ -372,7 +384,10 @@ void SequenceFile::ProcessElevenLabsTimingFiles(const std::vector<std::string>& 
             std::ifstream inputFile(next_file);
             inputFile >> data;
 
-            Element* element = xLightsParent->AddTimingElement(filename);
+            Element* element = AddTimingTrack(xLightsParent, filename);
+            if (element == nullptr) {
+                return;
+            }
             EffectLayer* effectLayerPhrase = element->GetEffectLayer(0);
             EffectLayer* effectLayerWord = element->AddEffectLayer();
 

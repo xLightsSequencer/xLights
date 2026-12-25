@@ -29,3 +29,8 @@ struct ExportFrameRange {
 // is the one playing just before `end`.
 std::optional<ExportFrameRange> ResolveExportFrameRange(const std::string& start, const std::string& end,
                                                         int frameMS, int numFrames, std::string& error);
+
+// An optional true / false argument of an export: "true" or "1", "false" or
+// "0"; empty or "null" is false. Anything else is refused with a message in
+// `error`, so a mistyped value isn't quietly taken for false.
+std::optional<bool> ReadExportFlag(const std::string& value, const char* name, std::string& error);

@@ -19,11 +19,13 @@
 //
 // Views: the front view (2D layout, fitted to the picture); a 3D camera
 // (a named one, or the preview's saved 3D view) keeping that camera's
-// framing; or an orbit around the layout's centre (yaw / pitch, fitted).
+// framing; or an orbit around the layout's centre (yaw / pitch, fitted). The
+// 3D ones are in perspective or orthographic.
 
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +33,7 @@
 #include "../utils/Color.h"
 #include "../utils/xlImage.h"
 
+class IModelPreview;
 class Model;
 class ModelManager;
 class OffscreenPreview;
@@ -57,7 +60,7 @@ struct LayoutRasterOptions {
     // Each light at its buffer position (the grid effects render into)
     // instead of its place in the layout. One model only.
     bool bufferView = false;
-    // A 3D camera: its view and framing (perspective, the preview's aspect).
+    // A 3D camera: its view and framing (its projection, the preview's aspect).
     PreviewCamera* camera = nullptr;
     int cameraAspectW = 1280;
     int cameraAspectH = 720;
@@ -65,6 +68,8 @@ struct LayoutRasterOptions {
     bool orbit = false;
     float yaw = 0.0f;   // degrees, 0 = from the front, positive = from the right
     float pitch = 0.0f; // degrees, positive = from above
+    // The projection of the 3D view; unset: the camera's own, or perspective for an orbit.
+    std::optional<bool> orthographic;
     LayoutRasterRenderer renderer = LayoutRasterRenderer::Auto;
     // The house preview's virtual canvas (the layout's preview size). A 2D
     // picture draws each light at the size the house preview would in a
@@ -165,3 +170,13 @@ std::vector<xlColor> ModelFrameColours(Model& model, const SequenceData& data, i
 // model that remembers nothing is left alone.
 int StepPreviewFrames(Model& model, const SequenceData& data, int frame, int lastFrame,
                       const std::function<void(uint32_t frameTimeMS)>& advance);
+
+// StepPreviewFrames for a preview on screen, before it draws `model` at
+// `frameTimeMS`: after a seek, or a render that changed the data, the frames
+// the model still remembers are replayed from the sequence data, and frames
+// playback skipped are filled in.
+// The next frame, or the same one again, replays nothing. `setFrameTime` sets
+// the preview's current frame time, which is left at `frameTimeMS` after a
+// replay. Returns how many frames were replayed.
+int ReplayPreviewFrames(Model& model, IModelPreview& preview, const SequenceData& data, uint32_t frameTimeMS,
+                        const std::function<void(uint32_t frameTimeMS)>& setFrameTime);

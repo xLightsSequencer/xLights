@@ -34,6 +34,9 @@ std::string s_installId;
 std::string s_deviceName;
 std::string s_appVersion;
 
+// The autosave, in the show folder, of a sequence that was never saved.
+constexpr const char* UNSAVED_SEQUENCE_AUTOSAVE = "__.xbkp";
+
 std::optional<std::filesystem::path> ToPath(const std::string& s) {
     try {
         return std::filesystem::path(s);
@@ -196,6 +199,35 @@ std::string PrepareLayoutAutosavePath(const std::string& showDir, const std::str
 
 std::string LegacyLayoutAutosavePath(const std::string& showDir, const std::string& realFileName) {
     return JoinPath(showDir, BackupNameFor(realFileName));
+}
+
+std::string SequenceAutosavePath(const std::string& sequencePath) {
+    auto p = ToPath(sequencePath);
+    if (!p || p->empty()) {
+        return {};
+    }
+    std::error_code ec;
+    if (std::filesystem::is_directory(*p, ec)) {
+        return JoinPath(sequencePath, UNSAVED_SEQUENCE_AUTOSAVE);
+    }
+    if (p->filename().empty()) {
+        return {};
+    }
+    std::string ext = p->extension().string();
+    for (auto& c : ext) {
+        c = (char)std::tolower((unsigned char)c);
+    }
+    if (ext == ".xbkp") {
+        return {};
+    }
+    const std::string stem = p->stem().string();
+    if (stem.find_first_not_of('_') == std::string::npos) {
+        // Kept apart from UNSAVED_SEQUENCE_AUTOSAVE.
+        p->replace_filename(stem + "_.xbkp");
+    } else {
+        p->replace_extension(".xbkp");
+    }
+    return p->string();
 }
 
 std::string SidecarPath(const std::string& backupPath) {
