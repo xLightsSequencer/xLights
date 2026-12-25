@@ -265,10 +265,7 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
         auto* rowInfo = mSequenceElements->GetVisibleRowInformation(mSelectedRow);
         Element* e = rowInfo ? rowInfo->element : nullptr;
         if (e != nullptr) {
-            wxString layers;
-            if (e->GetType() != ElementType::ELEMENT_TYPE_TIMING && e->GetEffectLayerCount() > 1) {
-                layers = wxString::Format(" [%d]", (int)e->GetEffectLayerCount());
-            }
+            const wxString label = GetRowLabel(rowInfo);
 
             // wxClientDC is going to be deprecated and removed as it cannot draw onto the
             // screen from all ports (example: wayland).  However, it can be used
@@ -278,11 +275,11 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
             wxFont font = dc.GetFont();
             SetFontPixelSize(font, ComputeRHFontSize(), this);
             dc.SetFont(font);
-            wxSize size = dc.GetTextExtent(e->GetName() + layers);
+            wxSize size = dc.GetTextExtent(label);
 
             wxString tip;
             if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - ICON_SPACE) {
-                tip = e->GetName() + layers;
+                tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
                 if (!tip.empty()) tip += "\n";
@@ -2703,6 +2700,51 @@ static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m)
     return (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") && m->GetNodeCount() > 0;
 }
 
+// The whole text of the row; render() shortens it where it does not fit, and the tooltip shows it.
+wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
+{
+    if (rowInfo->layerIndex > 0 && rowInfo->nodeIndex < 0) {
+        return wxString::Format("[%d] ", rowInfo->layerIndex + 1) + rowInfo->layerName;
+    }
+
+    wxString layers;
+    if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
+        layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
+    }
+
+    if (rowInfo->nodeIndex >= 0) {
+        return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : rowInfo->displayName + layers;
+    }
+    if (rowInfo->strandIndex >= 0) {
+        const wxString name = rowInfo->displayName.empty() ? wxString::Format("Strand %d", rowInfo->strandIndex + 1) : wxString(rowInfo->displayName);
+        return name + layers + rowInfo->layerName;
+    }
+
+    auto name = rowInfo->element->GetName();
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
+        // find the parent row so we can work out its type
+        int toprow = mSequenceElements->GetFirstVisibleModelRow();
+        int parent = toprow + rowInfo->RowNumber;
+        bool done = false;
+        while (!done && parent >= 0) {
+            auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
+            if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
+                done = true;
+            } else {
+                parent--;
+            }
+        }
+
+        if (done) {
+            Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
+            if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                name = rowInfo->element->GetFullName();
+            }
+        }
+    }
+    return name + layers + rowInfo->layerName;
+}
+
 void RowHeading::render( wxPaintEvent& event )
 {
 #ifdef __LINUX__
@@ -2762,11 +2804,7 @@ void RowHeading::render( wxPaintEvent& event )
 
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
-        wxString layers;
         int indentX = rowInfo->nestDepth * indentPerLevel;
-        if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
-            layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
-        }
         xlColor rowHeaderColor = GetHeaderColor(rowInfo, dragRow);
         wxBrush brush2(xlColorToWxColour(rowHeaderColor), wxBRUSHSTYLE_SOLID);
         dc.SetBrush(brush2);
@@ -2828,16 +2866,7 @@ void RowHeading::render( wxPaintEvent& event )
             dc.SetTextForeground(xlColorToWxColour(disabledColor));
         }
 
-        const bool hasIcon = HasRowIcon(rowInfo, m);
-        auto drawLabel = [&](wxString text, wxRect rect) {
-            if (hasIcon) {
-                rect.width -= ICON_SPACE;
-                text = wxControl::Ellipsize(text, dc, wxELLIPSIZE_END, rect.width, wxELLIPSIZE_FLAGS_NONE);
-            }
-            dc.DrawLabel(text, rect, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
-        };
-
-        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {  // If effect layer = 0
+        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {
             if (isDark) {
                 dc.SetPen(*wxMEDIUM_GREY_PEN);
             } else {
@@ -2845,76 +2874,16 @@ void RowHeading::render( wxPaintEvent& event )
             }
             dc.DrawLine(1,startY,w-1,startY);
             dc.DrawLine(1,startY-1,w-1,startY-1);
-            dc.SetPen(*wxBLACK_PEN);
-            if (rowInfo->strandIndex >= 0) {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                wxString name = rowInfo->displayName;
-                if (name == "") {
-                    if (rowInfo->nodeIndex >= 0) {
-                        name = wxString::Format("Node %d", rowInfo->nodeIndex + 1);
-                        layers = "";
-                    } else {
-                        name = wxString::Format("Strand %d", rowInfo->strandIndex + 1);
-                    }
-                }
-                if (rowInfo->nodeIndex >= 0) {
-                    drawLabel(name + layers, r);
-                } else if (rowInfo->layerIndex == 0) {
-                    wxString lay = name + layers;
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    drawLabel(lay, r);
-                } else {
-                    dc.SetPen(*wxBLUE_PEN);
-                    wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    drawLabel(lay, r);
-                }
-            } else {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                dc.SetPen(*wxBLUE_PEN);
-                wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                if (!rowInfo->layerName.empty()) {
-                    lay += rowInfo->layerName;
-                }
-                drawLabel(lay, r);
-            }
             dc.SetPen(penOutline);
-            dc.SetBrush(brush2);
-        } else {
-            // Draw label
-            auto name = rowInfo->element->GetName();
-            if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
-                // find the parent row so we can work out its type
-                int toprow = mSequenceElements->GetFirstVisibleModelRow();
-                int parent = toprow + rowInfo->RowNumber;
-                bool done = false;
-                while (!done && parent >= 0) {
-                    auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
-                    if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
-                        done = true;
-                    } else {
-                        parent--;
-                    }
-                }
-
-                if (done) {
-                    Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
-                    if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                        name = rowInfo->element->GetFullName();
-                    }
-                }
-            }
-            wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-            wxString lay = name + layers;
-            if (!rowInfo->layerName.empty()) {
-                lay += rowInfo->layerName;
-            }
-            drawLabel(lay, r);
         }
+
+        wxString label = GetRowLabel(rowInfo);
+        wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
+        if (HasRowIcon(rowInfo, m)) {
+            r.width -= ICON_SPACE;
+            label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
+        }
+        dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
 
         // Live collaboration: a row only one participant may edit, in their
         // colour, with their name.
