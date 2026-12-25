@@ -1211,7 +1211,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu1->Append(MenuItem_RemapCustom);
     Menu_GenerateAIImage = new wxMenuItem(Menu1, ID_MENUITEM_GenerateAIImage, _("Generate AI Image"), _("Create images using AI - if configured."), wxITEM_NORMAL);
     Menu1->Append(Menu_GenerateAIImage);
-    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phenomes from data"), wxITEM_NORMAL);
+    MenuItem_GenerateLyrics = new wxMenuItem(Menu1, ID_MNU_GENERATELYRICS, _("Generate &Lyrics From Data"), _("Generate lyric phonemes from data"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateLyrics);
     MenuItem_GenerateMovingHeadSong = new wxMenuItem(Menu1, ID_MNU_GENERATEMOVINGHEADSONG, _("Generate &Moving Head Effects"), _("Add moving head effects driven by bars and sections timing tracks"), wxITEM_NORMAL);
     Menu1->Append(MenuItem_GenerateMovingHeadSong);
@@ -2359,7 +2359,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     SetAudioControls();
 
-    UpdateSaveToolTips();
+    UpdateSaveCommands();
 
 #ifdef __WXOSX__
     revertToMenu = new wxMenu;
@@ -2414,9 +2414,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     VideoReader::SetHardwareRenderType(_hwVideoRenderer);
 #endif
 
-    MenuItem_File_Save->Enable(true);
-    MenuItem_File_Save->SetItemLabel("Save Setup\tCTRL-s");
-
     ReportLoadStatus(_("Finishing startup..."), 100);
     splash.Hide();
 
@@ -2434,6 +2431,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _postStartupTimer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { DoPostStartupCommands(); });
     _postStartupTimer.StartOnce(3000);
     wxIdleEvent::SetMode(wxIDLE_PROCESS_SPECIFIED);
+
+    // The sequence's change count moves in core code, without an event for it.
+    SetExtraStyle(GetExtraStyle() | wxWS_EX_PROCESS_IDLE);
+    Bind(wxEVT_IDLE, [this](wxIdleEvent& event) {
+        UpdateUnsavedMarks();
+        event.Skip();
+    });
 
     UpdateLayoutSave();
 
@@ -2872,7 +2876,7 @@ std::vector<std::string> xLightsFrame::ChooseFromList(
     for (const auto& ps : preSelected) {
         wxPreSelected.push_back(ps);
     }
-    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), prompt, wxOptions, wxPreSelected);
+    CheckboxSelectDialog dlg(const_cast<xLightsFrame*>(this), _("Select Items"), wxOptions, wxPreSelected, prompt);
     if (dlg.ShowModal() == wxID_OK) {
         wxArrayString selected = dlg.GetSelectedItems();
         std::vector<std::string> result;
@@ -3031,26 +3035,13 @@ void xLightsFrame::OnAbout(wxCommandEvent& event)
     ver += wxString::Format("\nGCC %d.%d.%d", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
 #endif
 #endif
-    AboutDialog dlg(this);
+    const wxIconBundle icons = wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON);
+    wxBitmap icon, icon2x;
+    icon.CopyFromIcon(icons.GetIcon(wxSize(64, 64)));
+    icon2x.CopyFromIcon(icons.GetIcon(wxSize(128, 128)));
 
-    dlg.IconBitmap->SetIcon(wxArtProvider::GetIconBundle("xlART_xLights_Icons", wxART_FRAME_ICON).GetIcon(wxSize(128, 128)));
-
-    dlg.VersionLabel->SetLabel(ver);
-    dlg.SetTitle(hdg);
-    dlg.LegalTextLabel->SetLabel(XLIGHTS_LICENSE);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    dlg.LegalTextLabel->Wrap(dlg.LegalTextLabel->GetClientSize().GetWidth() - 10);
-    dlg.MainSizer->Fit(&dlg);
-    dlg.MainSizer->SetSizeHints(&dlg);
-
-    if (IsFromAppStore()) {
-        dlg.EULAHyperlinkCtrl->SetLabel("End User License Agreement");
-        dlg.EULAHyperlinkCtrl->SetURL("http://kulplights.com/xlights/eula.html");
-        dlg.EULAHyperlinkCtrl->Show();
-    }
-
+    AboutDialog dlg(this, hdg, wxBitmapBundle::FromBitmaps(icon, icon2x), ver, XLIGHTS_LICENSE,
+                    IsFromAppStore() ? "http://kulplights.com/xlights/eula.html" : "");
     dlg.ShowModal();
 }
 
@@ -3310,8 +3301,6 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
         SetStatusText(_(""));
-        MenuItem_File_Save->Enable(!readOnlyMode);
-        MenuItem_File_Save->SetItemLabel("Save Layout\tCTRL-s");
         layoutPanel->RestoreFloatingPanes();
         if (IsControllerListVisible()) {
             RefreshControllerStatusNow();
@@ -3324,12 +3313,10 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
             _effectPresetsInitialized = true;
         }
         EffectSettingsTimer.Start(50, wxTIMER_ONE_SHOT);
-        MenuItem_File_Save->SetItemLabel("Save Sequence\tCTRL-s");
-        MenuItem_File_Save->Enable(MenuItem_File_SaveAs_Sequence->IsEnabled());
     } else {
-        MenuItem_File_Save->SetItemLabel("Save");
         SetStatusText(_(""));
     }
+    UpdateSaveCommands();
     SetAudioControls();
 }
 
@@ -4508,15 +4495,55 @@ void xLightsFrame::SetRenderOnSave(bool b)
 {
     if (mRenderOnSave != b) {
         mRenderOnSave = b;
-        UpdateSaveToolTips();
+        UpdateSaveCommands();
     }
 }
 
-void xLightsFrame::UpdateSaveToolTips()
+// File > Save and the toolbar button both save the tab in front.
+void xLightsFrame::UpdateSaveCommands()
 {
-    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, mRenderOnSave ? _("Render All and Save") : _("Save"));
+    const bool layout = Notebook1->GetSelection() == LAYOUTTAB;
+    // Like Save As, a sequence can only be saved once it is completely open.
+    const bool enable = layout ? !readOnlyMode : MenuItem_File_SaveAs_Sequence->IsEnabled();
+
+    MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCTRL-s") : _("Save Sequence\tCTRL-s"));
+    MenuItem_File_Save->Enable(enable);
+
+#ifdef __WXOSX__
+    const wxString key = " (Cmd+S)";
+#else
+    const wxString key = " (Ctrl+S)";
+#endif
+    const wxString tip = layout ? _("Save Layout") : (mRenderOnSave ? _("Render All and Save Sequence") : _("Save Sequence"));
+    MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVE, tip + key);
     MainToolBar->SetToolShortHelp(ID_AUITOOLBAR_SAVEAS, mRenderOnSave ? _("Render All and Save As") : _("Save As"));
-    MainToolBar->Realize();
+    MainToolBar->EnableTool(ID_AUITOOLBAR_SAVE, enable);
+    MainToolBar->Refresh();
+}
+
+// Whether the sequence has unsaved changes that didn't come only from opening it or selecting effects.
+bool xLightsFrame::HasSequenceEdits() const
+{
+    const unsigned int count = _sequenceElements.GetChangeCount();
+    return count != mSavedChangeCount && count != _selectionChangeCount;
+}
+
+// Puts a dot before the name of a tab that has unsaved changes.
+void xLightsFrame::UpdateUnsavedMarks()
+{
+    auto mark = [this](size_t tab, const wxString& name, bool unsaved, bool& marked) {
+        if (unsaved == marked) {
+            return;
+        }
+        marked = unsaved;
+        Notebook1->SetPageText(tab, unsaved ? wxString(L"\u2022 ") + name : name);
+        Notebook1->SetPageToolTip(tab, unsaved ? _("Unsaved changes") : wxString());
+    };
+    mark(LAYOUTTAB, _("Layout"), HasUnsavedLayoutChanges(), _layoutMarkedUnsaved);
+    // Opening and batch rendering move the change count without an edit.
+    if (!IsSequenceBusy() && !_renderMode) {
+        mark(NEWSEQUENCER, _("Sequencer"), CurrentSeqXmlFile != nullptr && HasSequenceEdits(), _sequenceMarkedUnsaved);
+    }
 }
 
 void xLightsFrame::SetLowDefinitionRender(bool b)
@@ -8390,11 +8417,7 @@ void xLightsFrame::HandleReleaseList(const std::string& resp, bool canSkipUpdate
     if ((urlVersion != configver) && (urlVersion != xlights_version_string) && IsVersionOlder(urlVersion, xlights_version_string))
 #endif
     {
-        UpdaterDialog* dialog = new UpdaterDialog(this);
-
-        dialog->urlVersion = urlVersion;
-        dialog->downloadUrl = downloadURL;
-        dialog->StaticTextUpdateLabel->SetLabel("You are currently running xLights " + xlights_version_string + "\n" + "Whereas the current release is " + urlVersion);
+        UpdaterDialog* dialog = new UpdaterDialog(this, xlights_version_string, urlVersion, downloadURL);
         if (!allowIgnore) {
             dialog->DisableIgnore();
         }
@@ -10012,11 +10035,13 @@ void xLightsFrame::OnMenuItem_TODSelected(wxCommandEvent& event)
     _startupTipReady = false;
 #ifdef __WXMSW__
     if (!_tod.DoTipOfDay(true)) {
+        _tod.ShowNoTip();
+    }
 #else
     if (!_tod->DoTipOfDay(true)) {
-#endif
-        wxBell();
+        _tod->ShowNoTip();
     }
+#endif
 }
 
 void xLightsFrame::OnMenuItem_RemapCustomSelected(wxCommandEvent& event)
@@ -10320,6 +10345,7 @@ void xLightsFrame::UpdateReadOnlyState()
     } else {
         layoutPanel->ButtonSavePreview->UnsetToolTip();
     }
+    UpdateSaveCommands();
 }
 
 void xLightsFrame::OnLayoutLockChanged()

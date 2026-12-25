@@ -10,11 +10,9 @@
 
 #include "MultiControllerUploadDialog.h"
 
-//(*InternalHeaders(MultiControllerUploadDialog)
+#include <wx/display.h>
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
-
 #include <wx/listbase.h>
 #include <wx/bitmap.h>
 #include <wx/bmpbndl.h>
@@ -62,14 +60,6 @@ wxBitmapBundle CreateUploadResultBitmapBundle(const wxColour& color, bool checkm
 
 } // namespace
 
-//(*IdInit(MultiControllerUploadDialog)
-const long MultiControllerUploadDialog::ID_STATICTEXT1 = wxNewId();
-const long MultiControllerUploadDialog::ID_LISTCTRL_CONTROLLERS = wxNewId();
-const long MultiControllerUploadDialog::ID_BUTTON1 = wxNewId();
-const long MultiControllerUploadDialog::ID_BUTTON2 = wxNewId();
-const long MultiControllerUploadDialog::ID_TEXTCTRL1 = wxNewId();
-//*)
-
 const long MultiControllerUploadDialog::ID_MCU_SELECTALL = wxNewId();
 const long MultiControllerUploadDialog::ID_MCU_SELECTNONE = wxNewId();
 const long MultiControllerUploadDialog::ID_MCU_SELECTACTIVE = wxNewId();
@@ -79,62 +69,57 @@ const long MultiControllerUploadDialog::ID_MCU_CHECKSELECTED = wxNewId();
 const long MultiControllerUploadDialog::ID_MCU_UNCHECKSELECTED = wxNewId();
 const long MultiControllerUploadDialog::ID_MCU_INVERTSELECTION = wxNewId();
 
-BEGIN_EVENT_TABLE(MultiControllerUploadDialog, wxDialog)
-	//(*EventTable(MultiControllerUploadDialog)
-	//*)
-END_EVENT_TABLE()
-
-
-MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size)
+MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size) :
+    wxDialog(parent, id, _("Upload to Controllers"), pos, size, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 {
     _frame = (xLightsFrame*)parent;
 
-    //(*Initialize(MultiControllerUploadDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer4;
-
-    Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX, _T("id"));
-    SetClientSize(wxDefaultSize);
-    Move(wxDefaultPosition);
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(1);
-    StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Select all the controllers you want to upload to."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer1->Add(StaticText1, 1, wxALL|wxEXPAND, 5);
-    ListCtrl_Controllers = new wxListCtrl(this, ID_LISTCTRL_CONTROLLERS, wxDefaultPosition, wxDefaultSize, wxLC_REPORT|wxLC_NO_HEADER|wxVSCROLL, wxDefaultValidator, _T("ID_LISTCTRL_CONTROLLERS"));
-    FlexGridSizer1->Add(ListCtrl_Controllers, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer4 = new wxFlexGridSizer(0, 3, 0, 0);
-    Button_Upload = new wxButton(this, ID_BUTTON1, _("Upload"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer4->Add(Button_Upload, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Cancel = new wxButton(this, ID_BUTTON2, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer4->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    TextCtrl_Log = new wxTextCtrl(this, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxSize(0,300), wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-    FlexGridSizer1->Add(TextCtrl_Log, 1, wxALL|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
-
-    Connect(ID_LISTCTRL_CONTROLLERS,wxEVT_LIST_ITEM_CHECKED,(wxObjectEventFunction)&MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked);
-    Connect(ID_LISTCTRL_CONTROLLERS,wxEVT_LIST_ITEM_UNCHECKED,(wxObjectEventFunction)&MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked);
-    Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&MultiControllerUploadDialog::OnButton_UploadClick);
-    Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&MultiControllerUploadDialog::OnButton_CancelClick);
-    //*)
-
-    Connect(ID_LISTCTRL_CONTROLLERS, wxEVT_CONTEXT_MENU, (wxObjectEventFunction)&MultiControllerUploadDialog::OnListRClick);
-
-    auto* headerRow = new wxBoxSizer(wxHORIZONTAL);
-    _selectAllCB = new wxCheckBox(this, wxID_ANY, _("Select All"), wxDefaultPosition, wxDefaultSize, wxCHK_3STATE);
+    StaticText1 = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    _selectAllCB = new wxCheckBox(this, wxID_ANY, _("Select all"), wxDefaultPosition, wxDefaultSize, wxCHK_3STATE);
     _selectAllCB->SetToolTip(_("Select / clear all controllers shown in the list"));
-    headerRow->Add(_selectAllCB, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
-    headerRow->Add(new wxStaticText(this, wxID_ANY, _("Filter:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    auto* filterLabel = new wxStaticText(this, wxID_ANY, _("Filter"));
     _filterCtrl = new wxSearchCtrl(this, wxID_ANY);
     _filterCtrl->ShowCancelButton(true);
     _filterCtrl->SetDescriptiveText(_("name, IP or description"));
+    ListCtrl_Controllers = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLC_REPORT | wxLC_NO_HEADER);
+    ListCtrl_Controllers->SetMinSize(FromDIP(wxSize(400, 140)));
+    TextCtrl_Log = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+    TextCtrl_Log->SetMinSize(FromDIP(wxSize(400, 100)));
+    _selectButton = new wxButton(this, wxID_ANY, _("Select..."));
+    _selectButton->SetToolTip(_("Select controllers by what they have in common"));
+    Button_Upload = new wxButton(this, wxID_ANY, _("Upload"));
+    Button_Cancel = new wxButton(this, wxID_CLOSE, _("Close"));
+
+    auto* headerRow = new wxBoxSizer(wxHORIZONTAL);
+    headerRow->Add(_selectAllCB, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    headerRow->Add(filterLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
     headerRow->Add(_filterCtrl, 1, wxALIGN_CENTER_VERTICAL);
-    FlexGridSizer1->Insert(1, headerRow, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);
-    FlexGridSizer1->RemoveGrowableRow(1);
-    FlexGridSizer1->AddGrowableRow(2);
+
+    auto* stdButtons = new wxStdDialogButtonSizer();
+    stdButtons->SetAffirmativeButton(Button_Upload);
+    stdButtons->SetCancelButton(Button_Cancel);
+    stdButtons->Realize();
+    auto* buttonRow = new wxBoxSizer(wxHORIZONTAL);
+    buttonRow->Add(_selectButton, 0, wxALIGN_CENTER_VERTICAL);
+    buttonRow->AddStretchSpacer();
+    buttonRow->Add(stdButtons, 0, wxALIGN_CENTER_VERTICAL);
+
+    auto* topSizer = new wxBoxSizer(wxVERTICAL);
+    topSizer->Add(StaticText1, 0, wxALL | wxEXPAND, FromDIP(10));
+    topSizer->Add(headerRow, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, FromDIP(10));
+    topSizer->Add(ListCtrl_Controllers, 3, wxLEFT | wxRIGHT | wxEXPAND, FromDIP(10));
+    topSizer->Add(TextCtrl_Log, 2, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, FromDIP(10));
+    topSizer->Add(buttonRow, 0, wxALL | wxEXPAND, FromDIP(10));
+    SetSizer(topSizer);
+    Button_Upload->SetDefault();
+    SetEscapeId(wxID_CLOSE); // also what the close box presses
+
+    ListCtrl_Controllers->Bind(wxEVT_LIST_ITEM_CHECKED, &MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked, this);
+    ListCtrl_Controllers->Bind(wxEVT_LIST_ITEM_UNCHECKED, &MultiControllerUploadDialog::OnListCtrl_ControllersItemChecked, this);
+    ListCtrl_Controllers->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) { ShowSelectMenu(); });
+    _selectButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowSelectMenu(_selectButton->GetPosition() + wxPoint(0, _selectButton->GetSize().y)); });
+    Button_Upload->Bind(wxEVT_BUTTON, &MultiControllerUploadDialog::OnButton_UploadClick, this);
+    Button_Cancel->Bind(wxEVT_BUTTON, &MultiControllerUploadDialog::OnButton_CancelClick, this);
 
     _selectAllCB->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         const bool check = _selectAllCB->Get3StateValue() != wxCHK_UNCHECKED;
@@ -146,6 +131,10 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     _filterTimer.SetOwner(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) { RebuildList(); }, _filterTimer.GetId());
     _filterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { _filterTimer.StartOnce(200); });
+    _filterCtrl->Bind(wxEVT_SEARCH, [this](wxCommandEvent&) {
+        _filterTimer.Stop();
+        RebuildList();
+    });
     _filterCtrl->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, [this](wxCommandEvent&) {
         _filterCtrl->ChangeValue(wxEmptyString);
         _filterTimer.Stop();
@@ -160,7 +149,7 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     auto stretchNameColumn = [this, RESULT_COLUMN_WIDTH]() {
         if (ListCtrl_Controllers == nullptr) return;
         int w = ListCtrl_Controllers->GetClientSize().GetWidth() - RESULT_COLUMN_WIDTH;
-        if (w > 100) {
+        if (w > FromDIP(100)) {
             ListCtrl_Controllers->SetColumnWidth(0, w);
         }
     };
@@ -193,12 +182,14 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
                 // GetFPPProxy() here instead triggers a synchronous DNS lookup per controller
                 // (uncached on failure, ~5s timeout each) just to build a display label.
                 auto fppProxy = eth->GetControllerFPPProxy();
-                wxString label;
+                wxString label = eth->GetIP();
                 if (!fppProxy.empty()) {
-                    label = eth->GetIP() + " (via FPP " + fppProxy + ") " + eth->GetDescription() + " " + eth->GetName();
-                } else {
-                    label = eth->GetIP() + " " + eth->GetDescription() + " " + eth->GetName();
+                    label += " (via FPP " + fppProxy + ")";
                 }
+                if (!eth->GetDescription().empty()) {
+                    label += " " + eth->GetDescription();
+                }
+                label += " " + eth->GetName();
                 _labels.push_back(label);
             }
         }
@@ -212,21 +203,29 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
     Bind(wxEVT_TIMER, [this](wxTimerEvent& WXUNUSED(evt)) { RefreshPingIcons(); }, _pingRefreshTimer.GetId());
     _pingRefreshTimer.Start(1000);
 
-    Fit();
-    wxPoint loc;
+    // The smallest size has room for the log, which stays hidden until there is something in it.
+    GetSizer()->SetSizeHints(this);
+    TextCtrl_Log->Hide();
+
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsMultiControllerUploadPos", sz, loc);
     if (loc.x != -1) {
         SetPosition(loc);
         SetSize(sz);
+    } else {
+        wxSize initial = FromDIP(wxSize(640, 520));
+        initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(initial);
+        CentreOnParent();
     }
+    Layout();
     ValidateWindow();
+    ListCtrl_Controllers->SetFocus();
 }
 
 MultiControllerUploadDialog::~MultiControllerUploadDialog()
 {
-	//(*Destroy(MultiControllerUploadDialog)
-	//*)
     _pingRefreshTimer.Stop();
     _filterTimer.Stop();
     SaveWindowPosition("xLightsMultiControllerUploadPos", this);
@@ -267,6 +266,12 @@ void MultiControllerUploadDialog::RebuildList()
     }
     ListCtrl_Controllers->Thaw();
     _rebuilding = false;
+    if (_controllers.empty()) {
+        StaticText1->SetLabel(_("There is no controller to upload to. Set the vendor and model of your controllers on the Controllers tab first."));
+        StaticText1->Wrap(FromDIP(420));
+    } else {
+        StaticText1->SetLabel(_("Select all the controllers you want to upload to."));
+    }
     RefreshPingIcons();
     ValidateWindow();
 }
@@ -323,6 +328,7 @@ void MultiControllerUploadDialog::RefreshPingIcons()
 
 void MultiControllerUploadDialog::OnButton_UploadClick(wxCommandEvent& event)
 {
+    SaveChecked(); // the window can be closed while the upload runs
     SetCursor(wxCURSOR_WAIT);
 
     ListCtrl_Controllers->Disable();
@@ -330,6 +336,10 @@ void MultiControllerUploadDialog::OnButton_UploadClick(wxCommandEvent& event)
     Button_Cancel->Disable();
     _filterCtrl->Disable();
     _selectAllCB->Disable();
+    _selectButton->Disable();
+    const wxString instruction = StaticText1->GetLabel();
+    StaticText1->SetLabel(_("Uploading. Hold Escape to stop after the current controller."));
+    ShowLog();
 
     // ensure all start channels etc are up to date
     _frame->RecalcModels();
@@ -365,11 +375,20 @@ void MultiControllerUploadDialog::OnButton_UploadClick(wxCommandEvent& event)
         }
     }
 
+    // The Escape that stopped the upload must not go on to close the window.
+    while (wxGetKeyState(WXK_ESCAPE)) {
+        wxMilliSleep(20);
+    }
+    wxSafeYield(this);
+
+    StaticText1->SetLabel(instruction);
     ListCtrl_Controllers->Enable();
     Button_Upload->Enable();
     Button_Cancel->Enable();
     _filterCtrl->Enable();
+    _selectButton->Enable();
     UpdateSelectAll();
+    Button_Cancel->SetFocus();
     SetCursor(wxCURSOR_ARROW);
 }
 
@@ -418,7 +437,16 @@ void MultiControllerUploadDialog::ValidateWindow()
     UpdateSelectAll();
 }
 
-void MultiControllerUploadDialog::OnListRClick(wxContextMenuEvent& event)
+void MultiControllerUploadDialog::ShowLog()
+{
+    if (!TextCtrl_Log->IsShown()) {
+        TextCtrl_Log->Show();
+        Layout();
+    }
+    Update();
+}
+
+void MultiControllerUploadDialog::ShowSelectMenu(const wxPoint& pos)
 {
     wxMenu mnu;
     if (ListCtrl_Controllers->GetSelectedItemCount() > 0) {
@@ -455,7 +483,7 @@ void MultiControllerUploadDialog::OnListRClick(wxContextMenuEvent& event)
     }
 
     mnu.Connect(wxEVT_MENU, (wxObjectEventFunction)&MultiControllerUploadDialog::OnPopup, nullptr, this);
-    PopupMenu(&mnu);
+    PopupMenu(&mnu, pos);
 }
 
 void MultiControllerUploadDialog::OnPopup(wxCommandEvent& event)

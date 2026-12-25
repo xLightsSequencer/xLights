@@ -57,40 +57,19 @@ jobs:
 
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_REMOTE_ONLY: "true"
 
     steps:
     - uses: actions/checkout@v4
       with:
           submodules: 'true'
 
-    # Restore and save are separate steps so pull requests only read master's
-    # cache: a pull request's cache is visible only to that pull request, so
-    # saving one per run just evicts master's from the repository's quota.
-    - name: Restore ccache
-      id: ccache
-      uses: actions/cache/restore@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-ubuntu-${{ github.sha }}
-        restore-keys: |
-          ccache-ubuntu-
-
-    - name: Configure ccache
-      run: |
-        ccache --max-size=2G
-        ccache --set-config=compression=true
-        ccache --zero-stats
-
+    # Objects come from a shared ccache server. Pull requests from forks don't get
+    # the secret, so they read the same objects through its public read-only URL.
     - name: Make
-      id: build
+      env:
+        CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL || 'http://kulplights.com/ccache|layout=flat|read-only=true|connect-timeout=1000|operation-timeout=15000' }}
       run: PATH=/usr/lib/ccache:$PATH make -j $(nproc)
 
     - name: ccache stats
-      run: ccache --show-stats
-
-    - name: Save ccache
-      if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name != 'pull_request' && steps.ccache.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v4
-      with:
-        path: ${{ github.workspace }}/.ccache
-        key: ccache-ubuntu-${{ github.sha }}
+      run: ccache --show-stats -v

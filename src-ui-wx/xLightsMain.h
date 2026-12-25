@@ -251,7 +251,7 @@ wxDECLARE_EVENT(EVT_TIPOFDAY_READY, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SET_EFFECT_DURATION, wxCommandEvent);
 
 static const wxString xlights_base_name       = "xLights";
-static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled)|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
+static const wxString strSupportedFileTypes = "LOR Music Sequences (*.lms)|*.lms|LOR Animation Sequences (*.las)|*.las|HLS hlsIdata Sequences(*.hlsIdata)|*.hlsIdata|Vixen Sequences (*.vix)|*.vix|Glediator Record File (*.gled)|*.gled|Lynx Conductor Sequences (*.seq)|*.seq|xLights/FPP Sequences(*.fseq)|*.fseq|xLights Imports(*.iseq)|*.iseq";
 static const wxString strSequenceSaveAsFileTypes = "xLights Sequences(*.xsq)|*.xsq|Old xLights Sequences(*.xml)|*.xml";
 
 #define PRESET_MODEL_NAME "PRESET_Matrix_XYZZY"
@@ -1294,6 +1294,14 @@ public:
     xlUnsavedFlag UnsavedNetworkChanges{ "Network Setup" };
     unsigned int mSavedChangeCount = 0;
     unsigned int mLastAutosaveCount = 0;
+    // The change count once the opening sequence was matched to the layout.
+    unsigned int _matchedChangeCount = 0;
+    // The change count after the last change nobody made: rows added while
+    // opening, or a write that came only from selecting an effect. Only for the
+    // dot on the tab: saving goes by mSavedChangeCount.
+    unsigned int _selectionChangeCount = 0;
+    bool _layoutMarkedUnsaved = false;
+    bool _sequenceMarkedUnsaved = false;
     wxDateTime starttime;
     ModelPreview* modelPreview = nullptr;
     EffectPanelManager effectPanelManager{&effectManager};
@@ -1396,6 +1404,9 @@ public:
 
     void CollectUserEmail();
     void UpdateLayoutSave();
+    bool HasUnsavedLayoutChanges() const { return UnsavedRgbEffectsChanges || UnsavedNetworkChanges || UnsavedPresetChanges; }
+    bool HasSequenceEdits() const;
+    void UpdateUnsavedMarks();
     void BuildToolbarsMenu();
     void ToggleToolbarPane(const wxString& paneName);
     void UpdateToolbarsMenu();
@@ -1574,7 +1585,7 @@ public:
 
     bool RenderOnSave() const { return mRenderOnSave; }
     void SetRenderOnSave(bool b);
-    void UpdateSaveToolTips();
+    void UpdateSaveCommands();
 
     bool SaveFseqOnSave() const { return mSaveFseqOnSave; }
     void SetSaveFseqOnSave(bool b);
@@ -2006,6 +2017,8 @@ public:
     // null) after _perspectives is rebuilt or an entry is removed.
     void RepointCurrentPerspective();
     wxString _defaultSequencerPerspective;
+    // Set once an arrangement was applied to the Sequencer tab for this show.
+    bool _sequencerArranged = false;
     bool RebuildControllerConfig(OutputManager* outputManager, ModelManager* modelManager);
 
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
@@ -2149,6 +2162,9 @@ private:
     std::string selectedEffectName;
     std::string selectedEffectString;
     std::string selectedEffectPalette;
+    // Settings and palette, if the panels changed them after the selection.
+    std::optional<std::pair<std::string, std::string>> _settledPanelText;
+    void NoteTextOfSettledPanels(Effect* effect);
     // Groups settings-panel edits of the selected effect into undo steps.
     EffectEditCoalescer _panelEditCoalescer;
     Effect *selectedEffect = nullptr;
@@ -2381,6 +2397,8 @@ private:
     void LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc);
     void DoLoadPerspective(Perspective* p);
     wxString SaveSequencerPerspective();
+    wxString DefaultSequencerPerspective() const;
+    void LoadDefaultSequencerPerspective();
     wxString BuildPerspectiveSettings();
     static void SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout);
     void RestoreLayoutPerspective();
