@@ -9,11 +9,12 @@
  **************************************************************/
 
 #include "LRCLIBSearchDialog.h"
+#include "TimingDialogLayout.h"
 #include "utils/CurlManager.h"
 #include "UtilFunctions.h"
 
+#include <wx/panel.h>
 #include <wx/uri.h>
-#include <wx/font.h>
 
 #include <nlohmann/json.hpp>
 #include <log.h>
@@ -24,16 +25,12 @@
 const long LRCLIBSearchDialog::ID_SEARCH_TEXT = wxNewId();
 const long LRCLIBSearchDialog::ID_SEARCH_BUTTON = wxNewId();
 const long LRCLIBSearchDialog::ID_RESULTS_LIST = wxNewId();
-const long LRCLIBSearchDialog::ID_OK_BUTTON = wxNewId();
-const long LRCLIBSearchDialog::ID_CANCEL_BUTTON = wxNewId();
 
 BEGIN_EVENT_TABLE(LRCLIBSearchDialog, wxDialog)
     EVT_BUTTON(LRCLIBSearchDialog::ID_SEARCH_BUTTON, LRCLIBSearchDialog::OnSearchClick)
     EVT_TEXT_ENTER(LRCLIBSearchDialog::ID_SEARCH_TEXT, LRCLIBSearchDialog::OnSearchTextEnter)
     EVT_LIST_ITEM_SELECTED(LRCLIBSearchDialog::ID_RESULTS_LIST, LRCLIBSearchDialog::OnResultSelected)
     EVT_LIST_ITEM_ACTIVATED(LRCLIBSearchDialog::ID_RESULTS_LIST, LRCLIBSearchDialog::OnResultActivated)
-    EVT_BUTTON(LRCLIBSearchDialog::ID_OK_BUTTON, LRCLIBSearchDialog::OnOKClick)
-    EVT_BUTTON(LRCLIBSearchDialog::ID_CANCEL_BUTTON, LRCLIBSearchDialog::OnCancelClick)
 END_EVENT_TABLE()
 
 // ParseLRC is implemented in src-core/lyrics/LRCParser.cpp; the header
@@ -66,64 +63,45 @@ LRCLIBSearchDialog::LRCLIBSearchDialog(wxWindow* parent, const wxString& songTit
                                        const wxString& artistName, bool autoSearch,
                                        wxWindowID id)
 {
-    Create(parent, id, "Search for Lyrics Online", wxDefaultPosition, wxSize(700, 550),
-           wxCAPTION | wxRESIZE_BORDER | wxMAXIMIZE_BOX | wxCLOSE_BOX, "LRCLIBSearchDialog");
+    Create(parent, id, _("Search for Lyrics Online"), wxDefaultPosition, wxDefaultSize,
+           wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX, "LRCLIBSearchDialog");
 
-    auto* mainSizer = new wxFlexGridSizer(0, 1, 0, 0);
-    mainSizer->AddGrowableCol(0);
-    mainSizer->AddGrowableRow(1);
-    mainSizer->AddGrowableRow(2);
-
-    // Search bar
+    auto* page = new wxPanel(this);
     auto* searchSizer = new wxBoxSizer(wxHORIZONTAL);
-    auto* searchLabel = new wxStaticText(this, wxID_ANY, "Search:");
-    searchSizer->Add(searchLabel, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-    m_searchText = new wxTextCtrl(this, ID_SEARCH_TEXT, wxEmptyString, wxDefaultPosition,
+    m_searchText = new wxTextCtrl(page, ID_SEARCH_TEXT, wxEmptyString, wxDefaultPosition,
                                   wxDefaultSize, wxTE_PROCESS_ENTER);
-    searchSizer->Add(m_searchText, 1, wxALL | wxEXPAND, 5);
-    m_searchButton = new wxButton(this, ID_SEARCH_BUTTON, "Search", wxDefaultPosition, wxDefaultSize);
-    searchSizer->Add(m_searchButton, 0, wxALL, 5);
-    mainSizer->Add(searchSizer, 0, wxEXPAND | wxALL, 5);
+    searchSizer->Add(m_searchText, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    m_searchButton = new wxButton(page, ID_SEARCH_BUTTON, _("Search"));
+    searchSizer->Add(m_searchButton, 0, wxALIGN_CENTER_VERTICAL);
 
-    // Results list
-    m_resultsList = new wxListCtrl(this, ID_RESULTS_LIST, wxDefaultPosition, wxSize(-1, 180),
+    m_statusText = new wxStaticText(page, wxID_ANY, _("Type the artist and the song title, then press Search."),
+                                    wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+
+    m_resultsList = new wxListCtrl(page, ID_RESULTS_LIST, wxDefaultPosition, wxDefaultSize,
                                    wxLC_REPORT | wxLC_SINGLE_SEL);
-    m_resultsList->InsertColumn(0, "Track", wxLIST_FORMAT_LEFT, 200);
-    m_resultsList->InsertColumn(1, "Artist", wxLIST_FORMAT_LEFT, 160);
-    m_resultsList->InsertColumn(2, "Album", wxLIST_FORMAT_LEFT, 150);
-    m_resultsList->InsertColumn(3, "Duration", wxLIST_FORMAT_RIGHT, 70);
-    m_resultsList->InsertColumn(4, "Synced", wxLIST_FORMAT_CENTER, 60);
-    mainSizer->Add(m_resultsList, 1, wxEXPAND | wxLEFT | wxRIGHT, 10);
+    m_resultsList->SetMinSize(FromDIP(wxSize(420, 90)));
+    m_resultsList->InsertColumn(0, _("Track"), wxLIST_FORMAT_LEFT, FromDIP(200));
+    m_resultsList->InsertColumn(1, _("Artist"), wxLIST_FORMAT_LEFT, FromDIP(150));
+    m_resultsList->InsertColumn(2, _("Album"), wxLIST_FORMAT_LEFT, FromDIP(160));
+    m_resultsList->InsertColumn(3, _("Duration"), wxLIST_FORMAT_RIGHT, FromDIP(70));
+    m_resultsList->InsertColumn(4, _("Synced"), wxLIST_FORMAT_CENTER, FromDIP(60));
 
-    // Preview
-    auto* previewLabel = new wxStaticText(this, wxID_ANY, "Preview:");
-    mainSizer->Add(previewLabel, 0, wxLEFT | wxRIGHT | wxTOP, 10);
-    m_previewText = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(-1, 120),
+    m_previewText = new wxTextCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize,
                                    wxTE_MULTILINE | wxTE_READONLY | wxTE_DONTWRAP);
-    wxFont monoFont(10, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-    m_previewText->SetFont(monoFont);
-    mainSizer->Add(m_previewText, 1, wxEXPAND | wxLEFT | wxRIGHT, 10);
+    m_previewText->SetMinSize(FromDIP(wxSize(420, 70)));
+    m_previewText->SetHint(_("Select a result to see its lyrics."));
 
-    // Status + caution
-    m_statusText = new wxStaticText(this, wxID_ANY, "Enter a search query to find lyrics.");
-    mainSizer->Add(m_statusText, 0, wxLEFT | wxRIGHT | wxTOP, 10);
-    auto* cautionText = new wxStaticText(this, wxID_ANY,
-        "Caution: All timings/labels on this track will be replaced.");
-    wxFont cautionFont(10, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
-    cautionText->SetFont(cautionFont);
-    mainSizer->Add(cautionText, 0, wxLEFT | wxRIGHT, 10);
-
-    // Buttons
-    auto* buttonSizer = new wxBoxSizer(wxHORIZONTAL);
-    buttonSizer->AddStretchSpacer();
-    m_okButton = new wxButton(this, ID_OK_BUTTON, "OK");
-    m_cancelButton = new wxButton(this, ID_CANCEL_BUTTON, "Cancel");
-    buttonSizer->Add(m_okButton, 0, wxALL, 5);
-    buttonSizer->Add(m_cancelButton, 0, wxALL, 5);
-    mainSizer->Add(buttonSizer, 0, wxEXPAND | wxALL, 5);
-
-    SetSizer(mainSizer);
-    SetEscapeId(ID_CANCEL_BUTTON);
+    PreferencesLayout layout(page);
+    layout.AddWide(searchSizer);
+    layout.AddWide(m_statusText);
+    layout.AddWide(m_resultsList, true);
+    layout.AddHeading(_("Preview"));
+    layout.AddWide(m_previewText, true);
+    layout.AddWide(TimingDialogLayout::NewHelpText(page, _("Synced lyrics bring the time of each line. Other lyrics are spread evenly over the sequence.\n"
+                                                           "The lyrics replace everything on this timing track."), 520));
+    layout.Finish();
+    m_okButton = TimingDialogLayout::AddButtons(this, page, _("Use Lyrics"));
+    TimingDialogLayout::SetOpeningSize(this, 700, 560);
 
     // Pre-populate search field
     wxString query;
@@ -146,6 +124,7 @@ LRCLIBSearchDialog::LRCLIBSearchDialog(wxWindow* parent, const wxString& songTit
             if (!m_results[i].syncedLyrics.empty()) {
                 m_resultsList->SetItemState(i, wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                             wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
+                m_resultsList->SetFocus();
                 m_selectedIndex = i;
                 UpdatePreview();
                 ValidateWindow();
@@ -210,21 +189,11 @@ void LRCLIBSearchDialog::OnResultActivated(wxListEvent& event)
     }
 }
 
-void LRCLIBSearchDialog::OnOKClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void LRCLIBSearchDialog::OnCancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
 void LRCLIBSearchDialog::DoSearch()
 {
     wxString query = m_searchText->GetValue().Trim().Trim(false);
     if (query.IsEmpty()) {
-        m_statusText->SetLabel("Please enter a search query.");
+        m_statusText->SetLabel(_("Type the artist and the song title, then press Search."));
         return;
     }
 
@@ -248,7 +217,7 @@ void LRCLIBSearchDialog::DoSearch()
 
     if (response.empty()) {
         spdlog::warn("LRCLIB search returned empty response (HTTP {})", responseCode);
-        m_statusText->SetLabel("No results found or network error.");
+        m_statusText->SetLabel(_("Could not reach lrclib.net. Check the internet connection and try again."));
         ValidateWindow();
         return;
     }
@@ -304,8 +273,12 @@ void LRCLIBSearchDialog::DoSearch()
             m_resultsList->SetItem(idx, 4, m_results[i].syncedLyrics.empty() ? "No" : "Yes");
         }
 
-        m_statusText->SetLabel(wxString::Format("%zu results found (%d with synced lyrics).",
-                                                m_results.size(), syncedCount));
+        if (m_results.empty()) {
+            m_statusText->SetLabel(_("No lyrics found. Try only the song title."));
+        } else {
+            m_statusText->SetLabel(wxString::Format("%zu results found (%d with synced lyrics).",
+                                                    m_results.size(), syncedCount));
+        }
     } catch (std::exception& e) {
         spdlog::error("LRCLIB JSON parse error: {}", e.what());
         m_statusText->SetLabel("Error parsing search results.");

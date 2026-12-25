@@ -10,13 +10,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(TipOfTheDayDialog)
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
 #include <wx/html/htmlwin.h>
-#include <wx/sizer.h>
-//*)
 
 #include <memory>
 #include <pugixml.hpp>
@@ -41,23 +38,25 @@ class TipOfTheDayDialog: public wxDialog
     enum class TipResult { None, Shown, LoadFailed };
     TipResult GetTODAtLevel(pugi::xml_document& doc, TODTracker& tracker, const std::string& level, bool force);
     std::string todFileLocation;
+    enum class NoTipReason { Downloading, Unavailable, AllSeen };
+    NoTipReason _noTipReason = NoTipReason::Downloading;
+    bool _downloadEnded = false;
     
 	public:
 
-		TipOfTheDayDialog(const std::string& url = "", wxWindow* parent = nullptr, wxWindowID id = wxID_ANY, const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize);
+		TipOfTheDayDialog(const std::string& url = "", wxWindow* parent = nullptr);
 		virtual ~TipOfTheDayDialog();
-        void SetTODXMLFile(const std::string &f) { todFileLocation = f; }
+        void SetTODXMLFile(const std::string &f) { todFileLocation = f; _downloadEnded = true; }
         bool DoTipOfDay(bool force);
+        // Says why DoTipOfDay had nothing to show.
+        void ShowNoTip();
         void PrepTipOfDay(wxWindow* notify);
         void ClearVisited();
 
-		//(*Declarations(TipOfTheDayDialog)
 		wxButton* Button_Next;
 		wxButton* CloseButton;
 		wxCheckBox* ShowTipsCheckbox;
-		wxFlexGridSizer* FlexGridSizer1;
 		xlCachedHtmlWindow* HtmlWindow1;
-		//*)
 
     
 #ifdef USE_WEBVIEW_FOR_TOD
@@ -66,24 +65,12 @@ class TipOfTheDayDialog: public wxDialog
 
 	protected:
 
-		//(*Identifiers(TipOfTheDayDialog)
-		static const long ID_HTMLWINDOW1;
-		static const long ID_ShowTips_CHECKBOX;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
-
 		bool IsLevelGreaterOrEqualTo(const std::string& act, const std::string& min);
         std::string BuildURL(const std::string& url) const;
         bool LoadURL(const std::string& url);
 
 	private:
 
-		//(*Handlers(TipOfTheDayDialog)
 		void OnButton_NextClick(wxCommandEvent& event);
-		void OnCloseButtonClick(wxCommandEvent& event);
 		void OnShowTipsCheckboxClick(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
 };

@@ -107,7 +107,7 @@
 							<shorthelp>First Frame</shorthelp>
 							<handler function="OnAuiToolBarFirstFrameClick" entry="EVT_TOOL" />
 						</object>
-						<label>Item label</label>
+						<label>First Frame</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBAR_LAST_FRAME" variable="AuiToolBarLastFrame" member="yes">
@@ -115,7 +115,7 @@
 							<shorthelp>Last Frame</shorthelp>
 							<handler function="OnAuiToolBarLastFrameClick" entry="EVT_TOOL" />
 						</object>
-						<label>Item label</label>
+						<label>Last Frame</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBAR_REPLAY_SECTION" variable="AuiToolBarItemReplaySection" member="yes">
@@ -123,7 +123,7 @@
 							<shorthelp>Replay Section</shorthelp>
 							<handler function="OnAuiToolBarItemReplaySectionClick" entry="EVT_TOOL" />
 						</object>
-						<label>Item label</label>
+						<label>Replay Section</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_CHECKBOX_LIGHT_OUTPUT" variable="CheckBoxLightOutput" member="yes">
@@ -176,6 +176,7 @@
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM7" variable="AuiToolBarLayerSettings" member="yes">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_LAYERS&quot;)' />
 							<shorthelp>Layer Settings</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideBufferSettingsWindow" entry="EVT_TOOL" />
 						</object>
 						<label>Layer Settings</label>
@@ -184,6 +185,7 @@
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM3" variable="AuiToolBarLayers" member="yes">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_LAYERS2&quot;)' />
 							<shorthelp>Layer Blending</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideLayerBlendingWindow" entry="EVT_TOOL" />
 						</object>
 						<label>Layer Blending</label>
@@ -192,6 +194,7 @@
 						<object class="wxAuiToolBarItem" name="ID_TOGGLE_MODEL_PREVIEW" variable="AuiToolBarButtonModelPreview" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_MODEL_PREVIEW&quot;)' />
 							<shorthelp>Model Preview</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideModelPreview" entry="EVT_TOOL" />
 						</object>
 						<label>Model Preview</label>
@@ -200,6 +203,7 @@
 						<object class="wxAuiToolBarItem" name="ID_TOGGLE_HOUSE_PREVIEW" variable="AuiToolBarButtonHousePreview" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_HOUSE_PREVIEW&quot;)' />
 							<shorthelp>House Preview</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideHousePreview" entry="EVT_TOOL" />
 						</object>
 						<label>House Preview</label>
@@ -208,14 +212,16 @@
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM6" variable="AuiToolBarItemModels" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_SEQUENCE_ELEMENTS&quot;)' />
 							<shorthelp>Display Elements</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideDisplayElementsWindow" entry="EVT_TOOL" />
 						</object>
-						<label>Models</label>
+						<label>Display Elements</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM8" variable="AuiToolBarItemEffects" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_EFFECTS&quot;)' />
 							<shorthelp>Effect Dropper</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="OnAuiToolBarItemShowHideEffects" entry="EVT_TOOL" />
 						</object>
 						<label>Effect Dropper</label>
@@ -224,14 +230,16 @@
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM9" variable="AuiToolBarItemEffectsAsst" member="no">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_EFFECTASSISTANT&quot;)' />
 							<shorthelp>Effect Assist</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideEffectAssistWindow" entry="EVT_TOOL" />
 						</object>
 						<label>Effect Assist</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM10" variable="AuiToolBarItemSelectEffects" member="no">
-							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_EFFECTASSISTANT&quot;)' />
+							<bitmap code='GetToolbarBitmapBundle(&quot;xlART_SELECTEFFECTS&quot;)' />
 							<shorthelp>Select Effects</shorthelp>
+							<itemkind>Check</itemkind>
 							<handler function="ShowHideSelectEffectsWindow" entry="EVT_TOOL" />
 						</object>
 						<label>Select Effects</label>
@@ -299,10 +307,11 @@
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM_ACDISABLED" variable="AC_Disable" member="yes">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlAC_DISABLED&quot;)' />
+							<shorthelp>AC mode: show the tools that draw On, Off, Shimmer, Twinkle and Ramp effects for AC lights</shorthelp>
 							<itemkind>Check</itemkind>
 							<handler function="OnAC_DisableClick" entry="EVT_TOOL" />
 						</object>
-						<label>Disable</label>
+						<label>AC mode</label>
 					</object>
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarSeparator" />
@@ -329,7 +338,7 @@
 					<object class="AuiToolBarItem">
 						<object class="wxAuiToolBarItem" name="ID_AUITOOLBARITEM_ACON" variable="AC_On" member="yes">
 							<bitmap code='GetToolbarBitmapBundle(&quot;xlAC_ON&quot;)' />
-							<shorthelp>On - O</shorthelp>
+							<shorthelp>On - N</shorthelp>
 							<itemkind>Check</itemkind>
 							<handler function="OnAC_OnClick" entry="EVT_TOOL" />
 						</object>
@@ -413,6 +422,7 @@
 								<item>100</item>
 							</content>
 							<selection>0</selection>
+							<tooltip>Intensity in percent. For a ramp, one of its two levels; for Ramp Up/Down, the level at both ends</tooltip>
 							<pos>276,12</pos>
 							<handler function="OnChoiceParm1Select" entry="EVT_CHOICE" />
 						</object>
@@ -438,6 +448,7 @@
 								<item>100</item>
 							</content>
 							<selection>14</selection>
+							<tooltip>The other level of a ramp in percent. For Ramp Up/Down, the level in the middle</tooltip>
 							<pos>476,11</pos>
 							<handler function="OnChoiceParm2Select" entry="EVT_CHOICE" />
 						</object>
@@ -1021,7 +1032,7 @@
 				</object>
 				<object class="wxMenuItem" name="ID_MNU_GENERATELYRICS" variable="MenuItem_GenerateLyrics" member="yes">
 					<label>Generate &amp;Lyrics From Data</label>
-					<help>Generate lyric phenomes from data</help>
+					<help>Generate lyric phonemes from data</help>
 					<handler function="OnMenuItem_GenerateLyricsSelected" entry="EVT_MENU" />
 				</object>
 				<object class="wxMenuItem" name="ID_MNU_GENERATEMOVINGHEADSONG" variable="MenuItem_GenerateMovingHeadSong" member="yes">

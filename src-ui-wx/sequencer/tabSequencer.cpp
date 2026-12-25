@@ -18,7 +18,10 @@
 #include <thread>
 
 #include <wx/progdlg.h>
+#include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/choicdlg.h>
+#include <wx/radiobut.h>
 #include <wx/utils.h>
 #include <wx/tokenzr.h>
 #include <wx/clipbrd.h>
@@ -253,8 +256,9 @@ void xLightsFrame::CreateSequencer()
     m_mgr->Update();
 
     // Snapshot the arrangement the AddPane calls above just built, before any
-    // saved perspective touches it.  This is what "Reset to Defaults" restores,
-    // so it can never drift out of step with the panes actually created here.
+    // saved perspective touches it.  This is what "Reset to Defaults" restores
+    // (with the sizes from DefaultSequencerPerspective), so it can never drift
+    // out of step with the panes actually created here.
     _defaultSequencerPerspective = m_mgr->SavePerspective();
     for (const auto& pane : m_mgr->GetAllPanes()) {
         _sequencerPaneTitles[pane.name] = pane.caption;
@@ -268,6 +272,37 @@ void xLightsFrame::CreateSequencer()
 #ifdef __XLIGHTS_HAS_TOUCHBARS__
     mainSequencer->SetupTouchBar(effectManager, colorPanel->SetupTouchBar(mainSequencer->touchBarSupport));
 #endif
+}
+
+static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+{
+    const wxString key = wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row);
+    const size_t start = perspective.find(key);
+    if (start == wxString::npos) return;
+    const size_t value = start + key.length();
+    perspective.replace(value, perspective.find('|', value) - value, wxString::Format("%d", size));
+}
+
+wxString xLightsFrame::DefaultSequencerPerspective() const
+{
+    // The snapshot was taken before the window got its saved or maximized size,
+    // and wxAUI keeps the dock sizes it worked out then, limited to a share of
+    // that small window.  So work out these two from the window as it is now.
+    const wxSize window = GetClientSize();
+    wxString perspective = _defaultSequencerPerspective;
+    // Color, Layer Blending and Layer Settings
+    ReplaceDockSize(perspective, wxAUI_DOCK_TOP, 0, 0, std::clamp(window.y * 18 / 100, FromDIP(110), FromDIP(200)));
+    // Effect Settings
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, std::clamp(window.x * 27 / 100, FromDIP(200), FromDIP(360)));
+    return perspective;
+}
+
+void xLightsFrame::LoadDefaultSequencerPerspective()
+{
+    m_mgr->LoadPerspective(DefaultSequencerPerspective(), false);
+    m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
+    m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
+    m_mgr->GetPane("DisplayElements").MaximizeButton(true);
 }
 
 void xLightsFrame::RestoreSequencerPaneTitles()
@@ -286,10 +321,8 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
     }
 
     if (m_mgr != nullptr && !_defaultSequencerPerspective.empty()) {
-        m_mgr->LoadPerspective(_defaultSequencerPerspective, false);
-        m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
-        m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
-        m_mgr->GetPane("DisplayElements").MaximizeButton(true);
+        LoadDefaultSequencerPerspective();
+        _sequencerArranged = true;
         if (Notebook1->GetSelection() != NEWSEQUENCER) {
             // Off the Sequencer tab the floating panes are stashed in
             // savedPaneShown; drop the stash or returning to the tab would
@@ -359,6 +392,11 @@ void xLightsFrame::InitSequencer()
         return;
     }
 
+    if (mCurrentPerpective == nullptr && !_sequencerArranged) {
+        LoadDefaultSequencerPerspective();
+        m_mgr->Update();
+    }
+
     // if we have a saved perspective on this machine then make that the current one
     if (_autoSavePerspecive) {
         auto* config = GetXLightsConfig();
@@ -386,6 +424,7 @@ void xLightsFrame::InitSequencer()
         DoLoadPerspective(mCurrentPerpective);
     }
 
+    _sequencerArranged = true;
     mSequencerInitialize = true;
     _housePreviewPanel->GetModelPreview()->InitializePreview(mBackgroundImage, mBackgroundBrightness, mBackgroundAlpha, GetDisplay2DCenter0());
     _housePreviewPanel->GetModelPreview()->SetScaleBackgroundImage(mScaleBackgroundImage);
@@ -475,7 +514,7 @@ static void HandleChoices(xLightsFrame *frame,
                 switch (dlg.GetSelection()) {
                 case 0: {
                     // Rename Model
-                    SelectModelDialog namedlg(frame, ModelNames);
+                    SelectModelDialog namedlg(frame, ModelNames, element->GetFullName());
                     if (namedlg.ShowModal() == wxID_OK) {
                         std::string newName = namedlg.GetSelectedModel();
                         std::string oldName = element->GetName();
@@ -674,8 +713,8 @@ void xLightsFrame::CheckForValidModels()
                                 wxBell();
                             }
                         }
-                        dialog.StaticTextMessage->SetLabel("Model '" + name + "'\ndoes not exist in your list of models");
-                        dialog.ChoiceModels->Set(ToArrayString(AllNames));
+                        dialog.SetMessage("'" + name + "' is not in your layout. What should happen to its effects?");
+                        dialog.SetModels(ToArrayString(AllNames));
                         bool renameAlias = false;
                         if (AllNames.size() > 0) {
 
@@ -693,21 +732,23 @@ void xLightsFrame::CheckForValidModels()
                                 }
                             }
 
-                            if (mapto == "") {
-                                dialog.ChoiceModels->SetSelection(0);
-                            } else {
+                            if (mapto != "") {
                                 dialog.ChoiceModels->SetStringSelection(mapto);
+                            }
+                            // Deleting is never the answer that a stray Enter gives.
+                            if (mapto != "" || dialog.RadioButtonDelete->GetValue()) {
                                 dialog.RadioButtonRename->SetValue(true);
-                                dialog.CheckBoxAddAlias->Enable(true);
                             }
                         }
                         else {
+                            dialog.RadioButtonMap->SetValue(true);
                             dialog.ChoiceModels->Hide();
                             dialog.RadioButtonRename->Hide();
                             dialog.CheckBoxAddAlias->Hide();
                             dialog.Layout();
                         }
-                        dialog.Fit();
+                        dialog.GetSizer()->SetSizeHints(&dialog);
+                        dialog.CentreOnParent();
 
                         // if mapto is not blank then we can use an oldname alias to remap automagically
                         if (!renameAlias && ((!_renderMode && !_checkSequenceMode) || _promptBatchRenderIssues) && !cancelled && HasEffects(me)) {
@@ -717,7 +758,15 @@ void xLightsFrame::CheckForValidModels()
                                     wxBell();
                                 }
                             }
-                            cancelled = (dialog.ShowModal() == wxID_CANCEL);
+                            while (dialog.ShowModal() == wxID_CANCEL) {
+                                if (wxMessageBox("Open the sequence without '" + name + "' and the missing models after it?\n\n"
+                                                 "They are removed from the open sequence with their effects. What you chose for earlier ones stays. "
+                                                 "The file changes only when you save it.",
+                                                 "Missing Model", wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) == wxYES) {
+                                    cancelled = true;
+                                    break;
+                                }
+                            }
                         }
                     }
 
@@ -929,6 +978,8 @@ void xLightsFrame::CheckForValidModels()
             }
         }
     } while (!toMap.empty());
+
+    _matchedChangeCount = _sequenceElements.GetChangeCount();
 }
 
 void xLightsFrame::LoadAudioData(SequenceFile& xml_file)
@@ -1027,6 +1078,13 @@ void xLightsFrame::LoadSequencer(SequenceFile& xml_file, pugi::xml_document& doc
         spdlog::warn("LoadSequencer: failed to load {}", (const char*)xml_file.GetFullPath().c_str());
         PopTraceContext();
         return;
+    }
+
+    // Loading adds rows for models the saved view lists but the sequence lacks.
+    // Nobody edited anything, so that alone does not show the unsaved dot. Set
+    // here, because the dialogs below can edit the sequence.
+    if (mSavedChangeCount == _matchedChangeCount) {
+        _selectionChangeCount = _sequenceElements.GetChangeCount();
     }
 
     // Desktop UI on top of the shared load:
@@ -1344,6 +1402,10 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     EffectsPanel1->EffectChoicebook->SetMinSize(s);
     EffectsPanel1->EffectChoicebook->SetMaxSize(s);
 
+    // TopEffectsPanel::OnResize does not skip the size event, so nothing else
+    // places the row of buttons again once the panel has its real size.
+    effectsPnl->Layout();
+
     EffectsPanel1->Refresh();
     EffectsPanel1->EffectChoicebook->Refresh();
 
@@ -1640,12 +1702,19 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
                 selectedEffectString = GetEffectTextFromWindows(selectedEffectPalette);
                 selectedEffect = effect;
+                NoteTextOfSettledPanels(effect);
 
                 if (effect->GetPaletteMap().empty() || resetStrings || effect->SettingsChanged(selectedEffectString)) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
+                    // Disabled panels give only part of the settings, and a linked
+                    // effect passes the change on: those are real changes.
+                    const bool onlySelecting = !HasSequenceEdits() && !effect->IsLinkedToSymbol() && blendingPanel->BitmapButton_CheckBox_LayerMorph->IsEnabled();
                     _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
                         e.SetPalette(selectedEffectPalette);
                         e.SetSettings(selectedEffectString, true);
                     }, false);
+                    if (onlySelecting) {
+                        _selectionChangeCount = _sequenceElements.GetChangeCount();
+                    }
                     if (!_suspendRender) {
                         RenderEffectForModel(effect->GetParentEffectLayer()->GetParentElement()->GetModelName(),
                             effect->GetStartTimeMS(),
@@ -2890,6 +2959,35 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
     }
 }
 
+// Selecting an effect posts the last updates of its panels (EVT_APPLYLAST to
+// the frame, then EVT_VALIDATEWINDOW to the panel). The settings timer writes
+// what they changed into the effect; keep that text, taken before any input is
+// handled, so the write can be told from an edit.
+void xLightsFrame::NoteTextOfSettledPanels(Effect* effect)
+{
+    _settledPanelText.reset();
+    // Validating a Moving Head can link it to the next effect: a real change.
+    if (effect->IsLinkedToSymbol() || effect->GetEffectIndex() == EffectManager::eff_MOVINGHEAD) {
+        return;
+    }
+    CallAfter([this, effect] {
+        wxWindow* panel = EffectsPanel1->GetSelectedPanel();
+        if (panel == nullptr) {
+            return;
+        }
+        panel->CallAfter([this, effect] {
+            if (selectedEffect != effect) {
+                return;
+            }
+            std::string palette;
+            std::string settings = GetEffectTextFromWindows(palette);
+            if (settings != selectedEffectString || palette != selectedEffectPalette) {
+                _settledPanelText.emplace(std::move(settings), std::move(palette));
+            }
+        });
+    });
+}
+
 void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
 {
     if (CurrentSeqXmlFile == nullptr) {
@@ -2962,9 +3060,14 @@ void xLightsFrame::OnEffectSettingsTimerTrigger(wxTimerEvent& event)
             // A burst of panel edits to one effect is one undo step that
             // restores the effect's whole type, settings and palette.
             if (el->GetParentElement()->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
+                const bool onlySelecting = !newName.has_value() && !HasSequenceEdits() && _settledPanelText == std::pair(effectText, palette);
+                _settledPanelText.reset();
                 _panelEditCoalescer.Apply(_sequenceElements, eff, std::move(newName),
                                           EffectEditCoalescer::ReplaceSettingsKeepingX(*eff, effectText),
                                           SettingsChange::ReplaceWith(palette));
+                if (onlySelecting) {
+                    _selectionChangeCount = _sequenceElements.GetChangeCount();
+                }
                 AddTraceMessage("  Effect settings updated");
 
                 selectedEffectName = eff->GetEffectName();
@@ -3844,12 +3947,21 @@ wxString xLightsFrame::SaveSequencerPerspective()
 
 wxString xLightsFrame::BuildPerspectiveSettings()
 {
-    wxString sequencer = SaveSequencerPerspective();
+    // Until the Sequencer tab has been arranged, m_mgr only holds the sizes from
+    // a window that was not at its real size yet.  Keep that half as the current
+    // perspective has it, or empty: DoLoadPerspective then uses the default.
+    wxString sequencer;
+    if (_sequencerArranged) {
+        sequencer = SaveSequencerPerspective();
+    } else if (mCurrentPerpective != nullptr) {
+        wxString unused;
+        SplitPerspectiveSettings(mCurrentPerpective->settings, sequencer, unused);
+    }
     wxString layout = layoutPanel != nullptr ? layoutPanel->GetLayoutPerspective() : wxString();
     if (layout.empty()) {
         return sequencer;
     }
-    if (!sequencer.EndsWith("|")) {
+    if (!sequencer.empty() && !sequencer.EndsWith("|")) {
         sequencer += "|";
     }
     return sequencer + PERSPECTIVE_LAYOUT_SEP + layout;
@@ -3885,7 +3997,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
         UnsavedRgbEffectsChanges = true;
         mCurrentPerpective = perspective;
     }
-    if (settings.size() == 0) {
+    if (perspective->settings.empty()) {
         SyncFloatingPanePositions();
         wxString combined = BuildPerspectiveSettings();
         SplitPerspectiveSettings(combined, settings, layoutSettings);
@@ -3895,11 +4007,15 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
         spdlog::debug("Saved perspective.");
         LogPerspective(settings);
     }
+    if (settings.empty()) {
+        settings = DefaultSequencerPerspective();
+    }
     spdlog::debug("Loading perspective {}", name.ToStdString());
     PushTraceContext();
     AddTraceMessage(settings);
     LogPerspective(settings);
     m_mgr->LoadPerspective(settings, true);
+    _sequencerArranged = true;
     PopTraceContext();
     RestoreSequencerPaneTitles();
 
