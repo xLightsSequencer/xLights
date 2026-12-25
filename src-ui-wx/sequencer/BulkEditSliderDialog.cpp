@@ -11,6 +11,7 @@
 #include "BulkEditSliderDialog.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <wx/intl.h>
 #include <wx/panel.h>
@@ -114,8 +115,7 @@ void BulkEditSliderDialog::OnText(wxCommandEvent& event)
     if (_type == BESLIDERTYPE::BE_INT) {
         value = wxAtoi(TextCtrl_BulkEdit->GetValue());
     } else {
-        float f = wxAtof(TextCtrl_BulkEdit->GetValue());
-        value = f * Divisor();
+        value = std::lround(wxAtof(TextCtrl_BulkEdit->GetValue()) * Divisor());
     }
     if (Slider_BulkEdit->GetValue() != value) {
         Slider_BulkEdit->SetValue(value);

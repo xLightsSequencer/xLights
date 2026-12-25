@@ -83,6 +83,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Effect Presets could move the first preset above the presets of the base show folder, which
                                  mixed the two up
     -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
+    -bug (ryanbuzzanca)          Decimals typed next to an effect slider or in Bulk Edit could end up one step low, e.g. 0.28
+                                 instead of 0.29
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and

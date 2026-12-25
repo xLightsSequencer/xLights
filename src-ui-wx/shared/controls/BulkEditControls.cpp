@@ -33,6 +33,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceMediaCommands.h"
 
+#include <cmath>
 #include <filesystem>
 
 #include <log.h>
@@ -1301,7 +1302,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 10);
+                auto t = static_cast<int>(std::lround(dval * 10.0));
                 if (!ok)
                 {
                     if (force)
@@ -1328,7 +1329,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 100.0);
+                auto t = static_cast<int>(std::lround(dval * 100.0));
                 if (!ok)
                 {
                     if (force)
@@ -1355,7 +1356,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 360.0);
+                auto t = static_cast<int>(std::lround(dval * 360.0));
                 if (!ok)
                 {
                     if (force)
