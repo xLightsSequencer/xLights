@@ -29,7 +29,7 @@ struct ShowFileMergeLabels {
                         "Everything else you and they changed is merged.";
     std::string mine = "Mine";
     std::string theirs = "Theirs";
-    std::string mineColumn = "Yours";
+    std::string mineColumn = "Mine";
     std::string theirsColumn = "Theirs (saved on disk)";
     // "Save" when deciding a save; "Apply" when bringing someone else's
     // changes into the open show without saving.
@@ -52,6 +52,7 @@ private:
     void ChooseMapTarget();
     void UpdateButtons();
     void OnSelect(wxListEvent& event);
+    void OnListSize(wxSizeEvent& event);
 
     ShowSaveMerge::Plan& _plan;
     Labels _labels;

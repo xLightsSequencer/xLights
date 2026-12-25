@@ -50,7 +50,7 @@ void DDPOutput::OpenDatagram() {
         _ok = false;
     }
 
-    if (!_datagram->Bind(GetForceLocalIP(), 0, false)) {
+    if (!_datagram->Bind(GetForceLocalIPToUse(), 0, false)) {
         spdlog::error("Error initialising DDP datagram for {}: {}", _ip, _datagram->LastError());
         delete _datagram;
         _datagram = nullptr;

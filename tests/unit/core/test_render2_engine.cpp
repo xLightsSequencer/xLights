@@ -243,6 +243,232 @@ TEST_CASE("Only a full unrestricted clear swaps file-backed data for empty stora
 }
 #endif
 
+#ifdef __APPLE__
+namespace {
+
+constexpr int kBigNodes = 22000; // 66000 channels, enough for a row to write directly
+
+std::string BigMatrix(const std::string& name, int startChannel, const std::string& inner = "", int nodes = kBigNodes) {
+    return "<model name=\"" + name + "\" DisplayAs=\"Matrix\" StartChannel=\"" + std::to_string(startChannel) +
+           "\" NumStrings=\"1\" NodesPerString=\"" + std::to_string(nodes) + "\" StrandsPerString=\"100\" StringType=\"RGB Nodes\">" + inner + "</model>";
+}
+
+EffectSpec BigBars(const std::string& model, int startMs = 0, int endMs = 1000) {
+    return Eff(model, 0, "Bars", startMs, endMs, Pal("#FF8020", "#10C0F0"), "E_SLIDER_Bars_BarCount=3");
+}
+
+struct FileBacked {
+    FileBacked() {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetBlockSizeLimitForTesting(1200000);
+    }
+    ~FileBacked() {
+        SequenceData::SetFileBackedForTesting(false);
+        SequenceData::SetBlockSizeLimitForTesting(0);
+        SequenceData::FailTempFilesForTesting(-1, -1);
+        SequenceData::FailDirectWritesForTesting(-1);
+    }
+};
+
+size_t LitBytes(const Rendered& r) {
+    size_t n = 0;
+    for (const auto& f : r.data) {
+        n += f.size() - std::count(f.begin(), f.end(), 0);
+    }
+    return n;
+}
+
+// Renders the show from file-backed data and checks it against a render in memory.
+// Returns how many frames were written directly.
+uint64_t DirectWritesMatchingMemory(const ShowSpec& spec) {
+    const Rendered memory = Render(spec);
+    REQUIRE(memory.rendered);
+    REQUIRE(LitBytes(memory) > 0);
+    FileBacked fileBacked;
+    const auto writes = SequenceData::directWrites.load();
+    const Rendered direct = Render(spec);
+    REQUIRE(direct.rendered);
+    CHECK((direct.data == memory.data));
+    return SequenceData::directWrites.load() - writes;
+}
+
+void FullRender(Show& show) {
+    auto* eng = show.ctx->_renderEngine.get();
+    auto& sd = show.ctx->_seqData;
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+}
+
+} // namespace
+
+TEST_CASE("Big rows write file-backed frames directly with the same output", "[render2][engine][direct]") {
+    // A, B and C meet in the middle of pages, S shares one with C, and no model
+    // owns the channels between S and Last.
+    ShowSpec spec;
+    const std::string curve = GENERATE("", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    spec.models = BigMatrix("A", 5, curve) + BigMatrix("B", 66005, curve) + BigMatrix("C", 132005, curve) + SingleLine("S", 198005, 40) +
+                  SingleLine("Last", 199001, 2);
+    spec.modelElements = { "A", "B", "C", "S", "Last" };
+    spec.effects = { BigBars("A"), BigBars("B", 0, 700), BigBars("C", 300, 1000), Eff("S", 0, "On", 0, 1000, Pal("#FFFFFF")),
+                     Eff("Last", 0, "On", 0, 1000, Pal("#00FF00")) };
+    spec.modelBlending = GENERATE(true, false);
+    INFO("blending " << spec.modelBlending << " curve " << !curve.empty());
+    CHECK(DirectWritesMatchingMemory(spec) >= 20 + 14 + 14);
+}
+
+TEST_CASE("A row over a directly written one blends with it", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5) + SingleLine("S", 66005, 10);
+    spec.groups = R"(<modelGroup name="G" models="A,S"/>)";
+    spec.modelElements = { "A", "S", "G" };
+    spec.effects = { BigBars("A"), Eff("G", 0, "On", 200, 600, Pal("#0000FF"), "T_SLIDER_EffectLayerMix=50") };
+    CHECK(DirectWritesMatchingMemory(spec) == 20);
+}
+
+TEST_CASE("Rows that share or read back their channels are not written directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5);
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+
+    SECTION("a row over an earlier one") {
+        spec.models = SingleLine("S", 2000, 10) + BigMatrix("A", 5);
+        spec.modelElements = { "S", "A" };
+        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
+    }
+    SECTION("a group") {
+        spec.models += SingleLine("S", 66005, 10);
+        spec.groups = R"(<modelGroup name="G" models="A,S"/>)";
+        spec.modelElements = { "G" };
+        spec.effects = { BigBars("G") };
+    }
+    SECTION("a model with a gap another one is in") {
+        spec.models = R"(<model name="A" DisplayAs="Matrix" StartChannel="1" NumStrings="2" NodesPerString="11000" StrandsPerString="50" StringType="RGB Nodes" Advanced="1" String1="1" String2="33101"/>)" +
+                      SingleLine("S", 33010, 10);
+        spec.modelElements = { "A", "S" };
+        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
+    }
+    SECTION("a model that is not big enough") {
+        spec.models = BigMatrix("A", 5, "", 21800);
+    }
+    CHECK(DirectWritesMatchingMemory(spec) == 0);
+}
+
+TEST_CASE("Rows with submodel, strand or node effects are not written directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5, R"(<subModel name="s" layout="horizontal" type="ranges" bufferstyle="Default" line0="1-5000"/>)");
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+    std::string open, close;
+    SECTION("submodel") {
+        open = R"(<SubModelEffectLayer name="s">)";
+        close = "</SubModelEffectLayer>";
+    }
+    SECTION("strand") {
+        open = R"(<Strand index="1">)";
+        close = "</Strand>";
+    }
+    SECTION("node") {
+        open = R"(<Strand index="0"><Node index="2">)";
+        close = "</Node></Strand>";
+    }
+    // the same effect again, on part of the model
+    std::string xsq = BuildXsq(spec);
+    const std::string layer = "<EffectLayer>";
+    const size_t start = xsq.find(layer) + layer.size();
+    const size_t end = xsq.find("</EffectLayer>", start);
+    REQUIRE(end != std::string::npos);
+    xsq.insert(xsq.find("</Element>", end), open + xsq.substr(start, end - start) + close);
+
+    Show memory(spec, xsq);
+    REQUIRE(memory.result.rendered);
+    REQUIRE_FALSE((memory.result.data == Render(spec).data));
+    FileBacked fileBacked;
+    const auto writes = SequenceData::directWrites.load();
+    Show file(spec, xsq);
+    REQUIRE(file.result.rendered);
+    CHECK((file.result.data == memory.result.data));
+    CHECK(SequenceData::directWrites.load() == writes);
+}
+
+TEST_CASE("Only a render that swapped the storage writes directly", "[render2][engine][direct]") {
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5) + SingleLine("S", 66005, 10);
+    spec.modelElements = { "A", "S" };
+    spec.effects = { BigBars("A"), Eff("S", 0, "On", 0, 1000, Pal("#00FF00")) };
+    Show memory(spec);
+    REQUIRE(memory.result.rendered);
+    FileBacked fileBacked;
+    Show show(spec);
+    REQUIRE(show.result.rendered);
+    REQUIRE((show.result.data == memory.result.data));
+    const auto writes = SequenceData::directWrites.load();
+
+    SECTION("not a frame range") {
+        for (Show* s : { &memory, &show }) {
+            auto* eng = s->ctx->_renderEngine.get();
+            FillAll(s->ctx->_seqData, 0x11);
+            eng->Render(s->ctx->_sequenceElements, s->ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 3, 12, nullptr, true, [](bool) {});
+            REQUIRE(WaitDone(*s->ctx));
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("not without a clear") {
+        for (Show* s : { &memory, &show }) {
+            auto* eng = s->ctx->_renderEngine.get();
+            FillAll(s->ctx->_seqData, 0x11);
+            eng->Render(s->ctx->_sequenceElements, s->ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0, 19, nullptr, false, [](bool) {});
+            REQUIRE(WaitDone(*s->ctx));
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("not when there was no file to swap in") {
+        FillAll(show.ctx->_seqData, 0x11);
+        SequenceData::FailTempFilesForTesting(0, -1);
+        FullRender(show);
+        CHECK(SequenceData::directWrites.load() == writes);
+    }
+    SECTION("an edit, then a full render that drops the old output") {
+        for (Show* s : { &memory, &show }) {
+            Effect* e = FirstEffect(*s->ctx, "A");
+            e->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+            ResetDirty(*s->ctx);
+            s->ctx->RenderEffectForModel("A", 0, 400, false);
+            REQUIRE(WaitDone(*s->ctx));
+            s->Capture();
+        }
+        CHECK(SequenceData::directWrites.load() == writes);
+        CHECK((show.result.data == memory.result.data));
+        for (Show* s : { &memory, &show }) {
+            FirstEffect(*s->ctx, "A")->SetEndTimeMS(500);
+            FullRender(*s);
+        }
+        CHECK(SequenceData::directWrites.load() == writes + 10);
+    }
+    memory.Capture();
+    show.Capture();
+    CHECK((show.result.data == memory.result.data));
+}
+
+TEST_CASE("A failed direct write leaves the output as it was", "[render2][engine][direct]") {
+    // With a dimming curve, taking a frame's colours a second time would dim them twice.
+    ShowSpec spec;
+    spec.models = BigMatrix("A", 5, R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    spec.modelElements = { "A" };
+    spec.effects = { BigBars("A") };
+    const Rendered memory = Render(spec);
+    REQUIRE(memory.rendered);
+    const int good = GENERATE(0, 7);
+    FileBacked fileBacked;
+    SequenceData::FailDirectWritesForTesting(good);
+    const auto writes = SequenceData::directWrites.load();
+    const Rendered direct = Render(spec);
+    REQUIRE(direct.rendered);
+    CHECK((direct.data == memory.data));
+    CHECK(SequenceData::directWrites.load() == writes + good);
+}
+#endif
+
 TEST_CASE("Partial render clamps an out of range frame range", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.rendered);
@@ -1450,6 +1676,34 @@ TEST_CASE("SetColors skips reloading all-zero data into a layer that still holds
         CHECK(pb->IsLayerZeroLoaded(2));
         CHECK((StateOf(*pb, 2) == loaded));
     }
+}
+
+TEST_CASE("SetColors takes the caller's word that the input is zero", "[render2][engine][zeroload]") {
+    ZeroLoadFixture fx;
+    for (const char* model : { "M", "Rev", "X", "C" }) {
+        INFO(model);
+        auto pb = fx.Buffer(model);
+        const std::vector<uint8_t> lit(fx.zero.size(), 0x7F);
+        pb->SetColors(2, lit.data(), fx.numChannels);
+        // a layer that holds something else is still loaded
+        CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels, true));
+        const LayerState zero = StateOf(*pb, 2);
+        CHECK((zero == fx.FreshLoad(model, 2, fx.zero, fx.numChannels)));
+        // lit input shows that a skip does not read it
+        CHECK(pb->SetColors(2, lit.data(), fx.numChannels, true));
+        CHECK((StateOf(*pb, 2) == zero));
+    }
+    auto pb = fx.Buffer("C");
+    pb->SetColors(2, fx.zero.data(), fx.numChannels);
+    REQUIRE(pb->IsLayerZeroLoaded(2));
+    // a file curve that maps the low inputs to 0 no longer gives black for zero
+    TempDir dir;
+    std::string body;
+    for (int x = 0; x < 256; ++x) {
+        body += std::to_string(x <= 200 ? 0 : std::min(255, (x - 200) * 5)) + "\n";
+    }
+    fx.M("C").SetDimmingInfo({ { "all", { { "filename", dir.Write("curve.txt", body) } } } });
+    CHECK_FALSE(pb->SetColors(2, fx.zero.data(), fx.numChannels, true));
 }
 
 TEST_CASE("SetColors reports a skip only when it left the layer as it was", "[render2][engine][zeroload]") {

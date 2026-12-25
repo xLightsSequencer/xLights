@@ -62,11 +62,12 @@ static void ApplyHiddenColumns(wxTreeListCtrl* tree, const std::string& configKe
 }
 
 void InstallTreeListColumnVisibility(wxTreeListCtrl* tree, const std::string& configKey,
-                                      const std::vector<std::string>& defaultHiddenTitles) {
+                                      const std::vector<std::string>& defaultHiddenTitles,
+                                      std::function<void()> onChanged) {
     ApplyHiddenColumns(tree, configKey, defaultHiddenTitles);
 
     tree->GetDataView()->Bind(wxEVT_DATAVIEW_COLUMN_HEADER_RIGHT_CLICK,
-        [tree, configKey](wxDataViewEvent& event) {
+        [tree, configKey, onChanged](wxDataViewEvent& event) {
             if (tree->GetColumnCount() < 2) {
                 event.Skip();
                 return;
@@ -87,12 +88,13 @@ void InstallTreeListColumnVisibility(wxTreeListCtrl* tree, const std::string& co
                 auto* item = menu.AppendCheckItem(baseId + i, col->GetTitle());
                 item->Check(!col->IsHidden());
             }
-            menu.Bind(wxEVT_MENU, [tree, configKey, baseId](wxCommandEvent& mev) {
+            menu.Bind(wxEVT_MENU, [tree, configKey, baseId, onChanged](wxCommandEvent& mev) {
                 unsigned idx = mev.GetId() - baseId;
                 if (idx >= 1 && idx < tree->GetColumnCount()) {
                     auto* col = tree->GetDataView()->GetColumn(idx);
                     col->SetHidden(!col->IsHidden());
                     SaveHiddenColumns(tree, configKey);
+                    if (onChanged) onChanged();
                 }
             });
             tree->PopupMenu(&menu);

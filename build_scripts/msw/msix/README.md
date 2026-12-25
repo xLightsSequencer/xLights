@@ -24,8 +24,11 @@ classic installer can't:
 - **Windows SDK** — provides `makeappx.exe` and `signtool.exe` (auto-detected;
   override with `-SdkBinDir`).
 - **Visual Studio** — for the VC++ runtime redist DLLs that are bundled
-  app-locally (`VC_redist.exe` can't run inside a package). Override with
-  `-VCRedistDir`, or skip with `-SkipVCRuntime`.
+  app-locally (`VC_redist.exe` can't run inside a package). MSBuild names
+  the one that belongs to the toolset in `xLights.vcxproj`, and the build stops
+  if it isn't installed. Override with `-VCRedistDir`, or skip with
+  `-SkipVCRuntime`. If a `-Layout CMake` build used another toolset, pass the
+  runtime of that one.
 - A completed VS/MSBuild Release build (the `.msix` packages those outputs;
   nothing is recompiled here). Pass `-Layout CMake` to package a Ninja `bin\`
   tree instead.

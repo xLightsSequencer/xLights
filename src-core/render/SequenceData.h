@@ -139,6 +139,18 @@ public:
     bool ZeroFileBackedBlocks();
     // Successful ZeroFileBackedBlocks calls, process-wide.
     static std::atomic<uint64_t> fileBackedSwaps;
+    // Whether whole pages are better written to the file than stored through its
+    // mapping: only when the sequence is too big to stay in memory.
+    [[nodiscard]] bool PrefersDirectWrites() const;
+    // Stores len bytes of a frame from channel `start`. Whole pages go straight to the
+    // file when there is one; src must then sit at the same offset in a
+    // DIRECT_WRITE_PAGE as the frame's own bytes do, or the write is slow.
+    void WriteFrame(unsigned int frame, size_t start, const unsigned char* src, size_t len);
+    static constexpr size_t DIRECT_WRITE_PAGE = 16384;
+    // WriteFrame calls that wrote to a file, process-wide.
+    static std::atomic<uint64_t> directWrites;
+    // How many of those writes succeed before the rest fail; -1 = never fail.
+    static void FailDirectWritesForTesting(int writesBeforeFailure);
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }

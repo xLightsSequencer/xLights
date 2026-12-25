@@ -70,7 +70,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, pugi::xml_node node, c
     SetVersion(node.attribute("Version").as_int(1));
     _expanded = std::string_view(node.attribute("Expanded").as_string("FALSE")) == "TRUE";
     _universePerString = std::string_view(node.attribute("UPS").as_string("FALSE")) == "TRUE";
-    _forceLocalIP = node.attribute("ForceLocalIP").as_string("");
+    SetForceLocalIP(node.attribute("ForceLocalIP").as_string(""));
     _uuid = node.attribute("UUID").as_string("");
     _dirty = false;
 }
@@ -166,12 +166,15 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
     }
     if (_forceLocalIP != fromEth->_forceLocalIP) {
         changed = true;
-        _forceLocalIP = fromEth->_forceLocalIP;
+        SetForceLocalIP(fromEth->_forceLocalIP);
     }
     if (_uuid != fromEth->_uuid) {
         changed = true;
         _uuid = fromEth->_uuid;
     }
+
+    // outputs copied from the base show hold its global Force Local IP, not this show's
+    if (_outputManager != nullptr) SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
 
     if (changed) {
         _dirty = true;
@@ -409,6 +412,9 @@ void ControllerEthernet::SetProtocol(const std::string& protocol) {
 
     SetIP(GetIP()); // this ensures IP cascades as appropriate
     SetId(GetId()); // this ensure ids cascade as appropriate
+    for (auto& it : _outputs) {
+        PassForceLocalIPs(it);
+    }
 
     while (oldoutputs.size() > 0) {
         delete oldoutputs.front();
@@ -452,6 +458,18 @@ void ControllerEthernet::SetGlobalForceLocalIP(const std::string& localIP)
     for (const auto& it : _outputs) {
         it->SetGlobalForceLocalIP(localIP);
     }
+}
+
+void ControllerEthernet::PassForceLocalIPs(Output* output) const
+{
+    output->SetForceLocalIP(_forceLocalIP);
+    if (_outputManager != nullptr) output->SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+}
+
+void ControllerEthernet::AppendOutput(Output* output)
+{
+    PassForceLocalIPs(output);
+    _outputs.push_back(output);
 }
 
 void ControllerEthernet::SetFPPProxy(const std::string& proxy) {
@@ -944,7 +962,7 @@ bool ControllerEthernet::SetChannelSize(int32_t channels, std::list<Model*> mode
             _outputs.back()->SetIP(oldIP, IsActive());
             _outputs.back()->SetUniverse(lastUsedUniverse + 1);
             _outputs.back()->SetFPPProxyIP(_fppProxy);
-            _outputs.back()->SetForceLocalIP(_forceLocalIP);
+            PassForceLocalIPs(_outputs.back());
             _outputs.back()->SetSuppressDuplicateFrames(_suppressDuplicateFrames);
             _outputs.back()->Enable(IsActive());
         }
@@ -1056,6 +1074,7 @@ void ControllerEthernet::AddOutput()
         _outputs.back()->SetIP(_outputs.front()->GetIP(), IsActive());
         _outputs.back()->SetChannels(_outputs.front()->GetChannels());
         _outputs.back()->SetFPPProxyIP(_outputs.front()->GetFPPProxyIP());
+        PassForceLocalIPs(_outputs.back());
         _outputs.back()->SetSuppressDuplicateFrames(_outputs.front()->IsSuppressDuplicateFrames());
         _outputs.back()->SetUniverse(_outputs.front()->GetUniverse() + _outputs.size() - 1);
         _outputs.back()->Enable(IsActive());
