@@ -98,8 +98,8 @@ wxString EditAliasesDialog::AskForAlias(const wxString& title, int row) {
         if (te.ShowModal() != wxID_OK) {
             return wxString();
         }
-        alias = te.GetValue().Lower();
-        if (alias.Strip(wxString::both).empty()) {
+        alias = te.GetValue().Lower().Strip(wxString::both);
+        if (alias.empty()) {
             return wxString();
         }
         const int existing = _list->FindString(alias);

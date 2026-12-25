@@ -16,11 +16,13 @@
 #include <wx/intl.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
+#include <wx/stattext.h>
 
 #include "UtilFunctions.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
 #include "preferences/PreferencesLayout.h"
+#include "shared/utils/wxUtilities.h"
 
 ModelChainDialog::ModelChainDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Model Chain")) {
@@ -33,8 +35,13 @@ ModelChainDialog::ModelChainDialog(wxWindow* parent) :
     layout.AddText(_("Only models on the same controller port, with the same protocol and smart remote, are listed."));
     layout.Finish();
 
+    _problem = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    _problem->SetForegroundColour(RedOrLightRed());
+    _problem->Hide();
+
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(_problem, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
     sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     SetSizerAndFit(sizer);
     ModelChoice->SetFocus();
@@ -67,7 +74,15 @@ void ModelChainDialog::Set(Model* m, const ModelManager& models) {
 
     ModelChoice->Append(list);
     ModelChoice->SetSelection(0);
-    ModelChoice->SetStringSelection(chain);
+    if (!ModelChoice->SetStringSelection(chain) && !chain.empty() && chain != "Beginning") {
+        _problem->SetLabelText(wxString::Format(_("%s can no longer be chosen. With OK, this model becomes the first on the port."), chain));
+        _problem->Wrap(FromDIP(360));
+        _problem->Show();
+        ModelChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+            _problem->Show(ModelChoice->GetSelection() == 0);
+            Layout();
+        });
+    }
 
     // The names are longer than the list was when it was laid out.
     ModelChoice->SetMinSize(wxSize(std::max(ModelChoice->GetBestSize().x, ModelChoice->GetMinSize().x), -1));

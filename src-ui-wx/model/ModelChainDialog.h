@@ -15,6 +15,7 @@
 #include <string>
 
 class wxChoice;
+class wxStaticText;
 class ModelManager;
 class Model;
 
@@ -26,4 +27,7 @@ public:
     std::string Get();
 
     wxChoice* ModelChoice;
+
+private:
+    wxStaticText* _problem;
 };
