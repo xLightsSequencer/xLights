@@ -12,6 +12,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
 
 2026.24  December 24, 2026
 

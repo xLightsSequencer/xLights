@@ -4691,9 +4691,10 @@ void EffectsGrid::MoveSelectedEffectUp(bool shift) {
             }
             mCellRangeSelected = false;
             mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
-            RaiseSelectedEffectChanged(mSelectedEffect, false, false);
-            if (min_source_row != -1)
+            if (min_source_row != -1) {
+                RaiseSelectedEffectChanged(mSelectedEffect, false);
                 MakeRowVisible(min_source_row - first_model_row - move_offset);
+            }
             sendRenderDirtyEvent();
             Draw();
         }
@@ -4847,12 +4848,12 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
             }
             mCellRangeSelected = false;
             mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
-            RaiseSelectedEffectChanged(mSelectedEffect, false, false);
-            sendRenderDirtyEvent();
             if (max_source_row != -1) {
+                RaiseSelectedEffectChanged(mSelectedEffect, false);
                 MakeRowVisible((max_source_row - first_model_row) + move_offset + 1);
                 MakeRowVisible((max_source_row - first_model_row) + move_offset);
             }
+            sendRenderDirtyEvent();
             Draw();
         }
     }
