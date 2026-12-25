@@ -84,6 +84,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
                                  Chan in sight beside long names
     -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
+    -enh (ryanbuzzanca)          Layout: a show without models offers its first three steps in the
+                                 preview, and a line above the preview explains the active model tool
 
 
 2026.24  December 24, 2026

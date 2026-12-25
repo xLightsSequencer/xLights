@@ -167,6 +167,10 @@ class LayoutPanel: public wxPanel
 		void ShowLoadingOverlay(const wxString& message);
 		void HideLoadingOverlay();
 
+		// Brings the "Set up your show" card, the line above the preview and the
+		// empty model list's text in line with the show and the active tool.
+		void UpdateStartHints();
+
 		wxPanel* PanelGroups = nullptr;
 		wxPanel* PanelControllers = nullptr;
 
@@ -192,6 +196,17 @@ class LayoutPanel: public wxPanel
         void ShowSettingsPropGrid();
         wxPanel* _loadingOverlay = nullptr;
         wxStaticText* _loadingOverlayLabel = nullptr;
+        wxScrolledWindow* _startCard = nullptr;     // shown in place of modelPreview
+        wxStaticText* _previewHint = nullptr;
+        wxStaticText* _noModelsText = nullptr;
+        bool _startCardAllowed = true;
+        bool _startCardDismissed = false;           // by a right-click, until a model exists
+        bool _startHintsQueued = false;
+        void CreateStartCard();
+        void ChooseHousePhoto();
+        void ShowAddModelMenu(wxWindow* button);
+        // UpdateStartHints() once the current event is done.
+        void QueueStartHintsUpdate();
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
         int _savedSashPos = -1;
