@@ -260,48 +260,27 @@ Add-Dir 'resources/palettes'       'palettes'
 # ---------------------------------------------------------------------------
 # VC++ runtime DLLs (app-local; replaces VC_redist.exe)
 # ---------------------------------------------------------------------------
-function Get-DllVersion([string]$path) {
-    $v = (Get-Item -LiteralPath $path).VersionInfo
-    return [version]::new($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart)
-}
-# The linker version in the PE header is the version of the MSVC toolset.
-function Get-LinkerVersion([string]$path) {
-    $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($path))
-    try {
-        $reader.BaseStream.Position = 0x3C
-        $reader.BaseStream.Position = $reader.ReadUInt32() + 26   # PE signature (4) + file header (20) + magic (2)
-        return [version]::new($reader.ReadByte(), $reader.ReadByte())
-    } finally { $reader.Dispose() }
-}
-
 if (-not $SkipVCRuntime) {
     if (-not $VCRedistDir) {
-        # Take the newest runtime: it also runs what older toolsets built, and Visual
-        # Studio can have the runtimes of older toolsets installed beside its own.
-        $search = @("$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*", "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*")
-        if ($env:VCToolsRedistDir) { $search += $env:VCToolsRedistDir.TrimEnd('\') }
-        $newest = $search | ForEach-Object { Get-ChildItem -Path "$_\x64\Microsoft.VC*.CRT\msvcp140.dll" -ErrorAction SilentlyContinue } |
-            Sort-Object { Get-DllVersion $_.FullName } -Descending | Select-Object -First 1
-        if (-not $newest) {
-            throw "No VC runtime found. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime."
+        # Ask the project for the runtime of the toolset it is built with. Visual Studio
+        # can have older runtimes installed too, and xLights can't start with those.
+        # MSBuild is found the same way as in build_VS_x64.cmd.
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        $msbuild = $null
+        if (Test-Path $vswhere) {
+            $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\amd64\MSBuild.exe' | Select-Object -First 1
         }
-        $VCRedistDir = $newest.DirectoryName
+        if (-not $msbuild) { $msbuild = 'msbuild.exe' }
+        $redist = & $msbuild (Join-Path $repo 'xLights\xLights.vcxproj') -p:Configuration=Release -p:Platform=x64 -getProperty:VCToolsRedistInstallDir
+        if ($LASTEXITCODE -ne 0) { throw "MSBuild could not read xLights.vcxproj: $redist" }
+        $VCRedistDir = "$redist".TrimEnd('\') + '\x64\Microsoft.VC*.CRT'
     }
-    $msvcp = Join-Path $VCRedistDir 'msvcp140.dll'
-    if (-not (Test-Path $msvcp)) {
-        throw "No msvcp140.dll in '$VCRedistDir'. -VCRedistDir must be a Microsoft.VC*.CRT folder."
+    $runtime = @(Get-ChildItem -Path "$VCRedistDir\*.dll" -ErrorAction SilentlyContinue)
+    if (-not $runtime) {
+        throw "No VC runtime DLLs in '$VCRedistDir'. Install the C++ build tools of Visual Studio, or pass -VCRedistDir or -SkipVCRuntime."
     }
-    # A runtime older than the toolset that built xLights crashes it before its
-    # window opens (0xc0000142), so don't make a package that can't start.
-    $runtime = Get-DllVersion $msvcp
-    $toolset = Get-LinkerVersion ($files | Where-Object { $_.Dest -eq 'xLights.exe' } | Select-Object -First 1).Src
-    Write-Host "VC runtime: $runtime from $VCRedistDir (xLights.exe built with $toolset)"
-    if ($runtime -lt $toolset) {
-        throw "VC runtime $runtime in '$VCRedistDir' is older than the $toolset toolset that built xLights.exe. Install that toolset's C++ redistributable in Visual Studio, or pass its Microsoft.VC*.CRT folder as -VCRedistDir."
-    }
-    Get-ChildItem -Path $VCRedistDir -Filter '*.dll' | ForEach-Object {
-        $files.Add([pscustomobject]@{ Src = $_.FullName; Dest = $_.Name })
-    }
+    Write-Host "VC runtime: $($runtime[0].DirectoryName)"
+    foreach ($d in $runtime) { $files.Add([pscustomobject]@{ Src = $d.FullName; Dest = $d.Name }) }
 }
 
 # Assets + manifest.
