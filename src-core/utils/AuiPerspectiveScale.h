@@ -17,14 +17,12 @@
 // wxAuiManager::SavePerspective() writes sizes in pixels, which are wrong when the
 // string is loaded at another display scaling. These keep the scaling (in percent)
 // with the string and convert the sizes of what is docked. Pure string work, so it can be tested.
-namespace AuiPerspective
-{
+namespace AuiPerspective {
     // Follows the trailing '|' of the perspective and so starts with an empty part, which
     // is where wxAUI stops reading: xLights versions that do not know it load the rest.
     inline constexpr std::string_view SCALE_MARK = "|@@XLSCALE@@";
 
-    inline std::string WithScale(const std::string& perspective, int percent)
-    {
+    inline std::string WithScale(const std::string& perspective, int percent) {
         return perspective.empty() ? perspective : perspective + std::string(SCALE_MARK) + std::to_string(percent);
     }
 
@@ -33,8 +31,7 @@ namespace AuiPerspective
     // scaling can differ from that of the main window. The floating size that a docked or
     // hidden pane remembers stays too. wxAUI does not scale it when the main window moves,
     // so one converted at startup, on the primary screen, would be wrong on another.
-    inline std::string ScalePart(const std::string& part, long from, long to, bool toolbars)
-    {
+    inline std::string ScalePart(const std::string& part, long from, long to, bool toolbars) {
         const size_t equals = part.find('=');
         if (equals == std::string::npos) {
             return part;
@@ -55,8 +52,7 @@ namespace AuiPerspective
     // The perspective of one manager for a display scaling of `percent`. Without a known
     // scaling it is returned as it is. toolbars: "pos" is in pixels in a dock that holds
     // only toolbars, and the index of the pane in all others.
-    inline std::string ToScale(const std::string& perspective, int percent, bool toolbars = false)
-    {
+    inline std::string ToScale(const std::string& perspective, int percent, bool toolbars = false) {
         const size_t mark = perspective.rfind(SCALE_MARK);
         if (mark == std::string::npos) {
             return perspective;

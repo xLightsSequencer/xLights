@@ -224,6 +224,11 @@ public:
             wxCLIP_CHILDREN | wxCLOSE_BOX);
         // Prevent floating panels from being resized smaller than a usable area.
         frame->SetMinClientSize(frame->FromDIP(wxSize(300, kFloatingFrameMinHeight)));
+        // The size the pane remembers can be from a larger screen. The base class
+        // applies it to the frame right after this.
+        const int display = wxDisplay::GetFromPoint(p.floating_pos);
+        const wxRect screen = (display == wxNOT_FOUND ? wxDisplay(parent) : wxDisplay(display)).GetClientArea();
+        GetPane(p.window).floating_size.DecTo(screen.GetSize());
         return frame;
     }
 
@@ -13871,8 +13876,7 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
-wxSize LayoutPanel::FloatingPaneSize() const
-{
+wxSize LayoutPanel::FloatingPaneSize() const {
     // Many scaled screens are lower than 1000 DIP.
     return wxSize(FromDIP(600), std::min(FromDIP(1000), wxDisplay(this).GetClientArea().GetHeight()));
 }

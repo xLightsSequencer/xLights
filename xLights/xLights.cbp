@@ -466,11 +466,11 @@
 		<Unit filename="../src-ui-wx/model/ImportPreviewsModelsDialog.h" />
 		<Unit filename="../src-core/utils/AppCallbacks.cpp" />
 		<Unit filename="../src-core/utils/AppCallbacks.h" />
+		<Unit filename="../src-core/utils/AuiPerspectiveScale.h" />
 		<Unit filename="../src-core/utils/JobPool.cpp" />
 		<Unit filename="../src-core/utils/JobPool.h" />
 		<Unit filename="../src-core/utils/LayoutObjectId.cpp" />
 		<Unit filename="../src-core/utils/LayoutObjectId.h" />
-		<Unit filename="../src-core/utils/AuiPerspectiveScale.h" />
 		<Unit filename="../src-core/utils/LayoutRecords.cpp" />
 		<Unit filename="../src-core/utils/LayoutRecords.h" />
 		<Unit filename="../src-core/utils/LayoutRenameHints.cpp" />

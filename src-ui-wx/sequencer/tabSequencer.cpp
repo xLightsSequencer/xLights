@@ -309,9 +309,10 @@ wxString xLightsFrame::DefaultSequencerPerspective() const
     // Color, Layer Blending and Layer Settings
     ReplaceDockSize(perspective, wxAUI_DOCK_TOP, 0, 0, std::clamp(window.y * 18 / 100, FromDIP(110), FromDIP(200)));
     // Effect Settings, which cuts off its number boxes and locks when narrower than this
-    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, FromDIP(360));
-    // Model Preview and House Preview
-    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, FromDIP(250));
+    const int effectSettings = FromDIP(360);
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, effectSettings);
+    // Model Preview and House Preview, narrower where the two docks would take over half of the window
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, std::clamp(window.x / 2 - effectSettings, FromDIP(150), FromDIP(250)));
     // Display Elements floats: its size is in pixels on its own screen, where a reset leaves it
     const wxSize displayElements = DefaultDisplayElementsSize(wxGetTopLevelParent(displayElementsPanel));
     const size_t pane = perspective.find("name=DisplayElements;");
