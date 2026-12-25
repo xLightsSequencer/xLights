@@ -8343,13 +8343,13 @@ void EffectsGrid::DrawTimingEffects(int row) {
                     linesRight->AddVertex(x2, y);
                     backgrounds->AddRectAsTriangles(label_start, y1 - 2, label_start + width, y2 + 2, label_color);
                     timingLines->AddRectAsLines(label_start - 0.4, y1 - 2 - 0.4, label_start + width + 0.4, y2 + 2 + 0.4, xlights->color_mgr.GetColor(ColorManager::COLOR_LABEL_OUTLINE));
-
                     // trim the text to fit
                     std::string name = eff->GetEffectName();
-                    while (name != "" && font.widthOf(name, factor) > width - 5) { // it starts 4 pixels in
+                    while (name != "" && font.widthOf(name, factor) > width - 2) {
                         name = name.substr(0, name.size() - 1);
                     }
-                    font.populate(*texts, label_start + 4, y2 + toffset, name, factor);
+                    float inset = std::clamp((width - font.widthOf(name, factor)) / 2.0f, 1.0f, 4.0f); // small in a narrow box
+                    font.populate(*texts, label_start + inset, y2 + toffset, name, factor);
                 } else {
                     linesLeft->AddVertex(x1, y);
                     linesLeft->AddVertex(x1 + half_width, y);
