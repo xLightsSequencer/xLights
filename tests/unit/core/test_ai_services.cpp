@@ -625,6 +625,24 @@ TEST_CASE("Speech upload is a 16 kHz mono WAV", "[misc][ai]") {
     CHECK(OpenAIAPI::MakeSpeechWav((dir.path / "missing.wav").string()).empty());
 }
 
+TEST_CASE("Speech upload keeps an original that is smaller than the WAV", "[misc][ai]") {
+    TempDir dir;
+    auto make = [&dir](const char* name) {
+        auto const path = dir.path / name;
+        std::ofstream(path, std::ios::binary) << std::string(1000, 'x');
+        return path.string();
+    };
+    auto const mp3 = make("song.MP3");
+    CHECK(OpenAIAPI::ShouldUploadOriginal(mp3, 2000));
+    CHECK_FALSE(OpenAIAPI::ShouldUploadOriginal(mp3, 1000));
+    CHECK_FALSE(OpenAIAPI::ShouldUploadOriginal(mp3, 500));
+    CHECK_FALSE(OpenAIAPI::ShouldUploadOriginal(make("song.wma"), 2000));
+    CHECK_FALSE(OpenAIAPI::ShouldUploadOriginal((dir.path / "missing.mp3").string(), 2000));
+
+    // Nothing could be decoded: the original is all there is.
+    CHECK(OpenAIAPI::ShouldUploadOriginal(make("odd.wma"), 0));
+}
+
 TEST_CASE("Transcription answers give words or a readable error", "[misc][ai]") {
     auto const top = OpenAIAPI::ParseTranscription(200, R"({"text":"a b","words":[{"word":"a","start":0.5,"end":1.0},{"word":"b","start":1.0,"end":1.25}]})");
     CHECK(top.error.empty());

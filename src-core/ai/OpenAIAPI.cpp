@@ -18,7 +18,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 constexpr const char* completion_url = "/chat/completions";
@@ -338,6 +341,21 @@ std::string OpenAIAPI::MakeSpeechWav(const std::string& audioPath) {
     return wav;
 }
 
+bool OpenAIAPI::ShouldUploadOriginal(const std::string& audioPath, size_t wavSize) {
+    if (wavSize == 0) {
+        return true;
+    }
+    // The formats OpenAI's transcription endpoint accepts.
+    static const std::set<std::string> accepted = { ".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".ogg", ".wav", ".webm" };
+    std::filesystem::path const path(audioPath);
+    if (accepted.count(Lower(path.extension().string())) == 0) {
+        return false;
+    }
+    std::error_code ec;
+    auto const size = std::filesystem::file_size(path, ec);
+    return !ec && size > 0 && size < wavSize;
+}
+
 aiBase::AILyricTrack OpenAIAPI::ParseTranscription(long httpCode, const std::string& response) {
     AILyricTrack ret;
     std::string const status = "HTTP " + std::to_string(httpCode);
@@ -425,7 +443,7 @@ aiBase::AILyricTrack OpenAIAPI::GenerateLyricTrack(const std::string& audioPath)
         // 1. Add file
         curl_mimepart* field = curl_mime_addpart(form);
         curl_mime_name(field, "file");
-        if (wav.empty()) {
+        if (ShouldUploadOriginal(audioPath, wav.size())) {
             curl_mime_filedata(field, audioPath.c_str());
         } else {
             curl_mime_data(field, wav.data(), wav.size());
