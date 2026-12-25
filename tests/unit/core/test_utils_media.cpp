@@ -2,6 +2,9 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -88,6 +91,15 @@ std::string BuildStoredZip(const std::vector<std::pair<std::string, std::string>
     Put32(out, cdOffset);
     Put16(out, 0);
     return out;
+}
+
+std::string ReadAll(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+}
+
+std::string Native(const std::string& path) {
+    return std::filesystem::path(path).make_preferred().string();
 }
 
 xlImage MakePattern(int w, int h) {
@@ -186,6 +198,65 @@ TEST_CASE("ZipUtils reports missing entries and archives", "[utils]") {
     const std::string bad = d.Write("bad.zip", "this is not a zip file");
     CHECK_FALSE(ZipUtils::ReadFirstEntry(bad).has_value());
     CHECK(ZipUtils::ListEntries(bad).empty());
+}
+
+TEST_CASE("ZipUtils extracts an archive into a folder", "[utils]") {
+    TempDir d;
+    const std::string folder = d.File("out");
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "sub/", "" }, { "sub/a.xmodel", "model" }, { "./b\\c.png", "png" }, { "empty", "" } }));
+
+    auto files = ZipUtils::ExtractAll(zip, folder);
+    REQUIRE(files.has_value());
+    CHECK(*files == std::vector<std::string>{ Native(d.File("out/sub/a.xmodel")), Native(d.File("out/b/c.png")), Native(d.File("out/empty")) });
+    CHECK(ReadAll(d.File("out/sub/a.xmodel")) == "model");
+    CHECK(ReadAll(d.File("out/b/c.png")) == "png");
+    CHECK(std::filesystem::exists(d.File("out/empty")));
+
+    CHECK_FALSE(ZipUtils::ExtractAll(d.File("absent.zip"), folder).has_value());
+}
+
+TEST_CASE("ZipUtils never extracts outside the folder", "[utils]") {
+    TempDir d;
+    const std::string outside = d.Write("mine.txt", "mine");
+    auto name = GENERATE(as<std::string>{}, "../mine.txt", "a/../../mine.txt", "..\\mine.txt", "/tmp/xl_unit_escaped.txt", "\\\\server\\x.txt", "C:\\x.txt", "./C:x.txt");
+    CAPTURE(name);
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { name, "evil" }, { "good.txt", "good" } }));
+
+    auto files = ZipUtils::ExtractAll(zip, d.File("out"));
+    REQUIRE(files.has_value());
+    CHECK(*files == std::vector<std::string>{ Native(d.File("out/good.txt")) });
+    CHECK(ReadAll(outside) == "mine");
+    CHECK_FALSE(std::filesystem::exists("/tmp/xl_unit_escaped.txt"));
+}
+
+TEST_CASE("ZipUtils extraction replaces an incomplete file and keeps a changed one", "[utils]") {
+    TempDir d;
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "cut.obj", "vertices and faces" }, { "blank.obj", "x" }, { "edited.obj", "original" }, { "longer.obj", "abc" } }));
+    d.Write("cut.obj", "vertices");
+    d.Write("blank.obj", "");
+    d.Write("edited.obj", "changed");
+    d.Write("longer.obj", "abcdef");
+
+    auto files = ZipUtils::ExtractAll(zip, d.path.string());
+    REQUIRE(files.has_value());
+    CHECK(files->size() == 4);
+    CHECK(ReadAll(d.File("cut.obj")) == "vertices and faces");
+    CHECK(ReadAll(d.File("blank.obj")) == "x");
+    CHECK(ReadAll(d.File("edited.obj")) == "changed");
+    CHECK(ReadAll(d.File("longer.obj")) == "abcdef");
+}
+
+TEST_CASE("ZipUtils extraction reports what it can't read or write", "[utils]") {
+    TempDir d;
+    const std::string good = BuildStoredZip({ { "sub/a.txt", "hello" } });
+
+    std::string damaged = good;
+    damaged.replace(damaged.find("hello"), 5, "jello");
+    CHECK_FALSE(ZipUtils::ExtractAll(d.Write("damaged.zip", damaged), d.File("out")).has_value());
+    CHECK_FALSE(std::filesystem::exists(d.File("out/sub/a.txt")));
+
+    d.Write("sub", "a file where the folder has to go");
+    CHECK_FALSE(ZipUtils::ExtractAll(d.Write("good.zip", good), d.path.string()).has_value());
 }
 
 TEST_CASE("ZipUtils reads an empty and a large entry", "[utils]") {

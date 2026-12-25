@@ -11,8 +11,8 @@
  **************************************************************/
 
 // ZipUtils — small wx-free minizip wrapper for reading entries out of a
-// zip archive into memory. Consolidates the raw minizip usage that
-// otherwise gets hand-rolled per call site (SequencePackage, FPP, and
+// zip archive into memory or a folder. Consolidates the raw minizip usage
+// that otherwise gets hand-rolled per call site (SequencePackage, FPP, and
 // the LSP timing importer). Read-only for now; extend as needed.
 
 #include <optional>
@@ -30,5 +30,12 @@ std::optional<std::string> ReadFirstEntry(const std::string& zipPath);
 
 // List every entry name in the archive (empty vector on open failure).
 std::vector<std::string> ListEntries(const std::string& zipPath);
+
+// Extract every file into `folder`, creating it and the subfolders. Returns the
+// paths in archive order, or std::nullopt when a file can't be read or written.
+// Entries that would land outside `folder` (absolute, "..") are left out.
+// A file that is already there is kept, unless it holds only the beginning of
+// the entry: that is what an interrupted extraction leaves behind.
+std::optional<std::vector<std::string>> ExtractAll(const std::string& zipPath, const std::string& folder);
 
 } // namespace ZipUtils
