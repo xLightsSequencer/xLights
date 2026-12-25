@@ -2190,7 +2190,15 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
-    config->Read("xLightsGridSpacing", &mGridSpacing, 16);
+    if (!config->Read("xLightsGridSpacing", &mGridSpacing, 16)) {
+        // Rows are measured in pixels, so on a new installation start with a step that suits the screen scaling.
+        // FromDIP() leaves the size alone where the system scales, as on macOS.
+        for (int step : { 24, 32, 48 }) {
+            if (step <= FromDIP(16)) {
+                mGridSpacing = step;
+            }
+        }
+    }
     mGridSpacingPreference = mGridSpacing;
     SetGridSpacing(mGridSpacing);
     spdlog::debug("Grid spacing: {}.", mGridSpacing);

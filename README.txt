@@ -118,6 +118,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  brighter than the enabled ones
     -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
                                  are readable in light mode
+    -enh (ryanbuzzanca)          Windows: on a new installation the Sequencer grid starts with larger
+                                 rows and names when the screen scaling is 150% or more
 
 
 2026.24  December 24, 2026
