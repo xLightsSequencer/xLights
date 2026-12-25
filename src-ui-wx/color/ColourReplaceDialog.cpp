@@ -10,39 +10,25 @@
 
 #include "ColourReplaceDialog.h"
 
-//(*InternalHeaders(ColourReplaceDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
-#include <wx/odcombo.h>
-#include <wx/clrpicker.h>
 #include <wx/bmpbuttn.h>
-#include <wx/pen.h>
 #include <wx/brush.h>
+#include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/dc.h>
+#include <wx/intl.h>
+#include <wx/msgdlg.h>
+#include <wx/odcombo.h>
+#include <wx/panel.h>
+#include <wx/pen.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
 #include "Color.h"
 #include "color/wxColorCurveButton.h"
 #include "color/wxColorCurveRenderer.h"
+#include "shared/controls/DialogParts.h"
 #include "xLightsMain.h"
 #include "shared/utils/wxUtilities.h"
-
-#define ZERO 0
-
-//(*IdInit(ColourReplaceDialog)
-const long ColourReplaceDialog::ID_STATICTEXT1 = wxNewId();
-const long ColourReplaceDialog::ID_CUSTOM1 = wxNewId();
-const long ColourReplaceDialog::ID_STATICTEXT2 = wxNewId();
-const long ColourReplaceDialog::ID_CHECKBOX1 = wxNewId();
-const long ColourReplaceDialog::ID_BUTTON1 = wxNewId();
-const long ColourReplaceDialog::ID_BUTTON2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(ColourReplaceDialog,wxDialog)
-	//(*EventTable(ColourReplaceDialog)
-	//*)
-END_EVENT_TABLE()
 
 class ColoursList : public wxOwnerDrawnComboBox
 {
@@ -59,7 +45,7 @@ public:
 
     virtual wxCoord OnMeasureItem(size_t item) const
     {
-        return 18;
+        return FromDIP(20);
     }
 
     virtual wxCoord OnMeasureItemWidth(size_t item) const
@@ -74,131 +60,156 @@ public:
 
         wxString s = GetString(item);
 
+        wxRect swatch(rect);
+        swatch.Deflate(FromDIP(3));
         if (s.Contains("Active")) {
             ColorCurve cc(s.ToStdString());
-            dc.DrawBitmap(wxColorCurveRenderer::GetColorCurveImage(cc, GetSize().GetWidth(), rect.GetHeight() - 1, false), GetSize().GetWidth(), rect.GetTop());
+            if (swatch.GetWidth() > 0 && swatch.GetHeight() > 0) {
+                dc.DrawBitmap(wxColorCurveRenderer::GetColorCurveImage(cc, swatch.GetWidth(), swatch.GetHeight(), false), swatch.GetTopLeft());
+            }
         } else {
             xlColor c;
             c.SetFromString(s.ToStdString());
-            wxPen p(xlColorToWxColour(c));
-            wxBrush b(xlColorToWxColour(c));
-            dc.SetPen(p);
-            dc.SetBrush(b);
-            dc.DrawRectangle(0, rect.GetTop(), GetSize().GetWidth(), rect.GetHeight() - 1);
+            swatch.SetWidth(FromDIP(48));
+            dc.SetPen(wxPen(LightOrMediumGrey()));
+            dc.SetBrush(wxBrush(xlColorToWxColour(c)));
+            dc.DrawRectangle(swatch);
+            const wxString code = wxString((std::string)c).Upper();
+            dc.DrawText(code, swatch.GetRight() + FromDIP(8), rect.GetTop() + (rect.GetHeight() - dc.GetTextExtent(code).GetHeight()) / 2);
         }
     }
 };
 
-ColourReplaceDialog::ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+ColourReplaceDialog::ColourReplaceDialog(xLightsFrame* frame, wxWindow* parent, wxWindowID id) :
+    wxDialog(parent, id, _("Replace Color")), _frame(frame)
 {
-    _frame = frame;
+    _existing = new ColoursList(this, wxID_ANY);
+    _existing->SetMinSize(wxSize(FromDIP(260), -1));
+    _noColours = CreateHelpText(this);
 
-	//(*Initialize(ColourReplaceDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
+    const wxSize swatch = FromDIP(wxSize(48, 24));
+    // The edge of the panel shows as a thin border, or white is lost on a white window.
+    auto* swatchFrame = new wxPanel(this);
+    swatchFrame->SetBackgroundColour(LightOrMediumGrey());
+    _ccb = new ColorCurveButton(swatchFrame, wxID_ANY, wxNullBitmap, wxDefaultPosition, swatch, wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, "IDCOLOUR");
+    _ccb->SetMinSize(swatch);
+    auto* swatchSizer = new wxBoxSizer(wxVERTICAL);
+    swatchSizer->Add(_ccb, 0, wxALL, FromDIP(1));
+    swatchFrame->SetSizer(swatchSizer);
+    _newColour = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    auto* curve = new wxButton(this, wxID_ANY, _("Color Curve..."));
+    curve->SetToolTip(_("Use a color curve instead of one color. A right-click on the color does the same."));
+    _selectedOnly = new wxCheckBox(this, wxID_ANY, _("Selected effects only"));
 
-	Create(parent, id, _("Replace Color"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Find Color:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	BitmapButton_ExistingColour = new ColoursList(this,ID_CUSTOM1,wxDefaultPosition,wxDefaultSize,ZERO,wxDefaultValidator,_T("ID_CUSTOM1"));
-	FlexGridSizer1->Add(BitmapButton_ExistingColour, 1, wxALL|wxEXPAND, 5);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Replace Color:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer1->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	FlexGridSizer2->AddGrowableRow(0);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_SelectedEffectsOnly = new wxCheckBox(this, ID_CHECKBOX1, _("Selected Effects Only"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_SelectedEffectsOnly->SetValue(false);
-	FlexGridSizer1->Add(CheckBox_SelectedEffectsOnly, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Replace = new wxButton(this, ID_BUTTON1, _("Replace"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer3->Add(Button_Replace, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Close = new wxButton(this, ID_BUTTON2, _("Close"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer3->Add(Button_Close, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    const int gap = FromDIP(10);
+    auto* newRow = new wxBoxSizer(wxHORIZONTAL);
+    newRow->Add(swatchFrame, 0, wxALIGN_CENTER_VERTICAL);
+    newRow->Add(_newColour, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
+    newRow->Add(curve, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
 
-	Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&ColourReplaceDialog::OnCheckBox_SelectedEffectsOnlyClick);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColourReplaceDialog::OnButton_ReplaceClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&ColourReplaceDialog::OnButton_CloseClick);
-	//*)
+#ifdef __WXOSX__
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT;
+    const wxString colon = ":";
+#else
+    const int labelAlign = wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT;
+    const wxString colon;
+#endif
+    auto* rows = new wxFlexGridSizer(2, gap, gap);
+    rows->AddGrowableCol(1);
+    rows->Add(new wxStaticText(this, wxID_ANY, _("Replace") + colon), 0, labelAlign);
+    auto* existing = new wxBoxSizer(wxVERTICAL);
+    existing->Add(_existing, 0, wxEXPAND);
+    existing->Add(_noColours, 0, wxTOP, FromDIP(2));
+    rows->Add(existing, 0, wxEXPAND);
+    rows->Add(new wxStaticText(this, wxID_ANY, _("With") + colon), 0, labelAlign);
+    rows->Add(newRow, 0, wxEXPAND);
+    rows->Add(0, 0);
+    rows->Add(_selectedOnly);
 
+    auto* buttons = new wxStdDialogButtonSizer();
+    _replace = new wxButton(this, wxID_ANY, _("Replace"));
+    buttons->SetAffirmativeButton(_replace);
+    buttons->SetCancelButton(new wxButton(this, wxID_CANCEL, _("Close")));
+    buttons->Realize();
+    _replace->SetDefault();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(rows, 0, wxEXPAND | wxALL, gap);
+    sizer->Add(CreateSeparatedSizer(buttons), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(sizer);
+
+    _replace->Bind(wxEVT_BUTTON, &ColourReplaceDialog::OnReplace, this);
+    curve->Bind(wxEVT_BUTTON, &ColourReplaceDialog::OnColorCurve, this);
+    _selectedOnly->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) { UpdateExistingColours(); });
+    Bind(EVT_CC_CHANGED, [this](wxCommandEvent&) { ShowNewColour(); });
+
+    _ccb->SetColor("#FFFFFF", false);
+    ShowNewColour();
     UpdateExistingColours();
-
-    _ccb = new ColorCurveButton(this, wxNewId(), wxNullBitmap, wxDefaultPosition, wxSize(21, 21), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, "IDCOLOUR");
-    FlexGridSizer2->Add(_ccb, 0, wxALL | wxEXPAND, 0);
-    Connect(wxID_ANY, EVT_CC_CHANGED, (wxObjectEventFunction)&ColourReplaceDialog::OnCCChanged, 0, this);
+    _existing->SetFocus();
+    CentreOnParent();
 }
 
 ColourReplaceDialog::~ColourReplaceDialog()
 {
-	//(*Destroy(ColourReplaceDialog)
-	//*)
-
     // ~wxComboCtrlBase hides the popup, and the focus-loss repaint that triggers
     // calls back into OnMeasureItem after the ColoursList part is already gone.
     // Dismiss it here, while the derived object is still whole.
-    if (BitmapButton_ExistingColour != nullptr && BitmapButton_ExistingColour->IsPopupShown()) {
-        BitmapButton_ExistingColour->HidePopup(false);
+    if (_existing->IsPopupShown()) {
+        _existing->HidePopup(false);
     }
 }
 
 void ColourReplaceDialog::UpdateExistingColours()
 {
-    auto usedColours = _frame->GetSequenceElements().GetUsedColours(CheckBox_SelectedEffectsOnly->GetValue());
+    auto usedColours = _frame->GetSequenceElements().GetUsedColours(_selectedOnly->GetValue());
 
-    if (BitmapButton_ExistingColour->GetCount() != 0) {
-        BitmapButton_ExistingColour->Clear();
+    if (_existing->GetCount() != 0) {
+        _existing->Clear();
     }
 
     for (const auto& it : usedColours) {
-        BitmapButton_ExistingColour->AppendString(it);
+        _existing->AppendString(it);
     }
 
-    if (BitmapButton_ExistingColour->GetCount() > 0) {
-        BitmapButton_ExistingColour->SetSelection(0);
+    const bool any = _existing->GetCount() > 0;
+    if (any) {
+        _existing->SetSelection(0);
     }
-
+    _existing->Enable(any);
+    _replace->Enable(any);
+    _noColours->SetLabel(_selectedOnly->GetValue() ? _("The selected effects use no colors.") : _("The rows shown in the sequencer use no colors."));
+    _noColours->Show(!any);
+    GetSizer()->SetSizeHints(this);
     Refresh();
 }
 
-void ColourReplaceDialog::OnButton_ReplaceClick(wxCommandEvent& event)
+std::string ColourReplaceDialog::GetNewColour() const
 {
-    std::string to;
     if (_ccb->GetValue()->IsActive()) {
-        to = _ccb->GetValue()->Serialise();
-    } else {
-        to = (std::string)wxColourToXlColor(_ccb->GetBackgroundColour());
+        return _ccb->GetValue()->Serialise();
     }
-
-    int replaced = _frame->GetSequenceElements().ReplaceColours(_frame, BitmapButton_ExistingColour->GetString(BitmapButton_ExistingColour->GetSelection()), to, CheckBox_SelectedEffectsOnly->GetValue());
-
-    wxMessageBox(wxString::Format("%d colors replaced.", replaced), "Replaced");
-
-    UpdateExistingColours();
+    return (std::string)wxColourToXlColor(_ccb->GetBackgroundColour());
 }
 
-void ColourReplaceDialog::OnButton_CloseClick(wxCommandEvent& event)
+void ColourReplaceDialog::ShowNewColour()
 {
-    EndDialog(wxCLOSE);
+    _newColour->SetLabel(_ccb->GetValue()->IsActive() ? wxString(_("Color curve")) : wxString(GetNewColour()).Upper());
+    Layout();
 }
 
-void ColourReplaceDialog::OnCCChanged(wxCommandEvent& event)
+void ColourReplaceDialog::OnColorCurve(wxCommandEvent& event)
 {
-    //ColorCurveButton* w = (ColorCurveButton*)event.GetEventObject();
-    Refresh();
+    wxContextMenuEvent open(wxEVT_CONTEXT_MENU, _ccb->GetId());
+    open.SetEventObject(_ccb);
+    _ccb->GetEventHandler()->ProcessEvent(open);
 }
 
-void ColourReplaceDialog::OnCheckBox_SelectedEffectsOnlyClick(wxCommandEvent& event)
+void ColourReplaceDialog::OnReplace(wxCommandEvent& event)
 {
+    int replaced = _frame->GetSequenceElements().ReplaceColours(_frame, _existing->GetString(_existing->GetSelection()), GetNewColour(), _selectedOnly->GetValue());
+
+    wxMessageBox(wxString::Format(wxPLURAL("%d color replaced.", "%d colors replaced.", replaced), replaced), _("Replace Color"), wxOK | wxCENTRE, this);
+
     UpdateExistingColours();
 }

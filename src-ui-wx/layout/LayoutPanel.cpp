@@ -48,6 +48,10 @@
 #include <wx/colordlg.h>
 #include <wx/numdlg.h>
 #include <wx/statline.h>
+#include <wx/dcbuffer.h>
+#include <wx/dcgraph.h>
+#include <wx/hyperlink.h>
+#include <wx/scrolwin.h>
 
 #include "layout/LayoutPanel.h"
 #include "layout/ModelPreview.h"
@@ -154,6 +158,7 @@ static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
 static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
 static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
+static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -163,8 +168,6 @@ static inline handles::Modifier ModsFromEvent(const wxKeyboardState& event) {
     if (event.ControlDown()) mods = mods | handles::Modifier::Control;
     return mods;
 }
-// Left-panel target width is computed dynamically in UpdateLayoutSplitter() as
-// 18% of the splitter width (floor kMinPaneWidth) so it scales with screen resolution.
 
 // Custom AUI dock art to draw a modern, clean, subtle gripper instead of cluttered dots.
 class LayoutDockArt : public wxAuiDefaultDockArt {
@@ -607,10 +610,26 @@ public:
     NewModelBitmapButton(wxWindow *parent, const wxImage &img, int iconSize, const std::string &type)
         : wxBitmapButton(parent, wxID_ANY, wxBitmapBundle()), modelType(type),
           originalImage(img), originalDisabled(img.ConvertToDisabled()), originalPressed(img.ConvertToDisabled(128)) {
-        SetToolTip("Create new " + type);
+        ResetToolTip();
         UpdateIconSize(iconSize);
     }
     virtual ~NewModelBitmapButton() {}
+
+    void ResetToolTip() {
+        if (modelType == "Download") {
+            SetToolTip(_("Download a model"));
+        } else if (modelType == "Import Custom") {
+            SetToolTip(_("Import a model from a file"));
+        } else if (modelType == "Add Object") {
+            SetToolTip(_("Add a 3D object"));
+        } else {
+            SetToolTip("Create new " + modelType);
+        }
+    }
+
+    wxBitmapBundle GetMenuBitmap() const {
+        return wxBitmapBundle::FromBitmaps(originalImage.Scale(24, 24, wxIMAGE_QUALITY_HIGH), originalImage.Scale(48, 48, wxIMAGE_QUALITY_HIGH));
+    }
 
     void UpdateIconSize(int iconSize) {
 #ifdef __WXMSW__
@@ -666,6 +685,21 @@ private:
     wxBitmapBundle bitmapDisabled;
     wxBitmapBundle pressedBitmap;
 };
+
+static wxString NoModelsText()
+{
+    return _("No models yet. Pick a shape above the preview, then drag in the preview to draw it.");
+}
+
+// `amount` of the first system colour in the second, as they are right now.
+static wxColour MixColours(wxSystemColour fg, wxSystemColour bg, double amount)
+{
+    const wxColour a = wxSystemSettings::GetColour(fg);
+    const wxColour b = wxSystemSettings::GetColour(bg);
+    return wxColour(wxColour::AlphaBlend(a.Red(), b.Red(), amount),
+                    wxColour::AlphaBlend(a.Green(), b.Green(), amount),
+                    wxColour::AlphaBlend(a.Blue(), b.Blue(), amount));
+}
 
 LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer) : xlights(xl), main_sequencer(sequencer)
 {
@@ -771,7 +805,16 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     spdlog::debug("LayoutPanel basic setup complete");
     modelPreview = new ModelPreview( (wxPanel*) PreviewGLPanel, xlights, true, 0, false, true);
     modelPreview->SetControllerObjectContext(ControllerObjectContext::LayoutEditor);
-    LayoutGLSizer->Insert(0, modelPreview, 1, wxALL | wxEXPAND, 0);
+    // The card takes the place of the canvas rather than lying on top of it:
+    // a window over an OpenGL/Metal/Vulkan surface is not reliable everywhere.
+    _previewHint = new wxStaticText(PreviewGLPanel, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    _previewHint->Hide();
+    CreateStartCard();
+    wxBoxSizer* canvasSizer = new wxBoxSizer(wxVERTICAL);
+    canvasSizer->Add(_previewHint, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(6));
+    canvasSizer->Add(_startCard, 1, wxEXPAND);
+    canvasSizer->Add(modelPreview, 1, wxEXPAND);
+    LayoutGLSizer->Insert(0, canvasSizer, 1, wxALL | wxEXPAND, 0);
     PreviewGLSizer->Fit(PreviewGLPanel);
     PreviewGLSizer->SetSizeHints(PreviewGLPanel);
     FlexGridSizerPreview->Fit(this);
@@ -838,6 +881,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     filterSizer->Add(ModelFilterCtrl, 1, wxEXPAND | wxTOP, 2);
     sizer1->Add(filterSizer, 0, wxEXPAND);
 
+    _noModelsText = new wxStaticText(new_panel, wxID_ANY, NoModelsText(),
+                                     wxDefaultPosition, wxDefaultSize, wxST_WRAP);
+    _noModelsText->Hide();
+    sizer1->Add(_noModelsText, 0, wxEXPAND | wxALL, FromDIP(8));
+
     TreeListViewModels = CreateTreeListCtrl(wxTL_MULTIPLE, new_panel, ID_TREELISTVIEW_MODELS, "ID_TREELISTVIEW_MODELS", "LayoutModelListCols", _("Models"), modelsTreeCols);
     TreeListMiewInternalModel = TreeListViewModels->GetDataView()->GetModel();
     TreeListMiewInternalModel->IncRef();
@@ -847,7 +895,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     comparator.SetFrame(xlights);
     TreeListViewModels->SetItemComparator(&comparator);
-    InstallTreeListColumnVisibility(TreeListViewModels, "LayoutModelListColsHidden");
+    InstallTreeListColumnVisibility(TreeListViewModels, "LayoutModelListColsHidden", {}, [this] { MeasureTreeColumns(TreeListViewModels); });
 
     wxFlexGridSizer* FlexGridSizerGroups = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizerGroups->AddGrowableCol(0);
@@ -884,7 +932,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     groups_panel_holder->SetSizer(groupsSizer);
     groupsSizer->SetSizeHints(groups_panel_holder);
     TreeListViewGroups->SetItemComparator(&comparator);
-    InstallTreeListColumnVisibility(TreeListViewGroups, "LayoutGroupListColsHidden");
+    InstallTreeListColumnVisibility(TreeListViewGroups, "LayoutGroupListColsHidden", {}, [this] { MeasureTreeColumns(TreeListViewGroups); });
 
     ModelSplitter->ReplaceWindow(SecondPanel, propertyEditor);
     SecondPanel->Destroy();
@@ -1001,10 +1049,25 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         if (objPage >= 0) Notebook_Objects->RemovePage(objPage);
     }
 
+    // Whatever size the window gets, the preview takes the difference.
+    SplitterWindow2->SetSashGravity(0.0);
     if (sp != -1) {
-        SplitterWindow2->SetSashGravity(0.0);
         SplitterWindow2->SetSashPosition(sp);
+    } else {
+        _defaultSash = true;
     }
+    // The splitter has no real size yet, so the default is applied as it gets one.
+    SplitterWindow2->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (_defaultSash && SplitterWindow2->IsSplit()) {
+            SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth(), false);
+        }
+    });
+    // Only sent while the user drags the sash.
+    SplitterWindow2->Bind(wxEVT_SPLITTER_SASH_POS_CHANGING, [this](wxSplitterEvent& event) {
+        event.Skip();
+        _defaultSash = false;
+    });
     // Replace ModelSplitter with an AUI-managed container.
     wxSizer* lps = LeftPanel->GetSizer();
 
@@ -1055,7 +1118,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
     FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
-    int listHeight = (msp > 0) ? msp : kListHeightFallback;
+    int listHeight = (msp > 0) ? msp : FromDIP(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
         .Caption("")
@@ -1136,16 +1199,6 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     PreviewGLPanel->Layout();
 
     UpdateDirectoriesFooter();
-
-    TreeListViewModels->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewModels->SetColumnWidth(1, TreeListViewModels->WidthFor(CHNUMWIDTH));
-    TreeListViewModels->SetColumnWidth(2, TreeListViewModels->WidthFor(CHNUMWIDTH));
-    TreeListViewModels->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewGroups->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    TreeListViewGroups->SetColumnWidth(1, TreeListViewGroups->WidthFor(CHNUMWIDTH));
-    TreeListViewGroups->SetColumnWidth(2, TreeListViewGroups->WidthFor(CHNUMWIDTH));
-    TreeListViewGroups->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-
 }
 
 wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols)
@@ -1228,7 +1281,26 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
     tree->SetSortColumn(sortcol, sortasc);
     tree->GetDataView()->Bind(wxEVT_DATAVIEW_COLUMN_REORDERED, [this, tree, colOrderKey](wxDataViewEvent&) {
         SaveTreeListColumns(tree, colOrderKey);
+        // On Windows the columns only move after this event.
+        CallAfter([this, tree] { MeasureTreeColumns(tree); });
     });
+    // At startup the show is loaded before the list has its real width.
+    tree->Bind(wxEVT_SIZE, [this, tree](wxSizeEvent& event) {
+        event.Skip();
+        FitTreeColumns(tree);
+    });
+#ifdef wxHAS_GENERIC_DATAVIEWCTRL
+    // Only the generic control (Windows) scales its column widths itself.
+    tree->Bind(wxEVT_DPI_CHANGED, [this, tree](wxDPIChangedEvent& event) {
+        event.Skip();
+        TreeColumnWidths& widths = TreeWidths(tree);
+        for (int col = 0; col < 4; col++) {
+            widths.wanted[col] = event.ScaleX(widths.wanted[col]);
+            widths.given[col] = event.ScaleX(widths.given[col]);
+        }
+        FitTreeColumns(tree);
+    });
+#endif
 
     return tree;
 }
@@ -1245,6 +1317,9 @@ void LayoutPanel::Reset()
     highlightedBaseObject = nullptr;
     last_highlight = nullptr;
     last_selection = nullptr;
+    // A show opened by a script or the automation API gets no start card.
+    _startCardAllowed = !xlights->IsNonInteractiveSave();
+    _startCardDismissed = false;
     SetCurrentLayoutGroup(xlights->GetStoredLayoutGroup());
     ChoiceLayoutGroups->Clear();
     ChoiceLayoutGroups->Append("Default");
@@ -1849,7 +1924,7 @@ void LayoutPanel::ClearSelectedModelGroup()
     if (model_grp_panel != nullptr) model_grp_panel->UpdatePanel("");
 }
 
-void LayoutPanel::resetPropertyGrid() {
+void LayoutPanel::resetPropertyGrid(bool showBackground) {
     spdlog::debug("        resetPropertyGrid.");
 
     // On the Controllers page the equivalent refresh is the controller pane -
@@ -1858,6 +1933,11 @@ void LayoutPanel::resetPropertyGrid() {
         if (controllers_panel != nullptr) {
             controllers_panel->UpdateControllerProperties();
         }
+        return;
+    }
+
+    if (selectedBaseObject == nullptr && showBackground) {
+        showBackgroundProperties();
         return;
     }
 
@@ -1952,12 +2032,25 @@ std::string LayoutPanel::TreeModelName(const Model* model, bool fullname)
     }
 }
 
+// By the order they were added in: on macOS the index of a column changes when
+// it is moved.
+static wxDataViewColumn* GetTreeColumn(wxTreeListCtrl* tree, int col) {
+    wxDataViewCtrl* view = tree->GetDataView();
+    unsigned int i = 0;
+    while (i + 1 < view->GetColumnCount() && view->GetColumn(i)->GetModelColumn() != (unsigned int)col) {
+        i++;
+    }
+    return view->GetColumn(i);
+}
+
 void LayoutPanel::FreezeTreeListView(wxTreeListCtrl* tree, wxDataViewModel* internalModel, TreeSortState& sortState) {
     tree->Freeze();
 
     //turn off the column width auto-resize.  Makes it REALLY slow to populate the tree
-    tree->SetColumnWidth(0, tree->GetColumnWidth(0));
-    tree->SetColumnWidth(3, tree->GetColumnWidth(3));
+    for (int col : { 0, (tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols).contConn }) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        column->SetWidth(column->GetWidth());
+    }
     sortState.sorted = tree->GetSortColumn(&sortState.col, &sortState.ascending);
 
     //turn off the sorting as that is ALSO really slow
@@ -1975,31 +2068,112 @@ void LayoutPanel::FreezeTreeListView(wxTreeListCtrl* tree, wxDataViewModel* inte
 #endif
 }
 
+#ifdef __WXOSX__
+static constexpr int kTreeColumnGap = 17; // NSTableView's spacing, not part of the column width
+#else
+static constexpr int kTreeColumnGap = 0;
+#endif
+static constexpr int kTreeNameMinWidth = 150; // DIP
+
+// Not the client size of the inner control, which changes with its scrollbar.
+static int GetTreeRoom(wxTreeListCtrl* tree) {
+    return tree->GetClientSize().GetWidth() - tree->GetDataView()->GetWindowBorderSize().GetWidth() -
+           wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, tree);
+}
+
+void LayoutPanel::MeasureTreeColumns(wxTreeListCtrl* tree) {
+    const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
+    TreeColumnWidths& widths = TreeWidths(tree);
+
+    int last = 0;
+    int lastPosition = -1;
+    for (int col = 0; col < 4; col++) {
+        const wxDataViewColumn* column = GetTreeColumn(tree, col);
+        const int position = tree->GetDataView()->GetColumnPosition(column);
+        if (!column->IsHidden() && position > lastPosition) {
+            lastPosition = position;
+            last = col;
+        }
+    }
+
+    for (int col = 0; col < 4; col++) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        const bool channel = col == cols.startChan || col == cols.endChan;
+        if (channel && widths.given[col] != 0 && column->GetWidth() != widths.given[col] && col != last && col != widths.last) {
+            continue; // set by the user
+        }
+        int width = 0;
+#ifndef __WXGTK__ // where it does nothing
+        column->SetWidth(wxCOL_WIDTH_AUTOSIZE);
+        width = column->GetWidth();
+#endif
+        if (width < 20) {
+            width = col == 0 ? tree->FromDIP(300) : tree->WidthFor(channel ? CHNUMWIDTH : CONTCONNCOLNAME) + tree->FromDIP(10);
+        }
+#ifdef __WXOSX__
+        if (col == 0) {
+            // The automatic width leaves out the gap beside the icon and the sort
+            // arrow, which shortens the longest name, or the heading of an empty list.
+            width += tree->FromDIP(24);
+        }
+#endif
+        column->SetWidth(width); // a hidden column would stay automatic, which is slow to fill
+        widths.wanted[col] = width;
+        widths.given[col] = 0;
+    }
+    widths.last = last;
+    FitTreeColumns(tree);
+}
+
+void LayoutPanel::FitTreeColumns(wxTreeListCtrl* tree) {
+    const int conn = (tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols).contConn;
+    TreeColumnWidths& widths = TreeWidths(tree);
+    if (widths.wanted[0] == 0) {
+        return;
+    }
+
+    // The channel columns stay in sight beside the names, at least in a list of the
+    // default width (less borders and scrollbar). The controller connection may be out
+    // of sight if it is last.
+    int sharing = 0;
+    for (int col = 1; col < 4; col++) {
+        if (!GetTreeColumn(tree, col)->IsHidden() && !(col == conn && col == widths.last)) {
+            sharing++;
+        }
+    }
+    int room = std::max(GetTreeRoom(tree), tree->FromDIP(kDefaultLeftPanelWidth - 40));
+    const int limit = (room - tree->FromDIP(kTreeNameMinWidth) - (sharing + 1) * kTreeColumnGap) / std::max(1, sharing);
+
+    room = GetTreeRoom(tree) - kTreeColumnGap;
+    for (int col = 1; col < 4; col++) {
+        wxDataViewColumn* column = GetTreeColumn(tree, col);
+        if (column->IsHidden()) {
+            continue;
+        }
+        int width = column->GetWidth(); // 0 on GTK until it is first shown
+        if (col == widths.last || widths.given[col] == 0 || width == 0 || width == widths.given[col]) {
+            width = col == conn && col == widths.last ? widths.wanted[col] : std::min(widths.wanted[col], limit);
+            if (width != widths.given[col]) {
+                widths.given[col] = width;
+                column->SetWidth(width);
+            }
+        }
+        room -= width + kTreeColumnGap;
+    }
+    if (widths.last == conn) {
+        // Names of up to 200 go before the controller connection.
+        room = std::max(room, std::min(room + widths.given[conn] + kTreeColumnGap, tree->FromDIP(200)));
+    }
+    const int minWidth = std::min(widths.wanted[0], tree->FromDIP(kTreeNameMinWidth));
+    GetTreeColumn(tree, 0)->SetWidth(std::clamp(room, minWidth, widths.wanted[0]));
+}
+
 void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const std::list<wxTreeListItem> &toExpand, const TreeSortState& sortState) {
 #ifdef __WXOSX__
     // re-associate the model
     tree->GetDataView()->AssociateModel(internalModel);
 #endif
 
-    // Only set the column sizes the very first time we load it
-    bool& firstLoad = (tree == TreeListViewGroups) ? _firstTreeLoadGroups : _firstTreeLoadModels;
-    if (firstLoad) {
-        firstLoad = false;
-
-        tree->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
-        int width = tree->GetColumnWidth(1);
-        if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
-        }
-        tree->SetColumnWidth(1, width);
-
-        tree->SetColumnWidth(2, wxCOL_WIDTH_AUTOSIZE);
-        width = tree->GetColumnWidth(2);
-        if (width < 20) {
-            width = tree->WidthFor(STARTCHANCOLNAME);
-        }
-        tree->SetColumnWidth(2, width);
-    }
     //turn the sorting back on
     tree->SetItemComparator(&comparator);
     if (sortState.sorted) {
@@ -2018,28 +2192,7 @@ void LayoutPanel::ThawTreeListView(wxTreeListCtrl* tree, wxDataViewModel* intern
     tree->Thaw();
     tree->Refresh();
 
-    tree->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-    {
-        int w = tree->GetColumnWidth(0);
-        if (w < 20) {
-            w = tree->GetClientSize().GetWidth() / 3;
-        }
-        if (w < 20) {
-            w = 150;
-        }
-        tree->SetColumnWidth(0, w);
-    }
-    tree->SetColumnWidth(3, wxCOL_WIDTH_AUTOSIZE);
-    {
-        int w = tree->GetColumnWidth(3);
-        if (w < 20) {
-            w = tree->WidthFor(CONTCONNCOLNAME);
-        }
-        if (w < 20) {
-            w = 100;
-        }
-        tree->SetColumnWidth(3, w);
-    }
+    MeasureTreeColumns(tree);
 }
 
 void LayoutPanel::SetTreeListViewItemText(wxTreeListCtrl* tree, wxTreeListItem &item, int col, const wxString &txt) {
@@ -2323,6 +2476,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
     ThawTreeListView(TreeListViewModels, TreeListMiewInternalModel, toExpand, modelsSortState);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpandGroups, groupsSortState);
     RefreshCollabBadges();
+    QueueStartHintsUpdate();
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::UpdateModelList took {}ms", sw.Time());
@@ -3972,7 +4126,7 @@ void LayoutPanel::AddSelectedToExistingGroups() {
     // Filterable picker - group lists get long. Groups you have already ticked
     // stay visible when you change the filter, so you can search, tick, search
     // again and tick more without losing your earlier choices.
-    CheckboxSelectDialog dlg(this, _("Select existing groups to add selections to"), choices);
+    CheckboxSelectDialog dlg(this, _("Add to Groups"), choices, wxArrayString(), _("Add the selected models to these groups:"));
     OptimiseDialogPosition(&dlg);
 
     std::string selectgroupName;
@@ -4037,7 +4191,8 @@ void LayoutPanel::RemoveSelectedFromExistingGroups() {
                 choices.Add(it);
             }
             // Same filterable picker as the add-to-groups path above.
-            CheckboxSelectDialog dlg(this, _("Select groups to remove model from"), choices);
+            CheckboxSelectDialog dlg(this, _("Remove from Groups"), choices, wxArrayString(),
+                                     wxString::Format(_("Remove \"%s\" from these groups:"), wxString(selectedModel)));
             OptimiseDialogPosition(&dlg);
 
             bool reload = false;
@@ -4086,6 +4241,10 @@ void LayoutPanel::RemoveSelectedFromExistingGroups() {
     }
 }
 
+static constexpr const char* BACKGROUND_IMAGE_WILDCARD = "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg"
+                                                         ";*.webp"
+                                                         "|All files (*.*)|*.*";
+
 class xlImageProperty : public wxImageFileProperty {
 public:
     xlImageProperty(const wxString& label,
@@ -4094,9 +4253,7 @@ public:
                     const wxImage* img) :
         wxImageFileProperty(label, name, ""), lastFileName(value)
     {
-        SetAttribute(wxPG_FILE_WILDCARD, "Image files|*.png;*.bmp;*.jpg;*.gif;*.jpeg"
-                                         ";*.webp"
-                                         "|All files (*.*)|*.*");
+        SetAttribute(wxPG_FILE_WILDCARD, BACKGROUND_IMAGE_WILDCARD);
         SetValueFromString(value);
         if (img != nullptr) {
             setImage(*img);
@@ -4298,6 +4455,218 @@ void LayoutPanel::HideLoadingOverlay()
 {
     if (_loadingOverlay != nullptr) {
         _loadingOverlay->Hide();
+        QueueStartHintsUpdate();
+    }
+}
+
+void LayoutPanel::CreateStartCard()
+{
+    _startCard = new wxScrolledWindow(PreviewGLPanel, wxID_ANY);
+    _startCard->Hide();
+    _startCard->SetScrollRate(FromDIP(10), FromDIP(10));
+    _startCard->SetMinSize(wxSize(1, 1));
+    // Black like the empty preview it stands in for, in light and dark mode.
+    _startCard->SetOwnBackgroundColour(*wxBLACK);
+
+    wxPanel* card = new wxPanel(_startCard);
+    auto* title = new wxStaticText(card, wxID_ANY, _("Set up your show"));
+    title->SetFont(card->GetFont().Bold().Scaled(1.5f));
+    auto* subtitle = new wxStaticText(card, wxID_ANY, _("Three steps to your first lights."));
+    std::vector<wxStaticText*> quietTexts{ subtitle };
+
+    const int gap = FromDIP(12);
+    auto* steps = new wxFlexGridSizer(3, gap, gap);
+    steps->AddGrowableCol(1);
+    auto addStep = [&](const wxString& number, const wxString& heading, const wxString& text, const wxString& buttonLabel) {
+        auto* circle = new wxWindow(card, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(28, 28)));
+        circle->SetBackgroundStyle(wxBG_STYLE_PAINT);
+        circle->DisableFocusFromKeyboard();
+        circle->Bind(wxEVT_PAINT, [circle, number](wxPaintEvent&) {
+            wxAutoBufferedPaintDC pdc(circle);
+            pdc.SetBackground(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+            pdc.Clear();
+            wxGCDC dc(pdc);
+            dc.SetPen(*wxTRANSPARENT_PEN);
+            dc.SetBrush(MixColours(wxSYS_COLOUR_HIGHLIGHT, wxSYS_COLOUR_BTNFACE, 0.2));
+            const wxRect r = circle->GetClientRect();
+            dc.DrawEllipse(r);
+            dc.SetFont(circle->GetFont().Bold());
+            dc.SetTextForeground(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+            dc.DrawLabel(number, r, wxALIGN_CENTER);
+        });
+        auto* texts = new wxBoxSizer(wxVERTICAL);
+        auto* head = new wxStaticText(card, wxID_ANY, heading);
+        head->SetFont(card->GetFont().Bold());
+        quietTexts.push_back(new wxStaticText(card, wxID_ANY, text));
+        texts->Add(head);
+        texts->Add(quietTexts.back(), 0, wxTOP, FromDIP(2));
+        auto* button = new wxButton(card, wxID_ANY, buttonLabel);
+        steps->Add(circle, 0, wxALIGN_CENTER_VERTICAL);
+        steps->Add(texts, 0, wxALIGN_CENTER_VERTICAL);
+        steps->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_RIGHT | wxLEFT, gap);
+        return button;
+    };
+    addStep("1", _("Add a photo of your house"), _("Draw your lights on top of it"), _("Choose photo..."))->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        ChooseHousePhoto();
+    });
+    wxButton* addModel = addStep("2", _("Add your props"), _("Trees, arches, matrices, or a downloaded model"), _("Add model") + wxString(L" \u25BE"));
+    addModel->Bind(wxEVT_BUTTON, [this, addModel](wxCommandEvent&) {
+        ShowAddModelMenu(addModel);
+    });
+    addStep("3", _("Make a sequence"), _("Pick a song and drop effects on it"), _("New sequence..."))->Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        xlights->OnButtonNewSequenceClick(event);
+    });
+
+    auto* footer = new wxBoxSizer(wxHORIZONTAL);
+    quietTexts.push_back(new wxStaticText(card, wxID_ANY, _("Controllers can wait until later.")));
+    footer->Add(quietTexts.back(), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    auto* videos = new wxHyperlinkCtrl(card, wxID_ANY, _("Watch the video tutorials"), "https://videos.xlights.org");
+    videos->Bind(wxEVT_HYPERLINK, [this](wxHyperlinkEvent& event) {
+        xlights->OnMenuItem_VideoTutorialsSelected(event);
+    });
+    footer->Add(videos, 0, wxALIGN_CENTER_VERTICAL);
+
+    auto* cardSizer = new wxBoxSizer(wxVERTICAL);
+    cardSizer->Add(title);
+    cardSizer->Add(subtitle, 0, wxTOP, FromDIP(4));
+    cardSizer->Add(new wxStaticLine(card), 0, wxEXPAND | wxTOP | wxBOTTOM, gap);
+    cardSizer->Add(steps, 0, wxEXPAND);
+    cardSizer->Add(new wxStaticLine(card), 0, wxEXPAND | wxTOP | wxBOTTOM, gap);
+    cardSizer->Add(footer);
+    auto* border = new wxBoxSizer(wxVERTICAL);
+    border->Add(cardSizer, 1, wxEXPAND | wxALL, FromDIP(24));
+    card->SetSizer(border);
+
+    auto* centre = new wxBoxSizer(wxVERTICAL);
+    centre->AddStretchSpacer(1);
+    centre->Add(card, 0, wxALIGN_CENTER_HORIZONTAL | wxALL, gap);
+    centre->AddStretchSpacer(1);
+    _startCard->SetSizer(centre);
+
+    auto setColours = [card, quietTexts, videos]() {
+        card->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        for (auto* t : quietTexts) {
+            t->SetForegroundColour(MixColours(wxSYS_COLOUR_BTNTEXT, wxSYS_COLOUR_BTNFACE, 0.7));
+        }
+        const wxColour link = wxHyperlinkCtrl::GetClassDefaultAttributes().colFg;
+        videos->SetNormalColour(link);
+        videos->SetVisitedColour(link);
+        card->Refresh();
+    };
+    setColours();
+    _startCard->Bind(wxEVT_SYS_COLOUR_CHANGED, [setColours](wxSysColourChangedEvent& event) {
+        event.Skip();
+        setColours();
+    });
+
+    // What the empty preview offers stays in reach. A right-click brings the
+    // preview back with its menu (importing another layout) until the show is
+    // empty the next time, and after a click a model can be pasted.
+    _startCard->Bind(wxEVT_CONTEXT_MENU, [this](wxContextMenuEvent&) {
+        _startCardDismissed = true;
+        UpdateStartHints();
+        wxMouseEvent click(wxEVT_RIGHT_DOWN);
+        ShowPreviewContextMenu(click);
+    });
+    auto focusList = [this](wxMouseEvent&) { ActiveModelTree()->SetFocus(); };
+    _startCard->Bind(wxEVT_LEFT_DOWN, focusList);
+    card->Bind(wxEVT_LEFT_DOWN, focusList);
+}
+
+void LayoutPanel::ChooseHousePhoto()
+{
+    wxFileDialog dlg(this, _("Choose a photo of your house"), wxEmptyString, wxEmptyString, BACKGROUND_IMAGE_WILDCARD, wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dlg.ShowModal() != wxID_OK) {
+        return;
+    }
+    const wxString path = dlg.GetPath();
+    ObtainAccessToURL(path.ToStdString());
+    if (!wxImage::CanRead(path)) {
+        DisplayError("This picture cannot be read. Choose a JPG or PNG picture.", this);
+        return;
+    }
+    CreateUndoPoint("Background", "", "BkgImage", xlights->GetDefaultPreviewBackgroundImage());
+    xlights->SetPreviewBackgroundImage(path);
+    showBackgroundProperties();
+    modelPreview->SetFocus(); // the button that had the focus is gone
+}
+
+void LayoutPanel::ShowAddModelMenu(wxWindow* button)
+{
+    wxMenu menu;
+    for (size_t i = 0; i < buttons.size(); ++i) {
+        // 3D objects only exist in 3D, where the card is not shown.
+        if (buttons[i] != obj_button) {
+            menu.Append((int)i + 1, buttons[i]->GetModelType())->SetBitmap(buttons[i]->GetMenuBitmap());
+        }
+    }
+    // The tool is started after the menu has closed: DMX opens a menu of its own.
+    const int id = button->GetPopupMenuSelectionFromUser(menu, wxPoint(0, button->GetSize().GetHeight()));
+    if (id > 0 && id <= (int)buttons.size()) {
+        wxCommandEvent event(wxEVT_BUTTON, buttons[id - 1]->GetId());
+        OnNewModelTypeButtonClicked(event);
+    }
+}
+
+void LayoutPanel::QueueStartHintsUpdate()
+{
+    if (!_startHintsQueued) {
+        _startHintsQueued = true;
+        CallAfter([this]() {
+            _startHintsQueued = false;
+            UpdateStartHints();
+        });
+    }
+}
+
+void LayoutPanel::UpdateStartHints()
+{
+    // While a show loads its models are not all there yet; HideLoadingOverlay
+    // asks again.
+    if (_startCard == nullptr || (_loadingOverlay != nullptr && _loadingOverlay->IsShown())) {
+        return;
+    }
+    const bool hasModels = std::any_of(xlights->AllModels.begin(), xlights->AllModels.end(),
+                                       [](const auto& it) { return it.second->GetDisplayAs() != DisplayAsType::ModelGroup; });
+    if (hasModels) {
+        _startCardDismissed = false;
+    }
+    const bool empty = !hasModels && !xLightsFrame::CurrentDir.empty() && !xlights->IsLayoutLocked();
+    const std::string tool = selectedButton == nullptr ? std::string() : selectedButton->GetModelType();
+    // The DMX button only becomes a tool once a fixture is picked from its menu.
+    const bool toolActive = !tool.empty() && (tool != "DMX" || !selectedDmxModelType.empty());
+    const bool showCard = empty && !toolActive && _startCardAllowed && !_startCardDismissed && !is_3d && currentLayoutGroup == "Default" &&
+                          !IsControllersPageActive() && xlights->GetDefaultPreviewBackgroundImage().empty();
+
+    wxString hint;
+    if (toolActive) {
+        if (tool == "Poly Line") {
+            hint = _("Poly Line: click each point in the preview. Double-click or press Enter to finish.");
+        } else if (tool == "Download" && _lastXlightsModel.empty()) {
+            hint = _("Download: draw a box in the preview, then choose a model. Esc cancels.");
+        } else if (tool == "Import Custom" && _lastXlightsModel.empty()) {
+            hint = _("Import Custom: draw a box in the preview, then choose a file. Esc cancels.");
+        } else {
+            hint = wxString::Format(_("%s: drag in the preview to draw. Esc cancels."), tool);
+        }
+    } else if (empty && !showCard) {
+        hint = NoModelsText();
+    }
+
+    if (_noModelsText->IsShown() != empty) {
+        _noModelsText->Show(empty);
+        _noModelsText->GetParent()->Layout();
+    }
+    if (_startCard->IsShown() != showCard || _previewHint->GetLabel() != hint) {
+        _previewHint->SetLabel(hint);
+        _previewHint->Show(!hint.empty());
+        _startCard->Show(showCard);
+        if (showCard && modelPreview->HasFocus()) {
+            // Undo and Paste only reach the canvas or a list that has the focus.
+            ActiveModelTree()->SetFocus();
+        }
+        modelPreview->Show(!showCard);
+        PreviewGLPanel->Layout();
     }
 }
 
@@ -4616,7 +4985,7 @@ void LayoutPanel::UpdateLayoutLockState()
         if (locked) {
             b->SetToolTip(reason);
         } else {
-            b->SetToolTip("Create new " + b->GetModelType());
+            b->ResetToolTip();
         }
     }
     UpdateAddObjectButton();
@@ -4813,6 +5182,8 @@ void LayoutPanel::UpdateAddObjectButton()
         return;
     }
     obj_button->Enable(is_3d && currentLayoutGroup == "Default" && !xlights->IsLayoutLocked());
+    // Everything that changes the button (3D, preview, lock) matters to the start card too.
+    QueueStartHintsUpdate();
 }
 
 std::string LayoutPanel::GetSelectedModelName() const
@@ -10297,6 +10668,10 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         //event during creation
         return;
     }
+    if (_defaultSash) {
+        // moved by a window that got smaller, not by the user
+        return;
+    }
     auto* config = GetXLightsConfig();
     config->Write("LayoutMainSplitterSash", event.GetSashPosition());
 }
@@ -10318,6 +10693,7 @@ void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
                 if (it->GetState()) {
                     selectedButton = it;
                     UnSelectAllModels();
+                    UpdateStartHints(); // brings the canvas back, so it can take the focus
                     modelPreview->SetFocus();
                 } else {
                     selectedButton = nullptr;
@@ -10331,6 +10707,7 @@ void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
             it->SetState(0);
         }
     }
+    UpdateStartHints();
 }
 
 void LayoutPanel::ExitModelDrawMode() {
@@ -10344,6 +10721,7 @@ void LayoutPanel::ExitModelDrawMode() {
     _lastXlightsModel = "";
     modelPreview->SetCursor(wxCURSOR_DEFAULT);
     modelPreview->Refresh();
+    UpdateStartHints();
 }
 
 void LayoutPanel::BeginImportModelFromFile(const std::string& xmodelPath) {
@@ -10371,10 +10749,11 @@ void LayoutPanel::BeginImportModelFromFile(const std::string& xmodelPath) {
     int modelsPage = FindNotebookPage(ObjectsPage::Models);
     if (modelsPage >= 0) Notebook_Objects->ChangeSelection(modelsPage);
     editing_models = true;
-    modelPreview->SetFocus();
     // Preset the path LAST: selecting a button leaves _lastXlightsModel untouched
     // (only deselecting clears it), and GetXlightsModel keys off it at click time.
     _lastXlightsModel = xmodelPath;
+    UpdateStartHints();
+    modelPreview->SetFocus();
 }
 
 void LayoutPanel::AddObjectButton(wxMenu& mnu, const long id, const std::string &name, const char *icon[]) {
@@ -10599,6 +10978,7 @@ void LayoutPanel::OnAddDmxPopup(wxCommandEvent& event)
 
     if (object_created) {
         UnSelectAllModels();
+        UpdateStartHints();
         modelPreview->SetFocus();
         int modelsPage = FindNotebookPage(ObjectsPage::Models);
         if (modelsPage >= 0) Notebook_Objects->ChangeSelection(modelsPage);
@@ -11909,7 +12289,9 @@ void LayoutPanel::DoUndo(wxCommandEvent& event) {
         {
             wxASSERT(false);
         }
-        modelPreview->SetFocus();
+        if (modelPreview->IsShown()) {
+            modelPreview->SetFocus();
+        }
 
         undoBuffer.resize(sz);
     }
@@ -13193,7 +13575,7 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     UpdateLayoutSplitter();
     if (setModelListHeight) {
         int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-        if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+        if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
         layout_mgr->GetPane("ModelList").BestSize(-1, halfHeight);
     }
     layout_mgr->Update();
@@ -13254,7 +13636,7 @@ void LayoutPanel::ResetToDefaults() {
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
     int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < kListHeightFallback) halfHeight = kListHeightFallback;
+    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13298,18 +13680,20 @@ void LayoutPanel::ResetToDefaults() {
         .MinSize(0, kPaneMinHeight));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
-    // Also discard any saved sash position so the default 18% width is used on the
+    // Also discard any saved sash position so the default width is used on the
     // next float/dock cycle (UpdateLayoutSplitter reads _savedSashPos).
     _savedSashPos = -1;
     UpdateLayoutSplitter();
     layout_mgr->Update();
 
-    // Reset the vertical sash to the default 18% position with proportional
-    // gravity (same behaviour as first launch with no saved config).
-    int targetW = LeftPanelMinWidth();
-    SplitterWindow2->SetSashGravity(0.5);
-    SplitterWindow2->SetSashPosition(targetW);
+    // The same width as on a first launch with no saved config.
+    _defaultSash = true;
+    SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
     SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+    for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
+        TreeWidths(tree) = {};
+        MeasureTreeColumns(tree);
+    }
 
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
@@ -13422,9 +13806,13 @@ wxString LayoutPanel::GetLayoutPerspective() {
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     if (layout_mgr == nullptr || perspective.empty()) return;
 
+    // The title names what the pane shows now, not what it showed when the
+    // perspective was saved.
+    const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
     if (!layout_mgr->LoadPerspective(perspective, false)) {
         return;
     }
+    layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);
     _savedFloatingPerspective.clear();
     ReapplyPaneAttributes();
     DockPanesOnMissingDisplays();
@@ -13476,10 +13864,10 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
-int LayoutPanel::LeftPanelMinWidth() const
+int LayoutPanel::LeftPanelDefaultWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(totalW * 18 / 100, kMinPaneWidth);
+    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), kMinPaneWidth);
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13508,11 +13896,11 @@ void LayoutPanel::UpdateLayoutSplitter() {
             if (modelPreview) modelPreview->Refresh();
         }
     } else {
-        // Target width: 18% of splitter width, floor kMinPaneWidth.  This is where the
+        // Target width: LeftPanelDefaultWidth().  This is where the
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelMinWidth();
+        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
@@ -13546,6 +13934,7 @@ void LayoutPanel::UpdateControllerObjectContext() {
 }
 
 void LayoutPanel::UpdateSettingsPaneForPage() {
+    QueueStartHintsUpdate();
     UpdateControllerObjectContext();
     // The Controllers page also edits view objects, so a left-over selection
     // from the 3D Objects page would still be the target of Delete / align /
@@ -13973,7 +14362,7 @@ void LayoutPanel::HandleSelectionChanged() {
     ActiveModelTree()->GetSelections(selectedItems);
 
     UnSelectAllModels(false);
-    resetPropertyGrid();
+    resetPropertyGrid(false); // filled for the new selection below
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::HandleSelectionChanged after reset of property grid {}ms", sw.Time());

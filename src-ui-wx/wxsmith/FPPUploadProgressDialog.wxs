@@ -12,7 +12,6 @@
 			<object class="sizeritem">
 				<object class="wxStaticText" name="ID_STATICTEXT1" variable="ActionLabel" member="yes">
 					<label>Action</label>
-					<style>wxALIGN_CENTRE</style>
 				</object>
 				<flag>wxALL|wxEXPAND</flag>
 				<border>5</border>

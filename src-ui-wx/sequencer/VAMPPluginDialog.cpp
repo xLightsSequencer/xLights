@@ -10,12 +10,12 @@
 
 #include "VAMPPluginDialog.h"
 #include "render/SequenceFile.h"
+#include "TimingDialogLayout.h"
 
-//(*InternalHeaders(VAMPPluginDialog)
-#include <wx/button.h>
-#include <wx/string.h>
-#include <wx/intl.h>
-//*)
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <vector>
 
 #include <wx/wx.h>
 #include <wx/checkbox.h>
@@ -28,112 +28,68 @@
 #include "shared/utils/wxUtilities.h"
 #include "xLightsMain.h"
 
-//(*IdInit(VAMPPluginDialog)
-const long VAMPPluginDialog::ID_TEXTCTRL1 = wxNewId();
-const long VAMPPluginDialog::ID_STATICTEXT1 = wxNewId();
-const long VAMPPluginDialog::ID_STATICTEXT2 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(VAMPPluginDialog,wxDialog)
-	//(*EventTable(VAMPPluginDialog)
-	//*)
-END_EVENT_TABLE()
-
 using namespace Vamp;
 
-VAMPPluginDialog::VAMPPluginDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
+VAMPPluginDialog::VAMPPluginDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size) :
+    wxDialog(parent, id, wxEmptyString, pos, size, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-	//(*Initialize(VAMPPluginDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxStaticText* StaticText1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
-	wxStaticBoxSizer* StaticBoxSizer1;
-
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Timing Name:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TimingName = new wxTextCtrl(this, ID_TEXTCTRL1, _("Timing"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer2->Add(TimingName, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	Label1 = new wxStaticText(this, ID_STATICTEXT1, _("Label"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer1->Add(Label1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	Label2 = new wxStaticText(this, ID_STATICTEXT2, _("Label"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer1->Add(Label2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Plugin Settings"));
-	SettingsSizer = new wxFlexGridSizer(0, 2, 0, 0);
-	SettingsSizer->AddGrowableCol(1);
-	StaticBoxSizer1->Add(SettingsSizer, 1, wxALL|wxEXPAND, 0);
-	FlexGridSizer1->Add(StaticBoxSizer1, 1, wxALL|wxEXPAND, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-
-    SetEscapeId(wxID_CANCEL);
+    _form = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+    _form->SetScrollRate(0, FromDIP(10));
+    TimingName = new wxTextCtrl(_form, wxID_ANY, _("Timing"));
 }
 
 VAMPPluginDialog::~VAMPPluginDialog()
 {
-	//(*Destroy(VAMPPluginDialog)
-	//*)
 }
 
-class FloatSliderControl : public wxEvtHandler, public wxFlexGridSizer {
-public:
-    FloatSliderControl(wxWindow *parent, float val, float minv, float maxv, const wxString &tip) : wxFlexGridSizer(2,3,0,0) {
-        AddGrowableCol(1);
-        scale = 10.0;
-        strcpy(format, wxString::Format("%%.%df",1).c_str());
-        min = new wxStaticText(parent, wxID_ANY, wxString::Format(format, minv));
-        Add(min, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
-
-        slider = new wxSlider(parent, wxID_ANY, scale * val, minv * scale, maxv * scale);
-        slider->SetValue(scale * val);
-        slider->SetToolTip(tip);
-        Add(slider, 1, wxALL|wxALIGN_CENTER_VERTICAL|wxEXPAND, 1);
-
-        max = new wxStaticText(parent, wxID_ANY, wxString::Format(format, maxv));
-        Add(max, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 1);
-        Add(10, 10);
-
-        value = new wxStaticText(parent, wxID_ANY, wxString::Format(format, val));
-        Add(value, 1, wxALL|wxALIGN_CENTER_VERTICAL|wxEXPAND, 1);
-
-        slider->Connect(slider->GetId(),wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&FloatSliderControl::sliderValue, nullptr, this);
+namespace {
+std::function<float()> CreateNumberControl(wxWindow* parent, const Vamp::PluginBase::ParameterDescriptor& param, float value, wxWindow*& row)
+{
+    const double min = param.minValue;
+    const double range = std::max(0.0, double(param.maxValue) - min);
+    double step = param.isQuantized ? param.quantizeStep : 0.0;
+    if (step <= 0.0) {
+        // 1000 to 10000 steps, each a round number
+        step = range > 0.0 ? std::pow(10.0, std::floor(std::log10(range) - 3.0 + 1e-6)) : 1.0;
     }
-    virtual ~FloatSliderControl() {}
+    // Quantized settings stay on their steps, others also reach the maximum. 0.01 absorbs the rounding of float steps.
+    const double steps = param.isQuantized ? std::floor(range / step + 0.01) : std::ceil(range / step - 0.01);
+    const int last = std::max(1, int(steps));
+    const int start = std::clamp(int(std::lround((value - min) / step)), 0, last);
+    auto valueAt = [=](int position) { return position == start ? value : float(min + std::min(position * step, range)); };
+    auto textAt = [=](int position) { return wxString::Format("%g", valueAt(position)); };
 
-
-    void sliderValue(wxScrollEvent& event) {
-        float sv = event.GetPosition();
-        wxString val = wxString::Format(format, sv / scale);
-        value->SetLabel(val);
+    row = new wxPanel(parent);
+    auto* slider = new wxSlider(row, wxID_ANY, start, 0, last, wxDefaultPosition, row->FromDIP(wxSize(200, -1)));
+    slider->SetToolTip(wxString::FromUTF8(param.description));
+    auto* text = new wxStaticText(row, wxID_ANY, textAt(start));
+    int width = text->GetTextExtent("00.000").x; // so most sliders get the same length
+    for (int position : { 0, 1, start, last - 1, last }) {
+        width = std::max(width, text->GetTextExtent(textAt(position)).x);
     }
+    text->SetMinSize(wxSize(width, -1));
+    auto* sizer = new wxBoxSizer(wxHORIZONTAL);
+    sizer->Add(slider, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, row->FromDIP(8));
+    sizer->Add(text, 0, wxALIGN_CENTER_VERTICAL);
+    row->SetSizer(sizer);
+    row->SetToolTip(slider->GetToolTipText());
 
-    float GetValue() {
-        return wxAtof(value->GetLabel());
-    }
+    slider->Bind(wxEVT_SLIDER, [=](wxCommandEvent&) { text->SetLabel(textAt(slider->GetValue())); });
+    return [=] { return valueAt(slider->GetValue()); };
+}
+}
 
-    float scale;
-    char format[24];
-    wxSlider *slider;
-    wxStaticText *min;
-    wxStaticText *max;
-    wxStaticText *value;
-
-};
+// Opens as high as the settings need, or scrolls them when the screen is too small.
+void VAMPPluginDialog::FitToScreen()
+{
+    wxSize form = _form->GetSizer()->GetMinSize();
+    _form->SetMinSize(wxSize(form.x + wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this), std::min(form.y, FromDIP(160))));
+    TimingDialogLayout::AddButtons(this, _form, _("Generate"));
+    const wxSize around = GetSize() - _form->GetSize();
+    const int room = wxDisplay(GetParent()).GetClientArea().GetHeight() - around.y;
+    SetSize(around + wxSize(_form->GetMinSize().x, std::min(form.y, room)));
+    CentreOnParent();
+}
 
 enum class VAMPCONVERT {
     USELABEL,
@@ -170,8 +126,7 @@ void processFeatures( Vamp::Plugin::FeatureList &feature, std::vector<int> &star
 wxString VAMPPluginDialog::ProcessPlugin(SequenceFile* xml_file, xLightsFrame *xLightsParent, const wxString &name, AudioManager* media) 
 {
     Vamp::Plugin *p = media->GetVamp()->GetPlugin(std::string(name.c_str()));
-    Label1->SetLabel(p->getName());
-    Label2->SetLabel(p->getDescription());
+    SetTitle(wxString::FromUTF8(p->getName()));
 
     int output = 0;
     Plugin::OutputList outputs = p->getOutputDescriptors();
@@ -193,7 +148,13 @@ wxString VAMPPluginDialog::ProcessPlugin(SequenceFile* xml_file, xLightsFrame *x
     }
 
     PluginBase::ParameterList params = p->getParameterDescriptors();
-    std::vector<void *> controls;
+    std::vector<std::function<float()>> values;
+    PreferencesLayout layout(_form);
+    layout.AddText(wxString::FromUTF8(p->getDescription()));
+    TimingDialogLayout::AddGrowingRow(layout, _("Track name"), TimingName);
+    if (params.size() > 1) {
+        layout.AddHeading(_("Settings"));
+    }
     for (size_t x = 0; x < params.size(); x++) {
         wxString tip = wxString::FromUTF8(params[x].description.c_str());
         wxString unit = wxString::FromUTF8(params[x].unit.c_str());
@@ -203,30 +164,25 @@ wxString VAMPPluginDialog::ProcessPlugin(SequenceFile* xml_file, xLightsFrame *x
         if (!unit.IsEmpty()) {
             labelText += wxT(" (") + unit + wxT(")");
         }
-        wxStaticText *desc = new wxStaticText(this, wxID_ANY, labelText + wxT(":"));
-        SettingsSizer->Add(desc, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 
         if (params[x].isQuantized &&
+            params[x].valueNames.empty() &&
             params[x].quantizeStep == 1.0 &&
             params[x].minValue == 0.0 &&
             params[x].maxValue == 1.0)
         {
-            wxCheckBox *cb = new wxCheckBox(this, wxID_ANY, _(""));
+            wxCheckBox *cb = new wxCheckBox(_form, wxID_ANY, wxControl::EscapeMnemonics(labelText));
             cb->SetValue(value > 0.5);
-
-            if (!tip.IsEmpty())
-            {
-                cb->SetToolTip(tip);
-            }
-            SettingsSizer->Add(cb, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-            controls.push_back(cb);
+            cb->SetToolTip(tip);
+            layout.AddCheckBox(cb);
+            values.push_back([cb] { return cb->GetValue() ? 1.0f : 0.0f; });
         }
         else if (params[x].isQuantized &&
                  params[x].quantizeStep == 1.0 &&
                  !params[x].valueNames.empty())
         {
 
-            wxChoice *choice = new wxChoice(this, wxID_ANY);
+            wxChoice *choice = new wxChoice(_form, wxID_ANY);
 
             for (size_t i = 0, cnt = params[x].valueNames.size(); i < cnt; i++)
             {
@@ -236,24 +192,23 @@ wxString VAMPPluginDialog::ProcessPlugin(SequenceFile* xml_file, xLightsFrame *x
                     choice->SetSelection(i);
                 }
             }
-            choice->SetSizeHints(-1, -1);
-            if (!tip.IsEmpty())
-            {
-                choice->SetToolTip(tip);
-            }
-            SettingsSizer->Add(choice, 1, wxALL|wxALIGN_CENTER_VERTICAL|wxEXPAND, 5);
-            controls.push_back(choice);
+            choice->SetToolTip(tip);
+            layout.AddRow(wxControl::EscapeMnemonics(labelText), choice);
+            const float minValue = params[x].minValue;
+            values.push_back([choice, minValue] { return minValue + std::max(0, choice->GetSelection()); });
         }
         else
         {
-            FloatSliderControl *slider = new FloatSliderControl(this, value, params[x].minValue, params[x].maxValue, tip);
-            SettingsSizer->Add(slider,
-                               1, wxALL|wxALIGN_CENTER_VERTICAL|wxEXPAND, 5);
-            controls.push_back(slider);
+            wxWindow* row;
+            values.push_back(CreateNumberControl(_form, params[x], value, row));
+            TimingDialogLayout::AddGrowingRow(layout, wxControl::EscapeMnemonics(labelText), row);
         }
 
     }
-    Fit();
+    layout.Finish();
+    FitToScreen();
+    Bind(wxEVT_UPDATE_UI, [this](wxUpdateUIEvent& event) { event.Enable(!TimingName->IsEmpty()); }, wxID_OK);
+    TimingName->SetFocus();
 
     VAMPCONVERT convert = VAMPCONVERT::USELABEL;
     if (name == "Polyphonic Transcription") {
@@ -291,27 +246,7 @@ wxString VAMPPluginDialog::ProcessPlugin(SequenceFile* xml_file, xLightsFrame *x
 		media->SetStepBlock(step, block);
 
         for (size_t x = 0; x < params.size(); x++) {
-
-            if (params[x].isQuantized &&
-                params[x].quantizeStep == 1.0 &&
-                params[x].minValue == 0.0 &&
-                params[x].maxValue == 1.0)
-            {
-                wxCheckBox *cb = (wxCheckBox*)controls[x];
-                p->setParameter(params[x].identifier, cb->GetValue());
-            }
-            else if (params[x].isQuantized &&
-                     params[x].quantizeStep == 1.0 &&
-                     !params[x].valueNames.empty())
-            {
-                wxChoice *choice = (wxChoice*)controls[x];
-                p->setParameter(params[x].identifier, choice->GetSelection());
-            }
-            else
-            {
-                FloatSliderControl *slider = (FloatSliderControl*)controls[x];
-                p->setParameter(params[x].identifier, slider->GetValue());
-            }
+            p->setParameter(params[x].identifier, values[x]());
         }
         int channels = media->GetChannels();
         if ((size_t)channels > p->getMaxChannelCount()) {

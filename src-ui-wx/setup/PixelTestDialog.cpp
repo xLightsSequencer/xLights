@@ -14,6 +14,7 @@
 #include <wx/msgdlg.h>
 #include <wx/textdlg.h>
 #include <wx/settings.h>
+#include <wx/display.h>
 #include <wx/dataview.h>
 #include <wx/confbase.h>
 #include <wx/numdlg.h>
@@ -1139,9 +1140,9 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     FlexGridSizer_Outputs = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizer_Outputs->AddGrowableCol(0);
     FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-    Button_Load = new wxButton(Panel_Outputs, ID_BUTTON_Load, _("Load"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Load"));
+    Button_Load = new wxButton(Panel_Outputs, ID_BUTTON_Load, _("Load Selection..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Load"));
     FlexGridSizer4->Add(Button_Load, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-    Button_Save = new wxButton(Panel_Outputs, ID_BUTTON_Save, _("Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Save"));
+    Button_Save = new wxButton(Panel_Outputs, ID_BUTTON_Save, _("Save Selection..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_Save"));
     FlexGridSizer4->Add(Button_Save, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     FlexGridSizer_Outputs->Add(FlexGridSizer4, 1, wxALL|wxEXPAND, 5);
     Panel_Outputs->SetSizer(FlexGridSizer_Outputs);
@@ -1185,7 +1186,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     Notebook1->AddPage(Panel_Outputs, _("Outputs"), false);
     Notebook1->AddPage(Panel_ModelGroups, _("Model Groups"), false);
     Notebook1->AddPage(Panel_Models, _("Models"), false);
-    Notebook1->AddPage(Panel_Model, _("Model"), false);
+    Notebook1->AddPage(Panel_Model, _("Pick on Model"), false);
     Notebook1->AddPage(Panel_Controllers, _("Controllers"), false);
     FlexGridSizer2->Add(Notebook1, 1, wxALL|wxEXPAND, 5);
     Panel1->SetSizer(FlexGridSizer2);
@@ -1202,7 +1203,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     FlexGridSizer14->Add(CheckBox_SuppressUnusedOutputs, 1, wxALL|wxEXPAND, 2);
     FlexGridSizer3->Add(FlexGridSizer14, 1, wxALL|wxEXPAND, 5);
     Notebook2 = new wxNotebook(Panel2, ID_NOTEBOOK2, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK2"));
-    PanelStandard = new wxPanel(Notebook2, ID_PANEL8, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL8"));
+    PanelStandard = new wxScrolledWindow(Notebook2, ID_PANEL8, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL, _T("ID_PANEL8"));
     FlexGridSizer6 = new wxFlexGridSizer(1, 4, 0, 0);
     FlexGridSizer6->AddGrowableCol(3);
     FlexGridSizer6->AddGrowableRow(0);
@@ -1256,7 +1257,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     FlexGridSizer6->Add(BoxSizer1, 1, wxALL|wxEXPAND, 2);
     FlexGridSizer6->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     PanelStandard->SetSizer(FlexGridSizer6);
-    PanelRGB = new wxPanel(Notebook2, ID_PANEL9, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL9"));
+    PanelRGB = new wxScrolledWindow(Notebook2, ID_PANEL9, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL, _T("ID_PANEL9"));
     FlexGridSizer10 = new wxFlexGridSizer(1, 4, 0, 0);
     FlexGridSizer10->AddGrowableCol(3);
     FlexGridSizer10->AddGrowableRow(0);
@@ -1313,7 +1314,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     BoxSizer2->Add(BoxSizer4, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     FlexGridSizer10->Add(BoxSizer2, 1, wxALL|wxEXPAND, 5);
     PanelRGB->SetSizer(FlexGridSizer10);
-    PanelRGBCycle = new wxPanel(Notebook2, ID_PANEL10, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL10"));
+    PanelRGBCycle = new wxScrolledWindow(Notebook2, ID_PANEL10, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL, _T("ID_PANEL10"));
     FlexGridSizer12 = new wxFlexGridSizer(0, 2, 0, 0);
     FlexGridSizer12->AddGrowableRow(0);
     FlexGridSizer13 = new wxFlexGridSizer(0, 1, 0, 0);
@@ -1340,7 +1341,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
 
     FlexGridSizer12->Fit(PanelRGBCycle);
     FlexGridSizer12->SetSizeHints(PanelRGBCycle);
-    PanelController = new wxPanel(Notebook2, ID_PANEL12, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL12"));
+    PanelController = new wxScrolledWindow(Notebook2, ID_PANEL12, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL|wxVSCROLL|wxHSCROLL, _T("ID_PANEL12"));
     FlexGridSizer17 = new wxFlexGridSizer(0, 1, 0, 0);
     StaticText8 = new wxStaticText(PanelController, ID_STATICTEXT9, _("Function"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT9"));
     FlexGridSizer17->Add(StaticText8, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
@@ -1358,7 +1359,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     Notebook2->AddPage(PanelRGB, _("RGB"), false);
     Notebook2->AddPage(PanelRGBCycle, _("RGB Cycle"), false);
     Notebook2->AddPage(PanelController, _("Controller"), false);
-    FlexGridSizer3->Add(Notebook2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer3->Add(Notebook2, 1, wxALL|wxEXPAND, 5);
     FlexGridSizer5 = new wxFlexGridSizer(0, 2, 0, 0);
     FlexGridSizer5->AddGrowableCol(1);
     StaticText1 = new wxStaticText(Panel2, ID_STATICTEXT1, _("Speed"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
@@ -1389,24 +1390,70 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
 
     SetSize(wxSystemSettings::GetMetric(wxSYS_SCREEN_X) * 3 / 4, wxSystemSettings::GetMetric(wxSYS_SCREEN_Y) * 3 / 4);
 
-    SplitterWindow1->SetMinimumPaneSize(100);
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(100));
+    // Small enough to leave Close on the screen; the test pages scroll when they don't fit.
+    SplitterWindow1->SetMinSize(FromDIP(wxSize(600, 380)));
+    Notebook2->SetMinSize(FromDIP(wxSize(200, 200)));
+    for (auto* page : { PanelStandard, PanelRGB, PanelRGBCycle, PanelController }) {
+        page->SetScrollRate(FromDIP(10), FromDIP(10));
+    }
+    for (auto* label : { StaticText2, StaticText5, StaticText6, StaticText8 }) {
+        wxSizerItem* item = label->GetContainingSizer()->GetItem(label);
+        item->SetFlag(wxALL | wxALIGN_LEFT);
+        item->SetBorder(5);
+    }
+
+    auto labelSlider = [this](wxSlider* slider, const wxString& text) {
+        wxSizer* sizer = slider->GetContainingSizer();
+        size_t index = 0;
+        while (sizer->GetItem(index)->GetWindow() != slider) {
+            ++index;
+        }
+        sizer->Detach(slider);
+        auto* label = new wxStaticText(PanelRGB, wxID_ANY, text);
+        label->MoveBeforeInTabOrder(slider);
+        auto* column = new wxBoxSizer(wxVERTICAL);
+        column->Add(label, 0, wxALIGN_CENTER_HORIZONTAL);
+        slider->SetMinSize(wxSize(-1, FromDIP(100)));
+        column->Add(slider, 1, wxEXPAND);
+        sizer->Insert(index, column, 1, wxALL | wxEXPAND, FromDIP(5));
+    };
+    for (auto* slider : { Slider_RGB_BG_R, Slider_RGB_H_R }) {
+        labelSlider(slider, _("Red"));
+    }
+    for (auto* slider : { Slider_RGB_BG_G, Slider_RGB_H_G }) {
+        labelSlider(slider, _("Green"));
+    }
+    for (auto* slider : { Slider_RGB_BG_B, Slider_RGB_H_B }) {
+        labelSlider(slider, _("Blue"));
+    }
+
+    // Closing has to go through OnClose, which stops the output and saves the settings.
+    auto* closeButton = new wxButton(this, wxID_CANCEL, _("Close"));
+    closeButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Close(); });
+    GetSizer()->Detach(StatusBar1);
+    auto* bottomRow = new wxBoxSizer(wxHORIZONTAL);
+    bottomRow->Add(StatusBar1, 1, wxALIGN_CENTER_VERTICAL);
+    bottomRow->Add(closeButton, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(10));
+    GetSizer()->Add(bottomRow, 0, wxALL | wxEXPAND, FromDIP(5));
+    GetSizer()->SetSizeHints(this);
 
     TreeListCtrl_Outputs = new wxTreeListCtrl(Panel_Outputs, ID_TREELISTCTRL_Outputs, wxPoint(0, 0), Panel_Outputs->GetSize(), wxTR_FULL_ROW_HIGHLIGHT | wxTR_DEFAULT_STYLE | wxTL_CHECKBOX | wxTL_USER_3STATE, _T("ID_TREELISTCTRL_Outputs"));
     FlexGridSizer_Outputs->Add(TreeListCtrl_Outputs, 1, wxALL | wxEXPAND, 5);
     FlexGridSizer_Outputs->AddGrowableRow(1);
-    TreeListCtrl_Outputs->AppendColumn(L"Select channels ...", 500);
+    TreeListCtrl_Outputs->AppendColumn(L"Select channels ...", FromDIP(500));
     FlexGridSizer_Outputs->Layout();
     TreeListCtrl_Models = new wxTreeListCtrl(Panel_Models, ID_TREELISTCTRL_Models, wxPoint(0, 0), Panel_Models->GetSize(), wxTR_FULL_ROW_HIGHLIGHT | wxTR_DEFAULT_STYLE | wxTL_CHECKBOX | wxTL_USER_3STATE, _T("ID_TREELISTCTRL_Models"));
     FlexGridSizer_Models->Add(TreeListCtrl_Models, 1, wxALL | wxEXPAND, 5);
-    TreeListCtrl_Models->AppendColumn(L"Select channels ...", 500);
+    TreeListCtrl_Models->AppendColumn(L"Select channels ...", FromDIP(500));
     FlexGridSizer_Models->Layout();
     TreeListCtrl_ModelGroups = new wxTreeListCtrl(Panel_ModelGroups, ID_TREELISTCTRL_ModelGroups, wxPoint(0, 0), Panel_ModelGroups->GetSize(), wxTR_FULL_ROW_HIGHLIGHT | wxTR_DEFAULT_STYLE | wxTL_CHECKBOX | wxTL_USER_3STATE, _T("ID_TREELISTCTRL_ModelGroups"));
     FlexGridSizer_ModelGroups->Add(TreeListCtrl_ModelGroups, 1, wxALL | wxEXPAND, 5);
-    TreeListCtrl_ModelGroups->AppendColumn(L"Select channels ...", 500);
+    TreeListCtrl_ModelGroups->AppendColumn(L"Select channels ...", FromDIP(500));
     FlexGridSizer_ModelGroups->Layout();
     TreeListCtrl_Controllers = new wxTreeListCtrl(Panel_Controllers, ID_TREELISTCTRL_Controllers, wxPoint(0, 0), Panel_Controllers->GetSize(), wxTR_FULL_ROW_HIGHLIGHT | wxTR_DEFAULT_STYLE | wxTL_CHECKBOX | wxTL_USER_3STATE, _T("ID_TREELISTCTRL_Controllers"));
     FlexGridSizer_Controllers->Add(TreeListCtrl_Controllers, 1, wxALL | wxEXPAND, 5);
-    TreeListCtrl_Controllers->AppendColumn(L"Select channels ...", 500);
+    TreeListCtrl_Controllers->AppendColumn(L"Select channels ...", FromDIP(500));
     FlexGridSizer_Controllers->Layout();
 
     // Live name-filter box above each tree. Debounced so a burst of keystrokes
@@ -1422,7 +1469,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
     AddTreeFilter(Panel_Models, FlexGridSizer_Models, SearchCtrl_Models, TreeListCtrl_Models);
     AddTreeFilter(Panel_Controllers, FlexGridSizer_Controllers, SearchCtrl_Controllers, TreeListCtrl_Controllers);
 
-    // The "Model" tab picks a single model from a dropdown, which can't be
+    // The "Pick on Model" tab picks a single model from a dropdown, which can't be
     // typed into. Add a filter box on the row above it that narrows the
     // dropdown's entries (reaching the wxSmith-owned sizer via the control so
     // we don't have to touch the generated code / .wxs).
@@ -1431,7 +1478,8 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
         SearchCtrl_VisualModel->ShowSearchButton(true);
         SearchCtrl_VisualModel->ShowCancelButton(true);
         SearchCtrl_VisualModel->SetDescriptiveText(_("Filter by name..."));
-        modelSizer->Insert(0, new wxStaticText(Panel_Model, wxID_ANY, _("Filter:")), 1, wxALL | wxEXPAND, 5);
+        modelSizer->Insert(0, new wxStaticText(Panel_Model, wxID_ANY, _("Filter:")), 1, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+        modelSizer->GetItem(StaticText7)->SetFlag(wxALL | wxALIGN_CENTER_VERTICAL);
         modelSizer->Insert(1, SearchCtrl_VisualModel, 1, wxALL | wxEXPAND, 5);
         modelSizer->Layout();
         SearchCtrl_VisualModel->Bind(wxEVT_TEXT, [this](wxCommandEvent& event) {
@@ -1489,8 +1537,10 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
 
     CheckBox_OutputToLights->SetValue(true);
 
-    SetSize(1200, 800);
-    wxPoint loc;
+    wxSize initial = FromDIP(wxSize(1200, 800));
+    initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(initial);
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsTestDialogPosition", sz, loc);
     if (loc.x != -1) {
@@ -1515,12 +1565,13 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
 void PixelTestDialog::CreateRightPreview()
 {
     _rightPreview = new ModelPreview(Panel2);
-    _rightPreview->SetMinSize(wxSize(150, 150));
-    // The preview takes the spare height; the test controls keep their natural size below it.
+    _rightPreview->SetMinSize(FromDIP(wxSize(150, 100)));
+    // The preview and the test pages share the spare height.
     if (auto* sizer = dynamic_cast<wxFlexGridSizer*>(Notebook2->GetContainingSizer())) {
         sizer->RemoveGrowableRow(1);
         sizer->Insert(1, _rightPreview, 1, wxALL | wxEXPAND, 5);
-        sizer->AddGrowableRow(1);
+        sizer->AddGrowableRow(1, 2);
+        sizer->AddGrowableRow(2, 3);
     }
 
     _rightPreview->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&PixelTestDialog::OnPreviewLeftDown, nullptr, this);
@@ -1533,7 +1584,7 @@ void PixelTestDialog::CreateRightPreview()
     _showNodeNumbers = GetConfigBool("PixelTestShowNodeNumbers", true);
     CheckBox_NodeNumbers->SetValue(_showNodeNumbers);
     if (wxSizer* sizer = CheckBox_SuppressUnusedOutputs->GetContainingSizer()) {
-        sizer->Add(CheckBox_NodeNumbers, 1, wxALL | wxEXPAND, 5);
+        sizer->Add(CheckBox_NodeNumbers, 1, wxALL | wxEXPAND, 2);
     }
     CheckBox_NodeNumbers->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
         const bool show = CheckBox_NodeNumbers->GetValue();
@@ -1854,7 +1905,7 @@ void PixelTestDialog::PopulateControllerTree(OutputManager* outputManager, Model
 void PixelTestDialog::PopulateVisualModelTree(ModelManager* modelManager)
 {
     _modelPreview = new ModelPreview(Panel_VisualModel);
-    _modelPreview->SetMinSize(wxSize(150, 150));
+    _modelPreview->SetMinSize(FromDIP(wxSize(150, 150)));
     FlexGridSizer_VisualModelSizer->Add(_modelPreview, 1, wxALL | wxEXPAND, 0);
     FlexGridSizer_VisualModelSizer->Fit(Panel_VisualModel);
     FlexGridSizer_VisualModelSizer->SetSizeHints(Panel_VisualModel);

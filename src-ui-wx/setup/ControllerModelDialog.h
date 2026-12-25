@@ -125,6 +125,7 @@ class ControllerModelDialog: public wxDialog
 
 	void DropModelFromModelsPaneOnModel(ModelCMObject* dropped, Model* on, bool rhs);
 	BaseCMObject* GetControllerCMObjectAt(wxPoint mouse, wxPoint adjustedMouse);
+	void ShowControllerMenu(BaseCMObject* cm, const wxPoint& pos = wxDefaultPosition);
 	BaseCMObject* GetControllerToDropOn();
 	BaseCMObject* GetModelsCMObjectAt(wxPoint mouse);
 	PortCMObject* GetControllerPortAtLocation(wxPoint mouse);
