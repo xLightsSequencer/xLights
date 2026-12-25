@@ -52,6 +52,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  kept their old start channels
     -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
                                  channels changed, and 16-bit servos shared channels until they were renumbered by hand
+    -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
+                                 new sizes of the controllers
     -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
                                  model or controller, was replaced by the first one in the list without a word
     -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered

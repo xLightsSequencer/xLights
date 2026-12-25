@@ -19864,11 +19864,27 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
     if (!_context || !_context->HasModelManager()) return;
     auto& models = _context->GetModelManager();
     auto& outputs = _context->GetOutputManager();
-    std::map<std::string, std::pair<std::string, std::string>> before;
+    // Turning individual start channels off is all the rework does to them.
+    auto modelState = [](const Model* m) {
+        return std::make_tuple(m->GetModelStartChannel(), m->GetModelChain(), m->HasIndividualStartChannels());
+    };
+    std::map<std::string, std::tuple<std::string, std::string, bool>> before;
     for (const auto& [name, m] : models.GetModels()) {
-        before[name] = { m->GetModelStartChannel(), m->GetModelChain() };
+        before[name] = modelState(m);
     }
-    const auto oldChannels = outputs.GetTotalChannels();
+    // Each output counts: the total stays the same when one controller
+    // grows by what another one loses.
+    auto outputSizes = [&outputs] {
+        std::vector<std::vector<std::pair<int, int32_t>>> sizes;
+        for (const auto& c : outputs.GetControllers()) {
+            auto& size = sizes.emplace_back();
+            for (const auto& o : c->GetOutputs()) {
+                size.emplace_back(o->GetUniverse(), o->GetChannels());
+            }
+        }
+        return sizes;
+    };
+    const auto oldSizes = outputSizes();
 
     models.ReworkStartChannel();
     models.RecalcStartChannels();
@@ -19877,11 +19893,11 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
     // the models behind the edited one too.
     for (const auto& [name, m] : models.GetModels()) {
         const auto it = before.find(name);
-        if (it != before.end() && (it->second.first != m->GetModelStartChannel() || it->second.second != m->GetModelChain())) {
+        if (it != before.end() && it->second != modelState(m)) {
             _context->MarkLayoutModelDirty(name);
         }
     }
-    if (outputs.GetTotalChannels() != oldChannels) {
+    if (outputSizes() != oldSizes) {
         _context->MarkControllersDirty();
     }
 }
