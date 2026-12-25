@@ -686,7 +686,8 @@ public:
     void HandleLayerTransitions(int EffectPeriod, int layer, int effectLayers);
     void CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer = 0, bool saveToPixels = false);
     // Returns true when the layer already held this all-zero load and was left as it was.
-    bool SetColors(int layer, const unsigned char* fdata, unsigned int numChannels);
+    // inputIsZero: the caller knows the channels are zero, so they are not checked.
+    bool SetColors(int layer, const unsigned char* fdata, unsigned int numChannels, bool inputIsZero = false);
     void GetColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 
     // place for GPU Renderers to attach extra data/objects it needs

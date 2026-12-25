@@ -5329,6 +5329,7 @@ void EffectsGrid::ResetEffect() {
     // change records the effect's complete previous state as its own step.
     xLightsApp::GetFrame()->EndPanelEditBurst();
     xLightsApp::GetFrame()->ResetPanelDefaultSettings(mSelectedEffect->GetEffectName(), nullptr, false);
+    xLightsApp::GetFrame()->SavePanelsOnceEnabled(mSelectedEffect);
 }
 
 void EffectsGrid::SetEffectsDescription() {
@@ -9385,10 +9386,8 @@ void EffectsGrid::CopyModelEffectsToModels(int row_number) {
         return;
     }
 
-    CheckboxSelectDialog dlg((wxWindow*)mParent, "Choose Model(s)", choices, wxArrayString(),
-                             _("Copying layers/submodels from: "), wxString(source_name));
-    dlg.SetMinSize(wxSize(400, -1));
-    dlg.SetSize(wxSize(400, dlg.GetSize().GetHeight()));
+    CheckboxSelectDialog dlg((wxWindow*)mParent, _("Copy Layers/SubModels to Models"), choices, wxArrayString(),
+                             wxString::Format(_("Copy the layers and submodels of \"%s\" to these models:"), wxString(source_name)));
     if (dlg.ShowModal() != wxID_OK)
         return;
 

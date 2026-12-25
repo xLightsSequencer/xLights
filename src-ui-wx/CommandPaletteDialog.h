@@ -20,6 +20,7 @@
 class wxMenuBar;
 class EffectManager;
 class CommandPaletteListBox;
+class wxStaticText;
 
 struct CommandEntry {
     wxString name;
@@ -54,11 +55,11 @@ private:
 
     void OnSearchTextChanged(wxCommandEvent& event);
     void OnSearchKeyDown(wxKeyEvent& event);
-    void OnListDoubleClick(wxCommandEvent& event);
     void OnListKeyDown(wxKeyEvent& event);
 
     wxTextCtrl* _searchCtrl = nullptr;
     CommandPaletteListBox* _listBox = nullptr;
+    wxStaticText* _noMatches = nullptr;
     EffectManager* _effectManager = nullptr;
 
     std::vector<CommandEntry> _allCommands;

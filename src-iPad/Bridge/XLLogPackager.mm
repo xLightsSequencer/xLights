@@ -167,11 +167,13 @@ static NSURL* BuildLogZip(XLSequenceDocument* _Nullable document,
 
     // 1. Log files (xLights.log + rotated siblings — but not the
     //    Diagnostics subdirectory, which we copy separately so it
-    //    keeps its own folder in the zip).
+    //    keeps its own folder in the zip, and not the zips waiting in
+    //    PendingUpload, or each report would contain all earlier ones).
     NSPredicate* logFilter = [NSPredicate predicateWithBlock:
         ^BOOL(NSString* path, NSDictionary*) {
             if ([path hasPrefix:@"Diagnostics"]) return NO;
             if ([path hasPrefix:@"Sessions"]) return NO;
+            if ([path hasPrefix:@"PendingUpload"]) return NO;
             return [path.lastPathComponent hasPrefix:@"xLights"];
         }];
     CopyTreeIntoStaging(fm, logsDir, stagingDir.path, logFilter);

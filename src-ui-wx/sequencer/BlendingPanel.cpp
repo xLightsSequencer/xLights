@@ -210,7 +210,7 @@ wxWindow* BlendingPanel::BuildLayerMorphRow(wxWindow* parentWin, wxSizer* sizer)
     row->Add(_layerMixLock, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 2);
 
     // Also expose the Morph lock button (separate from the mix lock) since
-    // external code at tabSequencer.cpp:2434 checks BitmapButton_CheckBox_LayerMorph.
+    // xLightsFrame::AreEffectPanelsEnabled checks BitmapButton_CheckBox_LayerMorph.
     BitmapButton_CheckBox_LayerMorph = new xlLockButton(parentWin, wxNewId(), wxNullBitmap,
                                                         wxDefaultPosition, wxSize(14, 14),
                                                         wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator,

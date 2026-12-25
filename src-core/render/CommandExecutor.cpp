@@ -464,6 +464,7 @@ bool CommandExecutor::EditEffect(Effect* effect, const std::function<void(Effect
     if (_previewDepth > 0) {
         PreviewTouchEffect(effect);
     }
+    const unsigned int changeCount = _seq.GetChangeCount();
     std::string beforeName = effect->GetEffectName();
     int beforeStart = effect->GetStartTimeMS();
     int beforeEnd = effect->GetEndTimeMS();
@@ -495,6 +496,10 @@ bool CommandExecutor::EditEffect(Effect* effect, const std::function<void(Effect
                                                             SettingsChange{ false, std::move(priorPalette) }),
                       recordUndo);
         changed = true;
+    }
+    // A callback that writes the settings map directly leaves the count as it was.
+    if (changed && _seq.GetChangeCount() == changeCount) {
+        _seq.IncrementChangeCount(nullptr);
     }
     return changed;
 }
