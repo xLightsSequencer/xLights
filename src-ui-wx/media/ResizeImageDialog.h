@@ -33,6 +33,8 @@ private:
     void OnInit(wxInitDialogEvent& event);
     void OnSizeChanged(wxSpinCtrl* changed, int value);
     void OnMethodChanged();
+    void UpdateLimits();
+    bool KeepsProportions() const;
 
     wxCheckBox* CheckBox_KeepProportions = nullptr;
     wxStaticText* StaticText_CurrentSize = nullptr;

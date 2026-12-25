@@ -22,14 +22,18 @@
 #include "preferences/PreferencesLayout.h"
 
 static constexpr int METHOD_CROP_OR_BORDER = 4;
+static constexpr int MAX_PIXELS = 10000;
 
 ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
     wxDialog(parent, wxID_ANY, _("Resize Image"))
 {
     auto* page = new wxPanel(this);
     StaticText_CurrentSize = new wxStaticText(page, wxID_ANY, wxEmptyString);
-    WidthSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 10000, 1);
-    HeightSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 10000, 1);
+    WidthSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, 1);
+    HeightSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, 1);
+    for (auto* spin : { WidthSpinCtrl, HeightSpinCtrl }) {
+        spin->SetMinSize(spin->GetBestSize()); // it follows the limits, which change
+    }
     CheckBox_KeepProportions = new wxCheckBox(page, wxID_ANY, _("Keep proportions"));
     CheckBox_KeepProportions->SetValue(true);
     // The callers use the position in this list.
@@ -66,6 +70,7 @@ ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
         });
     }
     CheckBox_KeepProportions->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        UpdateLimits();
         if (_lastChanged == nullptr) {
             OnSizeChanged(WidthSpinCtrl, WidthSpinCtrl->GetValue());
         } else {
@@ -101,9 +106,29 @@ void ResizeImageDialog::OnMethodChanged()
 {
     // Cropping or adding a border is done to change the proportions.
     CheckBox_KeepProportions->Enable(ResizeChoice->GetSelection() != METHOD_CROP_OR_BORDER);
+    UpdateLimits();
     if (_lastChanged != nullptr) {
         OnSizeChanged(_lastChanged, _lastValue);
     }
+}
+
+bool ResizeImageDialog::KeepsProportions() const
+{
+    return CheckBox_KeepProportions->GetValue() && CheckBox_KeepProportions->IsEnabled();
+}
+
+// With the proportions kept, a size can only go as high as the other one still fits its limit.
+void ResizeImageDialog::UpdateLimits()
+{
+    wxSize limit(MAX_PIXELS, MAX_PIXELS);
+    if (KeepsProportions() && _original.x > 0 && _original.y > 0) {
+        limit.x = std::clamp((int)((double)MAX_PIXELS * _original.x / _original.y), 1, MAX_PIXELS);
+        limit.y = std::clamp((int)((double)MAX_PIXELS * _original.y / _original.x), 1, MAX_PIXELS);
+    }
+    _updating = true;
+    WidthSpinCtrl->SetRange(1, limit.x);
+    HeightSpinCtrl->SetRange(1, limit.y);
+    _updating = false;
 }
 
 void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed, int value)
@@ -113,7 +138,7 @@ void ResizeImageDialog::OnSizeChanged(wxSpinCtrl* changed, int value)
     }
     _lastChanged = changed;
     _lastValue = std::clamp(value, changed->GetMin(), changed->GetMax());
-    if (!CheckBox_KeepProportions->GetValue() || !CheckBox_KeepProportions->IsEnabled()) {
+    if (!KeepsProportions()) {
         return;
     }
     const bool width = changed == WidthSpinCtrl;
