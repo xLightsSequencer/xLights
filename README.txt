@@ -110,6 +110,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          View > Perspectives: Save Current and Save As New save only the
                                  perspectives. They no longer save unsaved layout changes along with
                                  them, and Save As New no longer asks a second question
+    -bug (ryanbuzzanca)          Status bar: coordinates from the Layout tab no longer stay on the
+                                 Sequencer tab, and changing tabs keeps the text of a running render
+    -bug (ryanbuzzanca)          Sequencer: Escape cancels Render All also when a tab, toolbar or
+                                 panel has the focus
 
 
 2026.24  December 24, 2026

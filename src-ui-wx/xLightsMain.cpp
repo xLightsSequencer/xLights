@@ -3302,9 +3302,21 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
     } resetChanged;
 
     int pagenum = event.GetSelection(); // Notebook1->GetSelection();
+
+    // The Layout tab writes coordinates, or nothing, over a render's text.
+    // Before InitSequencer, which may ask for a Render All.
+    const wxString status = StatusText->GetLabel();
+    // Render on Save and Batch Render don't set mRendering.
+    if (mRendering || (!_sequenceControlsEnabled && !_renderEngine->GetRenderProgressInfo().empty())) {
+        if (status.empty() || status.StartsWith("x=")) {
+            SetStatusText(_("Rendering ..."));
+        }
+    } else if (status.StartsWith("x=") || (_sequenceControlsEnabled && pagenum != NEWSEQUENCER)) {
+        SetStatusText("");
+    }
+
     if (pagenum == LAYOUTTAB) {
         GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "OnNotebook1PageChanged");
-        SetStatusText(_(""));
         layoutPanel->RestoreFloatingPanes();
         if (IsControllerListVisible()) {
             RefreshControllerStatusNow();
@@ -3318,7 +3330,6 @@ void xLightsFrame::OnNotebook1PageChanged1(wxAuiNotebookEvent& event)
         }
         EffectSettingsTimer.Start(50, wxTIMER_ONE_SHOT);
     } else {
-        SetStatusText(_(""));
     }
     UpdateSaveCommands();
     SetAudioControls();
@@ -9118,6 +9129,14 @@ void xLightsFrame::OnCharHook(wxKeyEvent& event)
         return;
     case NEWSEQUENCER:
         if (!mainSequencer->HandleSequencerKeyBinding(event)) {
+            // It leaves plain keys to a control with the focus. That includes the tabs and
+            // toolbars, which have no use for Escape during a Render All.
+            if (mRendering && event.GetKeyCode() == WXK_ESCAPE) {
+                auto binding = mainSequencer->keyBindings.Find(event, KBSCOPE::Sequence);
+                if (binding != nullptr && binding->GetType() == "CANCEL_RENDER") {
+                    mainSequencer->CancelRender();
+                }
+            }
             event.Skip();
         }
         return;
