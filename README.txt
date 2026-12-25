@@ -52,6 +52,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
+    -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
+                                 that says what is missing, and layouts that fit small screens and high display scaling
+    -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file
+    -bug (ryanbuzzanca)          Convert and data layer import: the Glediator file type listed no .gled files
+    -bug (ryanbuzzanca)          Remap Custom Model: pixels in different places were also reported as no difference
+    -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
+    -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
+    -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
 
 
 2026.24  December 24, 2026

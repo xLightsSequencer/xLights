@@ -918,7 +918,7 @@ seqmedia::VideoConversionResult xLightsFrame::ShowMediaCompatibilityIssues(const
     topSizer->Add(cmdCtrl, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 12);
 
     auto* note = new wxStaticText(&dlg, wxID_ANY,
-        "xLights' model export dialog can also write this format directly via \"Lossless RGB Video, *.mov\".");
+        "xLights' model export dialog can also write this format directly via \"Video, lossless RGB (.mov)\".");
     note->Wrap(kWrapWidth);
     topSizer->Add(note, 0, wxLEFT | wxRIGHT | wxBOTTOM, 12);
 

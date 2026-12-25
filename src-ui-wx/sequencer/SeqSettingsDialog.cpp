@@ -695,12 +695,7 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 
     _initialSettingsSignature = BuildSettingsSignature();
 
-    int x, y, w, h;
-    GetPosition(&x, &y);
-    GetSize(&w, &h);
-    x += w;
-    _plog = new ConvertLogDialog(this, -1, wxPoint(x, y));
-    _plog->Show(false);
+    _plog = new ConvertLogDialog(this);
     SetEscapeId(Button_Cancel->GetId());
     ValidateWindow();
 
@@ -1426,14 +1421,16 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
     wxFileDialog* ImportDialog = new wxFileDialog( this, "Choose file to import as data layer", wxEmptyString, wxEmptyString, filetypes, wxFD_OPEN, wxDefaultPosition);
     Button_Close->Enable(false);
     Button_Layer_Import->Enable(false);
-    if (ImportDialog->ShowModal() == wxID_OK)
+    bool proceed = ImportDialog->ShowModal() == wxID_OK;
+    const wxString ext = wxFileName(ImportDialog->GetFilename()).GetExt();
+    const bool isLor = ext == "lms" || ext == "las";
+    LorConvertDialog lorDialog(this);
+    if (proceed && isLor) {
+        proceed = lorDialog.ShowModal() == wxID_OK;
+    }
+    if (proceed)
     {
-        _plog->Show(true);
-        int x, y, w, h;
-        GetPosition(&x, &y);
-        GetSize(&w, &h);
-        x += w;
-        _plog->SetPosition(wxPoint(x, y));
+        _plog->ShowBesideParent();
         wxString fDir = ImportDialog->GetDirectory();
         wxString filename = ImportDialog->GetFilename();
         ObtainAccessToURL(fDir.ToStdString());
@@ -1477,13 +1474,11 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
                                       false,                                                    // map empty channels (mainly LOR)
                                       false );                                                  // map no network channels (mainly LOR)
 
-        if( full_name.GetExt() == "lms" || full_name.GetExt() == "las" )
+        if( isLor )
         {
-            LorConvertDialog* lor_dialog = new LorConvertDialog(this);
-            lor_dialog->ShowModal();
-            conv_params.channels_off_at_end = lor_dialog->CheckBoxOffAtEnd->IsChecked();
-            conv_params.map_empty_channels = lor_dialog->CheckBoxMapEmptyChannels->IsChecked();
-            conv_params.map_no_network_channels = lor_dialog->MapLORChannelsWithNoNetwork->IsChecked();
+            conv_params.channels_off_at_end = lorDialog.CheckBoxOffAtEnd->IsChecked();
+            conv_params.map_empty_channels = lorDialog.CheckBoxMapEmptyChannels->IsChecked();
+            conv_params.map_no_network_channels = lorDialog.MapLORChannelsWithNoNetwork->IsChecked();
             new_data_layer->SetLORConvertParams( (int)conv_params.channels_off_at_end | ((int)conv_params.map_empty_channels << 1) | ((int)conv_params.map_no_network_channels << 2) );
             FileConverter::ReadLorFile(conv_params);
         }
@@ -1540,7 +1535,7 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
 
 void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
 {
-    _plog->Show(true);
+    _plog->ShowBesideParent();
     LayerTreeItemData* data = (LayerTreeItemData*)TreeCtrl_Data_Layers->GetItemData(selected_branch);
     DataLayer* layer = data->GetLayer();
     Button_Close->Enable(false);

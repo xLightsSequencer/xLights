@@ -466,7 +466,7 @@ static void HandleChoices(xLightsFrame *frame,
                 switch (dlg.GetSelection()) {
                 case 0: {
                     // Rename Model
-                    SelectModelDialog namedlg(frame, ModelNames);
+                    SelectModelDialog namedlg(frame, ModelNames, element->GetFullName());
                     if (namedlg.ShowModal() == wxID_OK) {
                         std::string newName = namedlg.GetSelectedModel();
                         std::string oldName = element->GetName();
