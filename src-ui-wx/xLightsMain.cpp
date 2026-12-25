@@ -393,6 +393,7 @@ const wxWindowID xLightsFrame::ID_MNU_SUPERQUIET = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_SILENT = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_EFFECTS = wxNewId();
 const wxWindowID xLightsFrame::ID_IMPORT_FROM_ORIGINAL = wxNewId();
+const wxWindowID xLightsFrame::ID_MNU_FIND_COMMAND = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_TOD = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_MANUAL = wxNewId();
 const wxWindowID xLightsFrame::ID_MNU_ZOOM = wxNewId();
@@ -951,14 +952,14 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MainAuiManager->AddPane(PlayToolBar, wxAuiPaneInfo().Name(_T("Play Tool Bar")).ToolbarPane().Caption(_("Play Tool Bar")).CloseButton(false).Layer(10).Position(11).Top().Gripper());
     WindowMgmtToolbar = new xlAuiToolBar(this, ID_AUIWINDOWTOOLBAR, wxDefaultPosition, wxDefaultSize, wxAUI_TB_DEFAULT_STYLE);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM2, _("Effect Settings"), GetToolbarBitmapBundle("xlART_EFFECTSETTINGS"), wxNullBitmap, wxITEM_CHECK, _("Effect Settings"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM5, _("Effect Colors"), GetToolbarBitmapBundle("xlART_COLORS"), wxNullBitmap, wxITEM_CHECK, _("Effect Colors"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM5, _("Colors"), GetToolbarBitmapBundle("xlART_COLORS"), wxNullBitmap, wxITEM_CHECK, _("Colors"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM7, _("Layer Settings"), GetToolbarBitmapBundle("xlART_LAYERS"), wxNullBitmap, wxITEM_CHECK, _("Layer Settings"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM3, _("Layer Blending"), GetToolbarBitmapBundle("xlART_LAYERS2"), wxNullBitmap, wxITEM_CHECK, _("Layer Blending"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_TOGGLE_MODEL_PREVIEW, _("Model Preview"), GetToolbarBitmapBundle("xlART_MODEL_PREVIEW"), wxNullBitmap, wxITEM_CHECK, _("Model Preview"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_TOGGLE_HOUSE_PREVIEW, _("House Preview"), GetToolbarBitmapBundle("xlART_HOUSE_PREVIEW"), wxNullBitmap, wxITEM_CHECK, _("House Preview"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM6, _("Display Elements"), GetToolbarBitmapBundle("xlART_SEQUENCE_ELEMENTS"), wxNullBitmap, wxITEM_CHECK, _("Display Elements"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM8, _("Effects"), GetToolbarBitmapBundle("xlART_EFFECTS"), wxNullBitmap, wxITEM_CHECK, _("Effects"), wxEmptyString, NULL);
-    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM9, _("Effects Assistant"), GetToolbarBitmapBundle("xlART_EFFECTASSISTANT"), wxNullBitmap, wxITEM_CHECK, _("Effects Assistant"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM8, _("Effect Dropper"), GetToolbarBitmapBundle("xlART_EFFECTS"), wxNullBitmap, wxITEM_CHECK, _("Effect Dropper"), wxEmptyString, NULL);
+    WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM9, _("Effect Assist"), GetToolbarBitmapBundle("xlART_EFFECTASSISTANT"), wxNullBitmap, wxITEM_CHECK, _("Effect Assist"), wxEmptyString, NULL);
     WindowMgmtToolbar->AddTool(ID_AUITOOLBARITEM10, _("Select Effects"), GetToolbarBitmapBundle("xlART_SELECTEFFECTS"), wxNullBitmap, wxITEM_CHECK, _("Select Effects"), wxEmptyString, NULL);
     WindowMgmtToolbar->Realize();
     MainAuiManager->AddPane(WindowMgmtToolbar, wxAuiPaneInfo().Name(_T("Windows Tool Bar")).ToolbarPane().Caption(_("Windows Tool Bar")).CloseButton(false).Layer(10).Position(12).Top().Gripper());
@@ -1274,7 +1275,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuItem18->Append(MenuItemEffectAssist);
     MenuItemEffectPresets = new wxMenuItem(MenuItem18, ID_MENUITEM_EFFECT_PRESETS, _("Effect Presets"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemEffectPresets);
-    MenuItemSelectEffect = new wxMenuItem(MenuItem18, ID_MENUITEM_SELECT_EFFECT, _("Select Effect"), wxEmptyString, wxITEM_CHECK);
+    MenuItemSelectEffect = new wxMenuItem(MenuItem18, ID_MENUITEM_SELECT_EFFECT, _("Select Effects"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemSelectEffect);
     MenuItemSearchEffects = new wxMenuItem(MenuItem18, ID_MENUITEM_SEARCH_EFFECTS, _("Search Effects"), wxEmptyString, wxITEM_CHECK);
     MenuItem18->Append(MenuItemSearchEffects);
@@ -1335,6 +1336,8 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Menu2->Append(ID_IMPORT_FROM_ORIGINAL, _("Open Original File"), ImportFromOriginalMenu, wxEmptyString);
     MenuBar->Append(Menu2, _("&Import"));
     MenuHelp = new wxMenu();
+    MenuItem_FindCommand = new wxMenuItem(MenuHelp, ID_MNU_FIND_COMMAND, _("Find a Command..."), _("Search every menu command and effect by name"), wxITEM_NORMAL);
+    MenuHelp->Append(MenuItem_FindCommand);
     MenuItem_TOD = new wxMenuItem(MenuHelp, ID_MNU_TOD, _("Tip of the Day"), wxEmptyString, wxITEM_NORMAL);
     MenuHelp->Append(MenuItem_TOD);
     MenuItem_UserManual = new wxMenuItem(MenuHelp, ID_MNU_MANUAL, _("User Manual"), wxEmptyString, wxITEM_NORMAL);
@@ -1523,6 +1526,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Connect(ID_MNU_SUPERQUIET, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_VQuietVolSelected);
     Connect(ID_MNU_SILENT, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_SilentVolSelected);
     Connect(ID_IMPORT_EFFECTS, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItemImportEffects);
+    Connect(ID_MNU_FIND_COMMAND, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnCommandPalette);
     Connect(ID_MNU_TOD, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_TODSelected);
     Connect(ID_MNU_MANUAL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_UserManualSelected);
     Connect(ID_MNU_ZOOM, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::OnMenuItem_ZoomSelected);
@@ -9033,9 +9037,37 @@ void xLightsFrame::OnChar(wxKeyEvent& event)
     OnCharHook(event);
 }
 
+void xLightsFrame::UpdateFindCommandLabel()
+{
+    // OnCharHook always reacts to this one, whatever the key bindings say.
+    wxString key = "CTRL+SHIFT+K";
+    for (const auto& b : mainSequencer->keyBindings.GetBindings()) {
+        if (b.GetType() == "COMMAND_PALETTE" && !b.IsDisabled() && b.GetKey() != WXK_NONE) {
+            key = b.KeyDescription();
+            break;
+        }
+    }
+    key.Replace("RCTRL+", "Ctrl+");
+#ifdef __WXOSX__
+    key.Replace("CTRL+", "Cmd+");
+    key.Replace("ALT+", "Option+");
+#else
+    key.Replace("CTRL+", "Ctrl+");
+    key.Replace("ALT+", "Alt+");
+#endif
+    key.Replace("SHIFT+", "Shift+");
+
+    // In brackets, not after a tab: a tab would make it a second live shortcut.
+    MenuItem_FindCommand->SetItemLabel(_("Find a Command...") + " (" + wxControl::EscapeMnemonics(key) + ")");
+}
+
 void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
 {
+    // The palette lists every enabled menu item; it need not offer itself.
+    const bool wasEnabled = MenuItem_FindCommand->IsEnabled();
+    MenuItem_FindCommand->Enable(false);
     CommandPaletteDialog dlg(this, GetMenuBar(), &GetEffectManager());
+    MenuItem_FindCommand->Enable(wasEnabled);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.IsEffectSelected()) {
             wxString effectName = dlg.GetSelectedEffectName();
@@ -9780,6 +9812,7 @@ void xLightsFrame::OnMenuItem_KeyBindingsSelected(wxCommandEvent& event)
     KeyBindingEditDialog dlg(this, &GetMainSequencer()->keyBindings, &effectManager);
 
     dlg.ShowModal();
+    UpdateFindCommandLabel();
 }
 
 void xLightsFrame::OnMenuItem_ExportControllerConnectionsSelected(wxCommandEvent& event)

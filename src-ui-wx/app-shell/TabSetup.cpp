@@ -654,6 +654,7 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     mainSequencer->keyBindings.SetAdditionalSaveLocation(otherKbf);
     mainSequencer->keyBindings.Load(preferredKbf);
+    UpdateFindCommandLabel();
 
     // Merge controllers from base show folder before loading effects file
     // (model/view object XML merging now happens inside LoadEffectsFile before LoadModels)

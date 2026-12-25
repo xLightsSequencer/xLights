@@ -95,6 +95,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  toolbar shows only the AC button until AC mode is on
     -bug (ryanbuzzanca)          Toolbar: Select Effects has its own icon again, and the On tooltip in
                                  the AC toolbar names the right key (N)
+    -enh (ryanbuzzanca)          Help menu: Find a Command searches every menu command and effect by
+                                 name, and shows the shortcut that opens it
+    -enh (ryanbuzzanca)          Sequencer: each panel has the same name in View > Windows, in the
+                                 toolbar and in its title
 
 
 2026.24  December 24, 2026

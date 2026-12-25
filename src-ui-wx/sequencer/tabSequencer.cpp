@@ -223,13 +223,13 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug("CreateSequencer: Adding Search Panel.");
     _searchPanel = new SearchPanel(&_sequenceElements, mainSequencer, PanelSequencer);
-    m_mgr->AddPane(_searchPanel, wxAuiPaneInfo().Name(wxT("SearchPanel")).Caption(wxT("Search Panel")).Left().Layer(1).Hide());
+    m_mgr->AddPane(_searchPanel, wxAuiPaneInfo().Name(wxT("SearchPanel")).Caption(wxT("Search Effects")).Left().Layer(1).Hide());
 
-    m_mgr->AddPane(effectPalettePanel,wxAuiPaneInfo().Name(wxT("EffectDropper")).Caption(wxT("Effects")).Top().Layer(0).Hide());
+    m_mgr->AddPane(effectPalettePanel,wxAuiPaneInfo().Name(wxT("EffectDropper")).Caption(wxT("Effect Dropper")).Top().Layer(0).Hide());
     m_mgr->AddPane(_valueCurvesPanel, wxAuiPaneInfo().Name(wxT("ValueCurveDropper")).Caption(wxT("Value Curves")).Top().Layer(0).Hide());
-    m_mgr->AddPane(_coloursPanel, wxAuiPaneInfo().Name(wxT("ColourDropper")).Caption(wxT("Colours")).Top().Layer(0).Hide());
+    m_mgr->AddPane(_coloursPanel, wxAuiPaneInfo().Name(wxT("ColourDropper")).Caption(wxT("Color Dropper")).Top().Layer(0).Hide());
     m_mgr->AddPane(jukeboxPanel,wxAuiPaneInfo().Name(wxT("Jukebox")).Caption(wxT("Jukebox")).Top().Layer(0).Hide());
-    m_mgr->AddPane(_findDataPanel, wxAuiPaneInfo().Name(wxT("FindData")).Caption(wxT("Find Data")).Top().Layer(0).Hide());
+    m_mgr->AddPane(_findDataPanel, wxAuiPaneInfo().Name(wxT("FindData")).Caption(wxT("Find Effect Data")).Top().Layer(0).Hide());
 
     spdlog::debug("CreateSequencer: Adding Effect Presets Panel.");
     EffectTreeDlg = new EffectTreeDialog(PanelSequencer);
@@ -240,7 +240,7 @@ void xLightsFrame::CreateSequencer()
     // the user drag below the natural content height — the inner scroll
     // window shows the scroll bar.
     auto smallMin = wxSize(50, 50);
-    m_mgr->AddPane(colorPanel, wxAuiPaneInfo().Name(wxT("Color")).Caption(wxT("Color")).Top().Layer(0).MinSize(smallMin));
+    m_mgr->AddPane(colorPanel, wxAuiPaneInfo().Name(wxT("Color")).Caption(wxT("Colors")).Top().Layer(0).MinSize(smallMin));
     // AUI pane id kept as "LayerTiming" so users' saved perspectives continue
     // to resolve this pane after the class/JSON rename to Blending.
     m_mgr->AddPane(blendingPanel,wxAuiPaneInfo().Name(wxT("LayerTiming")).Caption(wxT("Layer Blending")).Top().Layer(0).MinSize(smallMin));
@@ -248,7 +248,7 @@ void xLightsFrame::CreateSequencer()
 
     spdlog::debug( "        Sequence Video." );
     sequenceVideoPanel = new SequenceVideoPanel( this );
-    m_mgr->AddPane(sequenceVideoPanel,wxAuiPaneInfo().Name(wxT("SequenceVideo")).Caption(wxT("Sequence Video")).Float().Hide() );
+    m_mgr->AddPane(sequenceVideoPanel,wxAuiPaneInfo().Name(wxT("SequenceVideo")).Caption(wxT("Video Preview")).Float().Hide() );
 
     m_mgr->AddPane(mainSequencer,wxAuiPaneInfo().Name(_T("Main Sequencer")).CenterPane().Caption(_("Main Sequencer")));
 
@@ -260,6 +260,10 @@ void xLightsFrame::CreateSequencer()
     // (with the sizes from DefaultSequencerPerspective), so it can never drift
     // out of step with the panes actually created here.
     _defaultSequencerPerspective = m_mgr->SavePerspective();
+    for (const auto& pane : m_mgr->GetAllPanes()) {
+        _sequencerPaneTitles[pane.name] = pane.caption;
+    }
+    UpdateFindCommandLabel();
 
     spdlog::debug("CreateSequencer: Resizing everything.");
     mainSequencer->Layout();
@@ -299,6 +303,13 @@ void xLightsFrame::LoadDefaultSequencerPerspective()
     m_mgr->GetPane("ModelPreview").MaximizeButton(true).Dockable(IsDockable("MP"));
     m_mgr->GetPane("HousePreview").MaximizeButton(true).Dockable(IsDockable("HP"));
     m_mgr->GetPane("DisplayElements").MaximizeButton(true);
+}
+
+void xLightsFrame::RestoreSequencerPaneTitles()
+{
+    for (const auto& [name, title] : _sequencerPaneTitles) {
+        m_mgr->GetPane(name).Caption(title);
+    }
 }
 
 void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
@@ -396,6 +407,7 @@ void xLightsFrame::InitSequencer()
             }
             else {
                 spdlog::debug("Loaded AutoSave perspective.");
+                RestoreSequencerPaneTitles();
                 ShowHideAllSequencerWindows(true);
                 _modelPreviewPanel->Refresh(false);
                 _housePreviewPanel->Refresh(false);
@@ -4005,6 +4017,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     m_mgr->LoadPerspective(settings, true);
     _sequencerArranged = true;
     PopTraceContext();
+    RestoreSequencerPaneTitles();
 
     //perspectives may have been saved without the maximize button flag, we'll
     //make sure it's turned on.  Make sure Dockable state matches menu options/configuration
@@ -4015,11 +4028,8 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     ShowHideAllSequencerWindows(true);
 
     if (perspective->version == "1.0" || perspective->version.empty()) {
-        //title on Layer Timing panel changed
-        m_mgr->GetPane("LayerTiming").Caption("Layer Blending");
-
         //did not have the layer settings panel
-        m_mgr->GetPane("LayerSettings").Caption("Layer Settings").Dock().Left().Show();
+        m_mgr->GetPane("LayerSettings").Dock().Left().Show();
 
         _modelPreviewPanel->Refresh(false);
         _housePreviewPanel->Refresh(false);
