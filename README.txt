@@ -130,6 +130,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
+    -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
 
 
 2026.24  December 24, 2026
