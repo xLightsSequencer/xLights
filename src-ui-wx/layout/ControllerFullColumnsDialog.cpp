@@ -13,6 +13,7 @@
 #include "shared/utils/wxUtilities.h"
 
 #include <wx/button.h>
+#include <wx/display.h>
 #include <wx/sizer.h>
 #include <wx/treelist.h>
 
@@ -27,26 +28,27 @@ using namespace ControllerTree;
 
 namespace {
 const long ID_TREELIST_ALL_CONTROLLER_COLUMNS = wxNewId();
-const long ID_BTN_CLOSE_ALL_CONTROLLER_COLUMNS = wxNewId();
 } // namespace
 
 ControllerFullColumnsDialog::ControllerFullColumnsDialog(wxWindow* parent, xLightsFrame* frame) :
     wxDialog(parent, wxID_ANY, "All Controller Columns", wxDefaultPosition, wxDefaultSize,
-             wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+             wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _frame(frame) {
 
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
 
     CreateTree();
-    sizer->Add(_tree, 1, wxEXPAND | wxALL, 4);
+    sizer->Add(_tree, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(10));
 
-    wxButton* closeBtn = new wxButton(this, ID_BTN_CLOSE_ALL_CONTROLLER_COLUMNS, "Close");
-    closeBtn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { EndModal(wxID_CLOSE); });
-    sizer->Add(closeBtn, 0, wxALIGN_RIGHT | wxALL, 6);
+    // Also what Escape and the close box press
+    wxButton* closeBtn = new wxButton(this, wxID_CANCEL, "Close");
+    closeBtn->SetDefault();
+    sizer->Add(closeBtn, 0, wxALIGN_RIGHT | wxALL, FromDIP(10));
 
     SetSizer(sizer);
+    SetMinSize(FromDIP(wxSize(500, 300)));
 
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("ControllerFullColumnsDialogPosition", sz, loc);
     if (loc.x != -1) {
@@ -55,12 +57,15 @@ ControllerFullColumnsDialog::ControllerFullColumnsDialog(wxWindow* parent, xLigh
         Layout();
     } else {
         wxSize appSize = _frame != nullptr ? _frame->GetSize() : (parent != nullptr ? parent->GetSize() : wxGetDisplaySize());
-        SetSize(wxSize((int)(appSize.GetWidth() * 0.95), (int)(appSize.GetHeight() * 0.9)));
+        wxSize initial((int)(appSize.GetWidth() * 0.95), (int)(appSize.GetHeight() * 0.9));
+        initial.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(initial);
         CentreOnParent();
     }
     EnsureWindowHeaderIsOnScreen(this);
 
     PopulateAllControllers();
+    _tree->SetFocus();
 }
 
 ControllerFullColumnsDialog::~ControllerFullColumnsDialog() {
@@ -75,8 +80,8 @@ void ControllerFullColumnsDialog::CreateTree() {
     LayoutUtils::CreateImageList(bundles);
     _ledIcons = AppendControllerLedIcons(bundles);
 
-    wxImageList* imgList = wxBitmapBundle::CreateImageList(_tree, bundles);
-    _tree->AssignImageList(imgList);
+    // Not a wxImageList: its bitmaps are scaled up a second time on a 200% screen
+    _tree->SetImages(bundles);
 
     // Every column from CTRL_FULL_COLUMN_ORDER is appended, in that order,
     // and never hidden — column position i always corresponds to

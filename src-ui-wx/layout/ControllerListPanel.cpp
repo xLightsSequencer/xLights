@@ -274,10 +274,11 @@ ControllerListPanel::ControllerListPanel(wxWindow* parent, xLightsFrame* frame, 
     _controllerFilterCtrl->Bind(wxEVT_SEARCHCTRL_SEARCH_BTN, &ControllerListPanel::OnControllerFilterTextChanged, this);
     _controllerFilterCtrl->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, &ControllerListPanel::OnControllerFilterCancelBtn, this);
     _controllerFilterCtrl->Bind(wxEVT_TEXT, [this](wxCommandEvent&) {
-        _controllerFilterString = _controllerFilterCtrl->GetValue().Trim();
-        _controllerFilterQuery = wxFilterQuery(_controllerFilterString);
-        if (_controllerFilterString.IsEmpty()) {
-            UpdateControllerList();
+        const wxString text = _controllerFilterCtrl->GetValue().Trim();
+        if (text.IsEmpty()) {
+            ApplyControllerFilter();
+        } else {
+            _controllerFilterDelay.TextChanged(text);
         }
         });
     filterSizer->Add(_controllerFilterCtrl, 1, wxEXPAND | wxTOP, 2);
@@ -406,6 +407,7 @@ void ControllerListPanel::SaveColumnOrder() {
 void ControllerListPanel::UpdateControllerList() {
     wxStopWatch sw;
     auto selections = GetSelectedControllerNames();
+    selections.splice(selections.end(), _selectionHiddenByFilter);
 
     std::set<std::string> expanded;
     for (wxTreeListItem item = _tree->GetFirstChild(_tree->GetRootItem()); item.IsOk(); item = _tree->GetNextSibling(item)) {
@@ -413,13 +415,23 @@ void ControllerListPanel::UpdateControllerList() {
             expanded.insert(_tree->GetItemText(item, 0).ToStdString());
         }
     }
+    expanded.merge(_expandedHiddenByFilter);
+    _expandedHiddenByFilter.clear();
 
     _rebuildingTree = true;
     _tree->Freeze();
     _tree->DeleteAllItems();
     wxTreeListItem root = _tree->GetRootItem();
     for (const auto& it : _frame->GetOutputManager()->GetControllers()) {
-        if (!ControllerMatchesFilter(it)) continue;
+        if (!ControllerMatchesFilter(it)) {
+            if (std::find(selections.begin(), selections.end(), it->GetName()) != selections.end()) {
+                _selectionHiddenByFilter.push_back(it->GetName());
+            }
+            if (expanded.count(it->GetName())) {
+                _expandedHiddenByFilter.insert(it->GetName());
+            }
+            continue;
+        }
         int iconIndex = GetControllerIconIndex(it, _frame, _ledIcons);
         wxTreeListItem item = _tree->AppendItem(root, it->GetName(), iconIndex, iconIndex);
         for (size_t col = 1; col < CTRL_COL_COUNT; col++) {
@@ -553,16 +565,44 @@ wxString ControllerListPanel::NetworkChangesBlockedReason() const {
 }
 
 void ControllerListPanel::OnControllerFilterCancelBtn(wxCommandEvent& event) {
-    _controllerFilterCtrl->SetValue("");
-    _controllerFilterString = "";
-    _controllerFilterQuery = wxFilterQuery();
-    UpdateControllerList();
+    _controllerFilterCtrl->ChangeValue("");
+    ApplyControllerFilter();
 }
 
 void ControllerListPanel::OnControllerFilterTextChanged(wxCommandEvent& event) {
-    _controllerFilterString = _controllerFilterCtrl->GetValue().Trim();
-    _controllerFilterQuery = wxFilterQuery(_controllerFilterString);
+    ApplyControllerFilter();
+}
+
+void ControllerListPanel::ApplyControllerFilter() {
+    _controllerFilterDelay.Stop();
+    const wxString text = _controllerFilterCtrl->GetValue().Trim();
+    auto visible = [this] {
+        std::vector<Controller*> controllers;
+        for (Controller* c : _frame->GetOutputManager()->GetControllers()) {
+            if (ControllerMatchesFilter(c)) controllers.push_back(c);
+        }
+        return controllers;
+    };
+    const auto before = visible();
+    if (_controllerFilterString.IsEmpty()) {
+        _unfilteredRows = LayoutUtils::GetTreeRowsInView(_tree);
+        _unfilteredSelection = GetSelectedControllerNames();
+    }
+    _controllerFilterString = text;
+    _controllerFilterQuery = wxFilterQuery(text);
+    if (visible() == before) {
+        return;
+    }
     UpdateControllerList();
+
+    if (text.IsEmpty()) {
+        LayoutUtils::ShowTreeRows(_tree, _unfilteredRows);
+    }
+    const auto selected = GetSelectedControllerNames();
+    const bool sameSelection = std::is_permutation(selected.begin(), selected.end(), _unfilteredSelection.begin(), _unfilteredSelection.end());
+    if (!selected.empty() && (!text.IsEmpty() || !sameSelection)) {
+        LayoutUtils::ShowTreeRows(_tree, { selected.front() });
+    }
 }
 
 void ControllerListPanel::OnFullColumnsClick(wxCommandEvent& event) {
@@ -590,6 +630,7 @@ void ControllerListPanel::OnSelectionChanged(wxTreeListEvent& event) {
 }
 
 void ControllerListPanel::ApplyTreeSelection(bool dropModelSelection) {
+    _selectionHiddenByFilter.clear();
     // A model clicked in the preview on this page would otherwise stay selected
     // (with handles) next to the models the new row highlights.
     if (dropModelSelection && _layoutPanel->IsControllersPageActive()) {
