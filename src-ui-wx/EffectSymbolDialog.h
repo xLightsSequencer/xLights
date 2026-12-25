@@ -25,9 +25,10 @@ public:
 
 private:
     void PopulateSymbolList();
+    void SizeColumns();
     void OnDeleteClick(wxCommandEvent& event);
     void OnRenameClick(wxCommandEvent& event);
-    void OnCloseClick(wxCommandEvent& event);
+    void OnSymbolActivated(wxListEvent& event);
     void OnSymbolSelected(wxListEvent& event);
     void OnSymbolDeselected(wxListEvent& event);
     void UpdateButtonStates();
@@ -35,7 +36,6 @@ private:
     wxListCtrl* m_symbolList;
     wxButton* m_deleteButton;
     wxButton* m_renameButton;
-    wxButton* m_closeButton;
 
     SequenceElements* m_sequenceElements;
 

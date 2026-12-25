@@ -25,18 +25,18 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 05 Color, palettes & curves | 74 | 16 | 27 | 3 | 9 | Curve editors have no session-scoped Cancel/revert; no drag-and-drop for colors/curves |
 | 06 Layout, models, 3D | 184 | 52 | 64 | 5 | 9 | Deep grid dialogs (custom-model transforms, Faces/States forms), CAD/print export, cross-show import |
 | 07 Controllers, outputs, upload | 73 | 31 | 30 | 12 | 0 | Closed-firmware uploads deliberately out of scope (policy); real bugs: Visualize wrongly policy-gated, ESPixelStick missing its open-firmware caps node (known, deferred) |
-| 08 Import & export | 54 | 12 | 48 | 2 | 3 | 11/13 effect-import formats work; exporters (.lcb/.vir/LSP/HLS) still trapped in desktop `TabConvert.cpp` |
+| 08 Import & export | 54 | 12 | 47 | 2 | 3 | 11/13 effect-import formats work; exporters (.lcb/.vir/LSP/HLS) still trapped in desktop `TabConvert.cpp` |
 | 09 Render & playback | 65 | 11 | 19 | 9 | 12 | No render dependency tracking (stale effects); no per-model render progress; no FSEQ version selector |
 | 10 Presets, views, jukebox | 56 | 14 | 15 | 6 | 3 | Preset formats don't interchange; jukebox ported 2026-08-10; no workspace layouts |
 | 11 Preferences & shortcuts | 36 | 20 | 50 | 1 | 2 | No unified settings surface — 36 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
 | 12 AI, automation, scripting | 57 | 11 | 3 | 97 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
 | 13 Tools, diagnostics, help | 58 | 14 | 12 | 5 | 6 | Light test & Check Sequence share core engines; gaps are targeting trees, report export, crash-time capture |
-| **Total (01–13)** | **1095** | **300** | **348** | **157** | **86** | |
+| **Total (01–13)** | **1095** | **300** | **347** | **157** | **86** | |
 
 Theme 11 additionally has 8 ➖ rows. Theme 14 (reverse parity) now has **50** 🔵 rows with a
 14-rank desktop-adoption shortlist. Theme 15 has 143 desktop cross-OS rows with no iPad status.
 
-**Parity index:** of the 1,743 rows where an iPad status is meaningful (✅+🟡+❌), **63%** are
+**Parity index:** of the 1,742 rows where an iPad status is meaningful (✅+🟡+❌), **63%** are
 at full parity and **80%** at full-or-partial. Counting partials at half weight the iPad sits
 at **≈71% of desktop**, with the shortfall concentrated in Layout depth (06), Import/Export
 writers (08), Preferences (11), and a long tail of small grid/file affordances. The 🚫 bucket (157) is dominated by one block: 108 automation verbs/endpoints iOS cannot host (theme 12).
@@ -317,7 +317,6 @@ Not parity items — genuine desktop bugs surfaced by the evidence standard:
 
 - ~~"Link controller upload" preference discards user changes~~ — fixed (setter restored) — 11.
 - "Zoom To Cursor" checkbox never restored — reopening Preferences + OK silently re-enables — 11.
-- Three dead `SeqExportDialog` entries (LOR/Vixen/fseq added then always deleted) — 08.
 - Sequence Settings → Timings → New is a stale copy of the add-track flow (omits
   Onsets/Tempo/Chords/AI, always analyses the main track) — 03.
 - `ID_MNU_MAKESCVALID` menu item runs the wrong handler — 06.

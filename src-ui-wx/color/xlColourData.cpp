@@ -34,8 +34,9 @@ void xlColourData::Save(XLightsConfigAdapter* config)
 {
     if (config != nullptr) {
         for (int i = 0; i < m_colorData.NUM_CUSTOM; ++i) {
+            const wxColour color = m_colorData.GetCustomColour(i);
             config->Write("CustomColour" + std::to_string(i),
-                          wxString((std::string)wxColourToXlColor(m_colorData.GetCustomColour(i))));
+                          color.IsOk() ? wxString((std::string)wxColourToXlColor(color)) : wxString());
         }
         config->Write("UseCustomColorPicker", m_useCustomPicker);
     }
