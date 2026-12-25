@@ -1,7 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -9,6 +13,7 @@
 
 #include "ai/IServiceSettingsStore.h"
 #include "ai/GenericClient.h"
+#include "ai/OpenAIAPI.h"
 #include "ai/ServiceManager.h"
 #include "ai/aiBase.h"
 #include "ai/aiType.h"
@@ -557,6 +562,101 @@ TEST_CASE("GenericClient exposes four capabilities and a local default endpoint"
     CHECK(g->IsAvailable());
     g->SetProperty("GenericClient.BaseURL", std::string(""));
     CHECK_FALSE(g->IsAvailable());
+}
+
+TEST_CASE("Speech upload is a 16 kHz mono WAV", "[misc][ai]") {
+    // The stereo float WAV AudioManager::WriteCurrentToTempWav makes: 2 s, 440 Hz on the left only.
+    TempDir dir;
+    auto const path = dir.path / "song.wav";
+    uint32_t const rate = 44100;
+    uint32_t const frames = rate * 2;
+    {
+        std::ofstream f(path, std::ios::binary);
+        auto put = [&f](auto v) { f.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+        f << "RIFF";
+        put(uint32_t(36 + frames * 8));
+        f << "WAVEfmt ";
+        put(uint32_t(16));
+        put(uint16_t(3));
+        put(uint16_t(2));
+        put(rate);
+        put(uint32_t(rate * 8));
+        put(uint16_t(8));
+        put(uint16_t(32));
+        f << "data";
+        put(uint32_t(frames * 8));
+        for (uint32_t i = 0; i < frames; ++i) {
+            put(float(0.5 * std::sin(2.0 * 3.14159265358979 * 440.0 * i / rate)));
+            put(0.0f);
+        }
+    }
+
+    std::string const wav = OpenAIAPI::MakeSpeechWav(path.string());
+    REQUIRE(wav.size() > 44);
+    auto u16 = [&wav](size_t at) { uint16_t v; std::memcpy(&v, wav.data() + at, 2); return v; };
+    auto u32 = [&wav](size_t at) { uint32_t v; std::memcpy(&v, wav.data() + at, 4); return v; };
+    CHECK(wav.substr(0, 4) == "RIFF");
+    CHECK(u32(4) == wav.size() - 8);
+    CHECK(wav.substr(8, 8) == "WAVEfmt ");
+    CHECK(u16(20) == 1);
+    CHECK(u16(22) == 1);
+    CHECK(u32(24) == 16000);
+    CHECK(u16(34) == 16);
+    CHECK(u32(40) == wav.size() - 44);
+
+    size_t const samples = (wav.size() - 44) / 2;
+    CHECK(samples > 31000);
+    CHECK(samples < 33000);
+    int peak = 0;
+    int crossings = 0;
+    int16_t last = 0;
+    for (size_t i = 0; i < samples; ++i) {
+        int16_t const v = (int16_t)u16(44 + i * 2);
+        peak = std::max(peak, std::abs((int)v));
+        crossings += last < 0 && v >= 0;
+        last = v;
+    }
+    // Half of the left channel's 0.5, and still 440 Hz over 2 s.
+    CHECK(peak > 7500);
+    CHECK(peak < 8900);
+    CHECK(crossings > 870);
+    CHECK(crossings < 890);
+
+    CHECK(OpenAIAPI::MakeSpeechWav((dir.path / "missing.wav").string()).empty());
+}
+
+TEST_CASE("Transcription answers give words or a readable error", "[misc][ai]") {
+    auto const top = OpenAIAPI::ParseTranscription(200, R"({"text":"a b","words":[{"word":"a","start":0.5,"end":1.0},{"word":"b","start":1.0,"end":1.25}]})");
+    CHECK(top.error.empty());
+    REQUIRE(top.lyrics.size() == 2);
+    CHECK(top.lyrics[1].word == "b");
+    CHECK(top.lyrics[1].startMS == 1000);
+    CHECK(top.lyrics[1].endMS == 1250);
+
+    auto const nested = OpenAIAPI::ParseTranscription(200, R"({"segments":[{"words":[{"word":"a","start":0,"end":1}]},{"text":"x"}]})");
+    CHECK(nested.error.empty());
+    CHECK(nested.lyrics.size() == 1);
+
+    // A word without its times is skipped, the others are kept.
+    auto const partial = OpenAIAPI::ParseTranscription(200, R"({"words":[{"word":"a"},{"word":"b","start":null,"end":1},{"word":"c","start":1,"end":2}]})");
+    CHECK(partial.error.empty());
+    CHECK(partial.lyrics.size() == 1);
+
+    // Nothing sung is not an error.
+    CHECK(OpenAIAPI::ParseTranscription(200, R"({"text":"","words":[]})").error.empty());
+
+    CHECK(OpenAIAPI::ParseTranscription(413, R"({"error":{"message":"Maximum content size limit"}})").error == "Maximum content size limit");
+    CHECK(OpenAIAPI::ParseTranscription(400, R"({"error":"no such model"})").error == "no such model");
+    CHECK(OpenAIAPI::ParseTranscription(422, R"({"detail":"bad format"})").error == "bad format");
+    CHECK(OpenAIAPI::ParseTranscription(500, "{}").error.find("500") != std::string::npos);
+    CHECK(OpenAIAPI::ParseTranscription(502, "<html>").error.find("502") != std::string::npos);
+
+    // Text only, as the models without word timestamps answer.
+    for (auto const* body : { R"({"text":"a b"})", R"({"text":"a","segments":[{"text":"a","start":0,"end":1}]})" }) {
+        auto const none = OpenAIAPI::ParseTranscription(200, body);
+        CHECK(none.lyrics.empty());
+        CHECK(none.error.find("whisper-1") != std::string::npos);
+    }
 }
 
 TEST_CASE("Every built in service names its properties with its own prefix", "[misc][ai]") {

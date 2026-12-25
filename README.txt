@@ -12,6 +12,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
 
+    -bug (frenchmakers)          AI Speech 2 Lyrics: the audio is sent to OpenAI-compatible services
+                                 as 16 kHz mono, so songs no longer go over OpenAI's 25 MB limit,
+                                 and the reason of a failure is shown
+
 
 2026.24  December 24, 2026
 
