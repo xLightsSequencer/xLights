@@ -446,6 +446,9 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     ModelEditorLayout::ConfirmOnEnter(WidthSpin);
     ModelEditorLayout::ConfirmOnEnter(HeightSpin);
     ModelEditorLayout::ConfirmOnEnter(SpinCtrl_Depth);
+    ModelEditorLayout::KeepWhenEmpty(WidthSpin, [this] { return GetActiveGrid()->GetNumberCols(); });
+    ModelEditorLayout::KeepWhenEmpty(HeightSpin, [this] { return GetActiveGrid()->GetNumberRows(); });
+    ModelEditorLayout::KeepWhenEmpty(SpinCtrl_Depth, [this] { return (int)Notebook1->GetPageCount(); });
 
     auto bitmapButton = [this](wxWindowID id, const wxString& art, const wxString& tip) {
         auto* button = new wxBitmapButton(_tools, id, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));

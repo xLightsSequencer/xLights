@@ -67,6 +67,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Custom Model: Cancel also lost Ctrl+X, moving nodes between layers and undo without asking
     -bug (ryanbuzzanca)          Custom Model: Cancel right after typing a size or a node number could still change the model
     -bug (ryanbuzzanca)          Custom Model: clearing the background image left the old picture on the grid
+    -bug (ryanbuzzanca)          Windows: Custom Model cut the grid to one column, row or layer when a size box was emptied
     -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
     -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
     -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions

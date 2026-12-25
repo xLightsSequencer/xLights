@@ -16,6 +16,9 @@
 #include <wx/stattext.h>
 #include <wx/toplevel.h>
 
+#include <functional>
+#include <utility>
+
 namespace ModelEditorLayout {
 
 // Small text that explains the control above it, like the help on the
@@ -54,6 +57,17 @@ inline void ConfirmNumber(wxSpinCtrl* box) {
 #endif
     event.SetEventObject(box);
     box->ProcessWindowEvent(event);
+}
+
+// An emptied box goes back to this value when it loses the focus. Windows would take the lowest one.
+inline void KeepWhenEmpty(wxSpinCtrl* box, std::function<int()> value) {
+    box->Bind(wxEVT_KILL_FOCUS, [box, value = std::move(value)](wxFocusEvent& event) {
+        long number = 0;
+        if (!box->GetTextValue().ToLong(&number)) {
+            box->SetValue(value());
+        }
+        event.Skip();
+    });
 }
 
 // Enter in the box confirms its number instead of pressing the default button of the dialog.
