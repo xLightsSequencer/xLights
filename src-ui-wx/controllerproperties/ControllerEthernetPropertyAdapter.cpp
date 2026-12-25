@@ -188,7 +188,6 @@ bool ControllerEthernetPropertyAdapter::SetChannelSize(int32_t channels, std::li
                 newOutput->SetIP(oldIP, _ethernet.IsActive());
                 newOutput->SetUniverse(lastUsedUniverse + 1);
                 newOutput->SetFPPProxyIP(_ethernet.GetControllerFPPProxy());
-                newOutput->SetForceLocalIP(_ethernet.GetControllerForceLocalIP());
                 newOutput->SetSuppressDuplicateFrames(_ethernet.IsSuppressDuplicateFrames());
                 newOutput->Enable(_ethernet.IsActive());
                 _ethernet.AppendOutput(newOutput);
