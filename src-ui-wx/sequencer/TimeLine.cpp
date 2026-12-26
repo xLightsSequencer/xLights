@@ -715,12 +715,15 @@ void TimeLine::mouseLeftUp( wxMouseEvent& event)
     ReleaseMouse();
     m_dragging = false;
 
-    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= FromDIP(MIN_DRAG_PIXELS) &&
-        GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart) {
-        triggerPlay();
-    } else {
+    const bool dragged = mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= FromDIP(MIN_DRAG_PIXELS) &&
+                         GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart;
+    if (!dragged) {
         mCurrentPlayMarkerEnd = -1;
         mCurrentPlayMarkerEndMS = -1;
+    }
+    if (dragged || xLightsFrame::GetFrame()->IsClickToPlay()) {
+        triggerPlay();
+    } else {
         wxCommandEvent seekEvent(EVT_TIME_SELECTED);
         seekEvent.SetEventObject(this);
         seekEvent.SetInt(GetAbsoluteTimeMSfromPosition(mMouseDownX));

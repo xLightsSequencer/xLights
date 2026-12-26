@@ -373,6 +373,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  instead
     -bug (ryanbuzzanca)          iPad - A canvas mode sequence whose FSEQ could not be loaded in full was rendered over black and
                                  saved over it, in batch renders and packages too. The file is now left alone
+    -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
+                                 behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
 
 2026.24  December 24, 2026
 
@@ -11082,8 +11084,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
    -- In 4.0 we do not have the "Create Random Effects" button, that will come out in XL 4.1
 
 
-============================================== xLights 3.6.x =========================================================================
-
+============================================== xLights 3.6.x ==================================================================
 3.6.15 Dec 25, 2014
    -enh (dkulp) Modify F3 so that effects like morph can try to work.
     -enh (djulien) Allow option to continue Preview playback if channel data is missing from .xseq file (helps avoid the need to re-render everything if you've added props at the end)
