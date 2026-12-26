@@ -10,6 +10,7 @@
 #include "controllers/ESPixelStick.h"
 #include "support/UnexposeVendors.h"
 #include "support/FakeHttpServer.h"
+#include "support/VendorShow.h"
 
 namespace {
 std::unique_ptr<ESPixelStick> MakeHttpEsps(FakeHttpServer& srv) {
@@ -367,6 +368,24 @@ TEST_CASE("Esps2 port WriteConfigToJson with an unknown current protocol name", 
     CHECK(port.WriteConfigToJson(out));
     CHECK(out["channels"]["2"]["type"] == 5);
     CHECK(port.ProtocolsByName.count("ghost") == 1);
+}
+
+TEST_CASE("Esps2 SetInputUniverses reports whether the upload worked", "[vendors2][esps2][http]") {
+    const bool accepts = GENERATE(true, false);
+    INFO("accepts " << accepts);
+    FakeHttpServer srv([accepts](const FakeRequest& r) {
+        FakeResponse resp;
+        if (r.path == "/conf/admininfo.json") resp.body = R"({"admin":{"version":"4.0"}})";
+        else if (r.method == "POST") resp.status = accepts ? 200 : 500;
+        else resp.body = R"({"input_config":{"channels":{"0":{"type":0,"0":{"type":"E1.31","universe":99,"universe_limit":512}}}}})";
+        return resp;
+    });
+    auto e = MakeHttpEsps(srv);
+    VendorShow s("Acme", "Plain", "", 1);
+    CHECK(e->SetInputUniverses(s.ctl, &s.ui) == accepts);
+    REQUIRE_FALSE(srv.Requests().empty());
+    CHECK(srv.Requests().back().method == "POST");
+    CHECK(s.ui.Said("could not upload the input configuration") == !accepts);
 }
 
 TEST_CASE("Esps2 SetInputUniverses on a pre v4 controller does nothing network side", "[vendors2][esps2][http]") {

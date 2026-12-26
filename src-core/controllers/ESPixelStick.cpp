@@ -84,6 +84,10 @@ bool ESPixelStick::CheckWsConnection()
         _connected = true;
         _wsClient.Send("G2");
         _version = GetFromJSON("", "version", GetWSResponse());
+        if (!_wsClient.IsConnected()) {
+            _connected = false;
+            return false;
+        }
         spdlog::debug("Connected to ESPixelStick WebSocket - Firmware Version {}", _version);
         return true;
     }
@@ -230,7 +234,6 @@ bool ESPixelStick::SetWsConfig(std::string const& SectionName, std::string const
         spdlog::error(std::string("SetWsConfig: ERROR: Could not parse json: ") + ex.what());
     }
 
-    // no answer, or one without a result, is a failure
     std::string const returnValue = Response.is_string() ? Response.get<std::string>() : "";
     // spdlog::debug(std::string("SetWsConfig: returnValue: '") + returnValue + "'");
     bool const result = returnValue == "OK";
@@ -445,6 +448,10 @@ bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
         if (changed) {
             if (SetInputConfig(inputConfig)) {
                 spdlog::debug("ESPixelStick Inputs Upload: Success!!!");
+            } else {
+                spdlog::error("ESPixelStick Inputs Upload: Failure!!!");
+                ui->ShowMessage("ESPixelStick: could not upload the input configuration to " + _ip + ".", "Error");
+                return false;
             }
         }
     }

@@ -4,7 +4,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <arpa/inet.h>
+#include <csignal>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -262,6 +264,29 @@ TEST_CASE("WebSocket3 Receive gives up on a message that never completes", "[ven
             CHECK_FALSE(p.ws.IsConnected());
         }
     }
+}
+
+TEST_CASE("WebSocket3 Receive keeps waiting when a signal interrupts it", "[vendors3][websocket3]") {
+    WsPair p;
+    struct sigaction ignore{};
+    struct sigaction previous{};
+    ignore.sa_handler = [](int) {};
+    REQUIRE(::sigaction(SIGUSR1, &ignore, &previous) == 0);
+    const auto f = Frame("hello");
+    const pthread_t receiver = ::pthread_self();
+    std::thread sender([&] {
+        WriteAll(p.peer, std::vector<uint8_t>(f.begin(), f.begin() + 1));
+        for (int i = 0; i < 5; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            ::pthread_kill(receiver, SIGUSR1);
+        }
+        WriteAll(p.peer, std::vector<uint8_t>(f.begin() + 1, f.end()));
+    });
+    const std::string got = p.ws.Receive();
+    sender.join();
+    ::sigaction(SIGUSR1, &previous, nullptr);
+    CHECK(got == "hello");
+    CHECK(p.ws.IsConnected());
 }
 
 TEST_CASE("WebSocket3 Receive returns nothing when no frame arrives", "[vendors3][websocket3]") {

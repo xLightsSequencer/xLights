@@ -10,6 +10,7 @@
 
 #include "WebSocketClient.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <spdlog/fmt/fmt.h>
@@ -115,13 +116,19 @@ bool WebSocketClient::Send(std::string message)
     return true;
 }
 
-// Reads exactly length bytes, or fails when the connection ends or the deadline passes.
 bool WebSocketClient::ReadExactly(uint8_t* data, size_t length, std::chrono::steady_clock::time_point deadline)
 {
     size_t total = 0;
     while (total < length) {
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
-        if (remaining <= 0 || !_socket.WaitForData(static_cast<int>(remaining))) {
+        if (remaining <= 0) {
+            return false;
+        }
+        errno = 0;
+        if (!_socket.WaitForData(static_cast<int>(remaining))) {
+            if (errno == EINTR) {
+                continue; // a signal cut the wait short
+            }
             return false;
         }
         const int read = _socket.Read(data + total, length - total);

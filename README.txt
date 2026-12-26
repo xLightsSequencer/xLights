@@ -206,6 +206,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          ESPixelStick: an incomplete, damaged or very large answer from the controller could make
                                  xLights hang or crash
+    -bug (ryanbuzzanca)          ESPixelStick: a failed upload of the inputs was reported as complete
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
