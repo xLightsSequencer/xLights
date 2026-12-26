@@ -102,7 +102,7 @@ public:
             firePalette.push_back(hsv);
             firePaletteColors.push_back(hsv);
             firePaletteColorsAlpha.push_back(hsv);
-            hsv.hue += 0.00166666;
+            hsv.hue = static_cast<float>(hsv.hue + 0.00166666);
         }
     }
     int size() const {

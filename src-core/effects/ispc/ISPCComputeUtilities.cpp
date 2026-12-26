@@ -308,7 +308,7 @@ void ISPCComputeUtilities::ToChannelValues(PixelBufferClass *pixelBuffer, const 
                 v = c.red;
                 c.alpha = 255;
             } else {
-                std::memcpy(&c, &layerBuffer.blendBuffer[x], sizeof(c));
+                std::memcpy(static_cast<void*>(&c), &layerBuffer.blendBuffer[x], sizeof(c));
                 const DmxChannelNode* node = saveNode;
                 if (mixed) {
                     const auto* own = dynamic_cast<const DmxChannelNode*>(layerBuffer.Nodes[x].get());
