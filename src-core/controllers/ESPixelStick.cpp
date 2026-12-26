@@ -806,9 +806,7 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
         bool const fullControl = controller->IsFullxLightsControl();
 
         // Pixel and serial ports can map onto the same ESPS output channel
-        // (e.g. pixel port 1 and serial port 1 are both channel "0"). Track
-        // the channels bound by the pixel pass so the serial pass does not
-        // disable them again when no serial model is assigned.
+        // (e.g. pixel port 1 and serial port 1 are both channel "0").
 
         int const NumOutputPorts = fullControl ? rules->GetMaxPixelPort() : cud.GetMaxPixelPort();
 
