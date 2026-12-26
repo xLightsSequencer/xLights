@@ -2107,7 +2107,7 @@ bool xLightsApp::OnInit()
                     allOk = false;
                     if (!ctx.StorageProblem().empty()) {
                         fprintf(stderr, "%s: not rendered, its fseq was left as it was. %s\n", seqPath.c_str(), ctx.StorageProblem().c_str());
-                        (void)ctx.CloseSequence(); // the next OpenSequence closes again and checks
+                        (void)ctx.CloseSequence(); // allOk is already false, and a next OpenSequence closes again and checks
                         continue;
                     }
                     fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());

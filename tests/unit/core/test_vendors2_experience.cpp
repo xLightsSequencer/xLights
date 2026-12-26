@@ -393,15 +393,17 @@ TEST_CASE("Experience2 SetInputUniverses for DDP sets the start channel", "[vend
     REQUIRE(c);
     Experience e = MakeDisconnectedExperience();
     nlohmann::json data;
-    (void)e.SetInputUniverses(data, c.get());
+    const int32_t startChannel = e.SetInputUniverses(data, c.get());
     CHECK(data["system"]["operating_mode"] == "ddp");
     CHECK_FALSE(data.contains("inputs"));
     auto* ddp = dynamic_cast<DDPOutput*>(c->GetFirstOutput());
     REQUIRE(ddp != nullptr);
     if (ddp->IsKeepChannelNumbers()) {
         CHECK(data["system"]["start_channel"] == (int)ddp->GetStartChannel());
+        CHECK(startChannel == 1);
     } else {
         CHECK(data["system"]["start_channel"] == 1);
+        CHECK(startChannel == (int)ddp->GetStartChannel());
     }
 }
 
