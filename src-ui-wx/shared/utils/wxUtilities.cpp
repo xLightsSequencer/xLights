@@ -13,6 +13,8 @@
 #include <wx/settings.h>
 #include <wx/wx.h>
 #include <wx/button.h>
+#include <wx/hyperlink.h>
+#include <wx/listctrl.h>
 #include <wx/image.h>
 #include <wx/dir.h>
 #include <wx/file.h>
@@ -596,6 +598,47 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+
+void SetLinkColours(wxHyperlinkCtrl* link) {
+    link->SetNormalColour(CyanOrBlue());
+    link->SetVisitedColour(CyanOrBlue());
+}
+
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url) {
+    if (!url.empty()) {
+        link->SetURL(url);
+        link->SetToolTip(url);
+        // The Windows control goes back to its own dark blue when the address or the label changes.
+        SetLinkColours(link);
+    }
+    link->Show(!url.empty());
+}
+
+void FillListColumn(wxListCtrl* list, int column) {
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = list->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list) - list->FromDIP(6);
+    for (int i = 0; i < list->GetColumnCount(); ++i) {
+        if (i != column) {
+            width -= list->GetColumnWidth(i);
+        }
+    }
+    for (int row = 0; row < list->GetItemCount(); ++row) {
+        width = std::max(width, list->GetTextExtent(list->GetItemText(row, column)).x + list->FromDIP(16));
+    }
+    list->SetColumnWidth(column, width);
+}
+
+wxString ShowInFileManagerLabel() {
+#if defined(__WXMSW__)
+    return _("Show in Explorer");
+#elif defined(__WXOSX__)
+    return _("Show in Finder");
+#else
+    return _("Show in File Manager");
+#endif
+}
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {

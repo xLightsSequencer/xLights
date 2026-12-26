@@ -30,6 +30,8 @@
 class wxWindow;
 class wxButton;
 class wxDialog;
+class wxHyperlinkCtrl;
+class wxListCtrl;
 class wxImage;
 class wxColour;
 class wxFileName;
@@ -166,6 +168,14 @@ wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();
 wxColor RedOrLightRed();
 bool IsDarkMode();
+// Colours a link so that it can be read in dark mode, before and after it was opened.
+void SetLinkColours(wxHyperlinkCtrl* link);
+// Points the link at the address, or hides it when there is none.
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url);
+// Widens a column of a report list to use the room the other columns leave.
+void FillListColumn(wxListCtrl* list, int column);
+// The label of a button that opens a folder, with the name this system gives its file manager.
+wxString ShowInFileManagerLabel();
 #ifdef __WXMSW__
 void SetSuppressDarkMode(bool suppress);
 bool IsSuppressDarkMode();

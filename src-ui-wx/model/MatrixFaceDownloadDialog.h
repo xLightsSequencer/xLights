@@ -10,18 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(MatrixFaceDownloadDialog)
-#include <wx/button.h>
-#include <wx/checkbox.h>
 #include <wx/dialog.h>
-#include <wx/panel.h>
-#include <wx/sizer.h>
-#include <wx/splitter.h>
-#include <wx/srchctrl.h>
-#include <wx/statbmp.h>
-#include <wx/textctrl.h>
+#include <wx/image.h>
 #include <wx/treectrl.h>
-//*)
 
 #include <pugixml.hpp>
 #include <wx/filename.h>
@@ -32,73 +23,61 @@
 
 class MFace;
 class MFaceCategory;
+class wxButton;
+class wxCheckBox;
+class wxGenericStaticBitmap;
+class wxPanel;
+class wxSearchCtrl;
+class wxSplitterWindow;
+class wxStaticText;
+class wxTextCtrl;
 
 class MatrixFaceDownloadDialog: public wxDialog
 {
     std::list<MFaceCategory*> _categories;
     std::list<MFace*> _faces;
     std::string _faceFile;
-    int _currImage = -1;
     wxImage _faceImage;
-    int _width;
-    int _height;
+    int _width = -1;
+    int _height = -1;
+    bool _filling = false;
 
     pugi::xml_document* GetXMLFromURL(wxURI url, std::string& filename) const;
     bool LoadTree();
+    void FillTree();
     void AddHierachy(wxTreeItemId v, std::list<MFaceCategory*> categories);
     void AddFaces(wxTreeItemId v, std::string categoryId);
+    MFace* GetSelectedFace() const;
+    void InsertSelectedFace();
     void ValidateWindow();
     void PopulateFacePanel(MFace* face);
-    void LoadFaceImage(wxFileName imageFile);
-    void LoadImage(wxStaticBitmap* sb, wxImage* img) const;
+    void LoadImage(wxGenericStaticBitmap* sb, wxImage* img) const;
     std::list<MFace*> GetFaces(const std::string& categoryId);
+    bool IsFaceWanted(const MFace* face) const;
 
 	public:
 
-		MatrixFaceDownloadDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+		MatrixFaceDownloadDialog(wxWindow* parent);
 		virtual ~MatrixFaceDownloadDialog();
         std::string GetFaceFile() const { return _faceFile; }
         bool DlgInit(int width, int height);
         static CachedFileDownloader& GetCache();
 
-		//(*Declarations(MatrixFaceDownloadDialog)
-		wxButton* Button_InsertFace;
-		wxCheckBox* CheckBox_FilterUnsuitable;
-		wxPanel* Panel1;
-		wxPanel* Panel3;
-		wxSearchCtrl* SearchCtrlFaces;
-		wxSplitterWindow* SplitterWindow1;
-		wxStaticBitmap* StaticBitmap_FaceImage;
-		wxTextCtrl* TextCtrl_FaceDetails;
-		wxTreeCtrl* TreeCtrl_Navigator;
-		//*)
-
-	protected:
-
-		//(*Identifiers(MatrixFaceDownloadDialog)
-		static const long ID_TREECTRL1;
-		static const long ID_CHECKBOX1;
-		static const long ID_SEARCHCTRL_FACES;
-		static const long ID_PANEL3;
-		static const long ID_STATICBITMAP1;
-		static const long ID_TEXTCTRL1;
-		static const long ID_BUTTON1;
-		static const long ID_PANEL1;
-		static const long ID_SPLITTERWINDOW1;
-		//*)
+		wxButton* Button_InsertFace = nullptr;
+		wxCheckBox* CheckBox_FilterUnsuitable = nullptr;
+		wxPanel* Panel1 = nullptr;
+		wxPanel* Panel3 = nullptr;
+		wxSearchCtrl* SearchCtrlFaces = nullptr;
+		wxSplitterWindow* SplitterWindow1 = nullptr;
+		wxGenericStaticBitmap* StaticBitmap_FaceImage = nullptr;
+		wxStaticText* StaticText_Hint = nullptr;
+		wxTextCtrl* TextCtrl_FaceDetails = nullptr;
+		wxTreeCtrl* TreeCtrl_Navigator = nullptr;
 
 	private:
 
-		//(*Handlers(MatrixFaceDownloadDialog)
 		void OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event);
 		void OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event);
-		void OnClose(wxCloseEvent& event);
-		void OnResize(wxSizeEvent& event);
 		void OnButton_InsertFaceClick(wxCommandEvent& event);
-		void OnCheckBox_FilterUnsuitableClick(wxCommandEvent& event);
-		void OnSearchCtrlFacesSearchClicked(wxCommandEvent& event);
-		void OnSearchCtrlFacesTextEnter(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
+		void OnFilterChanged(wxCommandEvent& event);
 };
