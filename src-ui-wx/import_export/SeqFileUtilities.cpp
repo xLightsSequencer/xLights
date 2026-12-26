@@ -459,7 +459,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             _savedRenderFile = xlightsFilename;
             if (!_fseqLoadProblem.empty()) {
                 if (IsNonInteractiveSave()) {
-                    SetStatusTextColor(wxString::FromUTF8(_fseqLoadProblem), *wxRED);
+                    SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
                 } else {
                     DisplayError(_fseqLoadProblem, this);
                 }

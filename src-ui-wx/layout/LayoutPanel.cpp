@@ -152,13 +152,14 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 
 #include <set>
 
-// Layout sizing constants
+// Layout sizing constants (DIP)
 static constexpr int kPaneMinHeight        = 50;  // absolute floor: prevents panes from being fully hidden
 static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
-static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
-static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
-static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
+static constexpr int kListHeightFallback   = 200; // list height on a first launch and after a reset, and the least after docking
+static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag
+static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash
+static constexpr const char* kListPaneCaption = "Models and Controllers";
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -222,7 +223,15 @@ public:
             wxFRAME_NO_TASKBAR | wxFRAME_FLOAT_ON_PARENT |
             wxCLIP_CHILDREN | wxCLOSE_BOX);
         // Prevent floating panels from being resized smaller than a usable area.
-        frame->SetMinClientSize(wxSize(300, kFloatingFrameMinHeight));
+        frame->SetMinClientSize(frame->FromDIP(wxSize(300, kFloatingFrameMinHeight)));
+        // The size the pane remembers can be from a larger screen. The base class applies
+        // it to the frame right after this: the client size if the user resized the pane.
+        // By rectangle, as GTK does not know the display of a frame that was never shown.
+        const int display = wxDisplay::GetFromRect(frame->GetRect());
+        const wxSize screen = (display == wxNOT_FOUND ? wxDisplay(parent) : wxDisplay(display)).GetClientArea().GetSize();
+        wxAuiPaneInfo& pane = GetPane(p.window);
+        pane.floating_size.DecTo(screen);
+        pane.floating_client_size.DecTo(frame->WindowToClientSize(screen));
         return frame;
     }
 
@@ -338,8 +347,8 @@ public:
                     // new_size = (event.m_y - m_horizResizeActionOffsetY) - m_horizResizeDockY
                     // Enforce new_size >= 10% of containerH and (containerH - new_size) >= 10%.
                     int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-                    int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-                    int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+                    int paneMin = std::max(containerH * 10 / 100, GetManagedWindow()->FromDIP(kPaneMinHeight));
+                    int minY = paneMin + GetManagedWindow()->FromDIP(kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     if (maxY < minY) maxY = minY; // degenerate: window too small for both minimums
                     event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -364,8 +373,8 @@ public:
         // per-drag state, before it gets reset below.
         if (m_action == actionResize && m_horizResizeDockY >= 0 && m_horizResizeBothVisible) {
             int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-            int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-            int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+            int paneMin = std::max(containerH * 10 / 100, GetManagedWindow()->FromDIP(kPaneMinHeight));
+            int minY = paneMin + GetManagedWindow()->FromDIP(kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             if (maxY < minY) maxY = minY;
             event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -810,6 +819,8 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 	Connect(ID_SPLITTERWINDOW2, wxEVT_COMMAND_SPLITTER_SASH_POS_CHANGED, (wxObjectEventFunction)&LayoutPanel::OnSplitterWindowSashPosChanged);
 	//*)
 
+    TopBarSizer->GetItem(StaticText1)->SetBorder(FromDIP(40));
+
     PanelGroups = new wxPanel(Notebook_Objects, wxNewId(), wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_GROUPS"));
     Notebook_Objects->InsertPage(1, PanelGroups, _("Groups"), false);
     PanelControllers = new wxPanel(Notebook_Objects, wxNewId(), wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_CONTROLLERS"));
@@ -956,7 +967,12 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     auto* config = GetXLightsConfig();
     int msp = config->Read("LayoutModelSplitterSash", -1);
-    int sp = config->Read("LayoutMainSplitterSash", -1);
+    int sp = config->Read("LayoutMainSplitterSashDIP", -1);
+    if (sp != -1) {
+        sp = FromDIP(sp);
+    } else {
+        sp = config->Read("LayoutMainSplitterSash", -1); // older versions stored pixels
+    }
     is_3d = config->ReadBool("LayoutMode3D", false);
     CheckBox_3D->SetValue(is_3d);
     static_cast<ModelPreview*>(xlights->GetHousePreview())->Set3D(is_3d);
@@ -1134,11 +1150,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     layout_mgr = new_layout_mgr;
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
-    FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
+    FirstPanel->SetMinSize(FromDIP(wxSize(0, kListPaneMinHeight)));
     int listHeight = (msp > 0) ? msp : FromDIP(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
-        .Caption("")
+        .Caption(kListPaneCaption)
         .CaptionVisible(true)
         .GripperTop(true)
         .CloseButton(false)
@@ -1150,10 +1166,10 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
         .BestSize(-1, listHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(300, kListPaneMinHeight))));
 
-    SettingsPaneContainer->SetMinSize(wxSize(0, kPaneMinHeight));
+    SettingsPaneContainer->SetMinSize(FromDIP(wxSize(0, kPaneMinHeight)));
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
         .Caption("Background Properties")
@@ -1165,18 +1181,18 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(0, kPaneMinHeight))));
 
     wxString auiPerspective;
     config->Read("LayoutAUIPerspective2", &auiPerspective, wxEmptyString);
     if (!auiPerspective.empty()) {
-        layout_mgr->LoadPerspective(auiPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(auiPerspective, this));
     }
     // Always reapply settings that LoadPerspective overwrites via SafeSet()
-    layout_mgr->GetPane("ModelList").MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+    layout_mgr->GetPane("ModelList").MinSize(FromDIP(wxSize(300, kListPaneMinHeight))).CaptionVisible(true).Caption(kListPaneCaption).GripperTop(true)
         .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
-    layout_mgr->GetPane("ModelSettings").MinSize(0, kPaneMinHeight).CaptionVisible(true).Caption("Background Properties")
+    layout_mgr->GetPane("ModelSettings").MinSize(FromDIP(wxSize(0, kPaneMinHeight))).CaptionVisible(true).Caption("Background Properties")
         .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     // Always start with the two main panels docked and visible regardless of
     // what was saved.  If the saved perspective had them floating or hidden
@@ -1220,15 +1236,15 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ButtonOpenShowFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) { xlights->OpenShowDirectoriesDialog(); });
     {
         wxBoxSizer* lcbSizer = new wxBoxSizer(wxHORIZONTAL);
-        lcbSizer->Add(ButtonOpenShowFolder, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(LabelDirectoriesFooter, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
+        lcbSizer->Add(ButtonOpenShowFolder, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(LabelDirectoriesFooter, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
         lcbSizer->AddStretchSpacer(1);
-        lcbSizer->Add(ButtonSavePreview, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(CheckBox_3D, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(CheckBoxOverlap, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
+        lcbSizer->Add(ButtonSavePreview, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(CheckBox_3D, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(CheckBoxOverlap, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
         lcbSizer->AddStretchSpacer(1);
         layoutControlsBar->SetSizer(lcbSizer);
-        layoutControlsBar->SetMinSize(wxSize(-1, 68));
+        layoutControlsBar->SetMinSize(FromDIP(wxSize(-1, 68)));
     }
     PreviewGLPanel->GetSizer()->Add(layoutControlsBar, 0, wxEXPAND | wxALIGN_BOTTOM, 3);
     PreviewGLPanel->Layout();
@@ -1472,7 +1488,7 @@ void LayoutPanel::SaveLayoutPerspective()
     // their info so we can inspect and dock them below.  Pass false to skip
     // the UI update — the frame may be tearing down and rendering could fail.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective, false);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this), false);
         _savedFloatingPerspective.clear();
     }
     // Dock any floating panels before saving so the perspective always
@@ -1491,7 +1507,7 @@ void LayoutPanel::SaveLayoutPerspective()
         }
     }
     auto* config = GetXLightsConfig();
-    auto perspective = layout_mgr->SavePerspective();
+    auto perspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     config->Write("LayoutAUIPerspective2", perspective);
 }
 
@@ -10721,7 +10737,7 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         return;
     }
     auto* config = GetXLightsConfig();
-    config->Write("LayoutMainSplitterSash", event.GetSashPosition());
+    config->Write("LayoutMainSplitterSashDIP", ToDIP(event.GetSashPosition()));
 }
 
 void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
@@ -13631,9 +13647,9 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     // force the sash to the target width — that would leave no room to drag left.
     CallAfter([this]() {
         if (SplitterWindow2->IsSplit()) {
-            if (SplitterWindow2->GetSashPosition() < kMinPaneWidth)
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
-            SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+            if (SplitterWindow2->GetSashPosition() < FromDIP(kMinPaneWidth))
+                SplitterWindow2->SetSashPosition(FromDIP(kMinPaneWidth));
+            SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
         }
     });
 }
@@ -13672,7 +13688,7 @@ void LayoutPanel::ResetToDefaults() {
     // restore them first so the AUI manager sees them in their actual floating state
     // before we force-dock them below.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
         _savedFloatingPerspective.clear();
     }
 
@@ -13682,8 +13698,6 @@ void LayoutPanel::ResetToDefaults() {
     // recompute that cached size, so a pane previously dragged to ~0 height would
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
-    int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13697,7 +13711,7 @@ void LayoutPanel::ResetToDefaults() {
 
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
-        .Caption("")
+        .Caption(kListPaneCaption)
         .CaptionVisible(true)
         .GripperTop(true)
         .CloseButton(false)
@@ -13708,9 +13722,9 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
-        .BestSize(-1, halfHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .BestSize(-1, FromDIP(kListHeightFallback))
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(300, kListPaneMinHeight))));
 
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
@@ -13723,8 +13737,8 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(0, kPaneMinHeight))));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
     // Also discard any saved sash position so the default width is used on the
@@ -13736,7 +13750,7 @@ void LayoutPanel::ResetToDefaults() {
     // The same width as on a first launch with no saved config.
     _defaultSash = true;
     SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
-    SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+    SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
     for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
         TreeWidths(tree) = {};
         MeasureTreeColumns(tree);
@@ -13745,6 +13759,7 @@ void LayoutPanel::ResetToDefaults() {
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
     config->DeleteEntry("LayoutAUIPerspective2");
+    config->DeleteEntry("LayoutMainSplitterSashDIP");
     config->DeleteEntry("LayoutMainSplitterSash");
     config->DeleteEntry("LayoutModelSplitterSash");
 
@@ -13794,7 +13809,7 @@ void LayoutPanel::HideFloatingPanes() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    _savedFloatingPerspective = layout_mgr->SavePerspective();
+    _savedFloatingPerspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     for (size_t i = 0; i < panes.GetCount(); i++) {
         if (panes[i].IsFloating() && panes[i].IsShown()) {
             panes[i].Hide();
@@ -13805,7 +13820,7 @@ void LayoutPanel::HideFloatingPanes() {
 
 void LayoutPanel::RestoreFloatingPanes() {
     if (layout_mgr == nullptr || _savedFloatingPerspective.empty()) return;
-    layout_mgr->LoadPerspective(_savedFloatingPerspective);
+    layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
     // Reapply pane configuration that LoadPerspective may overwrite via SafeSet(),
     // but preserve the visibility restored from the saved perspective.
     ReapplyPaneAttributes();
@@ -13817,7 +13832,7 @@ void LayoutPanel::RestoreFloatingPanes() {
 void LayoutPanel::ReapplyPaneAttributes() {
     wxAuiPaneInfo& modelListPane = layout_mgr->GetPane("ModelList");
     if (modelListPane.IsOk()) {
-        modelListPane.MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+        modelListPane.MinSize(FromDIP(wxSize(300, kListPaneMinHeight))).CaptionVisible(true).Caption(kListPaneCaption).GripperTop(true)
             .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
     }
     wxAuiPaneInfo& modelSettingsPane = layout_mgr->GetPane("ModelSettings");
@@ -13826,7 +13841,7 @@ void LayoutPanel::ReapplyPaneAttributes() {
         if (modelSettingsCaption.IsEmpty()) {
             modelSettingsCaption = "Model Settings";
         }
-        modelSettingsPane.MinSize(0, kPaneMinHeight).CaptionVisible(true)
+        modelSettingsPane.MinSize(FromDIP(wxSize(0, kPaneMinHeight))).CaptionVisible(true)
             .Caption(modelSettingsCaption)
             .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     }
@@ -13847,7 +13862,7 @@ wxString LayoutPanel::GetLayoutPerspective() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    return layout_mgr->SavePerspective();
+    return WithDisplayScale(layout_mgr->SavePerspective(), this);
 }
 
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
@@ -13856,7 +13871,7 @@ void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     // The title names what the pane shows now, not what it showed when the
     // perspective was saved.
     const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
-    if (!layout_mgr->LoadPerspective(perspective, false)) {
+    if (!layout_mgr->LoadPerspective(ToDisplayScale(perspective, this), false)) {
         return;
     }
     layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);
@@ -13911,10 +13926,15 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
+wxSize LayoutPanel::FloatingPaneSize() const {
+    // Many scaled screens are lower than 1000 DIP.
+    return wxSize(FromDIP(600), std::min(FromDIP(1000), wxDisplay(this).GetClientArea().GetHeight()));
+}
+
 int LayoutPanel::LeftPanelDefaultWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), kMinPaneWidth);
+    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), FromDIP(kMinPaneWidth));
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13934,7 +13954,7 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // All panes are floating or hidden — collapse the left panel so the
         // preview canvas expands to fill the full available width.
         if (SplitterWindow2->IsSplit()) {
-            _savedSashPos = SplitterWindow2->GetSashPosition();
+            _savedSashPos = ToDIP(SplitterWindow2->GetSashPosition());
             SplitterWindow2->SetMinimumPaneSize(0);
             SplitterWindow2->Unsplit(LeftPanel);
             // The GL canvas got a new (larger) size from the sizer but the GL
@@ -13947,17 +13967,17 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
+        int targetW = (_savedSashPos >= kMinPaneWidth) ? FromDIP(_savedSashPos) : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
         } else {
             int sash = SplitterWindow2->GetSashPosition();
-            if (sash < kMinPaneWidth) {
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
+            if (sash < FromDIP(kMinPaneWidth)) {
+                SplitterWindow2->SetSashPosition(FromDIP(kMinPaneWidth));
             }
         }
-        SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+        SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
     }
 }
 

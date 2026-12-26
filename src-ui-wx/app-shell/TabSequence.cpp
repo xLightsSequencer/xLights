@@ -2524,7 +2524,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
 
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Batch render: {} was not rendered - skipping. {}", seq.ToStdString(), problem);
-        SetStatusTextColor(seq + ": " + problem, *wxRED);
+        SetStatusTextWarning(seq + ": " + problem);
         _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
         if (_batchRenderDialog != nullptr) {
             _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, !_fseqLoadProblem.empty() && IsCanvasMode() ? _("its saved FSEQ could not be loaded") : _("not enough free disk space"));
@@ -2833,7 +2833,7 @@ bool xLightsFrame::SaveSequence()
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
             _fseqProblem = "The FSEQ file was not updated. " + problem + CarryOverSavedRender();
             EnableSequenceControls(true);
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+            CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             if (xsqSaved) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
@@ -2890,17 +2890,17 @@ bool xLightsFrame::SaveSequence()
                 spdlog::warn("The render was stopped; {} was not written.", xlightsFilename.utf8_string());
                 const std::string carryProblem = CarryOverSavedRender();
                 _fseqProblem = "The render was stopped, so the FSEQ file was not updated. Save again to update it." + carryProblem;
-                CallAfter(&xLightsFrame::SetStatusTextColor,
-                          wxString::Format(_("%s     Render stopped, the fseq was not updated. Save again to update it."), xlightsFilename) + wxString::FromUTF8(carryProblem), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextWarning,
+                          wxString::Format(_("%s     Render stopped, the fseq was not updated. Save again to update it."), xlightsFilename) + wxString::FromUTF8(carryProblem));
             } else if (keepFseq) {
                 spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
                 _fseqProblem = "Render incomplete, so the FSEQ file was not updated. Save again." + CarryOverSavedRender();
-                CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
                 _fseqProblem = "The render did not complete, so some models may be dark or out of date in the FSEQ file. Render All and save again.";
-                CallAfter(&xLightsFrame::SetStatusTextColor,
-                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextWarning,
+                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename));
             } else {
                 _keepSavedRender = false;
                 _fseqLoadProblem.clear();
@@ -2949,7 +2949,7 @@ bool xLightsFrame::SaveSequence()
     if (_fseqProblem.empty()) {
         CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     } else {
-        CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+        CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
     }
     EnableSequenceControls(true);
     if (xsqSaved) {
@@ -3198,7 +3198,7 @@ bool xLightsFrame::RenderAll(std::string* why)
     // Before anything is cleared.
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
-        SetStatusTextColor(problem, *wxRED);
+        SetStatusTextWarning(problem);
         if (why != nullptr) {
             *why = problem;
         } else if (!IsNonInteractiveSave()) {
@@ -3231,7 +3231,7 @@ bool xLightsFrame::RenderAll(std::string* why)
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
         if (aborted) {
             spdlog::warn("Render all did not complete; some models may be dark or out of date.");
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")), *wxRED);
+            CallAfter(&xLightsFrame::SetStatusTextWarning, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")));
         } else {
             _keepSavedRender = false;
             _fseqLoadProblem.clear();
