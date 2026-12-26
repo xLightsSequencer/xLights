@@ -149,6 +149,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
+    -enh (ryanbuzzanca)          The sequencer's small windows (Batch Render, Sub-Buffer, Canvas Layers, Bulk Edit, Jukebox links
+                                 and others) are easier to read, say what is missing when OK is off, and scale on every display
+    -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
+    -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
+    -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
+                                 and changed typed times that fall between two frames to the next frame of the old time
+    -bug (ryanbuzzanca)          Windows: Effect Timing changed an emptied box to its lowest time
+    -bug (ryanbuzzanca)          Effect Presets could move the first preset above the presets of the base show folder, which
+                                 mixed the two up
+    -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
+    -bug (ryanbuzzanca)          Decimals typed next to an effect slider or in Bulk Edit could end up one step low, e.g. 0.28
+                                 instead of 0.29
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
@@ -254,6 +267,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
+    -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
+    -bug (dkulp)                 Display Elements no longer opens taller than a small screen
+    -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
+    -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
+                                 of the person the row is assigned to
+    -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
+                                 Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was

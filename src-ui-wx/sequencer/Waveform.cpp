@@ -1627,8 +1627,7 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     const bool darkMode = IsDarkMode();
     auto addMarker = [&](float f, uint8_t alpha) {
         if (darkMode) {
-            color = ColorManager::instance()->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
-            color.alpha = alpha;
+            color.Set(255, 255, 255, alpha);
             vac->AddVertex(f, 1, 0, color);
             vac->AddVertex(f, mWindowHeight - 1, 0, color);
             f += 1;

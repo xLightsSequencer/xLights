@@ -46,6 +46,7 @@ struct PresetBrowserSheet: View {
     @State private var moveTarget: String? = nil        // path being re-grouped
 
     @State private var updateTarget: String? = nil      // confirm overwrite
+    @State private var deleteTarget: SequencerViewModel.PresetTreeItem? = nil
 
     @State private var showImporter = false
     @State private var showExporter = false
@@ -269,6 +270,19 @@ struct PresetBrowserSheet: View {
                 Button("Cancel", role: .cancel) { updateTarget = nil }
             } message: {
                 Text("Overwrite this preset with the currently selected effect's settings?")
+            }
+            .alert("Delete", isPresented: Binding(
+                get: { deleteTarget != nil },
+                set: { if !$0 { deleteTarget = nil } }),
+                presenting: deleteTarget) { item in
+                Button("Delete", role: .destructive) {
+                    _ = viewModel.deletePreset(atPath: item.path)
+                    deleteTarget = nil
+                }
+                Button("Cancel", role: .cancel) { deleteTarget = nil }
+            } message: { item in
+                Text(item.isGroup ? "Delete the group \"\(item.name)\" and everything in it?"
+                                  : "Delete the preset \"\(item.name)\"?")
             }
             // `.xpreset` is its own extension, so a desktop-exported
             // file wouldn't be selectable under a bare `.xml` filter.
@@ -547,7 +561,7 @@ struct PresetBrowserSheet: View {
                 renameTarget = item.path
             } label: { Label("Rename", systemImage: "pencil") }
             Button(role: .destructive) {
-                _ = viewModel.deletePreset(atPath: item.path)
+                deleteTarget = item
             } label: { Label("Delete", systemImage: "trash") }
         }
     }
