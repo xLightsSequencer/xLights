@@ -869,8 +869,9 @@ bool TimeLine::SetPlayMarkerMS(int ms)
     }
     if (changed) {
         const int marker_size = FromDIP(MARKER_SIZE);
-        wxRect rct(std::min(oldmCurrentPlayMarker - marker_size - 1, mCurrentPlayMarker - marker_size - 1), 0,
-                   std::max(oldmCurrentPlayMarker + marker_size + 1, mCurrentPlayMarker + marker_size + 1), GetSize().GetHeight());
+        const int left = std::min(oldmCurrentPlayMarker, mCurrentPlayMarker) - marker_size - 1;
+        const int right = std::max(oldmCurrentPlayMarker, mCurrentPlayMarker) + marker_size + 1;
+        wxRect rct(left, 0, right - left + 1, GetSize().GetHeight());
         RefreshRect(rct);
         Update();
     }
@@ -1579,18 +1580,21 @@ void TimeLine::render( wxDC& dc ) {
                         sTime = wxString::Format("%2d.%.2d", seconds, subsecs / 10);
                 }
             }
-            // near and past the end, keep the hatching out of the text
             const int textWidth = dc.GetTextExtent(sTime).x;
-            const bool hatched = x + (x+mStartPixelOffset == 0 ? textWidth + FromDIP(3) : textWidth / 2) >= hashStart;
+            // centred on its tick it would be cut off at the left edge
+            const bool atEdge = x - textWidth / 2 < FromDIP(3);
+            // near and past the end, keep the hatching out of the text
+            const bool hatched = (atEdge ? textWidth + FromDIP(3) : x + textWidth / 2) >= hashStart;
             dc.SetBackgroundMode(hatched ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
-            if (x+mStartPixelOffset == 0) {
-                // centred on its tick it would be cut off at the left edge
-                r.x = x + FromDIP(3);
-                dc.DrawLabel(sTime.Trim(false), r, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
-            } else if ((x+mStartPixelOffset)/PIXELS_PER_MAJOR_HASH%2 == 0 ||
-                       textWidth + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
-                // the ticks do not follow the scaling, so where the labels do not fit every second one is left out
-                dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+            // the ticks do not follow the scaling, so where the labels do not fit every second one is left out
+            if ((x+mStartPixelOffset)/PIXELS_PER_MAJOR_HASH%2 == 0 ||
+                textWidth + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
+                if (atEdge) {
+                    r.x = FromDIP(3);
+                    dc.DrawLabel(sTime.Trim(false), r, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
+                } else {
+                    dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+                }
             }
         }
     }

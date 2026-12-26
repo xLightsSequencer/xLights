@@ -103,9 +103,7 @@
 static wxSize DefaultDisplayElementsSize(const wxWindow* frame)
 {
     wxSize size = frame->FromDIP(wxSize(750, 1050));
-    // Above 100% it can be too high for the screen
     size.DecTo(wxDisplay(frame).GetClientArea().GetSize());
-    size.IncTo(wxSize(750, 1050));
     return size;
 }
 
@@ -251,7 +249,7 @@ void xLightsFrame::CreateSequencer()
     // shrink below the natural content size. MinSize on the AUI pane lets
     // the user drag below the natural content height — the inner scroll
     // window shows the scroll bar.
-    auto smallMin = wxSize(50, 50);
+    auto smallMin = FromDIP(wxSize(50, 50));
     m_mgr->AddPane(colorPanel, wxAuiPaneInfo().Name(wxT("Color")).Caption(wxT("Colors")).Top().Layer(0).MinSize(smallMin));
     // AUI pane id kept as "LayerTiming" so users' saved perspectives continue
     // to resolve this pane after the class/JSON rename to Blending.
@@ -286,7 +284,6 @@ void xLightsFrame::CreateSequencer()
 #endif
 }
 
-// Replaces the number after the first `key` found from position `from` on.
 static void ReplaceSize(wxString& perspective, const wxString& key, int size, size_t from = 0)
 {
     const size_t start = perspective.find(key, from);
@@ -364,6 +361,7 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
 
     auto* config = GetXLightsConfig();
     config->DeleteEntry("ToolbarLocations");
+    mResetToolbars = true; // or closing xLights writes the current places back
     config->DeleteEntry("xLightsMachinePerspective");
     SaveWindowPosition("xLightsSubModelDialogPosition", nullptr);
     SaveWindowPosition("xLightsTipOfTheDay", nullptr);
@@ -4259,6 +4257,8 @@ void xLightsFrame::SaveCurrentPerspective()
     mCurrentPerpective->settings = p.ToStdString();
     mCurrentPerpective->version = "3.0";
     CapturePerspectiveViewSettings(*mCurrentPerpective);
+    // Kept, the pixels would give another size at the next start on a screen with another scaling.
+    mCurrentPerpective->gridSpacingPixels = 0;
     _currentPerspectiveName = mCurrentPerpective->name;
     spdlog::debug("Saved perspective.");
     LogPerspective(p);
