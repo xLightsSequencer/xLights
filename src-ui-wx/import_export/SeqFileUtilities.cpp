@@ -661,12 +661,12 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         spdlog::debug("Sequence Num Channels: {} or {}", numChan, _seqData.NumChannels());
         spdlog::debug("Sequence Num Frames: {}", (int)(CurrentSeqXmlFile->GetSequenceDurationMS() / ms));
 
-        if ((roundTo4(numChan) != _seqData.NumChannels()) || (_seqData.FrameTime() != (unsigned int)ms) ||
+        if ((roundTo4(numChan) != _seqData.NumChannels()) || (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) ||
             (CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
             if (_seqData.NumChannels() > 0) {
                 if (roundTo4(numChan) != _seqData.NumChannels()) {
                     spdlog::warn("Fseq file had {} channels but sequence has {} channels so dumping the fseq data.", _seqData.NumChannels(), numChan);
-                } else if (_seqData.FrameTime() != (unsigned int)ms) {
+                } else if (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) {
                     spdlog::warn("Fseq file had a frame every {} ms but sequence has one every {} ms so dumping the fseq data.", _seqData.FrameTime(), ms);
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
@@ -1279,13 +1279,9 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
 
     DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
     ConvertParameters::ReadMode read_mode;
-    if (bottom_layers && data_layers.GetNumLayers() == 1 &&
-        data_layers.GetDataLayer(0)->GetName() == "Nutcracker") {
-        DataLayer* nut_layer = data_layers.GetDataLayer(0);
-        if (nut_layer->GetDataSource() == SequenceFile::CANVAS_MODE) {
-            // Don't clear, v3 workflow of augmenting the existing fseq file
-            return;
-        }
+    if (bottom_layers && IsCanvasMode()) {
+        // Don't clear, v3 workflow of augmenting the existing fseq file
+        return;
     }
 
     if (bottom_layers) {
@@ -1319,7 +1315,12 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
 
                 FileConverter::ReadFalconFile(read_params);
                 if (!read_params.problem.empty()) {
-                    ShowLoadProblem(read_params.problem);
+                    if (IsNonInteractiveSave()) {
+                        ShowLoadProblem(read_params.problem);
+                    } else {
+                        // After the render: this can run in its callback, where a dialog would run it again.
+                        CallAfter(&xLightsFrame::ShowLoadProblem, read_params.problem);
+                    }
                 }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
                 ++layers_rendered;

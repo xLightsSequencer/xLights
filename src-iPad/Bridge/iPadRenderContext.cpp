@@ -3744,6 +3744,11 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
         }
     }
 
+    if (file->readFailed()) {
+        spdlog::warn("TryLoadFseq: some frames of {} could not be read; falling back to render.", fseqPath);
+        return false;
+    }
+
     _seqData.MarkChanged();
     _fullRenderIncomplete = false;
     spdlog::info("TryLoadFseq: loaded {} frames over {} sparse range(s) from {}",

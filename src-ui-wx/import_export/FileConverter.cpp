@@ -1489,6 +1489,9 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         periodsRead++;
     }
     delete[]tmpBuf;
+    if (params.problem.empty() && file->readFailed()) {
+        params.problem = "Some frames of " + name + " could not be read. It may be damaged, or the drive it is on may have a problem.";
+    }
 #ifndef NDEBUG
     params.AppendConvertStatus(string_format(wxString("Read ISEQ File SeqData.NumFrames()=%d SeqData.NumChannels()=%d"), params.seq_data.NumFrames(), params.seq_data.NumChannels()));
 #endif

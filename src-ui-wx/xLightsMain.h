@@ -1345,15 +1345,18 @@ public:
     bool _renderStopped = false; // the batch whose callback runs was (RenderProgressInfo::IsStopped)
     wxString _savedRender;       // the fseq the open sequence was opened with or saved to
     std::string _fseqProblem;    // why that fseq could not be loaded; empty if it was
-    // Incomplete frames must not replace the fseq: it holds the last good render.
+    // Incomplete frames must not replace the fseq: it holds the last good render. In canvas mode
+    // they are not saved under another name either, their fseq would then be what is drawn on.
     bool KeepSavedRender() const;
-    void WriteSavedRender(bool allowSparse = false);
+    bool WriteSavedRender(bool allowSparse = false); // sets _fseqNotSaved when it fails
+    // Waits for the edits that are being rendered: their frames are blank until they are done.
+    bool WaitForRenderedEdits(int maxTimeMS);
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
-    // the saved fseq again. Returns why that failed, or nothing.
+    // _savedRender again. Returns why that failed and what to do, or nothing.
     std::string ReloadCanvas();
     void ShowLoadProblem(const std::string& problem);
     std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
-    bool IsCanvasMode() const;
+    bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;

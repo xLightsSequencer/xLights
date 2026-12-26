@@ -340,6 +340,24 @@ TEST_CASE("Re-rendering the same open sequence gives the same output", "[render]
     CHECK(show.result.data == first);
 }
 
+TEST_CASE("RenderAndWait that runs out of time counts as stopped, a finished one does not", "[render][endtoend]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 30000;
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 30000, Pal("#FF0000", "#00FF00"), "B_SLIDER_Blur=8"));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    CHECK_FALSE(show.ctx->RenderStopped());
+
+    CHECK_FALSE(show.ctx->RenderAndWait(1));
+    CHECK(show.ctx->RenderStopped());
+    REQUIRE(show.ctx->AbortRender(30000));
+    CHECK(show.ctx->RenderStopped());
+
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK_FALSE(show.ctx->RenderStopped());
+}
+
 TEST_CASE("Render disabled element stays dark", "[render][endtoend]") {
     ShowSpec s;
     s.models = SingleLine("A", 1, 2) + SingleLine("B", 7, 2);

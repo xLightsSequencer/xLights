@@ -2080,6 +2080,11 @@ bool xLightsApp::OnInit()
                         ctx.CloseSequence();
                         continue;
                     }
+                    if (ctx.RenderStopped()) {
+                        fprintf(stderr, "%s: the render did not finish, so its fseq was left as it was\n", seqPath.c_str());
+                        ctx.CloseSequence();
+                        continue;
+                    }
                     fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
                 }
                 wxFileName outFn(seq);

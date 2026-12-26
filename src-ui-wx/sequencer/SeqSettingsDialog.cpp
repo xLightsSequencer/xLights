@@ -1582,7 +1582,7 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             // No iseq was made, and every render would look for it.
             TreeCtrl_Data_Layers->Delete(branch1);
             data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
-            conv_params.PlayerError(conv_params.problem);
+            conv_params.PlayerError(conv_params.problem + " The data layer was not added.");
         }
         else
         {
@@ -1658,7 +1658,7 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
     }
     if (!conv_params.problem.empty())
     {
-        conv_params.PlayerError(conv_params.problem);
+        conv_params.PlayerError(conv_params.problem + " The data layer was not updated.");
     }
     else if( full_name.GetExt() != "iseq" )
     {

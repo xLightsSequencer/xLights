@@ -105,6 +105,10 @@ public:
     // compressing, say) logs the error instead of throwing and is left
     // incomplete; this reports that once finalize() has returned.
     bool writeFailed() const { return m_writeFailed; }
+    // Frames that could not be read or decompressed are handed out blank, so that
+    // playback goes on; this reports that some were, once every frame has been read.
+    bool readFailed() const { return m_readFailed; }
+    void noteReadFailed() { m_readFailed = true; }
 
     virtual void dumpInfo(bool indent = false);
 
@@ -149,6 +153,7 @@ protected:
     int           m_seqVersionMinor;
     ReadPattern   m_readPattern = ReadPattern::Streaming;
     std::atomic<bool> m_writeFailed{ false };
+    std::atomic<bool> m_readFailed{ false };
 
     std::vector<VariableHeader> m_variableHeaders;
 

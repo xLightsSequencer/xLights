@@ -2560,10 +2560,28 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         }
 
         if (!aborted || alreadyRetried) {
-            spdlog::info("Saving fseq file.");
-            LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
-            SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-            WriteFalconPiFile(xlightsFilename);
+            _fseqNotSaved.clear();
+            if (KeepSavedRender()) {
+                _fseqNotSaved = "The render did not finish, so the FSEQ file was left as it was.";
+            } else {
+                spdlog::info("Saving fseq file.");
+                LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
+                SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
+                WriteSavedRender();
+            }
+            if (!_fseqNotSaved.empty()) {
+                spdlog::error("Batch render: {}: {}", xlightsFilename.utf8_string(), _fseqNotSaved);
+                SetStatusTextColor(fileNames[0] + ": " + _fseqNotSaved, *wxRED);
+                _batchRenderFailures.push_back(wxFileName(fileNames[0]).GetFullName().ToStdString() + ": " + _fseqNotSaved);
+                if (_batchRenderDialog != nullptr) {
+                    _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(_fseqNotSaved));
+                }
+                // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
+                mSavedChangeCount = _sequenceElements.GetChangeCount();
+                mLastAutosaveCount = mSavedChangeCount;
+                AdvanceBatchRender(fileNames, exitOnDone);
+                return;
+            }
             spdlog::info("fseq file done.");
             if (aborted) {
                 _batchRenderIncomplete.emplace_back(wxFileName(fileNames[0]).GetFullName().ToStdString(), RowsLeftOutOfRender());
@@ -2843,15 +2861,18 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            const bool keepFseq = KeepSavedRender();
+            bool keepFseq = KeepSavedRender();
             if (keepFseq) {
+                _fseqNotSaved = "Render incomplete, so the FSEQ file was not updated. Save again.";
                 spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
             } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
                 SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-                WriteSavedRender();
-                spdlog::info("fseq file done.", true);
+                keepFseq = !WriteSavedRender();
+                if (!keepFseq) {
+                    spdlog::info("fseq file done.");
+                }
                 DisplayXlightsFilename(xlightsFilename);
             }
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
@@ -2860,7 +2881,7 @@ bool xLightsFrame::SaveSequence()
                 spdlog::info("{}", displayBuff.utf8_string());
             }
             if (keepFseq) {
-                CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, so the FSEQ file was not updated. Save again.")), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved), *wxRED);
             } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
@@ -2881,11 +2902,16 @@ bool xLightsFrame::SaveSequence()
         _fseqNotSaved = "The FSEQ file was not updated, because the sequence is not fully rendered. Render All, then save again.";
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
+    } else if (mSaveFseqOnSave && !WaitForRenderedEdits(60000)) {
+        _fseqNotSaved = "The FSEQ file was not updated, because the last edits are still rendering. Save again when they are done.";
+        spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
+        display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-        WriteSavedRender(true);
-        spdlog::info("fseq file done.");
+        if (WriteSavedRender(true)) {
+            spdlog::info("fseq file done.");
+        }
         DisplayXlightsFilename(xlightsFilename);
         display_name = xlightsFilename;
     } else {

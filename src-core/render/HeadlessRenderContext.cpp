@@ -220,6 +220,7 @@ void HeadlessRenderContext::EnsureRenderEngine() {
 
 bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     _storageProblem.clear();
+    _renderStopped = true;
     if (!IsSequenceLoaded()) {
         spdlog::error("HeadlessRenderContext: RenderAndWait with no sequence loaded");
         return false;
@@ -245,7 +246,7 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     auto incomplete = std::make_shared<std::atomic<bool>>(false);
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
                           0, (int)numFrames - 1, nullptr, true,
-                          [incomplete](bool aborted) { *incomplete = aborted; });
+                          [this, incomplete](bool aborted) { *incomplete = aborted; _renderStopped = aborted && _lastBatchStopped; });
 
     spdlog::info("HeadlessRenderContext: rendering {} frames x {} channels...",
                  numFrames, _seqData.NumChannels());

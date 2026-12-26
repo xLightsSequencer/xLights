@@ -29,6 +29,7 @@
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -353,6 +354,10 @@ public:
     // Start rendering everything still waiting (before writing the fseq).
     void FlushRemoteRenders();
     RemoteRenderScheduler& GetRemoteRenderScheduler() { return _remoteRenders; }
+
+protected:
+    // Whether the batch whose callback runs, or ran last, was (RenderProgressInfo::IsStopped).
+    std::atomic<bool> _lastBatchStopped{ false };
 
 private:
     void RenderRemoteRow(SeqObjectId row, int startMS, int endMS, RemoteRenderScheduler::Reason why);

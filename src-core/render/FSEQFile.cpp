@@ -866,6 +866,7 @@ FrameData* V1FSEQFile::getFrame(uint32_t frame) {
     }
     if (seek(offset, SEEK_SET)) {
         LogErr(VB_SEQUENCE, "Failed to seek to proper offset for channel data for frame %d! %" PRIu64 "\n", frame, offset);
+        noteReadFailed();
         return data;
     }
     uint32_t sz = 0;
@@ -880,6 +881,7 @@ FrameData* V1FSEQFile::getFrame(uint32_t frame) {
             if ((int)bread != toRead) {
                 LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %d but read %d\n",
                        frame, toRead, (int)bread);
+                noteReadFailed();
             }
             sz += toRead;
         }
@@ -991,6 +993,7 @@ public:
         offset += m_seqChanDataOffset;
         if (seek(offset, SEEK_SET)) {
             LogErr(VB_SEQUENCE, "Failed to seek to proper offset for channel data! %" PRIu64 "\n", offset);
+            m_file->noteReadFailed();
             return data;
         }
         if (m_file->m_sparseRanges.empty()) {
@@ -1005,6 +1008,7 @@ public:
                     size_t bread = read(&data->m_data[sz], toRead);
                     if ((int)bread != toRead) {
                         LogErr(VB_SEQUENCE, "Failed to read channel data!   Needed to read %d but read %d\n", toRead, (int)bread);
+                        m_file->noteReadFailed();
                     }
                     sz += toRead;
                 }
@@ -1013,6 +1017,7 @@ public:
             size_t bread = read(data->m_data, m_file->m_dataBlockSize);
             if (bread != m_file->m_dataBlockSize) {
                 LogErr(VB_SEQUENCE, "Failed to read channel data!   Needed to read %d but read %d\n", m_file->m_dataBlockSize, (int)bread);
+                m_file->noteReadFailed();
             }
         }
         return data;
@@ -1321,6 +1326,7 @@ public:
             }
             if (out.pos < outSize) {
                 // Leave no stale bytes from whatever block used this slot last.
+                m_file->noteReadFailed();
                 memset(&s.out[out.pos], 0, outSize - out.pos);
             }
 
@@ -1374,6 +1380,7 @@ public:
         uint64_t bread = read(s.comp.data(), len);
         if (bread != len) {
             LogErr(VB_SEQUENCE, "Failed to read block %d!  Needed %" PRIu64 " but read %" PRIu64 "\n", (int)block, len, bread);
+            m_file->noteReadFailed();
             s.comp.resize(bread);
         }
 
@@ -1450,11 +1457,13 @@ public:
         }
         if (b == nullptr) {
             LogErr(VB_SEQUENCE, "Failed to get block %d for frame %d\n", (int)block, (int)frame);
+            m_file->noteReadFailed();
             return data;
         }
         uint64_t fidx = (uint64_t)(frame - b->startFrame) * m_file->getChannelCount();
         if ((fidx + m_file->getChannelCount()) > b->outSize) {
             LogErr(VB_SEQUENCE, "Frame %d falls outside block %d\n", (int)frame, (int)block);
+            m_file->noteReadFailed();
             return data;
         }
         const uint8_t* fdata = b->out.data();
@@ -1509,6 +1518,7 @@ public:
                 int bread = read((void*)m_inBuffer.src, len);
                 if ((uint64_t)bread != len) {
                     LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %" PRIu64 " but read %d\n", frame, len, (int)bread);
+                    m_file->noteReadFailed();
                 }
                 m_inBuffer.size = (bread > 0 && (uint64_t)bread < len) ? (uint64_t)bread : (bread > 0 ? len : 0);
             }
@@ -1547,6 +1557,7 @@ public:
         if (m_outBuffer.dst == nullptr || frame < blockStart || frameEnd > m_outBufferCapacity) {
             LogErr(VB_SEQUENCE, "Frame %d is not within block %d (frames %d to %d).  Aborting frame load.\n",
                    (int)frame, (int)m_curBlock, (int)blockStart, (int)(blockStart + m_framesPerBlock));
+            m_file->noteReadFailed();
             return data;
         }
         uint32_t frameInBlock = frame - blockStart;
@@ -1561,6 +1572,9 @@ public:
             // than we'd have available in a latency critical step.
             m_outBuffer.size = frameEnd;
             size_t zr = ZSTD_decompressStream(m_dctx, &m_outBuffer, &m_inBuffer);
+            if (ZSTD_isError(zr) || (m_outBuffer.pos < frameEnd && m_inBuffer.pos >= m_inBuffer.size)) {
+                m_file->noteReadFailed();
+            }
             if (ZSTD_isError(zr)) {
                 // The stream is unusable after an error (zstd.h), so don't feed
                 // it again: blank the rest of the block and treat every frame in
@@ -2076,6 +2090,7 @@ public:
                 uint64_t bread = read((void*)m_inBuffer, len);
                 if (bread != len) {
                     LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %" PRIu64 " but read %" PRIu64 "\n", frame, len, bread);
+                    m_file->noteReadFailed();
                     len = bread;
                 }
             }
@@ -2104,9 +2119,12 @@ public:
             m_stream->avail_out = m_outBufferSize;
 
             if (m_outBuffer != nullptr) {
-                inflate(m_stream, Z_SYNC_FLUSH);
+                if (inflate(m_stream, Z_SYNC_FLUSH) == Z_DATA_ERROR) {
+                    m_file->noteReadFailed();
+                }
                 // corrupt data leaves the rest of the block unwritten; blank it, as the zstd path does
                 if (m_stream->total_out < m_outBufferSize) {
+                    m_file->noteReadFailed();
                     memset(m_outBuffer + m_stream->total_out, 0, m_outBufferSize - m_stream->total_out);
                 }
             }
@@ -2126,6 +2144,7 @@ public:
         if (m_outBuffer == nullptr || frame < blockStart || frameEnd > m_outBufferSize) {
             LogErr(VB_SEQUENCE, "Frame %d is not within block %d (starts at frame %d).  Aborting frame load.\n",
                    (int)frame, (int)m_curBlock, (int)blockStart);
+            m_file->noteReadFailed();
             return data;
         }
         uint64_t fidx = (uint64_t)(frame - blockStart) * m_file->getChannelCount();

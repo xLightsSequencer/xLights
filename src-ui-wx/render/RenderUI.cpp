@@ -26,6 +26,7 @@
 
 #include <log.h>
 
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -503,36 +504,73 @@ bool xLightsFrame::IsCanvasMode() const
     if (CurrentSeqXmlFile == nullptr) {
         return false;
     }
-    return CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE;
+    DataLayerSet& layers = CurrentSeqXmlFile->GetDataLayers();
+    return layers.GetNumLayers() == 1 && layers.GetDataLayer(0)->GetName() == "Nutcracker" &&
+           layers.GetDataLayer(0)->GetDataSource() == SequenceFile::CANVAS_MODE;
 }
 
 bool xLightsFrame::KeepSavedRender() const
 {
-    return _framesIncomplete && !_savedRender.empty() && xlightsFilename == _savedRender && FileExists(xlightsFilename);
+    if (!_framesIncomplete || _savedRender.empty()) {
+        return false;
+    }
+    if (IsCanvasMode() && FileExists(_savedRender)) {
+        return true;
+    }
+    // By name, as the folder follows the FSEQ folder in Preferences.
+    return wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRender).GetFullName(), wxFileName::IsCaseSensitive()) &&
+           FileExists(xlightsFilename);
 }
 
-void xLightsFrame::WriteSavedRender(bool allowSparse)
+bool xLightsFrame::WriteSavedRender(bool allowSparse)
 {
     if (!WriteFalconPiFile(xlightsFilename, allowSparse)) {
-        return; // it told the user
+        _fseqNotSaved = "The FSEQ file could not be written.";
+        return false;
     }
     _savedRender = xlightsFilename;
     _framesIncomplete = false;
+    return true;
+}
+
+bool xLightsFrame::WaitForRenderedEdits(int maxTimeMS)
+{
+    // Only waits: finishing the batches is left to UpdateRenderStatus, which may be calling this.
+    const auto running = [this]() {
+        const auto& batches = _renderEngine->GetRenderProgressInfo();
+        return std::any_of(batches.begin(), batches.end(), [](const RenderProgressInfo* rpi) { return !rpi->completed.load(); });
+    };
+    if (running()) {
+        SetStatusText(_("Waiting for the last edits to render."));
+    }
+    for (int waited = 0; running(); waited += 10) {
+        _renderEngine->CheckForStalledRender();
+        if (waited >= maxTimeMS) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return true;
 }
 
 std::string xLightsFrame::ReloadCanvas()
 {
-    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(xlightsFilename.utf8_string()));
+    const std::string name = wxFileName(_savedRender).GetFullName().utf8_string();
+    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(_savedRender.utf8_string()));
     if (header != nullptr && header->getStepTime() != (int)_seqData.FrameTime()) {
-        return fmt::format("{} has a frame every {} ms and the sequence every {} ms.",
-                           wxFileName(xlightsFilename).GetFullName().utf8_string(), header->getStepTime(), _seqData.FrameTime());
+        return fmt::format("Not rendered. This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
+                           "Set the sequence timing back to {} ms, or delete the file to start from black.",
+                           name, header->getStepTime(), _seqData.FrameTime(), header->getStepTime());
     }
     header.reset();
-    spdlog::info("Canvas mode: loading {} again before the render.", xlightsFilename.utf8_string());
+    spdlog::info("Canvas mode: loading {} again before the render.", _savedRender.utf8_string());
     ClearSequenceData();
-    ConvertParameters params(xlightsFilename, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
+    ConvertParameters params(_savedRender, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
     FileConverter::ReadFalconFile(params);
-    return params.problem;
+    if (params.problem.empty()) {
+        return std::string();
+    }
+    return params.problem + " This canvas mode sequence draws on that file, so it was not rendered. Restore the file, or delete it to start from black.";
 }
 
 std::string xLightsFrame::RenderProblem()
@@ -547,7 +585,7 @@ std::string xLightsFrame::RenderProblem()
             return "The last render is still stopping. Try again in a moment.";
         }
         if (const std::string problem = ReloadCanvas(); !problem.empty()) {
-            return problem + " This canvas mode sequence draws on that file, so it was not rendered. Restore the file, or delete it to start from black.";
+            return problem;
         }
         _framesIncomplete = false;
     }
