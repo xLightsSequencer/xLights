@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <pugixml.hpp>
 
@@ -36,6 +38,17 @@ DiscoveredData* Discover(Discovery& d, OutputManager& om, const std::string& nam
     d.GetResults().push_back(dd);
     return dd;
 }
+
+std::vector<std::string> ResultIPs(Discovery& d) {
+    std::vector<std::string> ips;
+    for (auto r : d.GetResults()) {
+        ips.push_back(r->ip);
+    }
+    return ips;
+}
+
+using IPs = std::vector<std::string>;
+bool Reachable(const DiscoveredData&) { return true; }
 
 } // namespace
 
@@ -162,4 +175,94 @@ TEST_CASE("Discovery matches nothing without a usable uuid", "[discovery]") {
     CHECK(known->GetIP() == "10.0.0.5");
     CHECK(noId->controller->GetUUID().empty());
     CHECK(unknown->controller->GetUUID().empty());
+}
+
+TEST_CASE("Discovery ranks local addresses ahead of VPN ones", "[discovery]") {
+    const std::list<std::string> local = { "127.0.0.1", "192.0.2.10", "100.100.1.1" };
+    CHECK(Discovery::AddressRank("192.0.2.77", local) == 0);
+    CHECK(Discovery::AddressRank("172.16.0.1", {}) == 1);
+    CHECK(Discovery::AddressRank("172.32.0.1", {}) == 2);
+    CHECK(Discovery::AddressRank("100.63.0.1", {}) == 2);
+    CHECK(Discovery::AddressRank("fd00::1", {}) == 2);
+    CHECK(Discovery::AddressRank("100.100.1.2", local) == 3);
+    CHECK(Discovery::AddressRank("169.254.3.4", {}) == 3);
+    CHECK(Discovery::AddressRank("127.0.0.1", local) == 4);
+}
+
+TEST_CASE("Discovery offers a new device at its LAN address whichever was found first", "[discovery]") {
+    OutputManager om;
+    Discovery d(&om);
+    Discover(d, om, "Tree-vpn", "100.100.1.2", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+    Discover(d, om, "Star", "10.0.0.10", "M1-0000ffff9999");
+
+    d.MergeDeviceAddresses(Reachable);
+    CHECK(ResultIPs(d) == IPs{ "10.0.0.9", "10.0.0.10" });
+}
+
+TEST_CASE("Discovery falls back to the address that is reachable", "[discovery]") {
+    OutputManager om;
+    Discovery d(&om);
+    Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "100.100.1.2", "M1-0000abcd1234");
+
+    SECTION("only the VPN address") {
+        d.MergeDeviceAddresses([](const DiscoveredData& r) { return r.ip == "100.100.1.2"; });
+        CHECK(ResultIPs(d) == IPs{ "100.100.1.2" });
+    }
+    SECTION("neither") {
+        d.MergeDeviceAddresses([](const DiscoveredData&) { return false; });
+        CHECK(d.GetResults().empty());
+    }
+}
+
+TEST_CASE("Discovery drops the other address of a configured controller", "[discovery]") {
+    OutputManager om;
+    const std::string uuid = GENERATE("", "M1-0000abcd1234");
+    const std::string ip = GENERATE("10.0.0.9", "100.100.1.2");
+    Configure(om, "My Tree", ip, uuid);
+    Discovery d(&om);
+    Discover(d, om, "Tree", "100.100.1.2", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+
+    int checks = 0;
+    d.MergeDeviceAddresses([&](const DiscoveredData&) { ++checks; return false; });
+    CHECK(ResultIPs(d) == IPs{ ip });
+    CHECK(checks == 0);
+}
+
+TEST_CASE("Discovery moves a configured multi-address device once, to its LAN address", "[discovery]") {
+    OutputManager om;
+    auto* known = Configure(om, "My Tree", "10.0.0.5", "M1-0000abcd1234");
+    Discovery d(&om);
+    Discover(d, om, "Tree", "100.100.1.2", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+
+    d.MergeDeviceAddresses(Reachable);
+    REQUIRE(d.GetResults().size() == 1);
+    CHECK(d.MatchConfiguredController(d.GetResults().front()) == known);
+    CHECK(known->GetIP() == "10.0.0.9");
+}
+
+TEST_CASE("Discovery avoids an address configured for a different device", "[discovery]") {
+    OutputManager om;
+    Configure(om, "Star", "10.0.0.9", "M1-0000ffff9999");
+    Discovery d(&om);
+    Discover(d, om, "Tree", "10.0.0.9", "M1-0000abcd1234");
+    Discover(d, om, "Tree", "10.0.1.9", "M1-0000abcd1234");
+
+    d.MergeDeviceAddresses(Reachable);
+    CHECK(ResultIPs(d) == IPs{ "10.0.1.9" });
+}
+
+TEST_CASE("Discovery keeps separate devices that report no usable id", "[discovery]") {
+    OutputManager om;
+    Discovery d(&om);
+    Discover(d, om, "Tree", "10.0.0.9", "Unknown");
+    Discover(d, om, "Star", "10.0.0.10", "Unknown");
+    Discover(d, om, "Arch", "10.0.0.11", "");
+    Discover(d, om, "Mega", "10.0.0.12", "");
+
+    d.MergeDeviceAddresses([](const DiscoveredData&) { return false; });
+    CHECK(d.GetResults().size() == 4);
 }

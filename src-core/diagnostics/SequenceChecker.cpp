@@ -375,10 +375,22 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
         // Vendor-specific UDController validation
         bool const skipGaps = _callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort");
         // RunModelChecks lists these with the names of the models
-        std::vector<std::string> modelGaps;
-        for (const auto& gap : FindPortGaps(_models, _outputs)) {
-            modelGaps.push_back(fmt::format(" channel {} to {}.", gap.end, gap.start));
-        }
+        const std::vector<PortGap> modelGaps = FindPortGaps(_models, _outputs);
+        UDControllerPort::ChannelRanges usedChannels;
+        auto const listedUnderModels = [&](const std::string& line, bool virtualStrings) {
+            int32_t end = 0, start = 0;
+            auto const pos = line.rfind(" channel ");
+            if (pos == std::string::npos || sscanf(line.c_str() + pos, " channel %d to %d.", &end, &start) != 2) return false;
+            return std::any_of(modelGaps.begin(), modelGaps.end(), [&](const PortGap& gap) {
+                if (end == gap.end && start == gap.start) return true;
+                // Between models with several strings, the gap on a port also spans strings on other ports. Without
+                // virtual strings those matter on their own.
+                if (!virtualStrings || end > gap.end || start < gap.start) return false;
+                if (usedChannels.empty()) usedChannels = UDControllerPort::GetUsedChannels(_models);
+                return UDControllerPort::AllChannelsUsed(usedChannels, end + 1, gap.end) &&
+                       UDControllerPort::AllChannelsUsed(usedChannels, gap.start, start - 1);
+            });
+        };
         for (const auto& it : _outputs.GetControllers()) {
             std::string controllerId = fmt::format("{}:{}", it->GetName(), it->GetIP());
             std::string infoMsg = fmt::format("Applying controller rules for {}:{}:{}", it->GetName(), it->GetIP(), it->GetDescription());
@@ -402,7 +414,7 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
                                         line, "vendor:" + controllerId));
                     } else if (line.find("WARN:") != std::string::npos) {
                         if (line.find("WARN: Gap in models") != std::string::npos &&
-                            (skipGaps || std::any_of(modelGaps.begin(), modelGaps.end(), [&](const std::string& gap) { return line.ends_with(gap); }))) {
+                            (skipGaps || listedUnderModels(line, fcr->SupportsVirtualStrings()))) {
                             continue;
                         }
                         RecordIssue(report, "controllers",

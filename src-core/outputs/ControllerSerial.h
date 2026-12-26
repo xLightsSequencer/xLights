@@ -44,6 +44,7 @@ public:
 
 #pragma region Private functions
     std::vector<uint8_t> Encode(const std::string& s);
+    void ApplyPrefixAndPostfix();
 #pragma endregion
 
 #pragma region Constructors and Destructors
@@ -78,6 +79,8 @@ public:
     virtual std::string GetControllerFPPProxy() const override { return _fppProxy; }
 
     SerialOutput* GetSerialOutput() const { return _serialOutput; }
+
+    void RefreshResolvedIP(); // of the FPP the port is on, if any
 
 #pragma endregion
 

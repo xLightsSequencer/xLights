@@ -1804,7 +1804,7 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
                names:(NSArray<NSString*>*)names;
 
 // LAY-29: auto-generate node names for a DMX model (mirrors the desktop
-// "Generate Node Names" action). Returns the generated label per node, or
+// "Generate Node Names" action). Returns a valid, unique label per node, or
 // an empty array if the model is unknown or not a DMX model. Does NOT
 // commit — the caller fills the editor so the user can review/edit first.
 - (NSArray<NSString*>*)generateNodeNamesForModel:(NSString*)modelName;

@@ -84,12 +84,17 @@ UDControllerPortModel::UDControllerPortModel(Model* m, Controller* controller, O
         _endChannel = _startChannel + _model->NodesPerString(string) * _model->GetChanCountPerNode() - 1;
     }
 
+    SetUniverse(controller, om);
+}
+
+void UDControllerPortModel::SetUniverse(Controller* controller, OutputManager* om)
+{
     Output* o = nullptr;
     if (controller != nullptr) {
-        o = controller->GetOutput(_startChannel, _universeStartChannel);
+        o = controller->GetOutput(GetOneBasedStartChannel(), _universeStartChannel);
     }
     else {
-        o = om->GetOutput(_startChannel, _universeStartChannel);
+        o = om->GetOutput(GetOneBasedStartChannel(), _universeStartChannel);
     }
 
     if (o == nullptr) {
@@ -1121,7 +1126,7 @@ void UDControllerPort::Dump() const {
 }
 
 // the first and last channel of every model, or of each of its physical strings when they have their own start channels, in channel order
-static UDControllerPort::ChannelRanges GetUsedChannels(const ModelManager& models) {
+UDControllerPort::ChannelRanges UDControllerPort::GetUsedChannels(const ModelManager& models) {
 
     UDControllerPort::ChannelRanges used;
     for (const auto& it : models) {
@@ -1143,7 +1148,7 @@ static UDControllerPort::ChannelRanges GetUsedChannels(const ModelManager& model
 }
 
 // true if models use every channel from first to last
-static bool AllChannelsUsed(const UDControllerPort::ChannelRanges& used, int32_t first, int32_t last) {
+bool UDControllerPort::AllChannelsUsed(const ChannelRanges& used, int32_t first, int32_t last) {
 
     for (const auto& it : used) {
         if (it.first > first) break;
@@ -1539,9 +1544,9 @@ void UDController::Rescan(bool eliminateOverlaps) {
                             if (port <= maxPWMPort) {
                                 auto m = GetControllerPWMPort(port)->AddModel(it.second, _controller, _outputManager, string, eliminateOverlaps);
                                 if (o.type == PWMOutput::Type::LED) {
-                                    m->SetPWMLedPortProperties(o.label, o.brightness, o.gamma, o.startChannel, o.startChannel + o.channels - 1);
+                                    m->SetPWMLedPortProperties(_controller, _outputManager, o.label, o.brightness, o.gamma, o.startChannel, o.startChannel + o.channels - 1);
                                 } else {
-                                    m->SetPWMServoPortProperties(o.label, o.min_limit, o.max_limit,
+                                    m->SetPWMServoPortProperties(_controller, _outputManager, o.label, o.min_limit, o.max_limit,
                                                                  o.reverse, o.zeroStyle, o.dataType,
                                                                  o.startChannel, o.startChannel + o.channels - 1);
                                 }

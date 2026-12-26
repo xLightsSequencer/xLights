@@ -297,9 +297,7 @@ bool Controller::UpdateFrom(Controller* from)
 
         while (itto != _outputs.end() && outputsSame)
         {
-            // the DDP output of a serial port on an FPP can have the show's global FPP proxy
-            const bool ignoreFPPProxy = GetType() == CONTROLLER_SERIAL && (*itto)->IsIpOutput();
-            if (!(*itto)->HasSameSettings(**itfrom, ignoreFPPProxy))
+            if (!(*itto)->HasSameSettings(**itfrom))
             {
                 outputsSame = false;
             }

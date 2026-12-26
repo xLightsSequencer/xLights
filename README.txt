@@ -80,6 +80,29 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+    -enh (ryanbuzzanca)          Model dialogs (start channel, dimming curve, aliases, submodel generator, names and more)
+                                 are simpler, say what is wrong when OK is off, and fit small and scaled screens
+    -bug (ryanbuzzanca)          DMX 3D servos - the 16-bit option in the setup dialog did nothing
+    -bug (ryanbuzzanca)          DMX servos - with more servos than channels, the channels were added but the models after it
+                                 kept their old start channels
+    -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
+                                 channels changed, and 16-bit servos shared channels until they were renumbered by hand
+    -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
+                                 new sizes of the controllers
+    -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
+                                 model or controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
+                                 the next node, and repeated names were not numbered
+    -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
+                                 hold were kept
+    -bug (ryanbuzzanca)          Aliases - spaces before or after an alias were saved, so it never matched
+    -bug (ryanbuzzanca)          Dimming curve dialog - the curve of a missing file was drawn at twice the brightness, and
+                                 choosing another type kept showing the curves of the previous one
+    -bug (ryanbuzzanca)          Generate SubModels - grids were limited by the size of the slice type chosen before
+    -bug (ryanbuzzanca)          Import models and groups - deselecting everything kept a ticked Viewpoints row that the
+                                 filter was hiding
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing
@@ -88,6 +111,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
+                                 controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
     -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not again for each of its strings
     -bug (ryanbuzzanca)          Controllers list and Visualiser: channels on PWM ports were shown one too low
@@ -126,6 +151,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
     -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)
+    -bug (dkulp)                 Update From Base: a global FPP Proxy or Force Local IP it brought in could be lost on closing
+    -bug (dkulp)                 Generic Serial lost its prefix and postfix after a base show update or a protocol change
+    -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
+    -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
+                                 fail to start when the FPP is set by host name
+    -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
+                                 nodes for them
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -209,6 +241,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
     -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
     -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
+    -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
+                                 IP address, such as an FPP also reachable over Tailscale
+    -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
+                                 device id, and prefers the address on the local network over a VPN address
 
 2026.24  December 24, 2026
 

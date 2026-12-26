@@ -110,10 +110,9 @@ pugi::xml_node Output::Save(pugi::xml_node parent) {
     return node;
 }
 
-bool Output::HasSameSettings(Output& other, bool ignoreFPPProxy) {
-    auto settings = [ignoreFPPProxy](Output& output) {
+bool Output::HasSameSettings(Output& other) {
+    auto settings = [](Output& output) {
         std::unique_ptr<Output> copy(output.Copy()); // Save() clears the dirty flags
-        if (ignoreFPPProxy) copy->SetFPPProxyIP("");
         pugi::xml_document doc;
         pugi::xml_node node = copy->Save(doc);
         for (auto device : node.child("controllers")) {
@@ -270,11 +269,7 @@ bool Output::Open() {
 
     // We only proxy IP outputs
     if (IsIpOutput()) {
-        std::string proxy = _fppProxy;
-        if (proxy == "") {
-            proxy = _globalFPPProxy;
-        }
-
+        const std::string proxy = GetFPPProxyIPToUse();
         if (proxy != "") {
             _fppProxyOutput = new DDPOutput();
             _fppProxyOutput->_ip = proxy;

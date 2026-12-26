@@ -222,7 +222,8 @@ void PopulateControllerPorts(wxTreeListCtrl* tree, wxTreeListItem ctrlItem, xLig
             wxTreeListItem mi = tree->AppendItem(portItem, mLabel, mClosedIcon, mOpenedIcon);
             auto* md = new CtrlRowData(CtrlRowData::Kind::Model, ctrlName);
             md->modelName = m->name;
-            md->stringIndex = (entryCount[m] > 1) ? -1 : pm->GetString();
+            // for PWM it is the number of the output, not of a string
+            md->stringIndex = (entryCount[m] > 1 || m->IsPWMProtocol()) ? -1 : pm->GetString();
             md->startChannel = pm->GetOneBasedStartChannel();
             md->endChannel = pm->GetOneBasedEndChannel();
             md->isShadow = m->IsShadowModel();

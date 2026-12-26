@@ -396,5 +396,5 @@ DimmingCurve *DimmingCurve::createFromFile(const std::string &fileName) {
     if (FileExists(fileName)) {
         return new FileDimmingCurve(fileName, -1);
     }
-    return new BasicDimmingCurve(100, 1.0, -1);
+    return new BasicDimmingCurve(0, 1.0, -1);
 }
