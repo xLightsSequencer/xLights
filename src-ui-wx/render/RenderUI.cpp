@@ -502,13 +502,16 @@ bool xLightsFrame::IsCanvasMode() const
     return CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE;
 }
 
-std::string xLightsFrame::RenderProblem() const
+std::string xLightsFrame::RenderProblem()
 {
+    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
+    if (!storage.Enough() && _framesRemade) {
+        _keepSavedRender = true;
+    }
     if (_keepSavedRender && IsCanvasMode()) {
         // Effects over black would be saved over the only copy of what is under them.
         return "This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. Free up disk space, then open the sequence again.";
     }
-    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
     return storage.Enough() ? std::string() : StorageProblemText(storage);
 }
 

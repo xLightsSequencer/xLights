@@ -1579,16 +1579,22 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
         }
         if (!conv_params.storage_problem.empty())
         {
+            // No iseq was made, and every render would look for it.
+            TreeCtrl_Data_Layers->Delete(branch1);
+            data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
             conv_params.PlayerError(conv_params.storage_problem);
         }
-        else if( full_name.GetExt() != "iseq" )
+        else
         {
-            FileConverter::WriteFalconPiFile(conv_params);
+            if( full_name.GetExt() != "iseq" )
+            {
+                FileConverter::WriteFalconPiFile(conv_params);
+            }
+            TreeCtrl_Data_Layers->SetItemText(branch_data, "Data: " + data_file.GetFullPath());
+            TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));
+            UpdateDataLayer();
+            return_val = true;
         }
-        TreeCtrl_Data_Layers->SetItemText(branch_data, "Data: " + data_file.GetFullPath());
-        TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));
-        UpdateDataLayer();
-        return_val = true;
     }
 
     ImportDialog->Destroy();

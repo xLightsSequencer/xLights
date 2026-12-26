@@ -1021,6 +1021,9 @@ void xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* conve
                                   &mediaFilename); // media filename
 
     FileConverter::ReadFalconFile(read_params);
+    if (!read_params.storage_problem.empty()) {
+        read_params.PlayerError(read_params.storage_problem);
+    }
 }
 
 wxString FromAscii(const char* val)

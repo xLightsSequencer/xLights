@@ -1412,7 +1412,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         if (!storage.Enough()) {
             spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
             params.seq_data.init(0, 0, seqStepTime);
-            params.storage_problem = "Not enough free disk space to load the saved render. " + storage.Text() + " Free up space, then open it again.";
+            params.storage_problem = "Not enough free disk space to load " + wxFileName(params.inp_filename).GetFullName().utf8_string() + ". " + storage.Text() + " Free up space, then try again.";
             delete file;
             return;
         }

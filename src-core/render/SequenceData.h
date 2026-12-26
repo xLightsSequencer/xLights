@@ -160,6 +160,8 @@ public:
         // "It needs 38.2 GB and 20.1 GB is free."
         [[nodiscard]] std::string Text() const;
     };
+    // Whether StorageToWrite can ever say no: not for frames in memory, nor on iPad.
+    [[nodiscard]] bool NeedsStorageToWrite() const;
     // For writing every channel of frames startFrame to endFrame. Needs nothing when the
     // frames are in memory. Frames whose temporary files already have their space need
     // none again; the whole sequence still needs the room a render takes besides.

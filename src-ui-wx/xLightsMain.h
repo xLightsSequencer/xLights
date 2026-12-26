@@ -1338,9 +1338,11 @@ public:
     std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
-    // The disk was too full to load the fseq, or to render frames that were just made anew, so
-    // the frames are blank. A save must not replace the fseq with them until a render completes.
+    // The disk was too full to load the fseq, or to render frames that were made anew, so the
+    // frames are blank. A save must not replace the fseq with them until a render completes.
     bool _keepSavedRender = false;
+    bool _framesRemade = false; // since the fseq was loaded or a whole render completed
+    void OnSequenceDataReinitialized() override { _framesRemade = true; }
     std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
     bool IsCanvasMode() const;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
@@ -1936,8 +1938,9 @@ public:
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
     // Why the sequence can't be rendered now: the disk is too full, or it was too full to load
-    // the saved render a canvas mode sequence draws on. Otherwise empty.
-    std::string RenderProblem() const;
+    // the saved render a canvas mode sequence draws on. Otherwise empty. Sets _keepSavedRender
+    // when the frames are blank because of it.
+    std::string RenderProblem();
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);

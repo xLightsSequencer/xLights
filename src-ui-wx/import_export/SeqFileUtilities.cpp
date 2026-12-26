@@ -451,6 +451,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
+            _framesRemade = false;
             _keepSavedRender = !read_params.storage_problem.empty();
             if (_keepSavedRender) {
                 if (IsNonInteractiveSave()) {

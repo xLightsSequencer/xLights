@@ -412,6 +412,14 @@ std::string SequenceData::Storage::Text() const {
     return fmt::format("It needs {:.1f} GB and {:.1f} GB is free.", std::ceil(needed / tenth) / 10.0, std::floor(available / tenth) / 10.0);
 }
 
+bool SequenceData::NeedsStorageToWrite() const {
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    return std::any_of(_dataBlocks.begin(), _dataBlocks.end(), [](const auto& b) { return b->type == BlockType::FILE_BACKED; });
+#else
+    return false;
+#endif
+}
+
 SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait) const {
     Storage storage;
     // init() has already made sure of it on iPad.

@@ -5217,6 +5217,9 @@ static void addModelsFrom(std::list<Model*> &models, const std::list<Model *> &t
 
 bool RenderEngine::HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
                                  const Model* edited, int startFrame, int endFrame) {
+    if (!seqData.NeedsStorageToWrite()) {
+        return true;
+    }
     // Each row's job widens to the range that is dirty on it (ComputeRenderRange).
     const int frameTime = seqData.FrameTime();
     for (const Model* m : rows) {

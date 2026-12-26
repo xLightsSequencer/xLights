@@ -2786,7 +2786,6 @@ bool xLightsFrame::SaveSequence()
 
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Rendering."));
 
-        bool resized = false;
         // If number of channels is wrong then lets just dump and reallocate before render
         if ((_seqData.NumChannels() != roundTo4(GetMaxNumChannels())) ||
             (_seqData.FrameTime() != (unsigned int)CurrentSeqXmlFile->GetFrameMS()) )
@@ -2805,7 +2804,6 @@ bool xLightsFrame::SaveSequence()
                 int ms = wxAtoi(mss);
 
                 ReinitSeqData(GetMaxNumChannels(), CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
-                resized = true;
             } else {
                 spdlog::error("Render on Save: could not abort the in-flight render; skipping the seqData resize to avoid a use-after-free.");
             }
@@ -2813,7 +2811,6 @@ bool xLightsFrame::SaveSequence()
 
         if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
-            _keepSavedRender = _keepSavedRender || resized;
             _fseqNotSaved = "The FSEQ file was not updated. " + problem;
             EnableSequenceControls(true);
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved), *wxRED);
@@ -2870,6 +2867,7 @@ bool xLightsFrame::SaveSequence()
                           wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
             } else {
                 _keepSavedRender = false;
+                _framesRemade = false;
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
             EnableSequenceControls(true);
@@ -3110,7 +3108,7 @@ void xLightsFrame::RenderAll()
         spdlog::warn("Aborting render all because sequence data has not been initialised.");
         return;
     }
-    // Before anything is cleared: the last render stays as it is.
+    // Before anything is cleared.
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
         SetStatusTextColor(problem, *wxRED);
@@ -3146,6 +3144,7 @@ void xLightsFrame::RenderAll()
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
         } else {
             _keepSavedRender = false;
+            _framesRemade = false;
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
         }
