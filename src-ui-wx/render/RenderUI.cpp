@@ -505,10 +505,10 @@ bool xLightsFrame::IsCanvasMode() const
 std::string xLightsFrame::RenderProblem()
 {
     const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
-    if (!storage.Enough() && _framesRemade) {
+    if (!storage.Enough() && _framesIncomplete) {
         _keepSavedRender = true;
     }
-    if (_keepSavedRender && IsCanvasMode()) {
+    if (_fseqNotLoaded && IsCanvasMode()) {
         // Effects over black would be saved over the only copy of what is under them.
         return "This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. Free up disk space, then open the sequence again.";
     }

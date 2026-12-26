@@ -841,11 +841,13 @@ TEST_CASE("StorageToWrite tells what a render still has to find on the disk", "[
     SECTION("frames kept in memory need none") {
         SequenceData::SetFreeStorageForTesting(0);
         sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.NeedsStorageToWrite());
         CHECK(sd.StorageToWrite(0, frames - 1).Enough());
         CHECK(sd.StorageToWrite(0, frames - 1).needed == 0);
     }
     SECTION("no frames need none") {
         SequenceData::SetFreeStorageForTesting(0);
+        CHECK_FALSE(sd.NeedsStorageToWrite());
         CHECK(sd.StorageToWrite(0, 0).Enough());
     }
     SECTION("the frames of temporary files") {
@@ -853,6 +855,7 @@ TEST_CASE("StorageToWrite tells what a render still has to find on the disk", "[
         SequenceData::SetFreeStorageForTesting(needed);
         sd.init(channels, frames, 25);
         REQUIRE(sd.IsValidData());
+        CHECK(sd.NeedsStorageToWrite());
         CHECK(sd.StorageToWrite(0, frames - 1).needed == needed);
         CHECK(sd.StorageToWrite(0, frames - 1).available == needed);
         CHECK(sd.StorageToWrite(0, frames - 1).Enough());
