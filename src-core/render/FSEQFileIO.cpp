@@ -313,6 +313,7 @@ bool Write(const std::string& path,
         ShowFileGuard::RemoveStaleTempFiles(path.substr(0, slash));
     }
     const bool existed = FileUtils::FileExistsNoDownload(path);
+    bool cutOff = false;
     // A file already there stays as it is until the new one is complete.
     const bool written = ShowFileGuard::WriteFileAtomically(path, ShowFileGuard::Writer([&](const std::string& writePath) {
         std::unique_ptr<FSEQFile> file(
@@ -321,14 +322,21 @@ bool Write(const std::string& path,
             spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", writePath);
             return false;
         }
-        return WriteContents(file.get(), path, seqData, elements, ctx, options);
+        if (WriteContents(file.get(), path, seqData, elements, ctx, options)) {
+            return true;
+        }
+        std::error_code ec;
+        cutOff = std::filesystem::equivalent(writePath, path, ec);
+        return false;
     }));
     if (!written) {
         spdlog::error("FSEQFileIO::Write: could not write {}", path);
-        // Where only writing in place works, the start of a new file can be left. It would
-        // count as the saved render, which a canvas mode sequence draws on.
-        std::error_code ec;
-        if (!existed) std::filesystem::remove(path, ec);
+        if (cutOff && !existed) {
+            // Only writing in place worked. The start of a new file would count as the saved
+            // render, which a canvas mode sequence draws on.
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
         return false;
     }
     spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",

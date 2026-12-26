@@ -408,6 +408,7 @@ FSEQFile::FSEQFile(const std::string& fn) :
         m_memoryBuffer.reserve(1024 * 1024);
     } else {
         m_seqFile = fopen((const char*)fn.c_str(), "wb");
+        m_writeFailed = m_seqFile == nullptr;
     }
 }
 
@@ -657,9 +658,7 @@ void FSEQFile::parseVariableHeaders(const std::vector<uint8_t>& header, int read
     }
 }
 void FSEQFile::finalize() {
-    // Without a file it is a memory buffer, or the file couldn't be created.
-    const bool failed = m_seqFile ? fflush(m_seqFile) != 0 || ferror(m_seqFile) : m_filename != "-memory-";
-    if (failed && !m_writeFailed.exchange(true)) {
+    if (m_seqFile && (fflush(m_seqFile) != 0 || ferror(m_seqFile)) && !m_writeFailed.exchange(true)) {
         LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
     }
 }

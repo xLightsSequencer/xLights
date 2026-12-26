@@ -2855,7 +2855,7 @@ bool xLightsFrame::SaveSequence()
             _fseqProblem = "The FSEQ file was not updated. " + problem + CarryOverSavedRender();
             EnableSequenceControls(true);
             CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
-            if (xsqSaved) {
+            if (xsqSaved && CurrentSeqXmlFile != nullptr) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
             }

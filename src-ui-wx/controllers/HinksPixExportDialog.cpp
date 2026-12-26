@@ -1653,8 +1653,8 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
                 auto tempFileName = ToStdString(wxFileName::CreateTempFileName(ToWXString(shortName)));
                 if (std::find(filesDone.begin(), filesDone.end(), play.FSEQ) == filesDone.end()) {
                     wxDateTime fseqtime = wxFileName(play.FSEQ).GetModificationTime();
-                    worked = Create_HinksPix_HSEQ_File(play.FSEQ, tempFileName, hix, slave1, slave2, errorMsg) &&
-                             hixpix->UploadFileToController(tempFileName, shortHseqName, updateProg, ToSystemClock(fseqtime));
+                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, tempFileName, hix, slave1, slave2, errorMsg) &&
+                              hixpix->UploadFileToController(tempFileName, shortHseqName, updateProg, ToSystemClock(fseqtime));
                     if (!worked) {
                         break;
                     }
@@ -1960,7 +1960,7 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
 
     // read file ready -- do write file
     std::unique_ptr<FSEQFile> ef(new HSEQFile(shortHSEQName, hix, slave1, slave2, ogNumChannels));
-    if (!ef) {
+    if (ef->writeFailed()) {
         errorMsg = fmt::format("HinksPix Failed Write opening FSEQ {}", shortHSEQName);
         spdlog::error(errorMsg);
         return false;
@@ -2035,13 +2035,14 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
 
     ef->finalize();
 
+    damaged |= xf->readFailed();
     const bool written = ef->close();
-    if (damaged || xf->readFailed()) {
+    if (damaged) {
         errorMsg = fmt::format("Some frames of {} could not be read. Render the sequence again.", fseqFile);
     } else if (!written) {
         errorMsg = fmt::format("Unable to write {}. Check the free space on its drive.", shortHSEQName);
     }
-    if (damaged || xf->readFailed() || !written) {
+    if (damaged || !written) {
         spdlog::error("HinksPix HSEQ {}: {}", shortHSEQName, errorMsg);
         std::error_code ec;
         std::filesystem::remove(shortHSEQName, ec); // the player would play it
