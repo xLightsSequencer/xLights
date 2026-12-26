@@ -10,6 +10,8 @@
 
 #include "DuplicateDialog.h"
 
+#include <algorithm>
+
 #include <wx/intl.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -56,6 +58,13 @@ DuplicateDialog::DuplicateDialog(wxWindow* parent, bool pasteByCell) :
 
 void DuplicateDialog::OnOk(wxCommandEvent& event)
 {
+    // On macOS GetValue only sees typed text once the box loses focus, which can be after this.
+    for (auto* spin : { SpinCtrl_Count, SpinCtrl_Gap }) {
+        long value = 0;
+        if (spin->GetTextValue().ToLong(&value)) {
+            spin->SetValue((int)std::clamp<long>(value, spin->GetMin(), spin->GetMax()));
+        }
+    }
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
         config->Write("DuplicateDialogCount", SpinCtrl_Count->GetValue());

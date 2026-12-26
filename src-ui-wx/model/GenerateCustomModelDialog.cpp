@@ -18,6 +18,7 @@
 #include <wx/msgdlg.h>
 #include <wx/file.h>
 #include <wx/dcmemory.h>
+#include <wx/display.h>
 #include <wx/log.h>
 #include <wx/generic/statbmpg.h>
 
@@ -25,6 +26,7 @@
 #include <list>
 
 #include "GenerateCustomModelDialog.h"
+#include "ModelEditorLayout.h"
 #include "effectpanels/VideoPanel.h"
 #include "xLightsVersion.h"
 #include "render/SequenceFile.h"
@@ -40,6 +42,8 @@
 
 #define GCM_DISPLAYIMAGEWIDTH 800
 #define GCM_DISPLAYIMAGEHEIGHT 600
+
+#define TEXT_WIDTH 440
 
 #define PAGE_PREPARE 0
 #define PAGE_GENERATE 1
@@ -2484,6 +2488,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	wxFlexGridSizer* FlexGridSizer7;
 	wxFlexGridSizer* FlexGridSizer8;
 	wxFlexGridSizer* FlexGridSizer9;
+	wxStaticText* StaticText13;
 	wxStaticText* StaticText14;
 	wxStaticText* StaticText1;
 	wxStaticText* StaticText2;
@@ -2494,58 +2499,56 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	wxStaticText* StaticText7;
 	wxStaticText* StaticText8;
 
-	Create(parent, wxID_ANY, _("Generate Custom Models"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(1, 1, 0, 0);
+	Create(parent, wxID_ANY, _("Generate Custom Model"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
+	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer1->AddGrowableCol(0);
 	FlexGridSizer1->AddGrowableRow(0);
-	AuiNotebook1 = new wxAuiNotebook(this, ID_AUINOTEBOOK1, wxDefaultPosition, wxSize(1400,700), wxTAB_TRAVERSAL);
+	AuiNotebook1 = new wxAuiNotebook(this, ID_AUINOTEBOOK1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
 	Panel_Prepare = new wxPanel(AuiNotebook1, ID_PANEL_Prepare, wxPoint(63,54), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_Prepare"));
 	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer2->AddGrowableCol(0);
-	StaticText1 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Use this page to generate the lights that you need to video before you can proceed to the processing tab to create your custom model."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL, 2);
+	StaticText1 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Record a video of your lights here. Then open it on the Process tab to make the custom model."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Using a steady video camera to record a clear video showing all the lights running this test pattern."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	StaticText2 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Place a steady camera so that it sees all the lights, then run this test pattern."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText7 = new wxStaticText(Panel_Prepare, wxID_ANY, _("The test pattern must start within the first 30 seconds of the video."), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText7, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer2->Add(StaticText7, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer6 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer6->AddGrowableCol(1);
-	StaticText4 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Model details:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	wxFont StaticText4Font(10,wxFONTFAMILY_SWISS,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD,false,wxEmptyString,wxFONTENCODING_DEFAULT);
-	StaticText4->SetFont(StaticText4Font);
-	FlexGridSizer6->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	StaticText4 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Model details"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer6->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer6->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText14 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Type"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer6->Add(StaticText14, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	NodesRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON1, _("Nodes - Automatic"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
+	NodesRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON1, _("Nodes, found automatically"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON1"));
 	NodesRadioButton->SetValue(true);
 	FlexGridSizer6->Add(NodesRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer6->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ManualNodesRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON4, _("Nodes - Manual"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON4"));
+	ManualNodesRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON4, _("Nodes, marked by hand"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON4"));
 	FlexGridSizer6->Add(ManualNodesRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer6->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SingleChannelRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON2, _("Single Channel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
+	SingleChannelRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON2, _("Single channel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
 	FlexGridSizer6->Add(SingleChannelRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText5 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Node/Channel Count"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer6->Add(StaticText5, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
+	StaticText5 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Number of nodes or channels"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer6->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	SpinCtrl_NC_Count = new wxSpinCtrl(Panel_Prepare, ID_SPINCTRL_NC_Count, _T("100"), wxDefaultPosition, wxDefaultSize, 0, 1, 99999, 100, _T("ID_SPINCTRL_NC_Count"));
 	SpinCtrl_NC_Count->SetValue(_T("100"));
-	FlexGridSizer6->Add(SpinCtrl_NC_Count, 1, wxALL|wxEXPAND, 2);
-	StaticText6 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Start Channel"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer6->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer6->Add(SpinCtrl_NC_Count, 1, wxALL|wxEXPAND, 5);
+	StaticText6 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Start channel"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer6->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	SpinCtrl_StartChannel = new wxSpinCtrl(Panel_Prepare, ID_SPINCTRL_StartChannel, _T("1"), wxDefaultPosition, wxDefaultSize, 0, 1, 999999, 1, _T("ID_SPINCTRL_StartChannel"));
 	SpinCtrl_StartChannel->SetValue(_T("1"));
-	FlexGridSizer6->Add(SpinCtrl_StartChannel, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer6->Add(SpinCtrl_StartChannel, 1, wxALL|wxEXPAND, 5);
 	StaticText8 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Intensity"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer6->Add(StaticText8, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer6->Add(StaticText8, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Slider_Intensity = new wxSlider(Panel_Prepare, ID_SLIDER_Intensity, 255, 1, 255, wxDefaultPosition, wxSize(300,-1), 0, wxDefaultValidator, _T("ID_SLIDER_Intensity"));
-	FlexGridSizer6->Add(Slider_Intensity, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer2->Add(FlexGridSizer6, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer6->Add(Slider_Intensity, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer2->Add(FlexGridSizer6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 0);
 	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_PCM_Run = new wxButton(Panel_Prepare, ID_BUTTON_PCM_Run, _("Run Capture Pattern"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_PCM_Run"));
-	FlexGridSizer2->Add(Button_PCM_Run, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer2->Add(Button_PCM_Run, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Panel_Prepare->SetSizer(FlexGridSizer2);
 	FlexGridSizer2->Fit(Panel_Prepare);
 	FlexGridSizer2->SetSizeHints(Panel_Prepare);
@@ -2569,83 +2572,81 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer24->AddGrowableCol(0);
 	FlexGridSizer24->AddGrowableRow(1);
 	FlexGridSizer25 = new wxFlexGridSizer(0, 1, 0, 0);
-	NodesRadioButtonPg2 = new wxRadioButton(Panel1, ID_RADIOBUTTON3, _("Nodes - Automatic"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON3"));
+	NodesRadioButtonPg2 = new wxRadioButton(Panel1, ID_RADIOBUTTON3, _("Nodes, found automatically"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON3"));
 	NodesRadioButtonPg2->SetValue(true);
 	FlexGridSizer25->Add(NodesRadioButtonPg2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	NodesManualRadioButtonPg2 = new wxRadioButton(Panel1, ID_RADIOBUTTON6, _("Nodes - Manual"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON6"));
+	NodesManualRadioButtonPg2 = new wxRadioButton(Panel1, ID_RADIOBUTTON6, _("Nodes, marked by hand"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON6"));
 	FlexGridSizer25->Add(NodesManualRadioButtonPg2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SLRadioButton = new wxRadioButton(Panel1, ID_RADIOBUTTON5, _("Static Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
+	SLRadioButton = new wxRadioButton(Panel1, ID_RADIOBUTTON5, _("Static lights (from a photo)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON5"));
 	FlexGridSizer25->Add(SLRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer24->Add(FlexGridSizer25, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer24->Add(FlexGridSizer25, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 0);
 	FlexGridSizer24->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer26 = new wxFlexGridSizer(0, 3, 0, 0);
 	Button_MT_Next = new wxButton(Panel1, ID_BUTTON_MT_Next, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MT_Next"));
-	FlexGridSizer26->Add(Button_MT_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer24->Add(FlexGridSizer26, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer26->Add(Button_MT_Next, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer24->Add(FlexGridSizer26, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 0);
 	Panel1->SetSizer(FlexGridSizer24);
 	FlexGridSizer24->Fit(Panel1);
 	FlexGridSizer24->SetSizeHints(Panel1);
 	Panel_ChooseVideo = new wxPanel(AuiNotebook_ProcessSettings, ID_PANEL_ChooseVideo, wxPoint(18,15), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_ChooseVideo"));
 	FlexGridSizer21 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer21->AddGrowableCol(0);
-	FlexGridSizer21->AddGrowableRow(4);
+	FlexGridSizer21->AddGrowableRow(2);
 	StaticText_CM_Request = new wxStaticText(Panel_ChooseVideo, ID_STATICTEXT10, _("Insert text here"), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT10"));
-	FlexGridSizer21->Add(StaticText_CM_Request, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer21->Add(StaticText_CM_Request, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer22 = new wxFlexGridSizer(0, 3, 0, 0);
 	FlexGridSizer22->AddGrowableCol(1);
-	StaticText3 = new wxStaticText(Panel_ChooseVideo, wxID_ANY, _("Media File"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer22->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	StaticText3 = new wxStaticText(Panel_ChooseVideo, wxID_ANY, _("Media file"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer22->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	TextCtrl_GCM_Filename = new wxTextCtrl(Panel_ChooseVideo, ID_TEXTCTRL_GCM_Filename, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL_GCM_Filename"));
-	FlexGridSizer22->Add(TextCtrl_GCM_Filename, 1, wxALL|wxEXPAND, 2);
-	Button_GCM_SelectFile = new wxButton(Panel_ChooseVideo, ID_BUTTON_GCM_SelectFile, _("..."), wxDefaultPosition, wxSize(29,28), 0, wxDefaultValidator, _T("ID_BUTTON_GCM_SelectFile"));
-	FlexGridSizer22->Add(Button_GCM_SelectFile, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	StaticText19 = new wxStaticText(Panel_ChooseVideo, ID_STATICTEXT13, _("Node/Channel Count"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT13"));
-	FlexGridSizer22->Add(StaticText19, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer22->Add(TextCtrl_GCM_Filename, 1, wxALL|wxEXPAND, 5);
+	Button_GCM_SelectFile = new wxButton(Panel_ChooseVideo, ID_BUTTON_GCM_SelectFile, _("Browse..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_GCM_SelectFile"));
+	FlexGridSizer22->Add(Button_GCM_SelectFile, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	StaticText19 = new wxStaticText(Panel_ChooseVideo, ID_STATICTEXT13, _("Number of nodes or channels"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT13"));
+	FlexGridSizer22->Add(StaticText19, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	SpinCtrl_ProcessNodeCount = new wxSpinCtrl(Panel_ChooseVideo, ID_SPINCTRL_PROCESSNODECOUNT, _T("100"), wxDefaultPosition, wxSize(100,-1), 0, 1, 99999, 100, _T("ID_SPINCTRL_PROCESSNODECOUNT"));
 	SpinCtrl_ProcessNodeCount->SetValue(_T("100"));
-	FlexGridSizer22->Add(SpinCtrl_ProcessNodeCount, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer22->Add(SpinCtrl_ProcessNodeCount, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer22->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer22->Add(-1,-1,1, wxALL|wxEXPAND, 5);
 	CheckBox_BI_IsSteady = new wxCheckBox(Panel_ChooseVideo, ID_CHECKBOX_BI_IsSteady, _("Video is steady"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_BI_IsSteady"));
 	CheckBox_BI_IsSteady->SetValue(true);
-	FlexGridSizer22->Add(CheckBox_BI_IsSteady, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer22->Add(CheckBox_BI_IsSteady, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer22->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer22->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	CheckBox_AdvancedStartScan = new wxCheckBox(Panel_ChooseVideo, ID_CHECKBOX3, _("Preview video during scan (slower)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
 	CheckBox_AdvancedStartScan->SetValue(false);
-	FlexGridSizer22->Add(CheckBox_AdvancedStartScan, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer21->Add(FlexGridSizer22, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer22->Add(CheckBox_AdvancedStartScan, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer21->Add(FlexGridSizer22, 1, wxALL|wxEXPAND, 0);
 	FlexGridSizer21->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Gauge_Progress1 = new wxGauge(Panel_ChooseVideo, ID_GAUGE2, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_GAUGE2"));
 	FlexGridSizer21->Add(Gauge_Progress1, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer23 = new wxFlexGridSizer(0, 3, 0, 0);
 	Button_CV_Back = new wxButton(Panel_ChooseVideo, ID_BUTTON_CV_Back, _("Back"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CV_Back"));
-	FlexGridSizer23->Add(Button_CV_Back, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer23->Add(Button_CV_Back, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Button_CV_Next = new wxButton(Panel_ChooseVideo, ID_BUTTON_CV_Next, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CV_Next"));
-	FlexGridSizer23->Add(Button_CV_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer21->Add(FlexGridSizer23, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer23->Add(Button_CV_Next, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer21->Add(FlexGridSizer23, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 0);
 	Panel_ChooseVideo->SetSizer(FlexGridSizer21);
 	FlexGridSizer21->Fit(Panel_ChooseVideo);
 	FlexGridSizer21->SetSizeHints(Panel_ChooseVideo);
 	Panel_StartFrame = new wxPanel(AuiNotebook_ProcessSettings, ID_PANEL_StartFrame, wxPoint(43,126), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_StartFrame"));
 	FlexGridSizer10 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer10->AddGrowableCol(0);
-	FlexGridSizer10->AddGrowableRow(4);
-	StaticText11 = new wxStaticText(Panel_StartFrame, ID_STATICTEXT3, _("This is the frame the scan has identified as being the most likely to show all your bulbs. \nIt should be a frame showing all the bulbs on."), wxDefaultPosition, wxSize(658,99), wxALIGN_LEFT, _T("ID_STATICTEXT3"));
-	FlexGridSizer10->Add(StaticText11, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer10->AddGrowableRow(3);
+	StaticText11 = new wxStaticText(Panel_StartFrame, ID_STATICTEXT3, _("This frame should show all your bulbs on. If it does not, go back and choose another video."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT3"));
+	FlexGridSizer10->Add(StaticText11, 1, wxALL|wxEXPAND, 5);
 	StaticText_StartFrameOk = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartFrameOk, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE, _T("ID_STATICTEXT_StartFrameOk"));
-	wxFont StaticText_StartFrameOkFont(12,wxFONTFAMILY_SWISS,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_BOLD,false,wxEmptyString,wxFONTENCODING_DEFAULT);
-	StaticText_StartFrameOk->SetFont(StaticText_StartFrameOkFont);
-	FlexGridSizer10->Add(StaticText_StartFrameOk, 1, wxALL|wxEXPAND, 2);
-	StaticText_StartTime = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartTime, wxEmptyString, wxDefaultPosition, wxSize(95,16), 0, _T("ID_STATICTEXT_StartTime"));
-	FlexGridSizer10->Add(StaticText_StartTime, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer10->Add(StaticText_StartFrameOk, 1, wxALL|wxEXPAND, 5);
+	StaticText_StartTime = new wxStaticText(Panel_StartFrame, ID_STATICTEXT_StartTime, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_StartTime"));
+	FlexGridSizer10->Add(StaticText_StartTime, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer10->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer12 = new wxFlexGridSizer(0, 3, 0, 0);
 	Button_SF_Back = new wxButton(Panel_StartFrame, ID_BUTTON_SF_Back, _("Back"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SF_Back"));
-	FlexGridSizer12->Add(Button_SF_Back, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer12->Add(Button_SF_Back, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Button_SF_Next = new wxButton(Panel_StartFrame, ID_BUTTON_SF_Next, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SF_Next"));
-	FlexGridSizer12->Add(Button_SF_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer10->Add(FlexGridSizer12, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer12->Add(Button_SF_Next, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer10->Add(FlexGridSizer12, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 0);
 	Panel_StartFrame->SetSizer(FlexGridSizer10);
 	FlexGridSizer10->Fit(Panel_StartFrame);
 	FlexGridSizer10->SetSizeHints(Panel_StartFrame);
@@ -2653,41 +2654,41 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer4 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer4->AddGrowableCol(0);
 	FlexGridSizer4->AddGrowableRow(1);
-	StaticText9 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT14, _("Click on the image to identify the location of the current bulb.\n\nOnce happy click next bulb to move to the next lit bulb.\nUse bump > and bump < to jump forward back video frames if you think the video has lost its place. This can happen in long videos.\n\nPress next when you are done identifying bulbs."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT14"));
+	StaticText9 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT14, _("Click the lit bulb in the picture. The next bulb then lights up.\n\nIf no bulb or the wrong one is lit, skip back or forward in the video. This can happen in long videos.\n\nClick Next when you have marked all the bulbs."), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT14"));
 	FlexGridSizer4->Add(StaticText9, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer8 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer8->AddGrowableCol(1);
 	FlexGridSizer8->AddGrowableRow(4);
-	StaticText10 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT15, _("Current Bulb:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT15"));
-	FlexGridSizer8->Add(StaticText10, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	StaticText10 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT15, _("Current bulb"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT15"));
+	FlexGridSizer8->Add(StaticText10, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	TextCtrl_CurrentBulb = new wxTextCtrl(Panel_ManualIdentify, ID_TEXTCTRL4, _("1"), wxDefaultPosition, wxDefaultSize, wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL4"));
 	FlexGridSizer8->Add(TextCtrl_CurrentBulb, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText12 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT16, _("Model Scale"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT16"));
-	FlexGridSizer8->Add(StaticText12, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	StaticText12 = new wxStaticText(Panel_ManualIdentify, ID_STATICTEXT16, _("Model scale"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT16"));
+	FlexGridSizer8->Add(StaticText12, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer11 = new wxFlexGridSizer(0, 2, 0, 0);
 	FlexGridSizer11->AddGrowableCol(0);
 	Slider_MI_ModelScale = new wxSlider(Panel_ManualIdentify, ID_SLIDER4, 1, 1, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER4"));
 	FlexGridSizer11->Add(Slider_MI_ModelScale, 1, wxALL|wxEXPAND, 5);
 	TextCtrl_MI_ModelScale = new wxTextCtrl(Panel_ManualIdentify, ID_TEXTCTRL5, _("1"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL5"));
 	FlexGridSizer11->Add(TextCtrl_MI_ModelScale, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer8->Add(FlexGridSizer11, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer8->Add(FlexGridSizer11, 1, wxALL|wxEXPAND, 0);
 	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_MI_Back1Bulb = new wxButton(Panel_ManualIdentify, ID_BUTTON5, _("Back 1 Bulb"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
+	Button_MI_Back1Bulb = new wxButton(Panel_ManualIdentify, ID_BUTTON5, _("Undo Last Bulb"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
 	FlexGridSizer8->Add(Button_MI_Back1Bulb, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_BumpBack = new wxButton(Panel_ManualIdentify, ID_BUTTON1, _("Bump <"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer8->Add(Button_BumpBack, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonBumpFwd = new wxButton(Panel_ManualIdentify, ID_BUTTON2, _("Bump >"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
+	Button_BumpBack = new wxButton(Panel_ManualIdentify, ID_BUTTON1, _("Skip Back"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
+	FlexGridSizer8->Add(Button_BumpBack, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	ButtonBumpFwd = new wxButton(Panel_ManualIdentify, ID_BUTTON2, _("Skip Forward"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
 	FlexGridSizer8->Add(ButtonBumpFwd, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer8->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer9 = new wxFlexGridSizer(0, 2, 0, 0);
 	Button_MI_Back = new wxButton(Panel_ManualIdentify, ID_BUTTON3, _("Back"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
 	FlexGridSizer9->Add(Button_MI_Back, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_MI_Next = new wxButton(Panel_ManualIdentify, ID_BUTTON4, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
 	FlexGridSizer9->Add(Button_MI_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer8->Add(FlexGridSizer9, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer4->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer8->Add(FlexGridSizer9, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 0);
+	FlexGridSizer4->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 0);
 	Panel_ManualIdentify->SetSizer(FlexGridSizer4);
 	FlexGridSizer4->Fit(Panel_ManualIdentify);
 	FlexGridSizer4->SetSizeHints(Panel_ManualIdentify);
@@ -2695,81 +2696,81 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer15 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer15->AddGrowableCol(0);
 	FlexGridSizer15->AddGrowableRow(5);
-	StaticText_BI = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT5, _("The red circles on the image show the bulbs we have identify.\nAdjust the sensitivity if there are bulbs missing or phantom bulbs identified.\n\nClick next when you are happy that all bulbs have been detected."), wxDefaultPosition, wxSize(-1,100), wxALIGN_LEFT, _T("ID_STATICTEXT5"));
+	StaticText_BI = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT5, _("The red circles show the bulbs that were found. Adjust the sensitivity if some are missing or in the wrong place.\n\nClick Next when all the bulbs are found."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT5"));
 	FlexGridSizer15->Add(StaticText_BI, 1, wxALL|wxEXPAND, 5);
-	CheckBox_Advanced = new wxCheckBox(Panel_BulbIdentify, ID_CHECKBOX2, _("Advanced Controls"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
+	CheckBox_Advanced = new wxCheckBox(Panel_BulbIdentify, ID_CHECKBOX2, _("Advanced controls"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
 	CheckBox_Advanced->SetValue(false);
 	FlexGridSizer15->Add(CheckBox_Advanced, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer16 = new wxFlexGridSizer(0, 3, 0, 0);
 	FlexGridSizer16->AddGrowableCol(1);
 	StaticText_Blur = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT1, _("Blur"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer16->Add(StaticText_Blur, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticText_Blur, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_AdjustBlur = new wxSlider(Panel_BulbIdentify, ID_SLIDER_AdjustBlur, 1, 1, 5, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_AdjustBlur"));
 	FlexGridSizer16->Add(Slider_AdjustBlur, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_BC_Blur = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BC_Blur, _("1"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BC_Blur"));
 	FlexGridSizer16->Add(TextCtrl_BC_Blur, 1, wxALL|wxEXPAND, 2);
 	StaticText_Sensitivity = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT8, _("Sensitivity"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-	FlexGridSizer16->Add(StaticText_Sensitivity, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticText_Sensitivity, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_BI_Sensitivity = new wxSlider(Panel_BulbIdentify, ID_SLIDER_BI_Sensitivity, 127, 0, 255, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_BI_Sensitivity"));
 	FlexGridSizer16->Add(Slider_BI_Sensitivity, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_BI_Sensitivity = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BI_Sensitivity, _("127"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BI_Sensitivity"));
-	FlexGridSizer16->Add(TextCtrl_BI_Sensitivity, 1, wxALL|wxEXPAND, 5);
-	StaticText_MinSeparation = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT6, _("Minimum Separation"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT6"));
-	FlexGridSizer16->Add(StaticText_MinSeparation, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(TextCtrl_BI_Sensitivity, 1, wxALL|wxEXPAND, 2);
+	StaticText_MinSeparation = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT6, _("Minimum separation"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT6"));
+	FlexGridSizer16->Add(StaticText_MinSeparation, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_BI_MinSeparation = new wxSlider(Panel_BulbIdentify, ID_SLIDER_BI_MinSeparation, 1, 0, 200, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_BI_MinSeparation"));
 	FlexGridSizer16->Add(Slider_BI_MinSeparation, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_BI_MinSeparation = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BI_MinSeparation, _("1"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BI_MinSeparation"));
-	FlexGridSizer16->Add(TextCtrl_BI_MinSeparation, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer16->Add(TextCtrl_BI_MinSeparation, 1, wxALL|wxEXPAND, 2);
 	StaticTextDespeckle = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT4, _("Despeckle"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-	FlexGridSizer16->Add(StaticTextDespeckle, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticTextDespeckle, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_Despeckle = new wxSlider(Panel_BulbIdentify, ID_SLIDER1, 0, 0, 5, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER1"));
 	FlexGridSizer16->Add(Slider_Despeckle, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_Despeckle = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL1, _("0"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer16->Add(TextCtrl_Despeckle, 1, wxALL|wxEXPAND, 5);
+	FlexGridSizer16->Add(TextCtrl_Despeckle, 1, wxALL|wxEXPAND, 2);
 	StaticText_Contrast = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT2, _("Contrast"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer16->Add(StaticText_Contrast, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticText_Contrast, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_BI_Contrast = new wxSlider(Panel_BulbIdentify, ID_SLIDER_BI_Contrast, 0, -20, 255, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_BI_Contrast"));
 	FlexGridSizer16->Add(Slider_BI_Contrast, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_BI_Contrast = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BI_Contrast, _("0"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BI_Contrast"));
 	FlexGridSizer16->Add(TextCtrl_BI_Contrast, 1, wxALL|wxEXPAND, 2);
 	StaticText_Gamma = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT11, _("Gamma"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT11"));
-	FlexGridSizer16->Add(StaticText_Gamma, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticText_Gamma, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_Gamma = new wxSlider(Panel_BulbIdentify, ID_SLIDER2, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER2"));
 	FlexGridSizer16->Add(Slider_Gamma, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_Gamma = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL2, _("1.0"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL2"));
 	FlexGridSizer16->Add(TextCtrl_Gamma, 1, wxALL|wxEXPAND, 2);
 	StaticText_Saturation = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT12, _("Saturation"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT12"));
-	FlexGridSizer16->Add(StaticText_Saturation, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer16->Add(StaticText_Saturation, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_Saturation = new wxSlider(Panel_BulbIdentify, ID_SLIDER3, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER3"));
 	FlexGridSizer16->Add(Slider_Saturation, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_Saturation = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL3, _("0"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL3"));
 	FlexGridSizer16->Add(TextCtrl_Saturation, 1, wxALL|wxEXPAND, 2);
-	StaticText_ModelScale = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT7, _("Model Scale"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
-	FlexGridSizer16->Add(StaticText_ModelScale, 1, wxALL|wxEXPAND, 2);
+	StaticText_ModelScale = new wxStaticText(Panel_BulbIdentify, ID_STATICTEXT7, _("Model scale"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
+	FlexGridSizer16->Add(StaticText_ModelScale, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 2);
 	Slider_BI_MinScale = new wxSlider(Panel_BulbIdentify, ID_SLIDER_BI_MinScale, 1, 1, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_BI_MinScale"));
 	FlexGridSizer16->Add(Slider_BI_MinScale, 1, wxALL|wxEXPAND, 2);
 	TextCtrl_BI_MinScale = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BI_MinScale, _("1"), wxDefaultPosition, wxSize(40,24), wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BI_MinScale"));
 	FlexGridSizer16->Add(TextCtrl_BI_MinScale, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer15->Add(FlexGridSizer16, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer15->Add(FlexGridSizer16, 1, wxALL|wxEXPAND, 3);
 	BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
 	CheckBox_GuessSingle = new wxCheckBox(Panel_BulbIdentify, ID_CHECKBOX1, _("Guess location of missing nodes"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
 	CheckBox_GuessSingle->SetValue(true);
 	BoxSizer1->Add(CheckBox_GuessSingle, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer15->Add(BoxSizer1, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer15->Add(BoxSizer1, 1, wxALL|wxEXPAND, 0);
 	FlexGridSizer27 = new wxFlexGridSizer(0, 2, 0, 0);
-	Button_CB_RestoreDefault = new wxButton(Panel_BulbIdentify, ID_BUTTON_CB_RestoreDefault, _("Restore Default"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CB_RestoreDefault"));
+	Button_CB_RestoreDefault = new wxButton(Panel_BulbIdentify, ID_BUTTON_CB_RestoreDefault, _("Restore Defaults"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CB_RestoreDefault"));
 	FlexGridSizer27->Add(Button_CB_RestoreDefault, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer15->Add(FlexGridSizer27, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer15->Add(FlexGridSizer27, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 0);
 	TextCtrl_BI_Status = new wxTextCtrl(Panel_BulbIdentify, ID_TEXTCTRL_BI_Status, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY, wxDefaultValidator, _T("ID_TEXTCTRL_BI_Status"));
-	FlexGridSizer15->Add(TextCtrl_BI_Status, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer15->Add(TextCtrl_BI_Status, 1, wxALL|wxEXPAND, 5);
 	Gauge_Progress2 = new wxGauge(Panel_BulbIdentify, ID_GAUGE1, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_GAUGE1"));
 	FlexGridSizer15->Add(Gauge_Progress2, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer17 = new wxFlexGridSizer(0, 2, 0, 0);
 	Button_BI_Back = new wxButton(Panel_BulbIdentify, ID_BUTTON_BI_Back, _("Back"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_BI_Back"));
-	FlexGridSizer17->Add(Button_BI_Back, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
+	FlexGridSizer17->Add(Button_BI_Back, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Button_BI_Next = new wxButton(Panel_BulbIdentify, ID_BUTTON_BI_Next, _("Next"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_BI_Next"));
-	FlexGridSizer17->Add(Button_BI_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer15->Add(FlexGridSizer17, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer17->Add(Button_BI_Next, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer15->Add(FlexGridSizer17, 1, wxALL|wxALIGN_RIGHT|wxALIGN_CENTER_VERTICAL, 0);
 	Panel_BulbIdentify->SetSizer(FlexGridSizer15);
 	FlexGridSizer15->Fit(Panel_BulbIdentify);
 	FlexGridSizer15->SetSizeHints(Panel_BulbIdentify);
@@ -2777,16 +2778,19 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer18 = new wxFlexGridSizer(4, 1, 0, 0);
 	FlexGridSizer18->AddGrowableCol(0);
 	FlexGridSizer18->AddGrowableRow(1);
-	StaticText17 = new wxStaticText(Panel_CustomModel, ID_STATICTEXT9, _("This is the new custom model. Click save to create a model file that you can then import into your layout."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT9"));
-	FlexGridSizer18->Add(StaticText17, 1, wxALL|wxEXPAND, 2);
+	StaticText17 = new wxStaticText(Panel_CustomModel, ID_STATICTEXT9, _("This is the new custom model. Click Save to make a model file that you can import on the Layout tab."), wxDefaultPosition, wxDefaultSize, wxALIGN_LEFT, _T("ID_STATICTEXT9"));
+	FlexGridSizer18->Add(StaticText17, 1, wxALL|wxEXPAND, 5);
 	FlexGridSizer19 = new wxFlexGridSizer(0, 1, 0, 0);
 	FlexGridSizer19->AddGrowableCol(0);
 	FlexGridSizer19->AddGrowableRow(0);
 	Grid_CM_Result = new wxGrid(Panel_CustomModel, ID_GRID_CM_Result, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxHSCROLL, _T("ID_GRID_CM_Result"));
 	FlexGridSizer19->Add(Grid_CM_Result, 1, wxALL|wxEXPAND, 2);
-	FlexGridSizer18->Add(FlexGridSizer19, 1, wxALL|wxEXPAND, 2);
+	FlexGridSizer18->Add(FlexGridSizer19, 1, wxALL|wxEXPAND, 3);
 	FlexGridSizer18->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer20 = new wxFlexGridSizer(0, 5, 0, 0);
+	FlexGridSizer20 = new wxFlexGridSizer(0, 6, 0, 0);
+	FlexGridSizer20->AddGrowableCol(3);
+	StaticText13 = new wxStaticText(Panel_CustomModel, wxID_ANY, _("Zoom"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
+	FlexGridSizer20->Add(StaticText13, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Shrink = new wxButton(Panel_CustomModel, ID_BUTTON_Shrink, _("-"), wxDefaultPosition, wxSize(26,28), 0, wxDefaultValidator, _T("ID_BUTTON_Shrink"));
 	FlexGridSizer20->Add(Button_Shrink, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_Grow = new wxButton(Panel_CustomModel, ID_BUTTON_Grow, _("+"), wxDefaultPosition, wxSize(26,28), 0, wxDefaultValidator, _T("ID_BUTTON_Grow"));
@@ -2796,15 +2800,15 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer20->Add(Button_CM_Back, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 	Button_CM_Save = new wxButton(Panel_CustomModel, ID_BUTTON_CM_Save, _("Save"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CM_Save"));
 	FlexGridSizer20->Add(Button_CM_Save, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer18->Add(FlexGridSizer20, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+	FlexGridSizer18->Add(FlexGridSizer20, 1, wxALL|wxEXPAND, 0);
 	Panel_CustomModel->SetSizer(FlexGridSizer18);
 	FlexGridSizer18->Fit(Panel_CustomModel);
 	FlexGridSizer18->SetSizeHints(Panel_CustomModel);
 	AuiNotebook_ProcessSettings->AddPage(Panel1, _("Model Type"));
 	AuiNotebook_ProcessSettings->AddPage(Panel_ChooseVideo, _("Choose Media"));
 	AuiNotebook_ProcessSettings->AddPage(Panel_StartFrame, _("Start Frame"));
-	AuiNotebook_ProcessSettings->AddPage(Panel_ManualIdentify, _("Manual Identify"));
-	AuiNotebook_ProcessSettings->AddPage(Panel_BulbIdentify, _("Bulb Identify"));
+	AuiNotebook_ProcessSettings->AddPage(Panel_ManualIdentify, _("By Hand"));
+	AuiNotebook_ProcessSettings->AddPage(Panel_BulbIdentify, _("Bulbs"));
 	AuiNotebook_ProcessSettings->AddPage(Panel_CustomModel, _("Custom Model"));
 	FlexGridSizer7->Add(AuiNotebook_ProcessSettings, 1, wxALL|wxEXPAND, 2);
 	FlexGridSizer5->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 5);
@@ -2814,7 +2818,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	FlexGridSizer3->SetSizeHints(Panel_Generate);
 	AuiNotebook1->AddPage(Panel_Prepare, _("Prepare"), true);
 	AuiNotebook1->AddPage(Panel_Generate, _("Process"));
-	FlexGridSizer1->Add(AuiNotebook1, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 2);
+	FlexGridSizer1->Add(AuiNotebook1, 1, wxALL|wxEXPAND, 2);
 	SetSizer(FlexGridSizer1);
 	FileDialog1 = new wxFileDialog(this, _("Select file"), wxEmptyString, wxEmptyString, wxFileSelectorDefaultWildcardStr, wxFD_OPEN|wxFD_FILE_MUST_EXIST|wxFD_CHANGE_DIR, wxDefaultPosition, wxDefaultSize, _T("wxFileDialog"));
 	FlexGridSizer1->Fit(this);
@@ -2868,7 +2872,11 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 
     StaticBitmap_Preview = new MyGenericStaticBitmap(Panel_Generate, ID_STATICBITMAP_Preview, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER, _T("ID_STATICBITMAP_Preview"));
     StaticBitmap_Preview->SetScaleMode(wxStaticBitmapBase::ScaleMode::Scale_AspectFit);
-    StaticBitmap_Preview->SetSizeHints(wxSize(800, 600), wxSize(800, 600));
+    // The picture is as large as the screen allows beside the settings, which need the rest.
+    const wxSize screen = wxDisplay(this).GetClientArea().GetSize();
+    const int previewWidth = std::max(FromDIP(240), std::min({ FromDIP(800), screen.x - FromDIP(480), (screen.y - FromDIP(200)) * 4 / 3 }));
+    const wxSize previewSize(previewWidth, previewWidth * 3 / 4);
+    StaticBitmap_Preview->SetSizeHints(previewSize, previewSize);
     StaticBitmap_Preview->SetBitmap(_displaybmp);
     FlexGridSizer14->Insert(0, StaticBitmap_Preview, 1, wxALL | wxEXPAND, 2);
     FlexGridSizer14->Layout();
@@ -2879,6 +2887,40 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
     FlexGridSizer19->Layout();
 
     Slider_Intensity->SetValue(10);
+
+    StaticText4->SetFont(StaticText4->GetFont().Bold());
+    StaticText_StartFrameOk->SetFont(StaticText_StartFrameOk->GetFont().Bold());
+    Grid_CM_Result->SetDefaultCellAlignment(wxALIGN_CENTRE, wxALIGN_CENTRE);
+    for (wxPanel* page : { Panel_Prepare, Panel1, Panel_ChooseVideo, Panel_StartFrame, Panel_ManualIdentify, Panel_BulbIdentify, Panel_CustomModel }) {
+        wxSizer* content = page->GetSizer();
+        auto* withMargin = new wxBoxSizer(wxVERTICAL);
+        page->SetSizer(withMargin, false);
+        withMargin->Add(content, 1, wxEXPAND | wxALL, FromDIP(5));
+    }
+
+    for (auto* number : { TextCtrl_MI_ModelScale, TextCtrl_BC_Blur, TextCtrl_BI_Sensitivity, TextCtrl_BI_MinSeparation, TextCtrl_Despeckle,
+                          TextCtrl_BI_Contrast, TextCtrl_Gamma, TextCtrl_Saturation, TextCtrl_BI_MinScale }) {
+        number->SetMinSize(FromDIP(wxSize(45, -1)));
+    }
+    Slider_Intensity->SetMinSize(FromDIP(wxSize(300, -1)));
+    SpinCtrl_ProcessNodeCount->SetMinSize(FromDIP(wxSize(100, -1)));
+    Button_Shrink->SetMinSize(FromDIP(wxSize(28, -1)));
+    Button_Shrink->SetToolTip(_("Zoom Out"));
+    Button_Grow->SetMinSize(FromDIP(wxSize(28, -1)));
+    Button_Grow->SetToolTip(_("Zoom In"));
+    for (auto* text : { StaticText11, StaticText9, StaticText17 }) {
+        text->Wrap(FromDIP(TEXT_WIDTH));
+    }
+
+    GetSizer()->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxALL | wxEXPAND, FromDIP(10));
+    SetEscapeId(wxID_CLOSE);
+    Bind(wxEVT_BUTTON, &GenerateCustomModelDialog::OnButton_CloseClick, this, wxID_CLOSE);
+
+    AuiNotebook1->SetMinSize(FromDIP(wxSize(720, 430)));
+    GetSizer()->SetSizeHints(this);
+    SetSize(FromDIP(wxSize(1400, 780)));
+    ModelEditorLayout::LimitToScreen(this);
+    Layout();
 
     StaticBitmap_Preview->Connect(wxEVT_LEFT_DOWN, (wxObjectEventFunction)&GenerateCustomModelDialog::OnStaticBitmapLeftDown, 0, this);
     StaticBitmap_Preview->Connect(wxEVT_LEFT_UP, (wxObjectEventFunction)&GenerateCustomModelDialog::OnStaticBitmapLeftUp, 0, this);
@@ -2926,17 +2968,37 @@ void GenerateCustomModelDialog::OnResize(wxSizeEvent& event)
     event.Skip();
 }
 
+void GenerateCustomModelDialog::OnButton_CloseClick(wxCommandEvent& event)
+{
+    if (!_lights.empty() && !_saved) {
+        wxMessageDialog prompt(this, _("The bulbs found so far will be lost."),
+                               _("Close Without Saving the Model?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Working"));
+        if (prompt.ShowModal() != wxID_OK) {
+            return;
+        }
+    }
+    event.Skip();
+}
+
 void GenerateCustomModelDialog::ValidateWindow()
 {
     if (_state == VideoProcessingStates::CHOOSE_VIDEO)
     {
         wxString file = TextCtrl_GCM_Filename->GetValue();
         if (FileExists(file)) {
-            TextCtrl_GCM_Filename->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
             Button_CV_Next->Enable();
         } else {
-            TextCtrl_GCM_Filename->SetBackgroundColour(*wxRED);
             Button_CV_Next->Disable();
+        }
+        wxString request = SLRadioButton->GetValue() ? _("Choose a photo that shows all the lights on.")
+                                                     : _("Choose the video you recorded while the lights ran the test pattern.");
+        if (!file.empty() && !FileExists(file)) {
+            request += "\n" + _("There is no such file.");
+        }
+        if (StaticText_CM_Request->GetLabel() != request) {
+            StaticText_CM_Request->SetLabel(request);
+            Panel_ChooseVideo->Layout();
         }
         Button_GCM_SelectFile->Enable();
     }
@@ -3235,7 +3297,6 @@ void GenerateCustomModelDialog::CVTabEntry()
 
     if (SLRadioButton->GetValue())
     {
-        StaticText_CM_Request->SetLabel("Select a picture of your static lights model.");
         CheckBox_BI_IsSteady->Hide();
         CheckBox_AdvancedStartScan->Hide();
         SpinCtrl_ProcessNodeCount->Hide();
@@ -3247,7 +3308,6 @@ void GenerateCustomModelDialog::CVTabEntry()
     }
     else
     {
-        StaticText_CM_Request->SetLabel("Select the video you recorded of your model using the prepare tab.");
         CheckBox_BI_IsSteady->Show();
         CheckBox_AdvancedStartScan->Show();
         SpinCtrl_ProcessNodeCount->Show();
@@ -3369,7 +3429,8 @@ void GenerateCustomModelDialog::OnButton_CV_NextClick(wxCommandEvent& event)
             SwapPage(PAGE_CHOOSEVIDEO, PAGE_STARTFRAME);
         }
         else {
-            wxMessageBox("Start frame could not be found.");
+            wxMessageBox(_("The start of the test pattern was not found in this video.\n\nCheck that the camera is steady and sees all the lights, and that the pattern starts within the first 30 seconds."),
+                         _("Generate Custom Model"), wxOK | wxICON_INFORMATION, this);
             CVTabEntry();
         }
         ShowProgress(false);
@@ -3593,7 +3654,8 @@ void GenerateCustomModelDialog::BITabEntry(bool setdefault)
         SetBIDefault();
     }
     CreateDetectedImage(nullptr, ShowPixelLines());
-    StaticText_BI->SetLabel("The red circles on the image show the bulbs we have identified. Adjust the sensitivity if there are bulbs missing or phantom bulbs identified.\n\nClick next when you are happy that all bulbs have been detected.");
+    StaticText_BI->SetLabel(_("The red circles show the bulbs that were found. Adjust the sensitivity if some are missing or in the wrong place.\n\nClick Next when all the bulbs are found."));
+    StaticText_BI->Wrap(FromDIP(TEXT_WIDTH));
     CheckBox_Advanced->Enable();
     CheckBox_GuessSingle->Enable();
     Slider_BI_Sensitivity->Enable();
@@ -3869,9 +3931,18 @@ bool GenerateCustomModelDialog::ShowPixelLines()
     return NodesRadioButtonPg2->GetValue();
 }
 
+void GenerateCustomModelDialog::ShowSaveText(const wxString& text)
+{
+    StaticText17->SetLabelText(text);
+    StaticText17->Wrap(FromDIP(TEXT_WIDTH));
+    Panel_CustomModel->Layout();
+}
+
 void GenerateCustomModelDialog::CMTabEntry()
 {
     _state = VideoProcessingStates::REVIEW_CUSTOM_MODEL;
+    _saved = false;
+    ShowSaveText(_("This is the new custom model. Click Save to make a model file that you can import on the Layout tab."));
     CreateDetectedImage(nullptr, ShowPixelLines());
 }
 
@@ -3950,7 +4021,7 @@ void GenerateCustomModelDialog::DoGenerateCustomModel()
         if (IsDarkMode()) {
             Grid_CM_Result->SetCellBackgroundColour(p.y, p.x, wxColor(0, 128, 0));
         } else {
-            Grid_CM_Result->SetCellBackgroundColour(p.y, p.x, *wxGREEN);
+            Grid_CM_Result->SetCellBackgroundColour(p.y, p.x, wxColour(150, 225, 150));
         }
     }
 
@@ -3983,6 +4054,7 @@ void GenerateCustomModelDialog::SetGridSizeForFont(const wxFont& font)
 
 void GenerateCustomModelDialog::OnButton_CM_BackClick(wxCommandEvent& event)
 {
+    _saved = false; // the bulbs can be changed again
     if (NodesManualRadioButtonPg2->GetValue()) {
         MITabEntry(false);
         SwapPage(PAGE_REVIEWMODEL, PAGE_MANUALIDENTIFY);
@@ -4069,6 +4141,9 @@ void GenerateCustomModelDialog::OnButton_CM_SaveClick(wxCommandEvent& event)
     f.Write(" >\n");
     f.Write("</custommodel>");
     f.Close();
+
+    _saved = true;
+    ShowSaveText(wxString::Format(_("The model was saved to %s. You can now import it on the Layout tab."), filename));
 }
 
 void GenerateCustomModelDialog::OnButton_GrowClick(wxCommandEvent& event)

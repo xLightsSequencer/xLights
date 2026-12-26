@@ -84,7 +84,7 @@ public:
 class EffectTimingDialog : public wxDialog
 {
 public:
-    EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timingInterval);
+    EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timingInterval, int sequenceEndMS);
     int GetStartTime() const { return SpinCtrl_StartTime->GetValue(); }
     int GetEndTime() const { return SpinCtrl_EndTime->GetValue(); }
 

@@ -45,6 +45,7 @@
 #include "sequencer/SubBufferPanel.h"
 #include "model/SubModelGenerateDialog.h"
 #include "model/EditAliasesDialog.h"
+#include "model/ModelEditorLayout.h"
 #include "model/NodeSelectGrid.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
@@ -175,12 +176,12 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     FlexGridSizer9 = new wxFlexGridSizer(0, 1, 0, 0);
     FlexGridSizer9->AddGrowableCol(0);
     FlexGridSizer9->AddGrowableRow(2);
-    CheckBox_OutputToLights = new wxCheckBox(Panel2, ID_CHECKBOX2, _("Output to Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
+    CheckBox_OutputToLights = new wxCheckBox(Panel2, ID_CHECKBOX2, _("Output to lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
     CheckBox_OutputToLights->SetValue(false);
     FlexGridSizer9->Add(CheckBox_OutputToLights, 1, wxALL|wxEXPAND, 5);
-    StaticText1 = new wxStaticText(Panel2, ID_STATICTEXT1, _("SubModels:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
+    StaticText1 = new wxStaticText(Panel2, ID_STATICTEXT1, _("SubModels"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
     FlexGridSizer9->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    ListCtrl_SubModels = new wxListCtrl(Panel2, ID_LISTCTRL_SUB_MODELS, wxDefaultPosition, wxSize(200,133), wxLC_REPORT, wxDefaultValidator, _T("ID_LISTCTRL_SUB_MODELS"));
+    ListCtrl_SubModels = new wxListCtrl(Panel2, ID_LISTCTRL_SUB_MODELS, wxDefaultPosition, FromDIP(wxSize(200,133)), wxLC_REPORT, wxDefaultValidator, _T("ID_LISTCTRL_SUB_MODELS"));
     FlexGridSizer9->Add(ListCtrl_SubModels, 0, wxALL|wxEXPAND, 5);
     SearchCtrl1 = new wxSearchCtrl(Panel2, ID_SEARCHCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SEARCHCTRL1"));
     FlexGridSizer9->Add(SearchCtrl1, 1, wxALL|wxEXPAND, 5);
@@ -194,7 +195,7 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     ButtonCopy = new wxButton(Panel2, ID_BUTTONCOPY, _("Copy"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTONCOPY"));
     ButtonCopy->SetToolTip(_("Copy Selected SubModel"));
     FlexGridSizer10->Add(ButtonCopy, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
-    Button_Edit = new wxButton(Panel2, ID_BUTTON_EDIT, _("Action..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_EDIT"));
+    Button_Edit = new wxButton(Panel2, ID_BUTTON_EDIT, _("More..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_EDIT"));
     Button_Edit->SetToolTip(_("Perform Actions on the SubModels"));
     FlexGridSizer10->Add(Button_Edit, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
     ButtonImport = new wxButton(Panel2, ID_BUTTON_IMPORT, _("Import..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT"));
@@ -224,11 +225,17 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     FlexGridSizer3->AddGrowableRow(1);
     FlexGridSizer7 = new wxFlexGridSizer(0, 5, 0, 0);
     FlexGridSizer7->AddGrowableCol(1);
-    StaticTextName = new wxStaticText(Panel3, ID_STATICTEXT_NAME, _("Name:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_NAME"));
+    StaticTextName = new wxStaticText(Panel3, ID_STATICTEXT_NAME, _("Name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_NAME"));
     FlexGridSizer7->Add(StaticTextName, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     TextCtrl_Name = new wxTextCtrl(Panel3, ID_TEXTCTRL_NAME, _("SubModel Name"), wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, wxDefaultValidator, _T("ID_TEXTCTRL_NAME"));
     FlexGridSizer7->Add(TextCtrl_Name, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer3->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 0);
+    auto* nameSizer = new wxBoxSizer(wxVERTICAL);
+    nameSizer->Add(FlexGridSizer7, 0, wxEXPAND);
+    StaticText_NameProblem = new wxStaticText(Panel3, wxID_ANY, wxEmptyString);
+    StaticText_NameProblem->SetForegroundColour(RedOrLightRed());
+    StaticText_NameProblem->Hide();
+    nameSizer->Add(StaticText_NameProblem, 0, wxLEFT|wxRIGHT|wxBOTTOM, FromDIP(5));
+    FlexGridSizer3->Add(nameSizer, 1, wxALL|wxEXPAND, 0);
     TypeNotebook = new wxNotebook(Panel3, ID_NOTEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
     Panel1 = new wxPanel(TypeNotebook, ID_PANEL2, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
     FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
@@ -237,24 +244,24 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     FlexGridSizer8 = new wxFlexGridSizer(3, 1, 0, 0);
     FlexGridSizer8->AddGrowableCol(0);
     FlexGridSizer8->AddGrowableRow(1);
-    FlexGridSizer6 = new wxFlexGridSizer(0, 3, 0, 0);
+    FlexGridSizer6 = new wxFlexGridSizer(0, 2, 0, 0);
     FlexGridSizer6->AddGrowableCol(1);
-    StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Buffer Style:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
+    StaticText2 = new wxStaticText(Panel1, ID_STATICTEXT2, _("Buffer style"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     FlexGridSizer6->Add(StaticText2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
     ChoiceBufferStyle = new wxChoice(Panel1, ID_CHOICE_BUFFER_STYLE, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_BUFFER_STYLE"));
     FlexGridSizer6->Add(ChoiceBufferStyle, 1, wxALL, 5);
-    LayoutCheckbox = new wxCheckBox(Panel1, ID_CHECKBOX1, _("Vertical Buffer Layout"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    FlexGridSizer6->AddSpacer(0);
+    LayoutCheckbox = new wxCheckBox(Panel1, ID_CHECKBOX1, _("Vertical buffer layout"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
     LayoutCheckbox->SetValue(false);
     FlexGridSizer6->Add(LayoutCheckbox, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
     FlexGridSizer8->Add(FlexGridSizer6, 1, wxALL|wxFIXED_MINSIZE, 5);
     NodesGrid = new wxGrid(Panel1, ID_GRID1, wxDefaultPosition, wxDefaultSize, wxVSCROLL, _T("ID_GRID1"));
     NodesGrid->CreateGrid(5,3);
-    NodesGrid->SetMaxSize(wxSize(400,-1));
-    NodesGrid->SetMinSize(wxDLG_UNIT(Panel1, wxSize(-1, 100)));
+    NodesGrid->SetMinSize(wxDLG_UNIT(Panel1, wxSize(100, 100)));
     NodesGrid->EnableEditing(true);
     NodesGrid->EnableGridLines(true);
-    NodesGrid->SetColLabelSize(18);
-    NodesGrid->SetDefaultColSize(160, true);
+    NodesGrid->SetColLabelSize(FromDIP(18));
+    NodesGrid->SetDefaultColSize(FromDIP(160), true);
     NodesGrid->SetColLabelValue(0, _("Node Ranges"));
     NodesGrid->SetColLabelValue(1, _("Node Count"));
     NodesGrid->SetColLabelValue(2, _("Line Count"));
@@ -267,24 +274,25 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     BoxSizer1->Add(Button_ReverseNodes, 1, wxALL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
     Button_ReverseRows = new wxButton(Panel1, ID_BUTTON8, _("Reverse Rows"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON8"));
     BoxSizer1->Add(Button_ReverseRows, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
-    FlexGridSizer8->Add(BoxSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer8->Add(BoxSizer1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
     FlexGridSizer4->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 5);
     FlexGridSizer5 = new wxFlexGridSizer(0, 1, 0, 0);
+    FlexGridSizer5->AddGrowableCol(0);
     AddRowButton = new wxButton(Panel1, ID_BUTTON1, _("Add Row"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer5->Add(AddRowButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer5->Add(AddRowButton, 1, wxALL|wxEXPAND, 5);
     DeleteRowButton = new wxButton(Panel1, ID_BUTTON2, _("Delete Row"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer5->Add(DeleteRowButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_MoveUp = new wxButton(Panel1, ID_BUTTON_MOVE_UP, _T("^"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MOVE_UP"));
-    FlexGridSizer5->Add(Button_MoveUp, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_MoveDown = new wxButton(Panel1, ID_BUTTON_MOVE_DOWN, _("v"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MOVE_DOWN"));
-    FlexGridSizer5->Add(Button_MoveDown, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer5->Add(DeleteRowButton, 1, wxALL|wxEXPAND, 5);
+    Button_MoveUp = new wxButton(Panel1, ID_BUTTON_MOVE_UP, _("Move Up"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MOVE_UP"));
+    FlexGridSizer5->Add(Button_MoveUp, 1, wxALL|wxEXPAND, 5);
+    Button_MoveDown = new wxButton(Panel1, ID_BUTTON_MOVE_DOWN, _("Move Down"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_MOVE_DOWN"));
+    FlexGridSizer5->Add(Button_MoveDown, 1, wxALL|wxEXPAND, 5);
     Button_ReverseRow = new wxButton(Panel1, ID_BUTTON7, _("Reverse Row"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON7"));
-    FlexGridSizer5->Add(Button_ReverseRow, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer5->Add(Button_ReverseRow, 1, wxALL|wxEXPAND, 5);
     Button_SortRow = new wxButton(Panel1, ID_BUTTON_SORT_ROW, _("Sort Row"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SORT_ROW"));
-    FlexGridSizer5->Add(Button_SortRow, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+    FlexGridSizer5->Add(Button_SortRow, 1, wxALL|wxEXPAND, 5);
     Button_Draw_Model = new wxButton(Panel1, ID_BUTTON_DRAW_MODEL, _("Draw Model"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_DRAW_MODEL"));
-    FlexGridSizer5->Add(Button_Draw_Model, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer4->Add(FlexGridSizer5, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 0);
+    FlexGridSizer5->Add(Button_Draw_Model, 1, wxALL|wxEXPAND, 5);
+    FlexGridSizer4->Add(FlexGridSizer5, 1, wxTOP|wxALIGN_TOP|wxFIXED_MINSIZE, 5);
     Panel1->SetSizer(FlexGridSizer4);
     SubBufferPanelHolder = new wxPanel(TypeNotebook, ID_PANEL3, wxPoint(90,10), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL3"));
     SubBufferSizer = new wxFlexGridSizer(1, 1, 0, 0);
@@ -299,11 +307,13 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     {
         wxStaticBox* animBox = new wxStaticBox(Panel3, wxID_ANY, _("Node Animation"));
         wxStaticBoxSizer* animSizer = new wxStaticBoxSizer(animBox, wxHORIZONTAL);
-        animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Speed:")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-        Spin_AnimSpeed = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_SPEED, wxEmptyString, wxDefaultPosition, wxSize(55, -1), wxSP_ARROW_KEYS, 1, 10, 9);
+        animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Speed")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+        Spin_AnimSpeed = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_SPEED, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(55, -1)), wxSP_ARROW_KEYS, 1, 10, 9);
+        ModelEditorLayout::ConfirmOnEnter(Spin_AnimSpeed);
         animSizer->Add(Spin_AnimSpeed, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-        animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Trail:")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-        Spin_AnimTrail = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_TRAIL, wxEmptyString, wxDefaultPosition, wxSize(55, -1), wxSP_ARROW_KEYS, 1, 10, 5);
+        animSizer->Add(new wxStaticText(animBox, wxID_ANY, _("Trail")), 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
+        Spin_AnimTrail = new wxSpinCtrl(animBox, ID_SLIDER_ANIM_TRAIL, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(55, -1)), wxSP_ARROW_KEYS, 1, 10, 5);
+        ModelEditorLayout::ConfirmOnEnter(Spin_AnimTrail);
         animSizer->Add(Spin_AnimTrail, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
         Button_PlayAnim = new wxButton(animBox, ID_BUTTON_PLAY_ANIM, _("Play"));
         animSizer->Add(Button_PlayAnim, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
@@ -367,7 +377,7 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     TextCtrl_Name->Bind(wxEVT_KILL_FOCUS, &SubModelsPanel::OnTextCtrl_NameText_KillFocus, this);
 
     wxSize buttonSize = Button_ReverseRow->GetBestSize();
-    FlexGridSizer5->SetMinSize(wxSize(buttonSize.GetWidth() + 30, -1));
+    FlexGridSizer5->SetMinSize(wxSize(buttonSize.GetWidth() + FromDIP(30), -1));
 
     wxListItem nm0;
     nm0.SetId(0);
@@ -375,6 +385,11 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
     nm0.SetAlign(wxLIST_FORMAT_LEFT);
     nm0.SetText(_("SubModel"));
     ListCtrl_SubModels->InsertColumn(0, nm0);
+
+    ListCtrl_SubModels->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        FitListColumn();
+    });
 
     NodesGrid->SetColFormatNumber(1);
     NodesGrid->SetColFormatNumber(2);
@@ -416,7 +431,9 @@ SubModelsPanel::SubModelsPanel(wxWindow* parent, OutputManager* om) :
         ChoiceBufferStyle->Append(style);
     }
 
-    NodesGrid->SetSelectionBackground(*wxLIGHT_GREY);
+    // The headings of the selected cell get this background too, but keep their text colour.
+    NodesGrid->SetSelectionBackground(IsDarkMode() ? wxColour(90, 90, 90) : *wxLIGHT_GREY);
+    NodesGrid->SetSelectionForeground(IsDarkMode() ? *wxWHITE : *wxBLACK);
     NodesGrid->SetCellHighlightColour(*wxLIGHT_GREY);
     NodesGrid->SetCellHighlightROPenWidth(3);
     NodesGrid->SetCellHighlightPenWidth(3);
@@ -440,6 +457,7 @@ void SubModelsPanel::OnActivate()
     if (NodesGrid && NodesGrid->GetNumberCols() >= 3) {
         NodesGrid->AutoSizeColumn(1);
         NodesGrid->AutoSizeColumn(2);
+        NodesGrid->SendSizeEvent(); // the first column takes the rest
     }
 }
 
@@ -1490,7 +1508,7 @@ void SubModelsPanel::ApplySubmodelName()
     wxString name = wxString(Model::SafeModelName(TextCtrl_Name->GetValue().ToStdString(), true));
 
     if (name.IsEmpty()) {
-        TextCtrl_Name->SetBackgroundColour(*wxRED);
+        ShowNameProblem(_("Enter a name for the submodel."));
         return;
     }
 
@@ -1508,7 +1526,7 @@ void SubModelsPanel::ApplySubmodelName()
             }
         }
 
-        if (!clash) {
+        if (!clash && sm->name != name) {
             sm->name = name;
             ListCtrl_SubModels->SetItemText(index, name);
             NotifyChange();
@@ -1519,6 +1537,15 @@ void SubModelsPanel::ApplySubmodelName()
     }
 
     ValidateWindow();
+}
+
+void SubModelsPanel::ShowNameProblem(const wxString& problem)
+{
+    if (StaticText_NameProblem->GetLabel() == problem) return;
+
+    StaticText_NameProblem->SetLabel(problem);
+    StaticText_NameProblem->Show(!problem.empty());
+    Panel3->Layout();
 }
 
 void SubModelsPanel::OnTextCtrl_NameText_KillFocus(wxFocusEvent& event)
@@ -1813,6 +1840,18 @@ void SubModelsPanel::OrderPoints(bool wholesub)
 
 #pragma endregion actions
 
+// As wide as the list, or wider when a name needs it.
+void SubModelsPanel::FitListColumn()
+{
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = ListCtrl_SubModels->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, ListCtrl_SubModels) - FromDIP(6);
+    for (int row = 0; row < ListCtrl_SubModels->GetItemCount(); ++row) {
+        width = std::max(width, ListCtrl_SubModels->GetTextExtent(ListCtrl_SubModels->GetItemText(row)).x + FromDIP(16));
+    }
+    ListCtrl_SubModels->SetColumnWidth(0, width);
+}
+
 void SubModelsPanel::PopulateList()
 {
     ListCtrl_SubModels->Freeze();
@@ -1823,10 +1862,7 @@ void SubModelsPanel::PopulateList()
         ListCtrl_SubModels->SetItemPtrData(x, (wxUIntPtr)_subModels[x]);
     }
 
-    ListCtrl_SubModels->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    if (ListCtrl_SubModels->GetColumnWidth(0) < 100) {
-        ListCtrl_SubModels->SetColumnWidth(0, 100);
-    }
+    FitListColumn();
 
     ListCtrl_SubModels->Thaw();
     ListCtrl_SubModels->Refresh();
@@ -1930,22 +1966,17 @@ void SubModelsPanel::ValidateWindow()
                 }
             }
 
-            if (!clash)
-            {
-                TextCtrl_Name->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-            }
-            else
-            {
-                TextCtrl_Name->SetBackgroundColour(*wxRED);
-            }
+            ShowNameProblem(clash ? _("Another submodel already has this name.") : wxString());
         }
         else
         {
             TypeNotebook->Disable();
             TextCtrl_Name->Disable();
+            ShowNameProblem(wxString());
         }
     } else {
         TextCtrl_Name->Disable();
+        ShowNameProblem(wxString());
         DeleteButton->Disable();
         ButtonCopy->Disable();
         NodesGrid->Disable();

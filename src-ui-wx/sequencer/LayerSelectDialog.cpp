@@ -19,6 +19,7 @@
 #include <wx/sizer.h>
 
 #include "preferences/PreferencesLayout.h"
+#include "utils/SequencerDialogHelpers.h"
 
 const long LayerSelectDialog::ID_MCU_SELECTALL = wxNewId();
 const long LayerSelectDialog::ID_MCU_SELECTNONE = wxNewId();
@@ -76,17 +77,8 @@ LayerSelectDialog::LayerSelectDialog(wxWindow* parent, int startLayer, int endLa
     if (layersSelected == "") {
         SelectAllLayers(false);
     } else {
-        wxArrayString layers = wxSplit(layersSelected, '|');
-        for (const auto& it : layers) {
-            int l = 99999;
-            if (it == "Blend" && _blending) {
-                l = CheckListBox_Layers->GetCount() - 1;
-            } else {
-                l = wxAtoi(it);
-            }
-            if (l < (int)CheckListBox_Layers->GetCount()) {
-                CheckListBox_Layers->Check(l);
-            }
+        for (int row : SequencerDialogs::CanvasRowsToTick(layersSelected, (int)CheckListBox_Layers->GetCount(), _blending)) {
+            CheckListBox_Layers->Check(row);
         }
     }
 

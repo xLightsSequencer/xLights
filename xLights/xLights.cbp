@@ -465,6 +465,7 @@
 		<Unit filename="../src-core/utils/AppCallbacks.cpp" />
 		<Unit filename="../src-core/utils/AppCallbacks.h" />
 		<Unit filename="../src-core/utils/AuiPerspectiveScale.h" />
+		<Unit filename="../src-core/utils/SequencerDialogHelpers.h" />
 		<Unit filename="../src-core/utils/JobPool.cpp" />
 		<Unit filename="../src-core/utils/JobPool.h" />
 		<Unit filename="../src-core/utils/LayoutObjectId.cpp" />
@@ -545,6 +546,7 @@
 		<Unit filename="../src-ui-wx/model/ModelDefinitionsDialog.h" />
 		<Unit filename="../src-ui-wx/model/ModelDimmingCurveDialog.cpp" />
 		<Unit filename="../src-ui-wx/model/ModelDimmingCurveDialog.h" />
+		<Unit filename="../src-ui-wx/model/ModelEditorLayout.h" />
 		<Unit filename="../src-ui-wx/model/FaceMatrixHelpers.cpp" />
 		<Unit filename="../src-ui-wx/model/FaceMatrixHelpers.h" />
 		<Unit filename="../src-ui-wx/model/ModelFacesPanel.cpp" />
@@ -1909,7 +1911,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/AssistPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ColoursPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/CustomModelDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectAssist.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectIconPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/EffectTreeDialog.wxs" />
@@ -1928,8 +1929,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/MainSequencer.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ModelGroupPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/MovingHeadPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/NodeSelectGrid.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/PathGenerationDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PerspectivesPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PicturesAssistPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/PixelTestDialog.wxs" />
@@ -1946,7 +1945,6 @@
 		<Unit filename="../src-ui-wx/wxsmith/ViewObjectPanel.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewpointDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/ViewsModelsPanel.wxs" />
-		<Unit filename="../src-ui-wx/wxsmith/WiringDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/xLightsImportChannelMapDialog.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/xLightsframe.wxs" />
 		<Unit filename="../src-ui-wx/wxsmith/xlColorPickerFields.wxs" />
@@ -2012,7 +2010,6 @@
 				<resources>
 					<wxFrame wxs="../src-ui-wx/wxsmith/xLightsframe.wxs" src="../src-ui-wx/xLightsMain.cpp" hdr="../src-ui-wx/xLightsMain.h" fwddecl="0" i18n="1" name="xLightsFrame" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/ControllerModelDialog.wxs" src="../src-ui-wx/setup/ControllerModelDialog.cpp" hdr="../src-ui-wx/setup/ControllerModelDialog.h" fwddecl="0" i18n="1" name="ControllerModelDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/CustomModelDialog.wxs" src="../src-ui-wx/model/CustomModelDialog.cpp" hdr="../src-ui-wx/model/CustomModelDialog.h" fwddecl="1" i18n="1" name="CustomModelDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/EffectListDialog.wxs" src="../src-ui-wx/sequencer/EffectListDialog.cpp" hdr="../src-ui-wx/sequencer/EffectListDialog.h" fwddecl="0" i18n="1" name="EffectListDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/EffectTreeDialog.wxs" src="../src-ui-wx/sequencer/EffectTreeDialog.cpp" hdr="../src-ui-wx/sequencer/EffectTreeDialog.h" fwddecl="0" i18n="1" name="EffectTreeDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/FPPConnectDialog.wxs" src="../src-ui-wx/controllers/FPPConnectDialog.cpp" hdr="../src-ui-wx/controllers/FPPConnectDialog.h" fwddecl="0" i18n="1" name="FPPConnectDialog" language="CPP" />
@@ -2020,15 +2017,12 @@
 							<wxDialog wxs="../src-ui-wx/wxsmith/GenerateLyricsDialog.wxs" src="../src-ui-wx/sequencer/GenerateLyricsDialog.cpp" hdr="../src-ui-wx/sequencer/GenerateLyricsDialog.h" fwddecl="0" i18n="1" name="GenerateLyricsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/HinksPixExportDialog.wxs" src="../src-ui-wx/controllers/HinksPixExportDialog.cpp" hdr="../src-ui-wx/controllers/HinksPixExportDialog.h" fwddecl="0" i18n="1" name="HinksPixExportDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/IPEntryDialog.wxs" src="../src-ui-wx/setup/IPEntryDialog.cpp" hdr="../src-ui-wx/setup/IPEntryDialog.h" fwddecl="0" i18n="1" name="IPEntryDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/NodeSelectGrid.wxs" src="../src-ui-wx/model/NodeSelectGrid.cpp" hdr="../src-ui-wx/model/NodeSelectGrid.h" fwddecl="0" i18n="1" name="NodeSelectGrid" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/PathGenerationDialog.wxs" src="../src-ui-wx/model/PathGenerationDialog.cpp" hdr="../src-ui-wx/model/PathGenerationDialog.h" fwddecl="0" i18n="1" name="PathGenerationDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/PixelTestDialog.wxs" src="../src-ui-wx/setup/PixelTestDialog.cpp" hdr="../src-ui-wx/setup/PixelTestDialog.h" fwddecl="0" i18n="1" name="PixelTestDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/PreviewPane.wxs" src="../src-ui-wx/layout/PreviewPane.cpp" hdr="../src-ui-wx/layout/PreviewPane.h" fwddecl="0" i18n="1" name="PreviewPane" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RenameTextDialog.wxs" src="../src-ui-wx/sequencer/RenameTextDialog.cpp" hdr="../src-ui-wx/sequencer/RenameTextDialog.h" fwddecl="0" i18n="1" name="RenameTextDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/RenderProgressDialog.wxs" src="../src-ui-wx/diagnostics/RenderProgressDialog.cpp" hdr="../src-ui-wx/diagnostics/RenderProgressDialog.h" fwddecl="1" i18n="1" name="RenderProgressDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SeqSettingsDialog.wxs" src="../src-ui-wx/sequencer/SeqSettingsDialog.cpp" hdr="../src-ui-wx/sequencer/SeqSettingsDialog.h" fwddecl="0" i18n="1" name="SeqSettingsDialog" language="CPP" />
 					<wxDialog wxs="../src-ui-wx/wxsmith/SplashDialog.wxs" src="../src-ui-wx/app-shell/SplashDialog.cpp" hdr="../src-ui-wx/app-shell/SplashDialog.h" fwddecl="0" i18n="1" name="SplashDialog" language="CPP" />
-					<wxDialog wxs="../src-ui-wx/wxsmith/WiringDialog.wxs" src="../src-ui-wx/model/WiringDialog.cpp" hdr="../src-ui-wx/model/WiringDialog.h" fwddecl="0" i18n="1" name="WiringDialog" language="CPP" />
 							<wxDialog wxs="../src-ui-wx/wxsmith/xLightsImportChannelMapDialog.wxs" src="../src-ui-wx/import_export/xLightsImportChannelMapDialog.cpp" hdr="../src-ui-wx/import_export/xLightsImportChannelMapDialog.h" fwddecl="0" i18n="1" name="xLightsImportChannelMapDialog" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/EffectsPanel.wxs" src="../src-ui-wx/sequencer/EffectsPanel.cpp" hdr="../src-ui-wx/sequencer/EffectsPanel.h" fwddecl="0" i18n="1" name="EffectsPanel" language="CPP" />
 					<wxPanel wxs="../src-ui-wx/wxsmith/MainSequencer.wxs" src="../src-ui-wx/sequencer/MainSequencer.cpp" hdr="../src-ui-wx/sequencer/MainSequencer.h" fwddecl="0" i18n="1" name="MainSequencer" language="CPP" />

@@ -136,6 +136,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
+    -enh (ryanbuzzanca)          Model editors (custom model, wiring, faces, states, submodels, 2D path, print layout):
+                                 clearer layouts that fit small screens and high scaling, and work in dark mode
+    -bug (ryanbuzzanca)          Custom Model: importing from a Twinkly controller or fading the background image and then
+                                 pressing Cancel lost the change without asking
+    -bug (ryanbuzzanca)          Custom Model: Cancel also lost Ctrl+X, moving nodes between layers and undo without asking
+    -bug (ryanbuzzanca)          Custom Model: Cancel right after typing a size or a node number could still change the model
+    -bug (ryanbuzzanca)          Custom Model: clearing the background image left the old picture on the grid
+    -bug (ryanbuzzanca)          Windows: Custom Model cut the grid to one column, row or layer when a size box was emptied
+    -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
+    -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
+    -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
+    -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
+    -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
+                                 were never made
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long
@@ -162,6 +176,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
     -bug (ryanbuzzanca)          Decimals typed next to an effect slider or in Bulk Edit could end up one step low, e.g. 0.28
                                  instead of 0.29
+    -bug (ryanbuzzanca)          Jukebox: OK with nothing chosen removed an existing link
+    -bug (ryanbuzzanca)          Canvas Layers: OK stayed on after Deselect All, and stayed off when layers were selected again
+    -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
+    -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
+    -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
+    -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
+    -bug (dkulp)                 Effect Timing moved and shortened an effect more than 50000 frames into a sequence
+    -bug (dkulp)                 Canvas Layers: the first layer was ticked by mistake when Model Blending had been turned off
+    -bug (dkulp)                 macOS: Duplicate could remember the previous Copies or Gap instead of the typed one
+    -bug (dkulp)                 FPP Connect: Select Batch Render picked sequences that were ticked when Batch Render was canceled
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row

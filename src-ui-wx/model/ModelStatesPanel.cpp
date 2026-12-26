@@ -17,6 +17,7 @@
 #include "shared/utils/NodesGridCellEditor.h"
 #include "layout/ModelPreview.h"
 #include "render/DimmingCurve.h"
+#include "model/ModelEditorLayout.h"
 #include "model/SevenSegmentDialog.h"
 #include "model/NodeSelectGrid.h"
 #include "models/Model.h"
@@ -114,6 +115,31 @@ enum {
 #define wxEVT_GRID_CELL_CHANGE wxEVT_GRID_CELL_CHANGED
 #endif
 
+namespace {
+    // White is the color of a state without one, and is kept in the cell. In a
+    // row that is not used yet it would be a white box in dark mode.
+    class StateColorRenderer : public wxGridCellStringRenderer {
+    public:
+        void Draw(wxGrid& grid, wxGridCellAttr& attr, wxDC& dc, const wxRect& rect, int row, int col, bool isSelected) override {
+            if (attr.GetBackgroundColour() == *wxWHITE && grid.GetCellValue(row, NAME_COL).empty() && grid.GetCellValue(row, CHANNEL_COL).empty()) {
+                wxGridCellAttr* unused = attr.Clone();
+                unused->SetBackgroundColour(grid.GetDefaultCellBackgroundColour());
+                wxGridCellStringRenderer::Draw(grid, *unused, dc, rect, row, col, isSelected);
+                unused->DecRef();
+            } else {
+                wxGridCellStringRenderer::Draw(grid, attr, dc, rect, row, col, isSelected);
+            }
+        }
+        wxGridCellRenderer* Clone() const override { return new StateColorRenderer; }
+    };
+
+    void ShowColorsOfUsedRows(wxGrid* grid) {
+        auto* attr = new wxGridCellAttr;
+        attr->SetRenderer(new StateColorRenderer);
+        grid->SetColAttr(COLOUR_COL, attr);
+    }
+}
+
 ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManager, wxWindowID id)
     : wxPanel(parent, id), _outputManager(outputManager), mPointSize(PIXEL_SIZE_ON_DIALOGS)
 {
@@ -134,19 +160,19 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     FlexGridSizer7 = new wxFlexGridSizer(0, 5, 0, 0);
     FlexGridSizer7->AddGrowableCol(1);
 
-    StaticText3 = new wxStaticText(this, ID_STATICTEXT2, _("Name:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
+    StaticText3 = new wxStaticText(this, ID_STATICTEXT2, _("Name"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
     FlexGridSizer7->Add(StaticText3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
 
     NameChoice = new wxChoice(this, ID_CHOICE3, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE3"));
-    NameChoice->SetMinSize(wxSize(50, -1));
+    NameChoice->SetMinSize(FromDIP(wxSize(50, -1)));
     FlexGridSizer7->Add(NameChoice, 1, wxALL|wxEXPAND, 5);
 
     AddButton = new wxButton(this, ID_BUTTON3, _("Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
     FlexGridSizer7->Add(AddButton, 1, wxTOP|wxBOTTOM|wxLEFT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 
-    Button_Import = new wxButton(this, ID_BUTTON_IMPORT, _T("..."), wxDefaultPosition, wxSize(20, -1), 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT"));
-    Button_Import->SetMinSize(wxSize(20, -1));
-    FlexGridSizer7->Add(Button_Import, 1, wxTOP|wxBOTTOM|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
+    Button_Import = new wxButton(this, ID_BUTTON_IMPORT, _("More..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_IMPORT"));
+    Button_Import->SetToolTip(_("Copy or rename this state, import or export states, and shift or reverse its nodes."));
+    FlexGridSizer7->Add(Button_Import, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 
     DeleteButton = new wxButton(this, ID_BUTTON4, _("Delete"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
     FlexGridSizer7->Add(DeleteButton, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
@@ -164,7 +190,7 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
     FlexGridSizer3->AddGrowableCol(1);
 
-    CustomColorSingleNode = new wxCheckBox(CoroPanel, ID_CHECKBOX1, _("Force Custom Colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
+    CustomColorSingleNode = new wxCheckBox(CoroPanel, ID_CHECKBOX1, _("Force custom colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
     CustomColorSingleNode->SetValue(false);
     FlexGridSizer3->Add(CustomColorSingleNode, 1, wxALL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 
@@ -177,16 +203,17 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
 
     SingleNodeGrid = new wxGrid(CoroPanel, ID_GRID_COROSTATES, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID_COROSTATES"));
     SingleNodeGrid->CreateGrid(200, 3);
-    SingleNodeGrid->SetMinSize(wxDLG_UNIT(CoroPanel, wxSize(-1, 200)));
+    SingleNodeGrid->SetMinSize(wxDLG_UNIT(CoroPanel, wxSize(-1, 100)));
     SingleNodeGrid->EnableEditing(true);
     SingleNodeGrid->EnableGridLines(true);
-    SingleNodeGrid->SetColLabelSize(20);
-    SingleNodeGrid->SetDefaultColSize(150, true);
+    SingleNodeGrid->SetColLabelSize(FromDIP(20));
+    SingleNodeGrid->SetDefaultColSize(FromDIP(150), true);
     SingleNodeGrid->SetColLabelValue(0, _("State"));
     SingleNodeGrid->SetColLabelValue(1, _("Nodes"));
     SingleNodeGrid->SetColLabelValue(2, _("Color"));
     SingleNodeGrid->SetDefaultCellFont(SingleNodeGrid->GetFont());
     SingleNodeGrid->SetDefaultCellTextColour(SingleNodeGrid->GetForegroundColour());
+    ShowColorsOfUsedRows(SingleNodeGrid);
     FlexGridSizer2->Add(SingleNodeGrid, 1, wxALL|wxEXPAND, 5);
     CoroPanel->SetSizer(FlexGridSizer2);
 
@@ -203,10 +230,10 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     // Col 1: Force Custom Colors + Output to Lights stacked
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        CustomColorNodeRanges = new wxCheckBox(NodeRangePanel, ID_CHECKBOX2, _("Force Custom Colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
+        CustomColorNodeRanges = new wxCheckBox(NodeRangePanel, ID_CHECKBOX2, _("Force custom colors"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
         CustomColorNodeRanges->SetValue(false);
         col->Add(CustomColorNodeRanges, 0, wxALL|wxALIGN_LEFT, 3);
-        CheckBox_OutputToLights = new wxCheckBox(NodeRangePanel, ID_CHECKBOX3, _("Output to Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
+        CheckBox_OutputToLights = new wxCheckBox(NodeRangePanel, ID_CHECKBOX3, _("Output to lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
         CheckBox_OutputToLights->SetValue(false);
         col->Add(CheckBox_OutputToLights, 0, wxALL|wxALIGN_LEFT, 3);
         FlexGridSizer6->Add(col, 0, wxALL|wxALIGN_CENTER_VERTICAL, 2);
@@ -215,7 +242,7 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     // Col 3: Model Display (label / dropdown)
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        col->Add(new wxStaticText(NodeRangePanel, ID_STATICTEXT1, _("Model Display:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1")), 0, wxALIGN_CENTER_HORIZONTAL|wxBOTTOM, 2);
+        col->Add(new wxStaticText(NodeRangePanel, ID_STATICTEXT1, _("Model display"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1")), 0, wxALIGN_LEFT|wxBOTTOM, 2);
         ChoiceColorDraw = new wxChoice(NodeRangePanel, ID_CHOICE_COLOR_DRAW, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_COLOR_DRAW"));
         ChoiceColorDraw->Append(_("All Colors"));
         ChoiceColorDraw->Append(_("White Only"));
@@ -227,7 +254,7 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     // Col 4: States (label / dropdown)
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        col->Add(new wxStaticText(NodeRangePanel, wxID_ANY, _("Select State"), wxDefaultPosition, wxDefaultSize, 0), 0, wxALIGN_CENTER_HORIZONTAL|wxBOTTOM, 2);
+        col->Add(new wxStaticText(NodeRangePanel, wxID_ANY, _("Select state"), wxDefaultPosition, wxDefaultSize, 0), 0, wxALIGN_LEFT|wxBOTTOM, 2);
         StateFilterChoice = new wxChoice(NodeRangePanel, ID_CHOICE_STATE_FILTER, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_STATE_FILTER"));
         StateFilterChoice->Append("");
         StateFilterChoice->SetSelection(0);
@@ -238,8 +265,9 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
     // Col 5: Speed (label / spinctrl)
     {
         wxBoxSizer* col = new wxBoxSizer(wxVERTICAL);
-        col->Add(new wxStaticText(NodeRangePanel, wxID_ANY, _("Speed (ms):"), wxDefaultPosition, wxDefaultSize, 0), 0, wxALIGN_CENTER_HORIZONTAL|wxBOTTOM, 2);
-        Spin_StateSpeed = new wxSpinCtrl(NodeRangePanel, ID_SLIDER_STATE_SPEED, wxEmptyString, wxDefaultPosition, wxSize(70, -1), wxSP_ARROW_KEYS, 50, 5000, 500);
+        col->Add(new wxStaticText(NodeRangePanel, wxID_ANY, _("Speed (ms)"), wxDefaultPosition, wxDefaultSize, 0), 0, wxALIGN_LEFT|wxBOTTOM, 2);
+        Spin_StateSpeed = new wxSpinCtrl(NodeRangePanel, ID_SLIDER_STATE_SPEED, wxEmptyString, wxDefaultPosition, FromDIP(wxSize(70, -1)), wxSP_ARROW_KEYS, 50, 5000, 500);
+        ModelEditorLayout::ConfirmOnEnter(Spin_StateSpeed);
         col->Add(Spin_StateSpeed, 0, wxEXPAND, 0);
         FlexGridSizer6->Add(col, 0, wxALL|wxALIGN_CENTER_VERTICAL, 5);
     }
@@ -258,22 +286,27 @@ ModelStatesPanel::ModelStatesPanel(wxWindow* parent, OutputManager* outputManage
 
     NodeRangeGrid = new wxGrid(NodeRangePanel, ID_GRID3, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID3"));
     NodeRangeGrid->CreateGrid(200, 3);
-    NodeRangeGrid->SetMinSize(wxDLG_UNIT(NodeRangePanel, wxSize(-1, 200)));
+    NodeRangeGrid->SetMinSize(wxDLG_UNIT(NodeRangePanel, wxSize(-1, 100)));
     NodeRangeGrid->EnableEditing(true);
     NodeRangeGrid->EnableGridLines(true);
-    NodeRangeGrid->SetColLabelSize(20);
-    NodeRangeGrid->SetDefaultColSize(150, true);
+    NodeRangeGrid->SetColLabelSize(FromDIP(20));
+    NodeRangeGrid->SetDefaultColSize(FromDIP(150), true);
     NodeRangeGrid->SetColLabelValue(0, _("State"));
     NodeRangeGrid->SetColLabelValue(1, _("Nodes"));
     NodeRangeGrid->SetColLabelValue(2, _("Color"));
     NodeRangeGrid->SetDefaultCellFont(NodeRangeGrid->GetFont());
     NodeRangeGrid->SetDefaultCellTextColour(NodeRangeGrid->GetForegroundColour());
+    ShowColorsOfUsedRows(NodeRangeGrid);
     FlexGridSizer5->Add(NodeRangeGrid, 1, wxALL|wxEXPAND, 5);
     NodeRangePanel->SetSizer(FlexGridSizer5);
 
     StateTypeChoice->AddPage(CoroPanel, _("Single Nodes"), false);
     StateTypeChoice->AddPage(NodeRangePanel, _("Node Ranges"), false);
     FlexGridSizer4->Add(StateTypeChoice, 1, wxALL|wxEXPAND, 5);
+
+    StaticText_Incomplete = new wxStaticText(this, wxID_ANY, _("A row needs both a name and nodes. What is missing is shown in red."));
+    StaticText_Incomplete->Hide();
+    FlexGridSizer4->Add(StaticText_Incomplete, 0, wxLEFT|wxRIGHT|wxBOTTOM, FromDIP(10));
 
     this->SetSizer(FlexGridSizer4);
     this->Layout();
@@ -386,21 +419,21 @@ void ModelStatesPanel::OnDeactivate()
 void ModelStatesPanel::OnSingleNodeGridResize(wxSizeEvent& event)
 {
     event.Skip();
-    SingleNodeGrid->SetColSize(CHANNEL_COL, std::max(event.GetSize().x - SingleNodeGrid->GetColSize(NAME_COL) - SingleNodeGrid->GetColSize(COLOUR_COL) - 30 - SingleNodeGrid->GetRowLabelSize(), 10));
+    SingleNodeGrid->SetColSize(CHANNEL_COL, std::max(event.GetSize().x - SingleNodeGrid->GetColSize(NAME_COL) - SingleNodeGrid->GetColSize(COLOUR_COL) - FromDIP(30) - SingleNodeGrid->GetRowLabelSize(), 10));
 }
 
 void ModelStatesPanel::OnNodeRangeGridResize(wxSizeEvent& event)
 {
     event.Skip();
-    NodeRangeGrid->SetColSize(CHANNEL_COL, std::max(event.GetSize().x - NodeRangeGrid->GetColSize(NAME_COL) - NodeRangeGrid->GetColSize(COLOUR_COL) - 30 - NodeRangeGrid->GetRowLabelSize(), 10));
+    NodeRangeGrid->SetColSize(CHANNEL_COL, std::max(event.GetSize().x - NodeRangeGrid->GetColSize(NAME_COL) - NodeRangeGrid->GetColSize(COLOUR_COL) - FromDIP(30) - NodeRangeGrid->GetRowLabelSize(), 10));
 }
 
 void ModelStatesPanel::SetStateInfo(Model* cls, std::map<std::string, std::map<std::string, std::string>> const& finfo)
 {
-    NodeRangeGrid->SetColSize(COLOUR_COL, 50);
-    NodeRangeGrid->SetColSize(CHANNEL_COL, std::max(NodeRangeGrid->GetSize().x - NodeRangeGrid->GetColSize(NAME_COL) - 50 - 30 - NodeRangeGrid->GetRowLabelSize(), 10));
-    SingleNodeGrid->SetColSize(COLOUR_COL, 50);
-    SingleNodeGrid->SetColSize(CHANNEL_COL, std::max(SingleNodeGrid->GetSize().x - SingleNodeGrid->GetColSize(NAME_COL) - 50 - 30 - SingleNodeGrid->GetRowLabelSize(), 10));
+    NodeRangeGrid->SetColSize(COLOUR_COL, FromDIP(50));
+    NodeRangeGrid->SetColSize(CHANNEL_COL, std::max(NodeRangeGrid->GetSize().x - NodeRangeGrid->GetColSize(NAME_COL) - FromDIP(80) - NodeRangeGrid->GetRowLabelSize(), 10));
+    SingleNodeGrid->SetColSize(COLOUR_COL, FromDIP(50));
+    SingleNodeGrid->SetColSize(CHANNEL_COL, std::max(SingleNodeGrid->GetSize().x - SingleNodeGrid->GetColSize(NAME_COL) - FromDIP(80) - SingleNodeGrid->GetRowLabelSize(), 10));
     NameChoice->Clear();
     model = cls;
     if (_modelPreview) _modelPreview->SetModel(cls);
@@ -1217,8 +1250,10 @@ void ModelStatesPanel::ValidateWindow()
         grid = NodeRangeGrid;
     }
 
+    bool incomplete = false;
     if (grid != nullptr) {
         for (int i = 0; i < grid->GetNumberRows(); i++) {
+            incomplete = incomplete || grid->GetCellValue(i, CHANNEL_COL).empty() != grid->GetCellValue(i, NAME_COL).empty();
             if (grid->GetCellValue(i, CHANNEL_COL) != "" && grid->GetCellValue(i, NAME_COL) == "") {
                 grid->SetCellBackgroundColour(i, NAME_COL, *wxRED);
                 grid->SetCellBackgroundColour(i, CHANNEL_COL, wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
@@ -1230,6 +1265,10 @@ void ModelStatesPanel::ValidateWindow()
                 grid->SetCellBackgroundColour(i, CHANNEL_COL, wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
             }
         }
+    }
+    if (StaticText_Incomplete->IsShown() != incomplete) {
+        StaticText_Incomplete->Show(incomplete);
+        Layout();
     }
 
     if (_modelPreview) {

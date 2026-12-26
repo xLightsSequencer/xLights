@@ -21,7 +21,6 @@
 #include "settings/XLightsConfigAdapter.h"
 #include <wx/choicdlg.h>
 
-//(*InternalHeaders(CustomModelDialog)
 #include <wx/bitmap.h>
 #include <wx/bmpbuttn.h>
 #include <wx/button.h>
@@ -31,17 +30,19 @@
 #include <wx/intl.h>
 #include <wx/notebook.h>
 #include <wx/panel.h>
+#include <wx/scrolwin.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/spinctrl.h>
 #include <wx/splitter.h>
 #include <wx/stattext.h>
 #include <wx/string.h>
-//*)
 
 #include "models/CustomModel.h"
 #include "models/SubModel.h"
+#include "model/ModelEditorLayout.h"
 #include "model/WiringDialog.h"
+#include "preferences/PreferencesLayout.h"
 #include "shared/utils/wxModelGridCellRenderer.h"
 #include "UtilClasses.h"
 #include "shared/utils/wxUtilities.h"
@@ -54,10 +55,8 @@
 #include "outputs/OutputManager.h"
 #include "XmlSerializer/XmlDeserializingModelFactory.h"
 
-//(*IdInit(CustomModelDialog)
 const long CustomModelDialog::ID_SPINCTRL1 = wxNewId();
 const long CustomModelDialog::ID_SPINCTRL2 = wxNewId();
-const long CustomModelDialog::ID_STATICTEXT1 = wxNewId();
 const long CustomModelDialog::ID_SPINCTRL3 = wxNewId();
 const long CustomModelDialog::ID_CHECKBOX1 = wxNewId();
 const long CustomModelDialog::ID_BUTTON3 = wxNewId();
@@ -70,7 +69,6 @@ const long CustomModelDialog::ID_BUTTON_CustomModelZoomIn = wxNewId();
 const long CustomModelDialog::ID_BUTTON_CustomModelZoomOut = wxNewId();
 const long CustomModelDialog::ID_FILEPICKERCTRL1 = wxNewId();
 const long CustomModelDialog::ID_SLIDER_CUSTOM_LIGHTNESS = wxNewId();
-const long CustomModelDialog::ID_BITMAPBUTTON_CUSTOM_BKGRD = wxNewId();
 const long CustomModelDialog::ID_BUTTON_BKG_LEFT = wxNewId();
 const long CustomModelDialog::ID_BUTTON_BKG_RIGHT = wxNewId();
 const long CustomModelDialog::ID_BUTTON_BKG_UP = wxNewId();
@@ -82,13 +80,8 @@ const long CustomModelDialog::ID_CHECKBOX_AUTO_NUMBER = wxNewId();
 const long CustomModelDialog::ID_CHECKBOX_AUTO_INCREMENT = wxNewId();
 const long CustomModelDialog::ID_SPINCTRL_NEXT_CHANNEL = wxNewId();
 const long CustomModelDialog::ID_BUTTON4 = wxNewId();
-const long CustomModelDialog::ID_BUTTON1 = wxNewId();
-const long CustomModelDialog::ID_BUTTON2 = wxNewId();
 const long CustomModelDialog::ID_NOTEBOOK1 = wxNewId();
-const long CustomModelDialog::ID_PANEL2 = wxNewId();
-const long CustomModelDialog::ID_PANEL1 = wxNewId();
 const long CustomModelDialog::ID_SPLITTERWINDOW1 = wxNewId();
-//*)
 
 const long CustomModelDialog::CUSTOMMODELDLGMNU_CUT = wxNewId();
 const long CustomModelDialog::CUSTOMMODELDLGMNU_COPY = wxNewId();
@@ -141,8 +134,6 @@ wxDEFINE_EVENT(EVT_UNDO_GRID, wxCommandEvent);
 wxDEFINE_EVENT(EVT_REDO_GRID, wxCommandEvent);
 
 BEGIN_EVENT_TABLE(CustomModelDialog,wxDialog)
-	//(*EventTable(CustomModelDialog)
-	//*)
     EVT_COMMAND(wxID_ANY, EVT_GRID_KEY, CustomModelDialog::OnGridKey)
     EVT_COMMAND(wxID_ANY, EVT_SWITCH_GRID, CustomModelDialog::OnSwitchGrid)
     EVT_COMMAND(wxID_ANY, EVT_UNDO_GRID, CustomModelDialog::OnUndoGrid)
@@ -442,180 +433,145 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
   autoincrement(false),
   next_channel(1)
 {
-	//(*Initialize(CustomModelDialog)
-	wxFlexGridSizer* FlexGridSizer11;
-	wxFlexGridSizer* FlexGridSizer12;
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer4;
-	wxFlexGridSizer* FlexGridSizer5;
-	wxFlexGridSizer* FlexGridSizer6;
-	wxFlexGridSizer* FlexGridSizer7;
-	wxFlexGridSizer* FlexGridSizer8;
-	wxFlexGridSizer* FlexGridSizer9;
-	wxFlexGridSizer* Sizer2;
-	wxStaticBoxSizer* StaticBoxSizer1;
-	wxStaticBoxSizer* StaticBoxSizer2;
-	wxStaticText* StaticText1;
-	wxStaticText* StaticText2;
-	wxStaticText* StaticText3;
+    Create(parent, wxID_ANY, _("Custom Model"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX);
 
-	Create(parent, wxID_ANY, _("Custom Model"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	SetClientSize(wxDLG_UNIT(parent,wxSize(450,350)));
-	SetMinSize(wxDLG_UNIT(parent,wxSize(300,200)));
-	Sizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	Sizer1->AddGrowableCol(1);
-	Sizer1->AddGrowableRow(0);
-	Sizer2 = new wxFlexGridSizer(7, 1, 0, 0);
-	Sizer2->AddGrowableCol(0);
-	Sizer2->AddGrowableRow(6);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Width"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	WidthSpin = new wxSpinCtrl(this, ID_SPINCTRL1, _T("10"), wxDefaultPosition, wxDefaultSize, 0, 1, 1000, 10, _T("ID_SPINCTRL1"));
-	WidthSpin->SetValue(_T("10"));
-	FlexGridSizer2->Add(WidthSpin, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(this, wxID_ANY, _("Height"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	HeightSpin = new wxSpinCtrl(this, ID_SPINCTRL2, _T("10"), wxDefaultPosition, wxDefaultSize, 0, 1, 1000, 10, _T("ID_SPINCTRL2"));
-	HeightSpin->SetValue(_T("10"));
-	FlexGridSizer2->Add(HeightSpin, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText4 = new wxStaticText(this, ID_STATICTEXT1, _("Depth"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_Depth = new wxSpinCtrl(this, ID_SPINCTRL3, _T("1"), wxDefaultPosition, wxDefaultSize, 0, 1, 100, 1, _T("ID_SPINCTRL3"));
-	SpinCtrl_Depth->SetValue(_T("1"));
-	FlexGridSizer2->Add(SpinCtrl_Depth, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer2->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer8 = new wxFlexGridSizer(0, 1, 0, 0);
-	CheckBox_ShowWiring = new wxCheckBox(this, ID_CHECKBOX1, _("Show wiring in model preview"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_ShowWiring->SetValue(false);
-	FlexGridSizer8->Add(CheckBox_ShowWiring, 1, wxALL|wxEXPAND, 5);
-	ButtonWiring = new wxButton(this, ID_BUTTON3, _("Wiring View"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-	FlexGridSizer8->Add(ButtonWiring, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Show_Duplicates = new wxCheckBox(this, ID_CHECKBOX_SHOW_DUPS, _("Show Duplicate Nodes"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_SHOW_DUPS"));
-	CheckBox_Show_Duplicates->SetValue(false);
-	FlexGridSizer8->Add(CheckBox_Show_Duplicates, 1, wxALL|wxEXPAND, 5);
-	CheckBox_OutputToLights = new wxCheckBox(this, ID_CHECKBOX2, _("Output to Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
-	CheckBox_OutputToLights->SetValue(false);
-	FlexGridSizer8->Add(CheckBox_OutputToLights, 1, wxALL|wxEXPAND, 5);
-	Sizer2->Add(FlexGridSizer8, 1, wxALL|wxALIGN_CENTER_HORIZONTAL, 5);
-	FlexGridSizer5 = new wxFlexGridSizer(0, 7, 0, 0);
-	BitmapButtonCustomCut = new wxBitmapButton(this, ID_BITMAPBUTTON_CUSTOM_CUT, wxArtProvider::GetBitmapBundle("wxART_CUT", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON_CUSTOM_CUT"));
-	BitmapButtonCustomCut->SetToolTip(_("Cut"));
-	FlexGridSizer5->Add(BitmapButtonCustomCut, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	BitmapButtonCustomCopy = new wxBitmapButton(this, ID_BITMAPBUTTON_CUSTOM_COPY, wxArtProvider::GetBitmapBundle("wxART_COPY", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON_CUSTOM_COPY"));
-	BitmapButtonCustomCopy->SetDefault();
-	BitmapButtonCustomCopy->SetToolTip(_("Copy"));
-	FlexGridSizer5->Add(BitmapButtonCustomCopy, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	BitmapButtonCustomPaste = new wxBitmapButton(this, ID_BITMAPBUTTON_CUSTOM_PASTE, wxArtProvider::GetBitmapBundle("wxART_PASTE", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON_CUSTOM_PASTE"));
-	BitmapButtonCustomPaste->SetDefault();
-	BitmapButtonCustomPaste->SetToolTip(_("Paste"));
-	FlexGridSizer5->Add(BitmapButtonCustomPaste, 1, wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_CustomModelZoomIn = new wxButton(this, ID_BUTTON_CustomModelZoomIn, _T("+"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CustomModelZoomIn"));
-	Button_CustomModelZoomIn->SetMinSize(wxSize(24,-1));
-	Button_CustomModelZoomIn->SetToolTip(_("Zoom In"));
-	FlexGridSizer5->Add(Button_CustomModelZoomIn, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_CustomModelZoomOut = new wxButton(this, ID_BUTTON_CustomModelZoomOut, _T("-"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_CustomModelZoomOut"));
-	Button_CustomModelZoomOut->SetMinSize(wxSize(24,-1));
-	Button_CustomModelZoomOut->SetToolTip(_("Zoom Out"));
-	FlexGridSizer5->Add(Button_CustomModelZoomOut, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer2->Add(FlexGridSizer5, 1, wxTOP|wxLEFT|wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticBoxSizer2 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Background Image"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(1);
-	FilePickerCtrl1 = new ImageFilePickerCtrl(this, ID_FILEPICKERCTRL1, wxEmptyString, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
-	FlexGridSizer1->Add(FilePickerCtrl1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SliderCustomLightness = new wxSlider(this, ID_SLIDER_CUSTOM_LIGHTNESS, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_CUSTOM_LIGHTNESS"));
-	FlexGridSizer1->Add(SliderCustomLightness, 1, wxTOP|wxBOTTOM|wxLEFT|wxEXPAND, 5);
-	BitmapButtonCustomBkgrd = new wxBitmapButton(this, ID_BITMAPBUTTON_CUSTOM_BKGRD, wxArtProvider::GetBitmapBundle("wxART_FIND", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON_CUSTOM_BKGRD"));
-	BitmapButtonCustomBkgrd->SetDefault();
-	BitmapButtonCustomBkgrd->SetMinSize(wxSize(24,-1));
-	FlexGridSizer1->Add(BitmapButtonCustomBkgrd, 1, wxTOP|wxBOTTOM|wxRIGHT, 5);
-	StaticTextBkgLabel = new wxStaticText(this, wxID_ANY, _("Image offset (cells):"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer1->Add(StaticTextBkgLabel, 0, wxLEFT|wxTOP, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL, 5);
-	wxBoxSizer* BkgOffsetSizer = new wxBoxSizer(wxHORIZONTAL);
-	BtnBkgLeft = new wxButton(this, ID_BUTTON_BKG_LEFT, _T("←"), wxDefaultPosition, wxSize(28,-1), 0, wxDefaultValidator, _T("ID_BUTTON_BKG_LEFT"));
-	BtnBkgLeft->SetToolTip(_("Move image left"));
-	BkgOffsetSizer->Add(BtnBkgLeft, 0, wxRIGHT, 2);
-	BtnBkgUp = new wxButton(this, ID_BUTTON_BKG_UP, _T("↑"), wxDefaultPosition, wxSize(28,-1), 0, wxDefaultValidator, _T("ID_BUTTON_BKG_UP"));
-	BtnBkgUp->SetToolTip(_("Move image up"));
-	BkgOffsetSizer->Add(BtnBkgUp, 0, wxRIGHT, 2);
-	BtnBkgDown = new wxButton(this, ID_BUTTON_BKG_DOWN, _T("↓"), wxDefaultPosition, wxSize(28,-1), 0, wxDefaultValidator, _T("ID_BUTTON_BKG_DOWN"));
-	BtnBkgDown->SetToolTip(_("Move image down"));
-	BkgOffsetSizer->Add(BtnBkgDown, 0, wxRIGHT, 2);
-	BtnBkgRight = new wxButton(this, ID_BUTTON_BKG_RIGHT, _T("→"), wxDefaultPosition, wxSize(28,-1), 0, wxDefaultValidator, _T("ID_BUTTON_BKG_RIGHT"));
-	BtnBkgRight->SetToolTip(_("Move image right"));
-	BkgOffsetSizer->Add(BtnBkgRight, 0, wxRIGHT, 5);
-	wxBoxSizer* OffsetDisplaySizer = new wxBoxSizer(wxVERTICAL);
-	StaticTextBkgOffset = new wxStaticText(this, wxID_ANY, _T("Horiz: 0.00"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	OffsetDisplaySizer->Add(StaticTextBkgOffset, 0, 0, 0);
-	StaticTextBkgVert = new wxStaticText(this, wxID_ANY, _T("Vert:  0.00"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	OffsetDisplaySizer->Add(StaticTextBkgVert, 0, 0, 0);
-	BkgOffsetSizer->Add(OffsetDisplaySizer, 0, wxALIGN_CENTER_VERTICAL|wxRIGHT, 5);
-	BtnBkgReset = new wxButton(this, ID_BUTTON_BKG_RESET, _("Reset"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_BKG_RESET"));
-	BtnBkgReset->SetToolTip(_("Reset image offset to zero"));
-	BkgOffsetSizer->Add(BtnBkgReset, 0, wxALIGN_CENTER_VERTICAL, 0);
-	FlexGridSizer1->Add(BkgOffsetSizer, 0, wxBOTTOM|wxLEFT, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL, 5);
-	StaticBoxSizer2->Add(FlexGridSizer1, 1, wxEXPAND, 5);
-	Sizer2->Add(StaticBoxSizer2, 1, wxEXPAND, 5);
-	StaticBoxSizer1 = new wxStaticBoxSizer(wxVERTICAL, this, _("Auto Numbering"));
-	FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer6 = new wxFlexGridSizer(0, 3, 0, 0);
-	CheckBoxAutoNumber = new wxCheckBox(this, ID_CHECKBOX_AUTO_NUMBER, _("Active"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_AUTO_NUMBER"));
-	CheckBoxAutoNumber->SetValue(false);
-	FlexGridSizer6->Add(CheckBoxAutoNumber, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBoxAutoIncrement = new wxCheckBox(this, ID_CHECKBOX_AUTO_INCREMENT, _("Auto Increment"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_AUTO_INCREMENT"));
-	CheckBoxAutoIncrement->SetValue(false);
-	FlexGridSizer6->Add(CheckBoxAutoIncrement, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(FlexGridSizer6, 1, wxEXPAND, 5);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 2, 0, 0);
-	StaticText3 = new wxStaticText(this, wxID_ANY, _("Channel"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer4->Add(StaticText3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrlNextChannel = new wxSpinCtrl(this, ID_SPINCTRL_NEXT_CHANNEL, _T("1"), wxDefaultPosition, wxDefaultSize, 0, 1, 9999999, 1, _T("ID_SPINCTRL_NEXT_CHANNEL"));
-	SpinCtrlNextChannel->SetValue(_T("1"));
-	FlexGridSizer4->Add(SpinCtrlNextChannel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer3->Add(FlexGridSizer4, 1, wxEXPAND, 5);
-	StaticBoxSizer1->Add(FlexGridSizer3, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer2->Add(StaticBoxSizer1, 1, wxEXPAND, 5);
-	FlexGridSizer12 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_ImportFromController = new wxButton(this, ID_BUTTON4, _("Import From Controller"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-	FlexGridSizer12->Add(Button_ImportFromController, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer2->Add(FlexGridSizer12, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer7 = new wxFlexGridSizer(0, 3, 0, 0);
-	ButtonOk = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer7->Add(ButtonOk, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonCancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer7->Add(ButtonCancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Sizer2->Add(FlexGridSizer7, 1, wxALL|wxALIGN_BOTTOM|wxALIGN_CENTER_HORIZONTAL, 5);
-	Sizer1->Add(Sizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer9 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer9->AddGrowableCol(0);
-	FlexGridSizer9->AddGrowableRow(0);
-	SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
-	SplitterWindow1->SetSashGravity(0.5);
-	Panel11 = new wxPanel(SplitterWindow1, ID_PANEL2, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
-	FlexGridSizer11 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer11->AddGrowableCol(0);
-	FlexGridSizer11->AddGrowableRow(0);
-	Notebook1 = new CustomNotebook(Panel11, ID_NOTEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
-	FlexGridSizer11->Add(Notebook1, 1, wxALL|wxEXPAND, 5);
-	Panel11->SetSizer(FlexGridSizer11);
-	Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-	FlexGridSizer10 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer10->AddGrowableCol(0);
-	FlexGridSizer10->AddGrowableRow(0);
-	Panel1->SetSizer(FlexGridSizer10);
-	SplitterWindow1->SplitHorizontally(Panel11, Panel1);
-	SplitterWindow1->SetSashPosition(30);
-	FlexGridSizer9->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 2);
-	Sizer1->Add(FlexGridSizer9, 1, wxALL|wxEXPAND, 5);
-	SetSizer(Sizer1);
-	Layout();
-	Center();
+    _tools = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxTAB_TRAVERSAL);
+    _tools->SetScrollRate(0, FromDIP(10));
+
+    WidthSpin = new wxSpinCtrl(_tools, ID_SPINCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 1000, 10);
+    HeightSpin = new wxSpinCtrl(_tools, ID_SPINCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 1000, 10);
+    SpinCtrl_Depth = new wxSpinCtrl(_tools, ID_SPINCTRL3, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 100, 1);
+    SpinCtrl_Depth->SetMinSize(WidthSpin->GetBestSize());
+    SpinCtrl_Depth->SetToolTip(_("Use more than one layer for a 3D model. Each layer has its own page."));
+    ModelEditorLayout::ConfirmOnEnter(WidthSpin);
+    ModelEditorLayout::ConfirmOnEnter(HeightSpin);
+    ModelEditorLayout::ConfirmOnEnter(SpinCtrl_Depth);
+    ModelEditorLayout::KeepWhenEmpty(WidthSpin, [this] { return GetActiveGrid()->GetNumberCols(); });
+    ModelEditorLayout::KeepWhenEmpty(HeightSpin, [this] { return GetActiveGrid()->GetNumberRows(); });
+    ModelEditorLayout::KeepWhenEmpty(SpinCtrl_Depth, [this] { return (int)Notebook1->GetPageCount(); });
+
+    auto bitmapButton = [this](wxWindowID id, const wxString& art, const wxString& tip) {
+        auto* button = new wxBitmapButton(_tools, id, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
+        button->SetToolTip(tip);
+        return button;
+    };
+    auto smallButton = [this](wxWindowID id, const wxString& label, const wxString& tip) {
+        auto* button = new wxButton(_tools, id, label, wxDefaultPosition, FromDIP(wxSize(28, -1)));
+        button->SetToolTip(tip);
+        return button;
+    };
+    auto* editSizer = new wxBoxSizer(wxHORIZONTAL);
+    editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_CUT, "wxART_CUT", _("Cut")), 0, wxALIGN_CENTER_VERTICAL);
+    editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_COPY, "wxART_COPY", _("Copy")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
+    editSizer->Add(bitmapButton(ID_BITMAPBUTTON_CUSTOM_PASTE, "wxART_PASTE", _("Paste")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
+    editSizer->Add(new wxStaticText(_tools, wxID_ANY, _("Zoom")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(15));
+    editSizer->Add(smallButton(ID_BUTTON_CustomModelZoomOut, "-", _("Zoom Out")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
+    editSizer->Add(smallButton(ID_BUTTON_CustomModelZoomIn, "+", _("Zoom In")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
+    auto* moreButton = new wxButton(_tools, wxID_ANY, _("More Commands..."));
+    moreButton->SetToolTip(_("Flip, rotate, shift, find and number nodes. The same menu opens with a right-click in the grid."));
+    CheckBox_Show_Duplicates = new wxCheckBox(_tools, ID_CHECKBOX_SHOW_DUPS, _("Highlight duplicate nodes"));
+    auto* importButton = new wxButton(_tools, ID_BUTTON4, _("Import From Twinkly..."));
+    importButton->SetToolTip(_("Finds Twinkly controllers on the network and loads the light positions stored in one."));
+
+    CheckBoxAutoNumber = new wxCheckBox(_tools, ID_CHECKBOX_AUTO_NUMBER, _("Number cells on click"));
+    CheckBoxAutoNumber->SetToolTip(_("Each cell you click gets the next node number."));
+    CheckBoxAutoIncrement = new wxCheckBox(_tools, ID_CHECKBOX_AUTO_INCREMENT, _("Count up after each click"));
+    SpinCtrlNextChannel = new wxSpinCtrl(_tools, ID_SPINCTRL_NEXT_CHANNEL, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 9999999, 1);
+    ModelEditorLayout::ConfirmOnEnter(SpinCtrlNextChannel);
+
+    FilePickerCtrl1 = new ImageFilePickerCtrl(_tools, ID_FILEPICKERCTRL1, wxEmptyString, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
+    CheckBox_ShowImage = new wxCheckBox(_tools, wxID_ANY, _("Show image"));
+    CheckBox_ShowImage->SetValue(bkgrd_active);
+    SliderCustomLightness = new wxSlider(_tools, ID_SLIDER_CUSTOM_LIGHTNESS, 0, 0, 100, wxDefaultPosition, FromDIP(wxSize(110, -1)));
+    StaticTextBkgOffset = new wxStaticText(_tools, wxID_ANY, wxEmptyString);
+    BkgOffsetSizer = new wxBoxSizer(wxHORIZONTAL);
+    BkgOffsetSizer->Add(smallButton(ID_BUTTON_BKG_LEFT, _T("←"), _("Move image left")), 0, wxALIGN_CENTER_VERTICAL);
+    BkgOffsetSizer->Add(smallButton(ID_BUTTON_BKG_UP, _T("↑"), _("Move image up")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(2));
+    BkgOffsetSizer->Add(smallButton(ID_BUTTON_BKG_DOWN, _T("↓"), _("Move image down")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(2));
+    BkgOffsetSizer->Add(smallButton(ID_BUTTON_BKG_RIGHT, _T("→"), _("Move image right")), 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(2));
+    auto* resetButton = new wxButton(_tools, ID_BUTTON_BKG_RESET, _("Reset"));
+    resetButton->SetToolTip(_("Put the image back where it was"));
+    BkgOffsetSizer->Add(resetButton, 0, wxALIGN_CENTER_VERTICAL|wxLEFT, FromDIP(5));
+
+    CheckBox_ShowWiring = new wxCheckBox(_tools, ID_CHECKBOX1, _("Show wiring in the preview"));
+    auto* wiringButton = new wxButton(_tools, ID_BUTTON3, _("Wiring View..."));
+    CheckBox_OutputToLights = new wxCheckBox(_tools, ID_CHECKBOX2, _("Output to lights"));
+    CheckBox_OutputToLights->SetToolTip(_("Lights the node of the selected cell."));
+
+    auto leftAligned = [](wxWindow* window) {
+        auto* sizer = new wxBoxSizer(wxHORIZONTAL);
+        sizer->Add(window);
+        return sizer;
+    };
+    PreferencesLayout layout(_tools);
+    layout.AddHeading(_("Size"));
+    layout.AddRow(_("Width"), WidthSpin);
+    layout.AddRow(_("Height"), HeightSpin);
+    layout.AddRow(_("Depth (layers)"), SpinCtrl_Depth);
+    layout.AddHeading(_("Edit"));
+    layout.AddWide(editSizer);
+    layout.AddWide(leftAligned(moreButton));
+    layout.AddWide(leftAligned(importButton));
+    layout.AddWide(leftAligned(CheckBox_Show_Duplicates));
+    layout.AddHeading(_("Numbering"));
+    layout.AddWide(leftAligned(CheckBoxAutoNumber));
+    layout.AddWide(leftAligned(CheckBoxAutoIncrement));
+    layout.AddRow(_("Next node"), SpinCtrlNextChannel);
+    layout.AddHeading(_("Background Image"));
+    layout.AddWide(FilePickerCtrl1);
+    layout.AddWide(leftAligned(CheckBox_ShowImage));
+    layout.AddRow(_("Fade image"), SliderCustomLightness);
+    layout.AddWide(StaticTextBkgOffset);
+    layout.AddWide(BkgOffsetSizer);
+    layout.AddHeading(_("Wiring and Lights"));
+    layout.AddWide(leftAligned(CheckBox_ShowWiring));
+    layout.AddWide(leftAligned(CheckBox_OutputToLights));
+    layout.AddWide(leftAligned(wiringButton));
+    layout.Finish();
+    const int scrollBar = std::max(0, wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this));
+    _tools->SetMinSize(wxSize(_tools->GetSizer()->GetMinSize().x + scrollBar, FromDIP(200)));
+
+    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE);
+    SplitterWindow1->SetSashGravity(0.5);
+    SplitterWindow1->SetMinSize(FromDIP(wxSize(300, 200)));
+    auto* gridPanel = new wxPanel(SplitterWindow1);
+    Notebook1 = new CustomNotebook(gridPanel, ID_NOTEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
+    auto* gridSizer = new wxBoxSizer(wxVERTICAL);
+    gridSizer->Add(Notebook1, 1, wxEXPAND);
+    gridPanel->SetSizer(gridSizer);
+    auto* previewPanel = new wxPanel(SplitterWindow1);
+    _modelPreview = new ModelPreview(previewPanel, nullptr, true);
+    _modelPreview->Set3D(true);
+    auto* previewSizer = new wxBoxSizer(wxVERTICAL);
+    previewSizer->Add(_modelPreview, 1, wxEXPAND);
+    previewPanel->SetSizer(previewSizer);
+    SplitterWindow1->SplitHorizontally(gridPanel, previewPanel);
+
+    auto* columns = new wxBoxSizer(wxHORIZONTAL);
+    columns->Add(_tools, 0, wxEXPAND);
+    columns->Add(SplitterWindow1, 1, wxEXPAND|wxTOP|wxRIGHT, FromDIP(10));
+    auto* buttons = CreateStdDialogButtonSizer(wxOK|wxCANCEL);
+    ButtonOk = buttons->GetAffirmativeButton();
+    auto* mainSizer = new wxBoxSizer(wxVERTICAL);
+    mainSizer->Add(columns, 1, wxEXPAND);
+    mainSizer->Add(buttons, 0, wxEXPAND|wxALL, FromDIP(10));
+    SetSizer(mainSizer);
+    mainSizer->SetSizeHints(this);
+
+    SetSize(FromDIP(wxSize(950, 760)));
+    wxPoint loc(-1, -1);
+    wxSize sz;
+    LoadWindowPosition("xLightsCustomModelDialogPosition", sz, loc);
+    if (loc.x != -1) {
+        sz.IncTo(GetMinSize());
+        SetPosition(loc);
+        SetSize(sz);
+    }
+    ModelEditorLayout::LimitToScreen(this);
+    if (loc.x == -1) {
+        Center();
+    }
+    Layout();
 
 	Connect(ID_SPINCTRL1, wxEVT_COMMAND_SPINCTRL_UPDATED, (wxObjectEventFunction)&CustomModelDialog::OnWidthSpinChange);
 	Connect(ID_SPINCTRL2, wxEVT_COMMAND_SPINCTRL_UPDATED, (wxObjectEventFunction)&CustomModelDialog::OnHeightSpinChange);
@@ -631,26 +587,28 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
 	Connect(ID_BUTTON_CustomModelZoomOut, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButton_CustomModelZoomOutClick);
 	Connect(ID_FILEPICKERCTRL1, wxEVT_COMMAND_FILEPICKER_CHANGED, (wxObjectEventFunction)&CustomModelDialog::OnFilePickerCtrl1FileChanged);
 	Connect(ID_SLIDER_CUSTOM_LIGHTNESS, wxEVT_COMMAND_SLIDER_UPDATED, (wxObjectEventFunction)&CustomModelDialog::OnSliderCustomLightnessCmdSliderUpdated);
-	Connect(ID_BITMAPBUTTON_CUSTOM_BKGRD, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBitmapButtonCustomBkgrdClick);
 	Connect(ID_CHECKBOX_AUTO_NUMBER, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnCheckBoxAutoNumberClick);
 	Connect(ID_CHECKBOX_AUTO_INCREMENT, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnCheckBoxAutoIncrementClick);
 	Connect(ID_SPINCTRL_NEXT_CHANNEL, wxEVT_COMMAND_SPINCTRL_UPDATED, (wxObjectEventFunction)&CustomModelDialog::OnSpinCtrlNextChannelChange);
 	Connect(ID_BUTTON4, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButton_ImportFromControllerClick);
-	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButtonOkClick);
-	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButtonCancelClick);
+	Connect(wxID_OK, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButtonOkClick);
+	Connect(wxID_CANCEL, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnButtonCancelClick);
 	Connect(ID_NOTEBOOK1, wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, (wxObjectEventFunction)&CustomModelDialog::OnNotebook1PageChanged);
 	Connect(ID_BUTTON_BKG_LEFT, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBtnBkgLeft);
 	Connect(ID_BUTTON_BKG_RIGHT, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBtnBkgRight);
 	Connect(ID_BUTTON_BKG_UP, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBtnBkgUp);
 	Connect(ID_BUTTON_BKG_DOWN, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBtnBkgDown);
 	Connect(ID_BUTTON_BKG_RESET, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&CustomModelDialog::OnBtnBkgReset);
-	//*)
+    CheckBox_ShowImage->Bind(wxEVT_CHECKBOX, &CustomModelDialog::OnCheckBox_ShowImageClick, this);
+    moreButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        ShowGridMenu(std::max(0, GetActiveGrid()->GetGridCursorRow()), std::max(0, GetActiveGrid()->GetGridCursorCol()));
+    });
 
+    UpdateBkgOffsetLabel();
     UpdateBkgOffsetVisibility();
+    EnableNumberingOptions();
 
     name = "";
-
-    SetEscapeId(ButtonCancel->GetId());
 
     auto* config = GetXLightsConfig();
     int sashPos = config->Read("xLightsCustomDialogSash", 30);
@@ -658,15 +616,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     if (sashPos > 95) sashPos = 95;
 
     SplitterWindow1->SetSashPosition((SplitterWindow1->GetSize().GetHeight() * (100 - sashPos)) / 100);
-    SplitterWindow1->SetMinimumPaneSize(5);
-
-    _modelPreview = new ModelPreview(Panel1, nullptr, true);
-    _modelPreview->Set3D(true);
-    FlexGridSizer10->Add(_modelPreview, 1, wxALL | wxEXPAND, 0);
-    FlexGridSizer10->Fit(Panel1);
-    FlexGridSizer10->SetSizeHints(Panel1);
-
-    Layout();
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(5));
 
     ValidateWindow();
 
@@ -679,8 +629,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
 
 CustomModelDialog::~CustomModelDialog()
 {
-	//(*Destroy(CustomModelDialog)
-	//*)
+    SaveWindowPosition("xLightsCustomModelDialogPosition", this);
 
     auto* config = GetXLightsConfig();
     int sashPos = ((SplitterWindow1->GetSize().GetHeight() - SplitterWindow1->GetSashPosition()) * 100) / SplitterWindow1->GetSize().GetHeight();
@@ -735,6 +684,7 @@ void CustomModelDialog::Setup(CustomModel* m)
     _model = m;
     _modelPreview->SetModel(m, CheckBox_ShowWiring->IsChecked(), true);
     name = m->GetName();
+    SetTitle(wxString::Format(_("Custom Model - %s"), name));
     background_image = m->GetCustomBackground();
     FilePickerCtrl1->SetFileName(wxFileName(background_image));
     lightness = m->GetCustomLightness();
@@ -796,7 +746,6 @@ void CustomModelDialog::Setup(CustomModel* m)
     e.SetSelection(0);
     OnNotebook1PageChanged(e);
 
-    Sizer1->Layout();
     Layout();
 
     // This does not stop the user entering the illegal characters
@@ -908,6 +857,7 @@ void CustomModelDialog::Save(CustomModel *m) {
 
 void CustomModelDialog::OnWidthSpinChange(wxSpinEvent& event)
 {
+    if (WidthSpin->GetValue() == GetActiveGrid()->GetNumberCols()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
@@ -915,6 +865,7 @@ void CustomModelDialog::OnWidthSpinChange(wxSpinEvent& event)
 
 void CustomModelDialog::OnHeightSpinChange(wxSpinEvent& event)
 {
+    if (HeightSpin->GetValue() == GetActiveGrid()->GetNumberRows()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
@@ -922,6 +873,7 @@ void CustomModelDialog::OnHeightSpinChange(wxSpinEvent& event)
 
 void CustomModelDialog::OnSpinCtrl_DepthChange(wxSpinEvent& event)
 {
+    if (SpinCtrl_Depth->GetValue() == (int)Notebook1->GetPageCount()) return;
     _changed = true;
     ResizeCustomGrid();
     UpdatePreview();
@@ -1013,7 +965,6 @@ void CustomModelDialog::OnGridCustomCellSelected(wxGridEvent& event)
 
 void CustomModelDialog::OnBitmapButtonCustomCutClick(wxCommandEvent& event)
 {
-    _changed = true;
     CutOrCopyToClipboard(true);
     UpdatePreview();
 }
@@ -1063,6 +1014,8 @@ void CustomModelDialog::UpdateGridColours()
 }
 
 void CustomModelDialog::CutOrCopyToClipboard(bool IsCut) {
+
+    if (IsCut) _changed = true;
 
     wxString copy_data;
 
@@ -1217,22 +1170,18 @@ void CustomModelDialog::UpdateBackground()
 
 void CustomModelDialog::UpdateBkgOffsetLabel()
 {
-    StaticTextBkgOffset->SetLabel(wxString::Format(_("Horiz: %.2f"), _bkg_offset_x));
-    StaticTextBkgVert->SetLabel(wxString::Format(_("Vert:  %.2f"), _bkg_offset_y));
+    StaticTextBkgOffset->SetLabel(wxString::Format(_("Image offset: %.2f, %.2f cells"), _bkg_offset_x, _bkg_offset_y));
 }
 
 void CustomModelDialog::UpdateBkgOffsetVisibility()
 {
-    bool show = (bkg_image != nullptr);
-    StaticTextBkgLabel->Show(show);
-    BtnBkgLeft->Show(show);
-    BtnBkgUp->Show(show);
-    BtnBkgDown->Show(show);
-    BtnBkgRight->Show(show);
+    const bool show = (bkg_image != nullptr);
+    CheckBox_ShowImage->Enable(show);
+    SliderCustomLightness->Enable(show);
     StaticTextBkgOffset->Show(show);
-    StaticTextBkgVert->Show(show);
-    BtnBkgReset->Show(show);
-    Layout();
+    BkgOffsetSizer->ShowItems(show);
+    _tools->Layout();
+    _tools->FitInside();
 }
 
 void CustomModelDialog::ApplyBkgOffsetDelta(float dx, float dy)
@@ -1259,24 +1208,31 @@ void CustomModelDialog::OnBtnBkgReset(wxCommandEvent& event)
     GetActiveGrid()->Refresh();
 }
 
-void CustomModelDialog::OnBitmapButtonCustomBkgrdClick(wxCommandEvent& event)
+void CustomModelDialog::OnCheckBox_ShowImageClick(wxCommandEvent& event)
 {
-    _changed = true;
-    bkgrd_active = !bkgrd_active;
-    GetActiveGrid()->Refresh();
+    bkgrd_active = CheckBox_ShowImage->GetValue();
     UpdateBackground();
+    GetActiveGrid()->Refresh();
 }
 
 void CustomModelDialog::OnSliderCustomLightnessCmdSliderUpdated(wxScrollEvent& event)
 {
+    _changed = true;
     lightness = SliderCustomLightness->GetValue();
     UpdateBackground();
     Refresh();
 }
 
+void CustomModelDialog::EnableNumberingOptions()
+{
+    CheckBoxAutoIncrement->Enable(autonumber);
+    SpinCtrlNextChannel->Enable(autonumber);
+}
+
 void CustomModelDialog::OnCheckBoxAutoNumberClick(wxCommandEvent& event)
 {
     autonumber = CheckBoxAutoNumber->GetValue();
+    EnableNumberingOptions();
 }
 
 void CustomModelDialog::OnCheckBoxAutoIncrementClick(wxCommandEvent& event)
@@ -1329,10 +1285,24 @@ void CustomModelDialog::OnCheckBox_RearViewClick(wxCommandEvent& event)
     ValidateWindow();
 }
 
+void CustomModelDialog::ConfirmTyping()
+{
+    // A cell or a size box that still has the focus has not reported its new number yet. It would do so when
+    // the window closes, and change the model after it has been put back.
+    GetActiveGrid()->DisableCellEditControl();
+    ModelEditorLayout::ConfirmNumber(WidthSpin);
+    ModelEditorLayout::ConfirmNumber(HeightSpin);
+    ModelEditorLayout::ConfirmNumber(SpinCtrl_Depth);
+}
+
 void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 {
+    ConfirmTyping();
     if (_changed) {
-        if (wxMessageBox("Are you sure you want to discard your current custom model changes?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
+        wxMessageDialog prompt(this, _("Your changes to the custom model will be lost."),
+                               _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Editing"));
+        if (prompt.ShowModal() != wxID_OK) {
             return;
         }
     }
@@ -1348,6 +1318,8 @@ void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 
 void CustomModelDialog::OnButtonOkClick(wxCommandEvent& event)
 {
+    ConfirmTyping();
+
     UpdatePreview(_saveWidth, _saveHeight, _saveDepth, _saveModelData);
     _model->GetModelScreenLocation().SetWorldPosition(_saveWorldPos);
     _model->GetModelScreenLocation().SetScaleMatrix(_saveScale);
@@ -1367,7 +1339,7 @@ void CustomModelDialog::OnButtonWiringClick(wxCommandEvent& event)
     }
     else
     {
-        wxMessageBox("Wiring view cannot be displayed for 3D models.");
+        wxMessageBox(_("The wiring view can only show a model with one layer."), _("Wiring View"), wxOK | wxICON_INFORMATION, this);
     }
 }
 
@@ -2373,8 +2345,10 @@ void CustomModelDialog::UpdateHighlight(int r, int c)
 
 void CustomModelDialog::OnGridPopup(wxCommandEvent& event)
 {
-    _changed = true;
     int id = event.GetId();
+    if (id != CUSTOMMODELDLGMNU_COPY && id != CUSTOMMODELDLGMNU_FIND && id != CUSTOMMODELDLGMNU_FINDLAST) {
+        _changed = true;
+    }
     if (id == CUSTOMMODELDLGMNU_CUT) {
         CutOrCopyToClipboard(true);
     } else if (id == CUSTOMMODELDLGMNU_COPY) {
@@ -2856,7 +2830,6 @@ void CustomModelDialog::OnGridPopupLabel(wxCommandEvent& event)
 void CustomModelDialog::OnCut(wxCommandEvent& event)
 {
     UpdateHighlight(-1, -1);
-    _changed = true;
     CutOrCopyToClipboard(true);
     UpdatePreview();
 }
@@ -2871,6 +2844,8 @@ void CustomModelDialog::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event
 {
     _changed = true;
     background_image = FilePickerCtrl1->GetFileName().GetFullPath();
+    wxImage* const oldImage = bkg_image;
+    bkg_image = nullptr;
     if (background_image != "") {
         ObtainAccessToURL(background_image);
         if (FileExists(background_image)) {
@@ -2879,15 +2854,14 @@ void CustomModelDialog::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event
                 delete bkg_image;
                 bkg_image = nullptr;
             }
-        } else {
-            bkg_image = nullptr;
         }
-        for (auto r : _renderers) {
-            r->SetImage(bkg_image);
-        }
-        UpdateBackground();
-        GetActiveGrid()->Refresh();
     }
+    for (auto r : _renderers) {
+        r->SetImage(bkg_image);
+    }
+    delete oldImage;
+    UpdateBackground();
+    GetActiveGrid()->Refresh();
     UpdateBkgOffsetVisibility();
 }
 
@@ -2914,7 +2888,7 @@ void CustomModelDialog::OnGridLabelRightClick(wxGridEvent& event)
         {
             mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMCOLUMN, "Create SubModel From Column");
             mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMCOLUMN, "Create Minimal SubModel From Column");
-            mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMALLCOLUMNS, "Create SubModel From AllColumns");
+            mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMALLCOLUMNS, "Create SubModel From All Columns");
             mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMALLCOLUMNS, "Create Minimal SubModel From All Columns");
             _selCol = selCol;
         }
@@ -2926,8 +2900,13 @@ void CustomModelDialog::OnGridLabelRightClick(wxGridEvent& event)
 
 void CustomModelDialog::OnGridCustomCellRightClick(wxGridEvent& event)
 {
-    _selRow = event.GetRow();
-    _selCol = event.GetCol();
+    ShowGridMenu(event.GetRow(), event.GetCol());
+}
+
+void CustomModelDialog::ShowGridMenu(int row, int col)
+{
+    _selRow = row;
+    _selCol = col;
 
     UpdateHighlight(_selRow, _selCol);
 
@@ -2955,7 +2934,7 @@ void CustomModelDialog::OnGridCustomCellRightClick(wxGridEvent& event)
     mnu.AppendSeparator();
     mnu.Append(CUSTOMMODELDLGMNU_DELETE, "Clear Cells");
     mnu.AppendSeparator();
-    mnu.Append(CUSTOMMODELDLGMNU_FIND, "Find Node");
+    mnu.Append(CUSTOMMODELDLGMNU_FIND, "Find Node...");
     mnu.Append(CUSTOMMODELDLGMNU_FINDLAST, "Find Last Node");
     mnu.AppendSeparator();
 
@@ -2967,8 +2946,8 @@ void CustomModelDialog::OnGridCustomCellRightClick(wxGridEvent& event)
     if (GetActiveGrid()->GetSelectionBlockBottomRight().Count() > 0) {
         mnu.Append(CUSTOMMODELDLGMNU_FLIPVSELECTED, "Vertical Flip Selected");
     }
-    mnu.Append(CUSTOMMODELDLGMNU_ROTATE90, "Rotate 90");
-    mnu.Append(CUSTOMMODELDLGMNU_ROTATE, "Rotate x");
+    mnu.Append(CUSTOMMODELDLGMNU_ROTATE90, "Rotate 90 Degrees");
+    mnu.Append(CUSTOMMODELDLGMNU_ROTATE, "Rotate by Angle...");
     mnu.Append(CUSTOMMODELDLGMNU_REVERSE, "Reverse");
     mnu.Append(CUSTOMMODELDLGMNU_SHIFT, "Shift");
     if (GetActiveGrid()->GetSelectionBlockBottomRight().Count() > 0) {
@@ -2985,10 +2964,10 @@ void CustomModelDialog::OnGridCustomCellRightClick(wxGridEvent& event)
     if (SpinCtrl_Depth->GetValue() > 1)
     {
         mnu.AppendSeparator();
-        mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMLAYER, "Create Submodel From Layer");
-        mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMLAYER, "Create Minimal Submodel From Layer");
-        mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMALLLAYERS, "Create Submodel From All Layers");
-        mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMALLLAYERS, "Create Minimal Submodel From All Layers");
+        mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMLAYER, "Create SubModel From Layer");
+        mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMLAYER, "Create Minimal SubModel From Layer");
+        mnu.Append(CUSTOMMODELDLGMNU_CREATESUBMODELFROMALLLAYERS, "Create SubModel From All Layers");
+        mnu.Append(CUSTOMMODELDLGMNU_CREATEMINIMALSUBMODELFROMALLLAYERS, "Create Minimal SubModel From All Layers");
     }
 
     if (selectedCellWithValue)
@@ -3016,7 +2995,7 @@ void CustomModelDialog::OnGridCustomCellRightClick(wxGridEvent& event)
         wxMenu* horz = new wxMenu();
         horz->Append(CUSTOMMODELDLGMNU_WIREHORIZONTALLEFT, "Left -> Right");
         horz->Append(CUSTOMMODELDLGMNU_WIREHORIZONTALRIGHT, "Right -> Left");
-        sub->AppendSubMenu(horz, "Horizontial");
+        sub->AppendSubMenu(horz, "Horizontal");
         wxMenu* vert = new wxMenu();
         vert->Append(CUSTOMMODELDLGMNU_WIREVERTICALTOP, "Top -> Bottom");
         vert->Append(CUSTOMMODELDLGMNU_WIREVERTICALBOTTOM, "Bottom -> Top");
@@ -3043,9 +3022,9 @@ void CustomModelDialog::AddPage()
 
     if (_grids.size() == 0)
     {
-        grid->SetColLabelSize(20);
-        grid->SetRowLabelSize(30);
-        grid->SetDefaultColSize(30, true);
+        grid->SetColLabelSize(FromDIP(20));
+        grid->SetRowLabelSize(FromDIP(30));
+        grid->SetDefaultColSize(FromDIP(30), true);
         grid->SetDefaultCellFont(grid->GetFont());
     }
     else
@@ -3123,6 +3102,7 @@ void CustomModelDialog::PushPull(bool forward, bool stayOnLayer)
     target = GetLayerGrid(targetLayer);
     if (target->GetCellValue(row, col) != "") return;
 
+    _changed = true;
     target->SetCellValue(row, col, current->GetCellValue(row, col));
     current->SetCellValue(row, col, "");
 
@@ -3190,9 +3170,10 @@ void CustomModelDialog::OnNotebook1PageChanged(wxNotebookEvent& event)
     CopyPasteGrid* next = nullptr;
     if (!last) next = _grids[Notebook1->GetSelection() + 1];
 
-    wxColor priorc = wxColor(255, 200, 200);
-    wxColor nextc = wxColor(200, 200, 255);
-    wxColor priornextc = wxColor(200, 255, 200);
+    const bool dark = IsDarkMode();
+    wxColor priorc = dark ? wxColor(115, 45, 45) : wxColor(255, 200, 200);
+    wxColor nextc = dark ? wxColor(50, 50, 130) : wxColor(200, 200, 255);
+    wxColor priornextc = dark ? wxColor(35, 95, 35) : wxColor(200, 255, 200);
     wxColor defaultColour = wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX);
 
     // Prevent firing if no grids created yet (aka still in setup())
@@ -3491,7 +3472,7 @@ void CustomModelDialog::OnButton_ImportFromControllerClick(wxCommandEvent& event
               });
 
 #ifndef TEST_TWINKLY_FORMAT
-    wxSingleChoiceDialog dlg(this, "Select controller to load from", "Download from controller", choices);
+    wxSingleChoiceDialog dlg(this, _("Choose the Twinkly controller to load the light positions from."), _("Import From Twinkly"), choices);
 
     if (dlg.ShowModal() == wxID_OK) {
         ControllerEthernet* downloadFrom = nullptr;
@@ -3520,6 +3501,7 @@ void CustomModelDialog::OnButton_ImportFromControllerClick(wxCommandEvent& event
                 , modelData, is3D);
 
             if (modelData.size() > 0) {
+                _changed = true;
                 // set the z size to 1
                 SpinCtrl_Depth->SetValue(1);
 
@@ -3664,7 +3646,7 @@ void CustomModelDialog::DrawDupNodes()
                 }
                 wxPoint npt{ x, y };
                 _dup_pts.emplace_back(npt, grid->GetCellBackgroundColour(y, x));
-                grid->SetCellBackgroundColour(y, x, *wxYELLOW);
+                grid->SetCellBackgroundColour(y, x, IsDarkMode() ? wxColour(125, 105, 0) : *wxYELLOW);
             }
         }
     }
@@ -3749,6 +3731,7 @@ void CustomModelDialog::OnUndoGrid(wxCommandEvent& event) {
                     long v;
                     if (s.ToCLong(&v) == true) {
                         if (next_channel ==v ) {
+                            _changed = true;
                             GetActiveGrid()->SetCellValue(r, c, "");
                             GetActiveGrid()->SetGridCursor(r, c);
                         }

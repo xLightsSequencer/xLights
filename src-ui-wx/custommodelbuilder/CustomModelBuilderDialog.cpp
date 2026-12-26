@@ -41,6 +41,7 @@
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
+#include "model/ModelEditorLayout.h"
 #include "models/Model.h"
 #include "models/CustomModel.h"
 #include "models/OutputModelManager.h"
@@ -74,7 +75,7 @@ const char* SETTING_BRIGHTNESS = "CustomModelBuilder_Brightness";
 
 CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputManager* outputManager,
                                                      const std::string& initialCameraSymbolicLink) :
-    wxDialog(parent, wxID_ANY, _("Custom Model Builder"), wxDefaultPosition, wxSize(1100, 750),
+    wxDialog(parent, wxID_ANY, _("Map a Model With a Camera"), wxDefaultPosition, wxDefaultSize,
              wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
     _frame(parent),
     _outputManager(outputManager),
@@ -83,91 +84,110 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
 {
     _epochMs = wxGetUTCTimeMillis().GetValue();
 
+    const int margin = FromDIP(10);
+    const int gap = FromDIP(6);
     auto* top = new wxBoxSizer(wxVERTICAL);
 
-    // top row: camera + model + brightness
-    auto* config = new wxFlexGridSizer(0, 4, 5, 8);
+    auto* config = new wxFlexGridSizer(0, 2, FromDIP(5), FromDIP(10));
     config->AddGrowableCol(1, 1);
-    config->AddGrowableCol(3, 1);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Camera:")), 0, wxALIGN_CENTER_VERTICAL);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Camera")), 0, wxALIGN_CENTER_VERTICAL);
     _labelCamera = new wxStaticText(this, wxID_ANY, wxEmptyString);
     config->Add(_labelCamera, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Model:")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 12);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Model")), 0, wxALIGN_CENTER_VERTICAL);
+    auto* modelRow = new wxBoxSizer(wxHORIZONTAL);
     _choiceModel = new wxChoice(this, wxID_ANY);
-    config->Add(_choiceModel, 0, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
+    _choiceModel->SetMinSize(FromDIP(wxSize(260, -1)));
+    modelRow->Add(_choiceModel, 0, wxALIGN_CENTER_VERTICAL);
+    _labelModelInfo = new wxStaticText(this, wxID_ANY, _("Select a model."), wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
+    modelRow->Add(_labelModelInfo, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, margin);
+    config->Add(modelRow, 1, wxEXPAND);
 
-    config->Add(new wxStaticText(this, wxID_ANY, _("Brightness:")), 0, wxALIGN_CENTER_VERTICAL);
+    config->Add(new wxStaticText(this, wxID_ANY, _("Brightness")), 0, wxALIGN_CENTER_VERTICAL);
     auto* brightRow = new wxBoxSizer(wxHORIZONTAL);
     _sliderBrightness = new wxSlider(this, wxID_ANY, 200, 1, 255);
-    _sliderBrightness->SetToolTip(_("Output intensity used when lighting nodes. If detection misses nodes, try raising this; if the camera image blooms/washes out, lower it."));
+    _sliderBrightness->SetToolTip(_("How bright the nodes are lit. Raise it if nodes are missed, lower it if the lights look washed out in the picture."));
     brightRow->Add(_sliderBrightness, 1, wxALIGN_CENTER_VERTICAL);
     _labelBrightness = new wxStaticText(this, wxID_ANY, "200");
-    brightRow->Add(_labelBrightness, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
-    _buttonAutoBrightness = new wxButton(this, wxID_ANY, _("Auto"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    brightRow->Add(_labelBrightness, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
+    _buttonAutoBrightness = new wxButton(this, wxID_ANY, _("Set Automatically"));
     _buttonAutoBrightness->SetToolTip(_("Lights node 1 at increasing levels and picks the lowest brightness the camera can reliably see, plus a safety margin."));
-    brightRow->Add(_buttonAutoBrightness, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
-    _labelModelInfo = new wxStaticText(this, wxID_ANY, _("Select a model."));
-    brightRow->Add(_labelModelInfo, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, 12);
+    brightRow->Add(_buttonAutoBrightness, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, gap);
     config->Add(brightRow, 1, wxEXPAND);
 
-    top->Add(config, 0, wxEXPAND | wxALL, 8);
+    top->Add(config, 0, wxEXPAND | wxALL, margin);
 
     // middle: live preview + node list
     auto* middle = new wxBoxSizer(wxHORIZONTAL);
 
+    auto* left = new wxBoxSizer(wxVERTICAL);
     _preview = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxFULL_REPAINT_ON_RESIZE);
     _preview->SetBackgroundStyle(wxBG_STYLE_PAINT);
-    _preview->SetMinSize(wxSize(640, 400));
-    _preview->SetToolTip(_("Scroll wheel: zoom. Middle/right drag: pan while zoomed. Left click: place the target node. Drag a dot to fix it."));
-    middle->Add(_preview, 3, wxEXPAND | wxRIGHT, 6);
+    _preview->SetMinSize(FromDIP(wxSize(400, 220)));
+    left->Add(_preview, 1, wxEXPAND);
+    left->Add(ModelEditorLayout::NewHelpText(this, _("Drag a dot to move it, or click to place the node selected in the list. Scroll to zoom, right-drag to move the view."), 400), 0, wxTOP, FromDIP(3));
+    middle->Add(left, 3, wxEXPAND | wxRIGHT, margin);
 
     auto* right = new wxBoxSizer(wxVERTICAL);
-    _listNodes = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxSize(260, -1),
+    _listNodes = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                 wxLC_REPORT);
-    _listNodes->AppendColumn(_("Node"), wxLIST_FORMAT_RIGHT, 55);
-    _listNodes->AppendColumn(_("Status"), wxLIST_FORMAT_LEFT, 90);
-    _listNodes->AppendColumn(_("X"), wxLIST_FORMAT_RIGHT, 50);
-    _listNodes->AppendColumn(_("Y"), wxLIST_FORMAT_RIGHT, 50);
-    right->Add(_listNodes, 1, wxEXPAND | wxBOTTOM, 5);
+    _listNodes->SetMinSize(FromDIP(wxSize(270, 100)));
+    _listNodes->AppendColumn(_("Node"), wxLIST_FORMAT_RIGHT, FromDIP(55));
+    _listNodes->AppendColumn(_("Status"), wxLIST_FORMAT_LEFT, FromDIP(90));
+    _listNodes->AppendColumn(_("X"), wxLIST_FORMAT_RIGHT, FromDIP(50));
+    _listNodes->AppendColumn(_("Y"), wxLIST_FORMAT_RIGHT, FromDIP(50));
+    right->Add(_listNodes, 1, wxEXPAND | wxBOTTOM, gap);
 
-    _buttonRetrySelected = new wxButton(this, wxID_ANY, _("Retry Selected Nodes"));
-    _buttonRetrySelected->SetToolTip(_("Re-lights the selected node(s) and re-detects them live. Ctrl/Shift-click the list to select several."));
-    right->Add(_buttonRetrySelected, 0, wxEXPAND | wxBOTTOM, 4);
     _buttonRetryMissing = new wxButton(this, wxID_ANY, _("Retry All Missing"));
-    right->Add(_buttonRetryMissing, 0, wxEXPAND | wxBOTTOM, 4);
+    _buttonRetryMissing->SetToolTip(_("Lights every node that was not found once more and looks for it again."));
+    right->Add(_buttonRetryMissing, 0, wxEXPAND | wxBOTTOM, gap);
+    _buttonRetrySelected = new wxButton(this, wxID_ANY, _("Retry Selected Nodes"));
+    _buttonRetrySelected->SetToolTip(_("Lights the nodes selected in the list and looks for them again. Ctrl/Shift-click the list to select several."));
+    right->Add(_buttonRetrySelected, 0, wxEXPAND | wxBOTTOM, gap);
     _buttonGuessMissing = new wxButton(this, wxID_ANY, _("Guess Missing"));
-    _buttonGuessMissing->SetToolTip(_("Interpolates a position for each still-missing node from its nearest found neighbours on the string."));
+    _buttonGuessMissing->SetToolTip(_("Places each missing node between its nearest found neighbours on the string."));
     right->Add(_buttonGuessMissing, 0, wxEXPAND);
 
     middle->Add(right, 1, wxEXPAND);
-    top->Add(middle, 1, wxEXPAND | wxLEFT | wxRIGHT, 8);
+    top->Add(middle, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
 
-    // bottom: scan controls + progress
-    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    auto* scan = new wxBoxSizer(wxHORIZONTAL);
     _buttonLightAll = new wxToggleButton(this, wxID_ANY, _("Light All (aim camera)"));
     _buttonLightAll->SetToolTip(_("Turns every node on so you can aim and frame the camera before mapping."));
-    bottom->Add(_buttonLightAll, 0, wxRIGHT, 8);
+    scan->Add(_buttonLightAll, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    _buttonStart = new wxButton(this, wxID_ANY, _("Start Mapping"));
+    scan->Add(_buttonStart, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    _buttonPause = new wxToggleButton(this, wxID_ANY, _("Pause"));
+    scan->Add(_buttonPause, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    _buttonStopScan = new wxButton(this, wxID_ANY, _("Stop"));
+    scan->Add(_buttonStopScan, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
     _buttonClear = new wxButton(this, wxID_ANY, _("Clear Mapping"));
     _buttonClear->SetToolTip(_("Throws away every mapped position so you can start over - do this after moving the camera, as old positions no longer line up."));
-    bottom->Add(_buttonClear, 0, wxRIGHT, 8);
-    _buttonStart = new wxButton(this, wxID_ANY, _("Start Mapping"));
-    bottom->Add(_buttonStart, 0, wxRIGHT, 4);
-    _buttonPause = new wxToggleButton(this, wxID_ANY, _("Pause"));
-    bottom->Add(_buttonPause, 0, wxRIGHT, 4);
-    _buttonStopScan = new wxButton(this, wxID_ANY, _("Stop"));
-    bottom->Add(_buttonStopScan, 0, wxRIGHT, 12);
+    scan->Add(_buttonClear, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
     _gauge = new wxGauge(this, wxID_ANY, 100);
-    bottom->Add(_gauge, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
-    _buttonFinish = new wxButton(this, wxID_ANY, _("Finish..."));
-    bottom->Add(_buttonFinish, 0);
-    top->Add(bottom, 0, wxEXPAND | wxALL, 8);
+    _gauge->SetMinSize(FromDIP(wxSize(60, -1)));
+    scan->Add(_gauge, 1, wxALIGN_CENTER_VERTICAL);
+    top->Add(scan, 0, wxEXPAND | wxALL, margin);
 
-    _labelStatus = new wxStaticText(this, wxID_ANY, _("Pick a model, aim the camera at the prop, then Start Mapping. Click the video to place a node by hand, drag any dot to fix it, and scroll to zoom in for pixel-level checks."));
-    top->Add(_labelStatus, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 8);
+    // room for two lines, so that a longer message does not move the picture
+    _labelStatus = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    _labelStatus->SetMinSize(wxSize(-1, 2 * GetCharHeight() + FromDIP(4)));
+    top->Add(_labelStatus, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
+
+    auto* buttons = new wxStdDialogButtonSizer();
+    _buttonFinish = new wxButton(this, wxID_ANY, _("Finish..."));
+    buttons->SetAffirmativeButton(_buttonFinish);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL, _("Close")));
+    buttons->Realize();
+    _buttonFinish->SetDefault();
+    top->Add(buttons, 0, wxEXPAND | wxALL, margin);
 
     SetSizer(top);
+    top->SetSizeHints(this);
+    SetSize(FromDIP(wxSize(1000, 750)));
+    ModelEditorLayout::LimitToScreen(this);
+    SetStatus(_("Pick a model, aim the camera at the prop, then press Start Mapping.").ToStdString());
 
     Bind(wxEVT_TIMER, &CustomModelBuilderDialog::OnTimer, this);
     _preview->Bind(wxEVT_PAINT, &CustomModelBuilderDialog::OnPaintPreview, this);
@@ -190,7 +210,12 @@ CustomModelBuilderDialog::CustomModelBuilderDialog(xLightsFrame* parent, OutputM
     _buttonGuessMissing->Bind(wxEVT_BUTTON, &CustomModelBuilderDialog::OnButtonGuessMissing, this);
     _buttonClear->Bind(wxEVT_BUTTON, &CustomModelBuilderDialog::OnButtonClear, this);
     _buttonFinish->Bind(wxEVT_BUTTON, &CustomModelBuilderDialog::OnButtonFinish, this);
-    Bind(wxEVT_CLOSE_WINDOW, &CustomModelBuilderDialog::OnClose, this);
+    // The close box presses this button as well.
+    Bind(wxEVT_BUTTON, &CustomModelBuilderDialog::OnButtonClose, this, wxID_CANCEL);
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        WrapStatus();
+        event.Skip();
+    });
 
     // Windows delivers WM_MOUSEWHEEL to the focused control, which is rarely
     // the preview panel - catch the wheel on every control (and the dialog)
@@ -224,8 +249,6 @@ CustomModelBuilderDialog::~CustomModelBuilderDialog()
     }
 }
 
-// idempotent - runs on close-box, on Finish (EndModal skips wxEVT_CLOSE_WINDOW)
-// via the destructor, and before that from OnClose
 void CustomModelBuilderDialog::Cleanup()
 {
     _timer.Stop();
@@ -1016,6 +1039,7 @@ wxPoint CustomModelBuilderDialog::CameraToPanel(const wxPoint& p) const
 int CustomModelBuilderDialog::FindNodeNear(const wxPoint& panelPt, int tolerancePx) const
 {
     int best = -1;
+    tolerancePx = _preview->FromDIP(tolerancePx);
     long bestDist = tolerancePx * tolerancePx + 1;
     for (size_t i = 0; i < _nodes.size(); ++i) {
         if (_nodes[i].pos.x < 0) continue;
@@ -1054,7 +1078,7 @@ void CustomModelBuilderDialog::OnPaintPreview(wxPaintEvent& /*event*/)
     wxSize ps = _preview->GetClientSize();
     if (_lastFrame.empty() || _frameWidth <= 0 || _frameHeight <= 0) {
         dc.SetTextForeground(*wxWHITE);
-        dc.DrawText(_("No camera image"), 10, 10);
+        dc.DrawText(_("No camera image"), FromDIP(10), FromDIP(10));
         return;
     }
 
@@ -1113,27 +1137,27 @@ void CustomModelBuilderDialog::OnPaintPreview(wxPaintEvent& /*event*/)
         }
         dc.SetBrush(wxBrush(colour));
         dc.SetPen(*wxBLACK_PEN);
-        dc.DrawCircle(sp, 4);
+        dc.DrawCircle(sp, FromDIP(4));
         if (selected[i]) {
             dc.SetBrush(*wxTRANSPARENT_BRUSH);
-            dc.SetPen(wxPen(*wxWHITE, 2));
-            dc.DrawCircle(sp, 8);
+            dc.SetPen(wxPen(*wxWHITE, FromDIP(2)));
+            dc.DrawCircle(sp, FromDIP(8));
         }
         dc.SetTextForeground(colour);
-        dc.DrawText(wxString::Format("%u", (unsigned)i + 1), sp.x + 6, sp.y - 6);
+        dc.DrawText(wxString::Format("%u", (unsigned)i + 1), sp.x + FromDIP(6), sp.y - FromDIP(6));
     }
 
     // currently-lit node marker while scanning
     if (_state == ScanState::Settle && _queuePos < _queue.size()) {
         dc.SetTextForeground(*wxYELLOW);
         dc.SetFont(wxFont(11, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
-        dc.DrawText(wxString::Format(_("Lighting node %u"), (unsigned)_queue[_queuePos] + 1), 10, 10);
+        dc.DrawText(wxString::Format(_("Lighting node %u"), (unsigned)_queue[_queuePos] + 1), FromDIP(10), FromDIP(10));
     }
 
     if (_zoom > 1.0) {
         dc.SetTextForeground(*wxWHITE);
         dc.SetFont(wxFont(9, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
-        dc.DrawText(wxString::Format("%.1fx", _zoom), ps.x - 45, 8);
+        dc.DrawText(wxString::Format("%.1fx", _zoom), ps.x - FromDIP(45), FromDIP(8));
     }
 }
 
@@ -1314,6 +1338,11 @@ void CustomModelBuilderDialog::OnButtonStart(wxCommandEvent& /*event*/)
 {
     Model* m = GetSelectedModel();
     if (m == nullptr) return;
+    if (HaveMapping() &&
+        wxMessageBox(_("Map every node again? This replaces the positions you have now."),
+                     _("Start Mapping"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
+        return;
+    }
     uint32_t count = (uint32_t)m->GetNodeCount();
     _nodes.assign(count, NodeInfo());
     RefreshNodeList();
@@ -1404,7 +1433,7 @@ void CustomModelBuilderDialog::OnButtonFinish(wxCommandEvent& /*event*/)
         wxMessageDialog prompt(this,
             wxString::Format(_("%d of %u nodes mapped into a %dx%d grid.\n\nUpdate the model '%s' with this layout, or save it as a new .xmodel file?"),
                              placed, (unsigned)_nodes.size(), (int)grid[0].size(), (int)grid.size(), _model->GetName()),
-            _("Custom Model Builder"), wxYES_NO | wxCANCEL | wxICON_QUESTION);
+            _("Finish Mapping"), wxYES_NO | wxCANCEL | wxICON_QUESTION);
         prompt.SetYesNoCancelLabels(wxString::Format(_("Update '%s'"), _model->GetName()), _("Save as .xmodel..."), _("Cancel"));
         int answer = prompt.ShowModal();
         if (answer == wxID_YES) {
@@ -1424,7 +1453,7 @@ void CustomModelBuilderDialog::OnButtonFinish(wxCommandEvent& /*event*/)
     wxMessageDialog prompt(this,
         wxString::Format(_("%d of %u nodes mapped into a %dx%d grid.\n\nThe selected model is not a Custom model so it cannot be updated in place - save the result as a .xmodel file?"),
                          placed, (unsigned)_nodes.size(), (int)grid[0].size(), (int)grid.size()),
-        _("Custom Model Builder"), wxYES_NO | wxICON_QUESTION);
+        _("Finish Mapping"), wxYES_NO | wxICON_QUESTION);
     prompt.SetYesNoLabels(_("Save as .xmodel..."), _("Cancel"));
     if (prompt.ShowModal() == wxID_YES) {
         if (SaveAsXModel(grid)) {
@@ -1433,9 +1462,16 @@ void CustomModelBuilderDialog::OnButtonFinish(wxCommandEvent& /*event*/)
     }
 }
 
-void CustomModelBuilderDialog::OnClose(wxCloseEvent& event)
+void CustomModelBuilderDialog::OnButtonClose(wxCommandEvent& event)
 {
-    Cleanup();
+    if (HaveMapping()) {
+        wxMessageDialog prompt(this, _("The mapped positions have not been saved."),
+                               _("Close Without Saving?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Mapping"));
+        if (prompt.ShowModal() != wxID_OK) {
+            return;
+        }
+    }
     event.Skip();
 }
 
@@ -1443,19 +1479,25 @@ void CustomModelBuilderDialog::OnClose(wxCloseEvent& event)
 
 void CustomModelBuilderDialog::SetStatus(const std::string& text)
 {
-    _labelStatus->SetLabel(wxString::FromUTF8(text));
+    _status = wxString::FromUTF8(text);
+    WrapStatus();
+}
+
+void CustomModelBuilderDialog::WrapStatus()
+{
+    _labelStatus->SetLabel(_status);
+    _labelStatus->Wrap(GetClientSize().x - 2 * FromDIP(10));
+}
+
+bool CustomModelBuilderDialog::HaveMapping() const
+{
+    return std::any_of(_nodes.begin(), _nodes.end(), [](const NodeInfo& n) { return n.pos.x >= 0; });
 }
 
 void CustomModelBuilderDialog::ValidateWindow()
 {
     bool scanning = (_state == ScanState::Baseline || _state == ScanState::Settle || _state == ScanState::AutoBright);
-    bool haveResults = false;
-    for (const auto& n : _nodes) {
-        if (n.pos.x >= 0) {
-            haveResults = true;
-            break;
-        }
-    }
+    const bool haveResults = HaveMapping();
 
     _choiceModel->Enable(!scanning);
     _buttonLightAll->Enable(!scanning);
