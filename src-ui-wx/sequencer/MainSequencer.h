@@ -180,7 +180,7 @@ class MainSequencer: public wxPanel
         void RestorePosition();
 
         wxWindow *mParent;
-        SequenceElements* mSequenceElements;
+        SequenceElements* mSequenceElements = nullptr;
         wxSearchCtrl* _seqFilterCtrl = nullptr;
         wxScrollBar* _timingScrollBar = nullptr; // beside the timing rows, above ScrollBarEffectsVertical
         wxSizer* _verticalScrollBars = nullptr;

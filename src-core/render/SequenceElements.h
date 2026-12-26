@@ -130,6 +130,7 @@ public:
 
     int GetTotalNumberOfModelRows();
     void SetMaxRowsDisplayed(int maxRows);
+    int GetMaxRowsDisplayed() const { return mMaxRowsDisplayed; }
     void SetVisibilityForAllModels(bool visibility, int view = MASTER_VIEW);
     void MoveSequenceElement(int index, int dest, int view);
     void MoveElementUp(const std::string &name, int view);

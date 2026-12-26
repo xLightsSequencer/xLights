@@ -242,6 +242,19 @@ EVT_PAINT(TimeDisplayControl::Paint)
 EVT_SYS_COLOUR_CHANGED(TimeDisplayControl::OnSysColourChanged)
 END_EVENT_TABLE()
 
+// The two vertical scroll bars. The one of the timing rows has a fixed height, which must not stop
+// the rows from shrinking with the window, or they push out the horizontal scroll bar.
+class ScrollBarSizer : public wxBoxSizer
+{
+public:
+    ScrollBarSizer() : wxBoxSizer(wxVERTICAL) {}
+
+    wxSize CalcMin() override
+    {
+        return wxSize(wxBoxSizer::CalcMin().GetWidth(), 0);
+    }
+};
+
 // The header above the timing rows, which folds them away except for the active track.
 class TimingFoldBar : public wxWindow
 {
@@ -436,7 +449,7 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
                               wxEVT_SCROLL_PAGEDOWN, wxEVT_SCROLL_THUMBTRACK, wxEVT_SCROLL_CHANGED }) {
         _timingScrollBar->Bind(type, &MainSequencer::OnTimingScrollBar, this);
     }
-    _verticalScrollBars = new wxBoxSizer(wxVERTICAL);
+    _verticalScrollBars = new ScrollBarSizer();
     FlexGridSizer1->Detach(ScrollBarEffectsVertical);
     _verticalScrollBars->Add(_timingScrollBar, 0, wxEXPAND | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
     _verticalScrollBars->Add(ScrollBarEffectsVertical, 1, wxEXPAND);
@@ -467,6 +480,17 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
                 frame->SetGridSpacing(frame->GridSpacing());
             }
             timeDisplay->Refresh();
+        });
+    });
+
+    // The frame only learns of a new size from the Effect panel, which can be closed or floating
+    PanelRowHeadings->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        CallAfter([this] {
+            xLightsFrame* frame = xLightsApp::GetFrame();
+            if (frame != nullptr && mSequenceElements != nullptr && PanelRowHeadings->GetMaxRows() != mSequenceElements->GetMaxRowsDisplayed()) {
+                frame->ResizeMainSequencer();
+            }
         });
     });
 

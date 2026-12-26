@@ -178,6 +178,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Edit Colour follow the screen scaling
     -enh (ryanbuzzanca)          Sequencer: many timing tracks no longer push the models out of reach. They scroll on their own,
                                  and can be resized with the line under them or folded away with the bar above them (#1552)
+    -bug (ryanbuzzanca)          Sequencer: the rows and their scroll bar follow a new window size when the Effect panel is closed
+                                 or floating
     -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
                                  with another scaling, or when a saved layout or perspective is from one
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
