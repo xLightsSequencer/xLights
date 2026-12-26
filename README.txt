@@ -57,6 +57,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  download was used again for days
     -bug (dkulp)                 Download Models: the picture arrows followed another model after using the search button
     -bug (dkulp)                 Use Vendor Certified Model could insert another model when the download failed
+    -bug (dkulp)                 Layout: a change from automation or a collaboration session to the selected model could crash
+                                 or leave it deselected
+    -bug (dkulp)                 Layout: moving the mouse after deleting a model could crash if a drag of it had not ended
+    -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
     -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
                                  emptied Display Elements and the Layout undo
     -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
