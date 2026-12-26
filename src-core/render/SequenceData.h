@@ -164,7 +164,8 @@ public:
     [[nodiscard]] bool NeedsStorageToWrite() const;
     // For writing every channel of frames startFrame to endFrame. Needs nothing when the
     // frames are in memory. Frames whose temporary files already have their space need
-    // none again; the whole sequence still needs the room a render takes besides.
+    // none again, also when a render swaps those files for new ones, as the old ones give
+    // theirs back; the whole sequence still needs the room a render takes besides.
     // wait: allow a second for the space of files just closed to come back.
     [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false) const;
     // What the last init() needed and found when storage was too short; otherwise 0.
