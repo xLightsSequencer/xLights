@@ -258,14 +258,3 @@ private:
     static const long ID_SONG_VIEW_RENAME;
     static const long ID_SONG_VIEW_DELETE;
 };
-
-class TimelineChangeArguments
-{
-public:
-    TimelineChangeArguments(int zoomLevel, int startPixelOffset, int currentTime);
-    virtual ~TimelineChangeArguments();
-    int ZoomLevel;
-    int StartPixelOffset;
-    int CurrentTimeMS;
-
-};

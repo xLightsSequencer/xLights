@@ -828,9 +828,7 @@ void TimeLine::RaiseChangeTimeline()
 {
     // the handler of the event below paints the ruler, waveform and grid together
     Refresh();
-    TimelineChangeArguments* tla = new TimelineChangeArguments(mZoomLevel, mStartPixelOffset, mCurrentPlayMarkerMS);
     wxCommandEvent eventTimeLineChanged(EVT_TIME_LINE_CHANGED);
-    eventTimeLineChanged.SetClientData((void*)tla);
     eventTimeLineChanged.SetInt(0);
     wxPostEvent(mParent, eventTimeLineChanged);
 }
@@ -1757,20 +1755,9 @@ void TimeLine::GetViewableTimeRange(int &StartTime, int &EndTime)
     EndTime = mEndTimeMS;
 }
 
-TimelineChangeArguments::TimelineChangeArguments(int zoomLevel, int startPixelOffset,int currentTime)
-{
-    ZoomLevel = zoomLevel;
-    StartPixelOffset = startPixelOffset;
-    CurrentTimeMS = currentTime;
-}
-
 int TimeLine::RoundToMultipleOfPeriod(int number, double frequency)
 {
     return ::RoundToMultipleOfPeriod(number, frequency);
-}
-
-TimelineChangeArguments::~TimelineChangeArguments()
-{
 }
 
 void TimeLine::RecalcEndTime()

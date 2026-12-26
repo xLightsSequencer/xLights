@@ -2212,9 +2212,7 @@ void MainSequencer::SequenceChanged(wxCommandEvent& event)
 
 void MainSequencer::TimelineChanged( wxCommandEvent& event)
 {
-    TimelineChangeArguments *tla = (TimelineChangeArguments*)(event.GetClientData());
     UpdateEffectGridHorizontalScrollBar();
-    delete tla;
 }
 
 void MainSequencer::UpdateEffectGridHorizontalScrollBar()
