@@ -28,8 +28,8 @@ final class BatchRenderRunner {
     /// phase's `currentIndex / total`, which is the across-sequences count.
     private(set) var currentSequenceProgress: Double = 0.0
 
-    /// Set when a sequence of the batch didn't fit the free storage.
-    private(set) var storageProblem: String?
+    /// Why sequences of the batch were not rendered, when there is something to do about it.
+    private(set) var problem: String?
 
     private let document: XLSequenceDocument
     private var task: Task<Void, Never>?
@@ -42,7 +42,7 @@ final class BatchRenderRunner {
     func start(entries: [SequenceEntry]) {
         guard task == nil, !entries.isEmpty else { return }
         cancelRequested = false
-        storageProblem = nil
+        problem = nil
         var rendered = 0
         var failed = 0
         let total = entries.count
@@ -112,10 +112,19 @@ final class BatchRenderRunner {
             print("BatchRender: openSequence failed for \(entry.fullPath)")
             return false
         }
-        // Canvas mode renders over these. If they can't be loaded, the write below is refused.
+        // Canvas mode renders over the frames in the fseq. When they can't be loaded, writing
+        // it is refused, so there is no point in rendering.
         let doc = document
         let canvasPath = batchRenderFseqPath(forXsq: entry.fullPath)
         _ = await Task.detached { doc.loadCanvasFrames(fseqPath: canvasPath) }.value
+        if document.keepsCanvasFseq(atPath: canvasPath) && document.renderStorageNeeded() == 0 {
+            print("BatchRender: the canvas frames in \(canvasPath) could not be loaded")
+            if problem == nil {
+                problem = "Some canvas mode sequences were not rendered, because the FSEQ they draw on couldn't be loaded or has another length. Restore the file, or delete it to start from black."
+            }
+            document.closeSequence()
+            return false
+        }
 
         var attempt = 0
         // A skipped pass (see `renderAll`'s BOOL return) is usually an
@@ -143,7 +152,7 @@ final class BatchRenderRunner {
             let noStorage = document.renderStorageNeeded() > 0
             if noStorage || !document.renderAll() {
                 if document.renderStorageNeeded() > 0 {
-                    storageProblem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
+                    problem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
                     break
                 }
                 // No pass was registered — the models are being rebuilt, the
@@ -188,6 +197,8 @@ final class BatchRenderRunner {
             print("BatchRender: render aborted for \(entry.fullPath) on attempt \(attempt)/\(maxAttempts); \(attempt < maxAttempts ? "retrying" : "giving up")")
             if attempt < maxAttempts {
                 try? await Task.sleep(nanoseconds: 500_000_000)
+                // Not over what the aborted pass has drawn already.
+                _ = await Task.detached { doc.loadCanvasFrames(fseqPath: canvasPath) }.value
             }
         }
 

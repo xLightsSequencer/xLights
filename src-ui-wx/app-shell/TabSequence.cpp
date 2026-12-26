@@ -2540,7 +2540,8 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
     RenderGridToSeqData(clear, [this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
-        const bool editsRendered = (aborted && _lastBatchStopped) || WaitForRenderedEdits(60000);
+        const bool retry = aborted && !alreadyRetried;
+        const bool editsRendered = retry || (aborted && _lastBatchStopped) || WaitForRenderedEdits(60000);
 
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);

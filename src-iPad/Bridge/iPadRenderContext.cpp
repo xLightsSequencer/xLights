@@ -2455,7 +2455,6 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
         return false;
     }
     _fullRenderIncomplete = true;
-    _canvasFseq.clear();
 
     if (!ObtainAccessToURL(path, false)) {
         spdlog::warn("iPadRenderContext::OpenSequence: ObtainAccessToURL failed for '{}' — bookmark likely stale", path);
@@ -3654,20 +3653,25 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
         opts.embedded.push_back({{'X', 'S'}, _sequenceFile->GetFullPath(), ""});
     }
 
-    if (!FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts)) return false;
-    _canvasFseq = path;
+    const bool existed = ::FileExists(path);
+    if (!FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts)) {
+        // The start of a new file would count as the one a canvas mode sequence draws on.
+        std::error_code ec;
+        if (!existed) std::filesystem::remove(path, ec);
+        return false;
+    }
     _canvasFramesLost = false;
     return true;
 }
 
 bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
-    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() &&
-           ::FileExists(_canvasFseq.empty() ? path : _canvasFseq);
+    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() && ::FileExists(path);
 }
 
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
+    // Runs off the main thread: keeps another open from freeing the frames meanwhile.
+    std::lock_guard<std::timed_mutex> gate(_modelMutationGate);
     if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
-    _canvasFseq = fseqPath;
     _canvasFramesLost = !FSEQFileIO::ReadFrames(fseqPath, _seqData);
     return !_canvasFramesLost;
 }
@@ -3776,7 +3780,6 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
 
     _seqData.MarkChanged();
     _fullRenderIncomplete = false;
-    _canvasFseq = fseqPath;
     _canvasFramesLost = false;
     spdlog::info("TryLoadFseq: loaded {} frames over {} sparse range(s) from {}",
                  fileFrames, expectedRanges.size(), fseqPath);
