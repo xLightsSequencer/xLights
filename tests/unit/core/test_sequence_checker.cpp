@@ -1,11 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
 
 #include <pugixml.hpp>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
+#include "controllers/ControllerUploadData.h"
 #include "diagnostics/SequenceChecker.h"
 #include "models/ModelManager.h"
 #include "outputs/OutputManager.h"
@@ -16,6 +20,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceFile.h"
 #include "support/TempDir.h"
+#include "support/VendorShow.h"
 #include "utils/FileUtils.h"
 
 namespace {
@@ -282,4 +287,275 @@ TEST_CASE("File reference checks probe the sequence audio for media compatibilit
         CHECK(CheckerFixture::Issues(report, "checkdisabled").size() == 1);
         CHECK(CheckerFixture::Issues(report, "mediacompat").empty());
     }
+}
+
+namespace {
+
+const char* const kVariant = "16 Local Ports + 2 Smart Receiver Chains";
+
+struct DisabledOptionCallbacks : public SequenceCheckerCallbacks {
+    std::string disabled;
+    bool IsCheckOptionDisabled(const std::string& option) const override { return option == disabled; }
+};
+
+// The warnings / errors Check Sequence lists in a section, those whose category starts with `category`.
+std::vector<std::string> SectionIssues(VendorShow& show, const std::string& section, const std::string& category,
+                                       CheckSequenceReport::ReportIssue::Type type, const std::string& disabledOption = "") {
+    REQUIRE(show.ctl->GetControllerCaps() != nullptr); // without them the vendor rules are skipped
+    CheckSequenceReport report;
+    for (const auto& s : CheckSequenceReport::REPORT_SECTIONS) {
+        report.AddSection(s);
+    }
+    HeadlessRenderContext ctx;
+    SequenceFile seqFile{ "check.xsq" };
+    DisabledOptionCallbacks callbacks;
+    callbacks.disabled = disabledOption;
+    SequenceChecker checker(ctx._sequenceElements, show.mm, show.om, &seqFile, "", &callbacks);
+    checker.RunControllerChecks(report);
+    checker.RunModelChecks(report);
+    std::vector<std::string> out;
+    for (const auto& s : report.GetSections()) {
+        if (s.id != section) continue;
+        for (const auto& i : s.issues) {
+            if (i.type == type && i.category.rfind(category, 0) == 0) out.push_back(i.message);
+        }
+    }
+    return out;
+}
+
+// Those for the show's controller from the vendor rules.
+std::vector<std::string> VendorIssues(VendorShow& show, CheckSequenceReport::ReportIssue::Type type,
+                                      const std::string& disabledOption = "") {
+    return SectionIssues(show, "controllers", "vendor:", type, disabledOption);
+}
+
+using Issue = CheckSequenceReport::ReportIssue;
+
+} // namespace
+
+TEST_CASE("Check Sequence lists a gap between two models on a port once", "[diagnostics][checksequence][controllerwarnings]") {
+    auto check = [](const std::string& ip, size_t underControllers, size_t underModels) {
+        VendorShow show("Falcon", "F16V4", kVariant, 4, OUTPUT_E131, 510, 1, ip);
+        show.Pixels("A", 1, 10, 1);
+        show.Pixels("B", 1, 10, 61); // 30 channels left out on the port
+        show.Pixels("C", 1, 10, 201);
+        CHECK(VendorIssues(show, Issue::WARNING).size() == underControllers);
+        CHECK(SectionIssues(show, "models", "overlapgap", Issue::WARNING).size() == underModels);
+        CHECK(VendorIssues(show, Issue::WARNING, "NonContigChOnPort").empty());
+        CHECK(SectionIssues(show, "models", "overlapgap", Issue::WARNING, "NonContigChOnPort").empty());
+    };
+    SECTION("with the names of the models") { check("192.168.1.50", 0, 2); }
+    SECTION("the model checks leave out multicast") { check("MULTICAST", 2, 0); }
+}
+
+TEST_CASE("Controller checks list warnings beside errors", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 4);
+    show.Pixels("Far", 200, 10, 121); // no such port
+    show.Pixels("Over", 1, 40, 1951); // the four universes end at 2040
+
+    CHECK(VendorIssues(show, Issue::CRITICAL).size() == 1);
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 1);
+}
+
+TEST_CASE("Controller checks list a model that runs past the controller's channels", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 1);
+    show.Pixels("Over", 1, 200, 1); // 600 channels, one universe of 510
+
+    CHECK(VendorIssues(show, Issue::CRITICAL).empty());
+    CHECK(VendorIssues(show, Issue::WARNING) ==
+          std::vector<std::string>{ "WARN: Model Over uses channels not being sent to this controller." });
+}
+
+TEST_CASE("Controller checks leave out port gaps when that check is turned off", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 2);
+    show.Pixels("Arches", 1, 50, 1, "", "ws2811", 4); // channels 1-600
+    show.Pixels("Star", 2, 50, 901); // a gap, and past the end of the two universes
+
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 2);
+    CHECK(VendorIssues(show, Issue::WARNING, "NonContigChOnPort") ==
+          std::vector<std::string>{ "WARN: Model Star uses channels not being sent to this controller." });
+}
+
+namespace {
+
+struct Board { const char* vendor; const char* model; const char* variant; int port; const char* cc; };
+
+// Auto Layout puts Arches and Canes, both four strings, on the same four ports, so on each port
+// the string of Canes starts well after the string of Arches ends: the other strings are in between.
+// Star is behind Arches and Tree on the port after, with all of Canes in between.
+void AutoLayoutProps(VendorShow& show, const Board& b) {
+    if (!spdlog::get("work")) { // ReworkStartChannel logs to it
+        spdlog::register_logger(std::make_shared<spdlog::logger>("work", std::make_shared<spdlog::sinks::null_sink_mt>()));
+    }
+    show.ctl->SetAutoLayout(true);
+    show.Pixels("Arches", b.port, 50, 1, b.cc, "ws2811", 4);
+    show.Pixels("Canes", b.port, 50, 1, b.cc, "ws2811", 4)->SetModelChain(">Arches");
+    show.Pixels("Star", b.port, 50, 1, b.cc)->SetModelChain(">Canes");
+    show.Pixels("Tree", b.port + 1, 50, 1, b.cc);
+    show.mm.ReworkStartChannel();
+    show.om.SomethingChanged();
+    show.mm.RecalcStartChannels();
+    REQUIRE(show.mm["Canes"]->GetFirstChannel() + 1 == 601);
+    REQUIRE(show.mm["Star"]->GetFirstChannel() + 1 == 1201);
+    REQUIRE(show.mm["Tree"]->GetFirstChannel() + 1 == 1351);
+}
+
+} // namespace
+
+TEST_CASE("Controller checks are quiet for models xLights laid out itself", "[diagnostics][checksequence][controllerwarnings]") {
+    for (const auto& b : { Board{ "Falcon", "F16V4", kVariant, 1, "" },
+                           Board{ "Falcon", "F16V4", kVariant, 17, "SmartRemote=\"1\" SmartRemoteType=\"falcon_v2\"" },
+                           Board{ "HinksPix", "PRO V3", "", 1, "" },
+                           Board{ "HinksPix", "PRO V3", "", 1, "SmartRemote=\"1\" SmartRemoteType=\"hinkspix_4\"" } }) {
+        VendorShow show(b.vendor, b.model, b.variant, 8);
+        INFO(b.vendor << " " << b.cc);
+        AutoLayoutProps(show, b);
+
+        CHECK(VendorIssues(show, Issue::CRITICAL) == std::vector<std::string>{});
+        CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
+    }
+}
+
+TEST_CASE("Controller checks list gaps beside several strings without virtual strings", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Advatek", "PixLite E16-S Mk3", "Normal", 8);
+    AutoLayoutProps(show, { "Advatek", "PixLite E16-S Mk3", "Normal", 1, "" });
+
+    CHECK(VendorIssues(show, Issue::CRITICAL) == std::vector<std::string>{});
+    CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{
+        "WARN: Gap in models on pixel port 1 channel 150 to 601.",
+        "WARN: Gap in models on pixel port 1 channel 750 to 1201.",
+        "WARN: Gap in models on pixel port 2 channel 300 to 751.",
+        "WARN: Gap in models on pixel port 2 channel 900 to 1351.",
+        "WARN: Gap in models on pixel port 3 channel 450 to 901.",
+        "WARN: Gap in models on pixel port 4 channel 600 to 1051." });
+}
+
+TEST_CASE("Controller checks list unused channels beside a model with several strings", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 4);
+    show.Pixels("Arches", 1, 50, 1, "", "ws2811", 4); // channels 1-600
+    show.Pixels("Star", 2, 50, 1001);
+
+    CHECK(VendorIssues(show, Issue::WARNING) ==
+          std::vector<std::string>{ "WARN: Gap in models on pixel port 2 channel 300 to 1001." });
+}
+
+TEST_CASE("Controller checks list unused channels between strings with their own start channels", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 5);
+    SECTION("nothing uses the gap") {
+        show.Pixels("M", 1, 50, 1, "", "ws2811", 2, "Advanced=\"1\" String1=\"1\" String2=\"2001\"");
+        show.Pixels("Star", 1, 50, 1001);
+        REQUIRE(show.mm["M"]->GetLastChannel() + 1 == 2150);
+        CHECK(VendorIssues(show, Issue::WARNING) ==
+              std::vector<std::string>{ "WARN: Gap in models on pixel port 1 channel 150 to 1001." });
+    }
+    SECTION("another model and the second string use it") {
+        show.Pixels("M", 1, 50, 1, "", "ws2811", 2, "Advanced=\"1\" String1=\"1\" String2=\"301\"");
+        show.Pixels("Between", 3, 50, 151);
+        show.Pixels("Star", 1, 50, 451);
+        CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
+    }
+}
+
+TEST_CASE("Port checks work out the used channels once, and only for a gap that can warn", "[diagnostics][checksequence][controllerwarnings]") {
+    auto check = [](VendorShow& show, UDControllerPort* port, bool pixel, UDControllerPort::ChannelRanges* used) {
+        std::string res;
+        port->Check(show.ctl, pixel, show.ctl->GetControllerCaps(), res, used);
+        return res;
+    };
+    UDControllerPort::ChannelRanges used;
+    SECTION("virtual strings") {
+        VendorShow show("Falcon", "F16V4", kVariant, 4);
+        show.Pixels("A", 1, 10, 1);
+        show.Pixels("B", 1, 10, 61);
+        show.Pixels("Single", 2, 10, 91);
+        UDController cud(show.ctl, &show.om, &show.mm, false);
+        CHECK(check(show, cud.GetControllerPixelPort(2), true, &used).empty());
+        CHECK(used.empty());
+        std::string const warning = "WARN: Gap in models on pixel port 1 channel 30 to 61.\n";
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, nullptr) == warning);
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, &used) == warning);
+        CHECK(used == UDControllerPort::ChannelRanges{ { 1, 30 }, { 61, 90 }, { 91, 120 } });
+        used = { { 1, 120 } };
+        CHECK(check(show, cud.GetControllerPixelPort(1), true, &used).empty()); // read, not worked out again
+    }
+    SECTION("serial port") {
+        VendorShow show("Falcon", "F16V4", kVariant, 4);
+        show.Serial("A", 1, 10, 1);
+        show.Serial("B", 1, 10, 31);
+        UDController cud(show.ctl, &show.om, &show.mm, false);
+        REQUIRE(cud.GetControllerSerialPort(1)->GetModelCount() == 2);
+        CHECK(check(show, cud.GetControllerSerialPort(1), false, &used).empty());
+        CHECK(used.empty());
+    }
+}
+
+namespace {
+
+// Another entry for the same kind of board, with two universes.
+ControllerEthernet* AddEntry(VendorShow& show, const std::string& name, const std::string& ip, int universe) {
+    auto* c = new ControllerEthernet(&show.om);
+    c->SetName(name);
+    c->SetFullxLightsControl(false);
+    c->SetAutoLayout(false);
+    c->SetProtocol(OUTPUT_E131);
+    c->SetIP(ip);
+    c->AddOutput();
+    for (auto* o : c->GetOutputs()) {
+        o->SetUniverse(universe++);
+        o->SetChannels(510);
+    }
+    c->SetVendor("Falcon");
+    c->SetModel("F16V4");
+    c->SetVariant(kVariant);
+    show.om.AddController(c);
+    show.om.SomethingChanged();
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("Controller checks accept a model across two entries with one IP address", "[diagnostics][checksequence][controllerwarnings]") {
+    VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, "192.168.1.50"); // channels 1-1020
+    AddEntry(show, "Ctl2", "192.168.1.50", 3); // channels 1021-2040
+    AddEntry(show, "Other", "192.168.1.51", 5); // channels 2041-3060
+    show.Pixels("Matrix", 1, 85, 1, "", "ws2811", 8); // channels 1-2040
+    CHECK(VendorIssues(show, Issue::WARNING) == std::vector<std::string>{});
+
+    // the entry with another IP address does not count
+    show.Pixels("Over", 9, 20, 2011);
+    auto const warnings = VendorIssues(show, Issue::WARNING);
+    CHECK(std::count(warnings.begin(), warnings.end(), "WARN: Model Over uses channels not being sent to this controller.") > 0);
+    CHECK(std::count_if(warnings.begin(), warnings.end(), [](const std::string& w) { return w.find("Matrix") != std::string::npos; }) == 0);
+}
+
+TEST_CASE("Controller checks list a model with many strings past the controller's channels once", "[diagnostics][checksequence][controllerwarnings]") {
+    // without an IP address of its own the second entry can be another controller
+    VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, "MULTICAST"); // channels 1-1020
+    AddEntry(show, "Ctl2", "MULTICAST", 3); // channels 1021-2040
+    show.Pixels("Matrix", 1, 85, 1, "", "ws2811", 8); // four strings on each entry
+
+    std::string res;
+    UDController(show.ctl, &show.om, &show.mm, false).Check(show.ctl->GetControllerCaps(), res);
+    CHECK(res == "WARN: Model Matrix uses channels not being sent to this controller.\n");
+    CHECK(VendorIssues(show, Issue::WARNING).size() == 2); // one for each entry
+}
+
+TEST_CASE("Controller checks list a model that runs on into an entry that is not the same controller", "[diagnostics][checksequence][controllerwarnings]") {
+    // the model starts on Ctl, channels 1-1020, and ends on Ctl2, channels 1021-2040
+    auto warnings = [](const std::string& ip, bool active) {
+        VendorShow show("Falcon", "F16V4", kVariant, 2, OUTPUT_E131, 510, 1, ip);
+        auto* second = AddEntry(show, "Ctl2", ip, 3);
+        second->SetActive(active ? "Active" : "Inactive");
+        REQUIRE(show.ctl->GetIP() == ip);
+        REQUIRE(second->GetIP() == ip);
+        show.Pixels("Over", 1, 300, 511);
+        std::string res;
+        UDController(show.ctl, &show.om, &show.mm, false).Check(show.ctl->GetControllerCaps(), res);
+        return res;
+    };
+    std::string const warning = "WARN: Model Over uses channels not being sent to this controller.\n";
+    CHECK(warnings("192.168.1.50", true).empty());
+    SECTION("multicast") { CHECK(warnings("MULTICAST", true) == warning); }
+    SECTION("no IP address") { CHECK(warnings("", true) == warning); }
+    SECTION("inactive") { CHECK(warnings("192.168.1.50", false) == warning); }
 }

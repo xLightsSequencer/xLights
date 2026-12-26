@@ -20423,8 +20423,8 @@ static NSDictionary* BuildWiringModelEntry(UDControllerPortModel* pm,
     }
     if (pm) {
         d[@"string"]               = @(pm->GetString());
-        d[@"startChannel"]         = @((long long)pm->GetStartChannel());
-        d[@"endChannel"]           = @((long long)pm->GetEndChannel());
+        d[@"startChannel"]         = @((long long)pm->GetOneBasedStartChannel());
+        d[@"endChannel"]           = @((long long)pm->GetOneBasedEndChannel());
         d[@"channels"]             = @((long long)pm->Channels());
         d[@"smartRemote"]          = @(pm->GetSmartRemote());
         char letter = pm->GetSmartRemoteLetter();
@@ -20477,7 +20477,8 @@ static NSString* PortDisplayName(const std::string& type, int portNum) {
 static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
                                            Controller* controller,
                                            const ControllerCaps* caps,
-                                           bool isPixel) {
+                                           bool isPixel,
+                                           UDControllerPort::ChannelRanges* used = nullptr) {
     if (!port) return @{};
     const std::string type = port->GetType();
     NSMutableArray<NSDictionary*>* modelEntries = [NSMutableArray array];
@@ -20490,11 +20491,12 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     // _protocol is empty, which is always true for ports the
     // user hasn't dropped a model onto yet. The empty case is
     // shown as a "Drop here" target in the UI, not as a
-    // hardware-validity error.
+    // hardware-validity error. Check only has rules for pixel and
+    // serial ports, so like UDController::Check leave out the others.
     bool valid = true;
     std::string reason;
-    if (port->GetModelCount() > 0 && caps) {
-        valid = port->Check(controller, isPixel, caps, reason);
+    if ((type == "Pixel" || type == "Serial") && port->GetModelCount() > 0 && caps) {
+        valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
     if (type == "Serial" && caps != nullptr) {
@@ -20576,16 +20578,17 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int capsSerial = caps ? caps->GetMaxSerialPort() : 0;
     const int hiPixel  = std::max(capsPixel,  cud.GetMaxPixelPort());
     const int hiSerial = std::max(capsSerial, cud.GetMaxSerialPort());
+    UDControllerPort::ChannelRanges used;
     for (int p = 1; p <= hiPixel; ++p) {
         if (cud.HasPixelPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"pixel", p, "Pixel")];
         }
     }
     for (int p = 1; p <= hiSerial; ++p) {
         if (cud.HasSerialPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false, &used)];
         } else if (p <= capsSerial || caps == nullptr || !caps->IsExtraSerialPort(p)) {
             // an adapter port only shows once a model is on it, not as a dozen empty rows
             NSMutableDictionary* e = [BuildEmptyPortEntry(@"serial", p, "Serial") mutableCopy];

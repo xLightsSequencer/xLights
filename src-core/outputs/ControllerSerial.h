@@ -50,8 +50,7 @@ public:
     ControllerSerial(OutputManager* om, pugi::xml_node node, const std::string& showDir);
     ControllerSerial(OutputManager* om);
     ControllerSerial(OutputManager* om, const ControllerSerial& from);
-    virtual ~ControllerSerial()
-    {}
+    virtual ~ControllerSerial();
     virtual pugi::xml_node Save(pugi::xml_node parent) override;
     virtual bool UpdateFrom(Controller* from) override;
     virtual Controller* Copy(OutputManager* om) override;
