@@ -8,12 +8,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*InternalHeaders(NodeSelectGrid)
 #include <wx/bitmap.h>
 #include <wx/image.h>
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
 
 #include <wx/artprov.h>
 #include <wx/tokenzr.h>
@@ -25,6 +23,7 @@
 #include <wx/numdlg.h>
 
 #include "model/NodeSelectGrid.h"
+#include "model/ModelEditorLayout.h"
 #include "models/Model.h"
 #include "models/CustomModel.h"
 #include "utils/NodeUtils.h"
@@ -34,23 +33,6 @@
 #include "outputs/OutputManager.h"
 #include "XmlSerializer/XmlSerializer.h"
 
-//(*IdInit(NodeSelectGrid)
-const long NodeSelectGrid::ID_CHECKBOX1 = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_SELECT_ALL = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_SELECT_NONE = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_INVERT_SELECT = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_LOAD_MODEL = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_ZOOM_PLUS = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_ZOOM_MINUS = wxNewId();
-const long NodeSelectGrid::ID_FILEPICKERCTRL1 = wxNewId();
-const long NodeSelectGrid::ID_SLIDER_IMG_BRIGHTNESS = wxNewId();
-const long NodeSelectGrid::ID_BITMAPBUTTON1 = wxNewId();
-const long NodeSelectGrid::ID_CHECKBOX2 = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_NODE_SELECT_OK = wxNewId();
-const long NodeSelectGrid::ID_BUTTON_NODE_SELECT_CANCEL = wxNewId();
-const long NodeSelectGrid::ID_GRID_NODES = wxNewId();
-const long NodeSelectGrid::ID_TEXTCTRL1 = wxNewId();
-//*)
 const long NodeSelectGrid::ID_TIMER1 = wxNewId();
 
 const long NodeSelectGrid::NODESELECT_CUT = wxNewId();
@@ -58,11 +40,6 @@ const long NodeSelectGrid::NODESELECT_COPY = wxNewId();
 const long NodeSelectGrid::NODESELECT_PASTE = wxNewId();
 const long NodeSelectGrid::NODESELECT_FIND = wxNewId();
 
-
-BEGIN_EVENT_TABLE(NodeSelectGrid,wxDialog)
-	//(*EventTable(NodeSelectGrid)
-	//*)
-END_EVENT_TABLE()
 
 // define a single DRAW_GRID_CLICKED event type associated with the class
 wxDEFINE_EVENT(DRAW_GRID_CLICKED, DrawGridEvent);
@@ -207,6 +184,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString &title, Model *m, 
 }
 
 NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, const std::vector<wxString>& rows, OutputManager* om, wxWindow* parent, wxWindowID id) :
+    wxDialog(parent, wxID_ANY, _("Select Nodes"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxMINIMIZE_BOX),
     _outputManager(om), model(m)
 {
     unselectColor = wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOXTEXT);
@@ -220,106 +198,113 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
         selectBackColor = wxColour("grey");
     }
 
+    const int margin = FromDIP(10);
+    const int gap = FromDIP(5);
+    const int groupGap = FromDIP(16);
+    auto* top = new wxBoxSizer(wxVERTICAL);
 
-    //(*Initialize(NodeSelectGrid)
-    wxBoxSizer* BoxSizer1;
-    wxBoxSizer* BoxSizer2;
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer5;
-    wxFlexGridSizer* wxFlexSizerMain;
-    wxStaticBoxSizer* StaticBoxSizer1;
-    wxStaticBoxSizer* StaticBoxSizer2;
-    wxStaticBoxSizer* StaticBoxSizer3;
+    auto* tools = new wxBoxSizer(wxVERTICAL);
+    auto addHeading = [&](const wxString& text, int space) {
+        auto* heading = new wxStaticText(this, wxID_ANY, text);
+        heading->SetFont(heading->GetFont().Bold());
+        tools->Add(heading, 0, wxTOP, space);
+    };
 
-    Create(parent, wxID_ANY, _("Select Nodes"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX|wxMINIMIZE_BOX, _T("wxID_ANY"));
-    SetClientSize(wxDLG_UNIT(parent,wxSize(432,192)));
-    SetMinSize(wxSize(-1,-1));
-    wxFlexSizerMain = new wxFlexGridSizer(0, 2, 0, 0);
-    wxFlexSizerMain->AddGrowableCol(1);
-    wxFlexSizerMain->AddGrowableRow(0);
-    FlexGridSizer4 = new wxFlexGridSizer(0, 1, 0, 0);
-    StaticBoxSizer3 = new wxStaticBoxSizer(wxVERTICAL, this, _("Selection"));
-    FlexGridSizer5 = new wxFlexGridSizer(0, 1, 0, 0);
-    CheckBox_OrderedSelection = new wxCheckBox(this, ID_CHECKBOX1, _("Ordered Selection"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-    CheckBox_OrderedSelection->SetValue(false);
-    FlexGridSizer5->Add(CheckBox_OrderedSelection, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer3 = new wxFlexGridSizer(0, 2, 0, 0);
-    ButtonSelectAll = new wxButton(this, ID_BUTTON_SELECT_ALL, _("Select All"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SELECT_ALL"));
-    FlexGridSizer3->Add(ButtonSelectAll, 1, wxALL|wxEXPAND, 5);
-    ButtonSelectNone = new wxButton(this, ID_BUTTON_SELECT_NONE, _("Select None"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_SELECT_NONE"));
-    FlexGridSizer3->Add(ButtonSelectNone, 1, wxALL|wxEXPAND, 5);
-    ButtonInvertSelect = new wxButton(this, ID_BUTTON_INVERT_SELECT, _("Invert"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_INVERT_SELECT"));
-    FlexGridSizer3->Add(ButtonInvertSelect, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonLoadModel = new wxButton(this, ID_BUTTON_LOAD_MODEL, _("From Model"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_LOAD_MODEL"));
-    FlexGridSizer3->Add(ButtonLoadModel, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer5->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticBoxSizer3->Add(FlexGridSizer5, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer4->Add(StaticBoxSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticBoxSizer2 = new wxStaticBoxSizer(wxHORIZONTAL, this, _("Zoom"));
-    ButtonZoomPlus = new wxButton(this, ID_BUTTON_ZOOM_PLUS, _("+"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ZOOM_PLUS"));
-    StaticBoxSizer2->Add(ButtonZoomPlus, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ButtonZoomMinus = new wxButton(this, ID_BUTTON_ZOOM_MINUS, _("-"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ZOOM_MINUS"));
-    StaticBoxSizer2->Add(ButtonZoomMinus, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer4->Add(StaticBoxSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticBoxSizer1 = new wxStaticBoxSizer(wxVERTICAL, this, _("Background Image"));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-    FilePickerCtrl1 = new ImageFilePickerCtrl(this, ID_FILEPICKERCTRL1, wxEmptyString, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
-    FlexGridSizer1->Add(FilePickerCtrl1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    SliderImgBrightness = new wxSlider(this, ID_SLIDER_IMG_BRIGHTNESS, 0, 0, 100, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_SLIDER_IMG_BRIGHTNESS"));
-    FlexGridSizer1->Add(SliderImgBrightness, 1, wxALL|wxEXPAND, 2);
-    BitmapButton1 = new wxBitmapButton(this, ID_BITMAPBUTTON1,  wxArtProvider::GetBitmapBundle("wxART_FIND", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTON1"));
-    FlexGridSizer1->Add(BitmapButton1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StaticBoxSizer1->Add(FlexGridSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxSHAPED|wxFIXED_MINSIZE, 0);
-    FlexGridSizer4->Add(StaticBoxSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    CheckBox_OutputToLights = new wxCheckBox(this, ID_CHECKBOX2, _("Output to Lights"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
-    CheckBox_OutputToLights->SetValue(false);
-    FlexGridSizer4->Add(CheckBox_OutputToLights, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BoxSizer1 = new wxBoxSizer(wxHORIZONTAL);
-    ButtonNodeSelectOK = new wxButton(this, ID_BUTTON_NODE_SELECT_OK, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_NODE_SELECT_OK"));
-    BoxSizer1->Add(ButtonNodeSelectOK, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
-    ButtonNodeSelectCancel = new wxButton(this, ID_BUTTON_NODE_SELECT_CANCEL, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_NODE_SELECT_CANCEL"));
-    BoxSizer1->Add(ButtonNodeSelectCancel, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
-    FlexGridSizer4->Add(BoxSizer1, 0, wxALL, 5);
-    wxFlexSizerMain->Add(FlexGridSizer4, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    BoxSizer2 = new wxBoxSizer(wxVERTICAL);
-    GridNodes = new DrawGrid(this, ID_GRID_NODES, wxDefaultPosition, wxDefaultSize, 0, _T("ID_GRID_NODES"));
+    addHeading(_("Selection"), 0);
+    auto* selection = new wxGridSizer(2, gap, gap);
+    ButtonSelectAll = new wxButton(this, wxID_ANY, _("Select All"));
+    selection->Add(ButtonSelectAll, 1, wxEXPAND);
+    ButtonSelectNone = new wxButton(this, wxID_ANY, _("Select None"));
+    selection->Add(ButtonSelectNone, 1, wxEXPAND);
+    ButtonInvertSelect = new wxButton(this, wxID_ANY, _("Invert"));
+    ButtonInvertSelect->SetToolTip(_("Selects the nodes that are not selected now, and the other way round."));
+    selection->Add(ButtonInvertSelect, 1, wxEXPAND);
+    ButtonLoadModel = new wxButton(this, wxID_ANY, _("From File..."));
+    ButtonLoadModel->SetToolTip(_("Selects the nodes covered by the shape of a custom model in an .xmodel file."));
+    selection->Add(ButtonLoadModel, 1, wxEXPAND);
+    tools->Add(selection, 0, wxEXPAND | wxTOP, gap);
+    CheckBox_OrderedSelection = new wxCheckBox(this, wxID_ANY, _("Keep the order I select them in"));
+    tools->Add(CheckBox_OrderedSelection, 0, wxTOP, gap);
+
+    addHeading(_("View"), groupGap);
+    auto* view = new wxFlexGridSizer(2, gap, margin);
+    view->AddGrowableCol(1);
+    auto addRow = [&](const wxString& label, auto* control) {
+        view->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL);
+        view->Add(control, 1, wxEXPAND);
+    };
+    auto* zoom = new wxBoxSizer(wxHORIZONTAL);
+    ButtonZoomMinus = new wxButton(this, wxID_ANY, _("-"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    ButtonZoomMinus->SetToolTip(_("Smaller"));
+    ButtonZoomMinus->SetMinSize(wxSize(FromDIP(32), -1));
+    zoom->Add(ButtonZoomMinus, 0, wxRIGHT, gap);
+    ButtonZoomPlus = new wxButton(this, wxID_ANY, _("+"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    ButtonZoomPlus->SetToolTip(_("Larger"));
+    ButtonZoomPlus->SetMinSize(wxSize(FromDIP(32), -1));
+    zoom->Add(ButtonZoomPlus, 0);
+    addRow(_("Zoom"), zoom);
+    FilePickerCtrl1 = new ImageFilePickerCtrl(this, wxID_ANY, wxEmptyString, _("Select an image file"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, wxFilePickerCtrlNameStr);
+    FilePickerCtrl1->SetToolTip(_("A picture to show behind the nodes. It is not saved."));
+    addRow(_("Image"), FilePickerCtrl1);
+    SliderImgBrightness = new wxSlider(this, wxID_ANY, 0, 0, 100);
+    addRow(_("Fade image"), SliderImgBrightness);
+    tools->Add(view, 0, wxEXPAND | wxTOP, gap);
+    CheckBox_ShowImage = new wxCheckBox(this, wxID_ANY, _("Show image"));
+    CheckBox_ShowImage->SetValue(true);
+    tools->Add(CheckBox_ShowImage, 0, wxTOP, gap);
+
+    CheckBox_OutputToLights = new wxCheckBox(this, wxID_ANY, _("Output to lights"));
+    CheckBox_OutputToLights->SetToolTip(_("Lights the selected nodes on your display."));
+    tools->Add(CheckBox_OutputToLights, 0, wxTOP, groupGap);
+
+    auto* nodes = new wxBoxSizer(wxVERTICAL);
+    StaticText_Help = ModelEditorLayout::NewHelpText(this, wxEmptyString, 0);
+    nodes->Add(StaticText_Help, 0, wxEXPAND | wxBOTTOM, gap);
+    GridNodes = new DrawGrid(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, wxGridNameStr);
     GridNodes->CreateGrid(1,1);
     GridNodes->EnableEditing(false);
     GridNodes->EnableGridLines(true);
-    GridNodes->SetColLabelSize(20);
-    GridNodes->SetRowLabelSize(30);
-    GridNodes->SetDefaultColSize(30, true);
     GridNodes->SetDefaultCellFont( GridNodes->GetFont() );
     GridNodes->SetDefaultCellTextColour( GridNodes->GetForegroundColour() );
-    BoxSizer2->Add(GridNodes, 1, wxALL|wxEXPAND, 5);
-    TextCtrl_Nodes = new wxTextCtrl(this, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-    BoxSizer2->Add(TextCtrl_Nodes, 0, wxALL|wxEXPAND, 5);
-    wxFlexSizerMain->Add(BoxSizer2, 1, wxALL|wxEXPAND, 5);
-    SetSizer(wxFlexSizerMain);
-    SetSizer(wxFlexSizerMain);
-    Layout();
+    GridNodes->SetMinSize(FromDIP(wxSize(400, 240)));
+    nodes->Add(GridNodes, 1, wxEXPAND);
+    auto* list = new wxBoxSizer(wxHORIZONTAL);
+    auto* listLabel = new wxStaticText(this, wxID_ANY, _("Selected nodes"));
+    list->Add(listLabel, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    TextCtrl_Nodes = new wxTextCtrl(this, wxID_ANY);
+    list->Add(TextCtrl_Nodes, 1, wxALIGN_CENTER_VERTICAL);
+    nodes->Add(list, 0, wxEXPAND | wxTOP, gap);
 
-    Connect(ID_CHECKBOX1,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnCheckBox_OrderedSelectionClick);
-    Connect(ID_BUTTON_SELECT_ALL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonSelectAllClick);
-    Connect(ID_BUTTON_SELECT_NONE,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonSelectNoneClick);
-    Connect(ID_BUTTON_INVERT_SELECT,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonInvertSelectClick);
-    Connect(ID_BUTTON_LOAD_MODEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonLoadModelClick);
-    Connect(ID_BUTTON_ZOOM_PLUS,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonZoomPlusClick);
-    Connect(ID_BUTTON_ZOOM_MINUS,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonZoomMinusClick);
-    Connect(ID_FILEPICKERCTRL1,wxEVT_COMMAND_FILEPICKER_CHANGED,(wxObjectEventFunction)&NodeSelectGrid::OnFilePickerCtrl1FileChanged);
-    Connect(ID_SLIDER_IMG_BRIGHTNESS,wxEVT_COMMAND_SLIDER_UPDATED,(wxObjectEventFunction)&NodeSelectGrid::OnSliderImgBrightnessCmdScroll);
-    Connect(ID_BITMAPBUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnBitmapButton1Click);
-    Connect(ID_CHECKBOX2,wxEVT_COMMAND_CHECKBOX_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnCheckBox_OutputToLightsClick);
-    Connect(ID_BUTTON_NODE_SELECT_OK,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonNodeSelectOKClick);
-    Connect(ID_BUTTON_NODE_SELECT_CANCEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&NodeSelectGrid::OnButtonNodeSelectCancelClick);
-    Connect(ID_GRID_NODES,wxEVT_GRID_CELL_RIGHT_CLICK,(wxObjectEventFunction)&NodeSelectGrid::OnGridNodesCellRightClick);
-    Connect(ID_GRID_NODES,wxEVT_GRID_CELL_LEFT_DCLICK,(wxObjectEventFunction)&NodeSelectGrid::OnGridNodesCellLeftDClick);
-    Connect(ID_GRID_NODES,wxEVT_GRID_CELL_RIGHT_DCLICK,(wxObjectEventFunction)&NodeSelectGrid::OnGridNodesCellRightDClick);
-    Connect(ID_TEXTCTRL1,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&NodeSelectGrid::OnTextCtrl_NodesText);
-    //*)
+    auto* content = new wxBoxSizer(wxHORIZONTAL);
+    content->Add(tools, 0, wxRIGHT, groupGap);
+    content->Add(nodes, 1, wxEXPAND);
+    top->Add(content, 1, wxEXPAND | wxALL, margin);
+
+    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    StaticText_NothingSelected = ModelEditorLayout::NewHelpText(this, _("Select at least one node."), 0);
+    bottom->Add(StaticText_NothingSelected, 1, wxALIGN_CENTER_VERTICAL | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
+    bottom->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, margin);
+    ButtonNodeSelectOK = static_cast<wxButton*>(FindWindow(wxID_OK));
+    ButtonNodeSelectCancel = static_cast<wxButton*>(FindWindow(wxID_CANCEL));
+    top->Add(bottom, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, margin);
+
+    CheckBox_OrderedSelection->Bind(wxEVT_CHECKBOX, &NodeSelectGrid::OnCheckBox_OrderedSelectionClick, this);
+    ButtonSelectAll->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonSelectAllClick, this);
+    ButtonSelectNone->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonSelectNoneClick, this);
+    ButtonInvertSelect->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonInvertSelectClick, this);
+    ButtonLoadModel->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonLoadModelClick, this);
+    ButtonZoomPlus->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonZoomPlusClick, this);
+    ButtonZoomMinus->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonZoomMinusClick, this);
+    FilePickerCtrl1->Bind(wxEVT_FILEPICKER_CHANGED, &NodeSelectGrid::OnFilePickerCtrl1FileChanged, this);
+    SliderImgBrightness->Bind(wxEVT_SLIDER, &NodeSelectGrid::OnSliderImgBrightnessChanged, this);
+    CheckBox_ShowImage->Bind(wxEVT_CHECKBOX, &NodeSelectGrid::OnCheckBox_ShowImageClick, this);
+    CheckBox_OutputToLights->Bind(wxEVT_CHECKBOX, &NodeSelectGrid::OnCheckBox_OutputToLightsClick, this);
+    ButtonNodeSelectOK->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonNodeSelectOKClick, this);
+    ButtonNodeSelectCancel->Bind(wxEVT_BUTTON, &NodeSelectGrid::OnButtonNodeSelectCancelClick, this);
+    GridNodes->Bind(wxEVT_GRID_CELL_RIGHT_CLICK, &NodeSelectGrid::OnGridNodesCellRightClick, this);
+    GridNodes->Bind(wxEVT_GRID_CELL_LEFT_DCLICK, &NodeSelectGrid::OnGridNodesCellLeftDClick, this);
+    GridNodes->Bind(wxEVT_GRID_CELL_RIGHT_DCLICK, &NodeSelectGrid::OnGridNodesCellRightDClick, this);
+    TextCtrl_Nodes->Bind(wxEVT_TEXT, &NodeSelectGrid::OnTextCtrl_NodesText, this);
 
     Connect(wxEVT_SIZE, (wxObjectEventFunction)&NodeSelectGrid::OnResize);
 
@@ -351,7 +336,11 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
         SetTitle(GetTitle() + " - " + title);
 
     if (multiline) {
+        // Several lines have no single order, and the text box is not filled for them.
         CheckBox_OrderedSelection->Disable();
+        CheckBox_OrderedSelection->Hide();
+        listLabel->Hide();
+        TextCtrl_Nodes->Hide();
     } else {
         bool checked = true;
         auto* config = GetXLightsConfig();
@@ -361,18 +350,21 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
         CheckBox_OrderedSelection->SetValue(checked);
     }
 
-    wxPoint loc;
+    SetSizer(top);
+    top->SetSizeHints(this);
+
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsNodeSelectDialogPosition", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 400)
-            sz.SetWidth(400);
-        if (sz.GetHeight() < 200)
-            sz.SetHeight(200);
+        sz.IncTo(GetMinSize());
         SetPosition(loc);
         SetSize(sz);
-        Layout();
+    } else {
+        SetSize(FromDIP(wxSize(900, 620)));
     }
+    ModelEditorLayout::LimitToScreen(this);
+    Layout();
     EnsureWindowHeaderIsOnScreen(this);
 
     LoadGrid(rows);
@@ -398,6 +390,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     UpdateBackground();
 
     ValidateWindow();
+    GridNodes->SetFocus();
 }
 
 NodeSelectGrid::~NodeSelectGrid()
@@ -405,10 +398,9 @@ NodeSelectGrid::~NodeSelectGrid()
     SaveWindowPosition("xLightsNodeSelectDialogPosition", this);
     auto font = GridNodes->GetDefaultCellFont();
     SaveInt("xLightsNodeSelectDialogZoom", font.GetPointSize());
-	//(*Destroy(NodeSelectGrid)
-	//*)
 
     StopOutputToLights();
+    delete bkg_image;
 }
 
 void NodeSelectGrid::LoadGrid(const std::vector<wxString>& rows)
@@ -472,26 +464,34 @@ void NodeSelectGrid::LoadGrid(const std::vector<wxString>& rows)
 void NodeSelectGrid::ValidateWindow() const
 {
     if (CheckBox_OrderedSelection->IsChecked()) {
+        StaticText_Help->SetLabel(_("Double-click a node, or press Space, to select it or to take it out again."));
         ButtonLoadModel->Disable();
         ButtonSelectAll->Disable();
         TextCtrl_Nodes->Enable();
     } else {
+        StaticText_Help->SetLabel(_("Drag over nodes, or double-click one, to select them or to take them out again."));
         ButtonLoadModel->Enable();
         ButtonSelectAll->Enable();
         TextCtrl_Nodes->Disable();
     }
+
+    const bool haveImage = bkg_image != nullptr;
+    SliderImgBrightness->Enable(haveImage && bkgrd_active);
+    CheckBox_ShowImage->Enable(haveImage);
 
     for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
         for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
             const wxString value = GridNodes->GetCellValue(y, x);
             if (!value.IsNull() && !value.IsEmpty()) {
                 if (GridNodes->GetCellTextColour(y, x) == selectColor) {
+                    StaticText_NothingSelected->Hide();
                     ButtonNodeSelectOK->Enable(true);
                     return;
                 }
             }
         }
     }
+    StaticText_NothingSelected->Show();
     ButtonNodeSelectOK->Enable(false);
 }
 
@@ -652,7 +652,7 @@ void NodeSelectGrid::OnButtonLoadModelClick(wxCommandEvent& event)
     ImportModel(filename);
 }
 
-void NodeSelectGrid::OnSliderImgBrightnessCmdScroll(wxScrollEvent& event)
+void NodeSelectGrid::OnSliderImgBrightnessChanged(wxCommandEvent& event)
 {
     UpdateBackground();
     GridNodes->Refresh();
@@ -730,27 +730,32 @@ void NodeSelectGrid::OnButtonZoomMinusClick(wxCommandEvent& event)
     Refresh();
 }
 
-void NodeSelectGrid::OnBitmapButton1Click(wxCommandEvent& event)
+void NodeSelectGrid::OnCheckBox_ShowImageClick(wxCommandEvent& event)
 {
-    bkgrd_active = !bkgrd_active;
+    bkgrd_active = CheckBox_ShowImage->GetValue();
     GridNodes->Refresh();
     UpdateBackground();
+    ValidateWindow();
 }
 
 void NodeSelectGrid::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 {
     const wxString background_image = FilePickerCtrl1->GetFileName().GetFullPath();
 
-    if (background_image != "") {
-        if (FileExists(background_image)) {
-            bkg_image = new wxImage(background_image);
-        } else {
+    wxImage* const oldImage = bkg_image;
+    bkg_image = nullptr;
+    if (background_image != "" && FileExists(background_image)) {
+        bkg_image = new wxImage(background_image);
+        if (!bkg_image->IsOk()) {
+            delete bkg_image;
             bkg_image = nullptr;
         }
-        renderer->SetImage(bkg_image);
-        UpdateBackground();
-        GridNodes->Refresh();
     }
+    renderer->SetImage(bkg_image);
+    delete oldImage;
+    UpdateBackground();
+    GridNodes->Refresh();
+    ValidateWindow();
 }
 
 std::vector<wxString> NodeSelectGrid::GetRowData()

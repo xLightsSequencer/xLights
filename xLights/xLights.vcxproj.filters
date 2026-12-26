@@ -2153,6 +2153,7 @@
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
     <ClInclude Include="..\src-ui-wx\model\NodeSelectGrid.h" />
+    <ClInclude Include="..\src-ui-wx\model\ModelEditorLayout.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxModelGridCellRenderer.h" />
     <ClInclude Include="..\src-core\render\FSEQFile.h">
