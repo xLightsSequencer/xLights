@@ -207,8 +207,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
     -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
                                  IP address, such as an FPP also reachable over Tailscale
-    -enh (cybercop23)            Discover lists a controller that answers on several IP addresses once, using its
-                                 device id to tell it is the same device
+    -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
+                                 device id, and prefers the address on the local network over a VPN address
 
 2026.24  December 24, 2026
 
