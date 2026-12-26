@@ -368,6 +368,16 @@ struct AddTimingTrackSheet: View {
         }
     }
 
+    private func aiLyricsCaption(services: [String]) -> String {
+        let base = "Transcribes the audio track selected in the waveform into a populated timing track."
+        guard let service = services.contains(aiLyricsServiceName) ? aiLyricsServiceName : services.first else {
+            return base
+        }
+        return service == "AppleIntelligence"
+            ? base + " The audio stays on this device."
+            : base + " The audio is uploaded to the server set for \(service) in AI Services."
+    }
+
     @ViewBuilder
     private var aiLyricsParamsSection: some View {
         let services = availableSpeechServices()
@@ -385,7 +395,7 @@ struct AddTimingTrackSheet: View {
                     }
                 }
             }
-            Text("Transcribes the loaded audio (or the cached vocals stem when available) into a populated timing track. Audio stays on the device.")
+            Text(aiLyricsCaption(services: services))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -597,7 +607,7 @@ struct AddTimingTrackSheet: View {
         case .audioOnsets:  return "Detect percussive onsets in the audio and create one mark per onset."
         case .audioTempo:   return "Detect the audio's tempo and create marks on each beat."
         case .audioChords:  return "Detect chord changes in the audio and label each segment with its chord name."
-        case .aiLyrics:     return "Transcribe vocals into a populated timing track using on-device speech recognition."
+        case .aiLyrics:     return "Transcribe vocals into a populated timing track using speech recognition."
         case .lrclib:       return "Search lrclib.net for synced lyrics and import them as phrase-per-line timing marks."
         case .importNotes:  return "Import a MIDI, MusicXML, or Audacity timing file as a timing track labelled with the musical notes."
         }

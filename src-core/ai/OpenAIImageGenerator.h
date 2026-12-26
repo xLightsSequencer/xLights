@@ -31,12 +31,13 @@ private:
     // list). When non-empty the image dialog shows a model dropdown; otherwise
     // the model is fixed to whatever was passed in.
     std::vector<std::string> available_models;
+    bool requires_token = true;
 
 public:
     OpenAIImageGenerator(std::string base_url_, std::string token_, std::string modelName,
-                         std::vector<std::string> availableModels = {}) :
+                         std::vector<std::string> availableModels = {}, bool requiresToken = true) :
         base_url(std::move(base_url_)), token(std::move(token_)), image_model(std::move(modelName)),
-        available_models(std::move(availableModels)) {
+        available_models(std::move(availableModels)), requires_token(requiresToken) {
     }
 
     ~OpenAIImageGenerator() override = default;
