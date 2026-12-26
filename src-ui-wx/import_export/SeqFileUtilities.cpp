@@ -1153,6 +1153,12 @@ bool xLightsFrame::CloseSequence()
             if (!SaveSequence()) {
                 return false;
             }
+            if (mRenderOnSave && _savesRendering == 0 && !_fseqProblem.empty()) {
+                // The FSEQ was not written, and the message said what can be done first. The
+                // changes are saved, so closing again goes ahead.
+                spdlog::info("Not closed: {}", _fseqProblem);
+                return false;
+            }
             // must wait for the rendering to complete
             waitForRender();
         } else {

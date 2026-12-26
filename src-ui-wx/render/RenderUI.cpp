@@ -747,11 +747,13 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
                std::string displayBuff = fmt::format("Rendered in {:7.3f} seconds", elapsedTime);
                CallAfter(&xLightsFrame::SetStatusText, wxString(displayBuff), 0);
                mRendering = false;
-               EnableSequenceControls(true);
-               ProgressBar->Hide();
-               _appProgress->SetValue(0);
-               _appProgress->Reset();
-               GaugeSizer->Layout();
+               EnableControlsAfterRender();
+               if (!_wholeRenderPending) {
+                   ProgressBar->Hide();
+                   _appProgress->SetValue(0);
+                   _appProgress->Reset();
+                   GaugeSizer->Layout();
+               }
            });
 }
 

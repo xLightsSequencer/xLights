@@ -362,8 +362,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  called it done
     -bug (ryanbuzzanca)          Exporting a model or a video reported success after a render was stopped, with frames missing
     -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was about to be sent
-    -bug (ryanbuzzanca)          A save replaced a good FSEQ file with one that lacked a data layer whose file could not be loaded
-    -bug (ryanbuzzanca)          The Convert tab converted an FSEQ file that could not be read, with black frames
+    -bug (ryanbuzzanca)          A save replaced a good FSEQ file with one that lacked a data layer whose file could not be loaded.
+                                 The FSEQ file now stays as it is until that file is restored or the layer is removed
+    -bug (ryanbuzzanca)          Convert: an FSEQ file that could not be read was converted with black frames
     -bug (ryanbuzzanca)          Exporting part of a sequence as an uncompressed .eseq file wrote all of it, and a write that
                                  failed was not reported
     -bug (ryanbuzzanca)          Automation: uploadSequence reported success when the upload to a Falcon V4/V5 failed, and for a

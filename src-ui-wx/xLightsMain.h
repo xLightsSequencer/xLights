@@ -2029,6 +2029,7 @@ public:
     bool IsDrawRamps();
 
     void EnableSequenceControls(bool enable);
+    void EnableControlsAfterRender();
     void EnableEffectsToolbar();
 
     // Song Structure Region export

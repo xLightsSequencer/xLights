@@ -2562,9 +2562,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
-- (void)reloadLostCanvasFramesFromPath:(NSString*)fseqPath {
-    if (!_context || !fseqPath) return;
-    _context->ReloadLostCanvasFrames([fseqPath UTF8String]);
+- (void)reloadLostCanvasFrames {
+    if (!_context) return;
+    _context->ReloadLostCanvasFrames();
 }
 
 - (BOOL)keepsCanvasFseqAtPath:(NSString*)path {

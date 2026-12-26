@@ -2873,7 +2873,7 @@ bool xLightsFrame::SaveSequence()
         if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
             _fseqProblem = "The FSEQ file was not updated. " + problem + CarryOverSavedRender();
-            EnableSequenceControls(!_wholeRenderPending); // or else its callback does
+            EnableControlsAfterRender();
             CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             if (xsqSaved && CurrentSeqXmlFile != nullptr) {
                 mSavedChangeCount = savedChangeCount;
@@ -2893,6 +2893,7 @@ bool xLightsFrame::SaveSequence()
         const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
+        EnableSequenceControls(false); // the callback of a render stopped above enables them
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             --_savesRendering;
             _fseqProblem.clear();
@@ -2909,8 +2910,10 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->SetValue(100);
             _appProgress->SetValue(0);
             _appProgress->Reset();
-            ProgressBar->Hide();
-            GaugeSizer->Layout();
+            if (!_wholeRenderPending) {
+                ProgressBar->Hide();
+                GaugeSizer->Layout();
+            }
 
             // A whole render that started since then is still running or was stopped, or a data layer is missing.
             const bool notComplete = !stopped && (_wholeRenderPending || KeepSavedRender());
@@ -2946,7 +2949,7 @@ bool xLightsFrame::SaveSequence()
             } else {
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
-            EnableSequenceControls(true);
+            EnableControlsAfterRender();
             if (xsqSaved) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
@@ -2998,7 +3001,7 @@ bool xLightsFrame::SaveSequence()
     } else {
         CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
     }
-    EnableSequenceControls(!_wholeRenderPending); // or else its callback does
+    EnableControlsAfterRender();
     if (xsqSaved) {
         mSavedChangeCount = _sequenceElements.GetChangeCount();
         mLastAutosaveCount = mSavedChangeCount;
@@ -3292,7 +3295,9 @@ bool xLightsFrame::RenderAll(std::string* why)
         spdlog::info("   iseq above effects done. Render all complete.");
         ProgressBar->SetValue(100);
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
-        if (aborted) {
+        if (_wholeRenderPending) {
+            spdlog::info("Another render has taken over from this render all.");
+        } else if (aborted) {
             spdlog::warn("Render all did not complete; some models may be dark or out of date.");
             CallAfter(&xLightsFrame::SetStatusTextWarning, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")));
         } else if (const std::string problem = DataLayerProblem(); !problem.empty()) {
@@ -3303,8 +3308,10 @@ bool xLightsFrame::RenderAll(std::string* why)
         }
         mRendering = false;
         SuspendAutoSave(false);
-        EnableSequenceControls(true);
-        ProgressBar->Hide();
+        EnableControlsAfterRender();
+        if (!_wholeRenderPending) {
+            ProgressBar->Hide();
+        }
         _appProgress->SetValue(0);
         _appProgress->Reset();
         GaugeSizer->Layout();
@@ -3369,6 +3376,12 @@ static void enableAllMenubarControls(wxMenuBar* parent, bool enable)
 void xLightsFrame::EnableEffectsToolbar()
 {
     enableAllToolbarControls(EffectsToolBar, _sequenceControlsEnabled && _seqData.NumFrames() > 0 && !IsACActive());
+}
+
+void xLightsFrame::EnableControlsAfterRender()
+{
+    // Another render that is starting or running enables them in its own callback.
+    EnableSequenceControls(!_wholeRenderPending && !mRendering);
 }
 
 void xLightsFrame::EnableSequenceControls(bool enable)

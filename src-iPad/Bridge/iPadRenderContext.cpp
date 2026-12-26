@@ -2429,7 +2429,9 @@ void iPadRenderContext::AddSessionMediaFolder(const std::string& folder) {
 
 bool iPadRenderContext::CloseSequence() {
     ModelMutationScope mutate(*this);
-    return mutate.ok() && xLightsShowContext::CloseSequence();
+    if (!mutate.ok() || !xLightsShowContext::CloseSequence()) return false;
+    SetCanvasFramesFile("");
+    return true;
 }
 
 void iPadRenderContext::EnsureSequenceDataSized(bool waitForStorage) {
@@ -3084,8 +3086,8 @@ bool iPadRenderContext::RenderAll() {
                                _fullRenderStopped = aborted && _lastBatchStopped;
                                if (_fullRenderStopped) {
                                    _canvasFramesLost = true; // canvas mode has drawn on some of them
-                               } else if (clear && !aborted) {
-                                   _canvasFramesLost = false;
+                               } else if (clear) {
+                                   _canvasFramesLost = false; // _fullRenderIncomplete tells if rows were left out
                                }
                            });
 
@@ -3666,7 +3668,13 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
         return false;
     }
     _canvasFramesLost = false;
+    SetCanvasFramesFile(path);
     return true;
+}
+
+void iPadRenderContext::SetCanvasFramesFile(const std::string& fseqPath) {
+    std::lock_guard<std::mutex> lock(_canvasFramesFileLock);
+    _canvasFramesFile = fseqPath;
 }
 
 bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
@@ -3676,12 +3684,14 @@ bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
     // Runs off the main thread: keeps another open from freeing the frames meanwhile.
     std::lock_guard<std::timed_mutex> gate(_modelMutationGate);
-    if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
+    if (!IsSequenceLoaded()) return false;
+    SetCanvasFramesFile(fseqPath); // in erase mode too: the sequence can be switched to canvas mode later
+    if (!_sequenceFile->IsCanvasMode()) return false;
     _canvasFramesLost = !FSEQFileIO::ReadFrames(fseqPath, _seqData);
     return !_canvasFramesLost;
 }
 
-void iPadRenderContext::ReloadLostCanvasFrames(const std::string& fseqPath) {
+void iPadRenderContext::ReloadLostCanvasFrames() {
     std::lock_guard<std::timed_mutex> gate(_modelMutationGate);
     if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return;
     // An edit can have started to render since the caller stopped the last render.
@@ -3689,6 +3699,11 @@ void iPadRenderContext::ReloadLostCanvasFrames(const std::string& fseqPath) {
     // RenderAll does this too, but would then blank what is loaded here.
     xLightsShowContext::EnsureSequenceDataSized(true);
     if (!_canvasFramesLost || !_fullRenderStopped) return;
+    std::string fseqPath;
+    {
+        std::lock_guard<std::mutex> lock(_canvasFramesFileLock);
+        fseqPath = _canvasFramesFile;
+    }
     if (FileUtils::IsCloudPlaceholder(fseqPath)) {
         // The download would hold the gate. The frames stay lost, so WriteFseq leaves the file alone.
         spdlog::warn("iPadRenderContext: canvas mode, {} is not on this device, so it was not loaded before the render", fseqPath);
@@ -3702,6 +3717,7 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
                                      const std::string& xsqPath) {
     if (!IsSequenceLoaded()) return false;
     if (fseqPath.empty()) return false;
+    SetCanvasFramesFile(fseqPath);
 
     std::error_code ec;
     if (!std::filesystem::exists(fseqPath, ec) || ec) {

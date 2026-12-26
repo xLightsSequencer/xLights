@@ -825,10 +825,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(loadCanvasFrames(fseqPath:));
 // Call off the main thread before each later `renderAll`, once no earlier one is
 // still running: loads those frames again when a stopped render has drawn on
-// them or they were resized. An empty path leaves them black. Does nothing in
+// them or they were resized. Uses the fseq from the calls above or the last one
+// written, whatever the sequence is called now; black without one. Does nothing in
 // erase mode, when the last render finished, or while the file is only in iCloud.
-- (void)reloadLostCanvasFramesFromPath:(NSString*)fseqPath
-    NS_SWIFT_NAME(reloadLostCanvasFrames(fseqPath:));
+- (void)reloadLostCanvasFrames;
 // YES when writeFseqToPath: refuses, because the sequence is in canvas mode and
 // the frames it draws on are not loaded from its fseq (that failed, or a
 // stopped render replaced or drew on them) or no longer fit.

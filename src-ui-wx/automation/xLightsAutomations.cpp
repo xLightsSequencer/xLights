@@ -835,6 +835,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (fpp == nullptr) {
             return sendResponse("Player " + ip + " not found.", "msg", 503, false);
         }
+        if (fpp->fppType == FPP_TYPE::GENIUS || fpp->fppType == FPP_TYPE::POWERDMX) {
+            return sendResponse("Failed to upload. Use FPP Connect to send a sequence to this controller.", "msg", 503, false);
+        }
 
         int fseqversion { 1 };
         FSEQFile::CompressionType cType { FSEQFile::CompressionType::none };
@@ -933,10 +936,6 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 } else {
                     res = false;
                 }
-                fpp->ClearTempFile();
-            } else if (fpp->fppType == FPP_TYPE::GENIUS || fpp->fppType == FPP_TYPE::POWERDMX) {
-                uploadProblem = " Use FPP Connect to send a sequence to this controller.";
-                res = false;
                 fpp->ClearTempFile();
             }
             // The files are only queued so far; one that fails is recorded once it has been sent.

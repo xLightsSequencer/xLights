@@ -148,10 +148,11 @@ public:
     // False, loading nothing, for a sequence in erase mode.
     bool LoadCanvasFrames(const std::string& fseqPath);
     // Call before a full render. Loads those frames again if the last full render was stopped,
-    // or none has finished since they were allocated. Black when that fails, but left as they are
-    // when the file is not on this device. Does nothing after a finished render, as the next one
-    // draws on that.
-    void ReloadLostCanvasFrames(const std::string& fseqPath);
+    // or none has finished since they were allocated: from the fseq the sequence was opened with
+    // or last written to, as a Save As doesn't make one under the new name. Black when that fails,
+    // but left as they are when the file is not on this device. Does nothing after a finished
+    // render, as the next one draws on that.
+    void ReloadLostCanvasFrames();
     // True when WriteFseq(path) refuses, because the file there holds the only copy of what
     // a canvas mode sequence draws on.
     bool KeepsCanvasFseq(const std::string& path) const;
@@ -1010,6 +1011,10 @@ private:
     // The frames a canvas mode sequence draws on were not loaded from its fseq, or are gone or
     // partly drawn on. A render over them must not replace that file (see WriteFseq).
     std::atomic<bool> _canvasFramesLost{ false };
+    // The fseq ReloadLostCanvasFrames loads. Locked, as saves set it on the main thread.
+    std::string _canvasFramesFile;
+    std::mutex _canvasFramesFileLock;
+    void SetCanvasFramesFile(const std::string& fseqPath);
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,
     // so SequenceElements::modelsToRender never sees it and the 0.5s
