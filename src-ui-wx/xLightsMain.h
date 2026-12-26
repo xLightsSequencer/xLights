@@ -1349,7 +1349,7 @@ public:
     // Incomplete frames must not replace the fseq: it holds the last good render. In canvas mode
     // they are not saved under another name either, their fseq would then be what is drawn on.
     bool KeepSavedRender() const;
-    bool WriteSavedRender(bool allowSparse = false); // sets _fseqNotSaved when it fails
+    bool WriteSavedRender(bool allowSparse = false); // sets _fseqNotSaved and tells the user when it fails
     // Waits for the edits that are being rendered: their frames are blank until they are done.
     bool WaitForRenderedEdits(int maxTimeMS);
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from

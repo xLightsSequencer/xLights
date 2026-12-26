@@ -30,6 +30,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -531,8 +532,17 @@ bool xLightsFrame::KeepSavedRender() const
 
 bool xLightsFrame::WriteSavedRender(bool allowSparse)
 {
-    if (!WriteFalconPiFile(xlightsFilename, allowSparse)) {
-        _fseqNotSaved = "The FSEQ file could not be written.";
+    // Collected instead of shown: this can run in the callback of a render, and nothing that
+    // waits for renders could finish while a dialog is open there.
+    std::string error;
+    std::string* const sink = std::exchange(_conversionErrorSink, &error);
+    const bool written = WriteFalconPiFile(xlightsFilename, allowSparse);
+    _conversionErrorSink = sink;
+    if (!written) {
+        _fseqNotSaved = error.empty() ? "The FSEQ file could not be written." : error;
+        if (!IsNonInteractiveSave()) {
+            CallAfter(&xLightsFrame::ShowLoadProblem, _fseqNotSaved);
+        }
         return false;
     }
     _savedRender = xlightsFilename;

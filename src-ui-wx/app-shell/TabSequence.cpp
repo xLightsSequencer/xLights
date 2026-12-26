@@ -2562,7 +2562,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         if (!aborted || alreadyRetried) {
             _fseqNotSaved.clear();
             if (KeepSavedRender()) {
-                _fseqNotSaved = "The render did not finish, so the FSEQ file was left as it was.";
+                _fseqNotSaved = "The render did not finish, so the FSEQ file was not written.";
             } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
@@ -2829,7 +2829,7 @@ bool xLightsFrame::SaveSequence()
 
         if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
-            _fseqNotSaved = "The FSEQ file was not updated. " + problem;
+            _fseqNotSaved = "The FSEQ file was not written. " + problem;
             EnableSequenceControls(true);
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved), *wxRED);
             if (xsqSaved) {
@@ -2864,7 +2864,7 @@ bool xLightsFrame::SaveSequence()
 
             bool keepFseq = KeepSavedRender();
             if (keepFseq) {
-                _fseqNotSaved = "Render incomplete, so the FSEQ file was not updated. Save again.";
+                _fseqNotSaved = "Render incomplete, so the FSEQ file was not written. Save again.";
                 spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
             } else {
                 spdlog::info("Saving fseq file.");
@@ -2900,11 +2900,11 @@ bool xLightsFrame::SaveSequence()
     }
     wxString display_name;
     if (mSaveFseqOnSave && KeepSavedRender()) {
-        _fseqNotSaved = "The FSEQ file was not updated, because the sequence is not fully rendered. Render All, then save again.";
+        _fseqNotSaved = "The FSEQ file was not written, because the sequence is not fully rendered. Render All, then save again.";
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave && !WaitForRenderedEdits(60000)) {
-        _fseqNotSaved = "The FSEQ file was not updated, because the last edits are still rendering. Save again when they are done.";
+        _fseqNotSaved = "The FSEQ file was not written, because the last edits are still rendering. Save again when they are done.";
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {
