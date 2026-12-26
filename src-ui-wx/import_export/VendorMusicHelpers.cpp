@@ -11,6 +11,7 @@
 #include "VendorMusicHelpers.h"
 #include "CachedFileDownloader.h"
 #include "UtilFunctions.h"
+#include "import_export/MusicCatalog.h"
 #include "shared/utils/wxUtilities.h"
 
 bool MSLSequenceLyric::InCategory(std::string category)
@@ -33,7 +34,7 @@ std::string MSLSequenceLyric::GetExt() const
     default:
         break;
 	}
-    return wxFileName(_downloadFile.GetFullName()).GetExt();
+    return wxFileName(_download.GetPath()).GetExt();
 }
 
 MSLSequenceLyric::MSLSequenceLyric(pugi::xml_node n, MSLVendor* vendor)
@@ -110,29 +111,22 @@ std::string MSLSequenceLyric::GetType() const
 	}
 }
 
-std::string MSLSequenceLyric::PadTitle(std::string t) const
-{
-	std::string res = t;
-	while (res.size() < 18) res += " ";
-	return res;
-}
-
 std::string MSLSequenceLyric::GetDescription() const
 {
 	std::string desc;
 
 	if (_title != "")
 	{
-		desc += PadTitle("Song:") + _title + "\n\n";
+		desc += "Song: " + _title + "\n\n";
 	}
 	if (_artist != "")
 	{
-		desc += PadTitle("Artist:") + _artist + "\n\n";
+		desc += "Artist: " + _artist + "\n\n";
 	}
-	desc += PadTitle("Type:") + GetType() + "\n";
+	desc += "Type: " + GetType() + "\n";
 	if (_creator != "")
 	{
-		desc += PadTitle("Creator:") + _creator + "\n";
+		desc += "Creator: " + _creator + "\n";
 	}
 	if (_notes != "")
 	{
@@ -150,22 +144,15 @@ std::string MSLSequenceLyric::GetDescription() const
 	return desc;
 }
 
-std::string MSLSequenceLyric::Download(std::string folder)
+std::string MSLSequenceLyric::Download(const std::string& folder) const
 {
-	_downloadFile.SetPath(folder);
-	wxString fn = _download.GetPath();
-	if (fn.Contains('/'))
+	std::string name = ToStdString(_download.GetPath().AfterLast('/'));
+	if (_title != "")
 	{
-		fn = fn.AfterLast('/');
+		const std::string ext = GetExt();
+		name = ext == "" ? _title : _title + "." + ext;
 	}
-	_downloadFile.SetName(fn);
-
-	if (!_downloadFile.Exists())
-	{
-		FileCacheItem::DownloadURL(_download.BuildURI().ToStdString(), _downloadFile.GetFullPath().ToStdString());
-	}
-
-	return _downloadFile.GetFullPath().ToStdString();
+	return music_catalog::Catalog::DownloadTo(_download.BuildURI().ToStdString(), folder, name);
 }
 
 std::list<MSLSequenceLyric*> MSLVendor::GetSequenceLyricsForCategory(std::string categoryId)
@@ -198,36 +185,29 @@ std::list<MSLSequenceLyric*> MSLVendor::GetSequenceLyrics(std::string hash)
 	return res;
 }
 
-std::string MSLVendor::PadTitle(std::string t) const
-{
-	std::string res = t;
-	while (res.size() < 9) res += " ";
-	return res;
-}
-
 std::string MSLVendor::GetDescription() const
 {
 	std::string desc;
 
 	if (_name != "")
 	{
-		desc += PadTitle("Name:") + _name + "\n\n";
+		desc += "Name: " + _name + "\n\n";
 	}
 	if (_contact != "")
 	{
-		desc += PadTitle("Contact:") + _contact + "\n";
+		desc += "Contact: " + _contact + "\n";
 	}
 	if (_phone != "")
 	{
-		desc += PadTitle("Phone:") + _phone + "\n";
+		desc += "Phone: " + _phone + "\n";
 	}
 	if (_email != "")
 	{
-		desc += PadTitle("Email:") + _email + "\n";
+		desc += "Email: " + _email + "\n";
 	}
 	if (_twitter != "")
 	{
-		desc += PadTitle("Twitter:") + _twitter + "\n";
+		desc += "Twitter: " + _twitter + "\n";
 	}
 	if (_notes != "")
 	{
