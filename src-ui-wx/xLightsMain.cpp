@@ -6538,7 +6538,7 @@ int xLightsFrame::ExportNodes(wxFile& f, StrandElement* e, NodeLayer* nl, int n,
 
     int effects = 0;
     wxString type = "Node";
-    wxString name = wxString::Format("%s/%s", e->GetFullName(), m != nullptr ? m->GetNodeName(n, true) : "Node " + std::to_string(n + 1));
+    wxString name = wxString::Format("%s/%s", e->GetFullName(), m != nullptr ? m->GetStrandNodeName(e->GetStrand(), n, true) : "Node " + std::to_string(n + 1));
 
     for (int k = 0; k < nl->GetEffectCount(); k++) {
         Effect* ef = nl->GetEffect(k);

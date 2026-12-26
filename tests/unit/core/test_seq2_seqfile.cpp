@@ -414,6 +414,40 @@ TEST_CASE("Effects on submodels, strands and nodes survive a save and load", "[s
     CHECK(l.se().GetSongStructureManager().GetViewCount() == 1);
 }
 
+TEST_CASE("A node name saved from another strand is corrected once the row is listed", "[seq2][xsq]") {
+    TempDir td;
+    // older versions named the nodes of every strand after the first nodes of the model
+    auto p = td.Write("old.xsq", Doc("<ColorPalettes></ColorPalettes><EffectDB><Effect></Effect></EffectDB>"
+                                     "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"Named\" visible=\"1\"/></DisplayElements>"
+                                     "<ElementEffects><Element type=\"model\" name=\"Named\"><EffectLayer/>"
+                                     "<Strand index=\"1\"><Node index=\"2\" name=\"c\"><Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"100\"/></Node></Strand>"
+                                     "</Element></ElementEffects>"));
+    HeadlessRenderContext ctx;
+    ctx.showDirectory = td.path.string();
+    pugi::xml_document model;
+    REQUIRE(model.load_string("<model name=\"Named\" DisplayAs=\"Horiz Matrix\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" StartChannel=\"1\" NodeNames=\"a,b,c,d,e,f\"/>"));
+    REQUIRE(ctx.AllModels.createAndAddModel(model.first_child(), 100, 100) != nullptr);
+    SequenceFile file(p);
+    auto doc = file.Open(td.path.string(), true, p);
+    REQUIRE(doc);
+    REQUIRE(ctx.LoadSequenceElements(file, *doc));
+    auto& se = ctx.GetSequenceElements();
+    se.PopulateRowInformation();
+
+    // the effect stays on the node it was on, only the name changes
+    auto* m = dynamic_cast<ModelElement*>(se.GetElement("Named"));
+    REQUIRE(m != nullptr);
+    REQUIRE(m->GetStrand(1) != nullptr);
+    auto* node = m->GetStrand(1)->GetNodeLayer(2);
+    REQUIRE(node != nullptr);
+    CHECK(node->GetEffectCount() == 1);
+    CHECK(node->GetNodeName() == "f");
+
+    SequenceFile out(td.File("new.xsq"));
+    REQUIRE(out.Save(se));
+    CHECK(Read(td.File("new.xsq")).find("<Node index=\"2\" name=\"f\"") != std::string::npos);
+}
+
 TEST_CASE("CompressedData sections in an xsq are expanded on load", "[seq2][xsq]") {
     TempDir td;
     const std::string inner = "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"Packed\" visible=\"1\"/></DisplayElements>"

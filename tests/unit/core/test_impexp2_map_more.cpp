@@ -3,6 +3,7 @@
 
 #include "import_export/AutoMapper.h"
 #include "import_export/EffectMapper.h"
+#include "import_export/XsqImport.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -239,6 +240,26 @@ TEST_CASE("AutoMapper::Run with random names is stable and only maps equal canon
             }
         }
     }
+}
+
+TEST_CASE("Import targets on a later strand have the names of their own nodes", "[impexp2][mapper]") {
+    LayoutFixture f("<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" NodeNames=\"a,b,c,d,,f\"/>");
+    REQUIRE(f.loaded);
+    f.ctx->GetSequenceElements().AddElement("M", "model", true, false, true, false, false);
+    auto roots = BuildXsqImportTargets(*f.ctx);
+    REQUIRE(roots.size() == 1);
+    REQUIRE(roots[0]->GetChildCount() == 2);
+    std::vector<std::string> names;
+    for (unsigned int s = 0; s < 2; ++s) {
+        auto* strand = roots[0]->GetNthChild(s);
+        for (unsigned int n = 0; n < strand->GetChildCount(); ++n) names.push_back(strand->GetNthChild(n)->GetCoreNode());
+    }
+    CHECK(names == std::vector<std::string>{ "a", "b", "c", "d", "Node 2", "f" });
+
+    // so a sequence saved with those names maps by name
+    RunXsqImportAutoMap(roots, { Src("M/Strand 2/d", "Node"), Src("M/Strand 2/Node 2", "Node") }, *f.ctx);
+    CHECK(roots[0]->GetNthChild(1)->GetNthChild(0)->GetMapping() == "M/Strand 2/d");
+    CHECK(roots[0]->GetNthChild(1)->GetNthChild(1)->GetMapping() == "M/Strand 2/Node 2");
 }
 
 TEST_CASE("AutoMapper::Run second pass over a fully mapped tree changes nothing", "[impexp2][mapper]") {

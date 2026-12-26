@@ -835,6 +835,16 @@ public:
         return "";
     }
 
+    // GetNodeName for a node counted within its strand; def numbers it within the strand too
+    [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
+    {
+        std::string name = GetNodeName(MapToNodeIndex(strand, node));
+        if (name.empty() && def) {
+            return std::string("Node ") + std::to_string(node + 1);
+        }
+        return name;
+    }
+
     static std::string StartChanAttrName(int idx)
     {
         return std::string("String") + std::to_string(idx + 1); // a space between "String" and "%i" breaks the start channels listed in Indiv Start Chans
