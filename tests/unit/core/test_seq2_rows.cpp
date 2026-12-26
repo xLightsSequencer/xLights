@@ -201,6 +201,11 @@ TEST_CASE("A visible row stays with its model row when the models scroll", "[seq
 
 TEST_CASE("Rows are found again after the model rows were filtered", "[seq2][rows]") {
     RowFixture f;
+    f.Add("<modelGroup name=\"H\" models=\"Line\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* second = dynamic_cast<ModelElement*>(f.se.AddElement("H", "model", true, false, true, false, false));
+    if (second->GetEffectLayerCount() == 0) second->AddEffectLayer();
+    second->ShowStrands(true);
     f.mat->ShowStrands(true);
     f.grp->ShowStrands(true);
     f.se.PopulateRowInformation();
@@ -231,6 +236,11 @@ TEST_CASE("Rows are found again after the model rows were filtered", "[seq2][row
     CHECK(f.se.FindRows(nestedIds) == nested);
     CHECK(f.se.FindRows(strandIds) == strand);
     CHECK(f.se.FindRows(f.se.GetRowIds(1, 1)) == 1);
+    // the same line in the second group, in the last row
+    const auto secondIds = f.se.GetRowIds(size - 1, size - 1);
+    REQUIRE(f.se.GetRowInformation(size - 1)->element == f.line);
+    REQUIRE(size - 1 != line);
+    CHECK(f.se.FindRows(secondIds) == size - 1);
 
     filter("Line");
     CHECK(f.se.FindRows(lineIds) == 2);
@@ -247,6 +257,7 @@ TEST_CASE("Rows are found again after the model rows were filtered", "[seq2][row
     CHECK(f.se.FindRows(lineIds) == line);
     CHECK(f.se.FindRows(nestedIds) == nested);
     CHECK(f.se.FindRows(strandIds) == strand);
+    CHECK(f.se.FindRows(secondIds) == size - 1);
 
     // all of the rows, next to each other
     f.mat->GetStrand(0)->AddEffectLayer();

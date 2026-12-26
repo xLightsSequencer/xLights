@@ -2492,6 +2492,7 @@ void MainSequencer::ResetSeqFilter()
         _seqFilterCtrl->Hide();
         GetSizer()->Layout();
     }
+    PanelEffectGrid->ForgetFilteredSelection();
     if (mSequenceElements != nullptr) {
         mSequenceElements->SetModelRowFilter(nullptr);
     }

@@ -143,7 +143,7 @@ public:
     // What a row shows, to find it again after the row information was rebuilt
     struct RowId {
         SeqObjectId layer;
-        int nestDepth;
+        std::vector<SeqObjectId> parents; // the elements it is nested under, such as an expanded group
     };
     std::vector<RowId> GetRowIds(int firstRow, int lastRow) const;
     // The index of the first of these rows, -1 if they are not all shown one after the other

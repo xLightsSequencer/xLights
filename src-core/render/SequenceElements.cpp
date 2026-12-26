@@ -1796,7 +1796,14 @@ std::vector<SequenceElements::RowId> SequenceElements::GetRowIds(int firstRow, i
     if (firstRow < 0 || lastRow >= static_cast<int>(mRowInformation.size())) return ids;
     for (int row = firstRow; row <= lastRow; ++row) {
         const EffectLayer* layer = GetEffectLayer(&mRowInformation[row]);
-        ids.push_back({ layer == nullptr ? 0 : layer->GetUid(), mRowInformation[row].nestDepth });
+        RowId id{ layer == nullptr ? 0 : layer->GetUid(), {} };
+        int depth = mRowInformation[row].nestDepth;
+        for (int parent = row - 1; parent >= 0 && depth > 0; --parent) {
+            if (mRowInformation[parent].nestDepth >= depth) continue;
+            depth = mRowInformation[parent].nestDepth;
+            id.parents.push_back(mRowInformation[parent].element->GetUid());
+        }
+        ids.push_back(std::move(id));
     }
     return ids;
 }
@@ -1810,8 +1817,8 @@ int SequenceElements::FindRows(const std::vector<RowId>& ids) const
             return layer != nullptr && layer->GetUid() == id.layer;
         });
         if (!same) continue;
-        // A model in an expanded group has a second row there
-        if (mRowInformation[row].nestDepth == ids.front().nestDepth) return static_cast<int>(row);
+        // A model has another row in each expanded group it is in
+        if (GetRowIds(row, row).front().parents == ids.front().parents) return static_cast<int>(row);
         if (found < 0) found = static_cast<int>(row);
     }
     return found;

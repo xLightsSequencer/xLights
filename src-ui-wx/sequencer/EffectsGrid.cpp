@@ -1683,6 +1683,7 @@ Effect* EffectsGrid::FillRandomEffects() {
 
 void EffectsGrid::ProcessDroppedEffect(Effect* effect) {
     DropMarquee();
+    ForgetFilteredSelection();
     mSelectedEffect = effect;
     mSelectedRow = GetEffectRow(effect);
     RaiseSelectedEffectChanged(effect, true);
@@ -2311,6 +2312,7 @@ void EffectsGrid::ClearSelection() {
     EndLivePreview();
     mDragging = false;
     DropMarquee();
+    ForgetFilteredSelection();
     mResizing = false;
     mEffectLayer = nullptr;
     mResizeEffectIndex = -1;
@@ -2341,6 +2343,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
     mPartialCellSelected = false;
     mMouseOperationsCancelled = false;
     DropMarquee();
+    ForgetFilteredSelection();
 
     _doubleClick = false;
 
@@ -2884,9 +2887,9 @@ Effect* EffectsGrid::ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensi
     }
 
     for (int r = startRow; r <= endRow; ++r) {
-        EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(r - mSequenceElements->GetFirstVisibleModelRow());
+        EffectLayer* el = mSequenceElements->GetEffectLayer(r);
         if (el == nullptr) {
-            spdlog::critical("AAA GetVisibleEffectLayer {} about to crash ... so continuing", r - mSequenceElements->GetFirstVisibleModelRow());
+            spdlog::critical("AAA GetEffectLayer {} about to crash ... so continuing", r);
             continue;
         }
         Element* e = el->GetParentElement();
@@ -4562,34 +4565,69 @@ void EffectsGrid::ScrollBy(int by) {
 
 void EffectsGrid::RebuildRows(const std::function<void()>& rebuild) {
     RowHeading* rowHeadings = ((MainSequencer*)mParent)->PanelRowHeadings;
-    const auto rowIds = [this](int row) { return mSequenceElements->GetRowIds(row, row); };
-    const auto headingIds = rowIds(mSequenceElements->GetRow(rowHeadings->GetSelectedRow()));
-    const auto dropIds = rowIds(mSequenceElements->GetRow(mDropRow));
-    const auto selectedIds = rowIds(mSelectedRow);
+    FilteredSelection& kept = mFilteredSelection;
+    // With no row now, what is kept is hidden. Nor does it change while its row is
+    // stood in for by another row of the same model, so that it goes back to its own.
+    const auto keep = [this](std::vector<SequenceElements::RowId>& ids, int firstRow, int lastRow) {
+        if (firstRow >= 0 && (mSequenceElements->FindRows(ids) != firstRow || static_cast<int>(ids.size()) != lastRow - firstRow + 1)) {
+            ids = mSequenceElements->GetRowIds(firstRow, lastRow);
+        }
+    };
+    const int headingRow = mSequenceElements->GetRow(rowHeadings->GetSelectedRow());
+    keep(kept.heading, headingRow, headingRow);
+    const int dropRow = mSequenceElements->GetRow(mDropRow);
+    keep(kept.dropRow, dropRow, dropRow);
+    if (dropRow >= 0) {
+        kept.partialCell = mPartialCellSelected;
+    }
     const int rangeTop = std::min(mRangeStartRow, mRangeEndRow);
-    const auto rangeIds = mSequenceElements->GetRowIds(rangeTop, std::max(mRangeStartRow, mRangeEndRow));
+    keep(kept.range, rangeTop, std::max(mRangeStartRow, mRangeEndRow));
+    if (rangeTop >= 0) {
+        kept.cellRange = mCellRangeSelected;
+        kept.rangeTop = rangeTop;
+        kept.rangeStartRow = mRangeStartRow;
+        kept.rangeEndRow = mRangeEndRow;
+        kept.rangeCursorRow = std::clamp(mRangeCursorRow, rangeTop, std::max(mRangeStartRow, mRangeEndRow));
+        kept.rangeStartCol = mRangeStartCol;
+        kept.rangeEndCol = mRangeEndCol;
+        kept.rangeCursorCol = mRangeCursorCol;
+        kept.dragStartRow = mDragStartRow;
+        kept.dragStartX = mDragStartX;
+    }
+    const auto selectedIds = mSequenceElements->GetRowIds(mSelectedRow, mSelectedRow);
 
     rebuild();
 
-    rowHeadings->SetSelectedRow(mSequenceElements->GetVisibleRow(mSequenceElements->FindRows(headingIds)));
-    mDropRow = mSequenceElements->GetVisibleRow(mSequenceElements->FindRows(dropIds));
-    if (mDropRow == -1) {
-        mPartialCellSelected = false;
-    }
+    rowHeadings->SetSelectedRow(mSequenceElements->GetVisibleRow(mSequenceElements->FindRows(kept.heading)));
     mSelectedRow = mSequenceElements->FindRows(selectedIds);
     if (mSelectedRow == -1 && GetSelectedEffect() != nullptr) {
         // An effect stays selected while its row is not shown
         mSelectedRow = GetEffectRow(mSelectedEffect);
     }
-    const int newRangeTop = mSequenceElements->FindRows(rangeIds);
+    const int newRangeTop = mSequenceElements->FindRows(kept.range);
     if (newRangeTop == -1) {
         mCellRangeSelected = false;
         mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
+        mRangeCursorRow = mRangeCursorCol = -1;
         mDragStartX = -1; // shift-click starts a new range
     } else {
-        mRangeStartRow += newRangeTop - rangeTop;
-        mRangeEndRow += newRangeTop - rangeTop;
-        mRangeCursorRow = std::clamp(mRangeCursorRow + newRangeTop - rangeTop, newRangeTop, newRangeTop + static_cast<int>(rangeIds.size()) - 1);
+        const int moved = newRangeTop - kept.rangeTop;
+        mCellRangeSelected = kept.cellRange;
+        mRangeStartRow = kept.rangeStartRow + moved;
+        mRangeEndRow = kept.rangeEndRow + moved;
+        mRangeCursorRow = kept.rangeCursorRow + moved;
+        mRangeStartCol = kept.rangeStartCol;
+        mRangeEndCol = kept.rangeEndCol;
+        mRangeCursorCol = kept.rangeCursorCol;
+        mDragStartRow = kept.dragStartRow + moved;
+        mDragStartX = kept.dragStartX;
+    }
+    // Without its range the cell is no paste target either
+    const bool rangeHidden = newRangeTop == -1 && !kept.range.empty();
+    mDropRow = rangeHidden ? -1 : mSequenceElements->GetVisibleRow(mSequenceElements->FindRows(kept.dropRow));
+    mPartialCellSelected = mDropRow != -1 && kept.partialCell;
+    if (!mSequenceElements->HasModelRowFilter()) {
+        ForgetFilteredSelection();
     }
     SetRCToolTip();
 }
@@ -5915,15 +5953,15 @@ bool EffectsGrid::OneCellSelected() {
     return false;
 }
 
-bool EffectsGrid::CheckDropRowInView() {
-    if (mDropRow >= 0 && mSequenceElements->GetVisibleRowInformation(mDropRow) != nullptr) {
-        return true;
+bool EffectsGrid::ScrollToDropRow() {
+    const int row = mSequenceElements->GetRow(mDropRow);
+    const int modelRow = row - mSequenceElements->GetNumberOfTimingRows();
+    if (modelRow >= 0 && row < mSequenceElements->GetRowInformationSize()) {
+        // Scrolling moves mDropRow along
+        MakeRowVisible(modelRow + 1); // if off bottom
+        MakeRowVisible(modelRow);
     }
-    // -1 is no row at all
-    if (mDropRow != -1) {
-        DisplayWarning("The selected row is scrolled out of view. Scroll to it before pasting.");
-    }
-    return false;
+    return mDropRow >= 0 && mSequenceElements->GetVisibleRowInformation(mDropRow) != nullptr;
 }
 
 Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVersion) {
@@ -5939,7 +5977,7 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
     bool paste_by_cell = ((MainSequencer*)mParent)->PasteByCellActive();
     ((MainSequencer*)mParent)->PanelRowHeadings->SetCanPaste(false);
     if (mPartialCellSelected || OneCellSelected()) {
-        if (!CheckDropRowInView()) {
+        if (!ScrollToDropRow()) {
             return res;
         }
         wxArrayString all_efdata = wxSplit(data, '\n');
@@ -6415,8 +6453,8 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
     }
 
     if (mPartialCellSelected || OneCellSelected() || xlights->IsACActive() || row_paste) {
-        // A row paste can add layers below the window
-        if ((!row_paste || mDropRow < 0) && !CheckDropRowInView()) {
+        // A row paste also works below the window
+        if ((!row_paste || mDropRow < 0) && !ScrollToDropRow()) {
             return res;
         }
         if (((number_of_timings + number_of_effects) > 1) || xlights->IsACActive() || paste_by_cell) // multi-effect paste or row_paste or paste_by_cell one effect
@@ -7050,6 +7088,7 @@ void EffectsGrid::SelectEffect(Effect* ef) {
         return;
 
     DropMarquee();
+    ForgetFilteredSelection();
     mSelectedEffect = ef;
     ef->SetSelected(EFFECT_SELECTED);
     RaiseSelectedEffectChanged(ef, false);

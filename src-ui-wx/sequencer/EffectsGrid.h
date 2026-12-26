@@ -211,9 +211,10 @@ public:
     void UnselectEffect(bool force = false);
     void SelectEffect(Effect* ef);
     void ScrollBy(int by);
-    // Runs rebuild, which changes the row list, and keeps the selection on the rows it was on.
-    // Rows that are no longer shown are deselected.
+    // Runs rebuild, which filters the row list, and keeps the selection on the rows it was on.
+    // Rows that are no longer shown are deselected until a later call shows them again.
     void RebuildRows(const std::function<void()>& rebuild);
+    void ForgetFilteredSelection() { mFilteredSelection = {}; }
     void Draw();
     void UpdateMousePosition(int time) const;
     void CancelMouseOperations();
@@ -323,7 +324,7 @@ private:
     void OnGridPopup(wxCommandEvent& event);
     Effect* FillRandomEffects();
     bool OneCellSelected();
-    bool CheckDropRowInView();
+    bool ScrollToDropRow();
     Effect* ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensity, int a, int b, int startMS, int endMS, int startRow, int endRow);
     void ACCascade(int startMS, int endMS, int startCol, int endCol, int startRow, int endRow);
     void ACFill(ACTYPE type, int startMS, int endMS, int startRow, int endRow);
@@ -465,6 +466,25 @@ private:
     int mRangeEndRow;
     int mRangeCursorRow;
     int mRangeCursorCol;
+
+    // What was selected before the row filter hid some of it. Filled only while the rows are filtered.
+    struct FilteredSelection {
+        std::vector<SequenceElements::RowId> heading;
+        std::vector<SequenceElements::RowId> dropRow;
+        bool partialCell = false;
+        std::vector<SequenceElements::RowId> range;
+        bool cellRange = false;
+        int rangeTop = -1; // the rows below count from the time it was at this one
+        int rangeStartRow = -1;
+        int rangeEndRow = -1;
+        int rangeCursorRow = -1;
+        int rangeStartCol = -1;
+        int rangeEndCol = -1;
+        int rangeCursorCol = -1;
+        int dragStartRow = 0;
+        int dragStartX = -1;
+    };
+    FilteredSelection mFilteredSelection;
 
     std::string mSearchText;
     int mLastFoundEffectIndex;
