@@ -410,7 +410,7 @@ TEST_CASE("Esps2 UploadForImmediateOutput fails when only the inputs fail", "[ve
         return resp;
     });
     auto e = MakeHttpEsps(srv);
-    VendorShow s("Acme", "Plain", "", 1);
+    VendorShow s("Falcon", "F16V3", "No Expansion Boards", 1); // a board whose capabilities accept E1.31
     const bool ok = e->UploadForImmediateOutput(&s.mm, &s.om, s.ctl, &s.ui);
     INFO("ui: " << s.ui.All());
     CHECK(ok == accepts);
