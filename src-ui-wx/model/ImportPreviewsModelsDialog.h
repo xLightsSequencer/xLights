@@ -68,7 +68,6 @@ class ImportPreviewsModelsDialog: public wxDialog
     void ClearFilter();
     void SelectAll(bool checked);
     void SelectHighlighted(bool checked);
-    void SelectRecursiveModel(wxString m, bool checked);
     void SelectSiblings(wxTreeListItem item, bool checked);
     void ExpandAll(bool expand);
     void DeselectExistingModels();

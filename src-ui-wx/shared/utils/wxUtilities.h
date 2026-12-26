@@ -33,6 +33,7 @@ class wxDialog;
 class wxHyperlinkCtrl;
 class wxListCtrl;
 class wxImage;
+class wxBitmap;
 class wxColour;
 class wxFileName;
 class wxIPV4address;
@@ -167,7 +168,13 @@ wxColor CyanOrBlue();
 wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();
 wxColor RedOrLightRed();
+wxColor OrangeOrDarkOrange();
 bool IsDarkMode();
+
+// Marks a bitmap that was drawn in the real pixels of a control. Without it Windows
+// takes the bitmap for a 100% picture and doubles it above 150% scaling.
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window);
+
 // Colours a link so that it can be read in dark mode, before and after it was opened.
 void SetLinkColours(wxHyperlinkCtrl* link);
 // Points the link at the address, or hides it when there is none.

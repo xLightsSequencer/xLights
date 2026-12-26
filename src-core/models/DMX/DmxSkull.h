@@ -151,7 +151,7 @@ public:
     void SetHasEyeUD(bool val) {has_eye_ud = val; }
     void SetHasEyeLR(bool val) {has_eye_lr = val; }
     void SetHasColor(bool val) {has_color = val; }
-    void SetIs16Bit(bool val) { _16bit = val; }
+    void SetIs16Bit(bool val);
     void SetMeshOnly(bool val) { mesh_only = val; }
 
     Servo* GetJawServo() const { return jaw_servo.get(); }

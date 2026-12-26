@@ -82,6 +82,18 @@ BufferPanel::BufferPanel(wxWindow* parent, wxWindowID /*id*/,
         }
     }
 
+#ifdef __WXOSX__
+    // The longest text of the transformations and the default 150 of the sliders
+    // would give a narrow panel a horizontal scroll bar.
+    for (const char* id : { "BufferTransform", "Blur", "Rotation", "Rotations", "PivotPointX", "PivotPointY",
+                            "Zoom", "ZoomQuality", "XRotation", "XPivot", "YRotation", "YPivot" }) {
+        if (auto* info = GetPropertyInfo(id)) {
+            if (info->choice) info->choice->SetMinSize(FromDIP(wxSize(150, -1)));
+            if (info->slider) info->slider->SetMinSize(FromDIP(wxSize(100, -1)));
+        }
+    }
+#endif
+
     ValidateWindow();
     SetMinSize(wxSize(50, 50));
 }

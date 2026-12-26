@@ -102,6 +102,13 @@ wxChoice* StartChannelDialog::AddChoice(const wxString& label) {
     return choice;
 }
 
+// SetStringSelection ignores case, but names that differ only in case are different models and controllers.
+static bool SelectExact(wxChoice* choice, const wxString& name) {
+    const int item = choice->FindString(name, true);
+    choice->SetSelection(item);
+    return item != wxNOT_FOUND;
+}
+
 StartChannelDialog::StartFrom StartChannelDialog::GetStartFrom() const {
     return static_cast<StartFrom>(_startFrom->GetSelection());
 }
@@ -123,10 +130,8 @@ void StartChannelDialog::UpdateModels() {
         }
     }
     _otherModel->Set(list);
-    if (!_otherModel->SetStringSelection(selected)) {
-        // macOS selects the first item of a new list by itself.
-        _otherModel->SetSelection(wxNOT_FOUND);
-    }
+    // Also when it is not found: macOS selects the first item of a new list by itself.
+    SelectExact(_otherModel, selected);
 }
 
 void StartChannelDialog::Set(const wxString& s, const ModelManager& models, const std::string& preview, Model* model) {
@@ -165,7 +170,7 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
         wxString sNet = start.SubString(0, start.Find(":") - 1);
         if (sNet[0] == '!') {
             setStartFrom(StartFrom::CONTROLLER);
-            if (!_controller->SetStringSelection(sNet.substr(1))) {
+            if (!SelectExact(_controller, sNet.substr(1))) {
                 _unavailableReason = wxString::Format(_("%s no longer exists."), sNet.substr(1));
             }
         } else if (sNet[0] == '#') {
@@ -183,10 +188,15 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
                     }
                 }
             }
-        } else if (sNet[0] == '@' || sNet[0] == '>' || sNet[0] == '<' || models[sNet.ToStdString()] != nullptr) {
+        } else if (const int32_t absolute = sNet.IsNumber() && models[sNet.ToStdString()] == nullptr ? _outputManager->DecodeStartChannel(s.ToStdString()) : 0; absolute > 0) {
+            // The old form output:channel.
+            setStartFrom(StartFrom::CHANNEL);
+            start = std::to_string(absolute);
+        } else {
+            // A name without a prefix is the old form of the end of a model.
             setStartFrom(sNet[0] == '@' ? StartFrom::MODEL_START : StartFrom::MODEL_END);
             const wxString other = sNet[0] == '@' || sNet[0] == '<' || sNet[0] == '>' ? sNet.substr(1) : sNet;
-            if (!_otherModel->SetStringSelection(other)) {
+            if (!SelectExact(_otherModel, other)) {
                 const Model* existing = models[other.ToStdString()];
                 if (existing == nullptr) {
                     _unavailableReason = wxString::Format(_("%s no longer exists."), other);
@@ -198,8 +208,6 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
                     _otherModel->SetSelection(_otherModel->Append(other));
                 }
             }
-        } else {
-            wxASSERT(false);
         }
         start = start.AfterLast(':');
     }
@@ -212,6 +220,8 @@ void StartChannelDialog::Set(const wxString& s, const ModelManager& models, cons
                 _unavailableReason = wxString::Format(_("%s no longer exists."), number);
             }
         }
+    } else if (!_universe->IsEmpty()) {
+        _universe->SetSelection(0);
     }
     _channel->SetValue(wxAtoi(start));
 
@@ -313,7 +323,8 @@ void StartChannelDialog::ValidateWindow() {
         }
     } else if (UsesModel()) {
         choose(_otherModel, _("This preview has no other models."), _("Choose a model."));
-        if (ok && _model != nullptr) {
+        // A channel after the end of a model can be higher than the model has channels.
+        if (ok && _model != nullptr && GetStartFrom() == StartFrom::MODEL_START) {
             const auto* other = _model->GetModelManager()[_otherModel->GetStringSelection().ToStdString()];
             if (other != nullptr) {
                 checkChannel(other->GetName(), (int)other->GetChanCount());
@@ -343,8 +354,7 @@ void StartChannelDialog::UpdateUniverses() {
     for (int it : universes) {
         _universe->Append(std::to_string(it));
     }
-    if (!_universe->SetStringSelection(selected) && !_universe->IsEmpty()) {
-        _universe->SetSelection(0);
-    }
+    // Nothing is chosen when the universe is not in the new list, so that it is not replaced without a word.
+    SelectExact(_universe, selected);
     ValidateWindow();
 }

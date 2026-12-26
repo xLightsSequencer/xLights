@@ -615,6 +615,28 @@ TEST_CASE("Skull defaults when flags are absent", "[models2][dmx]") {
     CHECK(sk->GetEyeBrightnessChannel() == 15);
 }
 
+TEST_CASE("Skull bit depth change reaches the servos it already has", "[models2][dmx]") {
+    ShowFixture f;
+    auto* sk = As<DmxSkull>(f.Add(Dmx("S", "DmxSkull", "DmxChannelCount=\"26\" Bits16=\"1\"",
+        "<JawServo Channel=\"7\" MinLimit=\"100\" MaxLimit=\"900\"/>")));
+    REQUIRE(sk->GetJawServo()->Is16Bit());
+    REQUIRE(sk->GetPanServo()->Is16Bit());
+    sk->SetIs16Bit(false);
+    for (const Servo* s : sk->GetServoList()) {
+        REQUIRE(s != nullptr);
+        CHECK_FALSE(s->Is16Bit());
+        CHECK(s->GetMinLimit() < s->GetMaxLimit());
+        CHECK(s->GetMaxLimit() <= 255);
+    }
+    CHECK(sk->GetJawChannel() == 7);
+    CHECK(sk->GetJawMinLimit() == 100);
+    CHECK(sk->GetJawMaxLimit() == 255);
+    sk->SetIs16Bit(true);
+    for (const Servo* s : sk->GetServoList()) {
+        CHECK(s->Is16Bit());
+    }
+}
+
 TEST_CASE("Skull default servo channels are two apart for 16 bit", "[models2][dmx]") {
     ShowFixture f;
     auto* sk = As<DmxSkull>(f.Default("DmxSkull"));

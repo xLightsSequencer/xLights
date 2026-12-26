@@ -22,6 +22,8 @@
 #include <wx/treebase.h>
 #include <wx/tokenzr.h>
 #include <algorithm>
+#include <map>
+#include <set>
 #include <vector>
 
 #include "layout/LayoutGroup.h"
@@ -549,30 +551,36 @@ bool ImportPreviewsModelsDialog::LayoutExists(const std::string& layoutName) con
     return _layoutGroups.count(layoutName) > 0;
 }
 
-void ImportPreviewsModelsDialog::SelectRecursiveModel(wxString m, bool checked)
-{
-    size_t pos = m.find('/');
-    std::string model = (pos != std::string::npos) ? m.substr(0, pos) : m; // remove submodel from name
-    for (wxTreeListItem it = TreeListCtrl1->GetFirstItem(); it.IsOk(); it = TreeListCtrl1->GetNextItem(it)) {
-        if (model == TreeListCtrl1->GetItemText(it)) {
-            TreeListCtrl1->CheckItem(it, checked ? wxCHK_CHECKED : wxCHK_UNCHECKED);
-            auto* itm = ((impTreeItemData*)TreeListCtrl1->GetItemData(it));
-            if (itm && itm->IsModelGroup()) {
-                wxString const models = ((impTreeItemData*)TreeListCtrl1->GetItemData(it))->GetModelNode().attribute("models").as_string();
-                wxArrayString const modelArray = wxSplit(models, ',');
-                for (size_t i = 0; i < modelArray.size(); ++i) {
-                    SelectRecursiveModel(modelArray[i], checked);
-                }
-            }
-            break;
-        }
-    }
-}
-
 void ImportPreviewsModelsDialog::SelectSiblings(wxTreeListItem item, bool checked)
 {
-    if (item.IsOk()) {
-        SelectRecursiveModel(TreeListCtrl1->GetItemText(item), checked);
+    if (!item.IsOk()) {
+        return;
+    }
+
+    std::map<wxString, wxTreeListItem> rows;
+    for (wxTreeListItem it = TreeListCtrl1->GetFirstItem(); it.IsOk(); it = TreeListCtrl1->GetNextItem(it)) {
+        auto* d = (impTreeItemData*)TreeListCtrl1->GetItemData(it);
+        if (d != nullptr && d->GetKind() != ImpItemKind::Viewpoint) {
+            rows.try_emplace(d->GetName(), it);
+        }
+    }
+
+    // Groups can hold groups, also each other.
+    std::set<wxString> visited;
+    std::vector<wxTreeListItem> pending{ item };
+    while (!pending.empty()) {
+        const wxTreeListItem row = pending.back();
+        pending.pop_back();
+        TreeListCtrl1->CheckItem(row, checked ? wxCHK_CHECKED : wxCHK_UNCHECKED);
+        auto* d = (impTreeItemData*)TreeListCtrl1->GetItemData(row);
+        if (d == nullptr || !d->IsModelGroup() || !visited.insert(d->GetName()).second) {
+            continue;
+        }
+        for (const auto& member : wxSplit(d->GetModelNode().attribute("models").as_string(), ',')) {
+            if (const auto found = rows.find(member.BeforeFirst('/')); found != rows.end()) { // without the submodel
+                pending.push_back(found->second);
+            }
+        }
     }
 }
 

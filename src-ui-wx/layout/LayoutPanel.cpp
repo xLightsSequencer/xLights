@@ -612,6 +612,33 @@ private:
     std::string subModel;
 };
 
+// A model button's picture, drawn from the original in exactly the size a display scaling needs.
+class ModelButtonBundleImpl : public wxBitmapBundleImpl {
+public:
+    ModelButtonBundleImpl(const wxImage& image, int size) :
+        _image(image), _size(size, size) {}
+
+    wxSize GetDefaultSize() const override { return _size; }
+    wxSize GetPreferredBitmapSizeAtScale(double scale) const override { return _size * scale; }
+
+    wxBitmap GetBitmap(const wxSize& size) override {
+        if (!_bitmap.IsOk() || _bitmap.GetSize() != size) {
+#ifdef __WXMSW__
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
+#else
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
+#endif
+            _bitmap = wxBitmap(_image.Scale(size.x, size.y, quality));
+        }
+        return _bitmap;
+    }
+
+private:
+    const wxImage _image;
+    const wxSize _size;
+    wxBitmap _bitmap;
+};
+
 class NewModelBitmapButton : public wxBitmapButton
 {
 public:
@@ -640,23 +667,11 @@ public:
         return wxBitmapBundle::FromBitmaps(originalImage.Scale(24, 24, wxIMAGE_QUALITY_HIGH), originalImage.Scale(48, 48, wxIMAGE_QUALITY_HIGH));
     }
 
+    // iconSize is in DIP: the button picks the size for its screen itself, also after a move.
     void UpdateIconSize(int iconSize) {
-#ifdef __WXMSW__
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
-#else
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
-#endif
-        double sf = GetContentScaleFactor();
-        wxImage imgScaled = originalImage.Scale(iconSize, iconSize, quality);
-        wxImage disScaled = originalDisabled.Scale(iconSize, iconSize, quality);
-        wxImage presScaled = originalPressed.Scale(iconSize, iconSize, quality);
-        wxImage imgScaledSF = originalImage.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage disScaledSF = originalDisabled.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage presScaledSF = originalPressed.Scale(iconSize * sf, iconSize * sf, quality);
-
-        bitmap = wxBitmapBundle::FromBitmaps(imgScaled, wxBitmap(imgScaledSF, sf));
-        bitmapDisabled = wxBitmapBundle::FromBitmaps(disScaled, wxBitmap(disScaledSF, sf));
-        pressedBitmap = wxBitmapBundle::FromBitmaps(presScaled, wxBitmap(presScaledSF, sf));
+        bitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalImage, iconSize));
+        bitmapDisabled = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalDisabled, iconSize));
+        pressedBitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalPressed, iconSize));
 
         SetState(state);
         InvalidateBestSize();
@@ -694,6 +709,8 @@ private:
     wxBitmapBundle bitmapDisabled;
     wxBitmapBundle pressedBitmap;
 };
+
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images);
 
 static wxString NoModelsText()
 {
@@ -1028,7 +1045,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     sw->SetSizer(sizer);
     model_grp_panel = new ModelGroupPanel(sw, xlights->AllModels, this);
     sizer->Add( model_grp_panel, 1, wxEXPAND | wxALL, 1 );
-    sw->SetScrollRate(5,5);
+    sw->SetScrollRate(FromDIP(5), FromDIP(5));
     sw->Hide();
 
     spdlog::debug("LayoutPanel model group panel created");
@@ -1196,6 +1213,24 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ButtonSavePreview->Reparent(layoutControlsBar);
 
     LabelDirectoriesFooter = new wxStaticText(layoutControlsBar, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0);
+    LabelDirectoriesFooter->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            UpdateDirectoriesFooter();
+            LabelDirectoriesFooter->Refresh();
+        });
+    });
+    // The padlock of the collaboration is drawn for light or dark mode
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            m_imageList[_collabLockIcon] = wxArtProvider::GetBitmapBundle("xlART_PADLOCK_CLOSED", wxART_LIST);
+            for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
+                SetTreeImages(tree, m_imageList);
+                tree->GetView()->Refresh();
+            }
+        });
+    });
     ButtonOpenShowFolder = new wxBitmapButton(layoutControlsBar, wxID_ANY, wxArtProvider::GetBitmapBundle("wxART_FOLDER_OPEN", wxART_BUTTON));
     ButtonOpenShowFolder->SetToolTip("Select Show Folder");
     ButtonOpenShowFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) { xlights->OpenShowDirectoriesDialog(); });
@@ -1217,13 +1252,19 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     UpdateDirectoriesFooter();
 }
 
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images) {
+    // The bundles are what is drawn. SetItemImage() does nothing without an image list as well.
+    tree->SetImages(images);
+    tree->AssignImageList(wxBitmapBundle::CreateImageList(tree, images));
+}
+
 wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols)
 {
     wxTreeListCtrl* const
         tree = new wxTreeListCtrl(panel, id,
                                   wxDefaultPosition, wxDefaultSize,
                                   style, windowName);
-    tree->SetImages(m_imageList);
+    SetTreeImages(tree, m_imageList);
 
     tree->AppendColumn(nameColTitle,
                        wxCOL_WIDTH_AUTOSIZE,
@@ -1377,8 +1418,7 @@ std::string LayoutPanel::GetCurrentPreview() const
 NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const char *data[]) {
 
     wxImage image(data);
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
-    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, iconSize, type);
+    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, xlights->ToolIconSize(), type);
     ToolSizer->Add(button, 1, wxALL, 0);
     buttons.push_back(button);
     Connect(button->GetId(), wxEVT_BUTTON, (wxObjectEventFunction)&LayoutPanel::OnNewModelTypeButtonClicked);
@@ -1386,9 +1426,8 @@ NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const
 }
 
 void LayoutPanel::UpdateModelButtonSizes() {
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
     for (auto *btn : buttons) {
-        btn->UpdateIconSize(iconSize);
+        btn->UpdateIconSize(xlights->ToolIconSize());
     }
     ToolSizer->Layout();
     TopBarSizer->Layout();
@@ -1502,12 +1541,12 @@ void LayoutPanel::UpdateDirectoriesFooter()
 
     bool permanent = (xlights->_permanentShowFolder.empty() || xlights->_permanentShowFolder == xlights->CurrentDir.ToStdString());
     if (permanent) {
-        LabelDirectoriesFooter->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+        LabelDirectoriesFooter->SetForegroundColour(wxNullColour);
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_NORMAL);
         LabelDirectoriesFooter->SetFont(font);
     } else {
-        LabelDirectoriesFooter->SetForegroundColour(wxColor(255, 200, 0));
+        LabelDirectoriesFooter->SetForegroundColour(IsDarkMode() ? wxColor(255, 200, 0) : OrangeOrDarkOrange());
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_BOLD);
         LabelDirectoriesFooter->SetFont(font);
@@ -2398,6 +2437,7 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
     std::list<wxTreeListItem> toExpand;
     if (wasExpanded) toExpand.push_back(groupItem);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
+    UpdateCollabBadges(TreeListViewGroups);
 
     return true;
 }
@@ -4450,7 +4490,6 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
 {
     if (_loadingOverlay == nullptr) {
         _loadingOverlay = new wxPanel(this, wxID_ANY);
-        _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
         _loadingOverlayLabel = new wxStaticText(_loadingOverlay, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
         wxFont f = _loadingOverlayLabel->GetFont();
         f.MakeBold();
@@ -4462,6 +4501,7 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
         vs->AddStretchSpacer(1);
         _loadingOverlay->SetSizer(vs);
     }
+    _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
     _loadingOverlayLabel->SetLabel(message);
     _loadingOverlay->SetSize(GetClientSize());
     _loadingOverlay->Layout();

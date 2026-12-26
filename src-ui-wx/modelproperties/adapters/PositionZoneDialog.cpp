@@ -139,8 +139,9 @@ void PositionZoneDialog::AppendZoneRow(const PositionZone& zone)
 
 wxString PositionZoneDialog::ZoneDisplayName(const PositionZone& zone, size_t index)
 {
+    // The number keeps the names apart: CheckboxSelectDialog tells its items apart by their text.
     if (!zone.label.empty()) {
-        return wxString::Format("%s (Ch %d = %d)", wxString(zone.label), zone.channel, zone.value);
+        return wxString::Format("%d: %s (Ch %d = %d)", (int)index + 1, wxString(zone.label), zone.channel, zone.value);
     }
     return wxString::Format("Zone %d (Ch %d = %d)", (int)index + 1, zone.channel, zone.value);
 }

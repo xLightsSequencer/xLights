@@ -598,6 +598,15 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+wxColor OrangeOrDarkOrange() {
+    if (IsDarkMode()) {
+        return xlColorToWxColour(xlORANGE);
+    } else {
+        // Bright orange is hard to read on white
+        static const wxColor darkOrange(160, 80, 0);
+        return darkOrange;
+    }
+}
 
 void SetLinkColours(wxHyperlinkCtrl* link) {
     link->SetNormalColour(CyanOrBlue());
@@ -638,7 +647,6 @@ wxString ShowInFileManagerLabel() {
     return _("Show in File Manager");
 #endif
 }
-
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
@@ -676,6 +684,12 @@ bool IsDarkMode() {
            && !IsSuppressDarkMode()
 #endif
         ;
+}
+
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window) {
+#ifdef __WXMSW__
+    bitmap.SetScaleFactor(window->GetDPIScaleFactor());
+#endif
 }
 
 // ExternalHooks wx-dependent fallback implementations (non-macOS)
