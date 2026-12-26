@@ -1921,6 +1921,23 @@ private:
     // While set (an automation export), ConversionError stores its first message here instead of showing it.
     std::string* _conversionErrorSink = nullptr;
     bool _conversionFailed = false;
+    // The converters report through ConversionError. While one of these exists, the messages go to
+    // `sink` (null shows them), and whether one failed is asked of that conversion alone.
+    struct ConversionScope {
+        xLightsFrame* frame;
+        std::string* prevSink;
+        bool prevFailed;
+        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
+            frame->_conversionErrorSink = sink;
+            frame->_conversionFailed = false;
+        }
+        ~ConversionScope() {
+            frame->_conversionErrorSink = prevSink;
+            frame->_conversionFailed = prevFailed;
+        }
+        ConversionScope(const ConversionScope&) = delete;
+        ConversionScope& operator=(const ConversionScope&) = delete;
+    };
 
     // sequence
     void LoadEffectsFile();

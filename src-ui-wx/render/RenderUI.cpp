@@ -30,7 +30,6 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
-#include <utility>
 #include <vector>
 
 // ---------------------------------------------------------------------------
@@ -535,10 +534,8 @@ bool xLightsFrame::WriteSavedRender(bool allowSparse)
     // Collected instead of shown: this can run in the callback of a render, and nothing that
     // waits for renders could finish while a dialog is open there.
     std::string error;
-    std::string* const sink = std::exchange(_conversionErrorSink, &error);
-    const bool written = WriteFalconPiFile(xlightsFilename, allowSparse);
-    _conversionErrorSink = sink;
-    if (!written) {
+    ConversionScope scope(this, &error);
+    if (!WriteFalconPiFile(xlightsFilename, allowSparse)) {
         _fseqNotSaved = error.empty() ? "The FSEQ file could not be written." : error;
         if (!IsNonInteractiveSave()) {
             CallAfter(&xLightsFrame::ShowLoadProblem, _fseqNotSaved);
@@ -695,21 +692,8 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     if (error != nullptr) {
         error->clear();
     }
-    // The writers report through ConversionError; with `error` (automation)
-    // it collects the message instead of showing a box nobody may close.
-    struct ConversionScope {
-        xLightsFrame* frame;
-        std::string* prevSink;
-        bool prevFailed;
-        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
-            frame->_conversionErrorSink = sink;
-            frame->_conversionFailed = false;
-        }
-        ~ConversionScope() {
-            frame->_conversionErrorSink = prevSink;
-            frame->_conversionFailed = prevFailed;
-        }
-    } scope(this, error);
+    // With `error` (automation) it collects the message instead of showing a box nobody may close.
+    ConversionScope scope(this, error);
     auto fail = [this](const std::string& msg) {
         ConversionError(msg);
         return false;
