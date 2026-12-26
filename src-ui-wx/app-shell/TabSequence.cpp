@@ -2853,7 +2853,7 @@ bool xLightsFrame::SaveSequence()
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             // A stopped render holds a mix of new, old and dark frames, so the last complete
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
-            const bool stopped = aborted && _finishedRenderStopped;
+            const bool stopped = aborted && _lastBatchStopped;
 
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);

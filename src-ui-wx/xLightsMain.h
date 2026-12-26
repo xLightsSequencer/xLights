@@ -1360,9 +1360,6 @@ public:
     void ShowLoadProblem(const std::string& problem);
     std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
     bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
-    // Whether the batch whose callback is running was stopped (RenderProgressInfo::IsStopped),
-    // rather than leaving rows out.
-    bool _finishedRenderStopped = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;

@@ -385,7 +385,7 @@ void xLightsFrame::UpdateRenderStatus()
             RenderDone();
             // The batch's own flag: the engine's count covers every batch and
             // any Render() resets it (see xLightsShowContext::IsRenderDone).
-            _finishedRenderStopped = rpi->IsStopped();
+            _lastBatchStopped = rpi->IsStopped();
             rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
@@ -435,7 +435,7 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
 {
     std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
-        _framesIncomplete = aborted && _finishedRenderStopped;
+        _framesIncomplete = aborted && _lastBatchStopped;
         done(aborted);
     };
     _framesIncomplete = true;

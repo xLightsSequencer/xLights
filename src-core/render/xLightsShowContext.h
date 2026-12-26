@@ -356,7 +356,9 @@ public:
     RemoteRenderScheduler& GetRemoteRenderScheduler() { return _remoteRenders; }
 
 protected:
-    // Whether the batch whose callback runs, or ran last, was (RenderProgressInfo::IsStopped).
+    // Whether the batch whose callback runs, or ran last, was stopped rather than leaving rows
+    // out (RenderProgressInfo::IsStopped). Everything that runs callbacks has to set it first:
+    // IsRenderDone, and the desktop's UpdateRenderStatus.
     std::atomic<bool> _lastBatchStopped{ false };
 
 private:
