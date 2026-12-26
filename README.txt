@@ -61,6 +61,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or leave it deselected
     -bug (dkulp)                 Layout: moving the mouse after deleting a model could crash if a drag of it had not ended
     -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
+    -bug (dkulp)                 DDP: adding channels to an auto sized controller while Output to Lights was on could crash
+                                 xLights, sometimes much later
     -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
                                  emptied Display Elements and the Layout undo
     -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
