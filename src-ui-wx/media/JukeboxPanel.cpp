@@ -266,7 +266,8 @@ void JukeboxPanel::OnButtonRClick(wxContextMenuEvent& event)
     LinkJukeboxButtonDialog dlg(this, button, control, xLightsApp::GetFrame()->GetMainSequencer());
     OptimiseDialogPosition(&dlg);
 
-    if (dlg.ShowModal() == wxID_OK) {
+    const int result = dlg.ShowModal();
+    if (result == wxID_OK || result == wxID_DELETE) {
         if (control != nullptr) {
             SetButtonTooltip(control->_number, "");
             delete control;
@@ -274,10 +275,10 @@ void JukeboxPanel::OnButtonRClick(wxContextMenuEvent& event)
             _buttons.erase(button);
         }
 
-        if (dlg.RadioButton_ED->GetValue() && dlg.Choice_Description->GetSelection() >= 0) {
+        if (result == wxID_OK && dlg.RadioButton_ED->GetValue()) {
             control = new ButtonControl(button, dlg.Choice_Description->GetStringSelection().ToStdString(), dlg.TextCtrl_Tooltip->GetValue().ToStdString(), dlg.CheckBox_LoopEffect->IsChecked());
-        } else if (dlg.Choice_Model->GetSelection() >= 0) {
-            control = new ButtonControl(button, dlg.Choice_Model->GetStringSelection().ToStdString(), wxAtoi(dlg.Choice_Layer->GetStringSelection()), wxAtoi(dlg.Choice_Time->GetStringSelection()), dlg.TextCtrl_Tooltip->GetValue().ToStdString(), dlg.CheckBox_LoopEffect->IsChecked());
+        } else if (result == wxID_OK) {
+            control = new ButtonControl(button, dlg.Choice_Model->GetStringSelection().ToStdString(), wxAtoi(dlg.Choice_Layer->GetStringSelection()), dlg.GetTime(), dlg.TextCtrl_Tooltip->GetValue().ToStdString(), dlg.CheckBox_LoopEffect->IsChecked());
         }
 
         if (control != nullptr) {

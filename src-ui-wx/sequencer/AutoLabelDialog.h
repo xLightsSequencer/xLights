@@ -1,55 +1,31 @@
-#ifndef AUTOLABELDIALOG_H
-#define AUTOLABELDIALOG_H
+#pragma once
 
-//(*Headers(AutoLabelDialog)
-#include <wx/button.h>
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <cstdint>
+
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
-#include <wx/sizer.h>
 #include <wx/spinctrl.h>
-#include <wx/stattext.h>
-//*)
 
-class AutoLabelDialog: public wxDialog
+class AutoLabelDialog : public wxDialog
 {
-	public:
+public:
+    explicit AutoLabelDialog(wxWindow* parent);
 
-		AutoLabelDialog(wxWindow* parent,wxWindowID id=wxID_ANY);
-		virtual ~AutoLabelDialog();
-        uint32_t GetStart() const;
-        uint32_t GetEnd() const;
-        bool IsOverwrite() const;
+    uint32_t GetStart() const { return SpinCtrl_Start->GetValue(); }
+    uint32_t GetEnd() const { return SpinCtrl_end->GetValue(); }
+    bool IsOverwrite() const { return CheckBox_Overwrite->IsChecked(); }
 
-		//(*Declarations(AutoLabelDialog)
-		wxButton* Button_Cancel;
-		wxButton* Button_Ok;
-		wxCheckBox* CheckBox_Overwrite;
-		wxSpinCtrl* SpinCtrl_Start;
-		wxSpinCtrl* SpinCtrl_end;
-		wxStaticText* StaticText1;
-		wxStaticText* StaticText2;
-		//*)
-
-	protected:
-
-		//(*Identifiers(AutoLabelDialog)
-		static const long ID_STATICTEXT1;
-		static const long ID_SPINCTRL1;
-		static const long ID_STATICTEXT2;
-		static const long ID_SPINCTRL2;
-		static const long ID_CHECKBOX1;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
-
-	private:
-
-		//(*Handlers(AutoLabelDialog)
-		void OnButton_OkClick(wxCommandEvent& event);
-		void OnButton_CancelClick(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
+    wxCheckBox* CheckBox_Overwrite;
+    wxSpinCtrl* SpinCtrl_Start;
+    wxSpinCtrl* SpinCtrl_end;
 };
-
-#endif
