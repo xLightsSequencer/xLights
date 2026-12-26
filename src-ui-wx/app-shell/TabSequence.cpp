@@ -159,6 +159,17 @@ void xLightsFrame::SerializeSettings(BaseSerializingVisitor &visitor)
     visitor.WriteCloseTag();
 }
 
+void xLightsFrame::ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const
+{
+    p.gridSpacing = node.attribute("gridSpacingDIP").as_int(0);
+    p.gridSpacingPixels = p.gridSpacing > 0 ? 0 : node.attribute("gridSpacing").as_int(0);
+    if (p.gridSpacingPixels > 0) {
+        // once, so that the size does not change with the screen the window is on later
+        p.gridSpacing = GridSpacingFromPixels(p.gridSpacingPixels);
+    }
+    p.iconSize = node.attribute("iconSize").as_int(0);
+}
+
 void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
 {
     BaseSerializingVisitor::AttrCollector attr;
@@ -169,8 +180,10 @@ void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
         attr.Add("name", p.name);
         attr.Add("settings", p.settings);
         attr.Add("version", p.version.empty() ? "2.0" : p.version);
-        if (p.gridSpacing > 0) {
-            attr.Add("gridSpacing", std::to_string(p.gridSpacing));
+        if (p.gridSpacingPixels > 0) {
+            attr.Add("gridSpacing", std::to_string(p.gridSpacingPixels));
+        } else if (p.gridSpacing > 0) {
+            attr.Add("gridSpacingDIP", std::to_string(p.gridSpacing));
         }
         if (p.iconSize > 0) {
             attr.Add("iconSize", std::to_string(p.iconSize));
@@ -547,8 +560,7 @@ void xLightsFrame::LoadEffectsFile()
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
-                pv.iconSize = p.attribute("iconSize").as_int(0);
+                ReadPerspectiveViewSettings(p, pv);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
             }
@@ -1321,8 +1333,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
-                pv.iconSize = p.attribute("iconSize").as_int(0);
+                ReadPerspectiveViewSettings(p, pv);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
             }
@@ -1636,7 +1647,7 @@ static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id
 static std::string PerspectiveContent(pugi::xml_node perspective)
 {
     std::string content;
-    for (const char* attr : { "name", "settings", "gridSpacing", "iconSize" }) {
+    for (const char* attr : { "name", "settings", "gridSpacing", "gridSpacingDIP", "iconSize" }) {
         content += perspective.attribute(attr).as_string();
         content += '\n';
     }

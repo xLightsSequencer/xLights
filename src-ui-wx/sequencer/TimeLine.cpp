@@ -224,7 +224,8 @@ END_EVENT_TABLE()
 const int TimeLine::ZoomLevelValues[] = {1,2,4,10,20,40,100,200,400,600,1200,2400,4800,8000,12000,16000,20000,30000,40000};
 #define MAX_ZOOM_OUT_INDEX      18
 
-static const int marker_size = 8;
+// in DIPs
+static const int MARKER_SIZE = 8;
 static const int MIN_DRAG_PIXELS = 5; // a shorter drag is a click
 
 void TimeLine::OnLostMouseCapture(wxMouseCaptureLostEvent& event)
@@ -328,7 +329,7 @@ void TimeLine::mouseRightDown(wxMouseEvent& event)
         int toleranceMS = 0;
         if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
             float msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
-            toleranceMS = (int)(6.0f * msPerPixel);
+            toleranceMS = (int)(FromDIP(6) * msPerPixel);
         }
         int nearBoundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
 
@@ -714,7 +715,7 @@ void TimeLine::mouseLeftUp( wxMouseEvent& event)
     ReleaseMouse();
     m_dragging = false;
 
-    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= MIN_DRAG_PIXELS &&
+    if (mCurrentPlayMarkerEndMS >= 0 && std::abs(event.GetX() - mMouseDownX) >= FromDIP(MIN_DRAG_PIXELS) &&
         GetPositionFromSelection(event.GetX()) != mCurrentPlayMarkerStart) {
         triggerPlay();
     } else {
@@ -867,6 +868,7 @@ bool TimeLine::SetPlayMarkerMS(int ms)
         mCurrentPlayMarker = i;
     }
     if (changed) {
+        const int marker_size = FromDIP(MARKER_SIZE);
         wxRect rct(std::min(oldmCurrentPlayMarker - marker_size - 1, mCurrentPlayMarker - marker_size - 1), 0,
                    std::max(oldmCurrentPlayMarker + marker_size + 1, mCurrentPlayMarker + marker_size + 1), GetSize().GetHeight());
         RefreshRect(rct);
@@ -970,7 +972,7 @@ void TimeLine::LatchSelectedPositions()
     if (mSelectedPlayMarkerEndMS != -1)
     {
         // if we have selected very few horizontal pixels then assume we were trying to click rather than select
-        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < MIN_DRAG_PIXELS)
+        if (std::abs(mSelectedPlayMarkerStart - mSelectedPlayMarkerEnd) < FromDIP(MIN_DRAG_PIXELS))
         {
             mSelectedPlayMarkerEndMS = -1;
             mSelectedPlayMarkerEnd = -1;
@@ -1495,13 +1497,14 @@ void TimeLine::render( wxDC& dc ) {
     PullTags();
     wxCoord w,h;
     wxPen pen(wxColor(128,128,128));
+    const int marker_size = FromDIP(MARKER_SIZE);
     const wxPen* pen_black = wxBLACK_PEN;
     const wxPen* pen_green = wxGREEN_PEN;
     const wxPen* pen_transparent = wxTRANSPARENT_PEN;
     dc.SetPen(pen);
     dc.GetSize(&w,&h);
     wxBrush brush(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE),wxBRUSHSTYLE_SOLID);
-    wxBrush brush_range(wxColor(187, 173,193),wxBRUSHSTYLE_SOLID);
+    wxBrush brush_range(IsDarkMode() ? wxColor(95, 80, 105) : wxColor(187, 173,193),wxBRUSHSTYLE_SOLID);
     wxBrush brush_past_end(wxColor(153, 204, 255),wxBRUSHSTYLE_CROSSDIAG_HATCH);
     dc.SetBrush(brush);
     dc.DrawRectangle(0,0,w,h+1);
@@ -1514,9 +1517,8 @@ void TimeLine::render( wxDC& dc ) {
     DrawSongStructureBands(dc, w, h);
     DrawCollabBands(dc, w);
 
-    wxFont f = dc.GetFont();
-    f.SetPointSize(7.0);
-    dc.SetFont(f);
+    // 7 points on Windows, 10 on macOS
+    dc.SetFont(GetFont().Scaled(0.78f));
 
     // Draw the selection fill if its a range
     if( mSelectedPlayMarkerStart != -1 && mSelectedPlayMarkerEnd != -1 ) {
@@ -1527,8 +1529,16 @@ void TimeLine::render( wxDC& dc ) {
         dc.DrawRectangle(left_pos, 0, right_pos - left_pos + 1, h);
     }
 
-    dc.SetBrush(brush);
     dc.SetPen(pen);
+    // grey out where sequence ends — clamp to viewport width
+    int hashStart = std::max(0, mSequenceEndMarker);
+    if (hashStart < w) {
+        dc.SetBrush(brush_past_end);
+        dc.DrawRectangle(hashStart, 0, w - hashStart, h);
+    }
+
+    dc.SetBrush(brush);
+    dc.SetTextBackground(brush.GetColour());
     int minutes=0;
     int seconds=0;
     int subsecs=0;
@@ -1539,13 +1549,13 @@ void TimeLine::render( wxDC& dc ) {
         // Draw hash marks
         if ((x+mStartPixelOffset)%(PIXELS_PER_MAJOR_HASH/2)==0)
         {
-            dc.DrawLine(x,h - 10,x,h-1);
+            dc.DrawLine(x,h - FromDIP(10),x,h-1);
         }
         // Draw time label
         if((x+mStartPixelOffset)%PIXELS_PER_MAJOR_HASH==0)
         {
             float t = GetTimeMSfromPosition(x+mStartPixelOffset);
-            wxRect r(x-25,h/2-10,50,12);
+            wxRect r(x-FromDIP(25),h/2-FromDIP(10),FromDIP(50),FromDIP(12));
             minutes = t/60000;
             seconds = (t-(minutes*60000))/1000;
             subsecs = t - (minutes*60000 + seconds*1000);
@@ -1569,9 +1579,23 @@ void TimeLine::render( wxDC& dc ) {
                         sTime = wxString::Format("%2d.%.2d", seconds, subsecs / 10);
                 }
             }
-            dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+            // near and past the end, keep the hatching out of the text
+            const int textWidth = dc.GetTextExtent(sTime).x;
+            const bool hatched = x + (x+mStartPixelOffset == 0 ? textWidth + FromDIP(3) : textWidth / 2) >= hashStart;
+            dc.SetBackgroundMode(hatched ? wxBRUSHSTYLE_SOLID : wxBRUSHSTYLE_TRANSPARENT);
+            if (x+mStartPixelOffset == 0) {
+                // centred on its tick it would be cut off at the left edge
+                r.x = x + FromDIP(3);
+                dc.DrawLabel(sTime.Trim(false), r, wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL);
+            } else if ((x+mStartPixelOffset)/PIXELS_PER_MAJOR_HASH%2 == 0 ||
+                       textWidth + FromDIP(8) <= PIXELS_PER_MAJOR_HASH) {
+                // the ticks do not follow the scaling, so where the labels do not fit every second one is left out
+                dc.DrawLabel(sTime, r, wxALIGN_CENTER);
+            }
         }
     }
+
+    dc.SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
 
     // draw timeline selection range or point
     if( mCurrentPlayMarkerStart >= 0 ) {
@@ -1609,15 +1633,8 @@ void TimeLine::render( wxDC& dc ) {
 
     // Draw the selection line if not a range
     if (mSelectedPlayMarkerStart != -1 && mSelectedPlayMarkerEnd == -1) {
-        dc.SetPen(*pen_black);
+        dc.SetPen(IsDarkMode() ? *wxWHITE_PEN : *pen_black);
         dc.DrawLine(mSelectedPlayMarkerStart, 0, mSelectedPlayMarkerStart, h-1);
-    }
-
-    // grey out where sequence ends — clamp to viewport width
-    int hashStart = std::max(0, mSequenceEndMarker);
-    if (hashStart < w) {
-        dc.SetBrush(brush_past_end);
-        dc.DrawRectangle(hashStart, 0, w - hashStart, h);
     }
 
     // Draw song structure regions
@@ -1649,15 +1666,15 @@ void TimeLine::DrawTag(wxDC& dc, int tag, int position, int y_bottom)
     }
 
     wxPoint points[5];
-    points[0] = wxPoint(position+5, y_bottom -1);
-    points[1] = wxPoint(position-5, y_bottom - 1);
-    points[2] = wxPoint(position-5, y_bottom - 12);
-    points[3] = wxPoint(position,   y_bottom - 15);
-    points[4] = wxPoint(position+5, y_bottom - 12);
+    points[0] = wxPoint(position + FromDIP(5), y_bottom - 1);
+    points[1] = wxPoint(position - FromDIP(5), y_bottom - 1);
+    points[2] = wxPoint(position - FromDIP(5), y_bottom - FromDIP(12));
+    points[3] = wxPoint(position,              y_bottom - FromDIP(15));
+    points[4] = wxPoint(position + FromDIP(5), y_bottom - FromDIP(12));
 
     dc.DrawPolygon(5, points, 0,0, wxWINDING_RULE);
     dc.SetBrush(*wxBLACK_BRUSH);
-    dc.DrawLabel(wxString::Format("%i", tag), wxRect(position - 4, y_bottom - 13, 10, 13), wxALIGN_CENTRE_HORIZONTAL | wxALIGN_CENTRE_VERTICAL);
+    dc.DrawLabel(wxString::Format("%i", tag), wxRect(position - FromDIP(4), y_bottom - FromDIP(13), FromDIP(10), FromDIP(13)), wxALIGN_CENTRE_HORIZONTAL | wxALIGN_CENTRE_VERTICAL);
 }
 
 void TimeLine::DrawTriangleMarkerFacingLeft(wxDC& dc, int& play_start_mark, const int& tri_size, int& height)
@@ -1836,10 +1853,6 @@ void TimeLine::DrawSongStructureRegions(wxDC& dc, int w, int h)
     const SongStructureManager& ssm = _sequenceElements->GetSongStructureManager();
     if (!ssm.HasRegions()) return;
 
-    wxFont f = dc.GetFont();
-    f.SetPointSize(7.0);
-    dc.SetFont(f);
-
     for (size_t i = 0; i < ssm.GetRegionCount(); i++) {
         const SongStructureRegion& region = ssm.GetRegion(i);
 
@@ -1889,10 +1902,10 @@ void TimeLine::DrawSongStructureBoundaries(wxDC& dc, int w, int h)
             // Draw small handle diamond at center
             int cy = h / 2;
             wxPoint diamond[4];
-            diamond[0] = wxPoint(xPos, cy - 4);
-            diamond[1] = wxPoint(xPos + 3, cy);
-            diamond[2] = wxPoint(xPos, cy + 4);
-            diamond[3] = wxPoint(xPos - 3, cy);
+            diamond[0] = wxPoint(xPos, cy - FromDIP(4));
+            diamond[1] = wxPoint(xPos + FromDIP(3), cy);
+            diamond[2] = wxPoint(xPos, cy + FromDIP(4));
+            diamond[3] = wxPoint(xPos - FromDIP(3), cy);
             dc.SetBrush(wxBrush(boundaryColor));
             dc.DrawPolygon(4, diamond);
         }
@@ -1907,12 +1920,12 @@ int TimeLine::HitTestBoundary(int x)
 
     int clickTimeMS = GetAbsoluteTimeMSfromPosition(x);
 
-    // 6 pixel hit-test tolerance
+    // 6 DIP hit-test tolerance
     float msPerPixel = 1.0f;
     if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
         msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
     }
-    int toleranceMS = (int)(6.0f * msPerPixel);
+    int toleranceMS = (int)(FromDIP(6) * msPerPixel);
 
     return ssm.FindNearestBoundary(clickTimeMS, toleranceMS);
 }
@@ -1936,7 +1949,7 @@ void TimeLine::OnSongStructurePopup(wxCommandEvent& event)
         if (mEndTimeMS > mStartTimeMS && GetSize().x > 0) {
             msPerPixel = (float)(mEndTimeMS - mStartTimeMS) / (float)GetSize().x;
         }
-        int toleranceMS = (int)(6.0f * msPerPixel);
+        int toleranceMS = (int)(FromDIP(6) * msPerPixel);
         int boundary = ssm.FindNearestBoundary(_rightClickPosition, toleranceMS);
         if (boundary >= 0) {
             EditSongStructure([&](SongStructureManager& m) { m.DeleteBoundary(boundary); });

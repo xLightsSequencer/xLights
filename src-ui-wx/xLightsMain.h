@@ -467,12 +467,16 @@ public:
         std::string settings;
         std::string version;
         int gridSpacing = 0;
+        // As 2026.24 and older saved it, in pixels of the screen it was saved on; gridSpacing is
+        // worked out from it when loading. Written back as it is while it still gives the size in use.
+        int gridSpacingPixels = 0;
         int iconSize = 0;
         // Permanent layout record id (utils/LayoutObjectId.h). A new
         // perspective gets one here; a loaded one takes the file's.
         std::string objectId = LayoutObjectId::Generate();
     };
 
+    void ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const;
     void CapturePerspectiveViewSettings(Perspective& p) const;
     void ApplyPerspectiveViewSettings(const Perspective& p);
     void ViewSizePreferencesChanged();
@@ -1501,8 +1505,10 @@ public:
     bool SmallWaveform() const { return _smallWaveform; }
     void SetSmallWaveform(bool b);
 
+    // The step chosen in the preferences, in DIPs; the rows follow the screen scaling.
     int GridSpacing() const { return mGridSpacing; }
     void SetGridSpacing(int i);
+    int GridSpacingFromPixels(int pixels) const;
 
     bool TimingPlayOnDClick() const { return mTimingPlayOnDClick;}
     void SetTimingPlayOnDClick(bool b);
@@ -2171,7 +2177,7 @@ private:
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;
-    int mGridSpacing;
+    int mGridSpacing = 16;
     bool mGridIconBackgrounds;
     bool mShowAlternateTimingFormat = false;
     bool mShowGroupEffectIndicator = true;

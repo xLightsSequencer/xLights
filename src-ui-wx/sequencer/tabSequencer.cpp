@@ -3944,7 +3944,10 @@ void xLightsFrame::DoForceSequencerRefresh()
 
 void xLightsFrame::CapturePerspectiveViewSettings(Perspective& p) const
 {
-    p.gridSpacing = mGridSpacing;
+    if (p.gridSpacing != mGridSpacing) {
+        p.gridSpacing = mGridSpacing;
+        p.gridSpacingPixels = 0;
+    }
     p.iconSize = mIconSize;
 }
 

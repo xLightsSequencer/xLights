@@ -60,6 +60,9 @@
 
 #define ICON_SPACE FromDIP(25)
 
+static float ComputeRHFontSize();
+static void SetFontPixelSize(wxFont& font, float f, const wxWindow* window);
+
 BEGIN_EVENT_TABLE(RowHeading, wxWindow)
 EVT_LEFT_DOWN(RowHeading::mouseLeftDown)
 EVT_LEFT_UP(RowHeading::mouseLeftUp)
@@ -242,20 +245,20 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
     
     mCanPaste = false;
 
-    auto* config = GetXLightsConfig();
-    int w = 0;
-    if (!config->Read("xLightsRowHeaderWidth", &w, _minRowHeadingWidth) && config->ReadLong("xLightsGridSpacing", 0) == 0 && FromDIP(16) >= 24) {
-        // A new installation starts with larger rows from 150% (see xLightsFrame), whose names need more room.
-        w = FromDIP(_minRowHeadingWidth);
-        config->Write("xLightsRowHeaderWidth", w);
-    }
-    CallAfter(&RowHeading::SetWidth, w);
+    CallAfter(&RowHeading::LoadWidth);
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        // wx rescales the last width instead, and the rounding would add up from move to move
+        SetMinSize(wxSize(FromDIP(_rowHeadingWidth), -1));
+    });
     _scrollTimer.Bind(wxEVT_TIMER, &RowHeading::OnScrollTimer, this);
 }
 
 RowHeading::~RowHeading()
 {
 }
+
+static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m);
 
 void RowHeading::ProcessTooltip(wxMouseEvent& event)
 {
@@ -264,21 +267,22 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
         auto* rowInfo = mSequenceElements->GetVisibleRowInformation(mSelectedRow);
         Element* e = rowInfo ? rowInfo->element : nullptr;
         if (e != nullptr) {
-            wxString layers;
-            if (e->GetType() != ElementType::ELEMENT_TYPE_TIMING && e->GetEffectLayerCount() > 1) {
-                layers = wxString::Format(" [%d]", (int)e->GetEffectLayerCount());
-            }
+            const wxString label = GetRowLabel(rowInfo);
 
             // wxClientDC is going to be deprecated and removed as it cannot draw onto the
             // screen from all ports (example: wayland).  However, it can be used
             // at this point to query text metrics until they can introduce a replacement.
             // https://github.com/wxWidgets/wxWidgets/issues/12486
             wxClientDC dc(this);
-            wxSize size = dc.GetTextExtent(e->GetName() + layers);
+            wxFont font = dc.GetFont();
+            SetFontPixelSize(font, ComputeRHFontSize(), this);
+            dc.SetFont(font);
+            wxSize size = dc.GetTextExtent(label);
 
+            const int iconSpace = HasRowIcon(rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]) ? ICON_SPACE : 0;
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - ICON_SPACE) {
-                tip = e->GetName() + layers;
+            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - iconSpace) {
+                tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
                 if (!tip.empty()) tip += "\n";
@@ -361,11 +365,22 @@ void RowHeading::ComputeRowDragTarget(int cursorY)
 void RowHeading::SetWidth(int w)
 {
     auto minSize = GetMinSize();
-    if (w < _minRowHeadingWidth) w = _minRowHeadingWidth;
+    w = std::max(w, FromDIP(_minRowHeadingWidth));
     if (minSize.GetWidth() != w) {
         SetMinSize(wxSize(w, -1));
         GetParent()->Layout();
     }
+}
+
+void RowHeading::LoadWidth()
+{
+    auto* config = GetXLightsConfig();
+    if (!config->Read("xLightsRowHeaderWidthDIP", &_rowHeadingWidth)) {
+        // 2026.24 and older kept the width in pixels of the screen.
+        _rowHeadingWidth = std::max(_minRowHeadingWidth, ToDIP((int)config->ReadLong("xLightsRowHeaderWidth", 0)));
+        config->Write("xLightsRowHeaderWidthDIP", _rowHeadingWidth);
+    }
+    SetWidth(FromDIP(_rowHeadingWidth));
 }
 
 void RowHeading::mouseMove(wxMouseEvent& event)
@@ -412,7 +427,7 @@ void RowHeading::mouseMove(wxMouseEvent& event)
     static const wxCursor s_sizeWE(wxCURSOR_SIZEWE);
     static const wxCursor s_arrow(wxCURSOR_ARROW);
     auto size = GetSize();
-    if (HasCapture() || (event.GetX() > size.GetWidth() - 5 && event.GetX() < size.GetWidth())) {
+    if (HasCapture() || (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth())) {
         SetCursor(s_sizeWE);
     } else {
         SetCursor(s_arrow);
@@ -448,7 +463,8 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
     if (_dragging) {
         auto size = GetSize();
         auto* config = GetXLightsConfig();
-        config->Write("xLightsRowHeaderWidth", size.GetWidth());
+        _rowHeadingWidth = ToDIP(size.GetWidth());
+        config->Write("xLightsRowHeaderWidthDIP", _rowHeadingWidth);
         ReleaseMouse();
         _dragging = false;
     }
@@ -463,7 +479,7 @@ void RowHeading::mouseLeftDown(wxMouseEvent& event)
     _rowDragSourceIdx = -1;
 
     auto size = GetSize();
-    if (event.GetX() > size.GetWidth() - 5 && event.GetX() < size.GetWidth()) {
+    if (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth()) {
         CaptureMouse();
         _dragging = true;
         return;
@@ -2637,7 +2653,7 @@ int RowHeading::GetMaxRows()
 }
 
 static float ComputeRHFontSize() {
-    // DEFAULT_ROW_HEADING_HEIGHT is either 16, 22, 30, 38, or 54
+    // DEFAULT_ROW_HEADING_HEIGHT is either 18, 22, 30, 38, or 54, times the screen scaling
     // default size is appropriate for "22", scale others appropriately.
     // Since there are currently only 5 sizes, this would be better as
     // a switch statement, but this allows future sizes
@@ -2649,7 +2665,7 @@ static float ComputeRHFontSize() {
     return fontSize;
 }
 #ifndef __WXMSW__
-static void SetFontPixelSize(wxFont &font, float f) {
+static void SetFontPixelSize(wxFont &font, float f, const wxWindow*) {
     float i = font.GetPixelSize().y;
     float p = font.GetFractionalPointSize();
     // map to "points" so we can use the fractional sizing
@@ -2658,11 +2674,79 @@ static void SetFontPixelSize(wxFont &font, float f) {
     font.SetFractionalPointSize(points);
 }
 #else
-static void SetFontPixelSize(wxFont &font, float f) {
-    wxSize sz(0, (int)(std::round(f * 0.8f)));
-    font.SetPixelSize(sz);
+static void SetFontPixelSize(wxFont &font, float f, const wxWindow* window) {
+    // SetPixelSize() counts with the scaling of the main screen, but the DC with that of the window.
+    font.SetFractionalPointSize(std::round(f * 0.8f) * 72.0 / window->GetDPI().y);
 }
 #endif
+
+void RowHeading::DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY)
+{
+    const wxBitmap bitmap = icon.GetBitmapFor(this);
+    dc.DrawBitmap(bitmap, getWidth() - ICON_SPACE, startY + (DEFAULT_ROW_HEADING_HEIGHT - (int)bitmap.GetLogicalHeight()) / 2, true);
+}
+
+// Whether render() draws an icon or a colour box at the right of the row, which the name must not run into.
+static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m)
+{
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+        const auto* te = dynamic_cast<const TimingElement*>(rowInfo->element);
+        return te != nullptr && rowInfo->layerIndex == 0 &&
+               (te->GetSubType() == "FPP Commands" || te->GetSubType() == "FPP Effects" || te->GetEffectLayerCount() >= 2);
+    }
+    if (m == nullptr) {
+        return false;
+    }
+    if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        return true;
+    }
+    return (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") && m->GetNodeCount() > 0;
+}
+
+// The whole text of the row; render() shortens it where it does not fit, and the tooltip shows it.
+wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
+{
+    if (rowInfo->layerIndex > 0 && rowInfo->nodeIndex < 0) {
+        return wxString::Format("[%d] ", rowInfo->layerIndex + 1) + rowInfo->layerName;
+    }
+
+    wxString layers;
+    if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
+        layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
+    }
+
+    if (rowInfo->nodeIndex >= 0) {
+        return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : rowInfo->displayName + layers;
+    }
+    if (rowInfo->strandIndex >= 0) {
+        const wxString name = rowInfo->displayName.empty() ? wxString::Format("Strand %d", rowInfo->strandIndex + 1) : wxString(rowInfo->displayName);
+        return name + layers + rowInfo->layerName;
+    }
+
+    auto name = rowInfo->element->GetName();
+    if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
+        // find the parent row so we can work out its type
+        int toprow = mSequenceElements->GetFirstVisibleModelRow();
+        int parent = toprow + rowInfo->RowNumber;
+        bool done = false;
+        while (!done && parent >= 0) {
+            auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
+            if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
+                done = true;
+            } else {
+                parent--;
+            }
+        }
+
+        if (done) {
+            Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
+            if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                name = rowInfo->element->GetFullName();
+            }
+        }
+    }
+    return name + layers + rowInfo->layerName;
+}
 
 void RowHeading::render( wxPaintEvent& event )
 {
@@ -2690,11 +2774,11 @@ void RowHeading::render( wxPaintEvent& event )
     // If effect labels grow with row size then so should labels.
     auto font = dc.GetFont();
     
-    // Note: DEFAULT_ROW_HEADING_HEIGHT is in PIXELS which is independent
-    // of any scaling factor, thus, we need to set the font size in Pixels,
+    // Note: DEFAULT_ROW_HEADING_HEIGHT is in PIXELS and already follows the
+    // screen scaling, thus, we need to set the font size in Pixels,
     // not points which would end up scaling depending on scale factor
     auto fontSize = ComputeRHFontSize();
-    SetFontPixelSize(font, fontSize);
+    SetFontPixelSize(font, fontSize, this);
     dc.SetFont(font);
 
     int row = 0;
@@ -2723,11 +2807,7 @@ void RowHeading::render( wxPaintEvent& event )
 
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
-        wxString layers;
         int indentX = rowInfo->nestDepth * indentPerLevel;
-        if (rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING && rowInfo->element->GetEffectLayerCount() > 1) {
-            layers = wxString::Format(" [%d] ", (int)rowInfo->element->GetEffectLayerCount());
-        }
         xlColor rowHeaderColor = GetHeaderColor(rowInfo, dragRow);
         wxBrush brush2(xlColorToWxColour(rowHeaderColor), wxBRUSHSTYLE_SOLID);
         dc.SetBrush(brush2);
@@ -2782,10 +2862,12 @@ void RowHeading::render( wxPaintEvent& event )
 
         // display model name in red if the model has rendering disabled
         if (rowInfo->element->IsRenderDisabled()) {
-            dc.SetTextForeground(wxColour(255, 128, 128));
+            // dark red where black is readable, light red on all darker rows
+            const xlColor disabledColor = xlBLACK.HasSufficientContrast(rowHeaderColor) ? xlColor(140, 0, 0) : xlColor(255, 128, 128);
+            dc.SetTextForeground(xlColorToWxColour(disabledColor));
         }
 
-        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {  // If effect layer = 0
+        if (rowInfo->layerIndex > 0 || rowInfo->strandIndex >= 0) {
             if (isDark) {
                 dc.SetPen(*wxMEDIUM_GREY_PEN);
             } else {
@@ -2793,76 +2875,16 @@ void RowHeading::render( wxPaintEvent& event )
             }
             dc.DrawLine(1,startY,w-1,startY);
             dc.DrawLine(1,startY-1,w-1,startY-1);
-            dc.SetPen(*wxBLACK_PEN);
-            if (rowInfo->strandIndex >= 0) {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                wxString name = rowInfo->displayName;
-                if (name == "") {
-                    if (rowInfo->nodeIndex >= 0) {
-                        name = wxString::Format("Node %d", rowInfo->nodeIndex + 1);
-                        layers = "";
-                    } else {
-                        name = wxString::Format("Strand %d", rowInfo->strandIndex + 1);
-                    }
-                }
-                if (rowInfo->nodeIndex >= 0) {
-                    dc.DrawLabel(name + layers, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
-                } else if (rowInfo->layerIndex == 0) {
-                    wxString lay = name + layers;
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
-                } else {
-                    dc.SetPen(*wxBLUE_PEN);
-                    wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                    if (!rowInfo->layerName.empty()) {
-                        lay += rowInfo->layerName;
-                    }
-                    dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
-                }
-            } else {
-                wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-                dc.SetPen(*wxBLUE_PEN);
-                wxString lay = wxString::Format("[%d] ", rowInfo->layerIndex + 1);
-                if (!rowInfo->layerName.empty()) {
-                    lay += rowInfo->layerName;
-                }
-                dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
-            }
             dc.SetPen(penOutline);
-            dc.SetBrush(brush2);
-        } else {
-            // Draw label
-            auto name = rowInfo->element->GetName();
-            if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_SUBMODEL) {
-                // find the parent row so we can work out its type
-                int toprow = mSequenceElements->GetFirstVisibleModelRow();
-                int parent = toprow + rowInfo->RowNumber;
-                bool done = false;
-                while (!done && parent >= 0) {
-                    auto maybeParent = mSequenceElements->GetRowInformationFromRow(parent);
-                    if (maybeParent != nullptr && maybeParent->element->GetType() == ElementType::ELEMENT_TYPE_MODEL && !maybeParent->submodel) {
-                        done = true;
-                    } else {
-                        parent--;
-                    }
-                }
-
-                if (done) {
-                    Model* pm = xLightsApp::GetFrame()->AllModels[mSequenceElements->GetRowInformationFromRow(parent)->element->GetModelName()];
-                    if (pm != nullptr && pm->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                        name = rowInfo->element->GetFullName();
-                    }
-                }
-            }
-            wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-            wxString lay = name + layers;
-            if (!rowInfo->layerName.empty()) {
-                lay += rowInfo->layerName;
-            }
-            dc.DrawLabel(lay, r, wxALIGN_CENTER_VERTICAL|wxALIGN_LEFT);
         }
+
+        wxString label = GetRowLabel(rowInfo);
+        wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
+        if (HasRowIcon(rowInfo, m)) {
+            r.width -= ICON_SPACE;
+            label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
+        }
+        dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
 
         // Live collaboration: a row only one participant may edit, in their
         // colour, with their name.
@@ -2896,10 +2918,13 @@ void RowHeading::render( wxPaintEvent& event )
                 // The +/- to expand/contract the elements layers
                 dc.SetBrush(*wxWHITE_BRUSH);
                 dc.SetPen(*wxBLACK_PEN);
-                dc.DrawRectangle(2 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 - 4, 9, 9);
-                dc.DrawLine(2 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2, 9 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2);
+                const int box = FromDIP(9) | 1; // odd, so the lines are in the middle
+                const int boxX = FromDIP(2) + indentX;
+                const int midY = startY + DEFAULT_ROW_HEADING_HEIGHT/2;
+                dc.DrawRectangle(boxX, midY - box/2, box, box);
+                dc.DrawLine(boxX, midY, boxX + box - 2, midY);
                 if (rowInfo->Collapsed) {
-                    dc.DrawLine(6 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 + 4, 6 + indentX, startY + DEFAULT_ROW_HEADING_HEIGHT/2 - 4);
+                    dc.DrawLine(boxX + box/2, midY + box/2, boxX + box/2, midY - box/2);
                 }
                 dc.SetPen(penOutline);
                 dc.SetBrush(brush2);
@@ -2908,7 +2933,7 @@ void RowHeading::render( wxPaintEvent& event )
             Model* m = xLightsApp::GetFrame()->AllModels[rowInfo->element->GetModelName()];
             if (m != nullptr) {
                 if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    dc.DrawBitmap(model_group_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, model_group_icon, startY);
                 } else if (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") {
                     if (m->GetNodeCount() > 0) {
                         xlColor color;
@@ -2924,7 +2949,7 @@ void RowHeading::render( wxPaintEvent& event )
                         }
                         dc.SetPen(*wxBLACK_PEN);
                         dc.SetBrush(wxBrush(xlColorToWxColour(color)));
-                        dc.DrawRectangle(getWidth() - FromDIP(21), startY + 5, FromDIP(12), FromDIP(12));
+                        dc.DrawRectangle(getWidth() - FromDIP(21), startY + (DEFAULT_ROW_HEADING_HEIGHT - FromDIP(12)) / 2, FromDIP(12), FromDIP(12));
                         dc.SetPen(penOutline);
                         dc.SetBrush(brush2);
                     }
@@ -2965,25 +2990,25 @@ void RowHeading::render( wxPaintEvent& event )
                 dc.SetPen(*wxBLACK_PEN);
                 if (ti->GetActive()) {
                     dc.SetBrush(*wxWHITE_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,5);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(5));
 
                     dc.SetBrush(*wxGREY_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,2);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(2));
                 } else {
                     dc.SetBrush(*wxWHITE_BRUSH);
-                    dc.DrawCircle(7,startY + DEFAULT_ROW_HEADING_HEIGHT/2,5);
+                    dc.DrawCircle(FromDIP(7), startY + DEFAULT_ROW_HEADING_HEIGHT/2, FromDIP(5));
                 }
                 dc.SetPen(penOutline);
                 dc.SetBrush(brush2);
                 
                 if (ti->GetSubType() == "FPP Commands") {
-                    dc.DrawBitmap(fppCommand_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, fppCommand_icon, startY);
                 } else if (ti->GetSubType() == "FPP Effects") {
-                    dc.DrawBitmap(fppEffect_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, fppEffect_icon, startY);
                 } else if (rowInfo->element->GetEffectLayerCount() == 2) {
-                    dc.DrawBitmap(papagayox_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, papagayox_icon, startY);
                 } else if (rowInfo->element->GetEffectLayerCount() > 2) {
-                    dc.DrawBitmap(papagayo_icon.GetBitmapFor(this), getWidth() - ICON_SPACE, startY + 3, true);
+                    DrawRowIcon(dc, papagayo_icon, startY);
                 }
             }
         }

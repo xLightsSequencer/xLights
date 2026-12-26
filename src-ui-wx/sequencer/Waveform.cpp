@@ -23,6 +23,7 @@
 #include <wx/string.h>
 
 #include "shared/utils/xLightsTimer.h"
+#include "shared/utils/wxUtilities.h"
 #include "Waveform.h"
 #include "TimeLine.h"
 #include "sequencer/RenderCommandEvent.h"
@@ -662,10 +663,10 @@ void Waveform::mouseMoved(wxMouseEvent& event)
         int selected_x2 = mTimeline->GetSelectedPositionEnd();
         DRAG_MODE new_mode;
         const wxCursor* new_cursor;
-        if (selected_x2 >= 0 && event.GetX() >= selected_x1 && event.GetX() < selected_x1 + 6) {
+        if (selected_x2 >= 0 && event.GetX() >= selected_x1 && event.GetX() < selected_x1 + FromDIP(6)) {
             new_mode = DRAG_LEFT_EDGE;
             new_cursor = &s_pointLeftCursor;
-        } else if (event.GetX() > selected_x2 - 6 && event.GetX() <= selected_x2) {
+        } else if (event.GetX() > selected_x2 - FromDIP(6) && event.GetX() <= selected_x2) {
             new_mode = DRAG_RIGHT_EDGE;
             new_cursor = &s_pointRightCursor;
         } else {
@@ -1621,12 +1622,24 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     }
 
     xlVertexColorAccumulator* vac = ctx->createVertexColorAccumulator();
-    // draw selection line if not a range
-    if (selected_x1 != -1 && selected_x2 == -1) {
-        color.Set(0, 0, 0, 128);
-        float f = translateOffset(selected_x1);
+    // In dark mode a marker is a light line next to a black one: the light one shows on the background,
+    // the black one on the light wave.
+    const bool darkMode = IsDarkMode();
+    auto addMarker = [&](float f, uint8_t alpha) {
+        if (darkMode) {
+            color = ColorManager::instance()->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
+            color.alpha = alpha;
+            vac->AddVertex(f, 1, 0, color);
+            vac->AddVertex(f, mWindowHeight - 1, 0, color);
+            f += 1;
+        }
+        color.Set(0, 0, 0, alpha);
         vac->AddVertex(f, 1, 0, color);
         vac->AddVertex(f, mWindowHeight - 1, 0, color);
+    };
+    // draw selection line if not a range
+    if (selected_x1 != -1 && selected_x2 == -1) {
+        addMarker(translateOffset(selected_x1), 128);
     }
 
     // draw mouse position line
@@ -1649,6 +1662,9 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
         if (xLightsApp::GetFrame() != nullptr) {
             color = xLightsApp::GetFrame()->color_mgr.GetColor(ColorManager::COLOR_WAVEFORM_MOUSE_MARKER);
         }        
+        if (darkMode && color == xlColor(0, 0, 255)) {
+            color.Set(90, 160, 255); // the default blue can hardly be seen on a dark background
+        }
 
         float f = translateOffset(mouse_marker);
         vac->AddVertex(f, 1, 0, color);
@@ -1658,10 +1674,7 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     // draw play marker line
     int play_marker = mTimeline->GetPlayMarker();
     if (play_marker != -1) {
-        color.Set(0, 0, 0, 255);
-        float f = translateOffset(play_marker);
-        vac->AddVertex(f, 1, 0, color);
-        vac->AddVertex(f, mWindowHeight - 1, 0, color);
+        addMarker(translateOffset(play_marker), 255);
     }
 
     if (mEffectDragOverrideStartMS != -1) {
