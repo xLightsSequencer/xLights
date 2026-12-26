@@ -2504,11 +2504,12 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         return;
     }
 
-    if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+    if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Batch render: {} was not rendered - skipping. {}", seq.ToStdString(), problem);
+        SetStatusTextColor(seq + ": " + problem, *wxRED);
         _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
         if (_batchRenderDialog != nullptr) {
-            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _("not enough free disk space"));
+            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _keepSavedRender && IsCanvasMode() ? _("its saved FSEQ could not be loaded") : _("not enough free disk space"));
         }
         // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
         mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -2670,6 +2671,7 @@ bool xLightsFrame::SaveSequence()
     wxPostEvent(this, playEvent);
 
     std::unique_lock<std::mutex> lock(saveLock);
+    _fseqNotSaved.clear();
 
     if (xlightsFilename.IsEmpty()) {
         wxString NewFilename;
@@ -2802,12 +2804,14 @@ bool xLightsFrame::SaveSequence()
                 int ms = wxAtoi(mss);
 
                 ReinitSeqData(GetMaxNumChannels(), CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
+                // Blank frames, until they are rendered.
+                _keepSavedRender = _keepSavedRender || !IsCanvasMode();
             } else {
                 spdlog::error("Render on Save: could not abort the in-flight render; skipping the seqData resize to avoid a use-after-free.");
             }
         }
 
-        if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+        if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
             EnableSequenceControls(true);
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(problem), *wxRED);
@@ -2815,12 +2819,13 @@ bool xLightsFrame::SaveSequence()
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
             }
-            if (_promptBatchRenderIssues) {
+            _fseqNotSaved = "The FSEQ file was not updated. " + problem;
+            if (!IsNonInteractiveSave()) {
+                lock.unlock(); // the dialog runs an event loop
                 DisplayWarning((xsqSaved ? "The sequence was saved, but its FSEQ file was not updated.\n\n" : "The FSEQ file was not updated.\n\n") + problem, this);
             }
             return xsqSaved;
         }
-        _savedRenderNotLoaded = false;
 
         ProgressBar->Show();
         GaugeSizer->Layout();
@@ -2854,6 +2859,7 @@ bool xLightsFrame::SaveSequence()
                 CallAfter(&xLightsFrame::SetStatusTextColor,
                           wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
             } else {
+                _keepSavedRender = false;
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
             EnableSequenceControls(true);
@@ -2865,8 +2871,9 @@ bool xLightsFrame::SaveSequence()
         return xsqSaved;
     }
     wxString display_name;
-    if (mSaveFseqOnSave && _savedRenderNotLoaded) {
-        spdlog::warn("{} was not written: it could not be loaded, so there is no render to save.", xlightsFilename.utf8_string());
+    if (mSaveFseqOnSave && _keepSavedRender) {
+        _fseqNotSaved = "The FSEQ file was not updated, it holds a better render than the open sequence.";
+        spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
@@ -2881,7 +2888,11 @@ bool xLightsFrame::SaveSequence()
     float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
     wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"), display_name, elapsedTime);
     spdlog::info("{}", displayBuff.utf8_string());
-    CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+    if (_fseqNotSaved.empty()) {
+        CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
+    } else {
+        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
+    }
     EnableSequenceControls(true);
     if (xsqSaved) {
         mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -3090,15 +3101,14 @@ void xLightsFrame::RenderAll()
         return;
     }
     // Before anything is cleared: the last render stays as it is.
-    if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+    if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
         SetStatusTextColor(problem, *wxRED);
-        if (_promptBatchRenderIssues && !_renderMode && !_checkSequenceMode) {
+        if (!IsNonInteractiveSave()) {
             DisplayWarning(problem, this);
         }
         return;
     }
-    _savedRenderNotLoaded = false;
 
     mRendering = true;
     EnableSequenceControls(false);
@@ -3125,6 +3135,7 @@ void xLightsFrame::RenderAll()
             spdlog::warn("Render all did not complete; some models may be dark.");
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
         } else {
+            _keepSavedRender = false;
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
         }

@@ -871,10 +871,33 @@ TEST_CASE("StorageToWrite tells what a render still has to find on the disk", "[
         memset(&sd[0][0], 1, (size_t)channels * frames);
         REQUIRE(msync(&sd[0][0], (size_t)channels * frames, MS_SYNC) == 0);
         SequenceData::SetFreeStorageForTesting(0);
-        CHECK(sd.StorageToWrite(0, frames - 1).Enough());
-        // and loses it to new, empty files
-        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK(sd.StorageToWrite(0, frames - 2).Enough());
+        // but a render of it all takes room besides
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == needed - 4000000);
         CHECK_FALSE(sd.StorageToWrite(0, frames - 1).Enough());
+        // new, empty files need it again
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 2).Enough());
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == needed);
+    }
+    SECTION("only a caller that can wait gets space that comes back late") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        SequenceData::SetFreeStorageForTesting(0);
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            SequenceData::SetFreeStorageForTesting(needed);
+        });
+        const bool atOnce = sd.StorageToWrite(0, frames - 1).Enough();
+        const bool waited = sd.StorageToWrite(0, frames - 1, true).Enough();
+        late.join();
+        CHECK_FALSE(atOnce);
+        CHECK(waited);
+    }
+    SECTION("the two sizes never read the same when there is too little") {
+        CHECK(SequenceData::Storage{ 38210000000, 20190000000 }.Text() == "It needs 38.3 GB and 20.1 GB is free.");
+        CHECK(SequenceData::Storage{ 1000000001, 1000000000 }.Text() == "It needs 1.1 GB and 1.0 GB is free.");
     }
     SECTION("storage promised to another sequence isn't free") {
         SequenceData::SetFileBackedForTesting(true);

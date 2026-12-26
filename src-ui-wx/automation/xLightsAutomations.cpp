@@ -344,6 +344,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
             why = "Sequence not saved, see the log.";
             return false;
         }
+        why = _fseqNotSaved;
         return true;
     }
     if (xlightsFilename.IsEmpty()) {
@@ -360,6 +361,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
         why = "Sequence not saved, see the log.";
         return false;
     }
+    why = _fseqNotSaved;
     return true;
 }
 
@@ -374,7 +376,7 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         why = "The sequence has no data to render into.";
         return false;
     }
-    why = RenderStorageProblem();
+    why = RenderProblem();
     if (!why.empty()) {
         return false;
     }

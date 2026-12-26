@@ -688,11 +688,13 @@ TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render
         CHECK(told[0].available == 0);
         show.Capture();
         CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
 
         SequenceData::SetFreeStorageForTesting(100000000);
         show.ctx->RenderEffectForModel("A", 0, 1000, false);
         REQUIRE(WaitDone(*show.ctx));
         CHECK(told.size() == 1);
+        CHECK(show.ctx->RowsLeftOutOfRender().empty());
         show.Capture();
         CHECK(show.result.rgb(5, 0) == kRed);
     }
@@ -701,16 +703,34 @@ TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render
         eng->RenderDirtyModels(show.ctx->_sequenceElements, sd, false, show.ctx->modelsChangeCount);
         CHECK(show.ctx->IsRenderDone());
         CHECK(told.size() == 1);
+        // left out, not waiting
+        int st, ed;
+        show.ctx->_sequenceElements.GetElement("A")->GetDirtyRange(st, ed);
+        CHECK(st == -1);
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
         show.Capture();
         CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
     }
+    SECTION("a short edit of a row that is dirty from end to end") {
+        const uint64_t frame = sd.StorageToWrite(5, 5).needed;
+        REQUIRE(frame > 0);
+        REQUIRE(sd.StorageToWrite(0, 19).needed > frame * 2);
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(frame * 2);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > frame * 2);
+    }
     SECTION("a headless render") {
         CHECK_FALSE(show.ctx->RenderAndWait(60000));
+        CHECK_FALSE(show.ctx->StorageProblem().empty());
         show.Capture();
         CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
 
         SequenceData::SetFreeStorageForTesting(100000000);
         CHECK(show.ctx->RenderAndWait(60000));
+        CHECK(show.ctx->StorageProblem().empty());
         show.Capture();
         CHECK(show.result.rgb(5, 0) == kRed);
     }

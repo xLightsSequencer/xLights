@@ -52,8 +52,9 @@ public:
     // Read the header and size seq_data as usual, but don't decompress the frames.
     // For callers that are about to re-render every frame anyway.
     bool skip_frame_data = false;
-    // Set when the frames were not read because they could fill the disk.
-    bool storage_short = false;
+    // Set when the file has frames that could not all be read into seq_data, which is then
+    // left blank: saving it over the file would lose them.
+    bool frames_lost = false;
     ReadMode read_mode;
     xLightsFrame* xLightsFrm = nullptr;
     ConvertDialog* convertDialog = nullptr;

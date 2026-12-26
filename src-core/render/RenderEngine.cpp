@@ -5215,13 +5215,37 @@ static void addModelsFrom(std::list<Model*> &models, const std::list<Model *> &t
     }
 }
 
-bool RenderEngine::HasStorageFor(const SequenceData& seqData, int startFrame, int endFrame) const {
-    const auto storage = seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0));
+bool RenderEngine::HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                                 const Model* edited, int startFrame, int endFrame) {
+    // Each row's job widens to the range that is dirty on it (ComputeRenderRange).
+    const int frameTime = seqData.FrameTime();
+    for (const Model* m : rows) {
+        const Element* el = seqElements.GetElement(m->GetName());
+        int st = -1, ed = -1;
+        if (el != nullptr) {
+            el->GetDirtyRange(st, ed);
+        }
+        if (st != -1 && frameTime > 0) {
+            startFrame = std::min(startFrame, st / frameTime);
+            endFrame = std::max(endFrame, ed / frameTime);
+        }
+    }
+    startFrame = std::max(startFrame, 0);
+    endFrame = std::clamp(endFrame, 0, std::max((int)seqData.NumFrames() - 1, 0));
+    const auto storage = seqData.StorageToWrite(startFrame, endFrame);
     if (storage.Enough()) {
         return true;
     }
-    spdlog::error("Frames {} to {} were not rendered, not enough free storage: {} MB needed, {} MB available.",
-                  startFrame, endFrame, storage.needed / (1024 * 1024), storage.available / (1024 * 1024));
+    spdlog::error("Frames {} to {} were not rendered, not enough free storage. {}", startFrame, endFrame, storage.Text());
+    for (const Model* m : rows) {
+        if (Element* el = seqElements.GetElement(m->GetName())) {
+            int changes, st, ed;
+            el->GetAndResetDirtyRange(changes, st, ed);
+            if (st != -1 || m == edited) {
+                NoteRowSetup(m->GetName(), startFrame, endFrame, false);
+            }
+        }
+    }
     if (_onStorageShort) {
         _onStorageShort(storage);
     }
@@ -5287,7 +5311,7 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
     }
-    if (endframe < startframe || !HasStorageFor(_seqData, startframe, endframe)) {
+    if (endframe < startframe || !HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
         return;
     }
     Render(_sequenceElements, _seqData, models, restricts, startframe, endframe, nullptr, true, [] (bool) {});
@@ -5360,11 +5384,20 @@ void RenderEngine::RenderEffectForModel(const std::string &model, int startms, i
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
     }
-    if (!HasStorageFor(_seqData, startframe, endframe)) {
-        return;
-    }
     for (const auto& it : _renderTree.data) {
         if (it->model->GetName() == model) {
+            // Before anything is stopped, and for the range of the batches taken over below too.
+            int firstFrame = startframe;
+            int lastFrame = endframe;
+            for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+                if (std::find(rpi->restriction.begin(), rpi->restriction.end(), it->model) != rpi->restriction.end()) {
+                    firstFrame = std::min(firstFrame, rpi->startFrame);
+                    lastFrame = std::max(lastFrame, rpi->endFrame);
+                }
+            }
+            if (!HasStorageFor(_sequenceElements, _seqData, it->renderOrder, it->model, firstFrame, lastFrame)) {
+                return;
+            }
 
             for (const auto& it2 : _renderProgressInfo) {
                 RenderProgressInfo *rpi = it2;

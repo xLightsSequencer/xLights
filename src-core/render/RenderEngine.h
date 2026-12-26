@@ -222,8 +222,11 @@ private:
 
     std::function<void()> _onRenderStatusTimerStart;
     std::function<void(const SequenceData::Storage&)> _onStorageShort;
-    // False, after telling the host, when writing those frames could fill the storage.
-    bool HasStorageFor(const SequenceData& seqData, int startFrame, int endFrame) const;
+    // Whether the frames of an edit can be written without filling the storage. If not, the
+    // host is told, and `edited` and the dirty rows are no longer waiting but left out
+    // (NoteRowSetup).
+    bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                       const Model* edited, int startFrame, int endFrame);
     std::function<void(const std::string&)> _onRenderJobComplete;
     std::function<void()> _onAllRenderJobsComplete;
 };

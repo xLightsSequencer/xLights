@@ -1339,7 +1339,11 @@ public:
     std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
-    bool _savedRenderNotLoaded = false; // the fseq was left unread for lack of storage: a save must not replace it with black frames
+    // The fseq holds a better render than the frames do: it could not be loaded, or the frames
+    // were made anew and not rendered. A save must not replace it until a render completes.
+    bool _keepSavedRender = false;
+    std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
+    bool IsCanvasMode() const;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1932,8 +1936,9 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
-    // Why the disk is too full to render those frames (the whole sequence by default); empty when it isn't.
-    std::string RenderStorageProblem(int startFrame = 0, int endFrame = INT_MAX) const;
+    // Why those frames (the whole sequence by default) can't be rendered now: the disk is too
+    // full, or the saved render a canvas mode sequence draws on isn't loaded. Otherwise empty.
+    std::string RenderProblem(int startFrame = 0, int endFrame = INT_MAX) const;
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);

@@ -126,7 +126,8 @@ public:
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
-    // Free storage init() is told there is, checked on every platform; -1 = ask the system.
+    // Free storage init() and StorageToWrite() are told there is, checked on every platform;
+    // -1 = ask the system.
     static void SetFreeStorageForTesting(int64_t bytes);
     // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
     // map before the next one fails; -1 = never.
@@ -156,10 +157,14 @@ public:
         uint64_t needed = 0;
         uint64_t available = 0;
         [[nodiscard]] bool Enough() const { return available >= needed; }
+        // "It needs 38.2 GB and 20.1 GB is free."
+        [[nodiscard]] std::string Text() const;
     };
     // For writing every channel of frames startFrame to endFrame. Needs nothing when the
-    // frames are in memory, or when their temporary files already have the space.
-    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame) const;
+    // frames are in memory. Frames whose temporary files already have their space need
+    // none again; the whole sequence still needs the room a render takes besides.
+    // wait: allow a second for the space of files just closed to come back.
+    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false) const;
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }

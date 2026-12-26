@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -493,15 +492,24 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 
 std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storage)
 {
-    // rounded so that the two never read the same
-    const double gb = 1000.0 * 1000.0 * 1000.0;
-    return fmt::format("Not enough free disk space to render. It needs {:.1f} GB and {:.1f} GB is free. Free up space, then Render All.",
-                       std::ceil(storage.needed / gb * 10.0) / 10.0, std::floor(storage.available / gb * 10.0) / 10.0);
+    return "Not enough free disk space to render. " + storage.Text() + " Free up space, then render again.";
 }
 
-std::string xLightsFrame::RenderStorageProblem(int startFrame, int endFrame) const
+bool xLightsFrame::IsCanvasMode() const
 {
-    const auto storage = _seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0));
+    if (CurrentSeqXmlFile == nullptr) {
+        return false;
+    }
+    return CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE;
+}
+
+std::string xLightsFrame::RenderProblem(int startFrame, int endFrame) const
+{
+    if (_keepSavedRender && IsCanvasMode()) {
+        // Effects over black would be saved over the only copy of what is under them.
+        return "This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. Free up disk space, then open the sequence again.";
+    }
+    const auto storage = _seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0), true);
     return storage.Enough() ? std::string() : StorageProblemText(storage);
 }
 
@@ -533,7 +541,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
 
-    if (const std::string problem = RenderStorageProblem(startframe, endframe); !problem.empty()) {
+    if (const std::string problem = RenderProblem(startframe, endframe); !problem.empty()) {
         spdlog::error("Time slice not rendered. {}", problem);
         SetStatusTextColor(problem, *wxRED);
         return;
@@ -602,6 +610,12 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         ConversionError(msg);
         return false;
     };
+
+    if (doRender) {
+        if (const std::string problem = RenderProblem(); !problem.empty()) {
+            return fail("Not exported. " + problem);
+        }
+    }
 
     if (endFrame == 0)
         endFrame = _seqData.NumFrames();

@@ -13,10 +13,12 @@
 #include <cassert>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <spdlog/fmt/fmt.h>
 
 #include <log.h>
 
@@ -404,7 +406,13 @@ static bool ReadFreeStorage(uint64_t& available) {
 }
 #endif
 
-SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame) const {
+std::string SequenceData::Storage::Text() const {
+    // rounded so that the two never read the same
+    const double tenth = 100.0 * 1000.0 * 1000.0;
+    return fmt::format("It needs {:.1f} GB and {:.1f} GB is free.", std::ceil(needed / tenth) / 10.0, std::floor(available / tenth) / 10.0);
+}
+
+SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait) const {
     Storage storage;
     // init() has already made sure of it on iPad.
 #if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
@@ -412,26 +420,38 @@ SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsi
         return storage;
     }
     uint64_t own = 0;
+    bool fileBacked = false;
     {
         std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
         for (const auto& b : _dataBlocks) {
             const auto it = b->type == BlockType::FILE_BACKED ? MappedFiles().find(b->data) : MappedFiles().end();
             if (it != MappedFiles().end()) {
+                fileBacked = true;
                 own += UnwrittenBytes(it->second);
             }
         }
     }
-    const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
-    const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
-    uint64_t available = 0;
-    if (toWrite == 0 || !ReadFreeStorage(available)) {
+    if (!fileBacked) {
         return storage;
     }
-    // Storage promised to other sequence data isn't free.
-    const uint64_t unwritten = UnwrittenMappedFileBytes();
-    const uint64_t others = unwritten > own ? unwritten - own : 0;
-    storage.available = available - std::min(available, others);
-    storage.needed = toWrite + RenderExtraBytes(toWrite);
+    const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
+    const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
+    storage.needed = toWrite + RenderExtraBytes(frames == _numFrames ? frames * _bytesPerFrame : toWrite);
+    const int maxTries = wait ? 10 : 1;
+    for (int tries = 1;; ++tries) {
+        uint64_t available = 0;
+        if (!ReadFreeStorage(available)) {
+            return Storage();
+        }
+        // Storage promised to other sequence data isn't free.
+        const uint64_t unwritten = UnwrittenMappedFileBytes();
+        const uint64_t others = unwritten > own ? unwritten - own : 0;
+        storage.available = available - std::min(available, others);
+        if (storage.Enough() || tries >= maxTries) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
 #endif
     return storage;
 }
