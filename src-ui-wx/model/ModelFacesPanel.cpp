@@ -663,6 +663,10 @@ std::map<std::string, std::map<std::string, std::string>> ModelFacesPanel::GetFa
         NodeRangeGrid->SaveEditControlValue();
         NodeRangeGrid->HideCellEditControl();
     }
+    if (MatrixModelsGrid->IsCellEditControlShown()) {
+        MatrixModelsGrid->SaveEditControlValue();
+        MatrixModelsGrid->HideCellEditControl();
+    }
     std::map<std::string, std::map<std::string, std::string>> finfo;
 
     for (auto it = faceData.begin(); it != faceData.end(); ++it) {

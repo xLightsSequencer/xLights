@@ -23,6 +23,7 @@
 #include <wx/msgdlg.h>
 #include <algorithm>
 #include "shared/utils/wxUtilities.h"
+#include "utils/ModelEditorHelpers.h"
 
 BEGIN_EVENT_TABLE(ModelDefinitionsDialog, wxDialog)
     EVT_INIT_DIALOG(                ModelDefinitionsDialog::OnInit)
@@ -233,8 +234,16 @@ void ModelDefinitionsDialog::OnNotebookPageChanged(wxBookCtrlEvent& event)
     event.Skip();
 }
 
+bool ModelDefinitionsDialog::HasUnsavedChanges() const
+{
+    return _isDirty || _subModelsPanel->HasChanges() ||
+           !ModelEditors::SameDefinitions(_facesPanel->GetFaceInfo(), _originalFaceInfo) ||
+           !ModelEditors::SameDefinitions(_statesPanel->GetStateInfo(), _originalStateInfo);
+}
+
 void ModelDefinitionsDialog::OnOK(wxCommandEvent&)
 {
+    _subModelsPanel->ApplyTyping();
     if (_statesPanel->HasInvalidRows()) {
         wxMessageBox("One or more state rows have a name without a channel or a channel without a name. Please fix the highlighted rows before saving.",
                      "Invalid State Data", wxOK | wxICON_WARNING, this);
@@ -247,7 +256,8 @@ void ModelDefinitionsDialog::OnOK(wxCommandEvent&)
 
 void ModelDefinitionsDialog::ConfirmClose()
 {
-    if (_isDirty) {
+    _subModelsPanel->ApplyTyping();
+    if (HasUnsavedChanges()) {
         wxMessageDialog prompt(this, _("Your changes to the faces, states and submodels will be lost."),
                                _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
         prompt.SetOKCancelLabels(_("Discard"), _("Keep Editing"));

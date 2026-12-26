@@ -72,6 +72,7 @@ private:
     // controls
     wxStaticText* _labelCamera = nullptr;
     wxChoice* _choiceModel = nullptr;
+    wxString _mappedModel;
     wxStaticText* _labelModelInfo = nullptr;
     wxSlider* _sliderBrightness = nullptr;
     wxStaticText* _labelBrightness = nullptr;

@@ -131,6 +131,7 @@ class NodeSelectGrid: public wxDialog
 		void AddNode(int col, int row);
 		void RemoveNode(int col, int row);
 		void OnTextCtrl_NodesLoseFocus(wxFocusEvent& event);
+		void ExpandTypedNodes();
 		void OnKeyDown(wxKeyEvent& event);
 
 		void SaveSettings();

@@ -1292,6 +1292,17 @@ void CustomModelBuilderDialog::OnTimer(wxTimerEvent& /*event*/)
 
 void CustomModelBuilderDialog::OnChoiceModel(wxCommandEvent& /*event*/)
 {
+    if (HaveMapping()) {
+        if (_choiceModel->GetStringSelection() == _mappedModel) return;
+
+        wxMessageDialog prompt(this, _("The mapped positions of the current model have not been saved."),
+                               _("Change the Model?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Mapping"));
+        if (prompt.ShowModal() != wxID_OK) {
+            _choiceModel->SetStringSelection(_mappedModel);
+            return;
+        }
+    }
     ApplySelectedModel();
     _nodes.clear();
     _listNodes->DeleteAllItems();
@@ -1344,6 +1355,7 @@ void CustomModelBuilderDialog::OnButtonStart(wxCommandEvent& /*event*/)
         return;
     }
     uint32_t count = (uint32_t)m->GetNodeCount();
+    _mappedModel = _choiceModel->GetStringSelection();
     _nodes.assign(count, NodeInfo());
     RefreshNodeList();
     std::vector<uint32_t> queue(count);
