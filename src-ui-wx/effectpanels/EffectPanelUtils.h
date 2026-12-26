@@ -65,6 +65,7 @@ public:
 
     static void SetLock(wxButton* button);
     static bool IsLocked(std::string name);
+    static bool IsLocked(const wxButton* button);
     static bool IsLockable(wxControl* ctl);
 private:
     static std::map<std::string, bool> buttonStates;
@@ -147,7 +148,7 @@ public:
     void HandleCommandChange(wxCommandEvent& event);
     void HandleColorChange(wxColourPickerEvent& event);
     
-    static const wxBitmapBundle& GetValueCurveNotSelectedBitmap();
+    static wxBitmapBundle GetValueCurveNotSelectedBitmap();
 
 protected:
     void FireChangeEvent();

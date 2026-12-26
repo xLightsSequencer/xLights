@@ -27,6 +27,15 @@ MHPresetBitmapButton::MHPresetBitmapButton(wxWindow* parent, wxWindowID id, cons
     const wxString& name)
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
+#ifdef __WXMSW__
+    // The picture is drawn for one size, which changes with the display scaling.
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (!mSettings.empty()) {
+            RenderNewBitmap();
+        }
+    });
+#endif
     //Connect(wxEVT_LEFT_DOWN, wxMouseEventHandler(DragValueCurveBitmapButton::OnMouseLeftDown));
 }
 
@@ -58,7 +67,14 @@ void MHPresetBitmapButton::RenderNewBitmap() {
     wxSize sz = GetSize();
     int w = sz.GetWidth()  > 8 ? sz.GetWidth()  : 48;
     int h = sz.GetHeight() > 8 ? sz.GetHeight() : 24;
+#ifdef __WXMSW__
+    // The size is in pixels here, and the content scale always 1
+    wxBitmap bmp = CreateImage(ToDIP(w), ToDIP(h), GetDPIScaleFactor());
+    SetBitmapScale(bmp, this);
+    SetBitmap(bmp);
+#else
     SetBitmap(CreateImage(w, h, GetContentScaleFactor()));
+#endif
 }
 
 wxBitmap MHPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
@@ -211,10 +227,12 @@ wxBitmap MHPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
     dc.SetPen(*wxWHITE_PEN);
     dc.DrawRectangle(0, 0, width, height);
 
+#ifndef __WXMSW__ // where this constructor ignores the scale and garbles a picture of depth 8
     if (scaleFactor > 1.0f) {
         wxImage img = bmp.ConvertToImage();
         return wxBitmap(img, 8, scaleFactor);
     }
+#endif
     return bmp;
 }
 

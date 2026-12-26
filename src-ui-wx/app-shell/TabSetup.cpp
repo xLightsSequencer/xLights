@@ -1048,12 +1048,14 @@ void xLightsFrame::UpdateLayoutSave() {
         SetButtonBackground(layoutPanel->ButtonSavePreview, wxColour(255, 0, 0), 2);
 #else
         layoutPanel->ButtonSavePreview->SetBackgroundColour(wxColour(255, 108, 108));
+        layoutPanel->ButtonSavePreview->SetForegroundColour(*wxBLACK);
 #endif
     } else {
 #ifdef __WXOSX__
         SetButtonBackground(layoutPanel->ButtonSavePreview, wxTransparentColour, 2);
 #else
-        layoutPanel->ButtonSavePreview->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
+        layoutPanel->ButtonSavePreview->SetBackgroundColour(wxNullColour);
+        layoutPanel->ButtonSavePreview->SetForegroundColour(wxNullColour);
 #endif
     }
     UpdateUnsavedMarks();

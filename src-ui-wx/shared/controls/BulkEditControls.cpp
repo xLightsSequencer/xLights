@@ -400,6 +400,18 @@ void BulkEditSlider::OnRightDown(wxMouseEvent& event)
     PopupMenu(&mnu);
 }
 
+#ifdef __WXMSW__
+bool BulkEditSlider::MSWOnNotify(int idCtrl, WXLPARAM lParam, WXLPARAM* result)
+{
+    // In dark mode wxSlider paints the handle blue even when it is disabled.
+    // Going past it leaves the drawing to Windows, which makes it grey.
+    if (!IsEnabled()) {
+        return wxSliderBase::MSWOnNotify(idCtrl, lParam, result);
+    }
+    return wxSlider::MSWOnNotify(idCtrl, lParam, result);
+}
+#endif
+
 void BulkEditFontPicker::OnRightDown(wxMouseEvent& event)
 {
     if (!_supportsBulkEdit) return;

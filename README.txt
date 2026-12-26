@@ -223,6 +223,21 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
+    -bug (ryanbuzzanca)          Windows: icons and small buttons in the Sequencer's settings panels are no longer cut off
+                                 or left at the old size when the screen scaling is above 100% or changes
+    -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
+                                 Block and Sphere model icons, are readable and have no white box
+    -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
+    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
+    -bug (ryanbuzzanca)          macOS: narrow Layer Blending and Layer Settings panels no longer cut off buttons or
+                                 need a horizontal scroll bar
+    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller columns follow the screen
+                                 scaling, also after moving xLights to another screen
+    -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
+                                 off at the right
+    -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
+    -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
+                                 folder and the Save button are readable in light and dark mode
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was

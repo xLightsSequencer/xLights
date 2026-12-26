@@ -60,11 +60,17 @@ void EffectPanelUtils::OnLockButtonClick(wxCommandEvent& event) {
     SetLock(button);
 }
 
-void EffectPanelUtils::SetLock(wxButton *button) {
+// The name under which the state of a lock button is kept
+static wxString GetLockedName(const wxButton* button) {
     wxString parent = button->GetName();
     if (parent.StartsWith("ID_BITMAPBUTTON_")) {
         parent = "ID_" + parent.substr(16);
     }
+    return parent;
+}
+
+void EffectPanelUtils::SetLock(wxButton *button) {
+    wxString parent = GetLockedName(button);
     bool islocked = buttonStates[std::string(parent)];
     if (islocked) {
         buttonStates[std::string(parent)] = false;
@@ -81,6 +87,10 @@ bool EffectPanelUtils::IsLocked(std::string name) {
         name.replace(0, 4, "ID_");
     }
     return buttonStates[name];
+}
+
+bool EffectPanelUtils::IsLocked(const wxButton* button) {
+    return IsLocked(GetLockedName(button).ToStdString());
 }
 
 bool EffectPanelUtils::IsLockable(wxControl* ctl) {
@@ -447,9 +457,8 @@ void xlEffectPanel::HandleCommandChange(wxCommandEvent& event) { event.Skip(true
 void xlEffectPanel::HandleColorChange(wxColourPickerEvent& event) { event.Skip(true); FireChangeEvent(); }
 
 
-const wxBitmapBundle& xlEffectPanel::GetValueCurveNotSelectedBitmap() {
-    static wxBitmapBundle bundle = wxArtProvider::GetBitmapBundle("xlART_valuecurve_notselected", wxART_BUTTON);
-    return bundle;
+wxBitmapBundle xlEffectPanel::GetValueCurveNotSelectedBitmap() {
+    return BitmapCache::GetPanelIcon("xlART_valuecurve_notselected");
 }
 
 
