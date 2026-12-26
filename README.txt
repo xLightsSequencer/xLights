@@ -34,7 +34,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
     -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
                                  scaling, and Resize Image can keep the proportions
-    -change (ryanbuzzanca)       Rename, Embed and Extract are no longer in the media chooser of an effect, only in Sequence
+    -change (ryanbuzzanca)       Embed All and Extract All are no longer in the media chooser of an effect, only in Sequence
                                  Settings, Media
     -enh (ryanbuzzanca)          Shape effect, Choose a Character: jump to emoji, arrows or symbols, and see the chosen one large
     -bug (ryanbuzzanca)          Resize Image showed 100 as the size of larger pictures and could not go above it, and
@@ -49,6 +49,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  taken for the download
     -bug (ryanbuzzanca)          Zipped models and matrix faces: a file that was only partly extracted before was used again, and
                                  a zip file could write outside its folder
+    -bug (dkulp)                 Zipped models and matrix faces: one with the same file names as an earlier one, such as a
+                                 corrected version, got the earlier files. Each now has its own folder
+    -bug (dkulp)                 Zipped models and matrix faces: a zip file made on a Mac could fail to import, and a damaged
+                                 download was used again for days
+    -bug (dkulp)                 Download Models: the picture arrows followed another model after using the search button
+    -bug (dkulp)                 Use Vendor Certified Model could insert another model when the download failed
+    -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
+                                 emptied Display Elements and the Layout undo
+    -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
+    -bug (dkulp)                 Media: the size shown for a video was the size of its preview
+    -bug (dkulp)                 Download Sequences and Lyrics left an empty Downloads folder in the show folder
     -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed
     -bug (ryanbuzzanca)          Download Models: not downloading one vendor could hide another with a similar name
     -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix

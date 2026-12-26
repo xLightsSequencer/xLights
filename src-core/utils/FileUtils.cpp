@@ -15,6 +15,7 @@
 #include <log.h>
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -830,6 +831,16 @@ std::string GetResourcesDir() {
 }
 void SetResourcesDir(const std::string& dir) {
     _resourcesDir = dir;
+}
+
+std::string SanitizeFolderName(const std::string& name) {
+    std::string out;
+    for (unsigned char c : name) {
+        out += (std::isalnum(c) || c == ' ' || c == '-' || c == '_' || c == '.') ? (char)c : '_';
+    }
+    out.erase(0, out.find_first_not_of(" ."));
+    out.erase(out.find_last_not_of(" .") + 1);
+    return out.empty() ? "model" : out;
 }
 
 std::string GetEffectMetadataDirectory() {

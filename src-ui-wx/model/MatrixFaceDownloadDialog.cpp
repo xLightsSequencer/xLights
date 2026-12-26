@@ -601,6 +601,7 @@ void MatrixFaceDownloadDialog::InsertSelectedFace()
         return;
     }
     _faceFile = face->_faceFile.GetFullPath();
+    _faceName = face->_name;
     EndDialog(wxID_OK);
 }
 
