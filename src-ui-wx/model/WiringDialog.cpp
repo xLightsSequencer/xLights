@@ -35,6 +35,7 @@
 #include "models/Model.h"
 
 #include "UtilFunctions.h"
+#include "utils/ModelEditorHelpers.h"
 #include "shared/utils/wxUtilities.h"
 #include "settings/XLightsConfigAdapter.h"
 
@@ -392,8 +393,8 @@ std::map<int, std::map<int, std::list<WiringPoint>>> WiringDialog::Apply3DRotati
 {
     if (!_is3D) return points;
 
-    const double cx = _cols / 2.0;
-    const double cy = _rows / 2.0;
+    const double cx = ViewSize().x / 2.0;
+    const double cy = ViewSize().y / 2.0;
     const double cosY = std::cos(_rotY), sinY = std::sin(_rotY);
     const double cosX = std::cos(_rotX), sinX = std::sin(_rotX);
 
@@ -781,45 +782,14 @@ std::map<int, std::list<WiringPoint>> WiringDialog::ExtractPoints(wxGrid* grid, 
 
 void WiringDialog::RotatePoints(int rotateBy) {
     _points.clear();
-
-    float newCenterX;
-    float newCenterY;
-
-    if (_rotation == 0) {
-        newCenterX = static_cast<float>(_cols) / 2;
-        newCenterY = static_cast<float>(_rows) / 2;
-    } else {
-        newCenterX = static_cast<float>(_rows - 3) / 2;
-        newCenterY = static_cast<float>(_cols - 4) / 2;
-    }
-
-    double radians = (M_PI / 180) * rotateBy;
-    double c = cos(radians);
-    double s = sin(radians);
-    std::map<int, std::list<WiringPoint>> data;
-
-    int string = 0;
-    for (auto itp = _originalPoints.begin(); itp != _originalPoints.end(); ++itp) {
-        for (auto it = itp->second.begin(); it != itp->second.end(); ++it) {
-            if (_multilight) {
-                for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2) {
-                    float x = it2->x;
-                    float y = it2->y;
-                    float newX = (c * (x - newCenterX)) + (s * (y - newCenterY)) + newCenterX;
-                    float newY = (c * (y - newCenterY)) - (s * (x - newCenterX)) + newCenterY;
-                    data[it->first].push_back(WiringPoint(newX, newY, it2->z));
-                }
-            } else {
-                float x = it->second.front().x;
-                float y = it->second.front().y;
-                float newX = (c * (x - newCenterX)) + (s * (y - newCenterY)) + newCenterX;
-                float newY = (c * (y - newCenterY)) - (s * (x - newCenterX)) + newCenterY;
-                data[it->first].push_back(WiringPoint(newX, newY, it->second.front().z));
+    for (const auto& string : _originalPoints) {
+        auto& nodes = _points[string.first];
+        for (const auto& node : string.second) {
+            for (const auto& pt : node.second) {
+                const auto [x, y] = ModelEditors::RotateInArea(pt.x, pt.y, _cols, _rows, rotateBy);
+                nodes[node.first].push_back(WiringPoint(x, y, pt.z));
             }
         }
-        _points[string] = data;
-        data.clear();
-        string++;
     }
 }
 
@@ -1062,11 +1032,11 @@ void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer, bool fixedSize)
     }
     if (_multilight)
     {
-        RenderMultiLight(bitmap, _points, _cols, _rows, printer, fixedSize);
+        RenderMultiLight(bitmap, _points, ViewSize().x, ViewSize().y, printer, fixedSize);
     }
     else
     {
-        RenderNodes(bitmap, _points, _cols, _rows, printer, fixedSize);
+        RenderNodes(bitmap, _points, ViewSize().x, ViewSize().y, printer, fixedSize);
     }
     _start = oldStart;
     _zoom = oldZoom;

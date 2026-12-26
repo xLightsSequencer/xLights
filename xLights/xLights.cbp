@@ -465,6 +465,7 @@
 		<Unit filename="../src-core/utils/AppCallbacks.cpp" />
 		<Unit filename="../src-core/utils/AppCallbacks.h" />
 		<Unit filename="../src-core/utils/AuiPerspectiveScale.h" />
+		<Unit filename="../src-core/utils/ModelEditorHelpers.h" />
 		<Unit filename="../src-core/utils/SequencerDialogHelpers.h" />
 		<Unit filename="../src-core/utils/JobPool.cpp" />
 		<Unit filename="../src-core/utils/JobPool.h" />
