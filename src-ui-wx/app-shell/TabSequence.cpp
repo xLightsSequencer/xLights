@@ -2747,6 +2747,7 @@ bool xLightsFrame::SaveSequence()
         _renderCache.SetSequence(renderCacheDirectory, xmlFileName.GetName());
         xmlFileName.SetExt("xsq");
         CurrentSeqXmlFile->SetFullPath(ToStdString(xmlFileName.GetFullPath()));
+        _savedRenderHasOldName = true; // an fseq that is already there is not from this sequence
 
         AddToMRU(xmlFileName.GetFullPath());
         UpdateRecentFilesList(false);
