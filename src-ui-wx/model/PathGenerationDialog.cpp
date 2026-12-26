@@ -66,6 +66,7 @@ PathGenerationDialog::PathGenerationDialog(wxWindow* parent, const std::string& 
     image->Add(new wxStaticText(this, wxID_ANY, _("Background image")), 0, wxALIGN_CENTER_VERTICAL);
     FilePickerCtrl1 = new wxFilePickerCtrl(this, wxID_ANY, wxEmptyString, _("Select an image file"), "*.jpg;*.gif;*.png;*.bmp;*.jpeg;*.webp", wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL);
     FilePickerCtrl1->SetToolTip(_("A picture to trace, such as a photo of the prop. It is not saved with the path."));
+    ModelEditorLayout::ConfirmOnEnter(FilePickerCtrl1);
     image->Add(FilePickerCtrl1, 1, wxEXPAND);
     image->Add(new wxStaticText(this, wxID_ANY, _("Image visibility")), 0, wxALIGN_CENTER_VERTICAL);
     Slider_Brightness = new wxSlider(this, wxID_ANY, 100, 0, 100);
@@ -143,6 +144,11 @@ void PathGenerationDialog::OnButton_LoadClick(wxCommandEvent& event)
 
     wxString filename = wxFileSelector(_("Choose value curve file"), vcf, wxEmptyString, wxEmptyString, "Value Curve files (*.xvc)|*.xvc", wxFD_OPEN);
     if (filename.IsEmpty()) return;
+
+    if (unsaved && wxMessageBox(_("The path has not been saved. Replace it with the one from the file?"), _("Generate 2D Path"),
+                                wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
+        return;
+    }
 
     _points.clear();
     _selected = -1;
@@ -566,7 +572,7 @@ void PathGenerationDialog::OnPanel1LeftDown(wxMouseEvent& event)
     if (overpt >= 0)
     {
         _selected = overpt;
-        _movefrom = pt;
+        _movefrom = *GetPoint(overpt);
     }
     if (_selected >= 0)
     {
@@ -687,6 +693,10 @@ void PathGenerationDialog::OnPanel1Resize(wxSizeEvent& event)
 
 void PathGenerationDialog::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 {
+    const wxString path = FilePickerCtrl1->GetFileName().GetFullPath();
+    if (path != "") {
+        ObtainAccessToURL(path);
+    }
     RegenerateImage();
 }
 

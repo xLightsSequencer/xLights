@@ -150,6 +150,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
     -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
                                  were never made
+    -bug (dkulp)                 Faces, States and SubModels: Cancel lost nodes, colors, images and types that were picked
+                                 in a window or list without asking
+    -bug (dkulp)                 macOS: a submodel name that was just typed was lost when OK was clicked
+    -bug (dkulp)                 Wiring View: Rotate moved a wide or tall model out of the window
+    -bug (dkulp)                 Custom Model: importing from a Twinkly controller kept old nodes and mixed up the numbers
+    -bug (dkulp)                 Custom Model: the preview did not follow cut, paste, undo and moving nodes between layers
+    -bug (dkulp)                 Custom Model: Show Duplicates could mark a cell outside the layer
+    -bug (dkulp)                 Generate 2D Path: opening a file replaced a path that was not saved without asking, and undo
+                                 could move a point that was not moved
+    -bug (dkulp)                 Map a Model With a Camera: choosing another model dropped the mapped positions without asking
+    -bug (dkulp)                 macOS: a typed background image path in Select Nodes and Generate 2D Path could fail to load
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long
