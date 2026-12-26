@@ -27,6 +27,7 @@
 #include "render/ValueCurve.h"
 #include "RowHeading.h"
 
+#include <functional>
 #include <map>
 #include <array>
 #include <utility>
@@ -210,6 +211,9 @@ public:
     void UnselectEffect(bool force = false);
     void SelectEffect(Effect* ef);
     void ScrollBy(int by);
+    // Runs rebuild, which changes the row list, and keeps the selection on the rows it was on.
+    // Rows that are no longer shown are deselected.
+    void RebuildRows(const std::function<void()>& rebuild);
     void Draw();
     void UpdateMousePosition(int time) const;
     void CancelMouseOperations();
@@ -319,6 +323,7 @@ private:
     void OnGridPopup(wxCommandEvent& event);
     Effect* FillRandomEffects();
     bool OneCellSelected();
+    bool CheckDropRowInView();
     Effect* ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensity, int a, int b, int startMS, int endMS, int startRow, int endRow);
     void ACCascade(int startMS, int endMS, int startCol, int endCol, int startRow, int endRow);
     void ACFill(ACTYPE type, int startMS, int endMS, int startRow, int endRow);

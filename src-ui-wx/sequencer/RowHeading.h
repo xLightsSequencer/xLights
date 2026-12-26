@@ -35,6 +35,7 @@ public:
     
     void SetSequenceElements(SequenceElements* elements);
     void SetSelectedRow(int row_number);
+    int GetSelectedRow() const { return mSelectedRow; }
     void ScrollBy(int by);
     int getWidth() const;
     int getHeight() const;

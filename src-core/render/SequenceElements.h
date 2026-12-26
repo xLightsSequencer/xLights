@@ -138,6 +138,16 @@ public:
     int GetVisibleRow(int row) const;
     // What such a visible row became when SetFirstVisibleModelRow scrolled by that many rows
     int ScrollVisibleRow(int visibleRow, int by) const;
+    // The opposite of GetVisibleRow
+    int GetRow(int visibleRow) const;
+    // What a row shows, to find it again after the row information was rebuilt
+    struct RowId {
+        SeqObjectId layer;
+        int nestDepth;
+    };
+    std::vector<RowId> GetRowIds(int firstRow, int lastRow) const;
+    // The index of the first of these rows, -1 if they are not all shown one after the other
+    int FindRows(const std::vector<RowId>& ids) const;
     void SetCurrentView(int view);
     void AddMissingModelsToSequence(const std::string &models, bool visible = true);
     int GetCurrentView() const { return mCurrentView; }

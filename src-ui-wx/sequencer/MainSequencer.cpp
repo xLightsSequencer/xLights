@@ -2521,14 +2521,16 @@ void MainSequencer::ApplySeqFilter(const wxString& filter)
         spdlog::debug("SeqFilter: filter='{}'", filter.ToStdString());
     }
 
-    mSequenceElements->PopulateRowInformation();
-    int top = 0;
-    if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
-        const int row = FindFirstModelRow(_seqFilterReturnModel);
-        if (row >= 0) top = row + _seqFilterReturnOffset;
-    }
-    mSequenceElements->SetFirstVisibleModelRow(top);
-    mSequenceElements->PopulateVisibleRowInformation();
+    PanelEffectGrid->RebuildRows([&] {
+        mSequenceElements->PopulateRowInformation();
+        int top = 0;
+        if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
+            const int row = FindFirstModelRow(_seqFilterReturnModel);
+            if (row >= 0) top = row + _seqFilterReturnOffset;
+        }
+        mSequenceElements->SetFirstVisibleModelRow(top);
+        mSequenceElements->PopulateVisibleRowInformation();
+    });
     UpdateEffectGridVerticalScrollBar();
     PanelEffectGrid->ForceRefresh();
     PanelRowHeadings->Refresh();

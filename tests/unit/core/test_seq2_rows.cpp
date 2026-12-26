@@ -199,6 +199,78 @@ TEST_CASE("A visible row stays with its model row when the models scroll", "[seq
     CHECK(f.se.GetVisibleRow(5) == 2);
 }
 
+TEST_CASE("Rows are found again after the model rows were filtered", "[seq2][rows]") {
+    RowFixture f;
+    f.mat->ShowStrands(true);
+    f.grp->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    const int size = f.se.GetRowInformationSize();
+    const auto rowOf = [&](const Element* element, int nestDepth) {
+        for (int i = 0; i < f.se.GetRowInformationSize(); ++i) {
+            const auto* ri = f.se.GetRowInformation(i);
+            if (ri->element == element && ri->nestDepth == nestDepth) return i;
+        }
+        return -1;
+    };
+    const auto filter = [&](const std::string& name) {
+        f.se.SetModelRowFilter([name](const std::string& n) { return n == name; });
+        f.se.PopulateRowInformation();
+    };
+    // the line has a row of its own and one in the expanded group
+    const int line = rowOf(f.line, 0);
+    const int nested = rowOf(f.line, 1);
+    const int strand = rowOf(f.mat->GetStrand(0), 1);
+    REQUIRE(line >= 0);
+    REQUIRE(nested >= 0);
+    REQUIRE(strand >= 0);
+    const auto lineIds = f.se.GetRowIds(line, line);
+    const auto nestedIds = f.se.GetRowIds(nested, nested);
+    const auto strandIds = f.se.GetRowIds(strand, strand + 2);
+    REQUIRE(strandIds.size() == 3);
+    CHECK(f.se.FindRows(lineIds) == line);
+    CHECK(f.se.FindRows(nestedIds) == nested);
+    CHECK(f.se.FindRows(strandIds) == strand);
+    CHECK(f.se.FindRows(f.se.GetRowIds(1, 1)) == 1);
+
+    filter("Line");
+    CHECK(f.se.FindRows(lineIds) == 2);
+    CHECK(f.se.FindRows(nestedIds) == 2);
+    CHECK(f.se.FindRows(strandIds) == -1);
+
+    // only the row in the group is left
+    filter("G");
+    CHECK(f.se.FindRows(lineIds) == rowOf(f.line, 1));
+
+    f.se.SetModelRowFilter(nullptr);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetRowInformationSize() == size);
+    CHECK(f.se.FindRows(lineIds) == line);
+    CHECK(f.se.FindRows(nestedIds) == nested);
+    CHECK(f.se.FindRows(strandIds) == strand);
+
+    // all of the rows, next to each other
+    f.mat->GetStrand(0)->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    CHECK(f.se.FindRows(strandIds) == -1);
+    CHECK(f.se.FindRows(lineIds) == line + 1);
+
+    CHECK(f.se.GetRowIds(-1, -1).empty());
+    CHECK(f.se.GetRowIds(0, 99).empty());
+    CHECK(f.se.FindRows({}) == -1);
+}
+
+TEST_CASE("A visible row converts back to its row", "[seq2][rows]") {
+    RowFixture f;
+    f.mat->ShowStrands(true);
+    f.se.SetMaxRowsDisplayed(5);
+    f.se.PopulateRowInformation();
+    f.se.SetFirstVisibleModelRow(3);
+    REQUIRE(f.se.GetFirstVisibleModelRow() == 3);
+    for (int row = -1; row < f.se.GetRowInformationSize(); ++row) {
+        CHECK(f.se.GetRow(f.se.GetVisibleRow(row)) == row);
+    }
+}
+
 TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][rows]") {
     RowFixture f;
     f.mat->ShowStrands(true);

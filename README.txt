@@ -309,7 +309,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  of the person the row is assigned to
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
-                                 scroll, so a paste no longer goes to another model
+                                 scroll or are filtered, so a paste no longer goes to another model
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
