@@ -11,6 +11,7 @@
 #include "EffectWheelDialog.h"
 #include <wx/dcbuffer.h>
 #include <wx/graphics.h>
+#include <wx/display.h>
 #include <cmath>
 #include <algorithm>
 #include "effectpanels/EffectIconCache.h"
@@ -53,9 +54,9 @@ EffectWheelDialog::EffectWheelDialog(wxWindow* parent, const std::vector<const K
     SetBackgroundStyle(wxBG_STYLE_PAINT);
 
     int total = (int)m_bindings.size();
-    int sizeVal = FromDIP(240);
+    int sizeVal = FromDIP(264);
     m_innerRadius = FromDIP(30);
-    m_outerRadius = FromDIP(119);
+    m_outerRadius = FromDIP(131);
 
     if (total > kPageSize) {
         sizeVal = FromDIP(332);
@@ -93,7 +94,14 @@ std::vector<const KeyBinding*> EffectWheelDialog::CurrentPageBindings() const {
 }
 
 void EffectWheelDialog::PositionAtMouse(const wxPoint& mousePos) {
-    Move(mousePos - m_center);
+    wxPoint pos = mousePos - m_center;
+    int display = wxDisplay::GetFromPoint(mousePos);
+    if (display != wxNOT_FOUND) {
+        const wxRect area = wxDisplay(display).GetClientArea();
+        pos.x = std::max(area.x, std::min(pos.x, area.GetRight() + 1 - GetSize().x));
+        pos.y = std::max(area.y, std::min(pos.y, area.GetBottom() + 1 - GetSize().y));
+    }
+    Move(pos);
 }
 
 void EffectWheelDialog::SetCircularShape(int radius) {
@@ -186,6 +194,15 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
 
     int iconSize = FromDIP(24);
 
+    // A point size is scaled for the display by wxWidgets.
+    const double fontSize = std::min(GetFont().GetFractionalPointSize() - 1.0, 10.0);
+    auto makeFont = [&](double size, wxFontWeight weight) {
+        wxFont font = GetFont();
+        font.SetFractionalPointSize(size);
+        font.SetWeight(weight);
+        return font;
+    };
+
     for (int i = 0; i < numSectors; ++i) {
         double angle = i * sectorSizeRad - M_PI_2 - (sectorSizeRad / 2.0);
 
@@ -233,9 +250,24 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
         int tx = m_center.x + r_text * cos(midAngle);
         int ty = m_center.y + r_text * sin(midAngle);
 
-        gc->SetFont(wxFont(FromDIP(8), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL), wxColour(*wxWHITE));
+        // Tell effects that are on several keys apart by their key
+        const wxString name = effectName;
+        wxString key;
+        const auto sameName = std::count_if(pageBindings.begin(), pageBindings.end(),
+                                            [&](const KeyBinding* other) { return GetEffectNameFromBinding(other) == effectName; });
+        if (sameName > 1) {
+            key = " (" + kb->KeyDescription() + ")";
+        }
+
+        gc->SetFont(makeFont(fontSize, wxFONTWEIGHT_NORMAL), wxColour(*wxWHITE));
         double tw, th;
-        gc->GetTextExtent(effectName, &tw, &th);
+        wxString label = name + key;
+        gc->GetTextExtent(label, &tw, &th);
+        const double room = r_icon - iconSize / 2.0 - m_innerRadius - FromDIP(6);
+        for (size_t keep = name.length(); tw > room && keep > 1;) {
+            label = name.Left(--keep).Trim() + wxS("\u2026") + key;
+            gc->GetTextExtent(label, &tw, &th);
+        }
 
         gc->PushState();
         gc->Translate(tx, ty);
@@ -246,7 +278,7 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
         }
         gc->Rotate(textAngle);
 
-        gc->DrawText(effectName, -(tw / 2.0), -(th / 2.0));
+        gc->DrawText(label, -(tw / 2.0), -(th / 2.0));
         gc->PopState();
     }
 
@@ -289,7 +321,7 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
                 int py = m_center.y + r_page * sin(midAngle);
 
                 wxString pageLabel = wxString::Format("%d", p + 1);
-                gc->SetFont(wxFont(FromDIP(10), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD), *wxWHITE);
+                gc->SetFont(makeFont(fontSize + 2, wxFONTWEIGHT_BOLD), *wxWHITE);
                 double pw, ph;
                 gc->GetTextExtent(pageLabel, &pw, &ph);
                 gc->DrawText(pageLabel, px - pw / 2.0, py - ph / 2.0);
@@ -307,18 +339,18 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
     }
     gc->DrawEllipse(m_center.x - m_exitRadius, m_center.y - m_exitRadius, m_exitRadius * 2, m_exitRadius * 2);
 
-    // Draw "Exit" hint in the center circle
+    // Draw "Cancel" hint in the center circle
     {
         wxColour textColor = m_centerHovered ? wxColour(255, 255, 255) : wxColour(170, 170, 170);
         bool large = (m_exitRadius > FromDIP(35));
-        wxFont iconFont(FromDIP(large ? 11 : 9), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD);
-        wxFont labelFont(FromDIP(large ? 8 : 7), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+        wxFont iconFont = makeFont(fontSize + (large ? 3 : 1), wxFONTWEIGHT_BOLD);
+        wxFont labelFont = makeFont(fontSize - (large ? 0 : 1), wxFONTWEIGHT_NORMAL);
 
         double iw, ih, lw, lh;
         gc->SetFont(iconFont, textColor);
         gc->GetTextExtent(wxT("×"), &iw, &ih);
         gc->SetFont(labelFont, textColor);
-        gc->GetTextExtent("Exit", &lw, &lh);
+        gc->GetTextExtent(_("Cancel"), &lw, &lh);
 
         double gap = FromDIP(1.0);
         double totalH = ih + gap + lh;
@@ -327,7 +359,7 @@ void EffectWheelDialog::OnPaint(wxPaintEvent& WXUNUSED(event)) {
         gc->SetFont(iconFont, textColor);
         gc->DrawText(wxT("×"), m_center.x - iw / 2.0, startY);
         gc->SetFont(labelFont, textColor);
-        gc->DrawText("Exit", m_center.x - lw / 2.0, startY + ih + gap);
+        gc->DrawText(_("Cancel"), m_center.x - lw / 2.0, startY + ih + gap);
     }
 
     delete gc;

@@ -163,6 +163,7 @@ class EffectTreeDialog : public wxPanel
         void LoadGifImage(wxString const& path);
         void PlayGifImage();
         void StopGifImage();
+        std::unique_ptr<wxBitmap> BlankPreview(int size) const;
         void DeleteGifImage(wxTreeItemId itemID);
         bool FixName(std::string& name);
         void FixDuplicatesInGroup(wxTreeItemId parent);

@@ -10,68 +10,41 @@
 
 #include "BulkEditFontPickerDialog.h"
 
-//(*InternalHeaders(BulkEditFontPickerDialog)
+#include <algorithm>
+
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/panel.h>
+#include <wx/sizer.h>
 
-//(*IdInit(BulkEditFontPickerDialog)
-const long BulkEditFontPickerDialog::ID_STATICTEXT_BulkEdit = wxNewId();
-const long BulkEditFontPickerDialog::ID_FONTPICKERCTRL1 = wxNewId();
-const long BulkEditFontPickerDialog::ID_BUTTON1 = wxNewId();
-const long BulkEditFontPickerDialog::ID_BUTTON2 = wxNewId();
-//*)
+#include "preferences/PreferencesLayout.h"
 
-BEGIN_EVENT_TABLE(BulkEditFontPickerDialog,wxDialog)
-	//(*EventTable(BulkEditFontPickerDialog)
-	//*)
-END_EVENT_TABLE()
-
-BulkEditFontPickerDialog::BulkEditFontPickerDialog(wxWindow* parent, const std::string& label, const std::string& value, wxWindowID id, const wxPoint& pos, const wxSize& size)
+BulkEditFontPickerDialog::BulkEditFontPickerDialog(wxWindow* parent, const std::string& label, const std::string& value) :
+    wxDialog(parent, wxID_ANY, _("Bulk Edit"))
 {
-	//(*Initialize(BulkEditFontPickerDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
+    auto* page = new wxPanel(this);
+    wxFont font;
+    font.SetNativeFontInfoUserDesc(value);
+    FontPickerCtrl1 = new wxFontPickerCtrl(page, wxID_ANY, wxNullFont, wxDefaultPosition, wxDefaultSize, wxFNTP_FONTDESC_AS_LABEL);
+    FontPickerCtrl1->SetSelectedFont(font);
+    FontPickerCtrl1->SetMinSize(wxSize(std::max(FromDIP(220), FontPickerCtrl1->GetBestSize().x), -1));
 
-	Create(parent, id, _("Select font"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(1);
-	StaticText_Label = new wxStaticText(this, ID_STATICTEXT_BulkEdit, _("Label:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_BulkEdit"));
-	FlexGridSizer1->Add(StaticText_Label, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FontPickerCtrl1 = new wxFontPickerCtrl(this, ID_FONTPICKERCTRL1, wxNullFont, wxDefaultPosition, wxDefaultSize, wxFNTP_FONTDESC_AS_LABEL, wxDefaultValidator, _T("ID_FONTPICKERCTRL1"));
-	FlexGridSizer1->Add(FontPickerCtrl1, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	Button_Ok->SetDefault();
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    // AddRow adds the colon itself where the platform uses one.
+    wxString name(label);
+    if (name.EndsWith(":")) {
+        name.RemoveLast();
+    }
 
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&BulkEditFontPickerDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&BulkEditFontPickerDialog::OnButton_CancelClick);
-	//*)
+    PreferencesLayout layout(page);
+    layout.AddText(_("Changes this setting in all selected effects."));
+    layout.AddRow(name, FontPickerCtrl1);
+    layout.Finish();
 
-	SetEscapeId(Button_Cancel->GetId());
-	Button_Ok->SetDefault();
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    SetSizerAndFit(sizer);
 
-    StaticText_Label->SetLabel(label);
-
-    wxFont oldfont;
-    oldfont.SetNativeFontInfoUserDesc(value);
-    FontPickerCtrl1->SetSelectedFont(oldfont);
-}
-
-BulkEditFontPickerDialog::~BulkEditFontPickerDialog()
-{
-	//(*Destroy(BulkEditFontPickerDialog)
-	//*)
+    FontPickerCtrl1->SetFocus();
 }
 
 std::string BulkEditFontPickerDialog::GetValue() const
@@ -83,14 +56,4 @@ std::string BulkEditFontPickerDialog::GetValue() const
         return FontDesc.ToStdString();
     }
     return "";
-}
-
-void BulkEditFontPickerDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void BulkEditFontPickerDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
 }

@@ -9,92 +9,38 @@
  **************************************************************/
 
 #include "EffectTimingDialog.h"
+
+#include <wx/intl.h>
+#include <wx/sizer.h>
+
+#include "UtilFunctions.h"
+#include "preferences/PreferencesLayout.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
+#include "shared/utils/wxUtilities.h"
 
-//(*InternalHeaders(EffectTimingDialog)
-#include <wx/font.h>
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
-//(*IdInit(EffectTimingDialog)
-const long EffectTimingDialog::ID_STATICTEXT2 = wxNewId();
 const long EffectTimingDialog::ID_SPINCTRL1 = wxNewId();
-const long EffectTimingDialog::ID_STATICTEXT3 = wxNewId();
 const long EffectTimingDialog::ID_SPINCTRL2 = wxNewId();
-const long EffectTimingDialog::ID_STATICTEXT4 = wxNewId();
 const long EffectTimingDialog::ID_SPINCTRL3 = wxNewId();
-const long EffectTimingDialog::ID_STATICTEXT1 = wxNewId();
-const long EffectTimingDialog::ID_BUTTON1 = wxNewId();
-const long EffectTimingDialog::ID_BUTTON2 = wxNewId();
-//*)
 
-BEGIN_EVENT_TABLE(EffectTimingDialog,wxDialog)
-	//(*EventTable(EffectTimingDialog)
-	//*)
-END_EVENT_TABLE()
-
-EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timeInterval,wxWindowID id,const wxPoint& pos,const wxSize& size)
+EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timeInterval) :
+    wxDialog(parent, wxID_ANY, _("Effect Timing"))
 {
     wxASSERT(timeInterval > 0);
     _effectLayer = el;
     _timeInterval = 1000 / timeInterval;
     _effectId = eff->GetID();
 
-	//(*Initialize(EffectTimingDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-
-	Create(parent, wxID_ANY, _("Effect Timing"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer1->AddGrowableCol(1);
-	StaticText2 = new wxStaticText(this, ID_STATICTEXT2, _("Start Time (MS):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-	FlexGridSizer1->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_StartTime = new StepSpinCtrl(this, ID_SPINCTRL1, _T("0"), wxDefaultPosition, wxDefaultSize, 0, 0, 100, 0, _T("ID_SPINCTRL1"));
-	SpinCtrl_StartTime->SetValue(_T("0"));
-	FlexGridSizer1->Add(SpinCtrl_StartTime, 1, wxALL|wxEXPAND, 5);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT3, _("Duration (MS):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT3"));
-	FlexGridSizer1->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_Duration = new StepSpinCtrl(this, ID_SPINCTRL2, _T("0"), wxDefaultPosition, wxDefaultSize, 0, 0, 100, 0, _T("ID_SPINCTRL2"));
-	SpinCtrl_Duration->SetValue(_T("0"));
-	FlexGridSizer1->Add(SpinCtrl_Duration, 1, wxALL|wxEXPAND, 5);
-	StaticText4 = new wxStaticText(this, ID_STATICTEXT4, _("End Time (MS):"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-	FlexGridSizer1->Add(StaticText4, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	SpinCtrl_EndTime = new StepSpinCtrl(this, ID_SPINCTRL3, _T("0"), wxDefaultPosition, wxDefaultSize, 0, 0, 100, 0, _T("ID_SPINCTRL3"));
-	SpinCtrl_EndTime->SetValue(_T("0"));
-	FlexGridSizer1->Add(SpinCtrl_EndTime, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText_Error = new wxStaticText(this, ID_STATICTEXT1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	wxFont StaticText_ErrorFont(10,wxFONTFAMILY_SWISS,wxFONTSTYLE_NORMAL,wxFONTWEIGHT_NORMAL,false,_T("Arial"),wxFONTENCODING_DEFAULT);
-	StaticText_Error->SetFont(StaticText_ErrorFont);
-	FlexGridSizer1->Add(StaticText_Error, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	Button_Ok->SetDefault();
-	FlexGridSizer2->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_SPINCTRL1,wxEVT_COMMAND_SPINCTRL_UPDATED,(wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_StartTimeChange);
-	Connect(ID_SPINCTRL2,wxEVT_COMMAND_SPINCTRL_UPDATED,(wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_DurationChange);
-	Connect(ID_SPINCTRL3,wxEVT_COMMAND_SPINCTRL_UPDATED,(wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_EndTimeChange);
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&EffectTimingDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&EffectTimingDialog::OnButton_CancelClick);
-	//*)
-
-    Connect(ID_SPINCTRL1, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_StartTimeChange);
-    Connect(ID_SPINCTRL2, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_DurationChange);
-    Connect(ID_SPINCTRL3, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_EndTimeChange);
-
-    Connect(ID_SPINCTRL1, wxEVT_KILL_FOCUS, (wxObjectEventFunction)& EffectTimingDialog::OnSpinCtrl_StartTimeLoseFocus);
-    Connect(ID_SPINCTRL2, wxEVT_KILL_FOCUS, (wxObjectEventFunction)& EffectTimingDialog::OnSpinCtrl_DurationLoseFocus);
-    Connect(ID_SPINCTRL3, wxEVT_KILL_FOCUS, (wxObjectEventFunction)& EffectTimingDialog::OnSpinCtrl_EndTimeLoseFocus);
+    // The boxes send their events to their parent, so that has to be the dialog.
+    SpinCtrl_StartTime = new StepSpinCtrl(this, ID_SPINCTRL1);
+    SpinCtrl_Duration = new StepSpinCtrl(this, ID_SPINCTRL2);
+    SpinCtrl_EndTime = new StepSpinCtrl(this, ID_SPINCTRL3);
+    for (auto* spin : { SpinCtrl_StartTime, SpinCtrl_Duration, SpinCtrl_EndTime }) {
+        spin->SetMinSize(wxSize(FromDIP(110), -1));
+    }
+    const wxString overlap = _("Overlaps another effect on this layer.");
+    StaticText_Status = new wxStaticText(this, wxID_ANY, overlap);
+    StaticText_Status->SetMinSize(StaticText_Status->GetBestSize());
 
     SpinCtrl_StartTime->SetStep(_timeInterval);
     SpinCtrl_EndTime->SetStep(_timeInterval);
@@ -108,25 +54,60 @@ EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLaye
     SpinCtrl_EndTime->SetValue(eff->GetEndTimeMS());
     SpinCtrl_Duration->SetValue(eff->GetEndTimeMS() - eff->GetStartTimeMS());
 
-    SetEscapeId(Button_Cancel->GetId());
+    auto* buttons = new wxBoxSizer(wxVERTICAL);
+    buttons->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxTOP, FromDIP(8));
+
+    PreferencesLayout layout(this);
+    layout.AddRow(_("Start (ms)"), SpinCtrl_StartTime);
+    layout.AddRow(_("Duration (ms)"), SpinCtrl_Duration);
+    layout.AddRow(_("End (ms)"), SpinCtrl_EndTime);
+    layout.AddWide(StaticText_Status);
+    layout.AddWide(buttons);
+    layout.Finish();
+    GetSizer()->SetSizeHints(this);
+
+    Connect(ID_SPINCTRL1, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_StartTimeChange);
+    Connect(ID_SPINCTRL2, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_DurationChange);
+    Connect(ID_SPINCTRL3, wxEVT_SPINCTRL, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_EndTimeChange);
+
+    Connect(ID_SPINCTRL1, wxEVT_KILL_FOCUS, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_StartTimeLoseFocus);
+    Connect(ID_SPINCTRL2, wxEVT_KILL_FOCUS, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_DurationLoseFocus);
+    Connect(ID_SPINCTRL3, wxEVT_KILL_FOCUS, (wxObjectEventFunction)&EffectTimingDialog::OnSpinCtrl_EndTimeLoseFocus);
+
+    Bind(wxEVT_BUTTON, &EffectTimingDialog::OnOk, this, wxID_OK);
 
     ValidateWindow();
+    // A corrected time is checked by OK, before the box loses focus.
+    Bind(wxEVT_TEXT, [this](wxCommandEvent& event) {
+        if (!FindWindow(wxID_OK)->IsEnabled()) {
+            FindWindow(wxID_OK)->Enable();
+            StaticText_Status->SetForegroundColour(wxNullColour);
+            StaticText_Status->SetLabel(_("OK checks the new time."));
+            StaticText_Status->Refresh();
+        }
+        event.Skip();
+    });
+    SpinCtrl_StartTime->SetFocus();
 }
 
-EffectTimingDialog::~EffectTimingDialog()
+void EffectTimingDialog::OnOk(wxCommandEvent& event)
 {
-	//(*Destroy(EffectTimingDialog)
-	//*)
-}
-
-void EffectTimingDialog::OnButton_OkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
-}
-
-void EffectTimingDialog::OnButton_CancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
+    // Enter gets here before the box being typed in loses focus.
+    for (auto* spin : { SpinCtrl_StartTime, SpinCtrl_Duration, SpinCtrl_EndTime }) {
+        spin->CommitText();
+    }
+    if (SpinCtrl_StartTime->GetValue() != _start) {
+        StartTimeChange();
+    } else if (SpinCtrl_EndTime->GetValue() != _end) {
+        EndTimeChange();
+    } else if (SpinCtrl_Duration->GetValue() != _end - _start) {
+        DurationChange();
+    } else {
+        ValidateWindow();
+    }
+    if (FindWindow(wxID_OK)->IsEnabled()) {
+        EndDialog(wxID_OK);
+    }
 }
 
 void EffectTimingDialog::OnSpinCtrl_StartTimeChange(wxSpinEvent& event)
@@ -193,39 +174,21 @@ void EffectTimingDialog::OnSpinCtrl_EndTimeLoseFocus(wxFocusEvent& event)
 
 void EffectTimingDialog::ValidateWindow()
 {
-    bool valid = true;
-    int start = SpinCtrl_StartTime->GetValue();
-    int end = SpinCtrl_EndTime->GetValue();
+    _start = SpinCtrl_StartTime->GetValue();
+    _end = SpinCtrl_EndTime->GetValue();
 
-    if (start == end) valid = false;
-
-    for (int i = 0; i < _effectLayer->GetEffectCount(); ++i)
-    {
-        if (_effectLayer->GetEffect(i)->GetID() == _effectId)
-        {
-            // this is us ignore it
-        }
-        else
-        {
-            int ss = _effectLayer->GetEffect(i)->GetStartTimeMS();
-            int es = _effectLayer->GetEffect(i)->GetEndTimeMS();
-
-            if (start < es && end > ss)
-            {
-                valid = false;
-                break;
-            }
-        }
+    bool overlaps = false;
+    for (int i = 0; i < _effectLayer->GetEffectCount() && !overlaps; ++i) {
+        const Effect* other = _effectLayer->GetEffect(i);
+        overlaps = other->GetID() != _effectId && _start < other->GetEndTimeMS() && _end > other->GetStartTimeMS();
     }
 
-    if (valid)
-    {
-        Button_Ok->Enable(true);
-        StaticText_Error->SetLabel("");
+    FindWindow(wxID_OK)->Enable(!overlaps && _start != _end);
+    StaticText_Status->SetForegroundColour(overlaps ? RedOrLightRed() : wxNullColour);
+    if (overlaps) {
+        StaticText_Status->SetLabel(_("Overlaps another effect on this layer."));
+    } else {
+        StaticText_Status->SetLabel(wxString::Format(_("From %s to %s"), FormatTime(_start), FormatTime(_end)));
     }
-    else
-    {
-        Button_Ok->Enable(false);
-        StaticText_Error->SetLabel("Effect times clash!");
-    }
+    StaticText_Status->Refresh();
 }

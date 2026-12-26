@@ -1,51 +1,31 @@
-#ifndef BULKEDITCOMBODIALOG_H
-#define BULKEDITCOMBODIALOG_H
+#pragma once
 
-//(*Headers(BulkEditComboDialog)
-#include <wx/button.h>
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
+#include <string>
+
 #include <wx/combobox.h>
 #include <wx/dialog.h>
-#include <wx/sizer.h>
 #include <wx/stattext.h>
-//*)
 
-class BulkEditComboDialog: public wxDialog
+class BulkEditComboDialog : public wxDialog
 {
-	public:
+public:
+    BulkEditComboDialog(wxWindow* parent, const std::string& value, const std::string& label, const wxArrayString& choices);
+    std::string GetValue() const { return ComboBox_Combo->GetValue().ToStdString(); }
 
-		BulkEditComboDialog(wxWindow* parent, const std::string& value, const std::string& label, const wxArrayString& choices, wxWindowID id = wxID_ANY, const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize);
-		virtual ~BulkEditComboDialog();
-        std::string GetValue();
+    wxComboBox* ComboBox_Combo;
 
-		//(*Declarations(BulkEditComboDialog)
-		wxButton* Button_Cancel;
-		wxButton* Button_Ok;
-		wxComboBox* ComboBox_Combo;
-		wxStaticText* StaticText_Combo;
-		//*)
+private:
+    void ValidateWindow();
 
-	protected:
-
-		void ValidateWindow();
-
-		//(*Identifiers(BulkEditComboDialog)
-		static const long ID_STATICTEXT1;
-		static const long ID_COMBOBOX1;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
-
-	private:
-
-		//(*Handlers(BulkEditComboDialog)
-		void OnButton_CancelClick(wxCommandEvent& event);
-		void OnButton_OkClick(wxCommandEvent& event);
-		void OnComboBox_ComboTextUpdated(wxCommandEvent& event);
-		void OnComboBox_ComboSelected(wxCommandEvent& event);
-		void OnComboBox_ComboTextEnter(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
+    wxStaticText* StaticText_Hint;
 };
-
-#endif

@@ -141,6 +141,7 @@ std::pair<std::list<std::string>, bool> PythonRunner::PromptSequences() const
 
     BatchRenderDialog dlg(_frame, _frame->GetOutputManager());
     dlg.SetTitle("Select Sequences");
+    dlg.Button_Ok->SetLabel("OK"); // the script decides what to do with the sequences
     if (dlg.Prepare(_frame->GetShowDirectory()) && dlg.ShowModal() == wxID_OK) {
         wxArrayString files = dlg.GetFileList();
 
