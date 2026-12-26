@@ -722,6 +722,53 @@ TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render
         REQUIRE(told.size() == 1);
         CHECK(told[0].needed > frame * 2);
     }
+    SECTION("an edit while other renders have yet to write their frames") {
+        // twenty frames; the edit takes 5 to 9
+        const uint64_t edit = sd.StorageToWrite(5, 9).needed;
+        REQUIRE(edit > 0);
+        ResetDirty(*show.ctx);
+        auto fits = [&](uint64_t free) {
+            SequenceData::SetFreeStorageForTesting((int64_t)free);
+            return eng->HasStorageFor(show.ctx->_sequenceElements, sd, {}, nullptr, 5, 9);
+        };
+        CHECK(fits(edit));
+        CHECK_FALSE(fits(edit - 1));
+
+        auto& batches = eng->GetRenderProgressInfo();
+        REQUIRE(batches.empty());
+        std::list<RenderProgressInfo> others;
+        auto start = [&](int first, int last) -> RenderProgressInfo& {
+            auto& b = others.emplace_back([](bool) {});
+            b.seqData = &sd;
+            b.firstWritten = first;
+            b.lastWritten = last;
+            batches.push_back(&b);
+            return b;
+        };
+        auto& same = start(6, 8);
+        CHECK(fits(edit)); // the same frames
+        auto& next = start(8, 14);
+        CHECK_FALSE(fits(edit * 2 - 1)); // 10 to 14 more
+        CHECK(fits(edit * 2));
+        auto& again = start(10, 14);
+        CHECK(fits(edit * 2)); // counted once
+        next.completed.store(true);
+        again.abortRequested.store(true);
+        CHECK(fits(edit)); // done or stopped
+        (void)same;
+        batches.clear();
+    }
+    SECTION("a render keeps the storage for all it will write") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        REQUIRE_FALSE(eng->GetRenderProgressInfo().empty());
+        const RenderProgressInfo* rpi = eng->GetRenderProgressInfo().back();
+        CHECK(rpi->startFrame > 0);
+        CHECK(rpi->firstWritten == 0); // dirty from end to end
+        CHECK(rpi->lastWritten == 19);
+        REQUIRE(WaitDone(*show.ctx));
+    }
     SECTION("a headless render") {
         CHECK_FALSE(show.ctx->RenderAndWait(60000));
         CHECK_FALSE(show.ctx->StorageProblem().empty());

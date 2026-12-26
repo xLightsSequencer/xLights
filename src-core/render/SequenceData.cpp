@@ -155,12 +155,21 @@ static std::map<unsigned char*, MappedFile>& MappedFiles() {
 // Held from a passed storage check until the files it was for are mapped.
 static std::mutex STORAGE_RESERVE_LOCK;
 
+// When a file last gave its space back, which can take a moment to count as free.
+static std::atomic<std::chrono::steady_clock::rep> LAST_FILE_RELEASE{ 0 };
+
+static bool ReleasedAFileJustNow() {
+    const auto last = LAST_FILE_RELEASE.load();
+    return last != 0 && std::chrono::steady_clock::now().time_since_epoch() - std::chrono::steady_clock::duration(last) < std::chrono::seconds(1);
+}
+
 static void ReleaseMappedFile(unsigned char* data) {
     std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
     auto it = MappedFiles().find(data);
     if (it != MappedFiles().end()) {
         close(it->second.fd);
         MappedFiles().erase(it);
+        LAST_FILE_RELEASE = std::chrono::steady_clock::now().time_since_epoch().count();
     }
 }
 
@@ -420,7 +429,38 @@ bool SequenceData::NeedsStorageToWrite() const {
 #endif
 }
 
-SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait) const {
+bool SequenceData::KeptInFiles(uint64_t bytes) {
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    return bytes > 0 && ShouldUseFileBacked(bytes);
+#else
+    return false;
+#endif
+}
+
+SequenceData::Storage SequenceData::StorageToLoad(uint64_t bytes) {
+    Storage storage;
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    if (!KeptInFiles(bytes)) {
+        return storage;
+    }
+    while (true) {
+        const uint64_t others = UnwrittenMappedFileBytes();
+        uint64_t available = 0;
+        if (!ReadFreeStorage(available)) {
+            return Storage();
+        }
+        storage.needed = bytes + RenderExtraBytes(bytes);
+        storage.available = available - std::min(available, others);
+        if (storage.Enough() || !ReleasedAFileJustNow()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#endif
+    return storage;
+}
+
+SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait, unsigned int promisedFrames) const {
     Storage storage;
     // init() has already made sure of it on iPad.
 #if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
@@ -428,8 +468,7 @@ SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsi
         return storage;
     }
     const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
-    const int maxTries = wait ? 10 : 1;
-    for (int tries = 1;; ++tries) {
+    while (true) {
         // Both in one pass: a render's setup can swap the files of these frames for empty
         // ones at any moment (ZeroFileBackedBlocks), which must not look like someone else's.
         uint64_t own = 0;
@@ -447,10 +486,10 @@ SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsi
         if (!fileBacked || !ReadFreeStorage(available)) {
             return Storage();
         }
-        const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
+        const uint64_t toWrite = std::min<uint64_t>(own, (frames + promisedFrames) * _bytesPerFrame);
         storage.needed = toWrite + RenderExtraBytes(frames == _numFrames ? frames * _bytesPerFrame : toWrite);
         storage.available = available - std::min(available, others);
-        if (storage.Enough() || tries >= maxTries) {
+        if (storage.Enough() || !wait || !ReleasedAFileJustNow()) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

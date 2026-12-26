@@ -436,6 +436,9 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
     std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
         _framesIncomplete = aborted && _lastBatchStopped;
+        if (!_framesIncomplete) {
+            _fseqLoadProblem.clear();
+        }
         done(aborted);
     };
     _framesIncomplete = true;
@@ -518,16 +521,12 @@ bool xLightsFrame::IsCanvasMode() const
 
 bool xLightsFrame::KeepSavedRender() const
 {
-    if (!_framesIncomplete || _savedRender.empty()) {
+    if (!_framesIncomplete || _savedRenderFile.empty()) {
         return false;
     }
-    if (IsCanvasMode() && FileExists(_savedRender)) {
-        return true;
-    }
-    // By name, as the folder follows the FSEQ folder in Preferences. An fseq written to a new
-    // folder would also have OpenSequence delete the good one beside the sequence.
-    return wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRender).GetFullName(), false) &&
-           (FileExists(xlightsFilename) || FileExists(_savedRender));
+    // By name too, as the folder follows the FSEQ folder in Preferences.
+    return FileExists(_savedRenderFile) ||
+           (wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRenderFile).GetFullName(), false) && FileExists(xlightsFilename));
 }
 
 bool xLightsFrame::WriteSavedRender(bool allowSparse)
@@ -537,14 +536,15 @@ bool xLightsFrame::WriteSavedRender(bool allowSparse)
     std::string error;
     ConversionScope scope(this, &error);
     if (!WriteFalconPiFile(xlightsFilename, allowSparse)) {
-        _fseqNotSaved = error.empty() ? "The FSEQ file could not be written." : error;
+        _fseqProblem = error.empty() ? "The FSEQ file could not be written." : error;
         if (!IsNonInteractiveSave()) {
-            CallAfter(&xLightsFrame::ShowLoadProblem, _fseqNotSaved);
+            CallAfter(&xLightsFrame::ShowLoadProblem, _fseqProblem);
         }
         return false;
     }
-    _savedRender = xlightsFilename;
+    NoteSavedRender();
     _framesIncomplete = false;
+    _fseqLoadProblem.clear();
     return true;
 }
 
@@ -571,22 +571,22 @@ bool xLightsFrame::WaitForRenderedEdits(int maxTimeMS)
 
 std::string xLightsFrame::ReloadCanvas()
 {
-    const std::string name = wxFileName(_savedRender).GetFullName().utf8_string();
-    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(_savedRender.utf8_string()));
+    const std::string name = wxFileName(_savedRenderFile).GetFullName().utf8_string();
+    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(_savedRenderFile.utf8_string()));
     if (header != nullptr && header->getStepTime() != (int)_seqData.FrameTime()) {
         return fmt::format("Not rendered. This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
                            "Set the sequence timing back to {} ms, or delete the file to start from black.",
                            name, header->getStepTime(), _seqData.FrameTime(), header->getStepTime());
     }
     header.reset();
-    spdlog::info("Canvas mode: loading {} again before the render.", _savedRender.utf8_string());
+    spdlog::info("Canvas mode: loading {} again before the render.", _savedRenderFile.utf8_string());
     ClearSequenceData();
-    ConvertParameters params(_savedRender, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
+    ConvertParameters params(_savedRenderFile, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
     FileConverter::ReadFalconFile(params);
-    if (params.problem.empty()) {
+    if (params.load_problem.empty()) {
         return std::string();
     }
-    return params.problem + " This canvas mode sequence draws on that file, so it was not rendered. Restore the file, or delete it to start from black.";
+    return params.load_problem + " This canvas mode sequence draws on that file, so it was not rendered. Restore the file, or delete it to start from black.";
 }
 
 std::string xLightsFrame::RenderProblem()
@@ -604,6 +604,7 @@ std::string xLightsFrame::RenderProblem()
             return problem;
         }
         _framesIncomplete = false;
+        _fseqLoadProblem.clear();
     }
     return std::string();
 }
@@ -611,10 +612,19 @@ std::string xLightsFrame::RenderProblem()
 void xLightsFrame::ShowLoadProblem(const std::string& problem)
 {
     if (IsNonInteractiveSave()) {
-        SetStatusTextColor(problem, *wxRED);
+        SetStatusTextColor(wxString::FromUTF8(problem), *wxRED);
     } else {
         DisplayError(problem, this);
     }
+}
+
+std::string xLightsFrame::FramesProblem() const
+{
+    if (!KeepSavedRender()) {
+        return "";
+    }
+    return std::string("The sequence is not fully rendered") +
+           (_fseqLoadProblem.empty() ? "" : ", and its saved FSEQ file could not be loaded") + ". Render All first.";
 }
 
 // ---------------------------------------------------------------------------
@@ -700,8 +710,8 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         return false;
     };
 
-    if (doRender) {
-        if (const std::string problem = RenderProblem(); !problem.empty()) {
+    if (!doRender) {
+        if (const std::string problem = FramesProblem(); !problem.empty()) {
             return fail("Not exported. " + problem);
         }
     }
@@ -740,7 +750,10 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     wxYield();
 
     if (doRender) {
-        RenderAll();
+        std::string problem;
+        if (!RenderAll(&problem)) {
+            return fail("Not exported. " + problem);
+        }
         while (mRendering) {
             wxYield();
         }

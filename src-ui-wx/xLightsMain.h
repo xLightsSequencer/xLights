@@ -1346,19 +1346,25 @@ public:
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
     wxRecursionGuardFlag _inUpdateRenderStatus = 0;
-    wxString _savedRender;       // the fseq the open sequence was opened with or saved to
-    std::string _fseqProblem;    // why that fseq could not be loaded; empty if it was
-    // Incomplete frames must not replace the fseq: it holds the last good render. In canvas mode
-    // they are not saved under another name either, their fseq would then be what is drawn on.
+    std::string _fseqLoadProblem; // why the fseq could not be loaded; empty once a render has replaced its frames
+    // The fseq that holds this sequence's saved render: under the old name after a Save As.
+    wxString _savedRenderFile;
+    void NoteSavedRender();
+    // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
     bool KeepSavedRender() const;
-    bool WriteSavedRender(bool allowSparse = false); // sets _fseqNotSaved and tells the user when it fails
+    // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
+    // of its saved render. Returns what to add to the message when that can't be done.
+    std::string CarryOverSavedRender();
+    bool WriteSavedRender(bool allowSparse = false); // sets _fseqProblem and tells the user when it fails
     // Waits for the edits that are being rendered: their frames are blank until they are done.
     bool WaitForRenderedEdits(int maxTimeMS);
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
-    // _savedRender again. Returns why that failed and what to do, or nothing.
+    // _savedRenderFile again. Returns why that failed and what to do, or nothing.
     std::string ReloadCanvas();
     void ShowLoadProblem(const std::string& problem);
-    std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
+    // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
+    std::string _fseqProblem;
+    int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
     bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
@@ -1972,6 +1978,8 @@ public:
     // Why the sequence can't be rendered now: the disk is too full, or the saved render a canvas
     // mode sequence draws on can't be loaded. Otherwise empty.
     std::string RenderProblem();
+    // Why the frames in memory can't be exported as they are; otherwise empty.
+    std::string FramesProblem() const;
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);
@@ -2013,7 +2021,9 @@ public:
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
-    void RenderAll();
+    // False when it didn't start; with `why` the reason goes there instead of in a dialog.
+    // True as well when one is already running.
+    bool RenderAll(std::string* why = nullptr);
 
     void SetXmlSetting(const std::string& settingName, const std::string& value);
     std::string GetXmlSetting(const std::string& settingName, const std::string& defaultValue) const;

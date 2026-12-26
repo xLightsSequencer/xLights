@@ -53,7 +53,7 @@ public:
     // For callers that are about to re-render every frame anyway.
     bool skip_frame_data = false;
     // Why the file, or some of its frames, was not read. The caller has to tell the user.
-    std::string problem;
+    std::string load_problem;
     ReadMode read_mode;
     xLightsFrame* xLightsFrm = nullptr;
     ConvertDialog* convertDialog = nullptr;

@@ -9,74 +9,49 @@
  **************************************************************/
 
 #include "ModelChainDialog.h"
-#include <vector>
+
+#include <algorithm>
+
+#include <wx/choice.h>
+#include <wx/intl.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
 #include "UtilFunctions.h"
+#include "models/Model.h"
+#include "models/ModelManager.h"
+#include "preferences/PreferencesLayout.h"
 #include "shared/utils/wxUtilities.h"
 
-//(*InternalHeaders(ModelChainDialog)
-#include <wx/button.h>
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
+ModelChainDialog::ModelChainDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Model Chain")) {
+    auto* page = new wxPanel(this);
+    ModelChoice = new wxChoice(page, wxID_ANY);
+    ModelChoice->Append(_("Nothing (first on the port)"));
 
-//(*IdInit(ModelChainDialog)
-const long ModelChainDialog::ID_STATICTEXT1 = wxNewId();
-const long ModelChainDialog::ID_CHOICE1 = wxNewId();
-//*)
+    PreferencesLayout layout(page);
+    layout.AddRow(_("Connect after"), ModelChoice);
+    layout.AddText(_("Only models on the same controller port, with the same protocol and smart remote, are listed."));
+    layout.Finish();
 
-BEGIN_EVENT_TABLE(ModelChainDialog,wxDialog)
-	//(*EventTable(ModelChainDialog)
-	//*)
-END_EVENT_TABLE()
+    _problem = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    _problem->SetForegroundColour(RedOrLightRed());
+    _problem->Hide();
 
-#include "models/ModelManager.h"
-#include "models/Model.h"
-
-ModelChainDialog::ModelChainDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(ModelChainDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
-
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer2 = new wxFlexGridSizer(1, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Chain after model:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ModelChoice = new wxChoice(this, ID_CHOICE1, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE1"));
-	ModelChoice->SetMinSize(wxDLG_UNIT(this,wxSize(100,-1)));
-	FlexGridSizer2->Add(ModelChoice, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(_problem, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+    ModelChoice->SetFocus();
 }
 
-ModelChainDialog::~ModelChainDialog()
-{
-	//(*Destroy(ModelChainDialog)
-	//*)
-}
-
-void ModelChainDialog::Set(Model* m, const ModelManager &models) {
+void ModelChainDialog::Set(Model* m, const ModelManager& models) {
+    SetTitle(wxString::Format(_("Model Chain - %s"), m->GetName()));
 
     wxString chain = m->GetModelChain();
-    if (chain == "") chain = "Beginning";
-
-    if (chain.StartsWith(">"))
-    {
+    if (chain.StartsWith(">")) {
         chain = chain.substr(1);
     }
     int port = m->GetControllerPort();
@@ -84,11 +59,10 @@ void ModelChainDialog::Set(Model* m, const ModelManager &models) {
     std::string controller = m->GetControllerName();
     auto smartRemote = m->GetSmartRemote();
 
-    wxArrayString  list;
-    list.push_back("Beginning");
+    wxArrayString list;
     for (const auto& it : models) {
-        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && 
-            m != it.second && 
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup &&
+            m != it.second &&
             controller == it.second->GetControllerName() &&
             port >= it.second->GetControllerPort() &&
             port <= it.second->GetControllerPort() + it.second->GetNumPhysicalStrings() - 1 &&
@@ -99,18 +73,25 @@ void ModelChainDialog::Set(Model* m, const ModelManager &models) {
     }
 
     ModelChoice->Append(list);
-    ModelChoice->SetStringSelection(chain);
+    ModelChoice->SetSelection(0);
+    if (!ModelChoice->SetStringSelection(chain) && !chain.empty() && chain != "Beginning") {
+        _problem->SetLabelText(wxString::Format(_("%s can no longer be chosen. With OK, this model becomes the first on the port."), chain));
+        _problem->Wrap(FromDIP(360));
+        _problem->Show();
+        ModelChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+            _problem->Show(ModelChoice->GetSelection() == 0);
+            Layout();
+        });
+    }
+
+    // The names are longer than the list was when it was laid out.
+    ModelChoice->SetMinSize(wxSize(std::max(ModelChoice->GetBestSize().x, ModelChoice->GetMinSize().x), -1));
+    GetSizer()->SetSizeHints(this);
 }
 
 std::string ModelChainDialog::Get() {
-
-    if (ModelChoice->GetStringSelection() == "" ||
-        ModelChoice->GetStringSelection() == "Beginning")
-    {
+    if (ModelChoice->GetSelection() <= 0) {
         return "Beginning";
     }
-    else
-    {
-        return ">" + ModelChoice->GetStringSelection().ToStdString();
-    }
+    return ">" + ModelChoice->GetStringSelection().ToStdString();
 }

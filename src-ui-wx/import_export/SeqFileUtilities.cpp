@@ -452,11 +452,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
-            _savedRender = xlightsFilename;
-            _fseqProblem = read_params.problem;
-            _framesIncomplete = skipFrameData || !_fseqProblem.empty();
-            if (!_fseqProblem.empty()) {
-                ShowLoadProblem(_fseqProblem);
+            NoteSavedRender();
+            _fseqLoadProblem = read_params.load_problem;
+            _framesIncomplete = skipFrameData || !_fseqLoadProblem.empty();
+            if (!_fseqLoadProblem.empty()) {
+                ShowLoadProblem(_fseqLoadProblem);
             }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
@@ -1161,8 +1161,8 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ClearSkippedRows();
     }
     _lastFullRenderIncomplete = false;
-    _savedRender.clear();
-    _fseqProblem.clear();
+    _fseqLoadProblem.clear();
+    _savedRenderFile.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1339,12 +1339,12 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                                               data_layer); // provide data layer for channel offsets
 
                 FileConverter::ReadFalconFile(read_params);
-                if (!read_params.problem.empty()) {
+                if (!read_params.load_problem.empty()) {
                     if (IsNonInteractiveSave()) {
-                        ShowLoadProblem(read_params.problem);
+                        ShowLoadProblem(read_params.load_problem);
                     } else {
                         // After the render: this can run in its callback, where a dialog would run it again.
-                        CallAfter(&xLightsFrame::ShowLoadProblem, read_params.problem);
+                        CallAfter(&xLightsFrame::ShowLoadProblem, read_params.load_problem);
                     }
                 }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;

@@ -166,8 +166,14 @@ public:
     // frames are in memory. Frames whose temporary files already have their space need
     // none again, also when a render swaps those files for new ones, as the old ones give
     // theirs back; the whole sequence still needs the room a render takes besides.
-    // wait: allow a second for the space of files just closed to come back.
-    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false) const;
+    // wait: allow a second for the space of files just closed to come back; no wait when none were.
+    // promisedFrames: frames outside that range that renders already started will write too.
+    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false, unsigned int promisedFrames = 0) const;
+    // Whether init() would keep this many bytes of frames in temporary files. Never on iPad,
+    // where init() does its own storage check.
+    [[nodiscard]] static bool KeptInFiles(uint64_t bytes);
+    // As StorageToWrite, for filling frames that init() has yet to make. Waits the same way.
+    [[nodiscard]] static Storage StorageToLoad(uint64_t bytes);
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }

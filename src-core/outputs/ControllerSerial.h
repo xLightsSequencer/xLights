@@ -44,14 +44,14 @@ public:
 
 #pragma region Private functions
     std::vector<uint8_t> Encode(const std::string& s);
+    void ApplyPrefixAndPostfix();
 #pragma endregion
 
 #pragma region Constructors and Destructors
     ControllerSerial(OutputManager* om, pugi::xml_node node, const std::string& showDir);
     ControllerSerial(OutputManager* om);
     ControllerSerial(OutputManager* om, const ControllerSerial& from);
-    virtual ~ControllerSerial()
-    {}
+    virtual ~ControllerSerial();
     virtual pugi::xml_node Save(pugi::xml_node parent) override;
     virtual bool UpdateFrom(Controller* from) override;
     virtual Controller* Copy(OutputManager* om) override;
@@ -79,6 +79,8 @@ public:
     virtual std::string GetControllerFPPProxy() const override { return _fppProxy; }
 
     SerialOutput* GetSerialOutput() const { return _serialOutput; }
+
+    void RefreshResolvedIP(); // of the FPP the port is on, if any
 
 #pragma endregion
 

@@ -1332,7 +1332,9 @@ void FileConverter::ReadConductorFile(ConvertParameters& params)
 
 void FileConverter::ReadFalconFile(ConvertParameters& params)
 {
-    
+    const bool loads = params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
+                       params.read_mode == ConvertParameters::READ_MODE_IMPORT;
+
     if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN) {
         params.xLightsFrm->ConversionInit();
     }
@@ -1341,7 +1343,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     FSEQFile *file = FSEQFile::openFSEQFile(params.inp_filename);
     if (!file) {
         spdlog::error("Unable to load sequence: {}.", params.inp_filename.utf8_string());
-        params.problem = name + " could not be opened. It may be damaged, or in use by another program.";
+        params.load_problem = name + " could not be opened. It may be damaged, or in use by another program.";
         return;
     }
     int numChannels = file->getMaxChannel();
@@ -1369,12 +1371,15 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
 
     int falconPeriods = 0;
     if (numChannels > 0) falconPeriods = file->getNumFrames();
-    if (params.data_layer != nullptr) {
-        params.data_layer->SetNumFrames(falconPeriods);
-        params.data_layer->SetNumChannels(numChannels);
-    }
+    auto setLayerSize = [&]() {
+        if (params.data_layer != nullptr) {
+            params.data_layer->SetNumFrames(falconPeriods);
+            params.data_layer->SetNumChannels(numChannels);
+        }
+    };
 
     if (params.read_mode == ConvertParameters::READ_MODE_HEADER_ONLY) {
+        setLayerSize();
         delete file;
         return;
     }
@@ -1382,21 +1387,37 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     // Channel and frame counts come straight from the file header. A damaged
     // header can claim more channel data than the machine has memory; loading
     // it exhausted memory part way through and the next allocation anywhere
-    // threw std::bad_alloc out of the main loop.
+    // threw std::bad_alloc out of the main loop. Frames that go to temporary files
+    // can be more than the memory; the disk is what limits those.
     const uint64_t neededBytes = (uint64_t)std::max(numChannels, 0) * (uint64_t)std::max(falconPeriods, 0);
     const uint64_t physicalMB = GetPhysicalMemorySizeMB();
-    if (numChannels < 0 || falconPeriods < 0 || (physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
+    const bool inFiles = SequenceData::KeptInFiles(neededBytes);
+    if (numChannels < 0 || falconPeriods < 0 || (!inFiles && physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
         spdlog::error("FSEQ file {} claims {} channels x {} frames which is more than this machine can load.",
                       (const char*)params.inp_filename.c_str(), numChannels, falconPeriods);
         if (numChannels < 0 || falconPeriods < 0) {
-            params.problem = name + " could not be loaded, it appears to be damaged.";
+            params.load_problem = name + " could not be loaded, it appears to be damaged.";
         } else {
-            params.problem = fmt::format("{} was not loaded. It holds {:.1f} GB of frames and this computer has {:.1f} GB of memory. If it should be smaller, it may be damaged.",
-                                         name, neededBytes / (1024.0 * 1024.0 * 1024.0), physicalMB / 1024.0);
+            params.load_problem = fmt::format("{} was not loaded. It holds {:.1f} GB of frames and this computer has {:.1f} GB of memory. If it should be smaller, it may be damaged.",
+                                              name, neededBytes / (1024.0 * 1024.0 * 1024.0), physicalMB / 1024.0);
         }
         delete file;
         return;
     }
+    if (loads && inFiles) {
+        params.seq_data.init(0, 0, seqStepTime); // its files give their space back first
+        const auto storage = SequenceData::StorageToLoad(neededBytes);
+        if (!storage.Enough()) {
+            // Without the frame data there is nothing to lose: the caller sizes seq_data itself.
+            if (!params.skip_frame_data) {
+                spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
+                params.load_problem = "Not enough free disk space to load " + name + ". " + storage.Text() + " Free up space, then try again.";
+            }
+            delete file;
+            return;
+        }
+    }
+    setLayerSize();
 
     std::vector<std::pair<uint32_t, uint32_t>> rng;
     rng.push_back(std::pair<uint32_t, uint32_t>(0, numChannels));
@@ -1404,12 +1425,11 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         file->setReadPattern(FSEQFile::ReadPattern::Bulk);
         file->prepareRead(rng);
     }
-    if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
-        params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
+    if (loads) {
         params.seq_data.init(numChannels, falconPeriods, seqStepTime);
         if (numChannels > 0 && falconPeriods > 0 && !params.seq_data.IsValidData()) {
             spdlog::error("FSEQ file {} was not loaded, no memory for its frames.", params.inp_filename.utf8_string());
-            params.problem = "There was not enough memory to load " + name + ".";
+            params.load_problem = "There was not enough memory to load " + name + ".";
             delete file;
             return;
         }
@@ -1417,17 +1437,6 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     if (params.skip_frame_data) {
         delete file;
         return;
-    }
-    if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
-        params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
-        const auto storage = params.seq_data.StorageToWrite(0, std::max(falconPeriods - 1, 0), true);
-        if (!storage.Enough()) {
-            spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
-            params.seq_data.init(0, 0, seqStepTime);
-            params.problem = "Not enough free disk space to load " + name + ". " + storage.Text() + " Free up space, then try again.";
-            delete file;
-            return;
-        }
     }
 
     int channel_offset = 0;
@@ -1447,9 +1456,8 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             // the rest of the app is not left without memory.
             spdlog::error("FSEQ file {} could not be read past frame {} of {}; discarding its data.",
                           (const char*)params.inp_filename.c_str(), periodsRead, falconPeriods);
-            params.problem = fmt::format("{} could not be read past frame {} of {}. It may be damaged.", name, periodsRead, falconPeriods);
-            if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
-                params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
+            params.load_problem = fmt::format("{} could not be read past frame {} of {}. It may be damaged.", name, periodsRead, falconPeriods);
+            if (loads) {
                 params.seq_data.init(0, 0, seqStepTime);
             }
             break;
@@ -1460,7 +1468,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
-                params.problem = "There was not enough memory to read some frames of " + name + ".";
+                params.load_problem = "There was not enough memory to read some frames of " + name + ".";
             }
         } else {
             if (data->readFrame(tmpBuf, numChannels))
@@ -1482,15 +1490,15 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
-                params.problem = "There was not enough memory to read some frames of " + name + ".";
+                params.load_problem = "There was not enough memory to read some frames of " + name + ".";
             }
         }
         delete data;
         periodsRead++;
     }
     delete[]tmpBuf;
-    if (params.problem.empty() && file->readFailed()) {
-        params.problem = "Some frames of " + name + " could not be read. It may be damaged, or the drive it is on may have a problem.";
+    if (params.load_problem.empty() && file->readFailed()) {
+        params.load_problem = "Some frames of " + name + " could not be read. It may be damaged, or the drive it is on may have a problem.";
     }
 #ifndef NDEBUG
     params.AppendConvertStatus(string_format(wxString("Read ISEQ File SeqData.NumFrames()=%d SeqData.NumChannels()=%d"), params.seq_data.NumFrames(), params.seq_data.NumChannels()));

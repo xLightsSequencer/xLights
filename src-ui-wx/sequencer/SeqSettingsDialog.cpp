@@ -1577,12 +1577,12 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        if (!conv_params.problem.empty())
+        if (!conv_params.load_problem.empty())
         {
             // No iseq was made, and every render would look for it.
             TreeCtrl_Data_Layers->Delete(branch1);
             data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
-            conv_params.PlayerError(conv_params.problem + " The data layer was not added.");
+            conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem + " The data layer was not added."));
         }
         else
         {
@@ -1656,9 +1656,9 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    if (!conv_params.problem.empty())
+    if (!conv_params.load_problem.empty())
     {
-        conv_params.PlayerError(conv_params.problem + " The data layer was not updated.");
+        conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem + " The data layer was not updated."));
     }
     else if( full_name.GetExt() != "iseq" )
     {
@@ -2233,17 +2233,11 @@ void SeqSettingsDialog::OnButton_DownloadClick(wxCommandEvent& event)
 {
     if (xLightsParent->CurrentDir == "") {
         wxMessageBox("Show folder invalid. Download aborted.");
-    }
-
-    wxString downloadDir = xLightsParent->CurrentDir + wxFileName::GetPathSeparator() + "Downloads";
-
-    if (!wxDirExists(downloadDir))
-    {
-        wxMkdir(downloadDir);
+        return;
     }
 
     VendorMusicDialog dlg(this);
-    if (dlg.DlgInit(TextCtrl_Hash->GetValue().ToStdString(), downloadDir))
+    if (dlg.DlgInit(TextCtrl_Hash->GetValue().ToStdString(), ToStdString(xLightsParent->CurrentDir)))
     {
         dlg.ShowModal();
     }

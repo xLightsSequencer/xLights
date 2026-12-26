@@ -66,6 +66,7 @@ private:
 
     #pragma region Private Functions
     bool ChannelsOnOutputs(const std::list<Output*>& outputs) const;
+    void SetUniverse(Controller* controller, OutputManager* om);
     #pragma endregion
 
 public:
@@ -91,6 +92,9 @@ public:
     int32_t Channels() const { return _endChannel - _startChannel + 1; }
     int32_t GetStartChannel() const { return _startChannel; }
     int32_t GetEndChannel() const { return _endChannel; }
+    // GetStartChannel and GetEndChannel count from 0 for PWM outputs, as the FPP upload needs, and from 1 for all others. These always count from 1
+    int32_t GetOneBasedStartChannel() const { return IsPWMProtocol(_protocol) ? _startChannel + 1 : _startChannel; }
+    int32_t GetOneBasedEndChannel() const { return IsPWMProtocol(_protocol) ? _endChannel + 1 : _endChannel; }
     int GetDMXChannelOffset() const;
 
     int GetUniverse() const { return _universe; }
@@ -126,15 +130,16 @@ public:
 
     bool Check(Controller* controller, const ControllerCaps* rules, std::string& res) const;
     
-    void SetPWMLedPortProperties(const std::string &l, int b, float g, uint32_t sc, uint32_t ec) {
+    void SetPWMLedPortProperties(Controller* controller, OutputManager* om, const std::string &l, int b, float g, uint32_t sc, uint32_t ec) {
         pwmProperties.type = 0;
         pwmProperties.label = l;
         pwmProperties.brightness = b;
         pwmProperties.gamma = g;
         _startChannel = sc;
         _endChannel = ec;
+        SetUniverse(controller, om);
     }
-    void SetPWMServoPortProperties(const std::string &l,
+    void SetPWMServoPortProperties(Controller* controller, OutputManager* om, const std::string &l,
                                    int cmin, int cmax, bool creverse,
                                    const std::string &zb, const std::string &dt,
                                    uint32_t sc, uint32_t ec) {
@@ -147,6 +152,7 @@ public:
         pwmProperties.dateType = dt;
         _startChannel = sc;
         _endChannel = ec;
+        SetUniverse(controller, om);
     }
     const PWMProperties &GetPWMProperties() const { return pwmProperties; }
     #pragma endregion
@@ -208,6 +214,10 @@ class UDControllerPort
     #pragma endregion
 
 	public:
+
+    using ChannelRanges = std::vector<std::pair<int32_t, int32_t>>; // first and last channel
+    static ChannelRanges GetUsedChannels(const ModelManager& models);
+    static bool AllChannelsUsed(const ChannelRanges& used, int32_t first, int32_t last);
 
     #pragma region Constructors and Destructors
     UDControllerPort(const std::string& type, int port, const std::string& protocol = "") { _type = type; _protocol = protocol; _port = port; _valid = true; _invalidReason = ""; }
@@ -320,7 +330,9 @@ class UDControllerPort
     void SetPackedStrings(bool packed) { _packedStrings = packed; }
 
     void Dump() const;
-    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res) const;
+    // usedChannels: the channels models use, filled in on first need. Pass the same one when checking several ports of a show, it is slow to work out
+    // modelMessages: the messages about models listed so far. Pass the same one for several ports to list each message once
+    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels = nullptr, std::set<std::string>* modelMessages = nullptr) const;
     [[nodiscard]] std::vector<std::string> ExportAsCSV(ExportSettings::SETTINGS const& settings, float brightness) const;
     [[nodiscard]] std::string ExportAsJSON() const;
 #pragma endregion

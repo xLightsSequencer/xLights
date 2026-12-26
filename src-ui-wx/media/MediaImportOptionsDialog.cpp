@@ -18,6 +18,8 @@
 #include <wx/textctrl.h>
 
 #include "preferences/PreferencesLayout.h"
+#include "shared/utils/wxUtilities.h"
+#include "utils/ExternalHooks.h"
 
 MediaImportOptionsDialog::MediaImportOptionsDialog(wxWindow* parent, SeqPkgImportOptions* importOptions) :
     wxDialog(parent, wxID_ANY, _("Imported Media Folders"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
@@ -33,6 +35,10 @@ MediaImportOptionsDialog::MediaImportOptionsDialog(wxWindow* parent, SeqPkgImpor
         if (picker->GetTextCtrl() != nullptr) {
             picker->GetTextCtrl()->SetEditable(false);
         }
+        picker->Bind(wxEVT_DIRPICKER_CHANGED, [](wxFileDirPickerEvent& event) {
+            ObtainAccessToURL(ToStdString(event.GetPath()), true);
+            event.Skip();
+        });
         layout.AddRow(label, picker);
         _folders[type] = picker;
     };
