@@ -2063,21 +2063,17 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         }
     } else {
         // small blur
-        int d;
-        int u;
-        if (b % 2 == 0) {
-            d = b / 2;
-            u = (b - 1) / 2;
-        } else {
-            d = (b - 1) / 2;
-            u = (b - 1) / 2;
-        }
+        // An even blur spans b + 1 taps and gives the two end taps half weight,
+        // so that the window stays centred and the image does not move.
+        const int d = b / 2;
+        const int innerWeight = (b % 2 == 0) ? 2 : 1;
         // If the buffer is already on the GPU (effects rendered there), do the box
         // blur on the GPU too so the whole chain stays in one command queue and we
         // avoid the block/download/CPU-blur/upload bounce. The GPU kernel is
-        // bit-identical to the CPU loop below (integer window sum). Returns false
-        // (-> CPU path) when the buffer is CPU-resident or GPU is unavailable.
-        if (GPURenderUtils::BoxBlur(&layer->buffer, d, u)) {
+        // bit-identical to the CPU loop below (integer weighted window sum).
+        // Returns false (-> CPU path) when the buffer is CPU-resident or GPU is
+        // unavailable.
+        if (GPURenderUtils::BoxBlur(&layer->buffer, d, innerWeight)) {
             return;
         }
         GPURenderUtils::waitForRenderCompletion(&layer->buffer);
@@ -2097,25 +2093,28 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
             xlColor* dst = rb.pixels;
             for (int y = 0; y < H; ++y) {
                 const int j0 = std::max(0, y - d);
-                const int j1 = std::min(H - 1, y + u);
+                const int j1 = std::min(H - 1, y + d);
                 for (int x = 0; x < W; ++x) {
                     const int i0 = std::max(0, x - d);
-                    const int i1 = std::min(W - 1, x + u);
+                    const int i1 = std::min(W - 1, x + d);
                     int r = 0;
                     int g = 0;
                     int b2 = 0;
                     int a = 0;
+                    int sm = 0;
                     for (int j = j0; j <= j1; ++j) {
                         const xlColor* row = src + (size_t)j * W;
+                        const int wy = std::abs(j - y) < d ? innerWeight : 1;
                         for (int i = i0; i <= i1; ++i) {
                             const xlColor& c = row[i];
-                            r += c.red;
-                            g += c.green;
-                            b2 += c.blue;
-                            a += c.alpha;
+                            const int wt = std::abs(i - x) < d ? wy * innerWeight : wy;
+                            r += wt * c.red;
+                            g += wt * c.green;
+                            b2 += wt * c.blue;
+                            a += wt * c.alpha;
+                            sm += wt;
                         }
                     }
-                    int sm = (i1 - i0 + 1) * (j1 - j0 + 1);
                     if (sm <= 0) {
                         sm = 1;
                     }
@@ -2131,16 +2130,17 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
                 int b2 = 0;
                 int a = 0;
                 int sm = 0;
-                for (int i = x - d; i <= x + u; i++) {
+                for (int i = x - d; i <= x + d; i++) {
                     if (i >= 0 && i < layer->BufferWi) {
-                        for (int j = y - d; j <= y + u; j++) {
+                        for (int j = y - d; j <= y + d; j++) {
                             if (j >= 0 && j < layer->BufferHt) {
                                 const xlColor& c = layer->buffer.GetTransformScratchPixel(i, j);
-                                r += c.red;
-                                g += c.green;
-                                b2 += c.blue;
-                                a += c.alpha;
-                                ++sm;
+                                const int wt = (std::abs(i - x) < d ? innerWeight : 1) * (std::abs(j - y) < d ? innerWeight : 1);
+                                r += wt * c.red;
+                                g += wt * c.green;
+                                b2 += wt * c.blue;
+                                a += wt * c.alpha;
+                                sm += wt;
                             }
                         }
                     }

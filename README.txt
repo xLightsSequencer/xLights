@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
+    -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
+                                 shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)

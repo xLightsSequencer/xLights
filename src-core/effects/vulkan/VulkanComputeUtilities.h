@@ -190,7 +190,7 @@ public:
     // has an open command buffer (its effect rendered on the GPU this frame);
     // it appends to that command buffer, so there is no upload/download bounce.
     // Returns false otherwise -> the bit-identical CPU box blur handles it.
-    bool boxBlur(int d, int u);
+    bool boxBlur(int d, int innerWeight);
     bool rotoZoom(GPURenderUtils::RotoZoomSettings& settings);
 
     VulkanBuffer maskBuffer;
