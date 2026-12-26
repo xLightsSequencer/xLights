@@ -291,6 +291,9 @@ TEST_CASE("FSEQ create fails when the file cannot be opened", "[fseq]") {
     TempDir td;
     CHECK(FSEQFile::createFSEQFile(td.File("nodir/x.fseq"), 2) == nullptr);
     CHECK(FSEQFile::createFSEQFile(td.File("nodir/x.fseq"), 1) == nullptr);
+    V2FSEQFile notCreated(td.File("nodir/x.fseq"), FSEQFile::CompressionType::zstd, -99);
+    CHECK(notCreated.writeFailed());
+    CHECK_FALSE(notCreated.close());
 }
 
 TEST_CASE("FSEQ header fields round trip", "[fseq]") {

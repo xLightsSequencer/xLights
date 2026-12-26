@@ -386,4 +386,20 @@ TEST_CASE("A file that failed can be closed while compressed blocks are still wa
         CHECK(file->getMemoryBuffer().empty());
     }
 }
+
+TEST_CASE("A new file that is cut off is removed when it was written in place", "[seq2][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(12, 20, 25);
+    const auto [name, fits] = GENERATE(std::pair{ std::string(240, 'a'), false }, std::pair{ std::string("a"), true });
+    const std::string path = td.File(name + ".fseq"); // the long name leaves no room for a temporary one
+    CAPTURE(fits);
+    REQUIRE(FSEQFileIO::Write(path, sd, nullptr, nullptr));
+    REQUIRE(std::filesystem::remove(path));
+
+    FSEQFileIO::WriteOptions nothing;
+    nothing.startFrame = 20;
+    CHECK_FALSE(FSEQFileIO::Write(path, sd, nullptr, nullptr, nothing));
+    CHECK(std::filesystem::is_empty(td.path));
+}
 #endif
