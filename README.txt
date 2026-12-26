@@ -308,6 +308,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
                                  of the person the row is assigned to
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -enh (ryanbuzzanca)          Sequencer: the top row shows the name of the model when only its later layers are in view,
+                                 and row names that are too long end in "..." instead of in the middle of a letter
+    -bug (ryanbuzzanca)          Sequencer: the lines of a timing track with many marks no longer tint the whole grid when
+                                 zoomed out, and the lines of the blue timing tracks are easier to see
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so

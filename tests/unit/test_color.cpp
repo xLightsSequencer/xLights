@@ -115,3 +115,15 @@ TEST_CASE("xlColor contrast", "[color]") {
     CHECK(xlBLACK.HasSufficientContrast(xlWHITE));
     CHECK_FALSE(xlWHITE.HasSufficientContrast(xlWHITE));
 }
+
+TEST_CASE("xlColor is lightened only where it is hard to see on black", "[color]") {
+    for (const auto& c : { xlCYAN, xlRED, xlGREEN, xlYELLOW, xlWHITE }) {
+        CHECK(c.ReadableOnBlack() == c);
+    }
+    CHECK(xlBLUE.ReadableOnBlack() == xlColor(90, 160, 255));
+    for (const auto& c : { xlBLUE, xlBLACK, xlColor(0, 0, 128), xlColor(100, 0, 0), xlDARK_GREY }) {
+        CHECK_FALSE(c.HasSufficientContrast(xlBLACK));
+        CHECK(c.ReadableOnBlack().HasSufficientContrast(xlBLACK));
+    }
+    CHECK(xlColor(0, 0, 255, 96).ReadableOnBlack().Alpha() == 96);
+}

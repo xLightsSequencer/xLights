@@ -68,6 +68,7 @@
 #include "models/ModelGroup.h"
 #include "models/SingleLineModel.h"
 #include "utils/string_utils.h"
+#include "utils/TimingLines.h"
 #include "xLightsVersion.h"
 
 #include <cmath>
@@ -85,6 +86,7 @@
 #define EFFECT_RESIZE_FADE_IN 6
 #define EFFECT_RESIZE_FADE_OUT 7
 #define TIMING_ALPHA (0x60)
+#define MINIMUM_TIMING_LINE_GAP FromDIP(4)
 #define DRAG_THRESHOLD FromDIP(3)
 #define DRAG_COLLISION_SLACK 40
 #define FADE_HANDLE_CENTER_Y_OFFSET FromDIP(4)
@@ -8246,8 +8248,9 @@ void EffectsGrid::DrawTimingEffects(int row) {
 
     bool fixed = element->IsFixedTiming();
 
-    xlColor c(xlights->color_mgr.GetTimingColor(ri->colorIndex));
-    c.alpha = TIMING_ALPHA;
+    if (element->GetActive() && ri->layerIndex == 0) {
+        AddTimingLines(effectLayer, ri->colorIndex, (row + 1) * DEFAULT_ROW_HEADING_HEIGHT);
+    }
 
     float factor = translateToBacking(1.0);
     const xlFontInfo& font = xlFontInfo::FindFont(curFontSize);
@@ -8308,20 +8311,11 @@ void EffectsGrid::DrawTimingEffects(int row) {
                     linesLeft->AddVertex(x1, y1);
                     linesLeft->AddVertex(x1, y2);
                 }
-
-                if (element->GetActive() && ri->layerIndex == 0) {
-                    timingLines->AddVertex(x1, (row + 1) * DEFAULT_ROW_HEADING_HEIGHT, c);
-                    timingLines->AddVertex(x1, GetSize().y, c);
-                }
             }
             // Draw Right line
             if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_ON || mode == EFFECT_SCREEN_MODE::SCREEN_R_ON) {
                 linesRight->AddVertex(x2, y1);
                 linesRight->AddVertex(x2, y2);
-                if (element->GetActive() && ri->layerIndex == 0) {
-                    timingLines->AddVertex(x2, (row + 1) * DEFAULT_ROW_HEADING_HEIGHT, c);
-                    timingLines->AddVertex(x2, GetSize().y, c);
-                }
             }
             // Draw horizontal
             if (mode != EFFECT_SCREEN_MODE::SCREEN_L_R_OFF) {
@@ -8364,6 +8358,28 @@ void EffectsGrid::DrawTimingEffects(int row) {
                     linesRight->AddVertex(x2, y);
                 }
             }
+        }
+    }
+}
+
+void EffectsGrid::AddTimingLines(const EffectLayer* layer, int colorIndex, int top) {
+    xlColor c(xlights->color_mgr.GetTimingColor(colorIndex).ReadableOnBlack());
+    c.alpha = TIMING_ALPHA;
+
+    std::vector<int> times;
+    times.reserve(layer->GetEffectCount() * 2);
+    for (const auto* eff : layer->GetEffects()) {
+        times.push_back(eff->GetStartTimeMS());
+        times.push_back(eff->GetEndTimeMS());
+    }
+    const double minGapMS = (double)MINIMUM_TIMING_LINE_GAP * mTimeline->TimePerMajorTickInMS() / PIXELS_PER_MAJOR_HASH;
+    for (int ms : TimingLinesToDraw(std::move(times), minGapMS)) {
+        EFFECT_SCREEN_MODE mode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
+        int x1, x2, x3, x4;
+        mTimeline->GetPositionsFromTimeRange(ms, ms, mode, x1, x2, x3, x4);
+        if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_ON) {
+            timingLines->AddVertex(x1, top, c);
+            timingLines->AddVertex(x1, GetSize().y, c);
         }
     }
 }

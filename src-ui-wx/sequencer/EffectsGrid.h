@@ -266,6 +266,7 @@ private:
     void DrawCollabOverlay(xlGraphicsContext *ctx);
     void DrawAgentPresence(xlGraphicsContext *ctx);
     void DrawPlayMarker(xlGraphicsContext *ctx) const;
+    void AddTimingLines(const EffectLayer* layer, int colorIndex, int top);
     bool AdjustDropLocations(int x, EffectLayer* el);
     void Resize(int position, bool offset, bool control);
     void RunMouseOverHitTests(int rowIndex, int x,int y);

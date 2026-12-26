@@ -59,6 +59,7 @@
 #include <unordered_set>
 
 #define ICON_SPACE FromDIP(25)
+#define EFFECT_NOTICE_WIDTH FromDIP(4)
 
 static float ComputeRHFontSize();
 static void SetFontPixelSize(wxFont& font, float f, const wxWindow* window);
@@ -254,6 +255,12 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
     _scrollTimer.Bind(wxEVT_TIMER, &RowHeading::OnScrollTimer, this);
 }
 
+// A row of layer 2 and up of a model, submodel or strand, which has only the number and name of the layer.
+static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo)
+{
+    return rowInfo->layerIndex > 0 && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING;
+}
+
 RowHeading::~RowHeading()
 {
 }
@@ -265,7 +272,8 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
         auto* rowInfo = mSequenceElements->GetVisibleRowInformation(mSelectedRow);
         Element* e = rowInfo ? rowInfo->element : nullptr;
         if (e != nullptr) {
-            const wxString label = GetRowLabel(rowInfo);
+            const bool laterLayer = IsLaterModelLayer(rowInfo);
+            const wxString label = (laterLayer ? GetRowName(rowInfo) + " " : wxString()) + GetRowLabel(rowInfo);
 
             // wxClientDC is going to be deprecated and removed as it cannot draw onto the
             // screen from all ports (example: wayland).  However, it can be used
@@ -279,7 +287,7 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
 
             const int rightSpace = SpaceRightOfLabel(dc, rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]);
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - rightSpace) {
+            if (laterLayer || size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - rightSpace) {
                 tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
@@ -2726,7 +2734,11 @@ int RowHeading::SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInf
 {
     const wxString who = AssignedName(rowInfo);
     if (who.empty()) {
-        return HasRowIcon(rowInfo, m) ? ICON_SPACE : 0;
+        if (HasRowIcon(rowInfo, m)) {
+            return ICON_SPACE;
+        }
+        // the bar that shows that a row has effects
+        return m != nullptr && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING ? EFFECT_NOTICE_WIDTH + FromDIP(2) : 0;
     }
     const wxFont font = AssignedNameFont(dc.GetFont());
     int width = 0;
@@ -2750,9 +2762,14 @@ wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
     if (rowInfo->nodeIndex >= 0) {
         return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : rowInfo->displayName + layers;
     }
+    return GetRowName(rowInfo) + layers + rowInfo->layerName;
+}
+
+// The name of the element of the row, on every layer of it.
+wxString RowHeading::GetRowName(const Row_Information_Struct* rowInfo) const
+{
     if (rowInfo->strandIndex >= 0) {
-        const wxString name = rowInfo->displayName.empty() ? wxString::Format("Strand %d", rowInfo->strandIndex + 1) : wxString(rowInfo->displayName);
-        return name + layers + rowInfo->layerName;
+        return rowInfo->displayName.empty() ? wxString::Format("Strand %d", rowInfo->strandIndex + 1) : wxString(rowInfo->displayName);
     }
 
     auto name = rowInfo->element->GetName();
@@ -2777,7 +2794,7 @@ wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
             }
         }
     }
-    return name + layers + rowInfo->layerName;
+    return name;
 }
 
 void RowHeading::render( wxPaintEvent& event )
@@ -2821,7 +2838,7 @@ void RowHeading::render( wxPaintEvent& event )
     xlColor labelColor = ColorManager::instance()->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
     wxColor labelWxColor = xlColorToWxColour(labelColor);
     
-    int effectNoticeWidth = FromDIP(4);
+    int effectNoticeWidth = EFFECT_NOTICE_WIDTH;
     wxColor  effectNoticeColor(*wxYELLOW);
     if (IsDarkMode()) {
         // drop to a mustard yellow so not so jarring on the eyes
@@ -2911,9 +2928,16 @@ void RowHeading::render( wxPaintEvent& event )
         }
 
         wxString label = GetRowLabel(rowInfo);
+        label.Trim();
         wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-        if (const int rightSpace = SpaceRightOfLabel(dc, rowInfo, m); rightSpace > 0) {
-            r.width = std::max(0, r.width - rightSpace);
+        r.width = std::max(0, r.width - SpaceRightOfLabel(dc, rowInfo, m));
+        if (i == mSequenceElements->GetNumberOfTimingRows() && IsLaterModelLayer(rowInfo)) {
+            // The row with the name is scrolled away. A long name must not push out the layer number.
+            label = " " + label;
+            const int nameWidth = r.width - std::min(dc.GetTextExtent(label).x + FromDIP(2), r.width / 2);
+            label = wxControl::Ellipsize(GetRowName(rowInfo), dc, wxELLIPSIZE_END, nameWidth, wxELLIPSIZE_FLAGS_NONE) + label;
+        }
+        if (dc.GetTextExtent(label).x > r.width) {
             label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
         }
         dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
