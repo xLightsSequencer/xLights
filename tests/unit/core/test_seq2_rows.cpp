@@ -278,7 +278,7 @@ TEST_CASE("A visible row converts back to its row", "[seq2][rows]") {
     f.se.SetFirstVisibleModelRow(3);
     REQUIRE(f.se.GetFirstVisibleModelRow() == 3);
     for (int row = -1; row < f.se.GetRowInformationSize(); ++row) {
-        CHECK(f.se.GetRow(f.se.GetVisibleRow(row)) == row);
+        CHECK(f.se.GetRowFromVisibleRow(f.se.GetVisibleRow(row)) == row);
     }
 }
 

@@ -1784,7 +1784,7 @@ int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
     return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
 }
 
-int SequenceElements::GetRow(int visibleRow) const
+int SequenceElements::GetRowFromVisibleRow(int visibleRow) const
 {
     if (visibleRow < -1) return mTimingRowCount - 2 - visibleRow;
     return visibleRow < mTimingRowCount ? visibleRow : visibleRow + mFirstVisibleModelRow;

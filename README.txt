@@ -315,10 +315,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  of the person the row is assigned to
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
-                                 scroll or are filtered, so a paste no longer goes to another model
+                                 scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
+    -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
     -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped,
                                  and selected effects on rows out of view are no longer deleted by dragging the others
+    -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
+                                 adds it twice
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so

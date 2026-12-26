@@ -286,7 +286,6 @@ private:
     void UpdateSelectedEffects();
     Effect* FindFirstSelectedEffect() const;
     void ShowSelectedEffect(Effect* effect);
-    int VisibleRowToRow(int visibleRow) const;
     void RaiseSelectedRowChanged(Element* element);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
@@ -467,12 +466,16 @@ private:
     int mRangeCursorRow;
     int mRangeCursorCol;
 
+    struct FilteredRows {
+        std::vector<SequenceElements::RowId> ids;
+        bool hidden = false; // by the last RebuildRows
+    };
     // What was selected before the row filter hid some of it. Filled only while the rows are filtered.
     struct FilteredSelection {
-        std::vector<SequenceElements::RowId> heading;
-        std::vector<SequenceElements::RowId> dropRow;
+        FilteredRows heading;
+        FilteredRows dropRow;
         bool partialCell = false;
-        std::vector<SequenceElements::RowId> range;
+        FilteredRows range;
         bool cellRange = false;
         int rangeTop = -1; // the rows below count from the time it was at this one
         int rangeStartRow = -1;

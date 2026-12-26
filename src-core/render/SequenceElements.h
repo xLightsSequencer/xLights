@@ -136,10 +136,10 @@ public:
     // The row in the visible row information of an index in the row information. A model row
     // scrolled off the top gets a number below -1, which keeps its place among the model rows.
     int GetVisibleRow(int row) const;
-    // What such a visible row became when SetFirstVisibleModelRow scrolled by that many rows
+    // Call after scrolling: where a row that was at visibleRow is now. by is what SetFirstVisibleModelRow returned.
     int ScrollVisibleRow(int visibleRow, int by) const;
-    // The opposite of GetVisibleRow
-    int GetRow(int visibleRow) const;
+    // The opposite of GetVisibleRow: the index in the row information
+    int GetRowFromVisibleRow(int visibleRow) const;
     // What a row shows, to find it again after the row information was rebuilt
     struct RowId {
         SeqObjectId layer;
