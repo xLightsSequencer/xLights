@@ -1,3 +1,27 @@
+blur_2_persistent.fseq  frames=40 channels=2310 step=50  4b56038a68ca7f9b
+  model Line  87b9303f9a6c0cf4
+  model Matrix  2c207e7d858ca409
+  model Tree  c90c53111d7d9251
+blur_2.fseq  frames=40 channels=2310 step=50  26812ca35063bcbb
+  model Line  079a163eef3c69b8
+  model Matrix  33c23c34e16619fc
+  model Tree  423eae0ea82e7ea5
+blur_3_narrow.fseq  frames=40 channels=2310 step=50  07516338061c593c
+  model Line  d55d77af7dd8e65c
+  model Matrix  18255e59cd8d8c7f
+  model Tree  49decbaca0f2901b
+blur_4_narrow.fseq  frames=40 channels=2310 step=50  7ef457cc1f1bbbb3
+  model Line  661640a3867407af
+  model Matrix  20077dfb464c49ba
+  model Tree  6e46931eb6a86fe0
+blur_8_narrow.fseq  frames=40 channels=2310 step=50  ddef6f6c53006b7c
+  model Line  e578c99f7bb33a5f
+  model Matrix  120e53673276a71f
+  model Tree  1353e462650c111b
+blur_large.fseq  frames=40 channels=2310 step=50  b3d54ffcfbd459bc
+  model Line  6e5d514aa7351d3d
+  model Matrix  e8e6465cf37f5182
+  model Tree  0f78e22eaced6c68
 canvas_adjust.fseq  frames=40 channels=2310 step=50  f29cf1335abbefa2
   model Line  857f8f885ef12e47
   model Matrix  3dc708338566b964
