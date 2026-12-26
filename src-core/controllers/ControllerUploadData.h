@@ -199,6 +199,7 @@ class UDControllerPort
 	int _port = -1;
     std::string _protocol;
 	std::list<UDControllerPortModel*> _models;
+    std::list<UDControllerPortModel*> _overlapping; // taken out of _models by AddModel
     bool _valid = false;
     std::string _invalidReason;
     std::list<UDVirtualString*> _virtualStrings;
@@ -228,6 +229,8 @@ class UDControllerPort
     UDControllerPortModel *AddModel(Model* m, Controller* controller, OutputManager* om, int string = 0, bool eliminateOverlaps = false);
     bool ContainsModel(Model* m, int string) const;
     std::list<UDControllerPortModel*> GetModels() const { return _models; }
+    // models left out of GetModels() because they share channels with another model on the port
+    const std::list<UDControllerPortModel*>& GetOverlappingModels() const { return _overlapping; }
     int CountEmptySmartRemotesBefore(int sr) const;
     bool SetAllModelsToControllerName(const std::string& controllerName);
     bool SetAllModelsToValidProtocols(const std::vector<std::string>& protocols, const std::string& force);
@@ -352,6 +355,7 @@ class UDController
 
     #pragma region Private Functions
     bool ModelProcessed(Model* m, int string);
+    bool CheckPixelPortsAreSequential(std::string& res) const;
     #pragma endregion
 
     void ClearPorts();

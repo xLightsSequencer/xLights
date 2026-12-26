@@ -80,6 +80,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
+                                 of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
+    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
+                                 using both get new start channels: render again and update the controller
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
+                                 a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -136,7 +143,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
-
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
+                                 not sent again uncompressed
+    -bug (dkulp)                 FPP Connect: a sequence sent to an ESPixelStick a second time left its
+                                 temporary file behind
+    -bug (dkulp)                 The uploadSequence automation command answered before the files were
+                                 sent, so it reported success for an upload that then failed
+    -bug (frenchmakers)          AI Speech 2 Lyrics: normal length songs no longer go over OpenAI's upload
+                                 limit, and the reason for a failure is shown
+    -bug (dkulp)                 AI Speech 2 Lyrics: words could overlap on the new timing track, and an empty track was
+                                 added without a message when no words were found
+    -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
+    -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
 
 2026.24  December 24, 2026
 

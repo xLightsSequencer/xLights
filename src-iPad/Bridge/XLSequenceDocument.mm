@@ -3086,55 +3086,30 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (startMS == nil || endMS == nil) return @"";
     if (words.count != startMS.count || words.count != endMS.count) return @"";
 
+    auto& se = _context->GetSequenceElements();
+    double freq = se.GetFrequency();
+    if (freq <= 0) freq = 50.0; // safe default
+
+    std::vector<LyricMark> lyrics;
+    lyrics.reserve(words.count);
+    for (NSUInteger i = 0; i < words.count; ++i) {
+        lyrics.push_back({ std::string([words[i] UTF8String]), [startMS[i] intValue], [endMS[i] intValue] });
+    }
+    auto const marks = PlaceLyricMarks(lyrics, freq);
+    if (marks.empty()) return @"";
+
     std::string trackName = (name && name.length > 0)
         ? std::string([name UTF8String])
         : std::string("AutoGen");
-    NewElementsRecorder recorder(_context->GetSequenceElements(), "Generate AI Lyrics");
+    NewElementsRecorder recorder(se, "Generate AI Lyrics");
     TimingElement* element = _context->AddTimingElement(trackName, "");
     if (!element) return @"";
 
     EffectLayer* layer = element->GetEffectLayer(0);
     if (!layer) return @"";
 
-    auto& se = _context->GetSequenceElements();
-    double freq = se.GetFrequency();
-    if (freq <= 0) freq = 50.0; // safe default
-
-    auto roundPair = [&](int sms, int ems) {
-        int s = RoundToMultipleOfPeriod(sms, freq);
-        int e = RoundToMultipleOfPeriod(ems, freq);
-        if (s == e) {
-            e = RoundToMultipleOfPeriod((int)(s + 1000.0 / freq), freq);
-        }
-        return std::make_pair(s, e);
-    };
-
-    int previousEnd = -1;
-    for (NSUInteger i = 0; i < words.count; ++i) {
-        NSString* w = words[i];
-        if (w == nil || w.length == 0) continue;
-
-        std::string raw([w UTF8String]);
-        // Match desktop GenerateAILyrics: trim whitespace, skip
-        // entries that contain nothing but whitespace.
-        std::string trimmed = Trim(raw);
-        if (trimmed.empty()) continue;
-        bool hasText = std::any_of(trimmed.begin(), trimmed.end(),
-                                    [](unsigned char ch) { return !std::isspace(ch); });
-        if (!hasText) continue;
-
-        auto [s, e] = roundPair([startMS[i] intValue], [endMS[i] intValue]);
-        if (e <= s) continue;
-        // Avoid overlapping the previous mark — the recognizer
-        // sometimes produces back-to-back segments whose rounded
-        // boundaries collide. Bias the new mark forward so they sit
-        // adjacent rather than overlapping.
-        if (s < previousEnd) {
-            s = previousEnd;
-            if (e <= s) continue;
-        }
-        layer->AddEffect(0, trimmed, "", "", s, e, EFFECT_NOT_SELECTED, false);
-        previousEnd = e;
+    for (auto const& mark : marks) {
+        layer->AddEffect(0, mark.text, "", "", mark.startMS, mark.endMS, EFFECT_NOT_SELECTED, false);
     }
 
     se.IncrementChangeCount(nullptr);
