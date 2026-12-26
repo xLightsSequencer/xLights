@@ -1662,7 +1662,7 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
             color = xLightsApp::GetFrame()->color_mgr.GetColor(ColorManager::COLOR_WAVEFORM_MOUSE_MARKER);
         }        
         if (darkMode && color == xlColor(0, 0, 255)) {
-            color.Set(90, 160, 255); // the default blue can hardly be seen on a dark background
+            color = color.ReadableOnBlack(); // the default blue can hardly be seen on a dark background
         }
 
         float f = translateOffset(mouse_marker);

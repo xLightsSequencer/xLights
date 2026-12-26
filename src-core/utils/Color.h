@@ -234,6 +234,8 @@ public:
 
     /** Does this color have enough contrast to display OK on the given background **/
     bool HasSufficientContrast(const xlColor& bg) const;
+    /** This color, or a lighter one if it can hardly be seen on black **/
+    xlColor ReadableOnBlack() const;
     
     void SetFromString(const std::string &str);
     operator std::string() const;
