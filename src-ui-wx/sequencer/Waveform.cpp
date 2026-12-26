@@ -47,12 +47,13 @@
 #include <wx/progdlg.h>
 #include "utils/CurlManager.h"
 #include "utils/ExternalHooks.h"
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <thread>
 #endif
+
+#include <algorithm>
 
 #include <log.h>
 

@@ -417,6 +417,7 @@ private:
     int mDropEndX;
     int mDropRow;
     int mHeadingDropRow = -1; // the drop row that the row headings show
+    unsigned int mHeadingChangeCount = 0;
     int mDropStartTimeMS;
     int mRightClickStartTimeMS;
     int mDropEndTimeMS;

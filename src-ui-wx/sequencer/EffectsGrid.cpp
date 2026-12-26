@@ -8140,8 +8140,10 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
             }
         }
     }
-    if (GetDropRow() != mHeadingDropRow) {
+    // The headings mark the drop row and the rows that have effects
+    if (GetDropRow() != mHeadingDropRow || mSequenceElements->GetChangeCount() != mHeadingChangeCount) {
         mHeadingDropRow = GetDropRow();
+        mHeadingChangeCount = mSequenceElements->GetChangeCount();
         xLightsApp::GetFrame()->GetMainSequencer()->PanelRowHeadings->Refresh(false);
     }
     ctx->enableBlending();
