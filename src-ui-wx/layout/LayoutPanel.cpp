@@ -151,6 +151,7 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 }
 
 #include <set>
+#include <unordered_set>
 
 // Layout sizing constants (DIP)
 static constexpr int kPaneMinHeight        = 50;  // absolute floor: prevents panes from being fully hidden
@@ -5898,7 +5899,7 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
                                         // readers reflect the dragged sub-handle.
                                         sloc2.SetActiveHandle(std::optional<handles::Id>(hit->id));
                                     }
-                                    m_dragSession = std::move(session);
+                                    StartDragSession(std::move(session), selectedBaseObject);
                                     m_moving_handle = true;
                                     m_mouse_down = true;
                                     last_centerpos   = selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition();
@@ -6059,7 +6060,7 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
             auto createSession = selectedBaseObject->GetBaseObjectScreenLocation().BeginCreate(
                 _newModel->GetName(), clickRay, handles::ViewMode::ThreeD);
             if (createSession) {
-                m_dragSession = std::move(createSession);
+                StartDragSession(std::move(createSession), _newModel);
                 m_mouse_down = true;
                 // Setup() before the first redraw so Nodes reflect
                 // the click point. Without this, the initial render
@@ -6272,7 +6273,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
                 is_3d ? handles::ViewMode::ThreeD : handles::ViewMode::TwoD,
                 nextVertexIdx);
             if (polySession) {
-                m_dragSession = std::move(polySession);
+                StartDragSession(std::move(polySession), _newModel);
             }
         }
         return;
@@ -6344,7 +6345,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
                                         CreateUndoPoint(model != nullptr ? "SingleModel" : "SingleObject",
                                                         selectedBaseObject->name, "");
                                     }
-                                    m_dragSession = std::move(session);
+                                    StartDragSession(std::move(session), selectedBaseObject);
                                     m_moving_handle = true;
                                     m_mouse_down = true;
                                     last_centerpos   = selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition();
@@ -6447,7 +6448,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
             auto createSession2d = _newModel->GetBaseObjectScreenLocation().BeginCreate(
                 _newModel->GetName(), clickRay2d, handles::ViewMode::TwoD);
             if (createSession2d) {
-                m_dragSession = std::move(createSession2d);
+                StartDragSession(std::move(createSession2d), _newModel);
                 // See 3D path comment: rebuild Nodes immediately so
                 // the first redraw after click reflects the click-
                 // point position.
@@ -6537,6 +6538,7 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
         return;
     }
 
+    DropStaleDragSession();
     if (m_mouse_down && m_dragSession) {
         auto commit = m_dragSession->Commit();
         const bool dirty = commit.dirty != handles::DirtyField::None;
@@ -7640,6 +7642,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
     }
 
     xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D");
+    DropStaleDragSession();
 
     if (!m_creating_bound_rect && !event.ShiftDown()) {
         m_3d_lasso_shift_continuous = false;
@@ -8088,6 +8091,7 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
         OnPreviewMouseMove3D(event);
         return;
     }
+    DropStaleDragSession();
 
     /*/ FIXME:  Delete when not needed for debugging
     /////////////////////////////////////
@@ -8705,6 +8709,34 @@ void LayoutPanel::EndSnap()
     _snapper.End();
     modelPreview->SetAlignGuides({});
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::EndSnap");
+}
+
+void LayoutPanel::StartDragSession(std::unique_ptr<handles::DragSession> session, BaseObject* target)
+{
+    m_dragSession = std::move(session);
+    m_dragSessionTarget = target;
+}
+
+// A session writes straight into its object's screen location. The mouse up that
+// should end it can be lost to a dialog or menu, and the object deleted there.
+void LayoutPanel::DropStaleDragSession()
+{
+    if (!m_dragSession) {
+        return;
+    }
+    const bool live = _newModel != nullptr ? m_dragSessionTarget == _newModel
+                                           : m_dragSessionTarget == selectedBaseObject && IsSelectedBaseObjectValid();
+    if (live) {
+        return;
+    }
+    spdlog::warn("LayoutPanel: dropping a drag whose object is gone or no longer selected.");
+    m_dragSession.reset();
+    m_dragSessionTarget = nullptr;
+    EndSnap();
+    m_moving_handle = false;
+    m_dragging = false;
+    m_mouse_down = false;
+    SetMouseStateForModels(false);
 }
 
 handles::UpdateResult LayoutPanel::UpdateDragSession(const wxMouseEvent& event)
@@ -10592,12 +10624,18 @@ void LayoutPanel::CheckModelForOverlaps(Model* model) {
     int mStart = model->GetNumberFromChannelString(model->ModelStartChannel);
     int mEnd = model->GetLastChannel();
 
+    // The tree holds freed models until a queued reload of it runs.
+    std::unordered_set<const Model*> live;
+    for (const auto& it : xlights->AllModels) {
+        live.insert(it.second);
+    }
+
     for ( wxTreeListItem item = ActiveModelTree()->GetFirstItem();
           item.IsOk();
           item = ActiveModelTree()->GetNextSibling(item) ) {
         if (ActiveModelTree()->GetItemData(item) != nullptr) {
             ModelTreeData *data = dynamic_cast<ModelTreeData*>(ActiveModelTree()->GetItemData(item));
-            Model *mm = data != nullptr ? data->GetModel() : nullptr;
+            Model *mm = data != nullptr && live.count(data->HeldModel()) != 0 ? data->GetModel() : nullptr;
             if (mm != nullptr && mm != selectedBaseObject) {
                 // this is the channel range of the model we are checking
                 int startChan = mm->GetNumberFromChannelString(mm->ModelStartChannel);
@@ -15339,15 +15377,21 @@ void LayoutPanel::ReselectLayoutObject(const std::string& key)
     if (key.empty()) {
         return;
     }
+    // By name, through the queued work: the trees still hold the replaced objects
+    // until its reload, which would also clear a selection made here.
+    auto reselect = [this](const BaseObject* o) {
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::ReselectLayoutObject",
+                                                      nullptr, nullptr, o->GetName());
+    };
     for (const auto& it : xlights->AllModels) {
         if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
-            SelectBaseObject(it.second, true);
+            reselect(it.second);
             return;
         }
     }
     for (const auto& it : xlights->AllObjects) {
         if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
-            SelectBaseObject(it.second, true);
+            reselect(it.second);
             return;
         }
     }
