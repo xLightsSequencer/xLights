@@ -524,9 +524,8 @@ bool xLightsFrame::KeepSavedRender() const
     if (!_framesIncomplete || _savedRenderFile.empty()) {
         return false;
     }
-    // By name too, as the folder follows the FSEQ folder in Preferences.
-    return FileExists(_savedRenderFile) ||
-           (wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRenderFile).GetFullName(), false) && FileExists(xlightsFilename));
+    // xlightsFilename follows the FSEQ folder in Preferences.
+    return FileExists(_savedRenderFile) || (!_savedRenderHasOldName && FileExists(xlightsFilename));
 }
 
 bool xLightsFrame::WriteSavedRender(bool allowSparse)
@@ -571,17 +570,18 @@ bool xLightsFrame::WaitForRenderedEdits(int maxTimeMS)
 
 std::string xLightsFrame::ReloadCanvas()
 {
-    const std::string name = wxFileName(_savedRenderFile).GetFullName().utf8_string();
-    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(_savedRenderFile.utf8_string()));
+    const wxString file = FileExists(_savedRenderFile) ? _savedRenderFile : xlightsFilename;
+    const std::string name = wxFileName(file).GetFullName().utf8_string();
+    std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(file.utf8_string()));
     if (header != nullptr && header->getStepTime() != (int)_seqData.FrameTime()) {
         return fmt::format("Not rendered. This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
                            "Set the sequence timing back to {} ms, or delete the file to start from black.",
                            name, header->getStepTime(), _seqData.FrameTime(), header->getStepTime());
     }
     header.reset();
-    spdlog::info("Canvas mode: loading {} again before the render.", _savedRenderFile.utf8_string());
+    spdlog::info("Canvas mode: loading {} again before the render.", file.utf8_string());
     ClearSequenceData();
-    ConvertParameters params(_savedRenderFile, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
+    ConvertParameters params(file, _seqData, &_outputManager, ConvertParameters::READ_MODE_NORMAL, this, nullptr, nullptr);
     FileConverter::ReadFalconFile(params);
     if (params.load_problem.empty()) {
         return std::string();

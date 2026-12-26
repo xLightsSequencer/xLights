@@ -3143,6 +3143,11 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
     SetPanelSequencerLabel(ToStdString(oName.GetName()));
 
     oName.SetExt("xsq");
+    wxFileName oldName(CurrentSeqXmlFile->GetFullPath());
+    oldName.SetExt("xsq"); // it can be an .xml or a backup
+    if (oldName != oName) {
+        _savedRenderHasOldName = true;
+    }
     CurrentSeqXmlFile->SetFullPath(ToStdString(oName.GetFullPath()));
     _renderCache.SetSequence(renderCacheDirectory, oName.GetName());
     const bool saved = SaveSequence();
@@ -3155,11 +3160,13 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
 void xLightsFrame::NoteSavedRender()
 {
     _savedRenderFile = xlightsFilename;
+    _savedRenderHasOldName = false;
 }
 
 std::string xLightsFrame::CarryOverSavedRender()
 {
-    if (_savedRenderFile == xlightsFilename) {
+    // Not after a Save As, the FSEQ folder was changed, and what is there belongs to this sequence.
+    if (_savedRenderFile == xlightsFilename || (!_savedRenderHasOldName && FileExists(xlightsFilename))) {
         return "";
     }
     if (!_savedRenderFile.IsEmpty() && FileExists(_savedRenderFile)) {
@@ -3182,12 +3189,8 @@ std::string xLightsFrame::CarryOverSavedRender()
         wxRemoveFile(copy);
         spdlog::error("Could not copy {} to {}.", _savedRenderFile.utf8_string(), xlightsFilename.utf8_string());
     }
-    const wxString name = wxFileName(xlightsFilename).GetFullName();
-    if (!FileExists(xlightsFilename)) {
-        return " There is no " + name.utf8_string() + " yet.";
-    }
-    // Under the same name it is in another folder: the FSEQ folder was changed.
-    return name.IsSameAs(wxFileName(_savedRenderFile).GetFullName(), false) ? "" : " " + name.utf8_string() + " does not belong to this sequence.";
+    const std::string name = wxFileName(xlightsFilename).GetFullName().utf8_string();
+    return FileExists(xlightsFilename) ? " " + name + " does not belong to this sequence." : " There is no " + name + " yet.";
 }
 
 bool xLightsFrame::RenderAll(std::string* why)

@@ -1349,6 +1349,7 @@ public:
     std::string _fseqLoadProblem; // why the fseq could not be loaded; empty once a render has replaced its frames
     // The fseq that holds this sequence's saved render: under the old name after a Save As.
     wxString _savedRenderFile;
+    bool _savedRenderHasOldName = false;
     void NoteSavedRender();
     // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
     bool KeepSavedRender() const;
@@ -1359,7 +1360,7 @@ public:
     // Waits for the edits that are being rendered: their frames are blank until they are done.
     bool WaitForRenderedEdits(int maxTimeMS);
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
-    // _savedRenderFile again. Returns why that failed and what to do, or nothing.
+    // its saved render again. Returns why that failed and what to do, or nothing.
     std::string ReloadCanvas();
     void ShowLoadProblem(const std::string& problem);
     // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
