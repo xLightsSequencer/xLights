@@ -2822,7 +2822,7 @@ bool xLightsFrame::SaveSequence()
             wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"),xlightsFilename,elapsedTime);
             spdlog::info("{}", displayBuff.utf8_string());
             if (aborted) {
-                spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
+                spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
                           wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);
             } else {
