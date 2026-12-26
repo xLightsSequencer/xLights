@@ -31,6 +31,7 @@
 #include "GenericSerialOutput.h"
 #include "../models/ModelManager.h"
 
+#include <algorithm>
 #include <cassert>
 #include <spdlog/fmt/fmt.h>
 
@@ -144,6 +145,7 @@ ControllerSerial::ControllerSerial(OutputManager* om) : Controller(om) {
 ControllerSerial::ControllerSerial(OutputManager* om, const ControllerSerial& from) :
     Controller(om, from)
 {
+    _type = from._type;
     auto itfrom = from._outputs.begin();
     for (auto itto = _outputs.begin(); itto != _outputs.end() && itfrom != from._outputs.end(); ++itto, ++itfrom) {
         if (*itfrom == from._serialOutput) {
@@ -152,14 +154,22 @@ ControllerSerial::ControllerSerial(OutputManager* om, const ControllerSerial& fr
         }
     }
     if (_serialOutput == nullptr) {
+        // sent through an FPP: only the DDP output is in _outputs, see VMVChanged()
         _serialOutput = static_cast<SerialOutput*>(from._serialOutput->Copy());
-        _outputs.push_back(_serialOutput);
+        _outputs.front()->SetFPPProxyIP(_outputManager->GetGlobalFPPProxy());
     }
     SetSpeed(from._speed);
     SetPrefix(from._saveablePrefix);
     SetPostfix(from._saveablePostfix);
     SetFPPProxy(from._fppProxy);
     SetPort(from._port);
+}
+
+ControllerSerial::~ControllerSerial() {
+    // detached while sent through an FPP, else deleted with _outputs
+    if (std::find(_outputs.begin(), _outputs.end(), _serialOutput) == _outputs.end()) {
+        delete _serialOutput;
+    }
 }
 
 pugi::xml_node ControllerSerial::Save(pugi::xml_node parent) {
@@ -192,11 +202,13 @@ bool ControllerSerial::UpdateFrom(Controller* from)
     // owned by _outputs - and Controller::UpdateFrom deletes every output when they
     // differ from 'from'. Re-derive the alias afterwards or it is left dangling.
     const bool ownedByOutputs = !_outputs.empty() && _outputs.front() == _serialOutput;
+    const bool wasFPP = _model == "FPP";
 
     bool changed = Controller::UpdateFrom(from);
 
-    // An FPP turned into something else has its serial output back in _outputs.
-    if (ownedByOutputs || _model != "FPP") {
+    // Turning into something else puts a detached output back in _outputs; turning into
+    // an FPP detaches it, so it is still ours.
+    if (_model != "FPP" || (ownedByOutputs && wasFPP)) {
         _serialOutput = _outputs.empty() ? nullptr : dynamic_cast<SerialOutput*>(_outputs.front());
     }
 
@@ -232,13 +244,21 @@ bool ControllerSerial::UpdateFrom(Controller* from)
     }
 
     if (fromSerial->_serialOutput != nullptr &&
-        (_serialOutput == nullptr || _serialOutput->GetLongDescription() != fromSerial->_serialOutput->GetLongDescription()))
+        (_serialOutput == nullptr || !_serialOutput->HasSameSettings(*fromSerial->_serialOutput)))
     {
         changed = true;
         if (_serialOutput != nullptr && (_outputs.empty() || _outputs.front() != _serialOutput)) {
             delete _serialOutput;
         }
         _serialOutput = static_cast<SerialOutput*>(fromSerial->_serialOutput->Copy());
+    }
+
+    if (!_outputs.empty() && _outputs.front() != _serialOutput) {
+        _outputs.front()->SetFPPProxyIP(GetFPPProxy());
+    }
+
+    if (changed) {
+        _dirty = true;
     }
 
     return changed;

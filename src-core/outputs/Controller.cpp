@@ -212,11 +212,6 @@ bool Controller::UpdateFrom(Controller* from)
 {
     bool changed = false;
 
-    if (_id != from->_id) {
-        changed = true;
-        _id = from->_id;
-    }
-
     if (_name != from->_name) {
         changed = true;
         _name = from->_name;
@@ -243,6 +238,12 @@ bool Controller::UpdateFrom(Controller* from)
     if (GetVariant() != from->GetVariant()) {
         changed = true;
         SetVariant(from->GetVariant());
+    }
+
+    // after the vendor, model and variant, which can change it
+    if (_id != from->_id) {
+        changed = true;
+        _id = from->_id;
     }
 
     if (_autoSize != from->_autoSize) {
@@ -296,8 +297,9 @@ bool Controller::UpdateFrom(Controller* from)
 
         while (itto != _outputs.end() && outputsSame)
         {
-            // this is probably not a great shortcut but it should catch most changes ... we can enhance it later
-            if ((*itto)->GetLongDescription() != (*itfrom)->GetLongDescription())
+            // the DDP output of a serial port on an FPP can have the show's global FPP proxy
+            const bool ignoreFPPProxy = GetType() == CONTROLLER_SERIAL && (*itto)->IsIpOutput();
+            if (!(*itto)->HasSameSettings(**itfrom, ignoreFPPProxy))
             {
                 outputsSame = false;
             }

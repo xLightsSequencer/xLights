@@ -41,6 +41,7 @@ protected:
     std::string _uuid;
     bool _expanded = false;
     bool _universePerString = false;
+    bool _ddpStartsAtOne = false; // the default the DDP output's Keep Channel Numbers last followed
     std::future<Output::PINGSTATE> _asyncPing;
 
     void PassForceLocalIPs(Output* output) const;
