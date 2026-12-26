@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <list>
 
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "models/SubModel.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -129,6 +131,79 @@ TEST_CASE("Unused submodels can be hidden once the model has effects", "[seq2][r
     CHECK(f.se.GetHideUnusedSubmodels());
 }
 
+TEST_CASE("Every row is found by its index", "[seq2][rows]") {
+    RowFixture f;
+    f.grp->ShowStrands(true);
+    f.mat->ShowStrands(true);
+    f.mat->ShowSubModels(true);
+    f.mat->GetStrand(1)->ShowNodes(true);
+    f.mat->GetSubModel("Sub")->AddEffectLayer();
+    f.se.PopulateRowInformation();
+    const int size = f.se.GetRowInformationSize();
+    REQUIRE(size > 10);
+    for (int i = 0; i < size; ++i) {
+        CHECK(f.se.GetRowInformation(i)->Index == i);
+        CHECK(f.se.GetRowInformationFromRow(i) == f.se.GetRowInformation(i));
+    }
+    CHECK(f.se.GetRowInformationFromRow(-1) == nullptr);
+    CHECK(f.se.GetRowInformationFromRow(std::numeric_limits<int>::min()) == nullptr);
+    CHECK(f.se.GetRowInformationFromRow(size) == nullptr);
+    CHECK(f.se.GetRowInformationFromRow(std::numeric_limits<int>::max()) == nullptr);
+}
+
+TEST_CASE("Submodel rows are completed from the model in a fixed order", "[seq2][rows]") {
+    RowFixture f;
+    std::string xml = "<model name=\"Multi\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StringType=\"RGB Nodes\" StartChannel=\"200\">";
+    for (const char* sub : { "A", "B", "C" }) {
+        xml += std::string("<subModel name=\"") + sub + "\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-4\"/>";
+    }
+    f.Add(xml + "</model>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* multi = dynamic_cast<ModelElement*>(f.se.AddElement("Multi", "model", true, false, true, false, false));
+    REQUIRE(multi != nullptr);
+    if (multi->GetEffectLayerCount() == 0) multi->AddEffectLayer();
+    auto names = [&] {
+        std::string s;
+        for (int i = 0; i < multi->GetSubModelCount(); ++i) s += multi->GetSubModel(i)->GetName() + " ";
+        return s;
+    };
+    f.se.PopulateRowInformation();
+    CHECK(names() == "A B C ");
+
+    // One the model has and the element lost goes to the end; one only the element has stays
+    multi->RemoveSubModel("A");
+    SubModelElement* extra = multi->GetSubModel("Extra", true);
+    SubModelElement* b = multi->GetSubModel("B");
+    f.se.PopulateRowInformation();
+    CHECK(names() == "B C Extra A ");
+    f.se.PopulateRowInformation();
+    CHECK(names() == "B C Extra A ");
+    CHECK(multi->GetSubModel("B") == b);
+    CHECK(multi->GetSubModel("Extra") == extra);
+}
+
+TEST_CASE("Node rows follow the node names of the model", "[seq2][rows]") {
+    RowFixture f;
+    Model* model = f.ctx.AllModels["Mat"];
+    REQUIRE(model != nullptr);
+    f.se.PopulateRowInformation();
+    StrandElement* strand = f.mat->GetStrand(0);
+    REQUIRE(strand->GetNodeLayerCount() == 4);
+    CHECK(strand->GetNodeLayer(0)->GetNodeName().empty());
+
+    model->SetNodeNames("a,b");
+    f.se.PopulateRowInformation();
+    f.se.PopulateRowInformation();
+    CHECK(strand->GetNodeLayer(0)->GetNodeName() == "a");
+    CHECK(strand->GetNodeLayer(1)->GetNodeName() == "b");
+    CHECK(strand->GetNodeLayer(2)->GetNodeName().empty());
+
+    model->SetNodeNames("c");
+    f.se.PopulateRowInformation();
+    CHECK(strand->GetNodeLayer(0)->GetNodeName() == "c");
+    CHECK(strand->GetNodeLayer(1)->GetNodeName().empty());
+}
+
 TEST_CASE("A group shown with strands lists its members nested", "[seq2][rows]") {
     RowFixture f;
     f.grp->ShowStrands(true);
@@ -149,6 +224,29 @@ TEST_CASE("A group shown with strands lists its members nested", "[seq2][rows]")
     f.mat->GetSubModel("Sub")->AddEffectLayer();
     f.se.PopulateRowInformation();
     CHECK(f.Names().size() == n.size());
+}
+
+TEST_CASE("A group lists a new submodel of a model below it at once", "[seq2][rows]") {
+    RowFixture f;
+    f.Add("<model name=\"Prop\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StringType=\"RGB Nodes\" StartChannel=\"200\"/>");
+    f.Add("<modelGroup name=\"Above\" models=\"Prop/New\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* above = dynamic_cast<ModelElement*>(f.se.AddElement("Above", "model", true, false, true, false, false));
+    auto* prop = dynamic_cast<ModelElement*>(f.se.AddElement("Prop", "model", true, false, true, false, false));
+    for (auto* m : { above, prop }) {
+        if (m->GetEffectLayerCount() == 0) m->AddEffectLayer();
+    }
+    f.se.PopulateRowInformation();
+    REQUIRE(prop->GetSubModel("New") == nullptr);
+
+    Model* model = f.ctx.AllModels["Prop"];
+    REQUIRE(model != nullptr);
+    model->AddSubmodel(new SubModel(model, "New", false, true, "Default"));
+    above->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    const auto n = f.Names();
+    REQUIRE(n.size() >= 3);
+    CHECK(std::vector<std::string>(n.end() - 3, n.end()) == std::vector<std::string>{ "Above", "Prop/New", "Prop" });
 }
 
 TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][rows]") {

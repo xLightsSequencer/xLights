@@ -882,14 +882,11 @@ Row_Information_Struct* SequenceElements::GetRowInformation(size_t index)
 
 Row_Information_Struct* SequenceElements::GetRowInformationFromRow(int row_number)
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        if (row_number == mRowInformation[i].Index)
-        {
-            return &mRowInformation[i];
-        }
+    // Index is always the position in mRowInformation
+    if (row_number < 0) {
+        return nullptr;
     }
-    return nullptr;
+    return GetRowInformation(static_cast<size_t>(row_number));
 }
 
 std::string SequenceElements::UniqueElementName(const std::string& basename) const
@@ -1571,6 +1568,14 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
                     ModelElement* melem = dynamic_cast<ModelElement*>(elements[x]);
                     if (subModel != "") {
                         SubModelElement* selem = melem->GetSubModel(subModel);
+                        if (selem == nullptr) {
+                            // The submodel may be new in the layout, and the rows of its model come later
+                            Model* mcls = elem->GetSequenceElements()->GetRenderContext()->GetModel(modelName);
+                            if (mcls != nullptr) {
+                                melem->Init(*mcls);
+                                selem = melem->GetSubModel(subModel);
+                            }
+                        }
                         addSubModelElement(selem, mRowInformation, rowIndex, elements, nestDepth);
                     }
                     else {
