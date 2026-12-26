@@ -20,6 +20,7 @@
 
 #include "utils/CurlManager.h"
 #include "utils/ip_utils.h"
+#include "utils/string_utils.h"
 
 #include <log.h>
 
@@ -128,6 +129,9 @@ Output::PINGSTATE IPOutput::Ping(const std::string& ip, const std::string& proxy
 
 #pragma region Getters and Setters
 void IPOutput::SetIP(const std::string& ip, bool isActive, bool resolve) {
+    if (ip_utils::CleanupIP(ip) != _ip) {
+        _resolveGuard.Reset(); // a lookup of the old address may still be running
+    }
     Output::SetIP(ip, isActive);
     if (isActive) {
         SetResolvedIP(ip);
@@ -137,6 +141,13 @@ void IPOutput::SetIP(const std::string& ip, bool isActive, bool resolve) {
             }));
         }
     }
+}
+
+void IPOutput::RefreshResolvedIP() {
+    if (_ip.empty() || (!hasAlpha(_ip) && GetResolvedIP() == _ip)) return;
+    ip_utils::ResolveIP(_ip, _resolveGuard.Wrap([this](const std::string& r) {
+        SetResolvedIP(r);
+    }));
 }
 #pragma endregion 
 

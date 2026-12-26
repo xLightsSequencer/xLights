@@ -660,6 +660,130 @@ TEST_CASE("RenderDirtyModels renders only the changed model and range", "[render
     }
 }
 
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render2][engine][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    SequenceData::SetFileBackedForTesting(true);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    ResetDirty(*show.ctx);
+    // New files, so that every frame needs storage again.
+    REQUIRE(sd.ZeroFileBackedBlocks());
+    std::vector<SequenceData::Storage> told;
+    eng->SetOnStorageShort([&](const SequenceData::Storage& s) { told.push_back(s); });
+    SequenceData::SetFreeStorageForTesting(0);
+
+    SECTION("an edit") {
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > 0);
+        CHECK(told[0].available == 0);
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(told.size() == 1);
+        CHECK(show.ctx->RowsLeftOutOfRender().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+    SECTION("the models an edit made dirty") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        eng->RenderDirtyModels(show.ctx->_sequenceElements, sd, false, show.ctx->modelsChangeCount);
+        CHECK(show.ctx->IsRenderDone());
+        CHECK(told.size() == 1);
+        // left out, not waiting
+        int st, ed;
+        show.ctx->_sequenceElements.GetElement("A")->GetDirtyRange(st, ed);
+        CHECK(st == -1);
+        CHECK(show.ctx->RowsLeftOutOfRender() == std::vector<std::string>{ "A" });
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+    }
+    SECTION("a short edit of a row that is dirty from end to end") {
+        const uint64_t frame = sd.StorageToWrite(5, 5).needed;
+        REQUIRE(frame > 0);
+        REQUIRE(sd.StorageToWrite(0, 19).needed > frame * 2);
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(frame * 2);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > frame * 2);
+    }
+    SECTION("an edit while other renders have yet to write their frames") {
+        // twenty frames; the edit takes 5 to 9
+        const uint64_t edit = sd.StorageToWrite(5, 9).needed;
+        REQUIRE(edit > 0);
+        ResetDirty(*show.ctx);
+        auto fits = [&](uint64_t free) {
+            SequenceData::SetFreeStorageForTesting((int64_t)free);
+            return eng->HasStorageFor(show.ctx->_sequenceElements, sd, {}, nullptr, 5, 9);
+        };
+        CHECK(fits(edit));
+        CHECK_FALSE(fits(edit - 1));
+
+        auto& batches = eng->GetRenderProgressInfo();
+        REQUIRE(batches.empty());
+        std::list<RenderProgressInfo> others;
+        auto start = [&](int first, int last) -> RenderProgressInfo& {
+            auto& b = others.emplace_back([](bool) {});
+            b.seqData = &sd;
+            b.firstWritten = first;
+            b.lastWritten = last;
+            batches.push_back(&b);
+            return b;
+        };
+        auto& same = start(6, 8);
+        CHECK(fits(edit)); // the same frames
+        auto& next = start(8, 14);
+        CHECK_FALSE(fits(edit * 2 - 1)); // 10 to 14 more
+        CHECK(fits(edit * 2));
+        auto& again = start(10, 14);
+        CHECK(fits(edit * 2)); // counted once
+        next.completed.store(true);
+        again.abortRequested.store(true);
+        CHECK(fits(edit)); // done or stopped
+        (void)same;
+        batches.clear();
+    }
+    SECTION("a render keeps the storage for all it will write") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 250, 250, false);
+        REQUIRE_FALSE(eng->GetRenderProgressInfo().empty());
+        const RenderProgressInfo* rpi = eng->GetRenderProgressInfo().back();
+        CHECK(rpi->startFrame > 0);
+        CHECK(rpi->firstWritten == 0); // dirty from end to end
+        CHECK(rpi->lastWritten == 19);
+        REQUIRE(WaitDone(*show.ctx));
+    }
+    SECTION("a headless render") {
+        CHECK_FALSE(show.ctx->RenderAndWait(60000));
+        CHECK_FALSE(show.ctx->StorageProblem().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        CHECK(show.ctx->RenderAndWait(60000));
+        CHECK(show.ctx->StorageProblem().empty());
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+}
+#endif
+
 TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.rendered);

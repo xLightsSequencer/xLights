@@ -4543,6 +4543,25 @@ void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
     }
 }
 
+// Each row's job widens to the range that is dirty on it (RenderJob::ComputeRenderRange).
+static void WidenToDirtyRanges(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                               int& startFrame, int& endFrame) {
+    const int frameTime = seqData.FrameTime();
+    for (const Model* m : rows) {
+        const Element* el = seqElements.GetElement(m->GetName());
+        int st = -1, ed = -1;
+        if (el != nullptr) {
+            el->GetDirtyRange(st, ed);
+        }
+        if (st != -1 && frameTime > 0) {
+            startFrame = std::min(startFrame, st / frameTime);
+            endFrame = std::max(endFrame, ed / frameTime);
+        }
+    }
+    startFrame = std::max(startFrame, 0);
+    endFrame = std::clamp(endFrame, 0, std::max((int)seqData.NumFrames() - 1, 0));
+}
+
 void RenderEngine::Render(SequenceElements& seqElements,
                           SequenceData& seqData,
                           const std::list<Model*> models,
@@ -4582,6 +4601,11 @@ void RenderEngine::Render(SequenceElements& seqElements,
     pi->startFrame = startFrame;
     pi->endFrame = endFrame;
     pi->seqData = &seqData;
+    if (seqData.NeedsStorageToWrite()) {
+        pi->firstWritten = startFrame;
+        pi->lastWritten = endFrame;
+        WidenToDirtyRanges(seqElements, seqData, models, pi->firstWritten, pi->lastWritten);
+    }
     pi->heldChannels = CollectHeldChannels(GetRenderTree().GetModels());
     _renderProgressInfo.push_back(pi);
     // The status timer is a wxTimer - it has to be started from here, never
@@ -5215,6 +5239,52 @@ static void addModelsFrom(std::list<Model*> &models, const std::list<Model *> &t
     }
 }
 
+bool RenderEngine::HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                                 const Model* edited, int startFrame, int endFrame) {
+    if (!seqData.NeedsStorageToWrite()) {
+        return true;
+    }
+    WidenToDirtyRanges(seqElements, seqData, rows, startFrame, endFrame);
+
+    // What the renders already started will write still counts as free until they have.
+    std::vector<std::pair<int, int>> promised;
+    for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+        if (rpi->seqData == &seqData && !rpi->completed.load() && !rpi->abortRequested.load()) {
+            promised.emplace_back(rpi->firstWritten, rpi->lastWritten);
+        }
+    }
+    std::sort(promised.begin(), promised.end());
+    unsigned int promisedFrames = 0;
+    int next = 0; // the first frame not counted yet
+    for (const auto& [first, last] : promised) {
+        const int from = std::max(first, next);
+        if (from <= last) {
+            const int shared = std::max(0, std::min(last, endFrame) - std::max(from, startFrame) + 1);
+            promisedFrames += last - from + 1 - shared;
+            next = last + 1;
+        }
+    }
+
+    const auto storage = seqData.StorageToWrite(startFrame, endFrame, false, promisedFrames);
+    if (storage.Enough()) {
+        return true;
+    }
+    spdlog::error("Frames {} to {} were not rendered, not enough free storage. {}", startFrame, endFrame, storage.Text());
+    for (const Model* m : rows) {
+        if (Element* el = seqElements.GetElement(m->GetName())) {
+            int changes, st, ed;
+            el->GetAndResetDirtyRange(changes, st, ed);
+            if (st != -1 || m == edited) {
+                NoteRowSetup(m->GetName(), startFrame, endFrame, false);
+            }
+        }
+    }
+    if (_onStorageShort) {
+        _onStorageShort(storage);
+    }
+    return false;
+}
+
 void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, SequenceData& _seqData,
                                      bool suspendRender, unsigned int modelsChangeCount) {
 
@@ -5274,7 +5344,7 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
     }
-    if (endframe < startframe) {
+    if (endframe < startframe || !HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
         return;
     }
     Render(_sequenceElements, _seqData, models, restricts, startframe, endframe, nullptr, true, [] (bool) {});
@@ -5349,6 +5419,18 @@ void RenderEngine::RenderEffectForModel(const std::string &model, int startms, i
     }
     for (const auto& it : _renderTree.data) {
         if (it->model->GetName() == model) {
+            // Before anything is stopped, and for the range of the batches taken over below too.
+            int firstFrame = startframe;
+            int lastFrame = endframe;
+            for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+                if (std::find(rpi->restriction.begin(), rpi->restriction.end(), it->model) != rpi->restriction.end()) {
+                    firstFrame = std::min(firstFrame, rpi->startFrame);
+                    lastFrame = std::max(lastFrame, rpi->endFrame);
+                }
+            }
+            if (!HasStorageFor(_sequenceElements, _seqData, it->renderOrder, it->model, firstFrame, lastFrame)) {
+                return;
+            }
 
             for (const auto& it2 : _renderProgressInfo) {
                 RenderProgressInfo *rpi = it2;

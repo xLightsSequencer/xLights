@@ -529,11 +529,7 @@ void AIImageDialog::OnResizeButtonClick(wxCommandEvent& event)
     int currentWidth = _currentImage.GetWidth();
     int currentHeight = _currentImage.GetHeight();
 
-    ResizeImageDialog dlg(this);
-    dlg.WidthSpinCtrl->SetRange(1, 10000);
-    dlg.WidthSpinCtrl->SetValue(currentWidth);
-    dlg.HeightSpinCtrl->SetRange(1, 10000);
-    dlg.HeightSpinCtrl->SetValue(currentHeight);
+    ResizeImageDialog dlg(this, _currentImage.GetSize());
     
     if (dlg.ShowModal() != wxID_OK) {
         return; // User cancelled

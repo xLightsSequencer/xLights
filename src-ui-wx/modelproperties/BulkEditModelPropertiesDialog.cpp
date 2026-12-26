@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include <wx/display.h>
 #include <wx/propgrid/propgrid.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
@@ -26,22 +27,25 @@
 #include "xLightsMain.h"
 
 BulkEditModelPropertiesDialog::BulkEditModelPropertiesDialog(wxWindow* parent, xLightsFrame* xlights, const std::vector<Model*>& models) :
-    wxDialog(parent, wxID_ANY, "Edit Properties", wxDefaultPosition, wxSize(420, 480), wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+    wxDialog(parent, wxID_ANY, "Edit Properties", wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
     _xlights(xlights),
     _models(models),
     _primary(models.empty() ? nullptr : models.front())
 {
     wxBoxSizer* sizer = new wxBoxSizer(wxVERTICAL);
+    const int margin = FromDIP(12);
 
     if (_primary != nullptr) {
         SetTitle(wxString::Format("Edit Properties - %d %s Models", (int)_models.size(), wxString(DisplayAsTypeToString(_primary->GetDisplayAs()))));
-        sizer->Add(new wxStaticText(this, wxID_ANY,
-                       wxString::Format("Changing a value below applies it to all %d selected models.", (int)_models.size())),
-                   0, wxEXPAND | wxALL, 8);
+        auto* help = new wxStaticText(this, wxID_ANY,
+            wxString::Format("Changing a value below applies it to all %d selected models.", (int)_models.size()));
+        help->Wrap(FromDIP(380));
+        sizer->Add(help, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     }
 
     _grid = new xlPropertyGrid(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxPG_SPLITTER_AUTO_CENTER | wxPG_DEFAULT_STYLE);
-    sizer->Add(_grid, 1, wxEXPAND | wxLEFT | wxRIGHT, 8);
+    _grid->SetMinSize(FromDIP(wxSize(300, 160)));
+    sizer->Add(_grid, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
 
     if (_primary != nullptr) {
         _adapter = ModelPropertyManager::CreateAdapter(*_primary);
@@ -51,10 +55,12 @@ BulkEditModelPropertiesDialog::BulkEditModelPropertiesDialog(wxWindow* parent, x
     _grid->Bind(wxEVT_PG_CHANGING, &BulkEditModelPropertiesDialog::OnPropertyGridChanging, this);
     _grid->Bind(wxEVT_PG_CHANGED, &BulkEditModelPropertiesDialog::OnPropertyGridChanged, this);
 
-    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(8));
 
-    SetSizer(sizer);
-    Layout();
+    SetSizerAndFit(sizer);
+    wxSize size = FromDIP(wxSize(420, 480));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
 }
 
 BulkEditModelPropertiesDialog::~BulkEditModelPropertiesDialog()

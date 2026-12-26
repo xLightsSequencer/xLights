@@ -452,6 +452,18 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
+            _framesIncomplete = false;
+            _fseqLoadProblem = read_params.load_problem;
+            _fseqLoadNeedsSpace = read_params.storage_short;
+            _keepSavedRender = !_fseqLoadProblem.empty();
+            _savedRenderFile = xlightsFilename;
+            if (!_fseqLoadProblem.empty()) {
+                if (IsNonInteractiveSave()) {
+                    SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+                } else {
+                    DisplayError(_fseqLoadProblem, this);
+                }
+            }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
             }
@@ -517,7 +529,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         // Canvas mode renders on top of the existing fseq rather than erasing it
         // (see RenderIseqData), so it needs the frame data the skip above passed over.
-        if (skipFseqData && fseq_exists && CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE) {
+        if (skipFseqData && fseq_exists && CurrentSeqXmlFile->IsCanvasMode()) {
             spdlog::debug("Sequence is canvas mode, loading the FSEQ frame data after all.");
             readFseqData(false);
         }
@@ -1153,6 +1165,9 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ClearSkippedRows();
     }
     _lastFullRenderIncomplete = false;
+    _keepSavedRender = false;
+    _fseqLoadProblem.clear();
+    _savedRenderFile.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1257,10 +1272,10 @@ void xLightsFrame::ClearSequenceData()
 {
     wxASSERT(_seqData.IsValidData());
     // Zeros stored in a file-backed sequence would all be written to the disk.
-    if (_seqData.ZeroFileBackedBlocks()) {
-        return;
+    if (!_seqData.ZeroFileBackedBlocks()) {
+        parallel_for(0, (int)_seqData.NumFrames(), [this](int frame) { _seqData[frame].Zero(); }, 16);
     }
-    parallel_for(0, (int)_seqData.NumFrames(), [this](int frame) { _seqData[frame].Zero(); }, 16);
+    _seqData.MarkChanged();
 }
 
 bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
@@ -1271,23 +1286,33 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
         return false;
     }
 
-    DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
-    ConvertParameters::ReadMode read_mode;
-    bool clearInRender = false;
-    if (bottom_layers && data_layers.GetNumLayers() == 1 &&
-        data_layers.GetDataLayer(0)->GetName() == "Nutcracker") {
-        DataLayer* nut_layer = data_layers.GetDataLayer(0);
-        if (nut_layer->GetDataSource() == SequenceFile::CANVAS_MODE) {
-            // Don't clear, v3 workflow of augmenting the existing fseq file
+    auto layerUnderEffects = [this]() {
+        DataLayerSet& layers = CurrentSeqXmlFile->GetDataLayers();
+        const int bottom = layers.GetNumLayers() - 1;
+        return bottom >= 0 && layers.GetDataLayer(bottom)->GetName() != "Nutcracker";
+    };
+    if (bottom_layers && layerUnderEffects()) {
+        // A render still running would write over the layer loaded below.
+        if (!AbortRender()) {
+            spdlog::error("RenderIseqData: could not stop the running render; it may write over the data layers.");
+        }
+        // The wait can handle events.
+        if (CurrentSeqXmlFile == nullptr) {
             return false;
         }
     }
 
-    if (bottom_layers) {
+    DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
+    ConvertParameters::ReadMode read_mode;
+    bool clearInRender = false;
+    if (bottom_layers && CurrentSeqXmlFile->IsCanvasMode()) {
+        // Don't clear, v3 workflow of augmenting the existing fseq file. A layer under
+        // the effects goes over those frames, so its black must not erase them.
+        read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
+    } else if (bottom_layers) {
         // The render clears faster than this can, and off the main thread, but it
         // would also wipe a layer loaded here first.
-        const int bottom = data_layers.GetNumLayers() - 1;
-        clearInRender = bottom < 0 || data_layers.GetDataLayer(bottom)->GetName() == "Nutcracker";
+        clearInRender = !layerUnderEffects();
         if (!clearInRender) {
             spdlog::debug("xLightsFrame::RenderIseqData clearing sequence data.");
             ClearSequenceData();
@@ -1327,6 +1352,9 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                 break; // exit after Nutcracker layer if rendering bottom layers only
             start_rendering = true;
         }
+    }
+    if (layers_rendered > 0) {
+        _seqData.MarkChanged();
     }
     return clearInRender;
 }

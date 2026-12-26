@@ -32,6 +32,7 @@
 
 #include "utils/CurlManager.h"
 
+#include "outputs/IPOutput.h"
 #include "outputs/OutputManager.h"
 #include "utils/ip_utils.h"
 
@@ -53,6 +54,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 
 DiscoveredData::DiscoveredData(ControllerEthernet *e) {
@@ -728,6 +730,93 @@ std::string Discovery::UsableUUID(const std::string &uuid) {
         return "";
     }
     return u;
+}
+
+int Discovery::AddressRank(const std::string &ip, const std::list<std::string> &localIPs) {
+    unsigned int a = 0, b = 0, c = 0, d = 0;
+    if (ip_utils::IsIPv6(ip) || sscanf(ip.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4) {
+        return 2;
+    }
+    if ((a == 100 && b >= 64 && b <= 127) || (a == 169 && b == 254)) {
+        return 3;
+    }
+    if (a == 127) {
+        return 4;
+    }
+    for (const auto& local : localIPs) {
+        const std::string mask = ip_utils::GetLocalIPv4Netmask(local);
+        if (ip_utils::IsInSameSubnet(ip, local, mask.empty() ? "255.255.255.0" : mask)) {
+            return 0;
+        }
+    }
+    if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168)) {
+        return 1;
+    }
+    return 2;
+}
+
+void Discovery::MergeDeviceAddresses(std::function<bool(const DiscoveredData&)> reachable) {
+    if (_outputManager == nullptr) {
+        return;
+    }
+    if (!reachable) {
+        reachable = [](const DiscoveredData& d) {
+            // ICMP on Windows (PING_OK), an HTTP GET elsewhere (PING_WEBOK)
+            const auto res = IPOutput::Ping(d.ip, "");
+            return res == Output::PINGSTATE::PING_OK || res == Output::PINGSTATE::PING_WEBOK;
+        };
+    }
+
+    std::map<std::string, std::vector<DiscoveredData*>> devices;
+    for (auto r : results) {
+        const std::string uuid = UsableUUID(r->uuid);
+        if (r->controller != nullptr && !r->ip.empty() && !uuid.empty()) {
+            devices[uuid].push_back(r);
+        }
+    }
+
+    const auto localIPs = ip_utils::GetLocalIPs();
+    std::set<DiscoveredData*> dropped;
+    for (auto& [uuid, found] : devices) {
+        std::set<std::string> ips;
+        std::set<std::string> keep;
+        std::set<std::string> taken; // configured for a different device
+        for (auto r : found) {
+            ips.insert(r->ip);
+            for (auto c : _outputManager->GetControllers(r->ip)) {
+                if (c->GetUUID().empty() || c->GetUUID() == uuid) {
+                    keep.insert(r->ip);
+                } else {
+                    taken.insert(r->ip);
+                }
+            }
+        }
+        if (ips.size() < 2) {
+            continue;
+        }
+        if (keep.empty()) {
+            auto rank = [&](const DiscoveredData* r) {
+                return std::make_pair(taken.count(r->ip), AddressRank(r->ip, localIPs));
+            };
+            std::stable_sort(found.begin(), found.end(), [&](auto a, auto b) { return rank(a) < rank(b); });
+            auto best = std::find_if(found.begin(), found.end(), [&](auto r) { return reachable(*r); });
+            if (best != found.end()) {
+                keep.insert((*best)->ip);
+            }
+        }
+        for (auto r : found) {
+            if (keep.count(r->ip) == 0) {
+                spdlog::info("Discovery: ignoring {} ({}): {}", r->ip, r->hostname,
+                             keep.empty() ? "none of the device's addresses is reachable" : "the device is also at " + *keep.begin());
+                dropped.insert(r);
+            }
+        }
+    }
+
+    std::erase_if(results, [&](auto r) { return dropped.count(r) != 0; });
+    for (auto r : dropped) {
+        delete r;
+    }
 }
 
 ControllerEthernet *Discovery::MatchConfiguredController(DiscoveredData *discovered, bool *configuredChanged) {

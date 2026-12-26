@@ -5,6 +5,8 @@
 
 #include "test_fpp3_common.h"
 
+#include <sstream>
+
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "controllers/ExportSettings.h"
@@ -122,6 +124,18 @@ struct RuleShow {
         mm.RecalcStartChannels();
     }
 };
+
+// A model of three strings with two pixels each.
+std::string ManyStrings(const std::string& name, const std::string& protocol, int port, const std::string& sc, const std::string& extraCC = "") {
+    return "<model name=\"" + name + "\" DisplayAs=\"Single Line\" parm1=\"3\" parm2=\"2\" parm3=\"1\" StringType=\"RGB Nodes\" StartChannel=\"" + sc +
+           "\" Controller=\"Ctl\"><ControllerConnection Protocol=\"" + protocol + "\" Port=\"" + std::to_string(port) + "\" " + extraCC + "/></model>";
+}
+
+int Count(const std::string& text, const std::string& part) {
+    int count = 0;
+    for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) count++;
+    return count;
+}
 
 std::string CheckText(UDController& cud, const ControllerCaps* caps, bool* ok = nullptr) {
     std::string res;
@@ -670,7 +684,7 @@ TEST_CASE("UDController Check reports ports, sizes and per model limits", "[fpp3
     CHECK_THAT(res, ContainsSubstring("ERR: Model Nulls has too many grouped pixels : 7. Maximum 3."));
     CHECK_THAT(res, ContainsSubstring("ERR: Model TooFew has too few grouped pixels : 1. Minimum 2."));
     CHECK_THAT(res, ContainsSubstring("ERR: Model Nulls has too many zig zagged pixels : 9. Maximum 4."));
-    CHECK_THAT(res, ContainsSubstring("ERR: Port 4 has model Smart with smart remote set ... but this controller does not support smart remotes."));
+    CHECK_THAT(res, ContainsSubstring("ERR: Model Smart has a smart remote set but this controller does not support smart remotes."));
     CHECK_THAT(res, ContainsSubstring("ERR: Model Smart has invalid smart remote A with cascade of 1."));
     CHECK_THAT(res, ContainsSubstring("ERR: Serial port 1 has 150 channels allocated but maximum is 100."));
     CHECK_THAT(res, ContainsSubstring("ERR: Serial port 2 is not valid on this controller. Valid ports 1-1."));
@@ -770,6 +784,43 @@ TEST_CASE("UDController Check smart remote block rules", "[fpp3][uploaddata][che
     CHECK(res.find("WARN: Gap in models on pixel port 1 smart remote A channel 6 to 7.") == std::string::npos);
 }
 
+TEST_CASE("UDController Check puts every message on its own line", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.OnPort("A", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("B", "apa102", 1, 2, "!Ctl:7");
+    s.OnPort("C", "apa102", 1, 2, "!Ctl:20");
+    s.OnPort("D", "dmx", 1, 2, "!Ctl:40");
+    s.OnPort("E", "LOR Enhanced", 1, 2, "!Ctl:46");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    auto res = CheckText(cud, s.Caps());
+    INFO(res);
+    CHECK_THAT(res, ContainsSubstring("ERR: Model B on pixel port 1 has protocol apa102 but port protocol has been set to ws2811. This is because you have mixed protocols on your models.\n"));
+    CHECK_THAT(res, ContainsSubstring("ERR: Model E on serial port 1 has protocol LOR Enhanced but port protocol has been set to dmx. This is because you have mixed protocols on your models.\n"));
+    CHECK(res.back() == '\n');
+    std::istringstream lines(res);
+    std::string line;
+    while (std::getline(lines, line)) {
+        INFO(line);
+        CHECK((line.rfind("ERR: ", 0) == 0 || line.rfind("WARN: ", 0) == 0));
+        CHECK(line.find("ERR: ", 1) == std::string::npos);
+        CHECK(line.find("WARN: ", 1) == std::string::npos);
+    }
+}
+
+TEST_CASE("Port check ignores gaps and does not look up used channels with a universe per string", "[fpp3][uploaddata][check]") {
+    RuleShow s("Banked");
+    s.OnPort("A", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("B", "ws2811", 1, 2, "!Ctl:20");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    UDControllerPort::ChannelRanges used;
+    std::string res;
+    CHECK(cud.GetControllerPixelPort(1)->Check(s.ctl, true, s.Caps(), res, &used));
+    CHECK(res.empty());
+    CHECK(used.empty());
+}
+
 TEST_CASE("UDController Check gap warning on a smart remote", "[fpp3][uploaddata][check]") {
     RuleShow s("Smart");
     s.OnPort("A", "ws2811", 1, 2, "!Ctl:1", "SmartRemote=\"1\"");
@@ -791,7 +842,7 @@ TEST_CASE("UDController Check bank and universe per string rules", "[fpp3][uploa
     INFO(res);
     CHECK_THAT(res, ContainsSubstring("ERR: Controllers 'Bank' channel count [420 (140)] is over the maximum [300 (100)]."));
     CHECK_THAT(res, ContainsSubstring(" Bank 1 - Port 1 [240 (80)],  Bank 2 - Port 3 [180 (60)]"));
-    CHECK_THAT(res, ContainsSubstring("ERR: Controller does NOT Support Color Order RGBW."));
+    CHECK_THAT(res, ContainsSubstring("ERR: Model B has color order RGBW but this controller does not support it."));
     CHECK(res.find("ERR: Controller only support a single input protocol at a time.") == std::string::npos);
     // universe per string separates the strings, so the port counts each model on its own
     CHECK(cud.GetControllerPixelPort(1)->GetVirtualStringCount() == 1);
@@ -864,6 +915,150 @@ TEST_CASE("UDController places PWM outputs on consecutive ports", "[fpp3][upload
     CHECK(p2->GetGamma(1) == outs[0].gamma);
     std::string res;
     CHECK(cud.Check(s.Caps(), res));
+}
+
+TEST_CASE("PWM outputs are checked against the channels the controller sends", "[fpp3][uploaddata][check]") {
+    FppShow s("TestHat", OUTPUT_DDP, 40);
+    auto pwm = [&s](const std::string& name, int port, int nodes, const std::string& sc) {
+        s.Add("<model name=\"" + name + "\" DisplayAs=\"Single Line\" parm1=\"1\" parm2=\"" + std::to_string(nodes) +
+              "\" parm3=\"1\" StringType=\"Node Single Color\" StartChannel=\"" + sc + "\" Controller=\"Ctl\"><ControllerConnection Protocol=\"PWM\" Port=\"" +
+              std::to_string(port) + "\"/></model>");
+    };
+    pwm("First", 1, 1, "!Ctl:1");
+    pwm("Last", 2, 2, "!Ctl:40"); // its second output is past the end
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    auto check = [&](int port) {
+        std::string res;
+        CHECK(cud.GetControllerPWMPort(port)->GetFirstModel()->Check(s.ctl, s.Caps(), res));
+        return res;
+    };
+    REQUIRE(cud.GetMaxPWMPort() == 3);
+    CHECK(check(1).empty());
+    CHECK(check(2).empty());
+    CHECK(check(3) == "WARN: Model Last uses channels not being sent to this controller.\n");
+
+    // the upload takes the 0 based channel, everything shown counts from 1
+    auto* first = cud.GetControllerPWMPort(1)->GetFirstModel();
+    CHECK(first->GetStartChannel() == 0);
+    CHECK(first->GetOneBasedStartChannel() == 1);
+    CHECK(first->GetOneBasedEndChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->GetStartChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->GetEndChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(1)->Channels() == 1);
+    CHECK(first->GetUniverseStartChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(2)->GetFirstModel()->GetUniverseStartChannel() == 40);
+    CHECK(cud.GetControllerPWMPort(3)->GetFirstModel()->GetUniverse() == -1); // past the end
+}
+
+TEST_CASE("Each PWM output has the universe of its own channel", "[fpp3][uploaddata]") {
+    FppShow s("TestHat", OUTPUT_DDP, 100);
+    s.Add(R"(<model name="PW" DisplayAs="Single Line" parm1="1" parm2="3" parm3="1" StringType="Node Single Color" StartChannel="!Ctl:41" Controller="Ctl"><ControllerConnection Protocol="PWM" Port="1"/></model>)");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    for (int port = 1; port <= 3; port++) {
+        auto* m = cud.GetControllerPWMPort(port)->GetFirstModel();
+        INFO(port);
+        CHECK(m->GetOneBasedStartChannel() == 40 + port);
+        CHECK(m->GetUniverseStartChannel() == 40 + port);
+        CHECK(m->GetUniverse() == s.ctl->GetFirstOutput()->GetUniverse());
+    }
+}
+
+TEST_CASE("UDController Check lists a message about a model once, not for each string", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.Add(R"(<model name="Many" DisplayAs="Single Line" parm1="3" parm2="2" parm3="1" StringType="RGB Nodes" StartChannel="!Ctl:1" Controller="Ctl"><ControllerConnection Protocol="ws2811" Port="1" nullNodes="5"/></model>)");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetMaxPixelPort() == 3);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    std::string const message = "ERR: Model Many has too many start NULL pixels : 5. Maximum 2.\n";
+    auto const at = res.find(message);
+    REQUIRE(at != std::string::npos);
+    CHECK(res.find("too many start NULL pixels", at + message.size()) == std::string::npos);
+}
+
+TEST_CASE("UDController Check lists an unsupported smart remote once for each model", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.Add(ManyStrings("Spread", "ws2811", 1, "!Ctl:1", "SmartRemote=\"1\""));                                                    // ports 1 to 3
+    s.Add(ManyStrings("Cascade", "ws2811", 4, "!Ctl:19", "SmartRemote=\"1\" SRMaxCascade=\"3\" SRCascadeOnPort=\"TRUE\"")); // all on port 4
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetControllerPixelPort(3)->GetModelCount() == 1);
+    REQUIRE(cud.GetControllerPixelPort(4)->GetModelCount() == 3);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK(Count(res, "ERR: Model Spread has a smart remote set but this controller does not support smart remotes.\n") == 1);
+    CHECK(Count(res, "ERR: Model Cascade has a smart remote set but this controller does not support smart remotes.\n") == 1);
+    CHECK(Count(res, "does not support smart remotes") == 2);
+}
+
+TEST_CASE("UDController Check lists an unsupported color order once for each model", "[fpp3][uploaddata][check]") {
+    RuleShow s("Banked");
+    s.Add(ManyStrings("Many", "ws2811", 1, "!Ctl:1", "colorOrder=\"RGBW\""));
+    s.OnPort("One", "ws2811", 4, 2, "!Ctl:19", "colorOrder=\"RGBW\"");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetControllerPixelPort(3)->GetModelCount() == 1);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK(Count(res, "ERR: Model Many has color order RGBW but this controller does not support it.\n") == 1);
+    CHECK(Count(res, "ERR: Model One has color order RGBW but this controller does not support it.\n") == 1);
+    CHECK(Count(res, "color order") == 2);
+}
+
+TEST_CASE("UDController Check lists mixed protocols once for each model", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.OnPort("A1", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("A2", "ws2811", 2, 2, "!Ctl:7");
+    s.OnPort("A3", "ws2811", 3, 2, "!Ctl:13");
+    s.Add(ManyStrings("Spread", "apa102", 1, "!Ctl:19"));                                                                        // ports 1 to 3
+    s.OnPort("A4", "ws2811", 4, 2, "!Ctl:37", "SmartRemote=\"1\"");
+    s.Add(ManyStrings("Cascade", "apa102", 4, "!Ctl:43", "SmartRemote=\"1\" SRMaxCascade=\"3\" SRCascadeOnPort=\"TRUE\"")); // all on port 4
+    s.OnPort("D", "dmx", 1, 2, "!Ctl:61");
+    s.Add(ManyStrings("Serial", "LOR Enhanced", 1, "!Ctl:67"));
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetControllerPixelPort(3)->GetModelCount() == 2);
+    REQUIRE(cud.GetControllerPixelPort(4)->GetModelCount() == 4);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK(Count(res, "ERR: Model Spread on pixel port 1 has protocol apa102 but port protocol has been set to ws2811. ") == 1);
+    CHECK(Count(res, "ERR: Model Cascade on pixel port 4 has protocol apa102 but port protocol has been set to ws2811. ") == 1);
+    CHECK(Count(res, "ERR: Model Serial on serial port 1 has protocol LOR Enhanced but port protocol has been set to dmx. ") == 1);
+    CHECK(Count(res, "mixed protocols") == 3);
+
+    // a port checked on its own still lists its models
+    std::string port3;
+    CHECK_FALSE(cud.GetControllerPixelPort(3)->Check(s.ctl, true, s.Caps(), port3));
+    CHECK(Count(port3, "ERR: Model Spread on pixel port 3 has protocol apa102") == 1);
+}
+
+TEST_CASE("UDController Check lists mixed protocols for each port protocol of a model", "[fpp3][uploaddata][check]") {
+    RuleShow s("Strict");
+    s.OnPort("A1", "ws2811", 1, 2, "!Ctl:1");
+    s.OnPort("A2", "apa102", 2, 2, "!Ctl:7");
+    s.OnPort("A3", "ws2811", 3, 2, "!Ctl:13");
+    s.Add(ManyStrings("Spread", "tm1814", 1, "!Ctl:19")); // ports 1 to 3
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    REQUIRE(cud.GetControllerPixelPort(3)->GetModelCount() == 2);
+    bool ok = true;
+    auto res = CheckText(cud, s.Caps(), &ok);
+    INFO(res);
+    CHECK_FALSE(ok);
+    CHECK(Count(res, "ERR: Model Spread on pixel port 1 has protocol tm1814 but port protocol has been set to ws2811. ") == 1);
+    CHECK(Count(res, "ERR: Model Spread on pixel port 2 has protocol tm1814 but port protocol has been set to apa102. ") == 1);
+    CHECK(Count(res, "mixed protocols") == 2);
 }
 
 TEST_CASE("UDController LOR enhanced serial ports check unit overlap", "[fpp3][uploaddata][check]") {

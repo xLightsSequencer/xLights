@@ -560,7 +560,6 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClCompile Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\DuplicateDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\model\EditAliasesDialog.cpp" />
-    <ClCompile Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\ExportEffects.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\ImportEffects.cpp" />
     <ClCompile Include="..\src-core\import_export\TimingImport.cpp" />
@@ -1405,7 +1404,6 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\shared\controls\DragValueCurveBitmapButton.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\DuplicateDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\EditAliasesDialog.h" />
-    <ClInclude Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.h" />
     <ClInclude Include="..\src-core\effects\AdjustEffect.h" />
     <ClInclude Include="..\dependencies\midifile\include\Binasc.h" />
     <ClInclude Include="..\src-ui-wx\effectpanels\assist\AssistPanel.h" />

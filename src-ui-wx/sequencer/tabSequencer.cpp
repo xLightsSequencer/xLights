@@ -378,6 +378,7 @@ void xLightsFrame::ResetWindowsToDefaultPositions(wxCommandEvent& event)
     SaveWindowPosition("ControllerFullColumnsDialogPosition", nullptr);
     SaveWindowPosition("xLightsBufferSizeDialogPosition", nullptr);
     SaveWindowPosition("xLightsWiringDialogPosition", nullptr);
+    SaveWindowPosition("xLightsNodeLayoutPosition", nullptr);
 
     UpdateViewMenu();
 }

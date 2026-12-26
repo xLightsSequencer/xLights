@@ -176,6 +176,18 @@ public:
     // device (empty, or the "Unknown" FPP reports when it has no id).
     static std::string UsableUUID(const std::string &uuid);
 
+    // How well an address suits a controller on this computer's network; lower is
+    // better. Same subnet, then other private networks, then the rest, with VPN
+    // (100.64.0.0/10, Tailscale), link-local and loopback addresses last.
+    static int AddressRank(const std::string &ip, const std::list<std::string> &localIPs);
+
+    // Leaves one address in the results for each device (by uuid) that answered on
+    // several, so the caller handles it once. The address of a configured controller
+    // is kept without checking it; otherwise the best ranked one that reachable()
+    // accepts (default: IPOutput::Ping). Without a reachable address the device is
+    // removed. Call after Discover() and before MatchConfiguredController().
+    void MergeDeviceAddresses(std::function<bool(const DiscoveredData&)> reachable = nullptr);
+
     // Gives the discovered controller its device's uuid and records it on the
     // configured controller at the same IP when that one has none yet. When the
     // uuid belongs to a configured controller at another IP, that is the same

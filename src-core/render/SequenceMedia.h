@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 
@@ -424,6 +425,10 @@ public:
     // can't be opened.
     int GetDurationMS();
 
+    // Width and height of the video itself, read on the first call and kept.
+    // 0, 0 when the file can't be opened.
+    std::pair<int, int> GetNativeSize();
+
     void Load() override;
     bool LoadFromXml(const pugi::xml_node& node) override;
     void SaveToXml(pugi::xml_node& parent) const override;
@@ -433,6 +438,7 @@ private:
     int _thumbW = 0, _thumbH = 0;
     // -1 sentinel: not yet probed. 0: probed and failed. >0: duration.
     std::atomic<int> _durationMS{-1};
+    std::optional<std::pair<int, int>> _nativeSize;
 };
 
 /**

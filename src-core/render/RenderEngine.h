@@ -23,6 +23,8 @@
 #include <utility>
 #include <vector>
 
+#include "SequenceData.h"
+
 class Effect;
 class IRenderProgressSink;
 class Job;
@@ -33,7 +35,6 @@ class RenderCache;
 class RenderContext;
 class RenderProgressInfo;
 class RenderTreeData;
-class SequenceData;
 class SequenceElements;
 class SettingsMap;
 
@@ -168,6 +169,15 @@ public:
 
     // ---- callbacks set by UI layer ----
     void SetOnRenderStatusTimerStart(std::function<void()> fn) { _onRenderStatusTimerStart = std::move(fn); }
+    // Whether the frames of an edit or a range can be written without filling the storage. If not, the
+    // host is told, and `edited` (may be null) and the dirty rows are no longer waiting but left out
+    // (NoteRowSetup). Renders still queued or running keep the storage they have yet to use.
+    bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                       const Model* edited, int startFrame, int endFrame);
+    // Called on the caller's thread when the render of an edit is left out because its
+    // frames could fill the storage (SequenceData::StorageToWrite). A host that renders
+    // whole sequences checks that itself, before it clears them.
+    void SetOnStorageShort(std::function<void(const SequenceData::Storage&)> fn) { _onStorageShort = std::move(fn); }
     void SetOnRenderJobComplete(std::function<void(const std::string&)> fn) { _onRenderJobComplete = std::move(fn); }
     void SetOnAllRenderJobsComplete(std::function<void()> fn) { _onAllRenderJobsComplete = std::move(fn); }
 
@@ -216,6 +226,7 @@ private:
     std::chrono::steady_clock::time_point _lastStallCheck{};
 
     std::function<void()> _onRenderStatusTimerStart;
+    std::function<void(const SequenceData::Storage&)> _onStorageShort;
     std::function<void(const std::string&)> _onRenderJobComplete;
     std::function<void()> _onAllRenderJobsComplete;
 };
