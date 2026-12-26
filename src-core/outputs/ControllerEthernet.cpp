@@ -747,7 +747,13 @@ void ControllerEthernet::VMVChanged()
         }
         if (autoLayout) {
             if (!prefer.empty()) {
-                SetProtocol(prefer);
+                auto* ddp = (_type == prefer && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
+                if (ddp != nullptr) {
+                    // already on DDP: a new output would lose the user's other settings
+                    ddp->SetKeepChannelNumber(!c->DDPStartsAtOne());
+                } else {
+                    SetProtocol(prefer);
+                }
             }
             auto const& state = c->GetPreferredState();
             if (!state.empty()) {

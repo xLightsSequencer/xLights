@@ -385,7 +385,7 @@ void xLightsFrame::UpdateRenderStatus()
             RenderDone();
             // The batch's own flag: the engine's count covers every batch and
             // any Render() resets it (see xLightsShowContext::IsRenderDone).
-            _renderStopped = rpi->IsStopped();
+            _finishedRenderStopped = rpi->IsStopped();
             rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
@@ -431,16 +431,19 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
+void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
     std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
-        _framesIncomplete = aborted && _renderStopped;
+        _framesIncomplete = aborted && _finishedRenderStopped;
         done(aborted);
     };
     _framesIncomplete = true;
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -449,6 +452,9 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 
     const int numRows = _sequenceElements.GetElementCount();
     if (numRows == 0) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -470,7 +476,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 #ifdef DOTIMING
     auto sw = std::chrono::steady_clock::now();
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false,
+           std::make_unique<WxRenderProgressSink>(this), clear,
            [this, models, restricts, sw, callback](bool) {
                printf("%s  Render 1:  %lld ms\n", xlightsFilename.c_str(),
                       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count());
@@ -492,7 +498,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
            });
 #else
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false, std::move(callback));
+           std::make_unique<WxRenderProgressSink>(this), clear, std::move(callback));
 #endif
 }
 
@@ -658,7 +664,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
-    // Never clear: like Render All, the effects render over the data layers
+    // Never clear: the effects render over the data layers
     // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
     // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,

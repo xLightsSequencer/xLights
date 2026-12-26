@@ -587,7 +587,10 @@ public:
     void ConversionInit();
     void ConversionError(const wxString& msg);
     void SetMediaFilename(const wxString& filename);
-    void RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
+    // For the bottom layers, returns whether the render that follows has to clear the
+    // frames first (RenderGridToSeqData's clear); false when that is already done, or in
+    // canvas mode, which keeps the frames.
+    bool RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
     bool IsSequenceDataValid() const
     { return _seqData.IsValidData(); }
     std::string GetPresetIconFilename(const std::string& preset) const;
@@ -1343,7 +1346,6 @@ public:
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
     wxRecursionGuardFlag _inUpdateRenderStatus = 0;
-    bool _renderStopped = false; // the batch whose callback runs was (RenderProgressInfo::IsStopped)
     wxString _savedRender;       // the fseq the open sequence was opened with or saved to
     std::string _fseqProblem;    // why that fseq could not be loaded; empty if it was
     // Incomplete frames must not replace the fseq: it holds the last good render. In canvas mode
@@ -1358,6 +1360,9 @@ public:
     void ShowLoadProblem(const std::string& problem);
     std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
     bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
+    // Whether the batch whose callback is running was stopped (RenderProgressInfo::IsStopped),
+    // rather than leaving rows out.
+    bool _finishedRenderStopped = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1958,7 +1963,7 @@ public:
     void MovePlaybackClock(int fromMS, int toMS);
     void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
-    void RenderGridToSeqData(std::function<void(bool)>&& callback);
+    void RenderGridToSeqData(bool clear, std::function<void(bool)>&& callback);
     bool AbortRender(int maxTimeMs = 60000) override;
     bool AbortRender(int maxTimeMs, int* numThreadsAborted);
     std::string GetSelectedLayoutPanelPreview() const;

@@ -53,15 +53,13 @@ public:
     wxURI _music;
     std::string _notes;
     MSLVendor* _vendor;
-    wxFileName _downloadFile;
 
     MSLSequenceLyric(pugi::xml_node n, MSLVendor* vendor);
     virtual ~MSLSequenceLyric() { }
 
     std::string GetType() const;
-    std::string PadTitle(std::string t) const;
     std::string GetDescription() const;
-    std::string Download(std::string folder);
+    std::string Download(const std::string& folder) const;
     bool InCategory(std::string category);
     std::string GetExt() const;
 };
@@ -84,7 +82,6 @@ public:
 
     std::list<MSLSequenceLyric*> GetSequenceLyricsForCategory(std::string categoryId);
     std::list<MSLSequenceLyric*> GetSequenceLyrics(std::string hash = "");
-    std::string PadTitle(std::string t) const;
     std::string GetDescription() const;
     MSLVendor(pugi::xml_document& doc, int max, CachedFileDownloader* cache);
     virtual ~MSLVendor();

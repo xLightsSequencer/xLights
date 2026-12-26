@@ -5048,7 +5048,7 @@ void RenderEngine::PerformRenderSetup(RenderSetupRequest& req) {
             }
         };
         const int numClearFrames = endFrame - startFrame + 1;
-        // Writing zeros through a file-backed sequence (iPad) costs as much as
+        // Writing zeros through a file-backed sequence (iPad, big ones on a Mac) costs as much as
         // the render and fills memory with dirty pages, so swap the storage.
         const bool wholeSequence = restrictToModels.empty() && startFrame == 0 && endFrame == (int)seqData.NumFrames() - 1;
         if (wholeSequence && seqData.ZeroFileBackedBlocks()) {
