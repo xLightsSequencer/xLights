@@ -82,6 +82,7 @@ private:
     void LoadWidth();
     void DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY);
     wxString GetRowLabel(const Row_Information_Struct* rowInfo) const;
+    int SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const;
     void RefreshSelectedEffectPanelIfOnElement(Element* element) const;
     
     wxBitmapBundle papagayo_icon;

@@ -6,6 +6,8 @@
 #include <vector>
 
 #include <pugixml.hpp>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "discovery/Discovery.h"
 #include "outputs/ControllerEthernet.h"
@@ -283,6 +285,10 @@ TEST_CASE("Discovery prefers a direct address over a proxied one", "[discovery]"
 
 #ifndef _WIN32
 TEST_CASE("Discovery checks a proxied device through its proxy", "[discovery]") {
+    // The app registers this at startup; a bare test process has no such logger.
+    if (!spdlog::get("curl")) {
+        spdlog::register_logger(std::make_shared<spdlog::logger>("curl", std::make_shared<spdlog::sinks::null_sink_mt>()));
+    }
     FakeHttpServer proxy([](const FakeRequest&) { return FakeResponse{ 200, "ok" }; });
     REQUIRE(proxy.ok());
     const std::string address = proxy.Address();

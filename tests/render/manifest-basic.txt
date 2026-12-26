@@ -1,11 +1,11 @@
-blur_2_persistent.fseq  frames=40 channels=2310 step=50  4b56038a68ca7f9b
-  model Line  87b9303f9a6c0cf4
-  model Matrix  2c207e7d858ca409
-  model Tree  c90c53111d7d9251
 blur_2.fseq  frames=40 channels=2310 step=50  26812ca35063bcbb
   model Line  079a163eef3c69b8
   model Matrix  33c23c34e16619fc
   model Tree  423eae0ea82e7ea5
+blur_2_persistent.fseq  frames=40 channels=2310 step=50  4b56038a68ca7f9b
+  model Line  87b9303f9a6c0cf4
+  model Matrix  2c207e7d858ca409
+  model Tree  c90c53111d7d9251
 blur_3_narrow.fseq  frames=40 channels=2310 step=50  07516338061c593c
   model Line  d55d77af7dd8e65c
   model Matrix  18255e59cd8d8c7f

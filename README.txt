@@ -254,6 +254,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
+    -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
+    -bug (dkulp)                 Display Elements no longer opens taller than a small screen
+    -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
+    -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
+                                 of the person the row is assigned to
+    -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
+                                 Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
