@@ -56,6 +56,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <tuple>
 
 DiscoveredData::DiscoveredData(ControllerEthernet *e) {
     controller = e;
@@ -761,8 +762,8 @@ void Discovery::MergeDeviceAddresses(std::function<bool(const DiscoveredData&)> 
     }
     if (!reachable) {
         reachable = [](const DiscoveredData& d) {
-            // ICMP on Windows (PING_OK), an HTTP GET elsewhere (PING_WEBOK)
-            const auto res = IPOutput::Ping(d.ip, "");
+            // ICMP on Windows (PING_OK), an HTTP GET elsewhere or through a proxy (PING_WEBOK)
+            const auto res = IPOutput::Ping(d.ip, d.proxy);
             return res == Output::PINGSTATE::PING_OK || res == Output::PINGSTATE::PING_WEBOK;
         };
     }
@@ -796,7 +797,7 @@ void Discovery::MergeDeviceAddresses(std::function<bool(const DiscoveredData&)> 
         }
         if (keep.empty()) {
             auto rank = [&](const DiscoveredData* r) {
-                return std::make_pair(taken.count(r->ip), AddressRank(r->ip, localIPs));
+                return std::make_tuple(taken.count(r->ip), AddressRank(r->ip, localIPs), !r->proxy.empty());
             };
             std::stable_sort(found.begin(), found.end(), [&](auto a, auto b) { return rank(a) < rank(b); });
             auto best = std::find_if(found.begin(), found.end(), [&](auto r) { return reachable(*r); });

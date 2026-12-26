@@ -26,21 +26,27 @@ xlColourPickerButton::xlColourPickerButton(wxWindow* parent, wxWindowID id, cons
     : wxPanel(parent, id, pos, size, wxBORDER_NONE, name),
       m_colour(initial)
 {
-    wxSize btnSize = (size == wxDefaultSize) ? wxSize(32, 24) : size;
+    wxSize btnSize = (size == wxDefaultSize) ? FromDIP(wxSize(32, 24)) : size;
     m_button = new wxBitmapButton(this, wxID_ANY, MakeColorBitmap(m_colour, btnSize),
                                   wxDefaultPosition, btnSize, wxBU_AUTODRAW | wxBORDER_DEFAULT);
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     sizer->Add(m_button, 1, wxEXPAND);
     SetSizer(sizer);
     SetMinSize(btnSize);
+#ifdef __WXMSW__
+    // The picture is drawn for one size, which changes with the display scaling.
+    m_button->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        SetColour(m_colour);
+    });
+#endif
 }
 
-// static
-wxBitmap xlColourPickerButton::MakeColorBitmap(const wxColour& c, const wxSize& sz)
+wxBitmap xlColourPickerButton::MakeColorBitmap(const wxColour& c, const wxSize& sz) const
 {
     wxSize bmpSz = sz;
-    if (bmpSz.GetWidth() <= 0)  bmpSz.SetWidth(32);
-    if (bmpSz.GetHeight() <= 0) bmpSz.SetHeight(24);
+    if (bmpSz.GetWidth() <= 0)  bmpSz.SetWidth(FromDIP(32));
+    if (bmpSz.GetHeight() <= 0) bmpSz.SetHeight(FromDIP(24));
 
     wxBitmap bmp(bmpSz.GetWidth(), bmpSz.GetHeight());
     wxMemoryDC dc(bmp);
@@ -50,6 +56,8 @@ wxBitmap xlColourPickerButton::MakeColorBitmap(const wxColour& c, const wxSize& 
     dc.SetPen(wxPen(wxColour(80, 80, 80)));
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
     dc.DrawRectangle(0, 0, bmpSz.GetWidth(), bmpSz.GetHeight());
+    dc.SelectObject(wxNullBitmap);
+    SetBitmapScale(bmp, this);
     return bmp;
 }
 
@@ -58,7 +66,7 @@ void xlColourPickerButton::SetColour(const wxColour& c)
     m_colour = c;
     if (m_button) {
         wxSize sz = m_button->GetSize();
-        if (sz.GetWidth() <= 0) sz = wxSize(32, 24);
+        if (sz.GetWidth() <= 0) sz = FromDIP(wxSize(32, 24));
         m_button->SetBitmap(MakeColorBitmap(m_colour, sz));
         m_button->Refresh();
     }

@@ -10,7 +10,6 @@
 
 #include "color/ColorPanel.h"
 
-#include <wx/artprov.h>
 #include <wx/bitmap.h>
 #include <wx/bmpbuttn.h>
 #include <wx/button.h>
@@ -41,6 +40,7 @@
 #include "ai/AIColorPaletteDialog.h"
 #include "effectpanels/EffectPanelManager.h"
 #include "effectpanels/EffectPanelUtils.h"
+#include "shared/utils/BitmapCache.h"
 #include "shared/utils/xlLockButton.h"
 #include "shared/utils/wxUtilities.h"
 #include "sequencer/MainSequencer.h"
@@ -78,6 +78,11 @@ static bool IsLargePalette() {
     return GetXLightsConfig()->Read("PaletteSize", "Normal") == "Large";
 }
 
+// In dark mode the pictures of the direction buttons have no box of their own
+static wxColour GetCCButtonBackground() {
+    return wxSystemSettings::GetAppearance().IsDark() ? wxNullColour : wxSystemSettings::GetColour(wxSYS_COLOUR_BTNHIGHLIGHT);
+}
+
 class ColourList : public wxOwnerDrawnComboBox {
 public:
     ColourList(wxWindow* parent, wxWindowID id,
@@ -90,16 +95,19 @@ public:
                              style | wxCB_READONLY | wxCC_STD_BUTTON | wxODCB_STD_CONTROL_PAINT, validator, name) {}
 
     int GetSwatchWidth() const {
-        return IsLargePalette() ? SWATCH_WIDTH_LARGE : SWATCH_WIDTH_STANDARD;
+        return FromDIP(IsLargePalette() ? SWATCH_WIDTH_LARGE : SWATCH_WIDTH_STANDARD);
+    }
+
+    int GetDropDownWidth() const {
+        return PALETTE_SIZE * GetSwatchWidth() + FromDIP(20);
     }
 
     virtual wxCoord OnMeasureItem(size_t item) const override {
-        return IsLargePalette() ? SWATCH_HEIGHT_LARGE : SWATCH_HEIGHT_STANDARD;
+        return FromDIP(IsLargePalette() ? SWATCH_HEIGHT_LARGE : SWATCH_HEIGHT_STANDARD);
     }
 
     virtual wxCoord OnMeasureItemWidth(size_t item) const override {
-        int swatchWidth = IsLargePalette() ? SWATCH_WIDTH_LARGE : SWATCH_WIDTH_STANDARD;
-        return PALETTE_SIZE * swatchWidth - 1;
+        return PALETTE_SIZE * GetSwatchWidth() - 1;
     }
 
     virtual void OnDrawItem(wxDC& dc, const wxRect& rect, int item, int flags) const override {
@@ -219,9 +227,11 @@ ColorPanel::ColorPanel(wxWindow* parent, wxWindowID /*id*/,
 
     // SetDefaultPalette also calls LoadAllPalettes the first time.
     SetDefaultPalette();
+    SetColourListMaxWidth();
 
     ValidateWindow();
     SetMinSize(wxSize(50, 50));
+    Bind(wxEVT_SYS_COLOUR_CHANGED, &ColorPanel::OnSysColourChanged, this);
 }
 
 wxWindow* ColorPanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
@@ -248,7 +258,7 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
     auto* btnCol = new wxBoxSizer(wxVERTICAL);
     _reverseColoursButton = new xlSizedBitmapButton(
         parentWin, wxNewId(),
-        wxArtProvider::GetBitmapBundle("xlART_colorpanel_reverse_xpm", wxART_BUTTON),
+        BitmapCache::GetPanelIcon("xlART_colorpanel_reverse_xpm"),
         wxDefaultPosition, wxSize(26, 16),
         wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator,
         _T("ID_BITMAPBUTTON_ReverseColours"));
@@ -257,16 +267,18 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
 
     _leftShiftColoursButton = new xlSizedBitmapButton(
         parentWin, wxNewId(),
-        wxArtProvider::GetBitmapBundle("xlART_colorpanel_left_shift_xpm", wxART_BUTTON),
-        wxDefaultPosition, wxSize(26, 16), wxBU_AUTODRAW, wxDefaultValidator,
+        BitmapCache::GetPanelIcon("xlART_colorpanel_left_shift_xpm"),
+        wxDefaultPosition, wxSize(26, 16),
+        wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator,
         _T("ID_BITMAPBUTTON_LeftShiftColours"));
     btnCol->Add(_leftShiftColoursButton, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
     _leftShiftColoursButton->Bind(wxEVT_BUTTON, &ColorPanel::OnBitmapButton_ShiftColoursLeftClick, this);
 
     _rightShiftColoursButton = new xlSizedBitmapButton(
         parentWin, wxNewId(),
-        wxArtProvider::GetBitmapBundle("xlART_colorpanel_right_shift_xpm", wxART_BUTTON),
-        wxDefaultPosition, wxSize(26, 16), wxBU_AUTODRAW, wxDefaultValidator,
+        BitmapCache::GetPanelIcon("xlART_colorpanel_right_shift_xpm"),
+        wxDefaultPosition, wxSize(26, 16),
+        wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator,
         _T("ID_BITMAPBUTTON_RightShiftColours"));
     btnCol->Add(_rightShiftColoursButton, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, 2);
     _rightShiftColoursButton->Bind(wxEVT_BUTTON, &ColorPanel::OnBitmapButton_ShiftColoursRightClick, this);
@@ -303,7 +315,7 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
     for (int x = 0; x < PALETTE_SIZE; x++) {
         wxString ids = wxString::Format("ID_BITMAPBUTTON_BUTTON_Palette%d", x + 1);
         auto* bb = new xlLockButton(parentWin, wxNewId(),
-                                     wxArtProvider::GetBitmapBundle("xlART_PADLOCK_OPEN", wxART_BUTTON),
+                                     BitmapCache::GetPanelIcon("xlART_PADLOCK_OPEN"),
                                      wxDefaultPosition, wxDefaultSize,
                                      wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, ids);
         _paletteGridSizer->Add(bb, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
@@ -314,10 +326,10 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
         wxString ids = wxString::Format("ID_BITMAPBUTTON_BUTTON_PaletteCC%d", x + 1);
         int ccSize = IsLargePalette() ? PALETTE_CC_SIZE_LARGE : PALETTE_CC_SIZE_STANDARD;
         auto* bb = new xlSizedBitmapButton(parentWin, wxNewId(),
-                                            wxArtProvider::GetBitmapBundle("xlART_cc_na_xpm", wxART_BUTTON),
+                                            BitmapCache::GetPanelIcon("xlART_cc_na_xpm"),
                                             wxDefaultPosition, wxSize(ccSize, ccSize),
                                             wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, ids);
-        bb->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNHIGHLIGHT));
+        bb->SetBackgroundColour(GetCCButtonBackground());
         _paletteGridSizer->Add(bb, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 0);
         bb->Bind(wxEVT_BUTTON, &ColorPanel::OnCCButtonClick, this);
     }
@@ -330,6 +342,8 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
     auto* menuCol = new wxBoxSizer(wxHORIZONTAL);
     _colourList = new ColourList(parentWin, wxNewId(), wxDefaultPosition, wxDefaultSize,
                                   0, wxDefaultValidator, _T("ID_CUSTOM1"));
+    // Closed, the list shows nothing, so in a narrow panel it gives up its room first.
+    _colourList->SetMinSize(wxSize(FromDIP(50), -1));
     menuCol->Add(_colourList, 1, wxALL, 2);
     _colourList->Bind(wxEVT_COMBOBOX_DROPDOWN, &ColorPanel::OnColourChoiceDropDown, this);
     _colourList->Bind(wxEVT_COMBOBOX, &ColorPanel::OnColourChoiceSelect, this);
@@ -342,7 +356,7 @@ wxWindow* ColorPanel::BuildPaletteHeaderRow(wxWindow* parentWin, wxSizer* sizer)
     menuCol->Add(_menuPaletteButton, 0, wxALL | wxALIGN_TOP, 5);
     _menuPaletteButton->Bind(wxEVT_BUTTON, &ColorPanel::OnBitmapButton_MenuPaletteClick, this);
 
-    row->Add(menuCol, 0, wxALL | wxALIGN_LEFT, 2);
+    row->Add(menuCol, 0, wxALL | wxEXPAND, 2);
 
     sizer->Add(row, 1, wxALL | wxEXPAND, 2);
     // Return the reverse-colours button as the "anchor" control so the
@@ -862,22 +876,22 @@ void ColorPanel::ValidateWindow() {
 
         if (ccb->GetValue()->IsActive()) {
             if (!_supportslinear && !_supportsradial) {
-                ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_timelocked_xpm", wxART_BUTTON));
+                ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_timelocked_xpm"));
             } else {
                 switch (ccb->GetValue()->GetTimeCurve()) {
-                case TC_TIME:      ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_time_xpm", wxART_BUTTON)); break;
-                case TC_LEFT:      ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_left_xpm", wxART_BUTTON)); break;
-                case TC_RIGHT:     ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_right_xpm", wxART_BUTTON)); break;
-                case TC_UP:        ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_up_xpm", wxART_BUTTON)); break;
-                case TC_DOWN:      ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_down_xpm", wxART_BUTTON)); break;
-                case TC_RADIALOUT: ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_radialout_xpm", wxART_BUTTON)); break;
-                case TC_RADIALIN:  ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_radialin_xpm", wxART_BUTTON)); break;
-                case TC_CW:        ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_cw_xpm", wxART_BUTTON)); break;
-                case TC_CCW:       ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_ccw_xpm", wxART_BUTTON)); break;
+                case TC_TIME:      ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_time_xpm")); break;
+                case TC_LEFT:      ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_left_xpm")); break;
+                case TC_RIGHT:     ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_right_xpm")); break;
+                case TC_UP:        ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_up_xpm")); break;
+                case TC_DOWN:      ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_down_xpm")); break;
+                case TC_RADIALOUT: ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_radialout_xpm")); break;
+                case TC_RADIALIN:  ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_radialin_xpm")); break;
+                case TC_CW:        ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_cw_xpm")); break;
+                case TC_CCW:       ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_ccw_xpm")); break;
                 }
             }
         } else {
-            ts->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_cc_na_xpm", wxART_BUTTON));
+            ts->SetBitmap(BitmapCache::GetPanelIcon("xlART_cc_na_xpm"));
         }
     }
 
@@ -916,13 +930,10 @@ void ColorPanel::RefreshPaletteSize() {
         wxString ids = wxString::Format("ID_BITMAPBUTTON_BUTTON_PaletteCC%d", x + 1);
         auto* ccBtn = (wxBitmapButton*)wxWindow::FindWindowByName(ids, this);
         if (ccBtn) {
-            ccBtn->SetSize(wxSize(ccSize, ccSize));
-            ccBtn->SetMinSize(wxSize(ccSize, ccSize));
+            ccBtn->SetSize(FromDIP(wxSize(ccSize, ccSize)));
+            ccBtn->SetMinSize(FromDIP(wxSize(ccSize, ccSize)));
         }
     }
-
-    int swatchWidth = IsLargePalette() ? SWATCH_WIDTH_LARGE : SWATCH_WIDTH_STANDARD;
-    int dropdownWidth = PALETTE_SIZE * swatchWidth + 20;
 
     if (_colourList) {
         _colourList->Dismiss();
@@ -931,17 +942,35 @@ void ColorPanel::RefreshPaletteSize() {
         for (auto it = _loadedPalettes.begin(); it != _loadedPalettes.end(); ++it) {
             _colourList->AppendString(*it);
         }
-        _colourList->SetMinSize(wxSize(dropdownWidth, -1));
-        _colourList->SetSize(wxSize(dropdownWidth, -1));
-        _colourList->SetPopupMinWidth(dropdownWidth);
+        SetColourListMaxWidth();
         _colourList->SetSelection(0);
+        _colourList->GetParent()->Layout();
     }
 
     if (_paletteGridSizer) _paletteGridSizer->Layout();
     Layout();
 }
 
+void ColorPanel::SetColourListMaxWidth() {
+    if (_colourList) {
+        _colourList->SetMaxSize(wxSize(std::max(_colourList->GetDropDownWidth(), _colourList->GetBestSize().GetWidth()), -1));
+    }
+}
+
 // -------- Handlers --------
+
+void ColorPanel::OnSysColourChanged(wxSysColourChangedEvent& event) {
+    event.Skip();
+    if (_reverseColoursButton) _reverseColoursButton->SetBitmap(BitmapCache::GetPanelIcon("xlART_colorpanel_reverse_xpm"));
+    if (_leftShiftColoursButton) _leftShiftColoursButton->SetBitmap(BitmapCache::GetPanelIcon("xlART_colorpanel_left_shift_xpm"));
+    if (_rightShiftColoursButton) _rightShiftColoursButton->SetBitmap(BitmapCache::GetPanelIcon("xlART_colorpanel_right_shift_xpm"));
+    for (int x = 0; x < PALETTE_SIZE; x++) {
+        auto* ccBtn = wxWindow::FindWindowByName(wxString::Format("ID_BITMAPBUTTON_BUTTON_PaletteCC%d", x + 1), this);
+        if (ccBtn) ccBtn->SetBackgroundColour(GetCCButtonBackground());
+    }
+    // sets the pictures of the direction buttons
+    ValidateWindow();
+}
 
 void ColorPanel::OnCheckBox_PaletteClick(wxCommandEvent& /*event*/) {
     FireChangeEvent();
@@ -1006,6 +1035,8 @@ void ColorPanel::OnCheckBox_EnableChromakeyClick(wxCommandEvent& /*event*/) {
 }
 
 void ColorPanel::OnColourChoiceDropDown(wxCommandEvent& /*event*/) {
+    // Set each time, as the display scaling may have changed since the last one
+    if (_colourList) _colourList->SetPopupMinWidth(_colourList->GetDropDownWidth());
     if (_lastShowDir != xLightsFrame::CurrentDir) {
         _lastShowDir = xLightsFrame::CurrentDir;
         LoadAllPalettes();

@@ -924,6 +924,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     _renderEngine->SetOnRenderStatusTimerStart([this]() { RenderStatusTimer.Start(100, false); });
+    _renderEngine->SetOnStorageShort([this](const SequenceData::Storage& storage) {
+        if (_framesIncomplete) {
+            _keepSavedRender = true;
+        }
+        SetStatusTextColor(StorageProblemText(storage), *wxRED);
+    });
     _renderEngine->SetOnRenderJobComplete([this](const std::string& modelName) {
         CallAfter(&xLightsFrame::SetStatusText, wxString("Done Rendering \"" + modelName + "\""), 0);
     });
@@ -4237,6 +4243,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     }
     if (startFrame < 0 || startFrame >= numFrames) {
         return fail("The first frame to export is outside the sequence.");
+    }
+    if (const std::string problem = FramesProblem(); !problem.empty()) {
+        return fail(problem);
     }
     if (frameCount <= 0 || frameCount > numFrames - startFrame) {
         frameCount = numFrames - startFrame;

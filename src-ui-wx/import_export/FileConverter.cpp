@@ -1332,7 +1332,16 @@ void FileConverter::ReadConductorFile(ConvertParameters& params)
 
 void FileConverter::ReadFalconFile(ConvertParameters& params)
 {
-    
+    const bool loads = params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
+                       params.read_mode == ConvertParameters::READ_MODE_IMPORT;
+    auto failed = [&params, loads](const std::string& problem) {
+        if (loads) {
+            params.load_problem = problem;
+        } else {
+            params.PlayerError(wxString::FromUTF8(problem));
+        }
+    };
+
     if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN) {
         params.xLightsFrm->ConversionInit();
     }
@@ -1340,7 +1349,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     FSEQFile *file = FSEQFile::openFSEQFile(params.inp_filename);
     if (!file) {
         spdlog::debug("Unable to load sequence: {}.", (const char*)params.inp_filename.c_str());
-        params.PlayerError(wxString("Unable to load sequence:\n") + params.inp_filename);
+        failed("Unable to load sequence:\n" + params.inp_filename.utf8_string());
         return;
     }
     int numChannels = file->getMaxChannel();
@@ -1368,12 +1377,15 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
 
     int falconPeriods = 0;
     if (numChannels > 0) falconPeriods = file->getNumFrames();
-    if (params.data_layer != nullptr) {
-        params.data_layer->SetNumFrames(falconPeriods);
-        params.data_layer->SetNumChannels(numChannels);
-    }
+    auto setLayerSize = [&]() {
+        if (params.data_layer != nullptr) {
+            params.data_layer->SetNumFrames(falconPeriods);
+            params.data_layer->SetNumChannels(numChannels);
+        }
+    };
 
     if (params.read_mode == ConvertParameters::READ_MODE_HEADER_ONLY) {
+        setLayerSize();
         delete file;
         return;
     }
@@ -1381,16 +1393,33 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     // Channel and frame counts come straight from the file header. A damaged
     // header can claim more channel data than the machine has memory; loading
     // it exhausted memory part way through and the next allocation anywhere
-    // threw std::bad_alloc out of the main loop.
+    // threw std::bad_alloc out of the main loop. Frames that go to temporary files
+    // can be more than the memory; the disk is what limits those.
     const uint64_t neededBytes = (uint64_t)std::max(numChannels, 0) * (uint64_t)std::max(falconPeriods, 0);
     const uint64_t physicalMB = GetPhysicalMemorySizeMB();
-    if (numChannels < 0 || falconPeriods < 0 || (physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
+    const bool inFiles = loads && SequenceData::KeptInFiles(neededBytes);
+    if (numChannels < 0 || falconPeriods < 0 || (!inFiles && physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
         spdlog::error("FSEQ file {} claims {} channels x {} frames which is more than this machine can load - the file is probably corrupt.",
                       (const char*)params.inp_filename.c_str(), numChannels, falconPeriods);
-        params.PlayerError(wxString("Unable to load sequence data, the file appears to be corrupt:\n") + params.inp_filename);
+        failed("Unable to load sequence data, the file appears to be corrupt:\n" + params.inp_filename.utf8_string());
         delete file;
         return;
     }
+    if (inFiles) {
+        params.seq_data.init(0, 0, seqStepTime); // its files give their space back first
+        const auto storage = SequenceData::StorageToLoad(neededBytes);
+        if (!storage.Enough()) {
+            // Without the frame data there is nothing to lose: the caller sizes seq_data itself.
+            if (!params.skip_frame_data) {
+                spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
+                params.storage_short = true;
+                failed("Not enough free disk space to load " + wxFileName(params.inp_filename).GetFullName().utf8_string() + ". " + storage.Text() + " Free up space, then try again.");
+            }
+            delete file;
+            return;
+        }
+    }
+    setLayerSize();
 
     std::vector<std::pair<uint32_t, uint32_t>> rng;
     rng.push_back(std::pair<uint32_t, uint32_t>(0, numChannels));
@@ -1398,8 +1427,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         file->setReadPattern(FSEQFile::ReadPattern::Bulk);
         file->prepareRead(rng);
     }
-    if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
-        params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
+    if (loads) {
         params.seq_data.init(numChannels, falconPeriods, seqStepTime);
     }
     if (params.skip_frame_data) {
@@ -1422,9 +1450,9 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             // the rest of the app is not left without memory.
             spdlog::error("FSEQ file {} could not be read past frame {} of {}; discarding its data.",
                           (const char*)params.inp_filename.c_str(), periodsRead, falconPeriods);
-            if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
-                params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
+            if (loads) {
                 params.seq_data.init(0, 0, seqStepTime);
+                params.load_problem = "Unable to load sequence data, the file could not be read to its end:\n" + params.inp_filename.utf8_string();
             }
             break;
         }

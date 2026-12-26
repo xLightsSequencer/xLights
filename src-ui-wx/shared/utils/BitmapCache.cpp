@@ -10,10 +10,12 @@
 //  Created by Daniel Kulp on 4/6/15.
 //  Copyright (c) 2015 Daniel Kulp. All rights reserved.
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <array>
 #include <wx/mstream.h>
+#include <wx/settings.h>
 #ifdef __WXOSX__
 #include <wx/osx/core/private.h>
 #endif
@@ -156,8 +158,34 @@ public:
                                               const wxSize& size) override;
 };
 
+static xlArtProvider* artProvider = nullptr;
+static bool artIsDark = false;
+
 void BitmapCache::SetupArtProvider() {
-    wxArtProvider::Push(new xlArtProvider());
+    artProvider = new xlArtProvider();
+    wxArtProvider::Push(artProvider);
+    artIsDark = wxSystemSettings::GetAppearance().IsDark();
+}
+
+wxBitmapBundle BitmapCache::GetPanelIcon(const wxString& id) {
+    bool const dark = wxSystemSettings::GetAppearance().IsDark();
+    if (dark != artIsDark && artProvider != nullptr) {
+        artIsDark = dark;
+        // wxArtProvider keeps every picture it has handed out. Taking the provider
+        // out and putting it back empties that store.
+        if (wxArtProvider::Remove(artProvider)) {
+            wxArtProvider::Push(artProvider);
+        }
+    }
+    return wxArtProvider::GetBitmapBundle(id, wxART_BUTTON);
+}
+
+// The default quality drops or doubles single rows and columns of pixels, which
+// only looks right when enlarging by a whole number.
+static void RescaleIcon(wxImage& image, const wxSize& size) {
+    bool const wholeNumber = size.GetWidth() >= image.GetWidth() && size.GetHeight() >= image.GetHeight() &&
+                             size.GetWidth() % image.GetWidth() == 0 && size.GetHeight() % image.GetHeight() == 0;
+    image.Rescale(size.GetWidth(), size.GetHeight(), wholeNumber ? wxIMAGE_QUALITY_NORMAL : wxIMAGE_QUALITY_HIGH);
 }
 
 
@@ -197,7 +225,7 @@ public:
                     image.InitAlpha();
                 }
                 if (image.GetHeight() != size) {
-                    image.Rescale(bsize.GetWidth(),  bsize.GetHeight());
+                    RescaleIcon(image, bsize);
                 }
                 lastBitmap = wxBitmap(image);
             } else {
@@ -213,7 +241,7 @@ public:
                         if (image.HasMask() && !image.HasAlpha()) {
                             image.InitAlpha();
                         }
-                        image.Rescale(bsize.GetWidth(),  bsize.GetHeight());
+                        RescaleIcon(image, bsize);
                         lastBitmap = wxBitmap(image);
                         break;
                     }
@@ -268,7 +296,10 @@ wxBitmap xlNamedBitmapBundleImpl::GetBitmap(const wxSize& size) {
     // don't have an exact match size, but idx is pointing to the next largest so we'll
     // rescale that one down
     wxImage i = bitmaps[idx].ConvertToImage();
-    i.Rescale(newSize.GetX(), newSize.GetY());
+    if (i.HasMask() && !i.HasAlpha()) {
+        i.InitAlpha();
+    }
+    RescaleIcon(i, newSize);
     lastBitmap = wxBitmap(i);
     if (idx == (int)(bitmaps.size() - 1) && newSize.GetY() > bitmaps[idx].GetHeight()) {
         // this is bigger than the last one in the list, we'll keep it
@@ -301,6 +332,56 @@ static wxBitmapBundle CreateBitmapBundleFromXPMs(int defSize, const wxString &id
         }
     }
     return wxBitmapBundle::FromImpl(new xlNamedBitmapBundleImpl(id, sz, bitmaps));
+}
+
+enum class IconArt {
+    Lines,   // dark lines, drawn light grey in dark mode
+    Coloured // a coloured shape, which keeps its colour; its grey shadow goes
+};
+
+// The small panel icons are dark drawings on a white or grey box. In dark mode the
+// box becomes transparent; in light mode the pictures stay as they are.
+static void ConvertIconForDarkMode(wxImage& image, IconArt art, int box) {
+    if (image.HasMask() && !image.HasAlpha()) {
+        image.InitAlpha();
+    }
+    if (!image.HasAlpha()) {
+        image.SetAlpha();
+        std::fill_n(image.GetAlpha(), image.GetWidth() * image.GetHeight(), wxIMAGE_ALPHA_OPAQUE);
+    }
+    unsigned char* rgb = image.GetData();
+    unsigned char* alpha = image.GetAlpha();
+    for (int n = image.GetWidth() * image.GetHeight(); n > 0; --n, rgb += 3, ++alpha) {
+        int const darkest = std::min({ rgb[0], rgb[1], rgb[2] });
+        double cover = std::clamp(2.0 * (box - darkest) / box, 0.0, 1.0);
+        if (art == IconArt::Coloured) {
+            if (rgb[0] == rgb[1] && rgb[1] == rgb[2]) {
+                cover = 0.0;
+            }
+            // take the box colour out of the soft edge
+            for (int c = 0; c < 3 && cover > 0.0; ++c) {
+                rgb[c] = (unsigned char)std::clamp((rgb[c] - (1.0 - cover) * box) / cover, 0.0, 255.0);
+            }
+        } else {
+            std::fill_n(rgb, 3, 224);
+        }
+        *alpha = (unsigned char)(*alpha * cover);
+    }
+}
+
+static wxBitmapBundle CreatePanelIconBundle(int defSize, const wxString& id, std::vector<const char**> data,
+                                            IconArt art = IconArt::Lines, int box = 255) {
+    if (!wxSystemSettings::GetAppearance().IsDark()) {
+        return CreateBitmapBundleFromXPMs(defSize, id, data);
+    }
+    wxVector<wxBitmap> bitmaps;
+    for (auto d : data) {
+        wxImage image(d);
+        ConvertIconForDarkMode(image, art, box);
+        bitmaps.push_back(wxBitmap(image));
+    }
+    wxSize const size = defSize == -1 ? bitmaps[0].GetSize() : wxSize(defSize, defSize);
+    return wxBitmapBundle::FromImpl(new xlNamedBitmapBundleImpl(id.ToStdString(), size, bitmaps));
 }
 
 static wxBitmapBundle CreateBitmapBundleFromPNGs(const wxString &id,
@@ -483,79 +564,80 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
     } else if (wxART_FILE_SAVE_AS == id) {
         return CreateBitmapBundleFromXPMs(sz, id, {save_as_16_xpm, save_as_24_xpm, save_as_32_xpm, save_as_48_xpm, save_as_64_xpm});
     } else if ("xlART_PADLOCK_OPEN" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {padlock_open_14, padlock_open_28});
+        return CreatePanelIconBundle(sz, id, {padlock_open_14, padlock_open_28});
     } else if ("xlART_PADLOCK_CLOSED" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {padlock_close_14, padlock_close_28});
+        return CreatePanelIconBundle(sz, id, {padlock_close_14, padlock_close_28});
     } else if ("xlART_ARCH_ICON" == id || "xlART_Arches_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {arch_icon_16_xpm, arch_icon_16_xpm, arch_icon_64_xpm, arch_icon_64_xpm, arch_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {arch_icon_16_xpm, arch_icon_64_xpm, arch_icon_64_xpm, arch_icon_64_xpm, arch_icon_64_xpm});
     } else if ("xlART_CANE_ICON" == id || "xlART_Candy Canes_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {cane_icon_16_xpm, cane_icon_16_xpm, cane_icon_64_xpm, cane_icon_64_xpm, cane_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {cane_icon_16_xpm, cane_icon_64_xpm, cane_icon_64_xpm, cane_icon_64_xpm, cane_icon_64_xpm});
     } else if ("xlART_CIRCLE_ICON" == id || "xlART_Circle_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {circle_icon_16_xpm, circle_icon_16_xpm, circle_icon_64_xpm, circle_icon_64_xpm, circle_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {circle_icon_16_xpm, circle_icon_64_xpm, circle_icon_64_xpm, circle_icon_64_xpm, circle_icon_64_xpm});
     } else if ("xlART_CHANNELBLOCK_ICON" == id || "xlART_Channel Block_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {channelblock_icon_16_xpm, channelblock_icon_16_xpm, channelblock_icon_64_xpm, channelblock_icon_64_xpm, channelblock_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {channelblock_icon_16_xpm, channelblock_icon_64_xpm, channelblock_icon_64_xpm, channelblock_icon_64_xpm, channelblock_icon_64_xpm});
     } else if ("xlART_CUBE_ICON" == id || "xlART_Cube_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {cube_icon_16_xpm, cube_icon_16_xpm, cube_icon_64_xpm, cube_icon_64_xpm, cube_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {cube_icon_16_xpm, cube_icon_64_xpm, cube_icon_64_xpm, cube_icon_64_xpm, cube_icon_64_xpm});
     } else if ("xlART_CUSTOM_ICON" == id || "xlART_Custom_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {custom_icon_16_xpm, custom_icon_16_xpm, custom_icon_64_xpm, custom_icon_64_xpm, custom_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {custom_icon_16_xpm, custom_icon_64_xpm, custom_icon_64_xpm, custom_icon_64_xpm, custom_icon_64_xpm});
     } else if ("xlART_DMX_ICON" == id || "xlART_DMXFloodlight_ICON" == id || "xlART_DMXMovingHead_ICON" == id || "xlART_DMXMovingHeadAdv_ICON" == id || "xlART_DMXSkull_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {dmx_icon_16_xpm, dmx_icon_16_xpm, dmx_icon_64_xpm, dmx_icon_64_xpm, dmx_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {dmx_icon_16_xpm, dmx_icon_64_xpm, dmx_icon_64_xpm, dmx_icon_64_xpm, dmx_icon_64_xpm});
     } else if ("xlART_ICICLE_ICON" == id || "xlART_Icicles_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {icicle_icon_16_xpm, icicle_icon_16_xpm, icicle_icon_64_xpm, icicle_icon_64_xpm, icicle_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {icicle_icon_16_xpm, icicle_icon_64_xpm, icicle_icon_64_xpm, icicle_icon_64_xpm, icicle_icon_64_xpm});
     } else if ("xlART_LINE_ICON" == id || "xlART_Single Line_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {line_icon_16_xpm, line_icon_16_xpm, line_icon_64_xpm, line_icon_64_xpm, line_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {line_icon_16_xpm, line_icon_64_xpm, line_icon_64_xpm, line_icon_64_xpm, line_icon_64_xpm});
     } else if ("xlART_MATRIX_ICON" == id || "xlART_Matrix_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {matrix_icon_16_xpm, matrix_icon_16_xpm, matrix_icon_64_xpm, matrix_icon_64_xpm, matrix_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {matrix_icon_16_xpm, matrix_icon_64_xpm, matrix_icon_64_xpm, matrix_icon_64_xpm, matrix_icon_64_xpm});
     } else if ("xlART_POLY_ICON" == id || "xlART_Poly Line_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {poly_icon_16_xpm, poly_icon_16_xpm, poly_icon_64_xpm, poly_icon_64_xpm, poly_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {poly_icon_16_xpm, poly_icon_64_xpm, poly_icon_64_xpm, poly_icon_64_xpm, poly_icon_64_xpm});
     } else if ("xlART_SPHERE_ICON" == id || "xlART_Sphere_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {sphere_icon_16_xpm, sphere_icon_16_xpm, sphere_icon_64_xpm, sphere_icon_64_xpm, sphere_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {sphere_icon_16_xpm, sphere_icon_64_xpm, sphere_icon_64_xpm, sphere_icon_64_xpm, sphere_icon_64_xpm});
     } else if ("xlART_SPINNER_ICON" == id || "xlART_Spinner_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {spinner_icon_16_xpm, spinner_icon_16_xpm, spinner_icon_64_xpm, spinner_icon_64_xpm, spinner_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {spinner_icon_16_xpm, spinner_icon_64_xpm, spinner_icon_64_xpm, spinner_icon_64_xpm, spinner_icon_64_xpm});
     } else if ("xlART_STAR_ICON" == id || "xlART_Star_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {star_icon_16_xpm, star_icon_16_xpm, star_icon_64_xpm, star_icon_64_xpm, star_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {star_icon_16_xpm, star_icon_64_xpm, star_icon_64_xpm, star_icon_64_xpm, star_icon_64_xpm});
     } else if ("xlART_TREE_ICON" == id || "xlART_Tree_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {tree_icon_16_xpm, tree_icon_16_xpm, tree_icon_64_xpm, tree_icon_64_xpm, tree_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {tree_icon_16_xpm, tree_icon_64_xpm, tree_icon_64_xpm, tree_icon_64_xpm, tree_icon_64_xpm});
     } else if ("xlART_SUBMODEL_ICON" == id) {
         return CreateBitmapBundleFromXPMs(sz, id, {submarine_16, submarine_32, submarine_32, submarine_32, submarine_32});
     } else if ("xlART_WINDOW_ICON" == id || "xlART_Window Frame_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {window_icon_16_xpm, window_icon_16_xpm, window_icon_64_xpm, window_icon_64_xpm, window_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {window_icon_16_xpm, window_icon_64_xpm, window_icon_64_xpm, window_icon_64_xpm, window_icon_64_xpm});
     } else if ("xlART_WREATH_ICON" == id || "xlART_Wreath_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {wreath_icon_16_xpm, wreath_icon_16_xpm, wreath_icon_64_xpm, wreath_icon_64_xpm, wreath_icon_64_xpm});
+        return CreateBitmapBundleFromXPMs(sz, id, {wreath_icon_16_xpm, wreath_icon_64_xpm, wreath_icon_64_xpm, wreath_icon_64_xpm, wreath_icon_64_xpm});
     } else if ("xlART_IMAGE_ICON" == id || "xlART_Image_ICON" == id) {
         return CreateBitmapBundleFromXPMs(sz, id, {image_xpm, image_xpm, image_xpm, image_xpm, image_xpm});
     } else if ("xlART_LABEL_ICON" == id || "xlART_Label_ICON" == id) {
         return CreateBitmapBundleFromXPMs(sz, id, {label_model_xpm, label_model_xpm, label_model_xpm, label_model_xpm, label_model_xpm});
     } else if ("xlART_DICE_ICON" == id) {
-        return CreateBitmapBundleFromXPMs(sz, id, {dice_24, dice_24, dice_32, dice_48, dice_64});
+        return CreatePanelIconBundle(sz, id, {dice_24, dice_24, dice_32, dice_48, dice_64});
     } else if ("xlART_cc_time_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_time_xpm", {cc_time_xpm, cc_time_xpm});
+        return CreatePanelIconBundle(sz, "cc_time_xpm", {cc_time_xpm, cc_time_xpm});
     } else if ("xlART_cc_timelocked_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_timelocked_xpm", {cc_timelocked_xpm, cc_timelocked_xpm});
+        // The grey (0x88) around the clock is a little darker than this box, so it stays, but dim.
+        return CreatePanelIconBundle(sz, "cc_timelocked_xpm", {cc_timelocked_xpm, cc_timelocked_xpm}, IconArt::Lines, 0x99);
     } else if ("xlART_cc_left_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_left_xpm", {cc_left_xpm, cc_left_xpm});
+        return CreatePanelIconBundle(sz, "cc_left_xpm", {cc_left_xpm, cc_left_xpm});
     } else if ("xlART_cc_right_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_right_xpm", {cc_right_xpm, cc_right_xpm});
+        return CreatePanelIconBundle(sz, "cc_right_xpm", {cc_right_xpm, cc_right_xpm});
     } else if ("xlART_cc_up_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_up_xpm", {cc_up_xpm, cc_up_xpm});
+        return CreatePanelIconBundle(sz, "cc_up_xpm", {cc_up_xpm, cc_up_xpm});
     } else if ("xlART_cc_down_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_down_xpm", {cc_down_xpm, cc_down_xpm});
+        return CreatePanelIconBundle(sz, "cc_down_xpm", {cc_down_xpm, cc_down_xpm});
     } else if ("xlART_cc_na_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_na_xpm", {cc_na_xpm, cc_na_xpm});
+        return CreatePanelIconBundle(sz, "cc_na_xpm", {cc_na_xpm, cc_na_xpm});
     } else if ("xlART_cc_ccw_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_ccw_xpm", {cc_ccw_xpm, cc_ccw_xpm});
+        return CreatePanelIconBundle(sz, "cc_ccw_xpm", {cc_ccw_xpm, cc_ccw_xpm});
     } else if ("xlART_cc_cw_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_cw_xpm", {cc_cw_xpm, cc_cw_xpm});
+        return CreatePanelIconBundle(sz, "cc_cw_xpm", {cc_cw_xpm, cc_cw_xpm});
     } else if ("xlART_cc_radialin_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_radialin_xpm", {cc_radialin_xpm, cc_radialin_xpm});
+        return CreatePanelIconBundle(sz, "cc_radialin_xpm", {cc_radialin_xpm, cc_radialin_xpm});
     } else if ("xlART_cc_radialout_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "cc_radialout_xpm", {cc_radialout_xpm, cc_radialout_xpm});
+        return CreatePanelIconBundle(sz, "cc_radialout_xpm", {cc_radialout_xpm, cc_radialout_xpm});
     } else if ("xlART_colorpanel_reverse_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "colorpanel_switch_xpm", {reverse_xpm, reverse_xpm});
+        return CreatePanelIconBundle(sz, "colorpanel_switch_xpm", {reverse_xpm, reverse_xpm}, IconArt::Lines, 0xC6);
     } else if ("xlART_colorpanel_left_shift_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "colorpanel_left_shift_xpm", { left_shift_xpm, left_shift_xpm });
+        return CreatePanelIconBundle(sz, "colorpanel_left_shift_xpm", { left_shift_xpm, left_shift_xpm }, IconArt::Lines, 0xC6);
     } else if ("xlART_colorpanel_right_shift_xpm" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "colorpanel_right_shift_xpm", { right_shift_xpm, right_shift_xpm });
+        return CreatePanelIconBundle(sz, "colorpanel_right_shift_xpm", { right_shift_xpm, right_shift_xpm }, IconArt::Lines, 0xC6);
     //} else if ("xlART_colorpanel_delete_xpm" == id) {
       //  return CreateBitmapBundleFromXPMs(sz, "colorpanel_delete_xpm", {delete_xpm, delete_xpm});
     } else if ("xlART_colorpanel_menu_xpm" == id) {
@@ -565,7 +647,7 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
     } else if ("xlART_valuecurve_selected" == id) {
         return CreateBitmapBundleFromXPMs(sz, "valuecurve_selected_xpm", {valuecurveselected_24, valuecurveselected_24});
     } else if ("xlART_valuecurve_notselected" == id) {
-        return CreateBitmapBundleFromXPMs(sz, "valuecurve_notselected_xpm", {valuecurvenotselected_24, valuecurvenotselected_24});
+        return CreatePanelIconBundle(sz, "valuecurve_notselected_xpm", {valuecurvenotselected_24, valuecurvenotselected_24}, IconArt::Coloured);
     } else if ("xlART_musical_seq" == id) {
         return CreateBitmapBundleFromPNGs(id, musical_seq_png, sizeof(musical_seq_png));
     } else if ("xlART_musical_seq_pressed" == id) {
@@ -731,8 +813,16 @@ wxBitmapBundle BitmapCache::GetLockIcon(bool locked) {
     static wxBitmapBundle lockedIcon =  wxOSXCreateSystemBitmapBundle("lock", wxSize(14, 14));
     static wxBitmapBundle unlockedIcon =  wxOSXCreateSystemBitmapBundle("lock.open", wxSize(14, 14));
 #else
-    static wxBitmapBundle lockedIcon = CreateBitmapBundleFromXPMs(14, "Locked", {padlock_close_14, padlock_close_28});
-    static wxBitmapBundle unlockedIcon = CreateBitmapBundleFromXPMs(14, "Unlocked", {padlock_open_14, padlock_open_28});
+    // one pair for each mode, as the mode can change while xLights runs
+    static wxBitmapBundle lockedIcons[2];
+    static wxBitmapBundle unlockedIcons[2];
+    int const mode = wxSystemSettings::GetAppearance().IsDark() ? 1 : 0;
+    wxBitmapBundle& lockedIcon = lockedIcons[mode];
+    wxBitmapBundle& unlockedIcon = unlockedIcons[mode];
+    if (!lockedIcon.IsOk()) {
+        lockedIcon = CreatePanelIconBundle(14, "Locked", {padlock_close_14, padlock_close_28});
+        unlockedIcon = CreatePanelIconBundle(14, "Unlocked", {padlock_open_14, padlock_open_28});
+    }
 #endif
     return locked ? lockedIcon : unlockedIcon;
 }

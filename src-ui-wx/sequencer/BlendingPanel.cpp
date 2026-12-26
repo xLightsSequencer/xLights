@@ -235,7 +235,7 @@ wxWindow* BlendingPanel::BuildLayerMethodRow(wxWindow* parentWin, wxSizer* sizer
     _layerMethodChoice->Bind(wxEVT_CHOICE, &BlendingPanel::OnLayerMethodSelect, this);
 
     _aboutLayersButton = new wxButton(parentWin, wxNewId(), "?",
-                                       wxDefaultPosition, wxSize(25, 23), 0,
+                                       wxDefaultPosition, parentWin->FromDIP(wxSize(25, 23)), 0,
                                        wxDefaultValidator, _T("IDD_BUTTON_ABOUT_LAYERS"));
     _aboutLayersButton->SetToolTip("About Layer Blending Types");
     row->Add(_aboutLayersButton, 0, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 2);
@@ -268,7 +268,7 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
         typeChoice->Append(t);
     }
     typeChoice->SetStringSelection("Fade");
-    row->Add(typeChoice, 1, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    row->Add(typeChoice, 2, wxALL | wxALIGN_CENTER_VERTICAL, 2); // 2:1, as equal shares make the time box as wide as this
     typeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) { ValidateWindow(); e.Skip(); });
 
     // "Time (s)" label
@@ -283,7 +283,7 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
     // fall back to 0 on Windows. The RepairEmbeddedKey parser handles the
     // historic missing-comma corruption case defensively instead.
     auto* fadeCombo = new BulkEditComboBox(parentWin, wxNewId(), wxString("0.00"),
-                                            wxDefaultPosition, wxSize(100, -1),
+                                            wxDefaultPosition, parentWin->FromDIP(wxSize(100, -1)),
                                             0, nullptr, wxCB_SORT,
                                             wxDefaultValidator, comboName);
     for (const auto& v : { "0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00" }) {
@@ -292,6 +292,8 @@ wxWindow* BlendingPanel::BuildTransitionHeader(wxWindow* parentWin, wxSizer* siz
     }
     fadeCombo->SetValue("0.00");
     fadeCombo->SetBESliderType(BE_FLOAT2);
+    // lets the row shrink before a narrow panel gets a scroll bar
+    fadeCombo->SetMinSize(parentWin->FromDIP(wxSize(70, -1)));
     row->Add(fadeCombo, 1, wxALL | wxALIGN_CENTER_VERTICAL, 2);
     // Bind directly and explicitly start the save timer via FireChangeEvent.
     // AddListeners' Connect(id, wxEVT_TEXT) on the panel is supposed to

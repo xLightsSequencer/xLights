@@ -9288,6 +9288,11 @@ private struct StartChannelEditorSheet: View {
         if let v = Int(s) {
             mode = .noneFmt
             channel = v
+        } else if let i = s.lastIndex(of: ":") {
+            // Old form of "from the end of a model": no prefix, or "<".
+            mode = .fromModel
+            pickedModel = String(s[..<i].drop(while: { $0 == "<" }))
+            channel     = Int(s[s.index(after: i)...]) ?? 1
         }
     }
 }

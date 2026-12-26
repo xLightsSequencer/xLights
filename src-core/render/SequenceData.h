@@ -126,7 +126,8 @@ public:
     // 0 = no limit. Caps every block init() gets, to reach its allocation-failure path.
     static void SetBlockSizeLimitForTesting(size_t limit);
     static void SetFileBackedForTesting(bool force);
-    // Free storage init() is told there is, checked on every platform; -1 = ask the system.
+    // Free storage init() and StorageToWrite() are told there is, checked on every platform;
+    // -1 = ask the system.
     static void SetFreeStorageForTesting(int64_t bytes);
     // How many temporary files ZeroFileBackedBlocks and file-backed init() may open /
     // map before the next one fails; -1 = never.
@@ -151,6 +152,28 @@ public:
     static std::atomic<uint64_t> directWrites;
     // How many of those writes succeed before the rest fail; -1 = never fail.
     static void FailDirectWritesForTesting(int writesBeforeFailure);
+    // Free storage a render of some frames needs, and what there is.
+    struct Storage {
+        uint64_t needed = 0;
+        uint64_t available = 0;
+        [[nodiscard]] bool Enough() const { return available >= needed; }
+        // "It needs 38.2 GB and 20.1 GB is free."
+        [[nodiscard]] std::string Text() const;
+    };
+    // Whether StorageToWrite can ever say no: not for frames in memory, nor on iPad.
+    [[nodiscard]] bool NeedsStorageToWrite() const;
+    // For writing every channel of frames startFrame to endFrame. Needs nothing when the
+    // frames are in memory. Frames whose temporary files already have their space need
+    // none again, also when a render swaps those files for new ones, as the old ones give
+    // theirs back; the whole sequence still needs the room a render takes besides.
+    // wait: allow a second for the space of files just closed to come back; no wait when none were.
+    // promisedFrames: frames outside that range that renders already started will write too.
+    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame, bool wait = false, unsigned int promisedFrames = 0) const;
+    // Whether init() would keep this many bytes of frames in temporary files. Never on iPad,
+    // where init() does its own storage check.
+    [[nodiscard]] static bool KeptInFiles(uint64_t bytes);
+    // As StorageToWrite, for filling frames that init() has yet to make. Waits the same way.
+    [[nodiscard]] static Storage StorageToLoad(uint64_t bytes);
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }

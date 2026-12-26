@@ -226,12 +226,12 @@ wxWindow* ShapePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer, c
 
         auto* rowSizer = new wxBoxSizer(wxHORIZONTAL);
         _charSpin = new BulkEditSpinCtrl(parentWin, wxNewId(), "127876",
-                                          wxDefaultPosition, wxSize(65, -1),
+                                          wxDefaultPosition, FromDIP(wxSize(65, -1)),
                                           wxSP_ARROW_KEYS, 32, 0x10FFFF, 127876,
                                           "ID_SPINCTRL_Shape_Char");
         rowSizer->Add(_charSpin, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
 
-        _emojiDisplay = new wxStaticText(parentWin, wxID_ANY, " ", wxDefaultPosition, wxSize(30, -1));
+        _emojiDisplay = new wxStaticText(parentWin, wxID_ANY, " ", wxDefaultPosition, FromDIP(wxSize(30, -1)));
         wxFont ef(20, wxFONTFAMILY_SWISS, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL, false, NATIVE_EMOJI_FONT);
         _emojiDisplay->SetFont(ef);
         rowSizer->Add(_emojiDisplay, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
@@ -326,7 +326,10 @@ void ShapePanel::ValidateWindow() {
             if (face == WIN_NATIVE_EMOJI_FONT || face == OSX_NATIVE_EMOJI_FONT || face == LINUX_NATIVE_EMOJI_FONT) {
                 f.SetFaceName(NATIVE_EMOJI_FONT);
             }
-            f.SetPixelSize(wxSize(20, 20));
+            f.SetPixelSize(FromDIP(wxSize(20, 20)));
+#ifdef __WXMSW__
+            f.SetPointSize(15); // 20 pixels at 100%; wx scales points for the window, but not pixels
+#endif
             _emojiDisplay->SetFont(f);
             wxString label = wxString(wxUniChar(_charSpin->GetValue()));
             if (_skinToneChoice && _skinToneChoice->GetSelection() > 0) {
