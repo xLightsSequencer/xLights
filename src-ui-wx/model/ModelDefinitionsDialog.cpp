@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "ModelDefinitionsDialog.h"
+#include "ModelEditorLayout.h"
 #include "ModelFacesPanel.h"
 #include "ModelStatesPanel.h"
 #include "SubModelsPanel.h"
@@ -20,6 +21,7 @@
 #include <wx/sizer.h>
 #include <wx/splitter.h>
 #include <wx/msgdlg.h>
+#include <algorithm>
 #include "shared/utils/wxUtilities.h"
 
 BEGIN_EVENT_TABLE(ModelDefinitionsDialog, wxDialog)
@@ -43,9 +45,7 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
       _outputManager(outputManager),
       _model(model)
 {
-    auto* outerSizer = new wxFlexGridSizer(2, 1, 0, 0);
-    outerSizer->AddGrowableCol(0);
-    outerSizer->AddGrowableRow(0);
+    auto* outerSizer = new wxBoxSizer(wxVERTICAL);
 
     auto* splitter = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                           wxSP_3D | wxSP_LIVE_UPDATE);
@@ -69,7 +69,7 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     previewSizer->AddGrowableRow(0);
 
     _modelPreview = new ModelPreview(previewPanel);
-    _modelPreview->SetMinSize(wxSize(150, 150));
+    _modelPreview->SetMinSize(FromDIP(wxSize(150, 150)));
     _modelPreview->SetSupportsPencil(true);
     previewSizer->Add(_modelPreview, 1, wxALL | wxEXPAND, 0);
     previewPanel->SetSizer(previewSizer);
@@ -77,20 +77,15 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     splitter->SplitVertically(_notebook, previewPanel);
     outerSizer->Add(splitter, 1, wxALL | wxEXPAND, 0);
 
-    auto* btnSizer = new wxStdDialogButtonSizer();
-    btnSizer->AddButton(new wxButton(this, wxID_OK));
-    btnSizer->AddButton(new wxButton(this, wxID_CANCEL));
-    btnSizer->Realize();
-
-    auto* btnRow = new wxBoxSizer(wxHORIZONTAL);
-    btnRow->AddStretchSpacer(1);
-    btnRow->Add(btnSizer, 0, wxALL, 5);
-    btnRow->AddStretchSpacer(1);
-    outerSizer->Add(btnRow, 0, wxALL | wxEXPAND, 0);
+    outerSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALL | wxEXPAND, FromDIP(10));
 
     SetSizer(outerSizer);
     outerSizer->Fit(this);
     outerSizer->SetSizeHints(this);
+    // The pages want more room than a small screen has; there the pages are cut, not the buttons.
+    wxSize minSize = GetMinSize();
+    minSize.DecTo(FromDIP(wxSize(760, 500)));
+    SetMinSize(minSize);
     Center();
 
     // Wire shared preview and dirty-state callbacks to all panels
@@ -133,7 +128,6 @@ ModelDefinitionsDialog::ModelDefinitionsDialog(wxWindow* parent, OutputManager* 
     }
 
     SetEscapeId(wxID_CANCEL);
-    EnableCloseButton(false);
 
     _oldOutputToLights = _outputManager->IsOutputting();
     if (_oldOutputToLights) {
@@ -163,18 +157,21 @@ ModelDefinitionsDialog::~ModelDefinitionsDialog()
 
 void ModelDefinitionsDialog::OnInit(wxInitDialogEvent& event)
 {
-    SetSize(1200, 800);
-    wxPoint loc;
+    SetSize(FromDIP(wxSize(1200, 800)));
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsSubModelDialogPosition", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 400) sz.SetWidth(400);
-        if (sz.GetHeight() < 300) sz.SetHeight(300);
+        sz.IncTo(GetMinSize());
         SetPosition(loc);
         SetSize(sz);
     }
+    ModelEditorLayout::LimitToScreen(this);
     EnsureWindowHeaderIsOnScreen(this);
     Layout();
+    // Room for the row buttons of the SubModels page and the tools of the States page.
+    auto* splitter = static_cast<wxSplitterWindow*>(_notebook->GetParent());
+    splitter->SetSashPosition(std::min(FromDIP(760), splitter->GetClientSize().x - FromDIP(150)));
 }
 
 void ModelDefinitionsDialog::NotifyDirty()
@@ -250,10 +247,13 @@ void ModelDefinitionsDialog::OnOK(wxCommandEvent&)
 
 void ModelDefinitionsDialog::ConfirmClose()
 {
-    if (_isDirty &&
-        wxMessageBox("Are you sure you want to close?",
-                     "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO) {
-        return;
+    if (_isDirty) {
+        wxMessageDialog prompt(this, _("Your changes to the faces, states and submodels will be lost."),
+                               _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
+        prompt.SetOKCancelLabels(_("Discard"), _("Keep Editing"));
+        if (prompt.ShowModal() != wxID_OK) {
+            return;
+        }
     }
     EndModal(wxID_CANCEL);
 }

@@ -11,8 +11,6 @@
  **************************************************************/
 
 #include <pugixml.hpp>
-//(*Headers(NodeSelectGrid)
-#include <wx/bmpbuttn.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/dialog.h>
@@ -20,8 +18,8 @@
 #include <wx/grid.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
+#include <wx/stattext.h>
 #include <wx/textctrl.h>
-//*)
 
 #include <wx/timer.h>
 #include <wx/wx.h>
@@ -52,10 +50,8 @@ class NodeSelectGrid: public wxDialog
 
 		virtual ~NodeSelectGrid();
 
-		//(*Declarations(NodeSelectGrid)
 		DrawGrid* GridNodes;
 		ImageFilePickerCtrl* FilePickerCtrl1;
-		wxBitmapButton* BitmapButton1;
 		wxButton* ButtonInvertSelect;
 		wxButton* ButtonLoadModel;
 		wxButton* ButtonNodeSelectCancel;
@@ -66,9 +62,11 @@ class NodeSelectGrid: public wxDialog
 		wxButton* ButtonZoomPlus;
 		wxCheckBox* CheckBox_OrderedSelection;
 		wxCheckBox* CheckBox_OutputToLights;
+		wxCheckBox* CheckBox_ShowImage;
 		wxSlider* SliderImgBrightness;
+		wxStaticText* StaticText_Help;
+		wxStaticText* StaticText_NothingSelected;
 		wxTextCtrl* TextCtrl_Nodes;
-		//*)
 
         static const long NODESELECT_CUT;
         static const long NODESELECT_COPY;
@@ -80,23 +78,6 @@ class NodeSelectGrid: public wxDialog
 
 	protected:
 
-		//(*Identifiers(NodeSelectGrid)
-		static const long ID_CHECKBOX1;
-		static const long ID_BUTTON_SELECT_ALL;
-		static const long ID_BUTTON_SELECT_NONE;
-		static const long ID_BUTTON_INVERT_SELECT;
-		static const long ID_BUTTON_LOAD_MODEL;
-		static const long ID_BUTTON_ZOOM_PLUS;
-		static const long ID_BUTTON_ZOOM_MINUS;
-		static const long ID_FILEPICKERCTRL1;
-		static const long ID_SLIDER_IMG_BRIGHTNESS;
-		static const long ID_BITMAPBUTTON1;
-		static const long ID_CHECKBOX2;
-		static const long ID_BUTTON_NODE_SELECT_OK;
-		static const long ID_BUTTON_NODE_SELECT_CANCEL;
-		static const long ID_GRID_NODES;
-		static const long ID_TEXTCTRL1;
-		//*)
         static const long ID_TIMER1;
 
 	    wxTimer timer1;
@@ -108,7 +89,6 @@ class NodeSelectGrid: public wxDialog
 
 	private:
 
-		//(*Handlers(NodeSelectGrid)
 		void OnButtonSelectAllClick(wxCommandEvent& event);
 		void OnButtonSelectNoneClick(wxCommandEvent& event);
 		void OnButtonNodeSelectOKClick(wxCommandEvent& event);
@@ -117,17 +97,16 @@ class NodeSelectGrid: public wxDialog
 		void OnGridNodesCellRightDClick(wxGridEvent& event);
 		void OnButtonLoadModelClick(wxCommandEvent& event);
 		void OnGridNodesCellRightClick(wxGridEvent& event);
-		void OnSliderImgBrightnessCmdScroll(wxScrollEvent& event);
+		void OnSliderImgBrightnessChanged(wxCommandEvent& event);
 		void OnButtonZoomPlusClick(wxCommandEvent& event);
 		void OnButtonZoomMinusClick(wxCommandEvent& event);
-		void OnBitmapButton1Click(wxCommandEvent& event);
+		void OnCheckBox_ShowImageClick(wxCommandEvent& event);
 		void OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event);
 		void OnGridNodesCellSelect(wxGridRangeSelectEvent& event);
 		void OnCheckBox_OrderedSelectionClick(wxCommandEvent& event);
 		void OnTextCtrl_NodesText(wxCommandEvent& event);
 		void OnButtonInvertSelectClick(wxCommandEvent& event);
 		void OnCheckBox_OutputToLightsClick(wxCommandEvent& event);
-		//*)
 
 		void OnResize(wxSizeEvent& event);
         void OnTimer1Trigger(wxTimerEvent& event);
@@ -164,6 +143,4 @@ class NodeSelectGrid: public wxDialog
         wxColour unselectColor;
         wxColour selectBackColor;
         wxColour unselectBackColor;
-
-		DECLARE_EVENT_TABLE()
 };

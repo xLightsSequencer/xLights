@@ -1746,6 +1746,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\AuiPerspectiveScale.h" />
+    <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
     <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
@@ -1765,6 +1766,7 @@ xcopy /Y /S /I "$(SolutionDir)..\resources\meshobjects\*" "$(TargetDir)meshobjec
     <ClInclude Include="..\src-ui-wx\media\ShaderPreviewGenerator.h" />
     <ClInclude Include="..\src-ui-wx\model\ModelDefinitionsDialog.h" />
     <ClInclude Include="..\src-ui-wx\model\ModelDimmingCurveDialog.h" />
+    <ClInclude Include="..\src-ui-wx\model\ModelEditorLayout.h" />
     <ClInclude Include="..\src-ui-wx\model\FaceMatrixHelpers.h" />
     <ClInclude Include="..\src-ui-wx\model\ModelFacesPanel.h" />
     <ClInclude Include="..\src-ui-wx\layout\ModelGroupPanel.h" />

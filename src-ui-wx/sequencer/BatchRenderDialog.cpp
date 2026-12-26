@@ -342,7 +342,8 @@ bool BatchRenderDialog::Prepare(const wxString& showDir)
 
         prgs.Pulse("Processing sequences...");
 
-        for (const auto& saved : config->ReadStringList("BatchRendererItemList")) {
+        const bool hasTicks = config->GetEntryType("BatchRendererTickedList") != XLightsConfigAdapter::EntryType::Unknown;
+        for (const auto& saved : config->ReadStringList(hasTicks ? "BatchRendererTickedList" : "BatchRendererItemList")) {
             _ticked.insert(wxString::FromUTF8(saved));
         }
         FillSequenceList();
@@ -409,11 +410,17 @@ void BatchRenderDialog::ValidateWindow()
 
 void BatchRenderDialog::OnButton_OkClick(wxCommandEvent& event)
 {
-    // FPP Connect's "Select Batch Render" takes the saved list as what was rendered.
-    SaveSettings(GetFileList());
+    const wxArrayString rendered = GetFileList();
+    SaveSettings(rendered);
     xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
+        // FPP Connect's "Select Batch Render" takes this list as what was rendered, so Cancel leaves it alone.
+        std::vector<std::string> names;
+        for (const auto& name : rendered) {
+            names.push_back(name.utf8_string());
+        }
+        config->WriteStringList("BatchRendererItemList", names);
         config->Write("BatchRendererGridIconBackgrounds", frame->GridIconBackgrounds());
         config->Write("BatchRendererGroupEffectBackgrounds", frame->ShowGroupEffectIndicator());
     }
@@ -478,10 +485,10 @@ uint32_t BatchRenderDialog::UpdateCount()
     return selected;
 }
 
-void BatchRenderDialog::SaveSettings(const wxArrayString& files)
+void BatchRenderDialog::SaveSettings(const wxArrayString& ticked)
 {
     std::vector<std::string> selected;
-    for (const auto& name : files) {
+    for (const auto& name : ticked) {
         selected.push_back(name.utf8_string());
     }
 
@@ -492,7 +499,7 @@ void BatchRenderDialog::SaveSettings(const wxArrayString& files)
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
-        config->WriteStringList("BatchRendererItemList", selected);
+        config->WriteStringList("BatchRendererTickedList", selected);
         const int folder = FolderChoice->GetSelection();
         config->Write("BatchRendererFilterSelection", folder == SHOW_FOLDER_ONLY ? 1 : 0);
         config->Write("BatchRendererFolderSelection", folder > SHOW_FOLDER_ONLY ? FolderChoice->GetString(folder) : wxString());

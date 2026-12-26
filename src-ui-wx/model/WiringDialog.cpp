@@ -8,15 +8,15 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*InternalHeaders(WiringDialog)
 #include <wx/intl.h>
 #include <wx/string.h>
-//*)
 
+#include <algorithm>
 #include <map>
 #include <list>
 #include <cmath>
 
+#include <wx/button.h>
 #include <wx/position.h>
 #include <wx/dcmemory.h>
 #include <wx/dcscreen.h>
@@ -30,6 +30,7 @@
 
 #include "cad/DXFWriter.h"
 
+#include "ModelEditorLayout.h"
 #include "WiringDialog.h"
 #include "models/Model.h"
 
@@ -42,13 +43,6 @@
 #define MINFONTSIZE 8
 #define MAXFONTSIZE 72
 #define FONTSIZEINCREMENT 4
-
-//(*IdInit(WiringDialog)
-const long WiringDialog::ID_STATICBITMAP1 = wxNewId();
-const long WiringDialog::ID_STATICTEXT_FONTSIZE = wxNewId();
-const long WiringDialog::ID_SLIDER_FONTSIZE = wxNewId();
-const long WiringDialog::ID_CHECKBOX_3D = wxNewId();
-//*)
 
 const long WiringDialog::ID_MNU_RESET = wxNewId();
 const long WiringDialog::ID_MNU_EXPORT = wxNewId();
@@ -64,12 +58,8 @@ const long WiringDialog::ID_MNU_FONTSMALLER = wxNewId();
 const long WiringDialog::ID_MNU_FONTLARGER = wxNewId();
 const long WiringDialog::ID_MNU_ROTATE = wxNewId();
 
-BEGIN_EVENT_TABLE(WiringDialog,wxDialog)
-	//(*EventTable(WiringDialog)
-	//*)
-END_EVENT_TABLE()
-
-WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,const wxPoint& pos,const wxSize& size)
+WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,const wxPoint& pos,const wxSize& size) :
+    wxDialog(parent, id, wxString::Format(_("Wiring - %s"), modelname), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX)
 {
     _rear = true;
     _multilight = false;
@@ -78,40 +68,91 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
     _rotated = false;
     _rotation = 0;
 
-    SetColorTheme(COLORTHEMETYPE::DARK);
+    auto* config = GetXLightsConfig();
+    const long theme = config->ReadLong("xLightsWDTheme", -1);
+    if (theme >= COLORTHEMETYPE::DARK && theme <= COLORTHEMETYPE::LIGHT) {
+        SetColorTheme((COLORTHEMETYPE)theme);
+    } else {
+        SetColorTheme(IsDarkMode() ? COLORTHEMETYPE::DARK : COLORTHEMETYPE::LIGHT);
+    }
 
-	//(*Initialize(WiringDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxBoxSizer* BoxSizer_Toolbar;
+    const int margin = FromDIP(10);
+    const int gap = FromDIP(5);
+    auto* top = new wxBoxSizer(wxVERTICAL);
 
-	Create(parent, id, _("Custom Model Wiring"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxSize(500,500));
-	Move(wxDefaultPosition);
-	SetMinSize(wxSize(500,500));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(1);
-	BoxSizer_Toolbar = new wxBoxSizer(wxHORIZONTAL);
-	StaticText_FontSize = new wxStaticText(this, ID_STATICTEXT_FONTSIZE, _("Text Size:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT_FONTSIZE"));
-	BoxSizer_Toolbar->Add(StaticText_FontSize, 0, wxALIGN_CENTER_VERTICAL|wxALL, 5);
-	Slider_FontSize = new wxSlider(this, ID_SLIDER_FONTSIZE, 12, MINFONTSIZE, MAXFONTSIZE, wxDefaultPosition, wxDefaultSize, wxSL_HORIZONTAL, wxDefaultValidator, _T("ID_SLIDER_FONTSIZE"));
-	BoxSizer_Toolbar->Add(Slider_FontSize, 1, wxALL|wxEXPAND, 5);
-	CheckBox_3D = new wxCheckBox(this, ID_CHECKBOX_3D, _("3D (drag to rotate)"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_3D"));
-	CheckBox_3D->SetValue(false);
-	BoxSizer_Toolbar->Add(CheckBox_3D, 0, wxALIGN_CENTER_VERTICAL|wxALL, 5);
-	FlexGridSizer1->Add(BoxSizer_Toolbar, 1, wxEXPAND, 0);
-	StaticBitmap_Wiring = new WiringStaticBitmap(this, ID_STATICBITMAP1, wxNullBitmap, wxDefaultPosition, wxSize(500,500), wxSIMPLE_BORDER, _T("ID_STATICBITMAP1"));
-	FlexGridSizer1->Add(StaticBitmap_Wiring, 1, wxALL|wxEXPAND|wxFIXED_MINSIZE, 5);
-	SetSizer(FlexGridSizer1);
-	SetSizer(FlexGridSizer1);
-	Layout();
+    auto* view = new wxBoxSizer(wxHORIZONTAL);
+    auto addLabel = [&](wxSizer* row, const wxString& label) {
+        row->Add(new wxStaticText(this, wxID_ANY, label), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    };
+    auto run = [this](long command) {
+        return [this, command](wxCommandEvent&) {
+            wxCommandEvent event(wxEVT_MENU, command);
+            OnPopup(event);
+        };
+    };
+    addLabel(view, _("View from"));
+    Choice_View = new wxChoice(this, wxID_ANY);
+    Choice_View->Append(_("Rear"));
+    Choice_View->Append(_("Front"));
+    Choice_View->SetToolTip(_("You see the rear of the prop while you wire it. From the front everything is mirrored."));
+    view->Add(Choice_View, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    auto* rotate = new wxButton(this, wxID_ANY, _("Rotate"));
+    rotate->SetToolTip(_("Turns the drawing by 90 degrees."));
+    view->Add(rotate, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    CheckBox_3D = new wxCheckBox(this, wxID_ANY, _("3D (drag to rotate)"));
+    view->Add(CheckBox_3D, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    addLabel(view, _("Text size"));
+    Slider_FontSize = new wxSlider(this, wxID_ANY, 12, MINFONTSIZE, MAXFONTSIZE);
+    view->Add(Slider_FontSize, 1, wxALIGN_CENTER_VERTICAL);
+    top->Add(view, 0, wxEXPAND | wxALL, margin);
 
-	Connect(wxEVT_SIZE,(wxObjectEventFunction)&WiringDialog::OnResize);
-	Connect(ID_SLIDER_FONTSIZE,wxEVT_SLIDER,(wxObjectEventFunction)&WiringDialog::OnFontSizeSliderChanged);
-	Connect(ID_CHECKBOX_3D,wxEVT_CHECKBOX,(wxObjectEventFunction)&WiringDialog::On3DCheckBoxChanged);
-	//*)
+    StaticBitmap_Wiring = new WiringStaticBitmap(this, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER);
+    StaticBitmap_Wiring->SetMinSize(FromDIP(wxSize(400, 300)));
+    top->Add(StaticBitmap_Wiring, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
+    top->Add(ModelEditorLayout::NewHelpText(this, _("Scroll to zoom. Double-click to see the whole drawing again."), 0), 0, wxLEFT | wxRIGHT | wxTOP, margin);
 
-    Connect(ID_STATICBITMAP1, wxEVT_CONTEXT_MENU, (wxObjectEventFunction)& WiringDialog::RightClick);
+    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    addLabel(bottom, _("Colors"));
+    Choice_Theme = new wxChoice(this, wxID_ANY);
+    Choice_Theme->Append(_("Dark"));
+    Choice_Theme->Append(_("Gray"));
+    Choice_Theme->Append(_("Light"));
+    bottom->Add(Choice_Theme, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, margin);
+    auto* exportButton = new wxButton(this, wxID_ANY, _("Export..."));
+    bottom->Add(exportButton, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    auto* print = new wxButton(this, wxID_ANY, _("Print..."));
+    bottom->Add(print, 0, wxALIGN_CENTER_VERTICAL);
+    bottom->AddStretchSpacer();
+    auto* close = new wxButton(this, wxID_CLOSE);
+    close->SetDefault();
+    SetEscapeId(wxID_CLOSE);
+    bottom->Add(close, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, margin);
+    top->Add(bottom, 0, wxEXPAND | wxALL, margin);
+
+    SetSizer(top);
+    top->SetSizeHints(this);
+
+    Bind(wxEVT_SIZE, &WiringDialog::OnResize, this);
+    Slider_FontSize->Bind(wxEVT_SLIDER, &WiringDialog::OnFontSizeSliderChanged, this);
+    CheckBox_3D->Bind(wxEVT_CHECKBOX, &WiringDialog::On3DCheckBoxChanged, this);
+    rotate->Bind(wxEVT_BUTTON, run(ID_MNU_ROTATE));
+    print->Bind(wxEVT_BUTTON, run(ID_MNU_PRINT));
+    Choice_View->Bind(wxEVT_CHOICE, [run](wxCommandEvent& event) {
+        run(event.GetSelection() == 0 ? ID_MNU_REAR : ID_MNU_FRONT)(event);
+    });
+    Choice_Theme->Bind(wxEVT_CHOICE, [run](wxCommandEvent& event) {
+        const long themes[] = { ID_MNU_DARK, ID_MNU_GRAY, ID_MNU_LIGHT };
+        run(themes[event.GetSelection()])(event);
+    });
+    exportButton->Bind(wxEVT_BUTTON, [this, exportButton](wxCommandEvent&) {
+        wxMenu menu;
+        menu.Append(ID_MNU_EXPORT, _("Picture as Shown..."));
+        menu.Append(ID_MNU_EXPORTLARGE, _("Large Picture..."));
+        menu.Bind(wxEVT_MENU, &WiringDialog::OnPopup, this);
+        exportButton->PopupMenu(&menu, 0, exportButton->GetSize().y);
+    });
+    StaticBitmap_Wiring->Bind(wxEVT_CONTEXT_MENU, &WiringDialog::RightClick, this);
+    ShowSettings();
 
     // We redraw the whole bitmap on every update, so suppress the default
     // background erase to avoid a white flash between the erase and repaint.
@@ -132,22 +173,23 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
 
     _modelname = modelname;
 
-    auto* config = GetXLightsConfig();
     config->Read("xLightsWDFontSize", &_fontSize, 12);
     if (_fontSize < MINFONTSIZE) _fontSize = MINFONTSIZE;
     if (_fontSize > MAXFONTSIZE) _fontSize = MAXFONTSIZE;
     Slider_FontSize->SetValue(_fontSize);
 
-    wxPoint loc;
+    wxPoint loc(-1, -1);
     wxSize sz;
     LoadWindowPosition("xLightsWiringDialogPosition", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 500) sz.SetWidth(500);
-        if (sz.GetHeight() < 500) sz.SetHeight(500);
+        sz.IncTo(GetMinSize());
         SetPosition(loc);
         SetSize(sz);
-        Layout();
+    } else {
+        SetSize(FromDIP(wxSize(700, 700)));
     }
+    ModelEditorLayout::LimitToScreen(this);
+    Layout();
     EnsureWindowHeaderIsOnScreen(this);
 }
 
@@ -159,7 +201,7 @@ void WiringDialog::SetColorTheme(COLORTHEMETYPE themeType) {
             _selectedTheme.multiLightDark = true;
             _selectedTheme.background = *wxBLACK;
             _selectedTheme.messageFill = *wxWHITE;
-            _selectedTheme.messageAltFill = *wxBLUE;
+            _selectedTheme.messageAltFill = wxColour(255, 140, 0);
             _selectedTheme.messageOutline = *wxBLACK;
             _selectedTheme.wiringFill =  *wxWHITE;
             _selectedTheme.wiringOutline = *wxYELLOW;
@@ -282,6 +324,8 @@ void WiringDialog::SetData(Model* model)
     // Cube specifically rather than a generic "has any depth" heuristic.
     _is3D = model->GetDisplayAs() == DisplayAsType::Cube;
     CheckBox_3D->SetValue(_is3D);
+
+    Render();
 }
 
 void WiringDialog::SetData(wxGrid* grid, bool reverse)
@@ -378,7 +422,7 @@ std::map<int, std::map<int, std::list<WiringPoint>>> WiringDialog::Apply3DRotati
     return result;
 }
 
-void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer) {
+void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer, bool fixedSize) {
     // Avoid copying the whole point set when 3D is off - only bind a rotated
     // copy when actually needed, otherwise reference origPoints directly.
     std::map<int, std::map<int, std::list<WiringPoint>>> rotatedStorage;
@@ -387,6 +431,9 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     wxMemoryDC dc;
     dc.SelectObject(bitmap);
 
+    // A picture of a fixed size must not depend on the scaling of the display.
+    auto scaled = [this, fixedSize](int pixels) { return fixedSize ? pixels : FromDIP(pixels); };
+
     int pageWidth = bitmap.GetScaledWidth() * SCALE_WIDTH;
     int pageHeight = bitmap.GetScaledHeight() * SCALE_HEIGHT;
 
@@ -394,6 +441,8 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
+    const double offsetX = (pageWidth - width * pageScale) / 2.0;
+    const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
     dc.SetPen(wxPen(_selectedTheme.background));
     dc.SetBrush(wxBrush(_selectedTheme.background));
@@ -405,14 +454,12 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         r = 1;
 
     if (!printer) {
-        if (r > 5)
-            r = 5;
-        if (r < 3)
-            r = 3;
+        r = std::clamp(r, scaled(3), scaled(5));
     }
 
     int printScale = 1;
-    int fontSize = _fontSize;
+    // The bitmap has a scale of 1, so its text does not follow the display by itself.
+    int fontSize = printer ? _fontSize : scaled(_fontSize);
     if (printer) {
         fontSize *= PRINTSCALE;
         printScale = PRINTSCALE;
@@ -421,7 +468,7 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
     wxFont font(fontSize, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD, false, wxEmptyString, wxFONTENCODING_DEFAULT);
     dc.SetFont(font);
 
-    int penWidth = 2;
+    int penWidth = scaled(2);
     if (printer) {
         penWidth = 5;
     }
@@ -441,18 +488,18 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
                 dc.SetPen(wxPen(_selectedTheme.wiringOutline, penWidth));
             }
 
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
 
             if (it.first == last + 1) {
-                int lastx = (width - lastpt.x) * pageScale;
+                int lastx = (width - lastpt.x) * pageScale + offsetX;
                 if (!_rear) {
                     lastx = pageWidth - lastx + FRONT_X_ADJUST;
                 }
-                int lasty = lastpt.y * pageScale;
+                int lasty = lastpt.y * pageScale + offsetY;
                 dc.DrawLine((AdjustX(lastx, printer) * _zoom) + _start.x, (AdjustY(lasty) * _zoom) + _start.y,
                             (AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y);
             }
@@ -469,11 +516,11 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         dc.SetBrush(wxBrush(_selectedTheme.messageAltFill));
         dc.SetPen(wxPen(_selectedTheme.messageAltFill, penWidth));
         for (const auto& it : itp.second) {
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
             dc.DrawCircle((AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y, r);
             if(first) {
                 dc.SetBrush(wxBrush(_selectedTheme.nodeFill));
@@ -497,11 +544,11 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
 
     for (const auto& itp : points) {
         for (const auto& it : itp.second) {
-            int x = (width - it.second.front().x) * pageScale;
+            int x = (width - it.second.front().x) * pageScale + offsetX;
             if (!_rear) {
                 x = pageWidth - x + FRONT_X_ADJUST;
             }
-            int y = it.second.front().y * pageScale;
+            int y = it.second.front().y * pageScale + offsetY;
 
             std::string label;
             if (useStringNodeFormat) { // and the first point on the second string is > 1
@@ -519,10 +566,7 @@ void WiringDialog::RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std
         string++;
     }
 
-    // Line spacing must scale with the actual font size (now user-adjustable
-    // up to MAXFONTSIZE via the slider), not a fixed gap sized for the old
-    // small default - otherwise a larger font overlaps the line below it.
-    int headerLineHeight = fontSize + 4 * printScale + 3;
+    int headerLineHeight = dc.GetCharHeight() + 2 * printScale;
     int headerY = 20 + _start.y;
     if (_rear) {
         RenderText("CAUTION: Reverse view", dc, AdjustX(0, printer) + _start.x, headerY, _selectedTheme.messageFill, _selectedTheme.messageOutline);
@@ -565,7 +609,7 @@ bool WiringPrintout::OnPrintPage(int pageNum)
     return true;
 }
 
-void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer)
+void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& origPoints, int width, int height, bool printer, bool fixedSize)
 {
     std::map<int, std::map<int, std::list<WiringPoint>>> rotatedStorage;
     if (_is3D) rotatedStorage = Apply3DRotation(origPoints);
@@ -578,6 +622,9 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     wxMemoryDC dc;
     dc.SelectObject(bitmap);
 
+    // A picture of a fixed size must not depend on the scaling of the display.
+    auto scaled = [this, fixedSize](int pixels) { return fixedSize ? pixels : FromDIP(pixels); };
+
     int pageWidth = bitmap.GetScaledWidth() * SCALE_WIDTH;
     int pageHeight = bitmap.GetScaledHeight() * SCALE_HEIGHT;
 
@@ -585,6 +632,8 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     // so the model keeps its aspect ratio instead of being stretched to fill
     // a canvas whose aspect ratio doesn't match the model's.
     double pageScale = std::min((double)pageWidth / width, (double)pageHeight / height);
+    const double offsetX = (pageWidth - width * pageScale) / 2.0;
+    const double offsetY = (pageHeight - height * pageScale) / 2.0;
 
     dc.SetPen(wxPen(_selectedTheme.background));
     dc.SetBrush(wxBrush(_selectedTheme.background));
@@ -592,7 +641,8 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
     dc.DrawRectangle(wxPoint(0, 0), bitmap.GetScaledSize());
 
     int printScale = 1;
-    int fontSize = _fontSize;
+    // The bitmap has a scale of 1, so its text does not follow the display by itself.
+    int fontSize = printer ? _fontSize : scaled(_fontSize);
     if (printer)
     {
         fontSize *= PRINTSCALE;
@@ -609,8 +659,7 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
     if (!printer)
     {
-        if (r > 5) r = 5;
-        if (r < 3) r = 3;
+        r = std::clamp(r, scaled(3), scaled(5));
     }
 
     for (auto itp = points.begin(); itp != points.end(); ++itp)
@@ -628,12 +677,12 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
 
             for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
             {
-                int x = (width - it2->x) * pageScale;
+                int x = (width - it2->x) * pageScale + offsetX;
                 if (!_rear)
                 {
                     x = pageWidth - x + FRONT_X_ADJUST;
                 }
-                int y = it2->y * pageScale;
+                int y = it2->y * pageScale + offsetY;
                 dc.DrawCircle((AdjustX(x, printer) * _zoom) + _start.x, (AdjustY(y) * _zoom) + _start.y, r);
             }
 
@@ -649,12 +698,12 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
         {
             for (auto it2 = it->second.begin(); it2 != it->second.end(); ++it2)
             {
-                int x = (width - it2->x) * pageScale;
+                int x = (width - it2->x) * pageScale + offsetX;
                 if (!_rear)
                 {
                     x = pageWidth - x + FRONT_X_ADJUST;
                 }
-                int y = it2->y * pageScale;
+                int y = it2->y * pageScale + offsetY;
 
                 std::string label;
                 if (points.size() == 1)
@@ -676,7 +725,7 @@ void WiringDialog::RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int
         string++;
     }
 
-    int headerLineHeight = fontSize + 4 * printScale + 3;
+    int headerLineHeight = dc.GetCharHeight() + 2 * printScale;
     int headerY = 20 + _start.y;
     if (_rear) {
         RenderText("CAUTION: Reverse view", dc, AdjustX(0, printer) + _start.x, headerY, _selectedTheme.messageFill, _selectedTheme.messageOutline);
@@ -776,8 +825,6 @@ void WiringDialog::RotatePoints(int rotateBy) {
 
 WiringDialog::~WiringDialog()
 {
-    //(*Destroy(WiringDialog)
-    //*)
     SaveWindowPosition("xLightsWiringDialogPosition", this);
 }
 
@@ -799,6 +846,12 @@ void WiringDialog::On3DCheckBoxChanged(wxCommandEvent& event)
 {
     _is3D = CheckBox_3D->GetValue();
     Render();
+}
+
+void WiringDialog::ShowSettings()
+{
+    Choice_View->SetSelection(_rear ? 0 : 1);
+    Choice_Theme->SetSelection(_selectedTheme.type);
 }
 
 void WiringDialog::RightClick(wxContextMenuEvent& event)
@@ -912,18 +965,15 @@ void WiringDialog::OnPopup(wxCommandEvent& event)
     }
     else if (id == ID_MNU_DARK)
     {
-        SetColorTheme(COLORTHEMETYPE::DARK);
-        Render();
+        ChooseTheme(COLORTHEMETYPE::DARK);
     }
     else if (id == ID_MNU_GRAY)
     {
-        SetColorTheme(COLORTHEMETYPE::GRAY);
-        Render();
+        ChooseTheme(COLORTHEMETYPE::GRAY);
     }
     else if (id == ID_MNU_LIGHT)
     {
-        SetColorTheme(COLORTHEMETYPE::LIGHT);
-        Render();
+        ChooseTheme(COLORTHEMETYPE::LIGHT);
     }
     else if (id == ID_MNU_FRONT)
     {
@@ -967,6 +1017,14 @@ void WiringDialog::OnPopup(wxCommandEvent& event)
         _start = wxRealPoint(0, 0);
         Render();
     }
+    ShowSettings();
+}
+
+void WiringDialog::ChooseTheme(COLORTHEMETYPE themeType)
+{
+    SetColorTheme(themeType);
+    GetXLightsConfig()->Write("xLightsWDTheme", (long)themeType);
+    Render();
 }
 
 wxBitmap WiringDialog::Render(int w, int h)
@@ -974,7 +1032,7 @@ wxBitmap WiringDialog::Render(int w, int h)
     wxBitmap bmp;
     bmp.CreateScaled(w, h, wxBITMAP_SCREEN_DEPTH, 1.0);
 
-    DrawBitmap(bmp);
+    DrawBitmap(bmp, false, true);
 
     return bmp;
 }
@@ -986,8 +1044,6 @@ void WiringDialog::Render()
     int w, h;
     StaticBitmap_Wiring->GetClientSize(&w, &h);
 
-    int dw, dh;
-    GetClientSize(&dw, &dh);
     _bmp.CreateScaled(w, h, wxBITMAP_SCREEN_DEPTH, 1.0);  // Using GetContentScaleFactor() was causing it to scale too much on some Windows systems.
 
     DrawBitmap(_bmp);
@@ -996,7 +1052,7 @@ void WiringDialog::Render()
     Refresh(false);
 }
 
-void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer)
+void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer, bool fixedSize)
 {
     wxRealPoint oldStart = _start;
     float oldZoom = _zoom;
@@ -1006,11 +1062,11 @@ void WiringDialog::DrawBitmap(wxBitmap& bitmap, bool printer)
     }
     if (_multilight)
     {
-        RenderMultiLight(bitmap, _points, _cols, _rows, printer);
+        RenderMultiLight(bitmap, _points, _cols, _rows, printer, fixedSize);
     }
     else
     {
-        RenderNodes(bitmap, _points, _cols, _rows, printer);
+        RenderNodes(bitmap, _points, _cols, _rows, printer, fixedSize);
     }
     _start = oldStart;
     _zoom = oldZoom;

@@ -320,6 +320,16 @@ void EffectTreeDialog::AddTreeElementsRecursive(EffectPresetGroup& group, wxTree
     }
 }
 
+// Not HasChildren(): the tree can drop that flag from a group that is empty.
+bool EffectTreeDialog::IsGroupItem(const wxTreeItemId& id) const
+{
+    if (!id.IsOk()) {
+        return false;
+    }
+    auto* data = static_cast<MyTreeItemData*>(TreeCtrl1->GetItemData(id));
+    return id == treeRootID || (data != nullptr && data->IsGroup());
+}
+
 bool EffectTreeDialog::IsInBaseSection(wxTreeItemId id) const
 {
     if (!_baseRootID.IsOk() || !id.IsOk())
@@ -358,7 +368,7 @@ void EffectTreeDialog::ApplyEffect(bool dblClick)
     {
          DisplayError(_("No effect selected."), this);
     }
-    else if (TreeCtrl1->HasChildren(itemID))
+    else if (IsGroupItem(itemID))
     {
         if (dblClick)
         {
@@ -725,14 +735,14 @@ wxString EffectTreeDialog::ParseDuration(wxString name, wxString settings)
 void EffectTreeDialog::OnbtUpdateClick(wxCommandEvent& event)
 {
     wxTreeItemId itemID = TreeCtrl1->GetSelection();
-    wxString name(TreeCtrl1->GetItemText(itemID));
 
-    if ( TreeCtrl1->HasChildren(itemID))
+    if (!itemID.IsOk() || IsGroupItem(itemID))
     {
         wxMessageBox(_("You cannot store an effect on the selected item."), _("Effect Presets"));
         ValidateWindow();
         return;
     }
+    const wxString name(TreeCtrl1->GetItemText(itemID));
     if (wxMessageBox(wxString::Format(_("Replace the preset \"%s\" with the selected effects?"), StripLayers(name)), _("Update Preset"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
         return;
     }
@@ -810,7 +820,7 @@ void EffectTreeDialog::DeleteSelectedItem()
         return;
     }
 
-    if (TreeCtrl1->ItemHasChildren(itemID)) {
+    if (IsGroupItem(itemID)) {
         DeleteGifsRecursive(itemID);
     } else {
         DeleteGifImage(itemID);
@@ -975,7 +985,7 @@ void EffectTreeDialog::OnbtImportClick(wxCommandEvent& event)
         wxTreeItemId id = TreeCtrl1->GetSelection();
         wxTreeItemId insertPoint = treeRootID;
 
-        if ((id.IsOk() && id == treeRootID) || TreeCtrl1->HasChildren(id))
+        if (IsGroupItem(id))
         {
             insertPoint = id;
         }
@@ -1122,7 +1132,7 @@ void EffectTreeDialog::ValidateWindow()
     {
         // nothing selected
     }
-    else if (TreeCtrl1->HasChildren(id))
+    else if (IsGroupItem(id))
     {
         effectgroupselected = true;
     }
@@ -1189,7 +1199,7 @@ void EffectTreeDialog::OnTreeCtrl1SelectionChanged(wxTreeEvent& event)
     ValidateWindow();
 
     wxTreeItemId sel = TreeCtrl1->GetSelection();
-    if (sel.IsOk() && !TreeCtrl1->HasChildren(sel))
+    if (sel.IsOk() && !IsGroupItem(sel))
     {
         MyTreeItemData* item = (MyTreeItemData*)TreeCtrl1->GetItemData(sel);
         EffectPreset* preset = item ? item->AsPreset() : nullptr;
@@ -1655,7 +1665,7 @@ void EffectTreeDialog::OnDropEffect(wxCommandEvent& event) {
                 wxTreeItemId srcItemId = TreeCtrl1->GetSelection();
                 wxString srcName = TreeCtrl1->GetItemText(srcItemId);
 
-                if (TreeCtrl1->HasChildren(srcItemId)) {
+                if (IsGroupItem(srcItemId)) {
                     srcIsGroup = true;
                     srcIsExpanded = TreeCtrl1->IsExpanded(srcItemId);
                 }
@@ -1788,7 +1798,7 @@ wxDragResult EffectTreeDialogTextDropTarget::OnDragOver(wxCoord x, wxCoord y, wx
 
             wxTreeItemId parent = targetItem;
 
-            if (!_tree->ItemHasChildren(targetItem)) {
+            if (!_owner->IsGroupItem(targetItem)) {
                 parent = _tree->GetItemParent(targetItem);
             }
 
@@ -1954,7 +1964,7 @@ void EffectTreeDialog::MoveNode(wxTreeItemId& srcItemId, wxTreeItemId& dstItemId
     TreeCtrl1->SetItemDropHighlight(dstItemId, false);
 
     wxString srcName = TreeCtrl1->GetItemText(srcItemId);
-    if (TreeCtrl1->HasChildren(srcItemId)) {
+    if (IsGroupItem(srcItemId)) {
         srcIsGroup = true;
         srcIsExpanded = TreeCtrl1->IsExpanded(srcItemId);
     }
@@ -1977,6 +1987,7 @@ void EffectTreeDialog::MoveNode(wxTreeItemId& srcItemId, wxTreeItemId& dstItemId
 
     if (srcIsGroup) {
         AddTreeElementsRecursive(static_cast<EffectPresetGroup&>(*srcItem), newId);
+        TreeCtrl1->SetItemHasChildren(newId);
         if (srcIsExpanded) {
             TreeCtrl1->Expand(newId);
         }
@@ -2011,6 +2022,11 @@ void EffectTreeDialog::OnGridPopup(wxCommandEvent& event)
     if (!parentId.IsOk()) {
         return;
     }
+    // An empty name sorts first: the presets of the base show folder stay at the top.
+    const wxString baseName = _baseRootID.IsOk() ? TreeCtrl1->GetItemText(_baseRootID) : wxString();
+    if (_baseRootID.IsOk()) {
+        TreeCtrl1->SetItemText(_baseRootID, wxEmptyString);
+    }
     if (id == ID_GRID_MNU_SORT_ASC) {
         if (TreeCtrl1->HasChildren(parentId)) {
             TreeCtrl1->SortChildren(parentId);
@@ -2020,6 +2036,10 @@ void EffectTreeDialog::OnGridPopup(wxCommandEvent& event)
             SortTreeCtrl(TreeCtrl1, parentId);
         }
     }
+    if (_baseRootID.IsOk()) {
+        TreeCtrl1->SetItemText(_baseRootID, baseName);
+    }
+    ValidateWindow();
 }
 
 void EffectTreeDialog::OnTreeCtrl1ItemRightClick(wxTreeEvent& event)

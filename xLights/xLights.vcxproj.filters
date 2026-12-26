@@ -2003,6 +2003,7 @@
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\AuiPerspectiveScale.h" />
+    <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
     <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
@@ -2152,6 +2153,7 @@
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
     <ClInclude Include="..\src-ui-wx\model\NodeSelectGrid.h" />
+    <ClInclude Include="..\src-ui-wx\model\ModelEditorLayout.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxModelGridCellRenderer.h" />
     <ClInclude Include="..\src-core\render\FSEQFile.h">

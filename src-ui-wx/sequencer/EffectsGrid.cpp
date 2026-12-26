@@ -5416,7 +5416,7 @@ void EffectsGrid::SetEffectsTiming() {
     if (el->IsFixedTimingLayer())
         return;
 
-    EffectTimingDialog dlg(this, mSelectedEffect, el, mTimeline->GetTimeFrequency());
+    EffectTimingDialog dlg(this, mSelectedEffect, el, mTimeline->GetTimeFrequency(), mTimeline->GetSequenceEnd());
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() == wxID_OK) {
         mSequenceElements->get_undo_mgr().CreateUndoStep();

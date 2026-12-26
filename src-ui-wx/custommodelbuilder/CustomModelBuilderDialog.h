@@ -47,8 +47,8 @@ class CustomModelBuilderDialog : public wxDialog
 {
 public:
     // initialCameraSymbolicLink: platform camera id chosen
-    // upstream in CustomModelMethodPickerDialog's "USB Webcam node
-    // identification" flow - this dialog just opens it, it no longer has its
+    // upstream in CustomModelMethodPickerDialog's "Map a model you already
+    // have" flow - this dialog just opens it, it no longer has its
     // own camera dropdown. Empty falls back to the last-remembered camera,
     // then the first one found.
     CustomModelBuilderDialog(xLightsFrame* parent, OutputManager* outputManager,
@@ -89,6 +89,7 @@ private:
     wxButton* _buttonFinish = nullptr;
     wxGauge* _gauge = nullptr;
     wxStaticText* _labelStatus = nullptr;
+    wxString _status;
     wxTimer _timer;
 
     // camera
@@ -193,6 +194,8 @@ private:
 
     void ValidateWindow();
     void SetStatus(const std::string& text);
+    void WrapStatus();
+    bool HaveMapping() const;
     void Cleanup();
 
     // events
@@ -216,7 +219,7 @@ private:
     void OnButtonGuessMissing(wxCommandEvent& event);
     void OnButtonClear(wxCommandEvent& event);
     void OnButtonFinish(wxCommandEvent& event);
-    void OnClose(wxCloseEvent& event);
+    void OnButtonClose(wxCommandEvent& event);
 };
 
 #endif // XLIGHTS_HAVE_LIVE_CAMERA
