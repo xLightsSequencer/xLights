@@ -218,7 +218,7 @@ wxWindow* EffectsPanel::GetWindowPanel(wxWindow* w) const {
     return w;
 }
 
-wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxString &prefix) {
+wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxString &prefix, bool onlyRandom) {
     wxWindowList &ChildList = w->GetChildren();
     wxString s;
 
@@ -233,20 +233,22 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             if (ChildName.Contains("Spirograph_r")) {
                 // always set little radius, r, to its minimum value
                 s += AttrName + wxString::Format("%d", 0);
-            } else {
+            } else if (!onlyRandom || isRandom(ctrl)) {
                 s += AttrName + wxString::Format("%d", GetRandomSliderValue(ctrl));
             }
 		}
 		else if (ChildName.StartsWith("ID_TEXTCTRL")) {
 
 			wxSlider * slider = (wxSlider*)w->FindWindowByName("IDD_SLIDER_" + ChildName.SubString(12, ChildName.size()));
-			if (slider != nullptr) {
+			if (slider != nullptr && isRandom(slider)) {
 				int i = GetRandomSliderValue(slider);
 				slider->SetValue(i);
 				wxScrollEvent event(wxEVT_SLIDER, slider->GetId());
 				event.SetEventObject(slider);
 				event.SetInt(i);
 				slider->ProcessWindowEvent(event);
+			} else if (onlyRandom) {
+				continue;
 			}
 			wxTextCtrl* ctrl = (wxTextCtrl*)ChildWin;
 			wxString v = ctrl->GetValue();
@@ -254,12 +256,15 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
 			v.Replace(",", "&comma;", true);
 			s += AttrName + v;
 		} else if (ChildName.StartsWith("ID_SPINCTRL")) {
+			if (onlyRandom) {
+				continue;
+			}
 			wxSpinCtrl* ctrl = (wxSpinCtrl*)ChildWin;
 			int v = ctrl->GetValue();
 			s += AttrName + wxString::Format(wxT("%i"), v);
 		} else if (ChildName.StartsWith("ID_CHOICE")) {
             wxChoice* ctrl=(wxChoice*)ChildWin;
-            if (ctrl->GetCount() <= 0) {
+            if (ctrl->GetCount() <= 0 || (onlyRandom && !isRandom(ctrl))) {
                 continue;
             }
             s += AttrName + ctrl->GetString(isRandom(ctrl)? rand()%ctrl->GetCount(): ctrl->GetSelection()); //-DJ
@@ -267,7 +272,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             if(ChildName.Contains("Spirograph_Animate")) {
                 // always animate spirograph
                 s+=AttrName+wxString::Format("%d", 1 );
-            } else {
+            } else if (!onlyRandom || isRandom((wxCheckBox*)ChildWin)) {
                 wxCheckBox* ctrl = (wxCheckBox*)ChildWin;
                 int i = isRandom(ctrl)? (rand()%2): ctrl->GetValue();
                 wxString v = i ? "1" : "0"; //want random? -DJ
@@ -277,7 +282,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             wxNotebook *notebook = (wxNotebook*)ChildWin;
             int i = rand() % notebook->GetPageCount();
             s += AttrName+notebook->GetPageText(i);
-            s += GetRandomEffectStringFromWindow(notebook->GetPage(i), prefix);
+            s += GetRandomEffectStringFromWindow(notebook->GetPage(i), prefix, onlyRandom);
         } else if (ChildName.StartsWith("ID_VALUECURVE")) {
 //            if (rand()%2 == 1) { // choose to do a valuecurve or not
 //                wxWindow *valuveCurveWin = GetWindowPanel(ChildWin);
@@ -291,7 +296,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
 
 // assumes effidx does not refer to Text effect
 // modifed for partially random, allow random colors also -DJ
-wxString EffectsPanel::GetRandomEffectString(int effidx)
+wxString EffectsPanel::GetRandomEffectString(int effidx, bool onlyRandom)
 {
     wxString s;
     wxString prefix=",E_";
@@ -299,7 +304,7 @@ wxString EffectsPanel::GetRandomEffectString(int effidx)
     // get effect controls
     wxWindow *window = EffectChoicebook->GetPage(effidx);
     wxWindow *wPanel = GetWindowPanel(window);
-    s += GetRandomEffectStringFromWindow(wPanel, prefix);
+    s += GetRandomEffectStringFromWindow(wPanel, prefix, onlyRandom);
 
     return s;
 }

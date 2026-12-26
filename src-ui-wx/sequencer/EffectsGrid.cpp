@@ -4691,9 +4691,10 @@ void EffectsGrid::MoveSelectedEffectUp(bool shift) {
             }
             mCellRangeSelected = false;
             mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
-            RaiseSelectedEffectChanged(mSelectedEffect, false, false);
-            if (min_source_row != -1)
+            if (min_source_row != -1) {
+                RaiseSelectedEffectChanged(mSelectedEffect, false);
                 MakeRowVisible(min_source_row - first_model_row - move_offset);
+            }
             sendRenderDirtyEvent();
             Draw();
         }
@@ -4847,12 +4848,12 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
             }
             mCellRangeSelected = false;
             mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
-            RaiseSelectedEffectChanged(mSelectedEffect, false, false);
-            sendRenderDirtyEvent();
             if (max_source_row != -1) {
+                RaiseSelectedEffectChanged(mSelectedEffect, false);
                 MakeRowVisible((max_source_row - first_model_row) + move_offset + 1);
                 MakeRowVisible((max_source_row - first_model_row) + move_offset);
             }
+            sendRenderDirtyEvent();
             Draw();
         }
     }
@@ -5329,6 +5330,7 @@ void EffectsGrid::ResetEffect() {
     // change records the effect's complete previous state as its own step.
     xLightsApp::GetFrame()->EndPanelEditBurst();
     xLightsApp::GetFrame()->ResetPanelDefaultSettings(mSelectedEffect->GetEffectName(), nullptr, false);
+    xLightsApp::GetFrame()->SavePanelsOnceEnabled(mSelectedEffect);
 }
 
 void EffectsGrid::SetEffectsDescription() {
@@ -9385,10 +9387,8 @@ void EffectsGrid::CopyModelEffectsToModels(int row_number) {
         return;
     }
 
-    CheckboxSelectDialog dlg((wxWindow*)mParent, "Choose Model(s)", choices, wxArrayString(),
-                             _("Copying layers/submodels from: "), wxString(source_name));
-    dlg.SetMinSize(wxSize(400, -1));
-    dlg.SetSize(wxSize(400, dlg.GetSize().GetHeight()));
+    CheckboxSelectDialog dlg((wxWindow*)mParent, _("Copy Layers/SubModels to Models"), choices, wxArrayString(),
+                             wxString::Format(_("Copy the layers and submodels of \"%s\" to these models:"), wxString(source_name)));
     if (dlg.ShowModal() != wxID_OK)
         return;
 
@@ -10222,15 +10222,14 @@ void EffectsGrid::LinkEffectToSymbol(int symbolIndex)
 
     auto includeIfMissing = [&effectsToLink](Effect* candidate) {
         if (candidate == nullptr) return;
+        if (candidate->GetParentEffectLayer()->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING) return;
         for (Effect* existing : effectsToLink) {
             if (existing == candidate) return;
         }
         effectsToLink.push_back(candidate);
     };
 
-    if (_rightClickEffect != nullptr) {
-        effectsToLink.push_back(_rightClickEffect);
-    }
+    includeIfMissing(_rightClickEffect);
 
     auto selectedEffects = GetSelectedEffects();
     for (Effect* eff : selectedEffects) {

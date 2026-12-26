@@ -76,6 +76,10 @@ void EffectPanelUtils::SetLock(wxButton *button) {
 }
 
 bool EffectPanelUtils::IsLocked(std::string name) {
+    // SetLock stores the lock of an IDD_ control under ID_ too
+    if (name.starts_with("IDD_")) {
+        name.replace(0, 4, "ID_");
+    }
     return buttonStates[name];
 }
 

@@ -6080,12 +6080,13 @@ class SequencerViewModel {
         inspectorRevision &+= 1
     }
 
-    /// B15: randomise every `E_*` setting on each selected effect by
+    /// B15: randomise the `E_*` settings on each selected effect by
     /// walking the effect's metadata and picking a random value in
     /// range per control type. Sliders / spinners pick an int in
     /// [min, max]; choices pick a random option; checkboxes flip a
     /// 50/50 coin. Each selected effect gets independent random
-    /// values. Preserves palette + shared panels.
+    /// values. Preserves palette + shared panels, and settings without a
+    /// random value (text, files, fonts).
     func randomizeSelectedEffects() {
         let targets: [EffectSelection]
         if selectedEffects.count > 1 {
@@ -6140,8 +6141,8 @@ class SequencerViewModel {
     }
 
     /// Walk `metadata` and produce a new settings list with random
-    /// values for every `E_*` property. Entries outside the effect's
-    /// metadata (B_ / T_ / X_) are preserved from `current`. When
+    /// values for the `E_*` properties that can have one. All other
+    /// entries (B_ / T_ / X_, text, files) are kept from `current`. When
     /// `metadata` is nil, the input is returned unchanged so the
     /// caller's undo / snapshot logic still exercises the same code
     /// path.
@@ -6149,21 +6150,23 @@ class SequencerViewModel {
         current: [(key: String, value: String)],
         metadata: EffectMetadata?
     ) -> [(key: String, value: String)] {
-        var out = current
-        // Drop every existing E_* entry; we'll rebuild from metadata.
-        out.removeAll { $0.key.hasPrefix("E_") }
-        guard let md = metadata else { return out }
+        guard let md = metadata else { return current }
         let prefix = md.settingKeyPrefix
         // Only randomise E-prefixed panels; shared panels have B_/T_/C_.
-        guard prefix == "E_" else { return out }
+        guard prefix == "E_" else { return current }
+        var random: [(key: String, value: String)] = []
+        var replaced: Set<String> = []
         let props = md.properties ?? []
         for prop in props {
             guard prop.isForIPad else { continue }
             let key = prop.settingKey(prefix: prefix)
             guard let randomValue = randomValueFor(property: prop) else { continue }
-            out.append((key: key, value: randomValue))
+            random.append((key: key, value: randomValue))
+            replaced.insert(key)
+            // A value curve would override the new value of its slider.
+            replaced.insert(prop.valueCurveKey(prefix: prefix))
         }
-        return out
+        return current.filter { !replaced.contains($0.key) } + random
     }
 
     /// Pick a single random value appropriate for `prop.controlType`.
@@ -6251,9 +6254,8 @@ class SequencerViewModel {
     }
 
     /// AI-driven lyric timing track. Fires off SFSpeech (or whichever
-    /// service is configured) on a background queue, prefers the
-    /// HTDemucs vocals stem when it's been computed, and on success
-    /// creates a populated timing track named "AutoGen" (uniquified
+    /// service is configured) on a background queue against the audio
+    /// track selected in the waveform, and on success creates a populated timing track named "AutoGen" (uniquified
     /// by the bridge if there's a collision).
     ///
     /// `serviceName` picks which SPEECH2TEXT-capable service to use.

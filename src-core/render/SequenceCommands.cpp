@@ -714,6 +714,7 @@ std::unique_ptr<SequenceCommand> ModifyEffectCommand::ApplyImpl(SequenceElements
         return Failed(result, r);
     }
     Effect* e = FindEffect(seq, _target);
+    const unsigned int changeCount = seq.GetChangeCount();
 
     std::optional<std::string> priorName;
     if (_name.has_value() && *_name != e->GetEffectName()) {
@@ -728,6 +729,12 @@ std::unique_ptr<SequenceCommand> ModifyEffectCommand::ApplyImpl(SequenceElements
     KeyChanges palette = EffectiveChanges(e->GetPaletteMap(), _palette);
     SettingsChange priorPalette{ false, PriorValues(e->GetPaletteMap(), palette) };
     e->ApplyPaletteChanges(palette);
+
+    // Lock, description and render-disable don't mark the effect for
+    // rendering, but the sequence still has to be saved.
+    if ((priorName.has_value() || !settings.empty() || !palette.empty()) && seq.GetChangeCount() == changeCount) {
+        seq.IncrementChangeCount(nullptr);
+    }
 
     return Succeeded(result, std::make_unique<ModifyEffectCommand>(_target, std::move(priorName), std::move(priorSettings), std::move(priorPalette)));
 }

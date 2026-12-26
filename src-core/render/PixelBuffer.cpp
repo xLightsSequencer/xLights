@@ -3726,10 +3726,11 @@ void PixelBufferClass::BuildInputMap(RenderBuffer& rb) {
 // and writes the colour they give to its own pixels, in node order. Loading
 // the same bytes into a layer that still holds the previous load (nothing has
 // written it since; see LayerInfo::Content) writes identical values, so when
-// the last load and this one both read all zeros the reload is skipped. Only
-// the channels the nodes read are checked: a group's span also covers gap
-// channels other rows own, which this row is not ordered against.
-bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels) {
+// the last load and this one both read all zeros (or the caller says this one
+// would) the reload is skipped. Only the channels the nodes read are checked: a
+// group's span also covers gap channels other rows own, which this row is not
+// ordered against.
+bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned int numChannels, bool inputIsZero) {
     if ((size_t)layer >= layers.size())
         return false;
     // Set on both paths: the next CalcOutput blends channel nodes against it.
@@ -3737,7 +3738,7 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     BuildLayer(layer);
     LayerInfo* inf = layers[layer];
     if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
-        ChannelRangesAllZero(fdata, inf->zeroLoadRanges) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
+        (inputIsZero || ChannelRangesAllZero(fdata, inf->zeroLoadRanges)) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
         setColorsZeroSkips.fetch_add(1, std::memory_order_relaxed);
         return true;
     }

@@ -377,3 +377,21 @@ TEST_CASE("LyricTrackLanguage gives each word the language of its phrase", "[imp
         CHECK(Marks(phonemes).size() == 4);
     }
 }
+
+TEST_CASE("Transcribed words become marks that do not overlap", "[lyrics]") {
+    // At 20 fps "a" rounds to nothing and is stretched over the start of "b"; "c" then
+    // rounds into "a" and "b" and has no room left.
+    auto const marks = PlaceLyricMarks({ { " a ", 1000, 1010 }, { "b", 1010, 1300 }, { "c", 1100, 1200 }, { " \n", 1300, 1400 }, { "d", 1300, 1310 } }, 20.0);
+    REQUIRE(marks.size() == 3);
+    CHECK(marks[0].text == "a");
+    CHECK(marks[0].startMS == 1000);
+    CHECK(marks[0].endMS == 1050);
+    CHECK(marks[1].text == "b");
+    CHECK(marks[1].startMS == 1050);
+    CHECK(marks[1].endMS == 1300);
+    CHECK(marks[2].text == "d");
+    CHECK(marks[2].startMS == 1300);
+    CHECK(marks[2].endMS == 1350);
+
+    CHECK(PlaceLyricMarks({ { " ", 0, 100 } }, 20.0).empty());
+}

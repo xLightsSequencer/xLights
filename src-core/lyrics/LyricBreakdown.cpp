@@ -11,8 +11,10 @@
 #include "LyricBreakdown.h"
 
 #include <algorithm>
+#include <cctype>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PhonemeDictionary.h"
@@ -21,6 +23,31 @@
 #include "../render/Element.h"
 #include "../render/SequenceElements.h"
 #include "../render/RenderUtils.h"
+#include "../utils/string_utils.h"
+
+std::vector<LyricMark> PlaceLyricMarks(const std::vector<LyricMark>& words, double frequency)
+{
+    std::vector<LyricMark> marks;
+    int previousEnd = -1;
+    for (auto const& word : words) {
+        std::string text = Trim(word.text);
+        if (std::all_of(text.begin(), text.end(), [](unsigned char ch) { return std::isspace(ch); })) {
+            continue;
+        }
+        int start = RoundToMultipleOfPeriod(word.startMS, frequency);
+        int end = RoundToMultipleOfPeriod(word.endMS, frequency);
+        if (start == end) {
+            end = RoundToMultipleOfPeriod((int)(start + 1000.0 / frequency), frequency);
+        }
+        start = std::max(start, previousEnd);
+        if (end <= start) {
+            continue;
+        }
+        marks.push_back({ std::move(text), start, end });
+        previousEnd = end;
+    }
+    return marks;
+}
 
 void BreakdownPhrase(EffectLayer* word_layer, int start_time, int end_time,
                      const std::string& text, double frequency, UndoManager& undo_mgr)

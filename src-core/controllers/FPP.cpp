@@ -925,18 +925,72 @@ static bool IsZstdFseqFile(const std::string& path) {
         && (header[20] & 0x0F) == FSEQFile::CompressionType::zstd;
 }
 
-bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore) {
+// An ESPixelStick has no clock of its own and forgets the time at every restart. Its web page
+// sets the time while it is open in a browser; without that, uploaded files get no date.
+// It restarts by itself to convert or unzip a file it was sent, so every file needs the time again.
+// Queued, not waited for, so that a controller that is off doesn't hold up the others; done is
+// called with what to do about the file. No answer is asked again as retryDelaysMs says, and
+// after that the controller is marked unreachable. Any other answer doesn't stop the upload.
+void FPP::SendClockToESPixelStick(std::function<void(ClockResult)>&& done, size_t attempt) {
+    int const delay = attempt == 0 ? 0 : retryDelaysMs[attempt - 1];
+    auto const sendAt = std::chrono::system_clock::now() + std::chrono::milliseconds(delay);
+    // not through MakeFullURL: this is the controller's own route, not one of its FPP routes
+    std::string ipAddForGet;
+    std::string const fullUrl = BaseURL(ipAddForGet) + "/settime?newtime=" + std::to_string((long long)std::chrono::system_clock::to_time_t(sendAt));
+    CURL* curl = CurlManager::INSTANCE.createCurl(fullUrl);
+    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, fullUrl, attempt, done = std::move(done)](CURL* c) mutable {
+        long rc = 0;
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &rc);
+        if (_progress.IsCancelled && _progress.IsCancelled()) {
+            done(ClockResult::Cancelled);
+            return;
+        }
+        if (unreachable) {
+            done(ClockResult::Unreachable);
+            return;
+        }
+        // an FPP proxy answers 502-504 for a controller that doesn't answer it
+        if (IsRetryableResponse((int)rc) && attempt < retryDelaysMs.size()) {
+            SendClockToESPixelStick(std::move(done), attempt + 1);
+            return;
+        }
+        if (rc == 0 || (!_fppProxy.empty() && IsRetryableResponse((int)rc))) {
+            CurlManager::CurlPrivateData* cpd = nullptr;
+            curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
+            MarkUnreachable("GET " + fullUrl, rc != 0 ? "Response Code: " + std::to_string(rc) : cpd ? std::string(cpd->errorResp) : std::string());
+            done(ClockResult::Unreachable);
+            return;
+        }
+        if (rc != 200) {
+            spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); the uploaded file will have no date", ipAddress, fullUrl, rc);
+        }
+        done(ClockResult::Upload);
+    }, true, delay);
+}
+
+bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bool forceStore, bool deleteFile) {
     std::string filename = utfFilename;
 
     updateProgress(0, true);
     int lastDone = 0;
 
     std::string ct = "Content-Type: application/octet-stream";
-    bool deleteFile = false;
     std::string fullFileName = file;
+    auto const removeFile = [deleteFile, fullFileName] {
+        if (deleteFile) {
+            std::error_code ec;
+            std::filesystem::remove(fullFileName, ec);
+        }
+    };
 
     curlInputBuffer.clear();
 
+    if (unreachable) {
+        removeFile();
+        faileduploads.push_back(filename);
+        updateProgress(1000, false);
+        return false;
+    }
 
     std::string fullUrl;
     bool usingMove = true;
@@ -1018,6 +1072,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
     if (!std::ifstream(fullFileName, std::ios::binary)) {
         spdlog::warn("Could not read {} to upload it to {}.", fullFileName, ipAddress);
         messages.push_back("ERROR Uploading file: " + utfFilename + "     Could not read the file.");
+        removeFile();
         faileduploads.push_back(filename);
         updateProgress(1000, false);
         return false;
@@ -1068,8 +1123,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
 
     data->lastDone = lastDone;
 
-    
-    CurlManager::INSTANCE.addCURL(fullUrl, curl, [this, chunk, deleteFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry] (CURL *curl) {
+    auto uploaded = [this, chunk, deleteFile, removeFile, fullFileName, usingMove, filename, utfFilename, data, forceStore, rawFileForRetry] (CURL *curl) {
         long response_code = 0;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
 
@@ -1089,11 +1143,13 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
             // (STORE) zip from the same source bytes before giving up, since that sidesteps
             // the device's inflate path entirely.
             spdlog::warn("ESPixelStick upload of {} failed (response code {}); retrying with an uncompressed zip.", utfFilename, response_code);
+            // Windows can't rename over a file that is open
+            data->realFile.close();
             std::error_code ec;
             std::filesystem::rename(rawFileForRetry, fullFileName, ec);
             if (!ec) {
                 retrying = true;
-                uploadFile(utfFilename, fullFileName, true);
+                uploadFile(utfFilename, fullFileName, true, deleteFile);
             }
         }
         if (!retrying && response_code != 200) {
@@ -1108,18 +1164,37 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
 
         delete data;
         curl_slist_free_all(chunk);
-        if (deleteFile) {
-            std::error_code ec;
-            std::filesystem::remove(fullFileName, ec);
-        }
         if (!retrying) {
+            removeFile();
             if (!rawFileForRetry.empty()) {
                 std::error_code ec;
                 std::filesystem::remove(rawFileForRetry, ec);
             }
             updateProgress(1000, false);
         }
-    }, true);
+    };
+    if (fppType != FPP_TYPE::ESPIXELSTICK) {
+        CurlManager::INSTANCE.addCURL(fullUrl, curl, uploaded, true);
+        return false;
+    }
+    SendClockToESPixelStick([this, fullUrl, curl, uploaded, removeFile, chunk, data, filename, rawFileForRetry](ClockResult result) {
+        if (result == ClockResult::Upload) {
+            CurlManager::INSTANCE.addCURL(fullUrl, curl, uploaded, true);
+            return;
+        }
+        curl_easy_cleanup(curl);
+        curl_slist_free_all(chunk);
+        delete data;
+        removeFile();
+        if (!rawFileForRetry.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(rawFileForRetry, ec);
+        }
+        if (result == ClockResult::Unreachable) {
+            faileduploads.push_back(filename);
+        }
+        updateProgress(1000, false);
+    });
 
     return false;
 }
@@ -1863,8 +1938,13 @@ bool FPP::FinalizeUploadSequence() {
             if (EndsWith(baseSeqName, ".eseq")) {
                 directory = "effects";
             }
-            cancelled = uploadOrCopyFile(baseSeqName, tempFileName, directory);
-            if (!outputFileIsOriginal) {
+            if (fppType == FPP_TYPE::ESPIXELSTICK) {
+                // sent after this returns and maybe zipped a second time, so uploadFile removes it
+                cancelled = uploadFile(baseSeqName, tempFileName, false, !outputFileIsOriginal);
+            } else {
+                cancelled = uploadOrCopyFile(baseSeqName, tempFileName, directory);
+            }
+            if (!outputFileIsOriginal && fppType != FPP_TYPE::ESPIXELSTICK) {
                 { std::error_code ec; std::filesystem::remove(tempFileName, ec); }
             }
             tempFileName = "";
