@@ -162,6 +162,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
     -bug (ryanbuzzanca)          Decimals typed next to an effect slider or in Bulk Edit could end up one step low, e.g. 0.28
                                  instead of 0.29
+    -bug (ryanbuzzanca)          Jukebox: OK with nothing chosen removed an existing link
+    -bug (ryanbuzzanca)          Canvas Layers: OK stayed on after Deselect All, and stayed off when layers were selected again
+    -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
+    -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
+    -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
+    -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
+    -bug (dkulp)                 Effect Timing moved and shortened an effect more than 50000 frames into a sequence
+    -bug (dkulp)                 Canvas Layers: the first layer was ticked by mistake when Model Blending had been turned off
+    -bug (dkulp)                 macOS: Duplicate could remember the previous Copies or Gap instead of the typed one
+    -bug (dkulp)                 FPP Connect: Select Batch Render picked sequences that were ticked when Batch Render was canceled
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row

@@ -18,12 +18,13 @@
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "shared/utils/wxUtilities.h"
+#include "utils/SequencerDialogHelpers.h"
 
 const long EffectTimingDialog::ID_SPINCTRL1 = wxNewId();
 const long EffectTimingDialog::ID_SPINCTRL2 = wxNewId();
 const long EffectTimingDialog::ID_SPINCTRL3 = wxNewId();
 
-EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timeInterval) :
+EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLayer* el, int timeInterval, int sequenceEndMS) :
     wxDialog(parent, wxID_ANY, _("Effect Timing"))
 {
     wxASSERT(timeInterval > 0);
@@ -46,9 +47,10 @@ EffectTimingDialog::EffectTimingDialog(wxWindow* parent, Effect* eff, EffectLaye
     SpinCtrl_EndTime->SetStep(_timeInterval);
     SpinCtrl_Duration->SetStep(_timeInterval);
 
-    SpinCtrl_StartTime->SetRange(0, _timeInterval * 49999);
-    SpinCtrl_EndTime->SetRange(_timeInterval, _timeInterval * 50000);
-    SpinCtrl_Duration->SetRange(_timeInterval, _timeInterval * 50000);
+    const int latest = SequencerDialogs::LatestEffectEndMS(sequenceEndMS, eff->GetEndTimeMS(), _timeInterval);
+    SpinCtrl_StartTime->SetRange(0, latest - _timeInterval);
+    SpinCtrl_EndTime->SetRange(_timeInterval, latest);
+    SpinCtrl_Duration->SetRange(_timeInterval, latest);
 
     SpinCtrl_StartTime->SetValue(eff->GetStartTimeMS());
     SpinCtrl_EndTime->SetValue(eff->GetEndTimeMS());

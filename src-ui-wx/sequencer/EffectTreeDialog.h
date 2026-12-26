@@ -182,6 +182,7 @@ class EffectTreeDialog : public wxPanel
 
 public:
         bool IsInBaseSection(wxTreeItemId id) const;
+        bool IsGroupItem(const wxTreeItemId& id) const;
 
 };
 
