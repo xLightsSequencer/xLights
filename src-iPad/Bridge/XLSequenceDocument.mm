@@ -22318,6 +22318,7 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (auto& v : frames) v.resize(channels);
 
         uint32_t frame = 0;
+        bool damaged = false;
         while (frame < numFrames && !cancelledFlag) {
             // Read the next batch of frames from the source.
             int lastBuffered = 0;
@@ -22325,7 +22326,7 @@ static std::string FPPFailureMessage(const FPP* f) {
             while (lastBuffered < FRAMES_TO_BUFFER && frame < numFrames) {
                 FSEQFile::FrameData* fd = seq->getFrame(frame);
                 if (!fd) {
-                    // Skip the frame; subsequent reads keep going.
+                    damaged = true;
                     lastBuffered++;
                     frame++;
                     continue;
@@ -22383,6 +22384,14 @@ static std::string FPPFailureMessage(const FPP* f) {
             // network transfer can drain while the CPU works on the
             // next batch's transcode.
             pumpCurls();
+        }
+        if (!cancelledFlag && (damaged || seq->readFailed())) {
+            for (TargetCtx& c : ctxs) {
+                if (c.prepared && !c.failed && c.fpp->WillUploadSequence()) {
+                    c.failed = true;
+                    c.message = FPP::DAMAGED_SEQUENCE;
+                }
+            }
         }
     }
 

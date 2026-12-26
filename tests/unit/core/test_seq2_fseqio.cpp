@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <list>
 
@@ -277,5 +278,69 @@ TEST_CASE("FSEQFileIO WriteModel writes only that model's channels", "[seq2][fse
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("far.fseq"), sd, farModel));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("empty.fseq"), sd, a, 10, 10));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("null.fseq"), sd, nullptr));
+    }
+}
+
+TEST_CASE("FSEQFileIO Write replaces a file only with a complete one", "[seq2][fseqio]") {
+    TempDir td;
+    IOFixture f;
+    f.Line("A", 4, 1);
+    f.ctx.AllModels.RecalcStartChannels();
+    const std::string path = td.File("a.fseq");
+    FSEQFileIO::WriteOptions o;
+    o.version = GENERATE(1, 2);
+    CAPTURE(o.version);
+    const auto write = [&](uint8_t value, const std::string& to) {
+        SequenceData sd;
+        sd.init(12, 20, 25);
+        for (unsigned fr = 0; fr < 20; ++fr)
+            for (unsigned ch = 0; ch < 12; ++ch) sd[fr][ch] = value;
+        return FSEQFileIO::Write(to, sd, &f.se, &f.ctx, o);
+    };
+    const auto value = [](const std::string& from) {
+        std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(from));
+        REQUIRE(file);
+        std::vector<uint8_t> buf(12, 0);
+        std::unique_ptr<FSEQFile::FrameData> fd(file->getFrame(7));
+        REQUIRE(fd);
+        REQUIRE(fd->readFrame(buf.data(), (uint32_t)buf.size()));
+        return (int)buf[3];
+    };
+    REQUIRE(write(10, path));
+    CHECK(value(path) == 10);
+    CHECK_FALSE(std::filesystem::exists(path + ".tmp"));
+
+    SECTION("an existing file") {
+        REQUIRE(write(20, path));
+        CHECK(value(path) == 20);
+        CHECK_FALSE(std::filesystem::exists(path + ".tmp"));
+    }
+#ifndef _WIN32
+    SECTION("the file behind a link") {
+        const std::string link = td.File("link.fseq");
+        std::filesystem::create_symlink(path, link);
+        REQUIRE(write(20, link));
+        CHECK(std::filesystem::is_symlink(link));
+        CHECK(value(path) == 20);
+    }
+    SECTION("its permissions stay") {
+        const auto perms = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+        std::filesystem::permissions(path, perms);
+        REQUIRE(write(20, path));
+        CHECK(std::filesystem::status(path).permissions() == perms);
+    }
+#endif
+#ifdef __linux__
+    SECTION("a full drive leaves it as it was") {
+        // The new file is written to a device that is always full.
+        std::filesystem::create_symlink("/dev/full", path + ".tmp");
+        CHECK_FALSE(write(20, path));
+        CHECK(value(path) == 10);
+    }
+#endif
+    SECTION("beside a file that can't be made, it is written in place") {
+        std::filesystem::create_directory(path + ".tmp");
+        REQUIRE(write(20, path));
+        CHECK(value(path) == 20);
     }
 }

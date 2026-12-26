@@ -1577,19 +1577,21 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        if (!conv_params.load_problem.empty())
+        std::string problem = conv_params.load_problem;
+        if (problem.empty() && full_name.GetExt() != "iseq")
+        {
+            xLightsFrame::ConversionScope scope(xLightsParent, &problem);
+            FileConverter::WriteFalconPiFile(conv_params);
+        }
+        if (!problem.empty())
         {
             // No iseq was made, and every render would look for it.
             TreeCtrl_Data_Layers->Delete(branch1);
             data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
-            conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem + " The data layer was not added."));
+            conv_params.PlayerError(wxString::FromUTF8(problem + " The data layer was not added."));
         }
         else
         {
-            if( full_name.GetExt() != "iseq" )
-            {
-                FileConverter::WriteFalconPiFile(conv_params);
-            }
             TreeCtrl_Data_Layers->SetItemText(branch_data, "Data: " + data_file.GetFullPath());
             TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));
             UpdateDataLayer();
@@ -1656,13 +1658,15 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    if (!conv_params.load_problem.empty())
+    std::string problem = conv_params.load_problem;
+    if (problem.empty() && full_name.GetExt() != "iseq")
     {
-        conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem + " The data layer was not updated."));
-    }
-    else if( full_name.GetExt() != "iseq" )
-    {
+        xLightsFrame::ConversionScope scope(xLightsParent, &problem);
         FileConverter::WriteFalconPiFile( conv_params );
+    }
+    if (!problem.empty())
+    {
+        conv_params.PlayerError(wxString::FromUTF8(problem + " The data layer was not updated."));
     }
     //TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));  FIXME update in case channel number changes
     Button_Close->Enable(true);

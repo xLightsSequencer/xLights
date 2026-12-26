@@ -75,7 +75,8 @@ std::vector<std::pair<uint32_t, uint32_t>> ComputeModelSparseRanges(Model* model
 // FPP-command headers and (when options.sparse, v2 only) the master-view sparse
 // ranges are derived from them; pass null for a bare write (e.g. a data-layer
 // convert). Media/source/eS/embedded headers come from `options`. Returns false
-// on I/O error or when seqData has no channels/frames.
+// on I/O error or when seqData has no channels/frames. A file already at path is
+// replaced only once the new one, written beside it as path + ".tmp", is complete.
 bool Write(const std::string& path,
            SequenceData& seqData,
            SequenceElements* elements,

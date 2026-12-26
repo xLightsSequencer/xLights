@@ -514,7 +514,11 @@ uint64_t FSEQFile::tell() {
 
 uint64_t FSEQFile::write(const void* ptr, uint64_t size) {
     if (m_seqFile) {
-        return fwrite(ptr, 1, size, m_seqFile);
+        const uint64_t written = fwrite(ptr, 1, size, m_seqFile);
+        if (written != size && !m_writeFailed.exchange(true)) {
+            LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
+        }
+        return written;
     }
     if ((m_memoryBufferPos + size) > m_memoryBuffer.size()) {
         m_memoryBuffer.resize(m_memoryBufferPos + size);
@@ -653,7 +657,9 @@ void FSEQFile::parseVariableHeaders(const std::vector<uint8_t>& header, int read
     }
 }
 void FSEQFile::finalize() {
-    fflush(m_seqFile);
+    if ((fflush(m_seqFile) != 0 || ferror(m_seqFile)) && !m_writeFailed.exchange(true)) {
+        LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
+    }
 }
 
 static const int V1FSEQ_HEADER_SIZE = 28;

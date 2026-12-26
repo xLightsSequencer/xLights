@@ -3063,10 +3063,6 @@ bool iPadRenderContext::RenderAll() {
         return false;
     }
 
-    if (!_sequenceFile->IsCanvasMode()) {
-        _canvasFramesLost = false; // this render makes them all
-    }
-
     EnsureRenderEngine();
 
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
@@ -3074,11 +3070,20 @@ bool iPadRenderContext::RenderAll() {
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
 
+    const bool clear = !_sequenceFile->IsCanvasMode();
+    if (clear) {
+        _canvasFramesLost = true; // until this render has made them all
+    }
     _renderEngine->Render(_sequenceElements, _seqData,
                            models, empty,
                            0, (int)numFrames - 1,
-                           nullptr, !_sequenceFile->IsCanvasMode(),
-                           [this](bool aborted) { _fullRenderIncomplete = aborted; });
+                           nullptr, clear,
+                           [this, clear](bool aborted) {
+                               _fullRenderIncomplete = aborted;
+                               if (clear && !aborted) {
+                                   _canvasFramesLost = false;
+                               }
+                           });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
                  numFrames, numChannels);

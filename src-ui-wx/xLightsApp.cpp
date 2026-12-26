@@ -1597,11 +1597,17 @@ bool xLightsApp::OnInit()
             for (uint64_t fr = 0; fr < frames; ++fr) {
                 std::fill(buf.begin(), buf.end(), 0);
                 FSEQFile::FrameData* d = f->getFrame((uint32_t)fr);
-                if (d) { d->readFrame(buf.data(), maxCh); delete d; }
+                if (d == nullptr || !d->readFrame(buf.data(), maxCh)) f->noteReadFailed();
+                delete d;
                 h = fnv(h, buf.data(), maxCh);
                 for (auto& m : models) {
                     m.h = fnv(m.h, buf.data() + m.first, m.last - m.first);
                 }
+            }
+            if (f->readFailed()) {
+                printf("--fseqhash: some frames of %s could not be read\n", path.c_str());
+                rc = 2;
+                continue;
             }
             std::string base = path;
             const size_t slash = base.find_last_of("/\\");
@@ -1710,8 +1716,10 @@ bool xLightsApp::OnInit()
             std::fill(bb.begin(), bb.end(), 0);
             FSEQFile::FrameData* da = fa->getFrame(fr);
             FSEQFile::FrameData* db = fb->getFrame(fr);
-            if (da) { da->readFrame(ba.data(), maxCh); delete da; }
-            if (db) { db->readFrame(bb.data(), maxCh); delete db; }
+            if (da == nullptr || !da->readFrame(ba.data(), maxCh)) fa->noteReadFailed();
+            if (db == nullptr || !db->readFrame(bb.data(), maxCh)) fb->noteReadFailed();
+            delete da;
+            delete db;
             for (uint32_t c = 0; c < maxCh; ++c) {
                 if (ba[c] != bb[c]) {
                     ++diffSamples;
@@ -1731,6 +1739,13 @@ bool xLightsApp::OnInit()
                 pngFrames.size() < MAX_PNG_FRAMES) {
                 pngFrames.emplace_back(fr, std::make_pair(ba, bb));
             }
+        }
+        if (fa->readFailed() || fb->readFailed()) {
+            for (const auto* f : { fa.get(), fb.get() }) {
+                if (f->readFailed()) printf("--fseqcmp: some frames of %s could not be read\n", f->getFilename().c_str());
+            }
+            fflush(stdout);
+            std::exit(2);
         }
         // Loaded at most once and shared by the PNG dump and the per-model
         // channel mapping below - LoadShowFolder is seconds, not free.

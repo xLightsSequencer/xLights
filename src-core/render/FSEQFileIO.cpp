@@ -27,6 +27,7 @@
 
 #include <climits>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -193,24 +194,12 @@ std::vector<std::pair<uint32_t, uint32_t>> ComputeModelSparseRanges(Model* model
     return mergeRanges(ranges);
 }
 
-bool Write(const std::string& path,
-           SequenceData& seqData,
-           SequenceElements* elements,
-           RenderContext* ctx,
-           const WriteOptions& options) {
-    if (path.empty()) return false;
-    if (seqData.NumChannels() == 0 || seqData.NumFrames() == 0) {
-        spdlog::warn("FSEQFileIO::Write: sequence data is empty (no render run yet?)");
-        return false;
-    }
-
-    std::unique_ptr<FSEQFile> file(
-        FSEQFile::createFSEQFile(path, options.version, options.compression, options.compressionLevel));
-    if (!file) {
-        spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", path);
-        return false;
-    }
-
+static bool WriteContents(FSEQFile* file,
+                          const std::string& path,
+                          SequenceData& seqData,
+                          SequenceElements* elements,
+                          RenderContext* ctx,
+                          const WriteOptions& options) {
     if (options.version >= 2) {
         file->enableMinorVersionFeatures(3);
     }
@@ -244,11 +233,11 @@ bool Write(const std::string& path,
     }
 
     if (options.version >= 2 && !options.sparseRanges.empty()) {
-        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file.get())) {
+        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file)) {
             v2->m_sparseRanges = options.sparseRanges;
         }
     } else if (options.version >= 2 && options.sparse && elements != nullptr && ctx != nullptr) {
-        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file.get())) {
+        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file)) {
             for (auto& r : ComputeSparseRanges(*elements, *ctx)) {
                 v2->m_sparseRanges.push_back(r);
             }
@@ -310,6 +299,67 @@ bool Write(const std::string& path,
 
     spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",
                  numFrames, seqData.NumChannels(), path);
+    return true;
+}
+
+bool Write(const std::string& path,
+           SequenceData& seqData,
+           SequenceElements* elements,
+           RenderContext* ctx,
+           const WriteOptions& options) {
+    if (path.empty()) return false;
+    if (seqData.NumChannels() == 0 || seqData.NumFrames() == 0) {
+        spdlog::warn("FSEQFileIO::Write: sequence data is empty (no render run yet?)");
+        return false;
+    }
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path target(path);
+    if (fs::is_symlink(target, ec)) {
+        // Replace the file, not the link to it.
+        if (const fs::path real = fs::canonical(target, ec); !ec) target = real;
+    }
+    // Written beside the file it replaces, which stays as it is until the new one is complete.
+    fs::path written = target;
+    written += ".tmp";
+    const auto create = [&options](const fs::path& p) {
+        return std::unique_ptr<FSEQFile>(
+            FSEQFile::createFSEQFile(p.string(), options.version, options.compression, options.compressionLevel));
+    };
+    auto file = create(written);
+    if (!file) {
+        // The folder may not take new files where this one may be written.
+        written = target;
+        file = create(written);
+    }
+    if (!file) {
+        spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", path);
+        return false;
+    }
+    const bool complete = WriteContents(file.get(), path, seqData, elements, ctx, options);
+    file.reset(); // closes it
+    if (written == target) {
+        return complete;
+    }
+    if (!complete) {
+        fs::remove(written, ec);
+        return false;
+    }
+    if (const auto old = fs::status(target, ec); !ec && fs::exists(old)) {
+        fs::permissions(written, old.permissions(), ec);
+    }
+    fs::rename(written, target, ec);
+    if (ec) {
+        // Windows doesn't replace a file that another program is reading, but does write to it.
+        spdlog::info("FSEQFileIO::Write: {} could not be replaced ({}), copying over it", path, ec.message());
+        fs::copy_file(written, target, fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            spdlog::error("FSEQFileIO::Write: could not write {} ({}). The new file is {}", path, ec.message(), written.string());
+            return false;
+        }
+        fs::remove(written, ec);
+    }
     return true;
 }
 

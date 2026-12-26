@@ -5351,6 +5351,11 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
 }
 
 void RenderEngine::SignalAbort() {
+    // Batches that have finished but are not drained yet keep their result when there is
+    // nothing else to stop. Otherwise a stopped edit can have blanked some of their frames.
+    if (std::all_of(_renderProgressInfo.begin(), _renderProgressInfo.end(), [](const RenderProgressInfo* rpi) { return rpi->completed.load(); })) {
+        return;
+    }
     for (auto rpi : _renderProgressInfo) {
         // Reaches a batch whose setup has not run yet, which owns no jobs to
         // abort. Without this the setup would go on to build and run the render

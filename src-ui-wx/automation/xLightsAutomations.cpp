@@ -881,6 +881,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 frames[x].resize(seq->getMaxChannel() + 1);
             }
 
+            bool damaged = false;
             for (size_t frame = 0; frame < seq->getNumFrames(); frame++) {
                 int lastBuffered = 0;
                 size_t startFrame = frame;
@@ -889,10 +890,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     FSEQFile::FrameData* f = seq->getFrame(frame);
                     if (f != nullptr) {
                         if (!f->readFrame(&frames[lastBuffered][0], frames[lastBuffered].size())) {
-                            //spdlog::error("FPPConnect FSEQ file corrupt.");
-                            res = false;
+                            damaged = true;
                         }
                         delete f;
+                    } else {
+                        damaged = true;
                     }
                     lastBuffered++;
                     frame++;
@@ -902,11 +904,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     fpp->AddFrameToUpload(startFrame + x, &frames[x][0]);
                 }
             }
+            if (damaged || seq->readFailed()) {
+                fpp->FailUploadSequence(FPP::DAMAGED_SEQUENCE);
+                res = false;
+            }
             const size_t failuresBeforeFinalize = fpp->faileduploads.size();
             fpp->FinalizeUploadSequence();
 
             if (fpp->faileduploads.size() > failuresBeforeFinalize) {
-                // The sequence file couldn't be written, so there is nothing to send.
+                // The sequence file couldn't be read or written, so there is nothing to send.
                 res = false;
             } else if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
                 // a falcon

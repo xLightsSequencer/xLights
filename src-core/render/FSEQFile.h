@@ -101,9 +101,9 @@ public:
     virtual void addFrame(uint32_t frame,
                           const uint8_t *data) = 0;
     virtual void finalize();
-    // A v2 file that can't add a frame or finish (out of memory while
-    // compressing, say) logs the error instead of throwing and is left
-    // incomplete; this reports that once finalize() has returned.
+    // A file that can't be written (a full drive, or no memory to compress a
+    // frame) logs the error instead of throwing and is left incomplete; this
+    // reports that once finalize() has returned.
     bool writeFailed() const { return m_writeFailed; }
     // Frames that could not be read or decompressed are handed out blank, so that
     // playback goes on; this reports that some were, once every frame has been read.

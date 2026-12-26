@@ -255,6 +255,7 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     } else {
         ReinitSeqData(max, CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
     }
+    _framesIncomplete = false; // a new sequence has nothing to render yet
 
     // we can render now the sequence data buffers are initialised
     if (ret_code == NEEDS_RENDER) {
@@ -707,7 +708,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
-        SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
+        if (_fseqLoadProblem.empty()) {
+            SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
+        } else {
+            SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+        }
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
 
         // Check media compatibility with AVFoundation/AudioToolbox
@@ -1164,6 +1169,8 @@ bool xLightsFrame::CloseSequence()
     _fseqLoadProblem.clear();
     _savedRenderFile.clear();
     _savedRenderHasOldName = false;
+    _savedRenderIncomplete = false;
+    _canvasRenderUnsaved = false;
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");

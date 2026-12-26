@@ -2880,7 +2880,8 @@ bool xLightsFrame::SaveSequence()
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
             const bool stopped = aborted && _lastBatchStopped;
             // An edit made meanwhile blanks its frames until it is rendered.
-            const bool editsRendered = stopped || WaitForRenderedEdits(60000);
+            // A whole render that started since then may have been stopped.
+            const bool editsRendered = stopped || (WaitForRenderedEdits(60000) && !KeepSavedRender());
 
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2943,8 +2944,8 @@ bool xLightsFrame::SaveSequence()
     } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-        if (WriteSavedRender(true)) {
-            if (const auto rows = RowsLeftOutOfRender(); !rows.empty()) {
+        if (WriteSavedRender()) {
+            if (const auto rows = RowsLeftOutOfRender(); _fseqProblem.empty() && !rows.empty()) {
                 constexpr size_t MAX_NAMED = 3;
                 std::string names;
                 for (size_t i = 0; i < std::min(rows.size(), MAX_NAMED); ++i) {
@@ -3173,6 +3174,8 @@ void xLightsFrame::NoteSavedRender()
 {
     _savedRenderFile = xlightsFilename;
     _savedRenderHasOldName = false;
+    _savedRenderIncomplete = false;
+    _canvasRenderUnsaved = false;
 }
 
 std::string xLightsFrame::CarryOverSavedRender()

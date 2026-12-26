@@ -1270,6 +1270,49 @@ TEST_CASE("Reallocating the sequence data tells the host its frames are blank", 
     CHECK(ctx.reinits == afterOpen + 1);
 }
 
+TEST_CASE("A channel count that isn't a multiple of four doesn't reallocate the sequence data", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 1, 50); // 150 channels
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    ReinitCountingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    REQUIRE(ctx._seqData.NumChannels() == 152);
+    const int afterOpen = ctx.reinits;
+    ctx._seqData[3][5] = 77;
+    ctx.EnsureSequenceDataSized();
+    CHECK(ctx.reinits == afterOpen);
+    CHECK(ctx._seqData[3][5] == 77);
+}
+
+TEST_CASE("Stopping renders leaves a batch that already finished alone", "[render2][engine]") {
+    ShowSpec s;
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [&](bool a) { aborted = a; ++calls; });
+    bool completed = false;
+    for (int i = 0; i < 6000 && !completed; ++i) {
+        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { completed = rpi->completed.load(); });
+        if (!completed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(completed);
+    eng->SignalAbort();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK_FALSE(aborted);
+}
+
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.loaded);

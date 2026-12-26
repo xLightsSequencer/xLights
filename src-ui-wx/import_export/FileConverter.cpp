@@ -1617,7 +1617,7 @@ bool FileConverter::WriteFalconPiFile(ConvertParameters& params)
 
     if (!FSEQFileIO::Write(params.out_filename.ToStdString(), params.seq_data,
                            params.elements, params.xLightsFrm, opts)) {
-        params.ConversionError(wxString("Unable to create file: ") + params.out_filename + ". Check directory and file permissions.");
+        params.ConversionError(wxString("Unable to write file: ") + params.out_filename + ". Check the folder's permissions and the free space on its drive.");
         return false;
     }
     spdlog::debug("End fseq write");

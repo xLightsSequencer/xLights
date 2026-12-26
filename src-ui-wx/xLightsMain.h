@@ -1354,15 +1354,25 @@ public:
     // The fseq that holds this sequence's saved render: under the old name after a Save As.
     wxString _savedRenderFile;
     bool _savedRenderHasOldName = false;
+    bool _savedRenderIncomplete = false; // it was written from incomplete frames, so it is not worth keeping
+    // A whole canvas mode render finished and is only in the frames: loading the saved one again loses it.
+    bool _canvasRenderUnsaved = false;
+    unsigned int _wholeRenders = 0; // started so far
     void NoteSavedRender();
     // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
     bool KeepSavedRender() const;
     // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
     // of its saved render. Returns what to add to the message when that can't be done.
     std::string CarryOverSavedRender();
-    bool WriteSavedRender(bool allowSparse = false); // sets _fseqProblem and tells the user when it fails
+    // Sets _fseqProblem when it fails, which it also tells the user, and when the frames it wrote are incomplete.
+    bool WriteSavedRender();
     // Waits for the edits that are being rendered: their frames are blank until they are done.
     bool WaitForRenderedEdits(int maxTimeMS);
+    // What render threads need done on the main thread. Runs from the event loop, or from
+    // RunMainThreadCalls() where the main thread waits for renders without one.
+    std::mutex _mainThreadCallsLock;
+    std::vector<std::function<void()>> _mainThreadCalls;
+    void RunMainThreadCalls();
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
     // its saved render again. Returns why that failed and what to do, or nothing.
     std::string ReloadCanvas();
@@ -1939,6 +1949,7 @@ private:
     bool _conversionFailed = false;
     // The converters report through ConversionError. While one of these exists, the messages go to
     // `sink` (null shows them), and whether one failed is asked of that conversion alone.
+public:
     struct ConversionScope {
         xLightsFrame* frame;
         std::string* prevSink;
@@ -1954,6 +1965,8 @@ private:
         ConversionScope(const ConversionScope&) = delete;
         ConversionScope& operator=(const ConversionScope&) = delete;
     };
+
+private:
 
     // sequence
     void LoadEffectsFile();

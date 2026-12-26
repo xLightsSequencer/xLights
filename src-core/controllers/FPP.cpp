@@ -155,11 +155,16 @@ FPP::~FPP() {
         delete outputFile;
         outputFile = nullptr;
     }
-    if (!tempFileName.empty()) {
+    removeTempFile();
+}
+
+void FPP::removeTempFile() {
+    // An fseq that is sent as it is, is the user's own file.
+    if (!tempFileName.empty() && !outputFileIsOriginal) {
         std::error_code ec;
         std::filesystem::remove(tempFileName, ec);
-        tempFileName.clear();
     }
+    tempFileName.clear();
 }
 
 struct FPPWriteData {
@@ -1629,10 +1634,8 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
         delete outputFile;
     }
     outputFile = nullptr;
-    if (tempFileName != "") {
-        { std::error_code ec; std::filesystem::remove(tempFileName, ec); }
-        tempFileName = "";
-    }
+    removeTempFile();
+    outputFileIsOriginal = false;
 
     updateProgress(0, true);
     lastUploadFSEQVersion = FSEQ_Version;
@@ -1643,6 +1646,7 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
     lastUploadMediaName.clear();
     lastUploadMediaSize = 0;
     lastUploadNoChannels = false;
+    uploadProblem.clear();
     std::filesystem::path fn(seq);
     std::string baseName = fn.filename().string();
     std::string mediaBaseName = "";
@@ -1913,22 +1917,19 @@ bool FPP::AddFrameToUpload(uint32_t frame, uint8_t *data) {
 bool FPP::FinalizeUploadSequence() {
     bool cancelled = false;
     if (outputFile) {
-        bool writeFailed = false;
         if (!outputFileIsOriginal) {
             outputFile->finalize();
-            writeFailed = outputFile->writeFailed();
+            if (outputFile->writeFailed() && uploadProblem.empty()) {
+                uploadProblem = "Could not write the sequence file " + tempFileName;
+            }
             delete outputFile;
         }
         outputFile = nullptr;
-        if (writeFailed) {
-            spdlog::error("FPP::FinalizeUploadSequence - Unable to write the temporary FSEQ file {} for {}", tempFileName, ipAddress);
-            messages.push_back("ERROR Uploading file: " + baseSeqName + "    Could not write the sequence file " + tempFileName);
+        if (!uploadProblem.empty()) {
+            spdlog::error("FPP::FinalizeUploadSequence - {} was not uploaded to {}. {}", baseSeqName, ipAddress, uploadProblem);
+            messages.push_back("ERROR Uploading file: " + baseSeqName + "    " + uploadProblem);
             faileduploads.push_back(baseSeqName);
-            if (tempFileName != "") {
-                std::error_code ec;
-                std::filesystem::remove(tempFileName, ec);
-            }
-            tempFileName = "";
+            removeTempFile();
             outputFileIsOriginal = false;
             updateProgress(1000, false);
             return cancelled;

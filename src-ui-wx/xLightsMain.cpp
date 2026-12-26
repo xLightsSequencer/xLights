@@ -886,14 +886,16 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             std::mutex mtx;
             std::condition_variable cv;
             bool done = false;
-            CallAfter([&]() {
-                fn();
-                {
+            {
+                std::lock_guard<std::mutex> lk(_mainThreadCallsLock);
+                _mainThreadCalls.push_back([&]() {
+                    fn();
                     std::lock_guard<std::mutex> lk(mtx);
                     done = true;
-                }
-                cv.notify_all();
-            });
+                    cv.notify_all(); // while locked: the waiting thread owns cv
+                });
+            }
+            CallAfter(&xLightsFrame::RunMainThreadCalls);
             std::unique_lock<std::mutex> lk(mtx);
             cv.wait(lk, [&] { return done; });
         };
