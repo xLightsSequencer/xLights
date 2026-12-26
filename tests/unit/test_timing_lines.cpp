@@ -40,3 +40,8 @@ TEST_CASE("Timing lines: a steady beat rounded to frames has no gaps", "[timing_
 TEST_CASE("Timing lines: a lone mark after a dense part keeps its line", "[timing_lines]") {
     CHECK(TimingLinesToDraw({ 0, 10, 20, 30, 5000, 5010, 9000 }, 100) == Times{ 0, 5000, 9000 });
 }
+
+TEST_CASE("Timing lines: marks that are out of order keep their lines", "[timing_lines]") {
+    CHECK(TimingLinesToDraw({ 0, 1000, 5000, 6000, 2000, 3000 }, 100) == Times{ 0, 1000, 2000, 3000, 5000, 6000 });
+    CHECK(TimingLinesToDraw({ 1000, 2000, 0, 1000 }, 100) == Times{ 0, 1000, 2000 });
+}

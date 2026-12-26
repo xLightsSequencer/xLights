@@ -16,9 +16,13 @@
 
 // The times of a timing track that get a line over the effects: each one once, and none much closer
 // than minGapMS to the line before it. Always counted from the start of the track, so that the same
-// lines are drawn wherever the grid is scrolled to. The times must be in order.
+// lines are drawn wherever the grid is scrolled to.
 inline std::vector<int> TimingLinesToDraw(std::vector<int> times, double minGapMS)
 {
+    // A mark that was moved past another one keeps its place in the layer
+    if (!std::is_sorted(times.begin(), times.end())) {
+        std::sort(times.begin(), times.end());
+    }
     times.erase(std::unique(times.begin(), times.end()), times.end());
     std::vector<int> drawn;
     size_t last = 0;
