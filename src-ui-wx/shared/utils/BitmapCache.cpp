@@ -439,6 +439,10 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
     if ("xlART_DICE_ICON" == id) {
         return wxOSXCreateSystemBitmapBundle("dice", AdjustSizeForClient(client, size));
     }
+    if (wxART_FIND == id) {
+        // The size of the wx bitmap it replaces, so that the buttons keep their height.
+        return wxOSXCreateSystemBitmapBundle("magnifyingglass", size == wxDefaultSize ? wxSize(16, 16) : size);
+    }
 #endif
     // Kept out of the else-if chain below, which is at MSVC's nesting limit (C1061).
     if ("xlART_xLights_SplashLogo" == id) {

@@ -23,6 +23,7 @@
 #include <wx/choicdlg.h>
 #include <wx/radiobut.h>
 #include <wx/utils.h>
+#include <wx/display.h>
 #include <wx/tokenzr.h>
 #include <wx/clipbrd.h>
 #include <wx/filename.h>
@@ -99,6 +100,15 @@
 
 #include <log.h>
 
+static wxSize DefaultDisplayElementsSize(const wxWindow* frame)
+{
+    wxSize size = frame->FromDIP(wxSize(750, 1050));
+    // Above 100% it can be too high for the screen
+    size.DecTo(wxDisplay(frame).GetClientArea().GetSize());
+    size.IncTo(wxSize(750, 1050));
+    return size;
+}
+
 void xLightsFrame::CreateSequencer()
 {
     // Lots of logging here as this function hard crashes
@@ -140,12 +150,12 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("        Model preview.");
     _modelPreviewPanel = new ModelPreview(PanelSequencer, this);
     m_mgr->AddPane(_modelPreviewPanel, wxAuiPaneInfo().Name(wxT("ModelPreview")).Caption(wxT("Model Preview")).
-                   Left().Layer(1).PaneBorder(true).BestSize(250,250).MaximizeButton(true).Dockable(IsDockable("MP")));
+                   Left().Layer(1).PaneBorder(true).BestSize(FromDIP(wxSize(250, 250))).MaximizeButton(true).Dockable(IsDockable("MP")));
 
     spdlog::debug("        House preview.");
     _housePreviewPanel = new HousePreviewPanel(PanelSequencer, this, _playControlsOnPreview, PreviewModels, false, 0, true);
     m_mgr->AddPane(_housePreviewPanel, wxAuiPaneInfo().Name(wxT("HousePreview")).Caption(wxT("House Preview")).
-        Left().Layer(1).BestSize(250, 250).MaximizeButton(true).Dockable(IsDockable("HP")));
+        Left().Layer(1).BestSize(FromDIP(wxSize(250, 250))).MaximizeButton(true).Dockable(IsDockable("HP")));
 
     spdlog::debug("        Effects.");
     effectsPnl = new TopEffectsPanel(PanelSequencer);
@@ -163,7 +173,7 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("        Effect assist.");
     sEffectAssist = new EffectAssist(PanelSequencer);
     m_mgr->AddPane(sEffectAssist,wxAuiPaneInfo().Name(wxT("EffectAssist")).Caption(wxT("Effect Assist")).
-                   Left().Layer(1).BestSize(250,250).Hide());
+                   Left().Layer(1).BestSize(FromDIP(wxSize(250, 250))).Hide());
     sEffectAssist->Layout();
     sEffectAssist->Hide();
 
@@ -208,10 +218,10 @@ void xLightsFrame::CreateSequencer()
                    .Float().MaximizeButton(true));
     // Hide the panel on start.
     wxAuiPaneInfo & info = m_mgr->GetPane("DisplayElements");
-    info.BestSize(wxSize(750, 1050));
-    int w, h;
-    displayElementsPanel->GetSize(&w, &h);
-    info.FloatingSize(std::max(750, w), std::max(1050, h));
+    wxSize displayElementsSize = DefaultDisplayElementsSize(this);
+    info.BestSize(displayElementsSize);
+    displayElementsSize.IncTo(displayElementsPanel->GetSize());
+    info.FloatingSize(displayElementsSize);
     info.Hide();
 
     m_mgr->AddPane(perspectivePanel,wxAuiPaneInfo().Name(wxT("Perspectives")).Caption(wxT("Perspectives")).Left().Layer(1).Hide());
@@ -236,7 +246,7 @@ void xLightsFrame::CreateSequencer()
     spdlog::debug("CreateSequencer: Adding Effect Presets Panel.");
     EffectTreeDlg = new EffectTreeDialog(PanelSequencer);
     m_mgr->AddPane(EffectTreeDlg, wxAuiPaneInfo().Name(wxT("EffectPresets")).Caption(wxT("Effect Presets"))
-        .Float().BestSize(700, 600).Hide());
+        .Float().BestSize(FromDIP(wxSize(700, 600))).Hide());
     // The three shared panels use an internal wxScrolledWindow so they can
     // shrink below the natural content size. MinSize on the AUI pane lets
     // the user drag below the natural content height — the inner scroll
@@ -261,7 +271,7 @@ void xLightsFrame::CreateSequencer()
     // saved perspective touches it.  This is what "Reset to Defaults" restores
     // (with the sizes from DefaultSequencerPerspective), so it can never drift
     // out of step with the panes actually created here.
-    _defaultSequencerPerspective = m_mgr->SavePerspective();
+    _defaultSequencerPerspective = WithDisplayScale(m_mgr->SavePerspective(), this);
     for (const auto& pane : m_mgr->GetAllPanes()) {
         _sequencerPaneTitles[pane.name] = pane.caption;
     }
@@ -276,26 +286,39 @@ void xLightsFrame::CreateSequencer()
 #endif
 }
 
-static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+// Replaces the number after the first `key` found from position `from` on.
+static void ReplaceSize(wxString& perspective, const wxString& key, int size, size_t from = 0)
 {
-    const wxString key = wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row);
-    const size_t start = perspective.find(key);
+    const size_t start = perspective.find(key, from);
     if (start == wxString::npos) return;
     const size_t value = start + key.length();
-    perspective.replace(value, perspective.find('|', value) - value, wxString::Format("%d", size));
+    perspective.replace(value, perspective.find_first_of(";|", value) - value, wxString::Format("%d", size));
+}
+
+static void ReplaceDockSize(wxString& perspective, int direction, int layer, int row, int size)
+{
+    ReplaceSize(perspective, wxString::Format("dock_size(%d,%d,%d)=", direction, layer, row), size);
 }
 
 wxString xLightsFrame::DefaultSequencerPerspective() const
 {
     // The snapshot was taken before the window got its saved or maximized size,
     // and wxAUI keeps the dock sizes it worked out then, limited to a share of
-    // that small window.  So work out these two from the window as it is now.
+    // that small window.  So work out these from the window as it is now.
     const wxSize window = GetClientSize();
-    wxString perspective = _defaultSequencerPerspective;
+    wxString perspective = ToDisplayScale(_defaultSequencerPerspective, this);
     // Color, Layer Blending and Layer Settings
     ReplaceDockSize(perspective, wxAUI_DOCK_TOP, 0, 0, std::clamp(window.y * 18 / 100, FromDIP(110), FromDIP(200)));
-    // Effect Settings
-    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, std::clamp(window.x * 27 / 100, FromDIP(200), FromDIP(360)));
+    // Effect Settings, which cuts off its number boxes and locks when narrower than this
+    const int effectSettings = FromDIP(360);
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 0, 1, effectSettings);
+    // Model Preview and House Preview, narrower where the two docks would take over half of the window
+    ReplaceDockSize(perspective, wxAUI_DOCK_LEFT, 1, 0, std::clamp(window.x / 2 - effectSettings, FromDIP(150), FromDIP(250)));
+    // Display Elements floats: its size is in pixels on its own screen, where a reset leaves it
+    const wxSize displayElements = DefaultDisplayElementsSize(wxGetTopLevelParent(displayElementsPanel));
+    const size_t pane = perspective.find("name=DisplayElements;");
+    ReplaceSize(perspective, "floatw=", displayElements.x, pane);
+    ReplaceSize(perspective, "floath=", displayElements.y, pane);
     return perspective;
 }
 
@@ -380,7 +403,7 @@ void xLightsFrame::InitSequencer()
                 ReinitSeqData(GetMaxNumChannels(), CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
                 _sequenceElements.IncrementChangeCount(nullptr);
 
-                SetStatusTextColor("Render buffer recreated. A render all is required.", *wxRED);
+                SetStatusTextWarning("Render buffer recreated. A render all is required.");
             } else {
                 spdlog::error("Could not abort in-flight render before reallocating sequence data; skipping reallocation to avoid a crash.");
             }
@@ -405,7 +428,7 @@ void xLightsFrame::InitSequencer()
         auto* config = GetXLightsConfig();
         wxString machinePerspective = config->Read("xLightsMachinePerspective", "");
         if (machinePerspective != "") {
-            if (!m_mgr->LoadPerspective(machinePerspective, true)) {
+            if (!m_mgr->LoadPerspective(ToDisplayScale(machinePerspective, this), true)) {
                 spdlog::debug("Failed to load AutoSave perspective.");
             }
             else {
@@ -1389,7 +1412,10 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     int h = effectsPnl->GetSize().GetHeight();
     if(w>10 && h>50)
     {
-        s = wxSize(w-10,h-60);
+        // Below the row of buttons, whose height depends on the scaling. Same margin at the bottom as on the left.
+        effectsPnl->Layout();
+        const wxPoint pos = EffectsPanel1->GetPosition();
+        s = wxSize(std::max(w - 2 * pos.x, 1), std::max(h - pos.y - pos.x, 1));
     }
     else
     {
@@ -3944,7 +3970,10 @@ void xLightsFrame::DoForceSequencerRefresh()
 
 void xLightsFrame::CapturePerspectiveViewSettings(Perspective& p) const
 {
-    p.gridSpacing = mGridSpacing;
+    if (p.gridSpacing != mGridSpacing) {
+        p.gridSpacing = mGridSpacing;
+        p.gridSpacingPixels = 0;
+    }
     p.iconSize = mIconSize;
 }
 
@@ -3985,7 +4014,8 @@ void xLightsFrame::ApplyPerspectiveViewSettings(const Perspective& p)
 // string's own trailing '|', producing an empty pane part -- which is exactly
 // where wxAuiManager::LoadPerspective stops parsing.  So an older xLights build
 // that knows nothing about the layout half still loads the sequencer half
-// correctly instead of choking on the tail.
+// correctly instead of choking on the tail.  Each half ends with the display
+// scaling it was saved at (see WithDisplayScale), which works the same way.
 static const wxString PERSPECTIVE_LAYOUT_SEP = "|@@XLLAYOUT@@|";
 
 void xLightsFrame::SplitPerspectiveSettings(const wxString& combined, wxString& sequencer, wxString& layout)
@@ -4003,7 +4033,7 @@ void xLightsFrame::SplitPerspectiveSettings(const wxString& combined, wxString& 
 wxString xLightsFrame::SaveSequencerPerspective()
 {
     if (savedPaneShown.empty()) {
-        return m_mgr->SavePerspective();
+        return WithDisplayScale(m_mgr->SavePerspective(), this);
     }
     // Off the Sequencer tab, ShowHideAllSequencerWindows(false) marks the
     // stashed floating panes hidden in their own pane info, so a plain
@@ -4020,7 +4050,7 @@ wxString xLightsFrame::SaveSequencerPerspective()
             restored.push_back(x);
         }
     }
-    wxString p = m_mgr->SavePerspective();
+    wxString p = WithDisplayScale(m_mgr->SavePerspective(), this);
     for (size_t x : restored) {
         info[x].Hide();
     }
@@ -4096,7 +4126,7 @@ void xLightsFrame::DoLoadPerspective(Perspective* perspective)
     PushTraceContext();
     AddTraceMessage(settings);
     LogPerspective(settings);
-    m_mgr->LoadPerspective(settings, true);
+    m_mgr->LoadPerspective(ToDisplayScale(settings, this), true);
     _sequencerArranged = true;
     PopTraceContext();
     RestoreSequencerPaneTitles();

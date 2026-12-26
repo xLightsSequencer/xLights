@@ -88,7 +88,7 @@ private:
     double v_left {0};
     double v_top {0};
     double v_width {0};
-    double v_height {20.0};
+    double v_height {0};
 
     void CreateHsvBitmap(const wxSize& newSize);
     void CreateHsvBitmapMask();

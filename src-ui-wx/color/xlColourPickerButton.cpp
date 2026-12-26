@@ -23,10 +23,10 @@ END_EVENT_TABLE()
 xlColourPickerButton::xlColourPickerButton(wxWindow* parent, wxWindowID id, const wxColour& initial,
                                            const wxPoint& pos, const wxSize& size, long /*style*/,
                                            const wxValidator& /*validator*/, const wxString& name)
-    : wxPanel(parent, id, pos, size, wxBORDER_NONE, name),
+    : wxPanel(parent, id, pos, parent->FromDIP(size), wxBORDER_NONE, name),
       m_colour(initial)
 {
-    wxSize btnSize = (size == wxDefaultSize) ? FromDIP(wxSize(32, 24)) : size;
+    wxSize btnSize = FromDIP(size == wxDefaultSize ? wxSize(32, 24) : size);
     m_button = new wxBitmapButton(this, wxID_ANY, MakeColorBitmap(m_colour, btnSize),
                                   wxDefaultPosition, btnSize, wxBU_AUTODRAW | wxBORDER_DEFAULT);
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);

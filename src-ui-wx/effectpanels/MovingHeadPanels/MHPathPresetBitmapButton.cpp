@@ -58,11 +58,14 @@ void MHPathPresetBitmapButton::RenderNewBitmap() {
         SetBitmap(bmp);
     } else {
         // Fallback: Set a default or empty bitmap to avoid crashes
-        wxBitmap defaultBmp(48, 48);
+        const wxSize size = FromDIP(wxSize(48, 48));
+        wxBitmap defaultBmp(size);
         wxMemoryDC dc(defaultBmp);
         dc.SetBrush(*wxBLACK_BRUSH);
         dc.SetPen(*wxWHITE_PEN);
-        dc.DrawRectangle(0, 0, 48, 48);
+        dc.DrawRectangle(wxPoint(0, 0), size);
+        dc.SelectObject(wxNullBitmap);
+        SetBitmapScale(defaultBmp, this);
         SetBitmap(defaultBmp);
     }
 }

@@ -21,6 +21,15 @@ DragColoursBitmapButton::DragColoursBitmapButton(wxWindow* parent, wxWindowID id
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
     Connect(wxEVT_LEFT_DOWN, wxMouseEventHandler(DragColoursBitmapButton::OnMouseLeftDown));
+#ifdef __WXMSW__
+    // The picture is drawn for one size, which changes with the display scaling.
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (!_c.empty() && event.GetSize().GetWidth() > 0 && event.GetSize().GetHeight() > 0) {
+            SetColour(std::string(_c));
+        }
+    });
+#endif
 }
 
 DragColoursBitmapButton::~DragColoursBitmapButton()
@@ -50,13 +59,16 @@ void DragColoursBitmapButton::SetColour(const std::string& colour)
 
     if (ColorCurve::IsColorCurve(colour)) {
         ColorCurve cc(colour);
-        const wxBitmap& bbmp = wxColorCurveRenderer::GetColorCurveImage(cc, size.GetWidth(), size.GetHeight(), false);
+        wxBitmap bbmp = wxColorCurveRenderer::GetColorCurveImage(cc, size.GetWidth(), size.GetHeight(), false);
+        SetBitmapScale(bbmp, this);
         SetBitmap(bbmp);
         UnsetToolTip();
     }
     else {
         wxColour color (colour);
-        SetBitmap(wxColorCurveRenderer::GetSolidColourImage(size.GetWidth(), size.GetHeight(), color));
+        wxBitmap bmp = wxColorCurveRenderer::GetSolidColourImage(size.GetWidth(), size.GetHeight(), color);
+        SetBitmapScale(bmp, this);
+        SetBitmap(bmp);
         SetToolTip(wxString::Format("%s\n%d,%d,%d\n%s", colour, color.Red(), color.Green(), color.Blue(), GetColorName(wxColourToXlColor(color))));
     }
 }

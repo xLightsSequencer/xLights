@@ -61,7 +61,8 @@ kernel void TentBlurV(constant TentBlurData &data,
 
 // Small box blur. Integer math, matching PixelBufferClass::Blur's CPU "else"
 // branch bit-for-bit: sum each channel (as int) over the in-bounds window
-// [x-d, x+u] x [y-d, y+u], count valid pixels, integer-divide. src must be a
+// [x-d, x+d] x [y-d, y+d], weighted per axis by innerWeight inside the window
+// and 1 on its ends, then integer-divide by the summed weights. src must be a
 // stable snapshot separate from dst.
 kernel void BoxBlur(constant BoxBlurData &data,
                     device uchar4* dst,
@@ -72,16 +73,17 @@ kernel void BoxBlur(constant BoxBlurData &data,
     int x = int(index.x);
     int y = int(index.y);
     int r = 0, g = 0, b = 0, a = 0, sm = 0;
-    for (int i = x - data.d; i <= x + data.u; i++) {
+    for (int i = x - data.d; i <= x + data.d; i++) {
         if (i < 0 || i >= int(data.width)) continue;
-        for (int j = y - data.d; j <= y + data.u; j++) {
+        for (int j = y - data.d; j <= y + data.d; j++) {
             if (j < 0 || j >= int(data.height)) continue;
             uchar4 c = src[j * data.width + i];
-            r += int(c.x);
-            g += int(c.y);
-            b += int(c.z);
-            a += int(c.w);
-            sm++;
+            int wt = (abs(i - x) < data.d ? data.innerWeight : 1) * (abs(j - y) < data.d ? data.innerWeight : 1);
+            r += wt * int(c.x);
+            g += wt * int(c.y);
+            b += wt * int(c.z);
+            a += wt * int(c.w);
+            sm += wt;
         }
     }
     if (sm == 0) sm = 1;

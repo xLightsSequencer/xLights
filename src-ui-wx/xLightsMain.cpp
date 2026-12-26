@@ -596,9 +596,8 @@ public:
     wxAuiToolBarArt* Clone() override { return new xlAuiToolBarArt(); }
 
     void DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect) override {
-        // Not IsDarkMode(): it follows the suppress dark mode preference at once, the toolbars only after a restart.
         if ((item.GetState() & wxAUI_BUTTON_STATE_DISABLED) && item.GetBitmapBundle().IsOk() &&
-            !item.GetDisabledBitmapBundle().IsOk() && wxSystemSettings::GetAppearance().IsDark()) {
+            !item.GetDisabledBitmapBundle().IsOk() && IsDarkMode()) {
             wxAuiToolBarItem faded(item);
             faded.SetDisabledBitmap(wxBitmapBundle::FromImpl(new DarkDisabledBundleImpl(item.GetBitmapBundle())));
             wxAuiDefaultToolBarArt::DrawButton(dc, wnd, faded, rect);
@@ -925,7 +924,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     _renderEngine->SetOnRenderStatusTimerStart([this]() { RenderStatusTimer.Start(100, false); });
     _renderEngine->SetOnStorageShort([this](const SequenceData::Storage& storage) {
-        SetStatusTextColor(StorageProblemText(storage), *wxRED);
+        SetStatusTextWarning(StorageProblemText(storage));
     });
     _renderEngine->SetOnRenderJobComplete([this](const std::string& modelName) {
         CallAfter(&xLightsFrame::SetStatusText, wxString("Done Rendering \"" + modelName + "\""), 0);
@@ -963,6 +962,26 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Bind(EVT_SELECTED_EFFECT_CHANGED, &xLightsFrame::SelectedEffectChanged, this);
     Bind(EVT_RENDER_RANGE, &xLightsFrame::RenderRange, this);
     wxHTTP::Initialize();
+
+    // Moving between monitors with different scaling: keep the frame's pixel size (see
+    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
+    // This handler ends the event, so it has to be bound before the AUI manager binds its
+    // own: the last one bound runs first, and that one scales the panes.
+    MainAuiManager = nullptr;
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        if (event.GetEventObject() != this || MainAuiManager == nullptr) {
+            event.Skip();
+            return;
+        }
+        Layout();
+        FitToolbarPanes();
+        // The text can need a little more than the scaled height
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
+            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+        }
+        MainAuiManager->Update();
+    });
 
     //(*Initialize(xLightsFrame)
     wxFlexGridSizer* FlexGridSizerPreview;
@@ -1620,17 +1639,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
 
-    // Moving between monitors with different scaling: keep the frame's pixel size (see
-    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
-    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
-        if (event.GetEventObject() != this) {
-            event.Skip();
-            return;
-        }
-        Layout();
-        MainAuiManager->Update();
-    });
-
     auto* config = GetXLightsConfig();
     if (config == nullptr) {
         spdlog::error("Null config ... this wont end well.");
@@ -1665,6 +1673,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
 
     spdlog::debug("xLightsFrame constructor UI code done.");
+
+    StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
+    StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
+    StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
 
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
@@ -1778,9 +1790,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     // Who else is editing the layout or controllers in a shared show folder.
     _presenceHint = new wxStaticText(AUIStatusBar, wxID_ANY, wxEmptyString);
-    _presenceHint->SetForegroundColour(wxColour(0xD0, 0x70, 0x00));
+    _presenceHint->SetForegroundColour(NoticeOrange());
     _presenceHint->Hide();
-    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
@@ -1942,7 +1954,17 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("IconBundle creation done.");
 
     SetName("xLights");
-    wxPersistenceManager::Get().RegisterAndRestore(this);
+    if (!wxPersistenceManager::Get().RegisterAndRestore(this)) {
+        // First start: the size set above is in pixels and may not fit the screen.
+        const wxRect screen = wxDisplay(this).GetClientArea();
+        wxSize size = FromDIP(GetSize());
+        const bool fillsScreen = size.x >= screen.width && size.y >= screen.height;
+        size.DecTo(screen.GetSize());
+        SetSize(wxRect(size).CentreIn(screen));
+        if (fillsScreen) {
+            Maximize();
+        }
+    }
     spdlog::debug("Window Location Restored.");
 
     effGridPrevX = 0;
@@ -2000,8 +2022,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     wxString tbData = wxString(config->Read("ToolbarLocations"));
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
         const int size = AUIStatusBar->GetSize().GetHeight();
-        MainAuiManager->LoadPerspective(tbData.Right(tbData.size() - 5));
-        MainAuiManager->GetPane("Status Bar").MinSize(wxSize(-1, size));
+        MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
         MainAuiManager->Update();
     }
     UpdateToolbarsMenu();
@@ -2194,14 +2217,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
-    if (!config->Read("xLightsGridSpacing", &mGridSpacing, 16)) {
-        // Rows are measured in pixels, so on a new installation start with a step that suits the screen scaling.
-        // FromDIP() leaves the size alone where the system scales, as on macOS.
-        for (int step : { 24, 32, 48 }) {
-            if (step <= FromDIP(16)) {
-                mGridSpacing = step;
-            }
-        }
+    if (!config->Read("xLightsGridSpacingDIP", &mGridSpacing)) {
+        // 2026.24 and older kept the size in pixels of the screen.
+        int pixels = 0;
+        mGridSpacing = config->Read("xLightsGridSpacing", &pixels) ? GridSpacingFromPixels(pixels) : 16;
     }
     mGridSpacingPreference = mGridSpacing;
     SetGridSpacing(mGridSpacing);
@@ -2388,6 +2407,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     UpdateACToolbar();
+    // Saved sizes can be from another scaling or from the other of light and dark mode.
+    // Only now, because UpdateACToolbar() moves toolbars by the change of a saved size.
+    FitToolbarPanes();
+    MainAuiManager->Update();
 
     DoBackupPurge();
 
@@ -2573,11 +2596,11 @@ xLightsFrame::~xLightsFrame()
     if (mResetToolbars) {
         config->DeleteEntry("ToolbarLocations");
     } else {
-        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + MainAuiManager->SavePerspective());
+        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + WithDisplayScale(MainAuiManager->SavePerspective(), this));
     }
     config->Write("xLightsIconSize", mIconSizePreference);
     SaveToolbarLayout(config, "EffectsToolbarLayout", _effectsToolbarLayout);
-    config->Write("xLightsGridSpacing", mGridSpacingPreference);
+    config->Write("xLightsGridSpacingDIP", mGridSpacingPreference);
     config->Write("xLightsGridIconBackgrounds", mGridIconBackgrounds);
     config->Write("xLightsShowAlternateTimingFormat", mShowAlternateTimingFormat);
     config->Write("xLightsGroupEffectIndicator", mShowGroupEffectIndicator);
@@ -4438,8 +4461,20 @@ void AUIToolbarButtonWrapper::Enable(bool b)
 void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
-    DEFAULT_ROW_HEADING_HEIGHT = size + 6;
+    DEFAULT_ROW_HEADING_HEIGHT = FromDIP(size + 6);
     ResizeMainSequencer();
+}
+
+int xLightsFrame::GridSpacingFromPixels(int pixels) const
+{
+    const int size = ToDIP(pixels);
+    int nearest = 12;
+    for (int step : { 16, 24, 32, 48 }) {
+        if (std::abs(step - size) < std::abs(nearest - size)) {
+            nearest = step;
+        }
+    }
+    return nearest;
 }
 
 void xLightsFrame::ResetToolbarLocations(wxCommandEvent& event)
@@ -7359,6 +7394,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     UpdateToolbarsMenu();
 }
 
+void xLightsFrame::FitToolbarPanes()
+{
+    wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
+    for (size_t i = 0; i < panes.size(); ++i) {
+        const wxAuiToolBar* toolbar = wxDynamicCast(panes[i].window, wxAuiToolBar);
+        if (toolbar != nullptr && panes[i].IsDocked()) {
+            panes[i].BestSize(toolbar->GetHintSize(panes[i].dock_direction));
+        }
+    }
+}
+
 void xLightsFrame::UpdateToolbarsMenu()
 {
     for (auto& [paneName, item] : _toolbarMenuItems) {
@@ -9842,6 +9888,16 @@ void xLightsFrame::OnSysColourChanged(wxSysColourChangedEvent& event)
 {
     event.Skip();
     color_mgr.SysColorChanged();
+
+    if (_presenceHint == nullptr || _showFileBannerText == nullptr) {
+        return; // still starting
+    }
+    const wxColour text = wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT);
+    FileNameText->SetForegroundColour(text);
+    StatusText->SetForegroundColour(_statusTextIsWarning ? NoticeRed() : text);
+    _presenceHint->SetForegroundColour(NoticeOrange());
+    _showFileBannerText->SetForegroundColour(NoticeBlue());
+    AUIStatusBar->Refresh();
 }
 
 void xLightsFrame::SetHardwareVideoAccelerated(bool b)

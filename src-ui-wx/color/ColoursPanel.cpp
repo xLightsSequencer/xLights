@@ -65,7 +65,7 @@ int ColoursPanel::UpdateButtons()
             if (!found)
             {
                 wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)GridSizer1->GetItemCount());
-                DragColoursBitmapButton* bmb = new DragColoursBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxSize(30, 30),
+                DragColoursBitmapButton* bmb = new DragColoursBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(30, 30)),
                     wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
                 bmb->SetColour(c);
                 GridSizer1->Add(bmb);
@@ -395,7 +395,8 @@ void ColoursPanel::OnResize(wxSizeEvent& event) {
     Panel_Sizer->SetMaxSize(wsz);
     Panel_Sizer->Refresh();
 
-    int cols = (wsz.GetWidth()-20) / ITEMSIZE;
+    const int margin = FromDIP(20);
+    int cols = (wsz.GetWidth() - margin) / FromDIP(ITEMSIZE);
     if (cols < 1) cols = 1;
     GridSizer1->SetCols(cols);
     int rows = cnt / cols + 1;
@@ -406,6 +407,6 @@ void ColoursPanel::OnResize(wxSizeEvent& event) {
     ScrolledWindow1->FitInside();
     ScrolledWindow1->SetScrollRate(0, 5);
     ScrolledWindow1->Refresh();
-    GridSizer1->SetDimension(0, 0, wsz.GetWidth() - 20, (ITEMSIZE + 5) * rows);
+    GridSizer1->SetDimension(0, 0, wsz.GetWidth() - margin, FromDIP(ITEMSIZE + 5) * rows);
     Layout();
 }

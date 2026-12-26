@@ -216,12 +216,13 @@ TEST_CASE("Blur of a uniform colour changes nothing in the interior", "[render][
 // Renders a two-colour Marquee with and without `blur` and checks every node of
 // the blurred frame against the original per-pixel small-blur loop applied to
 // the unblurred frame: each pixel (colour and alpha) becomes the integer average
-// of the in-buffer pixels in [x - d, x + u] x [y - d, y + u]. Marquee leaves
+// of the in-buffer pixels in [x - d, x + d] x [y - d, y + d], weighted per axis
+// by innerWeight inside the window and 1 on its ends. Marquee leaves
 // the pixels between its bands transparent, so the blurred alpha varies and the
 // layer blend then scales the colour by it (truncating colour * alpha / 255,
 // computed in float). Marquee has no GPU implementation, so the layer stays on
 // the CPU and the CPU small-blur path runs everywhere.
-static void CheckSmallBlur(const std::string& model, int blur, int d, int u) {
+static void CheckSmallBlur(const std::string& model, int blur, int d, int innerWeight) {
     ShowSpec s;
     s.models = model;
     s.effects.push_back(Eff("M", 0, "Marquee", 0, 1000, Pal("#FF0000", "#0000FF")));
@@ -257,15 +258,16 @@ static void CheckSmallBlur(const std::string& model, int blur, int d, int u) {
         for (int x = 0; x < W; ++x) {
             for (int y = 0; y < H; ++y) {
                 int r = 0, g = 0, b = 0, a = 0, sm = 0;
-                for (int i = x - d; i <= x + u; ++i) {
-                    for (int j = y - d; j <= y + u; ++j) {
+                for (int i = x - d; i <= x + d; ++i) {
+                    for (int j = y - d; j <= y + d; ++j) {
                         if (i >= 0 && i < W && j >= 0 && j < H) {
                             const Rgb c = base.result.rgb(frame, nodeAt[(size_t)j * W + i]);
-                            r += c.r;
-                            g += c.g;
-                            b += c.b;
-                            a += (c.r || c.g || c.b) ? 255 : 0; // lit pixels are opaque, the rest transparent
-                            ++sm;
+                            const int w = (std::abs(i - x) < d ? innerWeight : 1) * (std::abs(j - y) < d ? innerWeight : 1);
+                            r += w * c.r;
+                            g += w * c.g;
+                            b += w * c.b;
+                            a += (c.r || c.g || c.b) ? w * 255 : 0; // lit pixels are opaque, the rest transparent
+                            sm += w;
                         }
                     }
                 }
@@ -295,14 +297,56 @@ static void CheckSmallBlur(const std::string& model, int blur, int d, int u) {
     CHECK(changed > 0);
 }
 
-TEST_CASE("Blur of 2 averages each pixel with its left, lower and lower-left neighbours", "[render][filters][buffer]") {
+TEST_CASE("Blur of 2 weights the 3x3 window around each pixel 1-2-1", "[render][filters][buffer]") {
     // Not square, to catch a width/height mix-up.
-    CheckSmallBlur(Matrix("M", 1, 9, 7), 2, 1, 0);
+    CheckSmallBlur(Matrix("M", 1, 9, 7), 2, 1, 2);
+}
+
+TEST_CASE("Blur of 4 on a short buffer gives the 5x5 window half weight at both ends", "[render][filters][buffer]") {
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 4, 2, 2);
 }
 
 TEST_CASE("Blur of 3 on a short buffer averages the 3x3 window around each pixel", "[render][filters][buffer]") {
-    // A side of 6 or less keeps blur 3 on the small-blur path (d = u = 1).
+    // A side of 6 or less keeps blur 3 on the small-blur path.
     CheckSmallBlur(Matrix("M", 1, 9, 5), 3, 1, 1);
+}
+
+TEST_CASE("Small blurs wider than two taps match the full window sum", "[render][filters][buffer]") {
+    // Window inside the row, window wider than half the row, window wider than the row.
+    CheckSmallBlur(Matrix("M", 1, 30, 5), 7, 3, 1);
+    CheckSmallBlur(Matrix("M", 1, 30, 5), 8, 4, 2);
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 12, 6, 2);
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 15, 7, 1);
+    CheckSmallBlur(Matrix("M", 1, 5, 30), 20, 10, 2);
+}
+
+// The blurred frame is blurred again on each following frame of a persistent
+// layer, so an off-centre window would make one direction run ahead.
+TEST_CASE("An even blur does not move a persistent wipe", "[render][filters][buffer]") {
+    auto curtain = [](const std::string& edge, const std::string& blur) {
+        const std::string settings = "E_CHOICE_Curtain_Edge=" + edge + ",E_CHOICE_Curtain_Effect=close,E_TEXTCTRL_Curtain_Speed=1.0,E_SLIDER_Curtain_Swag=0,T_CHECKBOX_OverlayBkg=1" + blur;
+        ShowSpec s;
+        s.models = SingleLine("M", 1, 14);
+        s.effects.push_back(Eff("M", 0, "Curtain", 0, 1000, Pal("#FF0000"), settings));
+        Rendered r = Render(s);
+        REQUIRE(r.rendered);
+        return r;
+    };
+    for (const char* blur : { "", ",B_SLIDER_Blur=2" }) {
+        INFO("blur '" << blur << "'");
+        Rendered left = curtain("left", blur);
+        Rendered right = curtain("right", blur);
+        int differ = 0;
+        int lit = 0;
+        for (unsigned frame = 0; frame < left.frames; ++frame) {
+            lit += Lit(left, frame, 14);
+            for (unsigned n = 0; n < 14; ++n) {
+                if (!(left.rgb(frame, n) == right.rgb(frame, 13 - n))) ++differ;
+            }
+        }
+        CHECK(lit > 0);
+        CHECK(differ == 0);
+    }
 }
 
 TEST_CASE("Sub buffer restricts the effect to part of the model", "[render][filters][buffer]") {

@@ -131,6 +131,13 @@ void SaveInt(const std::string& tag, int value);
 int LoadInt(const std::string& tag, int defaultValue);
 void EnsureWindowHeaderIsOnScreen(wxWindow* win);
 
+// For a wxAUI perspective, which holds sizes in pixels: the first adds the display scaling
+// to one that was just saved, the second converts it to the current scaling before it is
+// loaded, except for floating sizes, also those that docked panes remember. toolbars: it
+// only has toolbars, whose positions are pixels too.
+wxString WithDisplayScale(const wxString& perspective, const wxWindow* window);
+wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars = false);
+
 bool IsValidLocalIP(const wxIPV4address& ip);
 
 void ViewTempFile(const wxString& content, const wxString& name = "temp", const wxString& type = "txt");
@@ -153,6 +160,10 @@ void ConfigureVampPath();
 void SetConfigBool(const std::string& key, bool value);
 bool GetConfigBool(const std::string& key, bool defaultValue = false);
 
+// Readable as small text on the window background in both modes.
+wxColor NoticeRed();
+wxColor NoticeOrange();
+wxColor NoticeBlue();
 wxColor CyanOrBlue();
 wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();

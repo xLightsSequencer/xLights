@@ -467,12 +467,16 @@ public:
         std::string settings;
         std::string version;
         int gridSpacing = 0;
+        // As 2026.24 and older saved it, in pixels of the screen it was saved on; gridSpacing is
+        // worked out from it when loading. Written back as it is while it still gives the size in use.
+        int gridSpacingPixels = 0;
         int iconSize = 0;
         // Permanent layout record id (utils/LayoutObjectId.h). A new
         // perspective gets one here; a loaded one takes the file's.
         std::string objectId = LayoutObjectId::Generate();
     };
 
+    void ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const;
     void CapturePerspectiveViewSettings(Perspective& p) const;
     void ApplyPerspectiveViewSettings(const Perspective& p);
     void ViewSizePreferencesChanged();
@@ -542,7 +546,7 @@ public:
     void MarkModelsAsNeedingRender();
     void CheckUnsavedChanges();
     void SetStatusText(const wxString &msg, int filename = 0) override;
-    void SetStatusTextColor(const wxString &msg, const wxColor& colour);
+    void SetStatusTextWarning(const wxString& msg);
 	std::string GetChannelToControllerMapping(int32_t channel);
     void GetControllerDetailsForChannel(int32_t channel, std::string& controllername, std::string& type, std::string& protocol, std::string& description, int32_t& channeloffset, std::string &ip, std::string& u, std::string& inactive, std::string& baud, int& start_universe, int& start_universe_channel);
 
@@ -1506,8 +1510,10 @@ public:
     bool SmallWaveform() const { return _smallWaveform; }
     void SetSmallWaveform(bool b);
 
+    // The step chosen in the preferences, in DIPs; the rows follow the screen scaling.
     int GridSpacing() const { return mGridSpacing; }
     void SetGridSpacing(int i);
+    int GridSpacingFromPixels(int pixels) const;
 
     bool TimingPlayOnDClick() const { return mTimingPlayOnDClick;}
     void SetTimingPlayOnDClick(bool b);
@@ -1801,6 +1807,7 @@ public:
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
     wxTimer _presenceTimer;
     wxStaticText* _presenceHint = nullptr;
+    bool _statusTextIsWarning = false;
     // Presence file I/O runs on a worker thread (the show folder can be a
     // stalled network share). The worker posts its result back only while
     // `alive`, which closing the frame clears under `lock`.
@@ -2189,10 +2196,12 @@ private:
     // written back only in ~xLightsFrame() (matches how mIconSize etc. persist).
     std::vector<std::pair<std::string, bool>> _effectsToolbarLayout;
     void RebuildEffectsToolbar();
+    // Sets the pane of each docked toolbar to the size the toolbar needs now.
+    void FitToolbarPanes();
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;
-    int mGridSpacing;
+    int mGridSpacing = 16;
     bool mGridIconBackgrounds;
     bool mShowAlternateTimingFormat = false;
     bool mShowGroupEffectIndicator = true;

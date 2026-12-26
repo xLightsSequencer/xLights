@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
+    -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
+                                 shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
@@ -210,8 +212,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  brighter than the enabled ones
     -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
                                  are readable in light mode
-    -enh (ryanbuzzanca)          Windows: on a new installation the Sequencer grid starts with larger
-                                 rows and names when the screen scaling is 150% or more
+    -bug (ryanbuzzanca)          Windows: Sequencer rows, names, time display and grab areas follow the screen scaling
+    -bug (ryanbuzzanca)          Dark mode: the click line on the ruler and the click and play lines on the waveform
+                                 could hardly be seen
+    -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
+    -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
+                                 a row with rendering disabled was hard to read on light rows
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)
@@ -238,6 +244,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
     -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
                                  folder and the Save button are readable in light and dark mode
+    -enh (ryanbuzzanca)          The Guitar effect icon has a white background, like the icons beside it
+    -bug (dkulp)                 Moving Head: a preset or effect setting with a missing value could crash
+    -bug (dkulp)                 macOS and Linux: changing Color Palette Size left the old pictures in the palette buttons
+    -bug (dkulp)                 Windows: the buttons in the Colours and Value Curves panels and the color button of Bulk
+                                 Edit Colour follow the screen scaling
+    -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
+                                 with another scaling, or when a saved layout or perspective is from one
+    -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
+    -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
+    -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was

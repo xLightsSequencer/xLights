@@ -149,7 +149,7 @@ public:
             hasAttr = true;
         }
         if (c->IsFromBase()) {
-            attr.SetColour(c->IsActive() ? CyanOrBlue() : wxColour(0x80, 0x80, 0xFF));
+            attr.SetColour(c->IsActive() ? CyanOrBlue() : (IsDarkMode() ? wxColour(0x80, 0x80, 0xFF) : wxColour(90, 90, 170)));
             return true;
         }
         if (!c->IsActive()) {

@@ -923,6 +923,7 @@ void ColorPanel::RefreshPaletteSize() {
     for (auto* btn : buttons) {
         btn->SetSize(FromDIP(wxSize(btnSize, btnSize)));
         btn->SetMinSize(FromDIP(wxSize(btnSize, btnSize)));
+        btn->UpdateBitmap();
     }
 
     int ccSize = IsLargePalette() ? PALETTE_CC_SIZE_LARGE : PALETTE_CC_SIZE_STANDARD;

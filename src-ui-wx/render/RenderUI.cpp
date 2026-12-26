@@ -612,7 +612,7 @@ std::string xLightsFrame::RenderProblem()
 void xLightsFrame::ShowLoadProblem(const std::string& problem)
 {
     if (IsNonInteractiveSave()) {
-        SetStatusTextColor(wxString::FromUTF8(problem), *wxRED);
+        SetStatusTextWarning(wxString::FromUTF8(problem));
     } else {
         DisplayError(problem, this);
     }

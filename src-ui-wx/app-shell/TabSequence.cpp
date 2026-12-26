@@ -159,6 +159,17 @@ void xLightsFrame::SerializeSettings(BaseSerializingVisitor &visitor)
     visitor.WriteCloseTag();
 }
 
+void xLightsFrame::ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const
+{
+    p.gridSpacing = node.attribute("gridSpacingDIP").as_int(0);
+    p.gridSpacingPixels = p.gridSpacing > 0 ? 0 : node.attribute("gridSpacing").as_int(0);
+    if (p.gridSpacingPixels > 0) {
+        // once, so that the size does not change with the screen the window is on later
+        p.gridSpacing = GridSpacingFromPixels(p.gridSpacingPixels);
+    }
+    p.iconSize = node.attribute("iconSize").as_int(0);
+}
+
 void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
 {
     BaseSerializingVisitor::AttrCollector attr;
@@ -169,8 +180,10 @@ void xLightsFrame::SerializePerspectives(BaseSerializingVisitor &visitor)
         attr.Add("name", p.name);
         attr.Add("settings", p.settings);
         attr.Add("version", p.version.empty() ? "2.0" : p.version);
-        if (p.gridSpacing > 0) {
-            attr.Add("gridSpacing", std::to_string(p.gridSpacing));
+        if (p.gridSpacingPixels > 0) {
+            attr.Add("gridSpacing", std::to_string(p.gridSpacingPixels));
+        } else if (p.gridSpacing > 0) {
+            attr.Add("gridSpacingDIP", std::to_string(p.gridSpacing));
         }
         if (p.iconSize > 0) {
             attr.Add("iconSize", std::to_string(p.iconSize));
@@ -547,8 +560,7 @@ void xLightsFrame::LoadEffectsFile()
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
-                pv.iconSize = p.attribute("iconSize").as_int(0);
+                ReadPerspectiveViewSettings(p, pv);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
             }
@@ -1321,8 +1333,7 @@ void xLightsFrame::ReloadMergedLayoutSections(pugi::xml_node root, const std::se
                 pv.name = p.attribute("name").as_string();
                 pv.settings = p.attribute("settings").as_string();
                 pv.version = p.attribute("version").as_string("2.0");
-                pv.gridSpacing = p.attribute("gridSpacing").as_int(0);
-                pv.iconSize = p.attribute("iconSize").as_int(0);
+                ReadPerspectiveViewSettings(p, pv);
                 pv.objectId = LayoutObjectId::Read(p);
                 _perspectives.push_back(pv);
             }
@@ -1636,7 +1647,7 @@ static pugi::xml_node FindPerspective(pugi::xml_node list, const std::string& id
 static std::string PerspectiveContent(pugi::xml_node perspective)
 {
     std::string content;
-    for (const char* attr : { "name", "settings", "gridSpacing", "iconSize" }) {
+    for (const char* attr : { "name", "settings", "gridSpacing", "gridSpacingDIP", "iconSize" }) {
         content += perspective.attribute(attr).as_string();
         content += '\n';
     }
@@ -2513,7 +2524,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
 
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Batch render: {} was not rendered - skipping. {}", seq.ToStdString(), problem);
-        SetStatusTextColor(seq + ": " + problem, *wxRED);
+        SetStatusTextWarning(seq + ": " + problem);
         _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
         if (_batchRenderDialog != nullptr) {
             _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(problem));
@@ -2582,7 +2593,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
             }
             if (!_fseqProblem.empty()) {
                 spdlog::error("Batch render: {}: {}", xlightsFilename.utf8_string(), _fseqProblem);
-                SetStatusTextColor(fileNames[0] + ": " + _fseqProblem, *wxRED);
+                SetStatusTextWarning(fileNames[0] + ": " + _fseqProblem);
                 _batchRenderFailures.push_back(wxFileName(fileNames[0]).GetFullName().ToStdString() + ": " + _fseqProblem);
                 if (_batchRenderDialog != nullptr) {
                     _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(_fseqProblem));
@@ -2843,7 +2854,7 @@ bool xLightsFrame::SaveSequence()
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
             _fseqProblem = "The FSEQ file was not updated. " + problem + CarryOverSavedRender();
             EnableSequenceControls(true);
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+            CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             if (xsqSaved) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
@@ -2903,12 +2914,12 @@ bool xLightsFrame::SaveSequence()
                 spdlog::info("{}", displayBuff.utf8_string());
             }
             if (keepFseq) {
-                CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
                 _fseqProblem = "The render did not complete, so some models may be dark or out of date in the FSEQ file. Render All and save again.";
-                CallAfter(&xLightsFrame::SetStatusTextColor,
-                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);
+                CallAfter(&xLightsFrame::SetStatusTextWarning,
+                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename));
             } else {
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
@@ -2958,7 +2969,7 @@ bool xLightsFrame::SaveSequence()
     if (_fseqProblem.empty()) {
         CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     } else {
-        CallAfter(&xLightsFrame::SetStatusTextColor, wxString::FromUTF8(_fseqProblem), *wxRED);
+        CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
     }
     EnableSequenceControls(true);
     if (xsqSaved) {
@@ -3214,7 +3225,7 @@ bool xLightsFrame::RenderAll(std::string* why)
     // Before anything is cleared.
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
-        SetStatusTextColor(problem, *wxRED);
+        SetStatusTextWarning(problem);
         if (why != nullptr) {
             *why = problem;
         } else if (!IsNonInteractiveSave()) {
@@ -3246,7 +3257,7 @@ bool xLightsFrame::RenderAll(std::string* why)
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
         if (aborted) {
             spdlog::warn("Render all did not complete; some models may be dark or out of date.");
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")), *wxRED);
+            CallAfter(&xLightsFrame::SetStatusTextWarning, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")));
         } else {
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
