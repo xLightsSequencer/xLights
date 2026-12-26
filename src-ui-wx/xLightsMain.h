@@ -2175,7 +2175,6 @@ private:
     // written back only in ~xLightsFrame() (matches how mIconSize etc. persist).
     std::vector<std::pair<std::string, bool>> _effectsToolbarLayout;
     void RebuildEffectsToolbar();
-    // Sets the pane of each docked toolbar to the size the toolbar needs now.
     void FitToolbarPanes();
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.

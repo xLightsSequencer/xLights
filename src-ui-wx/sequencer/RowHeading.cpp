@@ -258,8 +258,6 @@ RowHeading::~RowHeading()
 {
 }
 
-static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m);
-
 void RowHeading::ProcessTooltip(wxMouseEvent& event)
 {
     int mSelectedRow = event.GetY() / DEFAULT_ROW_HEADING_HEIGHT;
@@ -279,9 +277,9 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
             dc.SetFont(font);
             wxSize size = dc.GetTextExtent(label);
 
-            const int iconSpace = HasRowIcon(rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]) ? ICON_SPACE : 0;
+            const int rightSpace = SpaceRightOfLabel(dc, rowInfo, xLightsApp::GetFrame()->AllModels[e->GetModelName()]);
             wxString tip;
-            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - iconSpace) {
+            if (size.x > getWidth() - DEFAULT_ROW_HEADING_MARGIN - rowInfo->nestDepth * FromDIP(8) - rightSpace) {
                 tip = label;
             }
             if (e->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
@@ -2703,6 +2701,40 @@ static bool HasRowIcon(const Row_Information_Struct* rowInfo, const Model* m)
     return (StartsWith(m->GetStringType(), "Single Color") || m->GetStringType() == "Node Single Color") && m->GetNodeCount() > 0;
 }
 
+// The name of the participant a row is assigned to in a live collaboration; empty where none is drawn.
+static wxString AssignedName(const Row_Information_Struct* rowInfo)
+{
+    CollabOverlay* o = CollabOverlay::Current();
+    if (o == nullptr || rowInfo->layerIndex != 0 || rowInfo->nodeIndex >= 0) {
+        return wxString();
+    }
+    auto as = o->assigned.find(rowInfo->element->GetUid());
+    if (as == o->assigned.end()) {
+        return wxString();
+    }
+    return wxString::FromUTF8(as->second.mine ? std::string("you") : as->second.name);
+}
+
+static wxFont AssignedNameFont(const wxFont& rowFont)
+{
+    wxFont font = rowFont;
+    font.SetPointSize(std::max(6, font.GetPointSize() - 2));
+    return font;
+}
+
+int RowHeading::SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const
+{
+    const wxString who = AssignedName(rowInfo);
+    if (who.empty()) {
+        return HasRowIcon(rowInfo, m) ? ICON_SPACE : 0;
+    }
+    const wxFont font = AssignedNameFont(dc.GetFont());
+    int width = 0;
+    int height = 0;
+    dc.GetTextExtent(who, &width, &height, nullptr, nullptr, &font);
+    return ICON_SPACE + FromDIP(6) + width + FromDIP(4);
+}
+
 // The whole text of the row; render() shortens it where it does not fit, and the tooltip shows it.
 wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
 {
@@ -2880,8 +2912,8 @@ void RowHeading::render( wxPaintEvent& event )
 
         wxString label = GetRowLabel(rowInfo);
         wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
-        if (HasRowIcon(rowInfo, m)) {
-            r.width -= ICON_SPACE;
+        if (const int rightSpace = SpaceRightOfLabel(dc, rowInfo, m); rightSpace > 0) {
+            r.width = std::max(0, r.width - rightSpace);
             label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
         }
         dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);
@@ -2895,12 +2927,9 @@ void RowHeading::render( wxPaintEvent& event )
                 dc.SetBrush(wxBrush(c));
                 dc.SetPen(wxPen(c));
                 dc.DrawRectangle(0, startY + DEFAULT_ROW_HEADING_HEIGHT - FromDIP(3), w, FromDIP(3));
-                if (rowInfo->layerIndex == 0 && rowInfo->nodeIndex < 0) {
+                if (const wxString who = AssignedName(rowInfo); !who.empty()) {
                     wxFont font = dc.GetFont();
-                    wxFont smallFont = font; // "small" is a macro on Windows (rpcndr.h)
-                    smallFont.SetPointSize(std::max(6, font.GetPointSize() - 2));
-                    dc.SetFont(smallFont);
-                    wxString who = wxString::FromUTF8(as->second.mine ? std::string("you") : as->second.name);
+                    dc.SetFont(AssignedNameFont(font));
                     wxSize ts = dc.GetTextExtent(who);
                     dc.SetTextForeground(c);
                     dc.DrawText(who, w - ICON_SPACE - FromDIP(6) - ts.x, startY + 1);

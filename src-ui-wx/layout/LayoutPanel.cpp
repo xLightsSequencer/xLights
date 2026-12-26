@@ -13927,8 +13927,9 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
 }
 
 wxSize LayoutPanel::FloatingPaneSize() const {
-    // Many scaled screens are lower than 1000 DIP.
-    return wxSize(FromDIP(600), std::min(FromDIP(1000), wxDisplay(this).GetClientArea().GetHeight()));
+    // Many scaled screens are lower than 1000 DIP. Not all of the height: a pane floats where
+    // it was dropped, and its lower edge should still be on the screen.
+    return wxSize(FromDIP(600), std::min(FromDIP(1000), wxDisplay(this).GetClientArea().GetHeight() * 3 / 4));
 }
 
 int LayoutPanel::LeftPanelDefaultWidth() const
