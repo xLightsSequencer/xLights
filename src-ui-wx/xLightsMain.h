@@ -587,7 +587,9 @@ public:
     void ConversionInit();
     void ConversionError(const wxString& msg);
     void SetMediaFilename(const wxString& filename);
-    void RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
+    // For the bottom layers, returns whether the render that follows has to clear the
+    // frames first (RenderGridToSeqData's clear); false when that is already done.
+    bool RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
     bool IsSequenceDataValid() const
     { return _seqData.IsValidData(); }
     std::string GetPresetIconFilename(const std::string& preset) const;
@@ -1921,7 +1923,7 @@ public:
     void MovePlaybackClock(int fromMS, int toMS);
     void StepSequenceFrame(int direction);
     Model *GetModel(const std::string& name) const override;
-    void RenderGridToSeqData(std::function<void(bool)>&& callback);
+    void RenderGridToSeqData(bool clear, std::function<void(bool)>&& callback);
     bool AbortRender(int maxTimeMs = 60000) override;
     bool AbortRender(int maxTimeMs, int* numThreadsAborted);
     std::string GetSelectedLayoutPanelPreview() const;

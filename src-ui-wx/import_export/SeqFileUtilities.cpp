@@ -60,6 +60,7 @@
 #include <wx/filename.h>
 #include "xLightsVersion.h"
 #include "utils/ShowAutosave.h"
+#include "utils/Parallel.h"
 #include "models/DMX/DmxModel.h"
 #include "models/ModelGroup.h"
 #include "sequencer/MainSequencer.h"
@@ -1255,32 +1256,42 @@ bool xLightsFrame::SeqLoadXlightsFile(SequenceFile& xml_file, pugi::xml_document
 void xLightsFrame::ClearSequenceData()
 {
     wxASSERT(_seqData.IsValidData());
-    for (size_t i = 0; i < _seqData.NumFrames(); ++i)
-        _seqData[i].Zero();
+    // Zeros stored in a file-backed sequence would all be written to the disk.
+    if (_seqData.ZeroFileBackedBlocks()) {
+        return;
+    }
+    parallel_for(0, (int)_seqData.NumFrames(), [this](int frame) { _seqData[frame].Zero(); }, 16);
 }
 
-void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
+bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
 {
     spdlog::debug("xLightsFrame::RenderIseqData bottom_layers {}", bottom_layers);
 
     if (CurrentSeqXmlFile == nullptr) {
-        return;
+        return false;
     }
 
     DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
     ConvertParameters::ReadMode read_mode;
+    bool clearInRender = false;
     if (bottom_layers && data_layers.GetNumLayers() == 1 &&
         data_layers.GetDataLayer(0)->GetName() == "Nutcracker") {
         DataLayer* nut_layer = data_layers.GetDataLayer(0);
         if (nut_layer->GetDataSource() == SequenceFile::CANVAS_MODE) {
             // Don't clear, v3 workflow of augmenting the existing fseq file
-            return;
+            return false;
         }
     }
 
     if (bottom_layers) {
-        spdlog::debug("xLightsFrame::RenderIseqData clearing sequence data.");
-        ClearSequenceData();
+        // The render clears faster than this can, and off the main thread, but it
+        // would also wipe a layer loaded here first.
+        const int bottom = data_layers.GetNumLayers() - 1;
+        clearInRender = bottom < 0 || data_layers.GetDataLayer(bottom)->GetName() == "Nutcracker";
+        if (!clearInRender) {
+            spdlog::debug("xLightsFrame::RenderIseqData clearing sequence data.");
+            ClearSequenceData();
+        }
         read_mode = ConvertParameters::READ_MODE_NORMAL;
     } else {
         read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
@@ -1317,6 +1328,7 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
             start_rendering = true;
         }
     }
+    return clearInRender;
 }
 
 void xLightsFrame::SetSequenceEnd(int ms)

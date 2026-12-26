@@ -2522,10 +2522,10 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     ProgressBar->Show();
     GaugeSizer->Layout();
     spdlog::info("Rendering on save.");
-    RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+    const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
-    RenderGridToSeqData([this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
+    RenderGridToSeqData(clear, [this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
         
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
@@ -2797,10 +2797,10 @@ bool xLightsFrame::SaveSequence()
         ProgressBar->Show();
         GaugeSizer->Layout();
         spdlog::info("Rendering on save.");
-        RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+        const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
-        RenderGridToSeqData([this, sw, xsqSaved, savedChangeCount] (bool aborted) {
+        RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -3070,10 +3070,10 @@ void xLightsFrame::RenderAll()
     SuspendAutoSave(true); // no need to auto save during render all
     spdlog::debug("Rendering all.");
     spdlog::debug("Model blending: {}", CurrentSeqXmlFile->supportsModelBlending() ? "On" : "Off");
-    RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+    const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
-    RenderGridToSeqData([this, sw] (bool aborted) {
+    RenderGridToSeqData(clear, [this, sw] (bool aborted) {
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
         RenderIseqData(false, nullptr); // render ISEQ layers above the Nutcracker layer

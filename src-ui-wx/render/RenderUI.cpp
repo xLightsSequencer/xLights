@@ -422,7 +422,7 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
+void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
     std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
@@ -430,6 +430,9 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
     };
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -438,6 +441,9 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 
     const int numRows = _sequenceElements.GetElementCount();
     if (numRows == 0) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -459,7 +465,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 #ifdef DOTIMING
     auto sw = std::chrono::steady_clock::now();
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false,
+           std::make_unique<WxRenderProgressSink>(this), clear,
            [this, models, restricts, sw, callback](bool) {
                printf("%s  Render 1:  %lld ms\n", xlightsFilename.c_str(),
                       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count());
@@ -481,7 +487,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
            });
 #else
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false, std::move(callback));
+           std::make_unique<WxRenderProgressSink>(this), clear, std::move(callback));
 #endif
 }
 
