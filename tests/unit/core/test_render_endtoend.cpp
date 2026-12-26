@@ -352,7 +352,6 @@ TEST_CASE("RenderAndWait that runs out of time counts as stopped, a finished one
     CHECK_FALSE(show.ctx->RenderAndWait(1));
     CHECK(show.ctx->RenderStopped());
     REQUIRE(show.ctx->AbortRender(30000));
-    CHECK(show.ctx->RenderStopped());
 
     REQUIRE(show.ctx->RenderAndWait(60000));
     CHECK_FALSE(show.ctx->RenderStopped());

@@ -2845,6 +2845,7 @@ bool xLightsFrame::SaveSequence()
 
         ProgressBar->Show();
         GaugeSizer->Layout();
+        _fseqNotSaved.clear(); // stopping the render of the last save may have set it
         spdlog::info("Rendering on save.");
         RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");

@@ -299,6 +299,12 @@ void xLightsFrame::OnRenderStatusTimerTrigger(wxTimerEvent& /*event*/)
 
 void xLightsFrame::UpdateRenderStatus()
 {
+    // A callback below can show a dialog, whose event loop runs the timer that calls this.
+    // The batch is still in the list then, and would be finished a second time.
+    wxRecursionGuard guard(_inUpdateRenderStatus);
+    if (guard.IsInside()) {
+        return;
+    }
     if (_renderEngine->GetRenderProgressInfo().empty()) {
         RenderStatusTimer.Stop();
         return;
@@ -517,9 +523,10 @@ bool xLightsFrame::KeepSavedRender() const
     if (IsCanvasMode() && FileExists(_savedRender)) {
         return true;
     }
-    // By name, as the folder follows the FSEQ folder in Preferences.
-    return wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRender).GetFullName(), wxFileName::IsCaseSensitive()) &&
-           FileExists(xlightsFilename);
+    // By name, as the folder follows the FSEQ folder in Preferences. An fseq written to a new
+    // folder would also have OpenSequence delete the good one beside the sequence.
+    return wxFileName(xlightsFilename).GetFullName().IsSameAs(wxFileName(_savedRender).GetFullName(), false) &&
+           (FileExists(xlightsFilename) || FileExists(_savedRender));
 }
 
 bool xLightsFrame::WriteSavedRender(bool allowSparse)
@@ -542,6 +549,7 @@ bool xLightsFrame::WaitForRenderedEdits(int maxTimeMS)
     };
     if (running()) {
         SetStatusText(_("Waiting for the last edits to render."));
+        StatusText->Update(); // nothing is drawn while this waits
     }
     for (int waited = 0; running(); waited += 10) {
         _renderEngine->CheckForStalledRender();

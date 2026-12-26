@@ -1342,6 +1342,7 @@ public:
     // be loaded, and since then none was rendered to the end, loaded or written.
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    wxRecursionGuardFlag _inUpdateRenderStatus = 0;
     bool _renderStopped = false; // the batch whose callback runs was (RenderProgressInfo::IsStopped)
     wxString _savedRender;       // the fseq the open sequence was opened with or saved to
     std::string _fseqProblem;    // why that fseq could not be loaded; empty if it was

@@ -1460,7 +1460,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
-                params.problem = "Some frames of " + name + " could not be read. It may be damaged.";
+                params.problem = "There was not enough memory to read some frames of " + name + ".";
             }
         } else {
             if (data->readFrame(tmpBuf, numChannels))
@@ -1482,7 +1482,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
-                params.problem = "Some frames of " + name + " could not be read. It may be damaged.";
+                params.problem = "There was not enough memory to read some frames of " + name + ".";
             }
         }
         delete data;
