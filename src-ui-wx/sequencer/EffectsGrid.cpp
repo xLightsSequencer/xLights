@@ -460,7 +460,7 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
     if (visibleRow >= (int)mSequenceElements->GetVisibleRowInformationSize()) {
         return;
     }
-    mSelectedRow = VisibleRowToRow(visibleRow);
+    mSelectedRow = mSequenceElements->GetRowFromVisibleRow(visibleRow);
 
     Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(visibleRow);
 
@@ -1207,6 +1207,9 @@ void EffectsGrid::OnGridPopup(wxCommandEvent& event) {
         SetEffectsTiming();
     } else if (id == ID_GRID_MNU_RANDOM_EFFECTS) {
         spdlog::debug("OnGridPopup - RANDOM");
+        if (OneCellSelected()) {
+            ScrollToDropRow();
+        }
         Effect* ef = FillRandomEffects();
         SelectEffect(ef);
     } else if (id == ID_GRID_MNU_UNDO) {
@@ -1641,7 +1644,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                 }
             }
         }
-    } else if (mSequenceElements->GetVisibleEffectLayer(mDropRow) != nullptr) {
+    } else if (ScrollToDropRow()) {
         EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(mDropRow);
         if (el != nullptr) {
             int end_time = mDropEndTimeMS;
@@ -1683,6 +1686,7 @@ Effect* EffectsGrid::FillRandomEffects() {
 
 void EffectsGrid::ProcessDroppedEffect(Effect* effect) {
     DropMarquee();
+    ForgetFilteredSelection();
     mSelectedEffect = effect;
     mSelectedRow = GetEffectRow(effect);
     RaiseSelectedEffectChanged(effect, true);
@@ -2311,6 +2315,7 @@ void EffectsGrid::ClearSelection() {
     EndLivePreview();
     mDragging = false;
     DropMarquee();
+    ForgetFilteredSelection();
     mResizing = false;
     mEffectLayer = nullptr;
     mResizeEffectIndex = -1;
@@ -2341,6 +2346,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
     mPartialCellSelected = false;
     mMouseOperationsCancelled = false;
     DropMarquee();
+    ForgetFilteredSelection();
 
     _doubleClick = false;
 
@@ -2360,7 +2366,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
     int selectedTimeMS = mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX());
     mStartResizeTimeMS = selectedTimeMS;
     int row = GetRow(event.GetY());
-    mSelectedRow = VisibleRowToRow(row);
+    mSelectedRow = mSequenceElements->GetRowFromVisibleRow(row);
     if (row >= (int)mSequenceElements->GetVisibleRowInformationSize() || row < 0)
         return;
     mSequenceElements->get_undo_mgr().CreateUndoStep();
@@ -2444,9 +2450,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                     RaiseSelectedEffectChanged(mSelectedEffect, false);
                 }
                 RaisePlayModelEffect(element, mSelectedEffect, false);
-                if (row != mSelectedRow) {
-                    RaiseSelectedRowChanged(element);
-                }
+                RaiseSelectedRowChanged(element);
             } else {
                 mSelectedEffect = selectedEffect;
             }
@@ -2473,11 +2477,14 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
             mEffectMoveTargetDeltaMS = 0;
             mEffectMoveHasCollision = false;
             mEffectMoveSnapshots.clear();
+            // A model can also have a row in an expanded group. Its effects move once, from the row that was clicked.
+            EffectLayer* clickedLayer = mSequenceElements->GetVisibleEffectLayer(row);
+            std::set<EffectLayer*> layers;
             for (int vrow = 0; vrow < (int)mSequenceElements->GetVisibleRowInformationSize(); vrow++) {
                 Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(vrow);
                 if (ri->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) continue;
                 EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(vrow);
-                if (el == nullptr) continue;
+                if (el == nullptr || (el == clickedLayer && vrow != row) || !layers.insert(el).second) continue;
                 for (int i = 0; i < el->GetEffectCount(); i++) {
                     Effect* e = el->GetEffect(i);
                     if (e->GetSelected() != EFFECT_NOT_SELECTED && !e->IsLocked()) {
@@ -2886,9 +2893,9 @@ Effect* EffectsGrid::ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensi
     }
 
     for (int r = startRow; r <= endRow; ++r) {
-        EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(r - mSequenceElements->GetFirstVisibleModelRow());
+        EffectLayer* el = mSequenceElements->GetEffectLayer(r);
         if (el == nullptr) {
-            spdlog::critical("AAA GetVisibleEffectLayer {} about to crash ... so continuing", r - mSequenceElements->GetFirstVisibleModelRow());
+            spdlog::critical("AAA GetEffectLayer {} about to crash ... so continuing", r);
             continue;
         }
         Element* e = el->GetParentElement();
@@ -3912,7 +3919,7 @@ bool EffectsGrid::HandleACKey(wxChar key, bool shift) {
             Draw();
         }
         mDropStartTimeMS = GetMSFromColumn(mRangeCursorCol);
-        mDropRow = mRangeCursorRow;
+        mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow);
         SetRCToolTip();
         MakeRowVisible(mRangeCursorRow - mSequenceElements->GetNumberOfTimingRows());
         return true;
@@ -3961,7 +3968,7 @@ bool EffectsGrid::HandleACKey(wxChar key, bool shift) {
             Draw();
         }
         mDropStartTimeMS = GetMSFromColumn(mRangeCursorCol);
-        mDropRow = mRangeCursorRow;
+        mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow);
 
         SetRCToolTip();
         MakeRowVisible(mRangeCursorRow - mSequenceElements->GetNumberOfTimingRows() + 1);
@@ -4017,7 +4024,7 @@ bool EffectsGrid::HandleACKey(wxChar key, bool shift) {
             }
         }
         mDropStartTimeMS = GetMSFromColumn(mRangeCursorCol);
-        mDropRow = mRangeCursorRow;
+        mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow);
 
         SetRCToolTip();
         MakeColVisible(mRangeCursorCol);
@@ -4075,7 +4082,7 @@ bool EffectsGrid::HandleACKey(wxChar key, bool shift) {
             Draw();
         }
         mDropStartTimeMS = GetMSFromColumn(mRangeCursorCol);
-        mDropRow = mRangeCursorRow;
+        mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow);
 
         SetRCToolTip();
         MakeColVisible(mRangeCursorCol);
@@ -4404,7 +4411,7 @@ void EffectsGrid::CheckForPartialCell(int x_pos) {
         // check for only single cell selection
         if (mRangeStartRow == mRangeEndRow && mRangeStartCol == mRangeEndCol) {
             EffectLayer* tel = mSequenceElements->GetVisibleEffectLayer(mSequenceElements->GetSelectedTimingRow());
-            EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(mRangeStartRow - mSequenceElements->GetFirstVisibleModelRow());
+            EffectLayer* el = mSequenceElements->GetEffectLayer(mRangeStartRow);
 
             if (el == nullptr) {
                 // I have seen a log where this happened so now skipping code below - KW
@@ -4420,7 +4427,7 @@ void EffectsGrid::CheckForPartialCell(int x_pos) {
                         mDropEndX = mTimeline->GetPositionFromTimeMS(eff->GetEndTimeMS());
                         mDropStartTimeMS = eff->GetStartTimeMS();
                         mDropEndTimeMS = eff->GetEndTimeMS();
-                        mDropRow = mRangeStartRow - mSequenceElements->GetFirstVisibleModelRow();
+                        mDropRow = mSequenceElements->GetVisibleRow(mRangeStartRow);
                         if (AdjustDropLocations(x_pos, el)) {
                             mPartialCellSelected = true;
                         }
@@ -4545,6 +4552,96 @@ void EffectsGrid::Resize(int position, bool offset, bool control) {
 }
 
 void EffectsGrid::ScrollBy(int by) {
+    if (by == 0) {
+        return;
+    }
+    mDropRow = mSequenceElements->ScrollVisibleRow(mDropRow, by);
+    ((MainSequencer*)mParent)->PanelRowHeadings->ScrollBy(by);
+    if (mEffectMoveDragging) {
+        // Only the distance between these rows and the target counts, so off the top they just go on below 0
+        mEffectMoveAnchorRow -= by;
+        for (auto& snap : mEffectMoveSnapshots) {
+            snap.origVisibleRow -= by;
+        }
+        if (mEffectMoveDragThresholdExceeded) {
+            UpdateEffectMoveDragState(mLastDragX, mLastDragY, mLastDragSnap, mLastDragAlt, mLastDragShift);
+        }
+    }
+}
+
+void EffectsGrid::RebuildRows(const std::function<void()>& rebuild) {
+    RowHeading* rowHeadings = ((MainSequencer*)mParent)->PanelRowHeadings;
+    FilteredSelection& kept = mFilteredSelection;
+    // With no row now, it is still hidden or was deselected since. It does not change while its row
+    // is stood in for by another row of the same model, so that it goes back to its own.
+    const auto keep = [this](FilteredRows& rows, int firstRow, int lastRow) {
+        if (firstRow < 0) {
+            if (!rows.hidden) rows.ids.clear();
+        } else if (mSequenceElements->FindRows(rows.ids) != firstRow || static_cast<int>(rows.ids.size()) != lastRow - firstRow + 1) {
+            rows.ids = mSequenceElements->GetRowIds(firstRow, lastRow);
+        }
+    };
+    const int headingRow = mSequenceElements->GetRowFromVisibleRow(rowHeadings->GetSelectedRow());
+    keep(kept.heading, headingRow, headingRow);
+    const int dropRow = mSequenceElements->GetRowFromVisibleRow(mDropRow);
+    keep(kept.dropRow, dropRow, dropRow);
+    if (dropRow >= 0) {
+        kept.partialCell = mPartialCellSelected;
+    }
+    const int rangeTop = std::min(mRangeStartRow, mRangeEndRow);
+    keep(kept.range, rangeTop, std::max(mRangeStartRow, mRangeEndRow));
+    if (rangeTop >= 0) {
+        kept.cellRange = mCellRangeSelected;
+        kept.rangeTop = rangeTop;
+        kept.rangeStartRow = mRangeStartRow;
+        kept.rangeEndRow = mRangeEndRow;
+        kept.rangeCursorRow = std::clamp(mRangeCursorRow, rangeTop, std::max(mRangeStartRow, mRangeEndRow));
+        kept.rangeStartCol = mRangeStartCol;
+        kept.rangeEndCol = mRangeEndCol;
+        kept.rangeCursorCol = mRangeCursorCol;
+        kept.dragStartRow = mDragStartRow;
+        kept.dragStartX = mDragStartX;
+    }
+    const auto selectedIds = mSequenceElements->GetRowIds(mSelectedRow, mSelectedRow);
+
+    rebuild();
+
+    const int newHeadingRow = mSequenceElements->FindRows(kept.heading.ids);
+    kept.heading.hidden = newHeadingRow == -1;
+    rowHeadings->SetSelectedRow(mSequenceElements->GetVisibleRow(newHeadingRow));
+    mSelectedRow = mSequenceElements->FindRows(selectedIds);
+    if (mSelectedRow == -1 && GetSelectedEffect() != nullptr) {
+        // An effect stays selected while its row is not shown
+        mSelectedRow = GetEffectRow(mSelectedEffect);
+    }
+    const int newRangeTop = mSequenceElements->FindRows(kept.range.ids);
+    kept.range.hidden = newRangeTop == -1;
+    if (newRangeTop == -1) {
+        mCellRangeSelected = false;
+        mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
+        mRangeCursorRow = mRangeCursorCol = -1;
+        mDragStartX = -1; // shift-click starts a new range
+    } else {
+        const int moved = newRangeTop - kept.rangeTop;
+        mCellRangeSelected = kept.cellRange;
+        mRangeStartRow = kept.rangeStartRow + moved;
+        mRangeEndRow = kept.rangeEndRow + moved;
+        mRangeCursorRow = kept.rangeCursorRow + moved;
+        mRangeStartCol = kept.rangeStartCol;
+        mRangeEndCol = kept.rangeEndCol;
+        mRangeCursorCol = kept.rangeCursorCol;
+        mDragStartRow = kept.dragStartRow + moved;
+        mDragStartX = kept.dragStartX;
+    }
+    // Without its range the cell is no paste target either
+    const bool rangeHidden = kept.range.hidden && !kept.range.ids.empty();
+    mDropRow = rangeHidden ? -1 : mSequenceElements->GetVisibleRow(mSequenceElements->FindRows(kept.dropRow.ids));
+    kept.dropRow.hidden = mDropRow == -1;
+    mPartialCellSelected = mDropRow != -1 && kept.partialCell;
+    if (!mSequenceElements->HasModelRowFilter()) {
+        ForgetFilteredSelection();
+    }
+    SetRCToolTip();
 }
 
 void EffectsGrid::MoveSelectedEffectUp(bool shift) {
@@ -5861,11 +5958,22 @@ bool EffectsGrid::GetSelectedEffectsTimeRange(int& startMS, int& endMS) const {
 bool EffectsGrid::OneCellSelected() {
     if (mCellRangeSelected) {
         if (mRangeStartCol == mRangeEndCol && mRangeStartRow == mRangeEndRow) {
-            mDropRow = mRangeStartRow - mSequenceElements->GetFirstVisibleModelRow();
+            mDropRow = mSequenceElements->GetVisibleRow(mRangeStartRow);
             return true;
         }
     }
     return false;
+}
+
+bool EffectsGrid::ScrollToDropRow() {
+    const int row = mSequenceElements->GetRowFromVisibleRow(mDropRow);
+    const int modelRow = row - mSequenceElements->GetNumberOfTimingRows();
+    if (modelRow >= 0 && row < mSequenceElements->GetRowInformationSize()) {
+        // Scrolling moves mDropRow along
+        MakeRowVisible(modelRow + 1); // if off bottom
+        MakeRowVisible(modelRow);
+    }
+    return mDropRow >= 0 && mSequenceElements->GetVisibleRowInformation(mDropRow) != nullptr;
 }
 
 Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVersion) {
@@ -5881,6 +5989,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
     bool paste_by_cell = ((MainSequencer*)mParent)->PasteByCellActive();
     ((MainSequencer*)mParent)->PanelRowHeadings->SetCanPaste(false);
     if (mPartialCellSelected || OneCellSelected()) {
+        if (!ScrollToDropRow()) {
+            return res;
+        }
         wxArrayString all_efdata = wxSplit(data, '\n');
         if (all_efdata.size() == 0) {
             return res;
@@ -5976,8 +6087,7 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                     if (startMark != nullptr && endMark != nullptr) {
                         mDropStartTimeMS = startMark->GetStartTimeMS();
                         mDropEndTimeMS = endMark->GetEndTimeMS();
-                        int first_row = mSequenceElements->GetFirstVisibleModelRow();
-                        mDropRow = mRangeStartRow - first_row;
+                        mDropRow = mSequenceElements->GetVisibleRow(mRangeStartRow);
                     }
                 }
                 int effectIndex = xlights->GetEffectManager().GetEffectIndex(efdata[0].ToStdString());
@@ -6346,7 +6456,19 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
 
     spdlog::debug("mPartialCellSelected {},   OneCellSelected: {}    paste_by_cell:  {}", (int)mPartialCellSelected, (int)OneCellSelected(), paste_by_cell);
 
+    const int range_top = std::min(mRangeStartRow, mRangeEndRow);
+    const bool ac_range = xlights->IsACActive() && !row_paste && range_top >= 0;
+    if (ac_range) {
+        // The keys set this row, a drag with the mouse does not
+        mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow == mRangeEndRow ? mRangeEndRow : mRangeStartRow);
+        selectedrows = std::abs(mRangeEndRow - mRangeStartRow) + 1; // it can also end above its start
+    }
+
     if (mPartialCellSelected || OneCellSelected() || xlights->IsACActive() || row_paste) {
+        // A row paste also works below the window
+        if ((!row_paste || mDropRow < 0) && !ScrollToDropRow()) {
+            return res;
+        }
         if (((number_of_timings + number_of_effects) > 1) || xlights->IsACActive() || paste_by_cell) // multi-effect paste or row_paste or paste_by_cell one effect
         {
             std::set<std::string> modelsToRender;
@@ -6380,6 +6502,9 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
             bool anchorRowUsed = false;
             if (xlights->IsACActive()) {
                 start_row = wxAtoi(banner_data[7]);
+                if (ac_range) {
+                    drop_row = range_top - mSequenceElements->GetFirstVisibleModelRow();
+                }
             } else {
                 // Store anchor row so empty rows above the first effect are correctly preserved when pasting.
                 for (size_t fi = 6; fi < banner_data.size(); ++fi) {
@@ -6415,7 +6540,7 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
                 }
             } else if (number_of_timings == 0 && number_of_effects > 0) // if only model effects make sure target row isn't in timing tracks
             {
-                if (mDropRow < number_of_timing_rows) {
+                if (mDropRow < number_of_timing_rows || (ac_range && range_top < number_of_timing_rows)) {
                     DisplayWarning("Cannot paste model effects into timing tracks.");
                     return res;
                 }
@@ -6440,16 +6565,14 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
                 int rowstopaste = wxAtoi(banner_data[8]) - wxAtoi(banner_data[7]) + 1;
                 if (rowstopaste == 1) {
                     timestopaste = selectedrows;
-                    mDropRow = std::min(mRangeStartRow, mRangeEndRow);
-                    if (mRangeCursorRow == mRangeEndRow) {
-                        drop_row_offset -= timestopaste - 1;
-                    }
-                    res = ACDraw(ACTYPE::OFF, ACSTYLE::NILSTYLEOVERRIDE, ACMODE::MODENIL, 0, 0, 0, mDropStartTimeMS, drop_end_time, mRangeStartRow, mRangeEndRow);
+                    mDropRow = mSequenceElements->GetVisibleRow(std::min(mRangeStartRow, mRangeEndRow));
+                    res = ACDraw(ACTYPE::OFF, ACSTYLE::NILSTYLEOVERRIDE, ACMODE::MODENIL, 0, 0, 0, mDropStartTimeMS, drop_end_time, range_top, range_top + timestopaste - 1);
                 } else {
                     // force paste to top left of selection
-                    mDropRow = std::min(mRangeStartRow, mRangeEndRow);
-                    const int drop_end_row = mDropRow + rowstopaste - 1;
-                    res = ACDraw(ACTYPE::OFF, ACSTYLE::NILSTYLEOVERRIDE, ACMODE::MODENIL, 0, 0, 0, mDropStartTimeMS, drop_end_time, mDropRow, drop_end_row);
+                    const int drop_start_row = std::min(mRangeStartRow, mRangeEndRow);
+                    const int drop_end_row = drop_start_row + rowstopaste - 1;
+                    mDropRow = mSequenceElements->GetVisibleRow(drop_start_row);
+                    res = ACDraw(ACTYPE::OFF, ACSTYLE::NILSTYLEOVERRIDE, ACMODE::MODENIL, 0, 0, 0, mDropStartTimeMS, drop_end_time, drop_start_row, drop_end_row);
                 }
             }
 
@@ -6814,8 +6937,7 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
                     if (startMark != nullptr && endMark != nullptr) {
                         mDropStartTimeMS = startMark->GetStartTimeMS();
                         mDropEndTimeMS = endMark->GetEndTimeMS();
-                        int first_row = mSequenceElements->GetFirstVisibleModelRow();
-                        mDropRow = mRangeStartRow - first_row;
+                        mDropRow = mSequenceElements->GetVisibleRow(mRangeStartRow);
                     }
                 }
                 if (number_of_timings == 0 && mDropRow < number_of_timing_rows) {
@@ -6978,6 +7100,7 @@ void EffectsGrid::SelectEffect(Effect* ef) {
         return;
 
     DropMarquee();
+    ForgetFilteredSelection();
     mSelectedEffect = ef;
     ef->SetSelected(EFFECT_SELECTED);
     RaiseSelectedEffectChanged(ef, false);
@@ -7721,22 +7844,9 @@ void EffectsGrid::ShowSelectedEffect(Effect* effect) {
     RaiseSelectedRowChanged(element);
 }
 
-// The timing rows stay at the top, so only the model rows are offset by scrolling.
-int EffectsGrid::VisibleRowToRow(int visibleRow) const {
-    return visibleRow < mSequenceElements->GetNumberOfTimingRows() ? visibleRow : visibleRow + mSequenceElements->GetFirstVisibleModelRow();
-}
-
 void EffectsGrid::RaiseSelectedRowChanged(Element* element) {
-    // The row headings work in visible rows. -1 when the row is scrolled out of view.
-    int visibleRow = mSelectedRow;
-    if (visibleRow >= mSequenceElements->GetNumberOfTimingRows()) {
-        visibleRow -= mSequenceElements->GetFirstVisibleModelRow();
-        if (visibleRow < mSequenceElements->GetNumberOfTimingRows()) {
-            visibleRow = -1;
-        }
-    }
     wxCommandEvent eventRowChanged(EVT_SELECTED_ROW_CHANGED);
-    eventRowChanged.SetInt(visibleRow);
+    eventRowChanged.SetInt(mSelectedRow);
     eventRowChanged.SetString(element->GetModelName());
     wxPostEvent(GetParent(), eventRowChanged);
 }
@@ -8769,7 +8879,8 @@ void EffectsGrid::ResetEffectMoveDragState() {
 void EffectsGrid::OnScrollTimer(wxTimerEvent&)
 {
     MainSequencer* ms = static_cast<MainSequencer*>(mParent);
-    bool scrolled = false;
+    bool rowsScrolled = false;
+    bool timeScrolled = false;
 
     if (mScrollDir != 0) {
         int cur = mSequenceElements->GetFirstVisibleModelRow();
@@ -8779,7 +8890,7 @@ void EffectsGrid::OnScrollTimer(wxTimerEvent&)
             int scroll = mSequenceElements->SetFirstVisibleModelRow(next);
             ScrollBy(scroll);
             ms->UpdateEffectGridVerticalScrollBar();
-            scrolled = true;
+            rowsScrolled = scroll != 0;
         }
     }
 
@@ -8795,13 +8906,15 @@ void EffectsGrid::OnScrollTimer(wxTimerEvent&)
                 hsb->SetThumbPosition(next);
                 wxCommandEvent eventScroll(EVT_HORIZ_SCROLL);
                 ms->HorizontalScrollChanged(eventScroll);
-                scrolled = true;
+                timeScrolled = true;
             }
         }
     }
 
-    UpdateEffectMoveDragState(mLastDragX, mLastDragY, mLastDragSnap, mLastDragAlt, mLastDragShift);
-    if (scrolled) Draw();
+    if (!rowsScrolled || timeScrolled) { // ScrollBy did this for the rows
+        UpdateEffectMoveDragState(mLastDragX, mLastDragY, mLastDragSnap, mLastDragAlt, mLastDragShift);
+    }
+    if (rowsScrolled || timeScrolled) Draw();
 }
 
 int EffectsGrid::SnapCursorToTimingMark(int timeMS, int x) const {
@@ -8889,6 +9002,18 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
     }
     mEffectMoveTargetRow = mEffectMoveAnchorRow + rowDelta;
 
+    // Only these leave their place. Other selected effects, such as those on rows out of view, are in the way.
+    std::set<const Effect*> moving;
+    if (!mEffectMoveCopyMode) {
+        for (auto& snap : mEffectMoveSnapshots) moving.insert(snap.effect);
+    }
+    const auto isClear = [&moving](const EffectLayer* layer, int startMS, int endMS) {
+        for (const Effect* e : layer->GetEffects()) {
+            if (e->OverlapsWith(startMS, endMS) && moving.count(e) == 0) return false;
+        }
+        return true;
+    };
+
     // Collision detection — track per-effect so only colliding ghosts turn red
     bool anyCollision = false;
     for (auto& snap : mEffectMoveSnapshots) {
@@ -8906,7 +9031,7 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
         }
         int ts = snap.origStartTimeMS + rawDelta;
         int te = snap.origEndTimeMS + rawDelta;
-        snap.hasCollision = !tl->GetRangeIsClearMS(ts, te, !mEffectMoveCopyMode);
+        snap.hasCollision = !isClear(tl, ts, te);
         if (snap.hasCollision) anyCollision = true;
     }
 
@@ -8917,7 +9042,6 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
     // reach of the cursor, so a blocked drag stops against its neighbour rather
     // than jumping to a distant gap, and past the cap it reports the collision.
     if (anyCollision && !mEffectMoveLockTime) {
-        bool ignoreSelected = !mEffectMoveCopyMode;
         bool canSlide = true;
         std::vector<int> candidates;
         candidates.push_back(0);
@@ -8934,7 +9058,7 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
                 break;
             }
             for (Effect* e : tl->GetEffects()) {
-                if (ignoreSelected && e->GetSelected() != EFFECT_NOT_SELECTED) continue;
+                if (moving.count(e) != 0) continue;
                 candidates.push_back(e->GetStartTimeMS() - snap.origEndTimeMS);
                 candidates.push_back(e->GetEndTimeMS() - snap.origStartTimeMS);
             }
@@ -8962,7 +9086,7 @@ void EffectsGrid::UpdateEffectMoveDragState(int x, int y, bool snapToTiming, boo
                         clear = false;
                         break;
                     }
-                    if (!tl->GetRangeIsClearMS(snap.origStartTimeMS + candidate, snap.origEndTimeMS + candidate, ignoreSelected)) {
+                    if (!isClear(tl, snap.origStartTimeMS + candidate, snap.origEndTimeMS + candidate)) {
                         clear = false;
                         break;
                     }
@@ -9036,6 +9160,7 @@ void EffectsGrid::ApplyEffectMoveDrag() {
     // Add new effects at target positions (unselected so delete pass only removes originals).
     Effect* newAnchorEff = nullptr;
     std::vector<Effect*> newEffects;
+    std::set<Effect*> placed;
     for (auto& snap : mEffectMoveSnapshots) {
         if (snap.effect->IsLocked()) continue;
         int targetVisibleRow = snap.origVisibleRow + rowDelta;
@@ -9070,10 +9195,19 @@ void EffectsGrid::ApplyEffectMoveDrag() {
             if (snap.effect == mEffectMoveAnchorEffect)
                 newAnchorEff = newEff;
             newEffects.push_back(newEff);
+            placed.insert(snap.effect);
         }
     }
 
     if (!mEffectMoveCopyMode) {
+        // Selected effects without a new place, such as those on rows that were out of view, stay where they are
+        for (int row = 0; row < mSequenceElements->GetRowInformationSize(); row++) {
+            EffectLayer* el = mSequenceElements->GetEffectLayer(row);
+            if (el == nullptr) continue;
+            for (Effect* e : el->GetEffects()) {
+                if (placed.count(e) == 0) e->SetSelected(EFFECT_NOT_SELECTED);
+            }
+        }
         // Move: delete originals from their source layers
         ((MainSequencer*)mParent)->TagAllSelectedEffects();
         for (int row = 0; row < mSequenceElements->GetRowInformationSize(); row++) {
@@ -9120,7 +9254,7 @@ void EffectsGrid::DrawEffectMoveDragOverlay(xlGraphicsContext* ctx) {
 
     for (auto& snap : mEffectMoveSnapshots) {
         // Dim originals during move; leave them bright during copy (they stay)
-        if (!mEffectMoveCopyMode) {
+        if (!mEffectMoveCopyMode && snap.origVisibleRow >= mSequenceElements->GetNumberOfTimingRows()) {
             int ox1 = mTimeline->GetPositionFromTimeMS(snap.origStartTimeMS);
             int ox2 = mTimeline->GetPositionFromTimeMS(snap.origEndTimeMS);
             float oy1 = snap.origVisibleRow * DEFAULT_ROW_HEADING_HEIGHT + 2;
@@ -9429,7 +9563,7 @@ void EffectsGrid::CopyModelEffectsToModels(int row_number) {
 
 void EffectsGrid::PasteModelEffects(int row_number, bool allLayers) {
     if (allLayers) {
-        mDropRow = row_number - mSequenceElements->GetVisibleRowInformation(row_number)->layerIndex;
+        mDropRow = mSequenceElements->GetVisibleRow(mSequenceElements->GetRowFromVisibleRow(row_number) - mSequenceElements->GetVisibleRowInformation(row_number)->layerIndex);
     } else {
         mDropRow = row_number;
     }
@@ -9698,7 +9832,7 @@ void EffectsGrid::PasteModelEffectsWithSubModelLayers(ModelElement* me, Element*
     if (base_abs_index < 0)
         return;
 
-    mDropRow = base_abs_index - mSequenceElements->GetFirstVisibleModelRow();
+    mDropRow = mSequenceElements->GetVisibleRow(base_abs_index);
 
     // The single-effect Paste path uses mDropStartTimeMS, so seed it here so effects land at their original times.
     if (all_efdata.size() > 1) {

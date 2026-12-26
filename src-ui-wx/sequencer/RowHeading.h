@@ -35,6 +35,8 @@ public:
     
     void SetSequenceElements(SequenceElements* elements);
     void SetSelectedRow(int row_number);
+    int GetSelectedRow() const { return mSelectedRow; }
+    void ScrollBy(int by);
     int getWidth() const;
     int getHeight() const;
     int GetMaxRows();
@@ -84,7 +86,7 @@ private:
     wxBitmapBundle fppEffect_icon;
     wxBitmapBundle model_group_icon;
     
-    int mSelectedRow = -1;
+    int mSelectedRow = -1; // a visible row, see SequenceElements::GetVisibleRow
     SequenceElements* mSequenceElements = nullptr;
     bool mCanPaste = false;
     const int _minRowHeadingWidth = 158; // in DIPs, like _rowHeadingWidth

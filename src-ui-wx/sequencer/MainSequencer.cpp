@@ -2349,7 +2349,8 @@ void MainSequencer::ScrollToRow(int row)
 {
     if (mSequenceElements == nullptr) return;
 
-    mSequenceElements->SetFirstVisibleModelRow(row);
+    int scroll = mSequenceElements->SetFirstVisibleModelRow(row);
+    PanelEffectGrid->ScrollBy(scroll);
     UpdateEffectGridVerticalScrollBar();
 }
 
@@ -2491,6 +2492,7 @@ void MainSequencer::ResetSeqFilter()
         _seqFilterCtrl->Hide();
         GetSizer()->Layout();
     }
+    PanelEffectGrid->ForgetFilteredSelection();
     if (mSequenceElements != nullptr) {
         mSequenceElements->SetModelRowFilter(nullptr);
     }
@@ -2520,14 +2522,16 @@ void MainSequencer::ApplySeqFilter(const wxString& filter)
         spdlog::debug("SeqFilter: filter='{}'", filter.ToStdString());
     }
 
-    mSequenceElements->PopulateRowInformation();
-    int top = 0;
-    if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
-        const int row = FindFirstModelRow(_seqFilterReturnModel);
-        if (row >= 0) top = row + _seqFilterReturnOffset;
-    }
-    mSequenceElements->SetFirstVisibleModelRow(top);
-    mSequenceElements->PopulateVisibleRowInformation();
+    PanelEffectGrid->RebuildRows([&] {
+        mSequenceElements->PopulateRowInformation();
+        int top = 0;
+        if (filter.IsEmpty() && !_seqFilterReturnModel.empty()) {
+            const int row = FindFirstModelRow(_seqFilterReturnModel);
+            if (row >= 0) top = row + _seqFilterReturnOffset;
+        }
+        mSequenceElements->SetFirstVisibleModelRow(top);
+        mSequenceElements->PopulateVisibleRowInformation();
+    });
     UpdateEffectGridVerticalScrollBar();
     PanelEffectGrid->ForceRefresh();
     PanelRowHeadings->Refresh();

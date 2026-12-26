@@ -1770,6 +1770,60 @@ int SequenceElements::SetFirstVisibleModelRow(int row)
     return mFirstVisibleModelRow - old;
 }
 
+int SequenceElements::GetVisibleRow(int row) const
+{
+    if (row < mTimingRowCount) return row;
+    const int modelRow = row - mTimingRowCount;
+    return modelRow < mFirstVisibleModelRow ? -2 - modelRow : row - mFirstVisibleModelRow;
+}
+
+int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
+{
+    if (visibleRow < -1) return GetVisibleRow(mTimingRowCount - 2 - visibleRow);
+    if (visibleRow < mTimingRowCount) return visibleRow;
+    return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
+}
+
+int SequenceElements::GetRowFromVisibleRow(int visibleRow) const
+{
+    if (visibleRow < -1) return mTimingRowCount - 2 - visibleRow;
+    return visibleRow < mTimingRowCount ? visibleRow : visibleRow + mFirstVisibleModelRow;
+}
+
+std::vector<SequenceElements::RowId> SequenceElements::GetRowIds(int firstRow, int lastRow) const
+{
+    std::vector<RowId> ids;
+    if (firstRow < 0 || lastRow >= static_cast<int>(mRowInformation.size())) return ids;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        const EffectLayer* layer = GetEffectLayer(&mRowInformation[row]);
+        RowId id{ layer == nullptr ? 0 : layer->GetUid(), {} };
+        int depth = mRowInformation[row].nestDepth;
+        for (int parent = row - 1; parent >= 0 && depth > 0; --parent) {
+            if (mRowInformation[parent].nestDepth >= depth) continue;
+            depth = mRowInformation[parent].nestDepth;
+            id.parents.push_back(mRowInformation[parent].element->GetUid());
+        }
+        ids.push_back(std::move(id));
+    }
+    return ids;
+}
+
+int SequenceElements::FindRows(const std::vector<RowId>& ids) const
+{
+    int found = -1;
+    for (size_t row = 0; !ids.empty() && row + ids.size() <= mRowInformation.size(); ++row) {
+        const bool same = std::equal(ids.begin(), ids.end(), mRowInformation.begin() + row, [this](const RowId& id, const Row_Information_Struct& ri) {
+            const EffectLayer* layer = GetEffectLayer(&ri);
+            return layer != nullptr && layer->GetUid() == id.layer;
+        });
+        if (!same) continue;
+        // A model has another row in each expanded group it is in
+        if (GetRowIds(row, row).front().parents == ids.front().parents) return static_cast<int>(row);
+        if (found < 0) found = static_cast<int>(row);
+    }
+    return found;
+}
+
 int SequenceElements::GetNumberOfTimingRows() const
 {
     return mTimingRowCount;

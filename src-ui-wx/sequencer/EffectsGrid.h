@@ -27,6 +27,7 @@
 #include "render/ValueCurve.h"
 #include "RowHeading.h"
 
+#include <functional>
 #include <map>
 #include <array>
 #include <utility>
@@ -210,6 +211,10 @@ public:
     void UnselectEffect(bool force = false);
     void SelectEffect(Effect* ef);
     void ScrollBy(int by);
+    // Runs rebuild, which filters the row list, and keeps the selection on the rows it was on.
+    // Rows that are no longer shown are deselected until a later call shows them again.
+    void RebuildRows(const std::function<void()>& rebuild);
+    void ForgetFilteredSelection() { mFilteredSelection = {}; }
     void Draw();
     void UpdateMousePosition(int time) const;
     void CancelMouseOperations();
@@ -281,7 +286,6 @@ private:
     void UpdateSelectedEffects();
     Effect* FindFirstSelectedEffect() const;
     void ShowSelectedEffect(Effect* effect);
-    int VisibleRowToRow(int visibleRow) const;
     void RaiseSelectedRowChanged(Element* element);
     void CheckForPartialCell(int x_pos);
     void RaiseEffectDropped(int x, int y) const;
@@ -319,6 +323,7 @@ private:
     void OnGridPopup(wxCommandEvent& event);
     Effect* FillRandomEffects();
     bool OneCellSelected();
+    bool ScrollToDropRow();
     Effect* ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensity, int a, int b, int startMS, int endMS, int startRow, int endRow);
     void ACCascade(int startMS, int endMS, int startCol, int endCol, int startRow, int endRow);
     void ACFill(ACTYPE type, int startMS, int endMS, int startRow, int endRow);
@@ -415,7 +420,7 @@ private:
     bool mDragDropping;
     int mDropStartX;
     int mDropEndX;
-    int mDropRow;
+    int mDropRow = -1; // a visible row, see SequenceElements::GetVisibleRow
     int mDropStartTimeMS;
     int mRightClickStartTimeMS;
     int mDropEndTimeMS;
@@ -426,7 +431,7 @@ private:
         EffectLayer* origLayer;
         int origStartTimeMS;
         int origEndTimeMS;
-        int origVisibleRow;
+        int origVisibleRow; // moves along when the models scroll
         bool hasCollision = false;
     };
     bool mEffectMoveDragging = false;
@@ -460,6 +465,29 @@ private:
     int mRangeEndRow;
     int mRangeCursorRow;
     int mRangeCursorCol;
+
+    struct FilteredRows {
+        std::vector<SequenceElements::RowId> ids;
+        bool hidden = false; // by the last RebuildRows
+    };
+    // What was selected before the row filter hid some of it. Filled only while the rows are filtered.
+    struct FilteredSelection {
+        FilteredRows heading;
+        FilteredRows dropRow;
+        bool partialCell = false;
+        FilteredRows range;
+        bool cellRange = false;
+        int rangeTop = -1; // the rows below count from the time it was at this one
+        int rangeStartRow = -1;
+        int rangeEndRow = -1;
+        int rangeCursorRow = -1;
+        int rangeStartCol = -1;
+        int rangeEndCol = -1;
+        int rangeCursorCol = -1;
+        int dragStartRow = 0;
+        int dragStartX = -1;
+    };
+    FilteredSelection mFilteredSelection;
 
     std::string mSearchText;
     int mLastFoundEffectIndex;
