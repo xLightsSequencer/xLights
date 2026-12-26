@@ -10,6 +10,8 @@
 
 #include "FaceMatrixHelpers.h"
 
+#include <filesystem>
+
 #include "MatrixFaceDownloadDialog.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ZipUtils.h"
@@ -204,8 +206,11 @@ bool DownloadFaceImages(wxWindow* parent, const std::string& showDir, int buffer
         return false;
     }
 
-    const auto files = ZipUtils::ExtractAll(dlg.GetFaceFile(), showDir + "/DownloadedFaces");
+    const auto files = ZipUtils::ExtractToOwnFolder(dlg.GetFaceFile(), showDir + "/DownloadedFaces", dlg.GetFaceName());
     if (!files) {
+        // The next try has to download it again, a damaged file would stay in the cache for days.
+        std::error_code ec;
+        std::filesystem::remove(dlg.GetFaceFile(), ec);
         DisplayError("The images of this face could not be extracted to the show folder. See log for details.", parent);
         return false;
     }

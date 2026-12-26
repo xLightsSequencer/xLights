@@ -45,6 +45,7 @@ struct ControllerVisualizeView: View {
 
     @State private var wiring: [String: Any] = [:]
     @State private var loadToken: Int = 0
+    @State private var checkMessagesExpanded: Bool = false
     @State private var protocolPickerTarget: PortProtocolTarget? = nil
     @State private var portEditError: String? = nil
     @State private var modelPropertiesTarget: ModelPropertiesTarget? = nil
@@ -415,6 +416,66 @@ struct ControllerVisualizeView: View {
         }
     }
 
+    // MARK: - Check messages
+
+    // The errors before the warnings, so that a long list of warnings can't hide one.
+    // A line without a prefix belongs to the message before it.
+    private func splitCheckMessages(_ text: String) -> (errors: String, warnings: String) {
+        var errors: [Substring] = []
+        var warnings: [Substring] = []
+        var inWarning = false
+        for line in text.split(separator: "\n") {
+            if line.contains("WARN:") {
+                inWarning = true
+            } else if line.contains("ERR:") {
+                inWarning = false
+            }
+            if inWarning {
+                warnings.append(line)
+            } else {
+                errors.append(line)
+            }
+        }
+        return (errors.joined(separator: "\n"), warnings.joined(separator: "\n"))
+    }
+
+    @ViewBuilder
+    private func checkMessageLabels(_ text: String) -> some View {
+        let messages = splitCheckMessages(text)
+        VStack(alignment: .leading, spacing: 2) {
+            if !messages.errors.isEmpty {
+                Label(messages.errors, systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(.red)
+            }
+            if !messages.warnings.isEmpty {
+                Label(messages.warnings, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+        }
+        .font(.caption2)
+        .lineLimit(checkMessagesExpanded ? nil : 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func checkMessages(_ text: String) -> some View {
+        Button {
+            checkMessagesExpanded.toggle()
+        } label: {
+            if checkMessagesExpanded {
+                ViewThatFits(in: .vertical) {
+                    checkMessageLabels(text)
+                    ScrollView { checkMessageLabels(text) }
+                }
+                .frame(maxHeight: 240)
+            } else {
+                checkMessageLabels(text)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(checkMessagesExpanded ? "Shows fewer lines" : "Shows all messages")
+    }
+
     // MARK: - Summary strip
 
     @ViewBuilder
@@ -437,7 +498,7 @@ struct ControllerVisualizeView: View {
             return "\(mLabel) · \(cLabel)"
         }()
 
-        let isInvalid = (wiring["valid"] as? Bool == false)
+        // Also set for a valid controller that only has warnings
         let errorMsg = wiring["errorMessage"] as? String ?? ""
 
         VStack(alignment: .leading, spacing: 2) {
@@ -461,11 +522,8 @@ struct ControllerVisualizeView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            if isInvalid, !errorMsg.isEmpty {
-                Label(errorMsg, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
+            if !errorMsg.isEmpty {
+                checkMessages(errorMsg)
             }
         }
         .padding(.horizontal, 14)
@@ -561,7 +619,7 @@ struct ControllerVisualizeView: View {
                                        afterModel: nil)
                 }
         } footer: {
-            if !section.valid, !section.invalidReason.isEmpty {
+            if !section.invalidReason.isEmpty {
                 Label(section.invalidReason, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -811,7 +869,7 @@ struct ControllerVisualizeView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if !entry.valid, !entry.invalidReason.isEmpty {
+                    if !entry.invalidReason.isEmpty {
                         Text(entry.invalidReason)
                             .font(.caption2)
                             .foregroundStyle(.orange)

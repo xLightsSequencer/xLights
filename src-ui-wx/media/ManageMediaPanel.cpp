@@ -837,14 +837,14 @@ void ManageMediaPanel::Populate(const std::string& selectPath)
     _aiGenerateButton->Show((!_filterType.has_value() || *_filterType == MediaType::Image) && (hasAI || !_singleSelect));
     _aiGenerateButton->Enable(hasAI);
 
-    // Hide embed/extract buttons for non-embeddable types and when only choosing a file
-    bool showEmbedding = !_singleSelect && (!_filterType.has_value() ||
+    // Hide embed/extract buttons for non-embeddable types, and the ones for all media when choosing a file
+    bool showEmbedding = !_filterType.has_value() ||
         (*_filterType != MediaType::Video && *_filterType != MediaType::BinaryFile &&
-         *_filterType != MediaType::Audio));
+         *_filterType != MediaType::Audio);
     _embedButton->Show(showEmbedding);
     _extractButton->Show(showEmbedding);
-    _embedAllButton->Show(showEmbedding);
-    _extractAllButton->Show(showEmbedding);
+    _embedAllButton->Show(showEmbedding && !_singleSelect);
+    _extractAllButton->Show(showEmbedding && !_singleSelect);
     _renameButton->Show(showEmbedding);
 
     if (_sequenceMedia == nullptr) {
@@ -1143,8 +1143,9 @@ void ManageMediaPanel::UpdatePreview(const std::string& filepath, MediaType type
             auto vidEntry = _sequenceMedia->GetVideo(p);
             if (vidEntry && !vidEntry->GetResolvedPath().empty()) {
                 long duration = VideoReader::GetVideoLength(vidEntry->GetResolvedPath());
-                if (!_previewFrames.empty() && _previewFrames[0]->IsOk()) {
-                    info += wxString::Format("\n%dx%d", _previewFrames[0]->GetWidth(), _previewFrames[0]->GetHeight());
+                const auto [width, height] = vidEntry->GetNativeSize();
+                if (width > 0 && height > 0) {
+                    info += wxString::Format("\n%dx%d", width, height);
                 }
                 if (duration > 0) {
                     info += wxString::Format("\n%.1fs", duration / 1000.0);
@@ -2749,7 +2750,7 @@ SelectMediaDialog::SelectMediaDialog(wxWindow* parent, SequenceMedia* sequenceMe
     topSizer->Add(btnRowSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
 
     SetSizer(topSizer);
-    SetMinSize(FromDIP(wxSize(480, 340)));
+    SetMinSize(FromDIP(wxSize(480, 420)));
     wxSize size = FromDIP(wxSize(720, 480));
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);

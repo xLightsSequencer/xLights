@@ -1465,7 +1465,6 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
-    <ClCompile Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MovingHeadDimmerPanel.cpp">
       <Filter>effectpanels\MovingHeadPanels</Filter>
     </ClCompile>
@@ -3330,7 +3329,6 @@
     <ClInclude Include="..\src-core\utils\xlImage.h" />
     <ClInclude Include="..\src-core\utils\Base64.h" />
     <ClInclude Include="..\src-core\utils\XsqFileScanner.h" />
-    <ClInclude Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxDimmerAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>

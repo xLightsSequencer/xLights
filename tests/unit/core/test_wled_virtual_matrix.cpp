@@ -60,7 +60,7 @@ struct WledFixture {
     Model* Matrix(int strings, int nodes, int port = 1, const std::string& stringType = "RGB Nodes", const std::string& protocol = "ws2811", const std::string& extra = "", const std::string& name = "") {
         pugi::xml_document doc;
         const std::string xml = "<model name=\"" + (name.empty() ? "M" + std::to_string(port) : name) + "\" DisplayAs=\"Horiz Matrix\" parm1=\"" + std::to_string(strings) + "\" parm2=\"" + std::to_string(nodes) +
-                                "\" parm3=\"1\" StringType=\"" + stringType + "\" " + extra + " StartChannel=\"1\" Controller=\"Wled\"><ControllerConnection Protocol=\"" + protocol + "\" Port=\"" + std::to_string(port) + "\"/></model>";
+                                (extra.find("parm3=") == std::string::npos ? "\" parm3=\"1\"" : "\"") + " StringType=\"" + stringType + "\" " + extra + " StartChannel=\"1\" Controller=\"Wled\"><ControllerConnection Protocol=\"" + protocol + "\" Port=\"" + std::to_string(port) + "\"/></model>";
         REQUIRE(doc.load_string(xml.c_str()));
         Model* m = mm.createAndAddModel(doc.first_child(), 100, 100);
         REQUIRE(m != nullptr);
@@ -291,6 +291,119 @@ TEST_CASE("Choosing a DDP controller on a controller already on DDP keeps its DD
     CHECK(f.ctl->GetId() == id);
 }
 
+TEST_CASE("Keep Channel Numbers only changes with a controller whose default is different", "[controllers][ddp]") {
+    WledFixture f("Generic ESP32");
+    // the order and the blanks in between are those of the Controllers tab
+    auto choose = [&f](const std::string& vendor, const std::string& model, const std::string& variant) {
+        if (vendor != f.ctl->GetVendor()) {
+            f.ctl->SetVendor(vendor);
+            f.ctl->SetModel("");
+            f.ctl->SetVariant("");
+        }
+        f.ctl->SetModel(model);
+        f.ctl->SetVariant(variant);
+        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl) != nullptr);
+        REQUIRE(f.Ddp() != nullptr);
+    };
+    SECTION("turned off on a Falcon, where the default is on") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(false);
+        choose("Falcon", "F16V4", "16 + 16 Local Ports");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("Falcon", "F48V4", "4 + 4 Smart Receiver Chains");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("FPP", "LED Panels", "");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("turned on on an ESPixelStick, where the default is off") {
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        // this one only works with it off
+        choose("WLED", "WLED", VARIANT);
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("from a default of on to off and back") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("Falcon", "F16V4", "16 Local Ports");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("through a WLED, which has no preferred protocol") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        choose("WLED", "WLED", "Generic ESP32");
+        REQUIRE(ControllerCaps::GetControllerConfig(f.ctl)->GetPreferredInputProtocol().empty());
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        choose("WLED", "WLED", "Generic ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        choose("WLED", "WLED", "Generic ESP8266");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("changed with auto layout off, which leaves the outputs alone") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        f.ctl->SetAutoLayout(false);
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("switched to DDP with auto layout off") {
+        f.ctl->SetAutoLayout(false);
+        f.ctl->SetProtocol(OUTPUT_DDP);
+        CHECK_FALSE(f.Ddp()->IsKeepChannelNumbers());
+        f.Ddp()->SetKeepChannelNumber(true);
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("taken from the base show with auto layout off") {
+        choose("Falcon", "F16V4", "16 Local Ports");
+        f.ctl->SetAutoLayout(false);
+        ControllerEthernet base(&f.om, *f.ctl);
+        base.SetVendor("ForkInEye");
+        base.SetModel("ESPixelStickV4");
+        base.SetVariant("ESP8266");
+        pugi::xml_document doc;
+        base.Save(doc);
+        ControllerEthernet loaded(&f.om, doc.first_child(), "");
+        CHECK(f.ctl->UpdateFrom(&loaded));
+        REQUIRE(f.Ddp()->IsKeepChannelNumbers());
+        f.ctl->SetAutoLayout(true);
+        choose("ForkInEye", "ESPixelStickV4", "ESP32");
+        CHECK(f.Ddp()->IsKeepChannelNumbers());
+    }
+    SECTION("a controller loaded or copied from one") {
+        choose("ForkInEye", "ESPixelStickV4", "ESP8266");
+        f.Ddp()->SetKeepChannelNumber(true);
+        pugi::xml_document doc;
+        f.ctl->Save(doc);
+        ControllerEthernet loaded(&f.om, doc.first_child(), "");
+        ControllerEthernet copied(&f.om, *f.ctl);
+        for (auto* c : { &loaded, &copied }) {
+            auto* ddp = dynamic_cast<DDPOutput*>(c->GetFirstOutput());
+            REQUIRE(ddp != nullptr);
+            c->SetVariant("ESP32");
+            CHECK(ddp->IsKeepChannelNumbers());
+            c->SetVendor("Falcon");
+            c->SetModel("F16V4");
+            c->SetVariant("16 Local Ports");
+            ddp->SetKeepChannelNumber(false);
+            c->SetVendor("ForkInEye");
+            c->SetModel("ESPixelStickV4");
+            c->SetVariant("ESP32");
+            CHECK_FALSE(ddp->IsKeepChannelNumbers());
+        }
+    }
+}
+
 TEST_CASE("Updating from the base show takes its DDP settings along with a new variant", "[controllers][wled]") {
     WledFixture f("Generic ESP32");
     f.ctl->SetProtocol(OUTPUT_DDP);
@@ -306,6 +419,21 @@ TEST_CASE("Updating from the base show takes its DDP settings along with a new v
     REQUIRE(f.Ddp() != nullptr);
     CHECK(f.Ddp()->IsKeepChannelNumbers());
     CHECK(f.Ddp()->GetChannelsPerPacket() == 480);
+}
+
+TEST_CASE("Updating from the base show takes its Id along with a new controller type", "[controllers][ddp]") {
+    WledFixture f("Generic ESP32");
+    REQUIRE(f.ctl->GetProtocol() == OUTPUT_E131);
+    std::unique_ptr<Controller> base(f.ctl->Copy(&f.om));
+    base->SetVendor("Falcon");
+    base->SetModel("F16V4");
+    base->SetVariant("16 Local Ports");
+    REQUIRE(base->GetProtocol() == OUTPUT_DDP);
+    f.ctl->SetId(5);
+    base->SetId(7);
+    CHECK(f.ctl->UpdateFrom(base.get()));
+    CHECK(f.ctl->GetId() == 7);
+    CHECK_FALSE(f.ctl->UpdateFrom(base.get()));
 }
 
 TEST_CASE("The WLED virtual matrix has nothing to upload and counts channels from one", "[controllers][wled]") {
@@ -732,4 +860,101 @@ TEST_CASE("The bank check leaves out ports the controller does not have", "[cont
         CHECK(res.find("Bank 1 - Port 1 [2100 (700)],  Bank 2 - Port 17 [1800 (600)]\n") != std::string::npos);
     }
     CHECK(res.find("ERR: Pixel port 40 is not valid on this controller. Valid ports 1-32.") != std::string::npos);
+}
+
+TEST_CASE("The K8-Pi expansion ports don't share a channel limit with the other ports", "[controllers]") {
+    WledFixture f("");
+    f.ctl->SetVendor("KulpLights");
+    f.ctl->SetModel("K8");
+    f.ctl->SetVariant("K8-Pi w/Expansion");
+    auto* caps = ControllerCaps::GetControllerConfig(f.ctl);
+    REQUIRE(caps != nullptr);
+    REQUIRE(caps->GetMaxPixelPort() == 36);
+    f.Matrix(1, 1000, 1);
+    f.Matrix(1, 1000, 20);
+    f.Matrix(1, 1000, 36);
+    std::string res;
+    f.Check(res);
+    INFO(res);
+    CHECK(res.find("'Bank' channel count") == std::string::npos);
+    CHECK(res.find("ERR") == std::string::npos);
+}
+
+TEST_CASE("The WLED virtual matrix doesn't take a shadow model for rows of its own", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string res;
+    SECTION("the shadow is below its model") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 33, "RGB Nodes", "ws2811", "", "C");
+        Model* b = f.Matrix(16, 16, 17, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+        f.ctl->SetAutoLayout(false);
+        f.mm.GetModel("A")->SetStartChannel("1");
+        b->SetStartChannel("1");
+        f.mm.GetModel("C")->SetStartChannel("769");
+        f.mm.RecalcStartChannels();
+        CHECK_FALSE(f.Check(res));
+        INFO(res);
+        CHECK(res.find("ERR: Pixel ports 17-32 have no model") != std::string::npos);
+        CHECK(res.find("A shadow model has no rows of its own") != std::string::npos);
+    }
+    SECTION("the shadow has a port for each row of a matrix on one string") {
+        f.Matrix(1, 256, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 17, "RGB Nodes", "ws2811", "", "C");
+        Model* b = f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+        f.ctl->SetAutoLayout(false);
+        f.mm.GetModel("A")->SetStartChannel("1");
+        b->SetStartChannel("1");
+        f.mm.GetModel("C")->SetStartChannel("769");
+        f.mm.RecalcStartChannels();
+        const bool ok = f.Check(res);
+        INFO(res);
+        CHECK(ok);
+        CHECK(res.find("ERR") == std::string::npos);
+    }
+}
+
+TEST_CASE("The WLED virtual matrix warns about rows of different lengths", "[controllers][wled]") {
+    WledFixture f(VARIANT);
+    std::string res;
+    SECTION("a wider matrix below") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 32, 17, "RGB Nodes", "ws2811", "", "B");
+        CHECK(f.Check(res));
+        INFO(res);
+        CHECK(res.find("WARN: The rows of the matrix have different lengths: 48 channels in model A but 96 in model B (pixel port 17).") != std::string::npos);
+    }
+    SECTION("several rows on each string") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(2, 128, 17, "RGB Nodes", "ws2811", "parm3=\"8\"", "B");
+        CHECK(f.Check(res));
+        INFO(res);
+        CHECK(res.find("WARN") == std::string::npos);
+    }
+}
+
+// The Visualiser scans with eliminateOverlaps on.
+TEST_CASE("Only models that aren't shadows of each other lose their port when they overlap", "[controllers]") {
+    WledFixture f(VARIANT);
+    bool keeps = true;
+    SECTION("the shadow comes second") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+    }
+    SECTION("the shadow comes first") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"B\"", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+    }
+    SECTION("a shadow of a shadow") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "Z");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"Z\"", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "ShadowModelFor=\"A\"", "B");
+    }
+    SECTION("no shadows") {
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "A");
+        f.Matrix(16, 16, 1, "RGB Nodes", "ws2811", "", "B");
+        keeps = false;
+    }
+    UDController cud(f.ctl, &f.om, &f.mm, true);
+    REQUIRE_FALSE(cud.GetControllerPixelPort(1)->GetOverlappingModels().empty());
+    CHECK((f.mm.GetModel("A")->GetControllerPort() == 1 && f.mm.GetModel("B")->GetControllerPort() == 1) == keeps);
 }
