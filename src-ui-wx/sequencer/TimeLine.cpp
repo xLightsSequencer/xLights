@@ -984,6 +984,7 @@ void TimeLine::LatchSelectedPositions()
         std::swap(mSelectedPlayMarkerStart, mSelectedPlayMarkerEnd);
         std::swap(mSelectedPlayMarkerStartMS, mSelectedPlayMarkerEndMS);
     }
+    Refresh(false);
 }
 
 // signal the start of play so timeline can adjust marks
@@ -1092,6 +1093,7 @@ void TimeLine::ResetMarkers(int ms)
     mZoomMarkerMS = mStartTimeMS + (mEndTimeMS - mStartTimeMS)/2;
     mMousePositionMS = -1;
     mMousePosition = -1;
+    Refresh(false);
 }
 
 int TimeLine::GetStartPixelOffset()
@@ -1773,7 +1775,12 @@ TimelineChangeArguments::~TimelineChangeArguments()
 
 void TimeLine::RecalcEndTime()
 {
-    mEndTimeMS = GetMaxViewableTimeMS();
+    const int endTimeMS = GetMaxViewableTimeMS();
+    if (endTimeMS != mEndTimeMS) {
+        mEndTimeMS = endTimeMS;
+        mEndPos = GetPositionFromTimeMS(mEndTimeMS); // the tags are placed from both
+        Refresh(false);
+    }
 }
 
 wxColour TimeLine::GetSongStructureBandColor(const SongStructureRegion& region) const

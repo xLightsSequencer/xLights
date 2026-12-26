@@ -8472,6 +8472,11 @@ void EffectsGrid::Draw() {
             ctx->drawLines(va, xlights->color_mgr.GetColor(ColorManager::COLOR_GRID_DASHES));
             delete va;
         }
+
+        Waveform* waveform = ((MainSequencer*)mParent)->PanelWaveForm;
+        if (!waveform->IsSelectedEffectDrawn()) {
+            waveform->Refresh(false);
+        }
     }
     FinishDrawing(ctx);
 }

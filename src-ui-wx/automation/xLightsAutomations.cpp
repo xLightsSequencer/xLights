@@ -153,6 +153,7 @@ public:
             wxPostEvent(&_f, eventRowHeaderChanged);
         }
         _f.GetMainSequencer()->PanelEffectGrid->Draw();
+        _f.GetMainSequencer()->PanelTimeLine->Refresh(false); // tags and song structure
         _f.GetMainSequencer()->PanelEffectGrid->sendRenderDirtyEvent();
     }
     bool UndoRedo(bool redo) override {

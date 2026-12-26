@@ -1278,6 +1278,7 @@ int Waveform::OpenfileMedia(AudioManager* media, wxString& error)
     views.clear();
     mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
     ResetAnalysisState();
+    Refresh(false);
     if (_media != nullptr) {
         // -1/-1 so the cached RAW entry (stored with notes 0/0) matches; SwitchTo's 0/127 defaults miss it
         _media->SwitchTo(_type, _lowNote, _highNote);
