@@ -177,6 +177,9 @@ TEST_CASE("SequenceFile render mode is held in the Nutcracker data layer", "[seq
     SequenceFile sf("dummy.xsq");
     sf.SetRenderMode(SequenceFile::CANVAS_MODE);
     CHECK(sf.GetRenderMode() == SequenceFile::CANVAS_MODE);
+    CHECK(sf.IsCanvasMode());
+    sf.SetRenderMode(SequenceFile::ERASE_MODE);
+    CHECK_FALSE(sf.IsCanvasMode());
     CHECK(sf.GetDataLayers().GetNumLayers() == 1);
     CHECK(sf.GetDataLayers().GetDataLayer(0)->GetName() == "Nutcracker");
 }

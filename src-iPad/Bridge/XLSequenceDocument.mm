@@ -1260,13 +1260,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!_context || !_context->IsSequenceLoaded()) return @"Erase";
     auto* sf = _context->GetSequenceFile();
     if (!sf) return @"Erase";
-    // Desktop stores the literal choice string ("Erase"/"Canvas") on
-    // the Nutcracker data layer once the user picks one; an untouched
-    // sequence reports the ERASE_MODE sentinel. Normalize both to the
-    // two UI-facing strings.
-    const std::string mode = sf->GetRenderMode();
-    if (mode == "Canvas" || mode == SequenceFile::CANVAS_MODE) return @"Canvas";
-    return @"Erase";
+    // A stored literal "Canvas" (older iPad versions, the desktop's Render Mode
+    // list) has always rendered as erase, so it is reported as that.
+    return sf->IsCanvasMode() ? @"Canvas" : @"Erase";
 }
 
 - (BOOL)setRenderMode:(NSString*)mode {
@@ -1276,10 +1272,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf || mode.length == 0) return NO;
     std::string m([mode UTF8String]);
     if (m != "Erase" && m != "Canvas") return NO;
-    const std::string cur = sf->GetRenderMode();
-    const bool curCanvas = (cur == "Canvas" || cur == SequenceFile::CANVAS_MODE);
-    if ((m == "Canvas") == curCanvas) return NO;
-    sf->SetRenderMode(m);
+    const bool canvas = m == "Canvas";
+    if (canvas == sf->IsCanvasMode()) return NO;
+    sf->SetRenderMode(canvas ? SequenceFile::CANVAS_MODE : SequenceFile::ERASE_MODE);
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -2560,6 +2555,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         ? std::string([xsqPath UTF8String])
         : std::string();
     return _context->TryLoadFseq(fseq, xsq) ? YES : NO;
+}
+
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath {
+    if (!_context || fseqPath.length == 0) return NO;
+    return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {

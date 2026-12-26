@@ -2219,17 +2219,11 @@ void SeqSettingsDialog::OnButton_DownloadClick(wxCommandEvent& event)
 {
     if (xLightsParent->CurrentDir == "") {
         wxMessageBox("Show folder invalid. Download aborted.");
-    }
-
-    wxString downloadDir = xLightsParent->CurrentDir + wxFileName::GetPathSeparator() + "Downloads";
-
-    if (!wxDirExists(downloadDir))
-    {
-        wxMkdir(downloadDir);
+        return;
     }
 
     VendorMusicDialog dlg(this);
-    if (dlg.DlgInit(TextCtrl_Hash->GetValue().ToStdString(), downloadDir))
+    if (dlg.DlgInit(TextCtrl_Hash->GetValue().ToStdString(), ToStdString(xLightsParent->CurrentDir)))
     {
         dlg.ShowModal();
     }

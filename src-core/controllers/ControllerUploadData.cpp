@@ -384,6 +384,23 @@ UDControllerPortModel* UDControllerPort::GetModel(const std::string& modelName, 
     return nullptr;
 }
 
+// the end of the chain of models that m shadows, or m itself
+static std::string GetShadowRoot(const Model* m) {
+    std::string root = m->GetName();
+    std::set<std::string> seen;
+    while (m != nullptr && m->IsShadowModel() && seen.insert(m->GetName()).second) {
+        root = m->GetShadowModelFor();
+        m = m->GetModelManager().GetModel(root);
+    }
+    return root;
+}
+
+// A shadow model shares the channels, and so usually the port, of its model on purpose
+static void UnplugOverlapping(Model* remove, const Model* keep) {
+    if ((remove->IsShadowModel() || keep->IsShadowModel()) && GetShadowRoot(remove) == GetShadowRoot(keep)) return;
+    remove->SetControllerPort(0);
+}
+
 UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* controller, OutputManager* om, int string, bool eliminateOverlaps) {
 
     
@@ -416,7 +433,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it2)->GetName(),
                             (*it)->GetName()
                         );
-                        if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        if (eliminateOverlaps) UnplugOverlapping((*it2)->GetModel(), (*it)->GetModel());
                         _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
@@ -429,7 +446,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it)->GetName(),
                             (*it2)->GetName()
                         );
-                        if (eliminateOverlaps) (*it)->GetModel()->SetControllerPort(0);
+                        if (eliminateOverlaps) UnplugOverlapping((*it)->GetModel(), (*it2)->GetModel());
                         _overlapping.push_back(*it);
                         _models.erase(it);
                         erased = true;
@@ -440,7 +457,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it2)->GetName(),
                             (*it)->GetName()
                         );
-                        if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        if (eliminateOverlaps) UnplugOverlapping((*it2)->GetModel(), (*it)->GetModel());
                         _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
@@ -1985,25 +2002,6 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
 
     bool success = true;
 
-    // a port can be in the list without a model on it
-    std::string empty;
-    int emptyPorts = 0;
-    int previous = 0;
-    for (const auto& [port, p] : _pixelPorts) {
-        if (port < 1 || p->GetModelCount() == 0) continue;
-        if (const int count = port - previous - 1; count > 0) {
-            if (!empty.empty()) empty += ", ";
-            empty += count == 1 ? std::to_string(port - 1) : fmt::format("{}-{}", previous + 1, port - 1);
-            emptyPorts += count;
-        }
-        previous = port;
-    }
-    if (emptyPorts > 0) {
-        res += fmt::format("ERR: Pixel port{} {} {} no model, but a later port has one. This controller shows the ports as rows with no gaps, so the later rows would move up. Change the models' ports so none is empty, or put a model on the empty rows.\n",
-                           emptyPorts == 1 ? "" : "s", empty, emptyPorts == 1 ? "has" : "have");
-        success = false;
-    }
-
     std::map<int, std::vector<const UDControllerPortModel*>> ports;
     std::map<std::string, const Model*> models;
     for (const auto& [port, p] : _pixelPorts) {
@@ -2024,6 +2022,41 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
             shadows[m] = other;
         }
     }
+
+    // A port can be in the list without a model on it. One with only shadow models is a row when they carry on
+    // down the matrix, e.g. a matrix on one string whose shadow has a port for each row.
+    std::string empty;
+    int emptyPorts = 0;
+    int previous = 0;
+    bool onlyShadows = false;
+    int32_t lastStart = -1;
+    for (const auto& [port, onPort] : ports) {
+        if (port < 1 || onPort.empty()) continue;
+        int32_t start = -1;
+        bool ownModel = false;
+        for (const auto* m : onPort) {
+            start = std::max(start, m->GetStartChannel());
+            ownModel |= !shadows.contains(m->GetModel());
+        }
+        if (!ownModel && start <= lastStart) {
+            onlyShadows = true;
+            continue;
+        }
+        lastStart = std::max(lastStart, start);
+        if (const int count = port - previous - 1; count > 0) {
+            if (!empty.empty()) empty += ", ";
+            empty += count == 1 ? std::to_string(port - 1) : fmt::format("{}-{}", previous + 1, port - 1);
+            emptyPorts += count;
+        }
+        previous = port;
+    }
+    if (emptyPorts > 0) {
+        res += fmt::format("ERR: Pixel port{} {} {} no model, but a later port has one. This controller shows the ports as rows with no gaps, so the later rows would move up. Change the models' ports so none is empty, or put a model on the empty rows.{}\n",
+                           emptyPorts == 1 ? "" : "s", empty, emptyPorts == 1 ? "has" : "have",
+                           onlyShadows ? " A shadow model has no rows of its own; put it on the ports of its model." : "");
+        success = false;
+    }
+
     for (auto& [port, onPort] : ports) {
         std::erase_if(onPort, [&](const auto* m) { return shadows.contains(m->GetModel()); });
         std::sort(onPort.begin(), onPort.end(), [](const auto* a, const auto* b) {
@@ -2087,6 +2120,27 @@ bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
             return false; // the ports after it are off by the same amount
         }
         expected = onPort.back()->GetEndChannel() + 1;
+    }
+
+    // The width set in the controller isn't known, but it is the same for every row. A model with one string can have
+    // the whole matrix on it, so its row length isn't known either.
+    const Model* rowModel = nullptr;
+    int32_t rowLength = 0;
+    for (const auto& [port, onPort] : ports) {
+        for (const auto* m : onPort) {
+            const Model* model = m->GetModel();
+            const int strings = model->GetNumPhysicalStrings();
+            if (strings < 2) continue;
+            const int32_t length = m->Channels() / std::max(1, model->GetNumStrands() / strings);
+            if (rowModel == nullptr) {
+                rowModel = model;
+                rowLength = length;
+            } else if (length != rowLength) {
+                res += fmt::format("WARN: The rows of the matrix have different lengths: {} channels in model {} but {} in model {} (pixel port {}). This controller needs the same number of pixels in every row, or the picture would be mixed up.\n",
+                                   rowLength, rowModel->GetName(), length, model->GetName(), port);
+                return success;
+            }
+        }
     }
 
     return success;

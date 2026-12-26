@@ -138,8 +138,6 @@
             <SupportsVirtualMatrix/>
             <SupportsLEDPanelMatrix/>
             <SupportsAutoLayout/>
-            <NumberOfBanks>2</NumberOfBanks>
-            <BankSize>16</BankSize>
             <fpp>1</fpp>
             <fpp1>21,16</fpp1>
         </Variant>
