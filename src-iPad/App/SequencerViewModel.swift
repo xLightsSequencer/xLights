@@ -2023,6 +2023,9 @@ class SequencerViewModel {
         let path = sandboxPath
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let ok = doc.openPackagedSequence(atPath: path)
+            if ok, let fseqPath = FolderConfig.fseqPath(forXsq: doc.currentSequencePath()) {
+                _ = doc.loadCanvasFrames(fseqPath: fseqPath)
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.isExtractingPackage = false
@@ -2275,7 +2278,7 @@ class SequencerViewModel {
                                                         enforceWritable: true)
                     if !document.writeFseq(toPath: fseqPath) {
                         print("saveSequence: fseq write to \(fseqPath) failed; .xsq save still succeeded.")
-                        warningBannerMessage = Self.fseqWriteFailedMessage
+                        warningBannerMessage = document.keepsCanvasFseq(atPath: fseqPath) ? Self.fseqCanvasMessage : Self.fseqWriteFailedMessage
                     } else {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
@@ -4030,8 +4033,10 @@ class SequencerViewModel {
         "FSEQ not written — the full render didn't finish. Render All and save again to write it."
     private static let fseqSkippedMessage =
         "FSEQ not written — the render couldn't start. Render All and save again to write it."
+    private static let fseqCanvasMessage =
+        "The sequence is saved, but its FSEQ was left as it was. This canvas mode sequence draws on the frames in it, which aren't loaded or no longer fit. Open the sequence again to load them. If that doesn't help, restore the file or the old length, or delete the file to start from black."
     private static let fseqWriteFailedMessage =
-        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available, then save again."
+        "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available and that there is enough free storage, then save again."
 
     private static let fseqClosedMessage =
         "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
@@ -4072,7 +4077,7 @@ class SequencerViewModel {
         _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
-            warningBannerMessage = Self.fseqWriteFailedMessage
+            warningBannerMessage = document.keepsCanvasFseq(atPath: fseqPath) ? Self.fseqCanvasMessage : Self.fseqWriteFailedMessage
         } else {
             KeepAwake.set(.rendered, false)
         }

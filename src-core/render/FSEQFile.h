@@ -101,10 +101,19 @@ public:
     virtual void addFrame(uint32_t frame,
                           const uint8_t *data) = 0;
     virtual void finalize();
-    // A v2 file that can't add a frame or finish (out of memory while
-    // compressing, say) logs the error instead of throwing and is left
-    // incomplete; this reports that once finalize() has returned.
+    // Closes the file, after finalize(). Nothing can be written after it.
+    // Network drives can report a write that failed only now. False when any
+    // part of the file wasn't written.
+    virtual bool close();
+    // A file that can't be written (a full drive, or no memory to compress a
+    // frame) logs the error instead of throwing and is left incomplete; this
+    // reports that once finalize() has returned. Also true from the start when
+    // the file couldn't be created, which isn't logged.
     bool writeFailed() const { return m_writeFailed; }
+    // Frames that could not be read or decompressed are handed out blank, so that
+    // playback goes on; this reports that some were, once every frame has been read.
+    bool readFailed() const { return m_readFailed; }
+    void noteReadFailed() { m_readFailed = true; }
 
     virtual void dumpInfo(bool indent = false);
 
@@ -149,6 +158,7 @@ protected:
     int           m_seqVersionMinor;
     ReadPattern   m_readPattern = ReadPattern::Streaming;
     std::atomic<bool> m_writeFailed{ false };
+    std::atomic<bool> m_readFailed{ false };
 
     std::vector<VariableHeader> m_variableHeaders;
 
@@ -210,6 +220,7 @@ public:
     virtual void addFrame(uint32_t frame,
                           const uint8_t *data) override;
     virtual void finalize() override;
+    virtual bool close() override;
 
     virtual void dumpInfo(bool indent = false) override;
 

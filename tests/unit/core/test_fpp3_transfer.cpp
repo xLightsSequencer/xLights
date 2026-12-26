@@ -773,6 +773,42 @@ TEST_CASE("Sequence upload of a full zstd v2 file sends the original", "[fpp3][t
     CHECK_FALSE(f->WillUploadSequence());
 }
 
+TEST_CASE("An upload that is not finished keeps the user's fseq", "[fpp3][transfer][sequence]") {
+    TempDir dir;
+    TempDir tmpDir;
+    TmpDirOverride tmp(tmpDir.path);
+    auto path = WriteSeq(dir.path / "show.fseq");
+    auto next = WriteSeq(dir.path / "next.fseq");
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    std::unique_ptr<FSEQFile> nextFile(FSEQFile::openFSEQFile(next));
+    FppServer srv;
+    const bool sparse = GENERATE(false, true);
+    CAPTURE(sparse);
+    auto f = MakeFpp(srv, 9);
+    f->ranges = "10-19";
+    f->PrepareUploadSequence(file.get(), path, "", 2, FSEQFile::CompressionType::zstd, sparse);
+    REQUIRE(f->WillUploadSequence());
+    REQUIRE(f->NeedCustomSequence() == sparse);
+    SECTION("canceled") {
+    }
+    SECTION("another sequence is prepared") {
+        f->PrepareUploadSequence(nextFile.get(), next, "", 2, FSEQFile::CompressionType::zstd, sparse);
+    }
+    SECTION("its frames could not be read") {
+        f->FailUploadSequence(FPP::DAMAGED_SEQUENCE);
+        CHECK_FALSE(f->FinalizeUploadSequence());
+        CHECK(f->faileduploads == std::list<std::string>{ "show.fseq" });
+        REQUIRE(f->messages.size() == 1);
+        CHECK(f->messages.front().find(FPP::DAMAGED_SEQUENCE) != std::string::npos);
+        DrainCurls();
+        CHECK(srv.Count("PATCH", "/api/file/sequences") == 0);
+    }
+    f.reset();
+    CHECK(std::filesystem::exists(path));
+    CHECK(std::filesystem::exists(next));
+    CHECK(std::filesystem::is_empty(tmpDir.path));
+}
+
 TEST_CASE("Sequence upload is skipped when the FPP already has it", "[fpp3][transfer][sequence]") {
     TempDir dir;
     TmpDirOverride tmp(dir.path);

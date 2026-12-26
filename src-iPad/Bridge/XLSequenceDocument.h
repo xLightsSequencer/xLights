@@ -823,6 +823,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // or failed. Does nothing and returns NO in erase mode.
 - (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath
     NS_SWIFT_NAME(loadCanvasFrames(fseqPath:));
+// YES when writeFseqToPath: refuses, because the sequence is in canvas mode and
+// the frames it draws on are not loaded from its fseq (that failed, or a
+// stopped erase mode render replaced them) or no longer fit.
+- (BOOL)keepsCanvasFseqAtPath:(NSString*)path NS_SWIFT_NAME(keepsCanvasFseq(atPath:));
 
 // Timing track rename / delete. `renameTiming…` wires through
 // `SequenceElements::RenameTimingTrack` so effect references to

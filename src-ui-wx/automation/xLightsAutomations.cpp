@@ -584,9 +584,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
             j["framems"] = CurrentSeqXmlFile->GetFrameMS();
             if (!_fseqLoadProblem.empty()) {
-                std::string problem = _fseqLoadProblem;
-                std::replace(problem.begin(), problem.end(), '\n', ' ');
-                j["msg"] = "Opened without its saved render. " + problem;
+                j["msg"] = "Opened without its saved render. " + _fseqLoadProblem;
             }
             return sendResponse(j.dump(), "", 200, true);
         }
@@ -868,12 +866,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             m2 = "";
         }
 
+        std::string uploadProblem;
         FSEQFile* seq = FSEQFile::openFSEQFile(fseq);
         if (seq) {
             // every frame is read in order below to build the upload
             seq->setReadPattern(FSEQFile::ReadPattern::Bulk);
             fpp->ResetUnreachable();
             const size_t failuresBefore = fpp->faileduploads.size();
+            const size_t messagesBefore = fpp->messages.size();
             if (fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
                 res = false;
             }
@@ -883,18 +883,22 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 frames[x].resize(seq->getMaxChannel() + 1);
             }
 
-            for (size_t frame = 0; frame < seq->getNumFrames(); frame++) {
+            bool damaged = false;
+            // Not when the player already has this sequence: nothing is sent then.
+            const size_t framesToRead = fpp->WillUploadSequence() ? seq->getNumFrames() : 0;
+            for (size_t frame = 0; frame < framesToRead; frame++) {
                 int lastBuffered = 0;
                 size_t startFrame = frame;
                 //Read a bunch of frames so each parallel thread has more info to work with before returning out here
-                while (lastBuffered < FRAMES_TO_BUFFER && frame < seq->getNumFrames()) {
+                while (lastBuffered < FRAMES_TO_BUFFER && frame < framesToRead) {
                     FSEQFile::FrameData* f = seq->getFrame(frame);
                     if (f != nullptr) {
                         if (!f->readFrame(&frames[lastBuffered][0], frames[lastBuffered].size())) {
-                            //spdlog::error("FPPConnect FSEQ file corrupt.");
-                            res = false;
+                            damaged = true;
                         }
                         delete f;
+                    } else {
+                        damaged = true;
                     }
                     lastBuffered++;
                     frame++;
@@ -904,11 +908,15 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     fpp->AddFrameToUpload(startFrame + x, &frames[x][0]);
                 }
             }
+            if (damaged || seq->readFailed()) {
+                fpp->FailUploadSequence(FPP::DAMAGED_SEQUENCE);
+                res = false;
+            }
             const size_t failuresBeforeFinalize = fpp->faileduploads.size();
             fpp->FinalizeUploadSequence();
 
             if (fpp->faileduploads.size() > failuresBeforeFinalize) {
-                // The sequence file couldn't be written, so there is nothing to send.
+                // The sequence file couldn't be read or written, so there is nothing to send.
                 res = false;
             } else if (fpp->fppType == FPP_TYPE::FALCONV4V5) {
                 // a falcon
@@ -932,13 +940,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (fpp->faileduploads.size() > failuresBefore) {
                 res = false;
             }
+            if (fpp->messages.size() > messagesBefore) {
+                uploadProblem = " " + fpp->messages.back();
+            }
             delete seq;
         } else {
             return sendResponse("Failed to generate FSEQ.", "msg", 503, false);
         }
 
         if (!res) {
-            return sendResponse("Failed to upload.", "msg", 503, false);
+            return sendResponse("Failed to upload." + uploadProblem, "msg", 503, false);
         }
         return sendResponse("Sequence uploaded.", "msg", 200, false);
     } else if (cmd == "checkSequence") {

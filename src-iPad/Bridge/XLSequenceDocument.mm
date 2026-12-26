@@ -2562,6 +2562,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
+- (BOOL)keepsCanvasFseqAtPath:(NSString*)path {
+    if (!_context || path.length == 0) return NO;
+    return _context->KeepsCanvasFseq([path UTF8String]) ? YES : NO;
+}
+
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);
@@ -22313,32 +22318,15 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (auto& v : frames) v.resize(channels);
 
         uint32_t frame = 0;
+        bool damaged = false;
         while (frame < numFrames && !cancelledFlag) {
             // Read the next batch of frames from the source.
             int lastBuffered = 0;
             uint32_t startFrame = frame;
             while (lastBuffered < FRAMES_TO_BUFFER && frame < numFrames) {
                 FSEQFile::FrameData* fd = seq->getFrame(frame);
-                if (!fd) {
-                    // Skip the frame; subsequent reads keep going.
-                    lastBuffered++;
-                    frame++;
-                    continue;
-                }
-                if (!fd->readFrame(frames[lastBuffered].data(), channels)) {
-                    delete fd;
-                    cancelledFlag = false;
-                    // Mark every prepared target as failed — a corrupt
-                    // source fseq is a batch-level fault.
-                    for (TargetCtx& c : ctxs) {
-                        if (c.prepared && !c.failed) {
-                            c.failed = true;
-                            c.message = "FSEQ corrupt at frame " +
-                                std::to_string(startFrame + lastBuffered);
-                        }
-                    }
-                    frame = numFrames;  // break outer loop
-                    break;
+                if (!fd || !fd->readFrame(frames[lastBuffered].data(), channels)) {
+                    damaged = true;
                 }
                 delete fd;
                 lastBuffered++;
@@ -22378,6 +22366,15 @@ static std::string FPPFailureMessage(const FPP* f) {
             // network transfer can drain while the CPU works on the
             // next batch's transcode.
             pumpCurls();
+        }
+        if (!cancelledFlag && (damaged || seq->readFailed())) {
+            // A damaged source is a fault of every target that is sent it.
+            for (TargetCtx& c : ctxs) {
+                if (c.prepared && !c.failed && c.fpp->WillUploadSequence()) {
+                    c.failed = true;
+                    c.message = FPP::DAMAGED_SEQUENCE;
+                }
+            }
         }
     }
 

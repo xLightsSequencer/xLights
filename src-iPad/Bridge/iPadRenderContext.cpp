@@ -3070,11 +3070,20 @@ bool iPadRenderContext::RenderAll() {
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
 
+    const bool clear = !_sequenceFile->IsCanvasMode();
+    if (clear) {
+        _canvasFramesLost = true; // until this render has made them all
+    }
     _renderEngine->Render(_sequenceElements, _seqData,
                            models, empty,
                            0, (int)numFrames - 1,
-                           nullptr, !_sequenceFile->IsCanvasMode(),
-                           [this](bool aborted) { _fullRenderIncomplete = aborted; });
+                           nullptr, clear,
+                           [this, clear](bool aborted) {
+                               _fullRenderIncomplete = aborted;
+                               if (clear && !aborted) {
+                                   _canvasFramesLost = false;
+                               }
+                           });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
                  numFrames, numChannels);
@@ -3616,6 +3625,10 @@ void iPadRenderContext::GenerateShaderPreview(ShaderMediaCacheEntry* entry) {
 
 bool iPadRenderContext::WriteFseq(const std::string& path) {
     if (!IsSequenceLoaded()) return false;
+    if (KeepsCanvasFseq(path)) {
+        spdlog::error("iPadRenderContext::WriteFseq: {} was not written. This canvas mode sequence draws on its fseq, whose frames are not loaded or no longer fit.", path);
+        return false;
+    }
     // The fseq is written from what has been rendered so far (there is no
     // render wait on this path); at least start what is waiting.
     FlushRemoteRenders();
@@ -3645,12 +3658,23 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
         opts.embedded.push_back({{'X', 'S'}, _sequenceFile->GetFullPath(), ""});
     }
 
-    return FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts);
+    if (!FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts)) {
+        return false;
+    }
+    _canvasFramesLost = false;
+    return true;
+}
+
+bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
+    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() && FileUtils::FileExistsNoDownload(path);
 }
 
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
+    // Runs off the main thread: keeps another open from freeing the frames meanwhile.
+    std::lock_guard<std::timed_mutex> gate(_modelMutationGate);
     if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
-    return FSEQFileIO::ReadFrames(fseqPath, _seqData);
+    _canvasFramesLost = !FSEQFileIO::ReadFrames(fseqPath, _seqData);
+    return !_canvasFramesLost;
 }
 
 bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
@@ -3750,8 +3774,14 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
         }
     }
 
+    if (file->readFailed()) {
+        spdlog::warn("TryLoadFseq: some frames of {} could not be read; falling back to render.", fseqPath);
+        return false;
+    }
+
     _seqData.MarkChanged();
     _fullRenderIncomplete = false;
+    _canvasFramesLost = false;
     spdlog::info("TryLoadFseq: loaded {} frames over {} sparse range(s) from {}",
                  fileFrames, expectedRanges.size(), fseqPath);
     return true;

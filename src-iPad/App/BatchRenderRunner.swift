@@ -28,8 +28,8 @@ final class BatchRenderRunner {
     /// phase's `currentIndex / total`, which is the across-sequences count.
     private(set) var currentSequenceProgress: Double = 0.0
 
-    /// Set when a sequence of the batch didn't fit the free storage.
-    private(set) var storageProblem: String?
+    /// Why sequences of the batch were not rendered, when there is something to do about it.
+    private(set) var problem: String?
 
     private let document: XLSequenceDocument
     private var task: Task<Void, Never>?
@@ -42,7 +42,7 @@ final class BatchRenderRunner {
     func start(entries: [SequenceEntry]) {
         guard task == nil, !entries.isEmpty else { return }
         cancelRequested = false
-        storageProblem = nil
+        problem = nil
         var rendered = 0
         var failed = 0
         let total = entries.count
@@ -92,6 +92,21 @@ final class BatchRenderRunner {
         cancelRequested = false
     }
 
+    /// Loads the frames in the fseq that a canvas mode sequence renders over; nothing to do
+    /// for others. False when they can't be loaded: writing the fseq would be refused, so
+    /// there is no point in rendering.
+    private func loadCanvasFrames(entry: SequenceEntry) async -> Bool {
+        let path = batchRenderFseqPath(forXsq: entry.fullPath)
+        _ = await Task.detached { [document] in document.loadCanvasFrames(fseqPath: path) }.value
+        // Without storage they can't be loaded either; the render pass reports that.
+        guard document.keepsCanvasFseq(atPath: path), document.renderStorageNeeded() == 0 else { return true }
+        print("BatchRender: the canvas frames in \(path) could not be loaded")
+        if problem == nil {
+            problem = "Some canvas mode sequences were not rendered, because the FSEQ they draw on couldn't be loaded or has another length. Restore the file, or delete it to start from black."
+        }
+        return false
+    }
+
     /// Returns true if we wrote a fresh fseq for this sequence; false on
     /// open / write failure. Logs but doesn't propagate errors — the loop
     /// continues to the next entry on failure.
@@ -110,6 +125,10 @@ final class BatchRenderRunner {
                                              enforceWritable: true)
         if !document.openSequence(entry.fullPath) {
             print("BatchRender: openSequence failed for \(entry.fullPath)")
+            return false
+        }
+        if !(await loadCanvasFrames(entry: entry)) {
+            document.closeSequence()
             return false
         }
 
@@ -139,7 +158,7 @@ final class BatchRenderRunner {
             let noStorage = document.renderStorageNeeded() > 0
             if noStorage || !document.renderAll() {
                 if document.renderStorageNeeded() > 0 {
-                    storageProblem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
+                    problem = "Some sequences need more free storage to render. Free up space in Settings > General > iPad Storage, then try again."
                     break
                 }
                 // No pass was registered — the models are being rebuilt, the
@@ -184,6 +203,9 @@ final class BatchRenderRunner {
             print("BatchRender: render aborted for \(entry.fullPath) on attempt \(attempt)/\(maxAttempts); \(attempt < maxAttempts ? "retrying" : "giving up")")
             if attempt < maxAttempts {
                 try? await Task.sleep(nanoseconds: 500_000_000)
+                // Not over what the aborted pass has drawn already.
+                if cancelRequested { break }
+                if !(await loadCanvasFrames(entry: entry)) { break }
             }
         }
 

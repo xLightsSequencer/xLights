@@ -877,6 +877,29 @@ TEST_CASE("Rendering a group's member alone gives the group's colour on its node
     for (unsigned n = 0; n < 4; ++n) CHECK(show.result.rgb(10, n) == kRed);
 }
 
+TEST_CASE("A render batch is stopped when it was aborted or never began, not when rows were left out", "[render2][engine]") {
+    RenderProgressInfo pi([](bool) {});
+    pi.totalJobs = 3;
+    CHECK_FALSE(pi.IsStopped());
+    CHECK_FALSE(pi.IsIncomplete());
+
+    // the other rows were rendered
+    pi.setupFailed.store(true);
+    CHECK_FALSE(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
+
+    // the setup failed before it had any job
+    pi.totalJobs = 0;
+    CHECK(pi.IsStopped());
+
+    pi.setupFailed.store(false);
+    CHECK_FALSE(pi.IsStopped());
+    pi.totalJobs = 3;
+    pi.abortRequested.store(true);
+    CHECK(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
+}
+
 TEST_CASE("Aborting a long render stops it and leaves the engine usable", "[render2][engine]") {
     ShowSpec small;
     small.models = Matrix("M", 1, 64, 64);
@@ -1188,6 +1211,8 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     // Finishes, but is not reported as a complete render.
     CHECK_FALSE(ctx.RenderAndWait(60000));
     REQUIRE(ctx.IsRenderDone());
+    // Nor as a stopped one, whose frames are never saved.
+    CHECK_FALSE(ctx.RenderStopped());
     CHECK(ctx.thrown == 1);
     CHECK(ctx.RowsLeftOutOfRender() == std::vector<std::string>{ "R0" });
     seqauto_test::TestHost host(ctx);
@@ -1243,6 +1268,49 @@ TEST_CASE("Reallocating the sequence data tells the host its frames are blank", 
     ctx.OnSequenceSettingsChanged(true, false);
     CHECK(ctx._seqData.NumFrames() == 40);
     CHECK(ctx.reinits == afterOpen + 1);
+}
+
+TEST_CASE("A channel count that isn't a multiple of four doesn't reallocate the sequence data", "[render2][engine]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 1, 50); // 150 channels
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.loaded);
+    ReinitCountingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    REQUIRE(ctx._seqData.NumChannels() == 152);
+    const int afterOpen = ctx.reinits;
+    ctx._seqData[3][5] = 77;
+    ctx.EnsureSequenceDataSized();
+    CHECK(ctx.reinits == afterOpen);
+    CHECK(ctx._seqData[3][5] == 77);
+}
+
+TEST_CASE("Stopping renders leaves a batch that already finished alone", "[render2][engine]") {
+    ShowSpec s;
+    s.durationMs = 1000;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    eng->BuildRenderTree(show.ctx->_sequenceElements, show.ctx->modelsChangeCount);
+    std::atomic<int> calls{ 0 };
+    std::atomic<bool> aborted{ false };
+    eng->Render(show.ctx->_sequenceElements, show.ctx->_seqData, eng->GetRenderTree().GetModels(), {}, 0,
+                (int)show.ctx->_seqData.NumFrames() - 1, nullptr, true, [&](bool a) { aborted = a; ++calls; });
+    bool completed = false;
+    for (int i = 0; i < 6000 && !completed; ++i) {
+        show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { completed = rpi->completed.load(); });
+        if (!completed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(completed);
+    eng->SignalAbort();
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(calls == 1);
+    CHECK_FALSE(aborted);
 }
 
 TEST_CASE("Show context resolves show and media relative paths", "[render2][engine]") {

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <list>
 
@@ -16,9 +17,13 @@
 
 #include <pugixml.hpp>
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -279,3 +284,122 @@ TEST_CASE("FSEQFileIO WriteModel writes only that model's channels", "[seq2][fse
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("null.fseq"), sd, nullptr));
     }
 }
+
+TEST_CASE("FSEQFileIO Write replaces a file only with a complete one", "[seq2][fseqio]") {
+    TempDir td;
+    IOFixture f;
+    f.Line("A", 4, 1);
+    f.ctx.AllModels.RecalcStartChannels();
+    const std::string path = td.File("a.fseq");
+    FSEQFileIO::WriteOptions o;
+    o.version = GENERATE(1, 2);
+    CAPTURE(o.version);
+    const auto write = [&](uint8_t value, const std::string& to) {
+        SequenceData sd;
+        sd.init(12, 20, 25);
+        for (unsigned fr = 0; fr < 20; ++fr)
+            for (unsigned ch = 0; ch < 12; ++ch) sd[fr][ch] = value;
+        return FSEQFileIO::Write(to, sd, &f.se, &f.ctx, o);
+    };
+    const auto value = [](const std::string& from) {
+        std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(from));
+        REQUIRE(file);
+        std::vector<uint8_t> buf(12, 0);
+        std::unique_ptr<FSEQFile::FrameData> fd(file->getFrame(7));
+        REQUIRE(fd);
+        REQUIRE(fd->readFrame(buf.data(), (uint32_t)buf.size()));
+        return (int)buf[3];
+    };
+    const auto files = [&] {
+        return std::distance(std::filesystem::directory_iterator(td.path), std::filesystem::directory_iterator());
+    };
+    REQUIRE(write(10, path));
+    CHECK(value(path) == 10);
+    CHECK(files() == 1);
+
+    SECTION("an existing file") {
+        REQUIRE(write(20, path));
+        CHECK(value(path) == 20);
+        CHECK(files() == 1);
+    }
+    SECTION("nothing to write") {
+        o.startFrame = 20;
+        CHECK_FALSE(write(20, path));
+        CHECK(value(path) == 10);
+        CHECK(files() == 1);
+    }
+#ifndef _WIN32
+    SECTION("the file behind a link") {
+        const std::string link = td.File("link.fseq");
+        std::filesystem::create_symlink(path, link);
+        REQUIRE(write(20, link));
+        CHECK(std::filesystem::is_symlink(link));
+        CHECK(value(path) == 20);
+    }
+    SECTION("its permissions stay") {
+        const auto perms = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+        std::filesystem::permissions(path, perms);
+        REQUIRE(write(20, path));
+        CHECK(std::filesystem::status(path).permissions() == perms);
+    }
+#endif
+}
+
+#ifdef __linux__
+TEST_CASE("A full drive is reported by the FSEQ writer", "[seq2][fseqio]") {
+    const int version = GENERATE(1, 2);
+    const auto compression = version == 1 ? FSEQFile::CompressionType::none : GENERATE(FSEQFile::CompressionType::none, FSEQFile::CompressionType::zstd);
+    CAPTURE(version, (int)compression);
+    std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile("/dev/full", version, compression));
+    REQUIRE(file);
+    file->setChannelCount(12);
+    file->setNumFrames(20);
+    file->setStepTime(25);
+    file->writeHeader();
+    const std::vector<uint8_t> frame(12, 1);
+    for (uint32_t i = 0; i < 20; ++i) file->addFrame(i, frame.data());
+    file->finalize();
+    CHECK(file->writeFailed());
+    CHECK_FALSE(file->close());
+}
+
+TEST_CASE("A file that failed can be closed while compressed blocks are still waiting", "[seq2][fseqio]") {
+    constexpr uint32_t channels = 40000, frames = 500; // two in each block
+    std::vector<uint8_t> frame(channels);
+    uint32_t seed = 1;
+    for (auto& c : frame) c = (uint8_t)((seed = seed * 1664525u + 1013904223u) >> 28); // compresses, but slowly
+    for (int run = 0; run < 5; ++run) {
+        std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile("/dev/full", 2, FSEQFile::CompressionType::zstd, 19));
+        REQUIRE(file);
+        file->setChannelCount(channels);
+        file->setNumFrames(frames);
+        file->setStepTime(25);
+        file->writeHeader();
+        for (uint32_t i = 0; i < frames && !file->writeFailed(); ++i) {
+            frame[i % channels] ^= 1;
+            file->addFrame(i, frame.data());
+        }
+        file->finalize();
+        CHECK_FALSE(file->close());
+        // Without a file, a late write ends up here
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(file->getMemoryBuffer().empty());
+    }
+}
+
+TEST_CASE("A new file that is cut off is removed when it was written in place", "[seq2][fseqio]") {
+    TempDir td;
+    SequenceData sd;
+    sd.init(12, 20, 25);
+    const auto [name, fits] = GENERATE(std::pair{ std::string(240, 'a'), false }, std::pair{ std::string("a"), true });
+    const std::string path = td.File(name + ".fseq"); // the long name leaves no room for a temporary one
+    CAPTURE(fits);
+    REQUIRE(FSEQFileIO::Write(path, sd, nullptr, nullptr));
+    REQUIRE(std::filesystem::remove(path));
+
+    FSEQFileIO::WriteOptions nothing;
+    nothing.startFrame = 20;
+    CHECK_FALSE(FSEQFileIO::Write(path, sd, nullptr, nullptr, nothing));
+    CHECK(std::filesystem::is_empty(td.path));
+}
+#endif

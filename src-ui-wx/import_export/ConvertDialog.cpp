@@ -1715,8 +1715,14 @@ void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
         oName.SetExt(wxString("fseq"));
         wxString fullpath = oName.GetFullPath();
         AppendConvertStatus(wxString("Writing FSEQ file\n"));
-        _parent->WriteFalconPiFile(fullpath, false);
-        AppendConvertStatus(wxString("Finished writing new file: ") + fullpath + wxString("\n"));
+        if (_parent->WriteFalconPiFile(fullpath, false))
+        {
+            AppendConvertStatus(wxString("Finished writing new file: ") + fullpath + wxString("\n"));
+        }
+        else
+        {
+            AppendConvertStatus(wxString("ERROR: the file was not written: ") + fullpath + wxString("\n"));
+        }
     }
 #ifndef FPP
     else if (Out3 == "Lyn")

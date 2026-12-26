@@ -255,6 +255,7 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     } else {
         ReinitSeqData(max, CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
     }
+    _framesIncomplete = false; // a new sequence has nothing to render yet
 
     // we can render now the sequence data buffers are initialised
     if (ret_code == NEEDS_RENDER) {
@@ -452,17 +453,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
-            _framesIncomplete = false;
+            NoteSavedRender();
             _fseqLoadProblem = read_params.load_problem;
-            _fseqLoadNeedsSpace = read_params.storage_short;
-            _keepSavedRender = !_fseqLoadProblem.empty();
-            _savedRenderFile = xlightsFilename;
+            _framesIncomplete = skipFrameData || !_fseqLoadProblem.empty();
             if (!_fseqLoadProblem.empty()) {
-                if (IsNonInteractiveSave()) {
-                    SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
-                } else {
-                    DisplayError(_fseqLoadProblem, this);
-                }
+                ShowProblem(_fseqLoadProblem);
             }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
@@ -668,11 +663,13 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         spdlog::debug("Sequence Num Channels: {} or {}", numChan, _seqData.NumChannels());
         spdlog::debug("Sequence Num Frames: {}", (int)(CurrentSeqXmlFile->GetSequenceDurationMS() / ms));
 
-        if ((roundTo4(numChan) != _seqData.NumChannels()) ||
+        if ((roundTo4(numChan) != _seqData.NumChannels()) || (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) ||
             (CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
             if (_seqData.NumChannels() > 0) {
                 if (roundTo4(numChan) != _seqData.NumChannels()) {
                     spdlog::warn("Fseq file had {} channels but sequence has {} channels so dumping the fseq data.", _seqData.NumChannels(), numChan);
+                } else if (loaded_xml && _seqData.FrameTime() != (unsigned int)ms) {
+                    spdlog::warn("Fseq file had a frame every {} ms but sequence has one every {} ms so dumping the fseq data.", _seqData.FrameTime(), ms);
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
                         spdlog::warn("Fseq file had {} frames but sequence has {} frames so dumping the fseq data.",
@@ -711,7 +708,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
-        SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
+        if (_fseqLoadProblem.empty()) {
+            SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
+        } else {
+            SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+        }
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
 
         // Check media compatibility with AVFoundation/AudioToolbox
@@ -1165,9 +1166,11 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ClearSkippedRows();
     }
     _lastFullRenderIncomplete = false;
-    _keepSavedRender = false;
     _fseqLoadProblem.clear();
     _savedRenderFile.clear();
+    _savedRenderHasOldName = false;
+    _savedRenderIncomplete = false;
+    _wholeRenderUnsaved = false;
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1344,6 +1347,14 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                                               data_layer); // provide data layer for channel offsets
 
                 FileConverter::ReadFalconFile(read_params);
+                if (!read_params.load_problem.empty()) {
+                    if (IsNonInteractiveSave()) {
+                        ShowProblem(read_params.load_problem);
+                    } else {
+                        // Later: this can run in the callback of a render, and none could finish while a dialog is open there.
+                        CallAfter(&xLightsFrame::ShowProblem, read_params.load_problem);
+                    }
+                }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
                 ++layers_rendered;
             }
