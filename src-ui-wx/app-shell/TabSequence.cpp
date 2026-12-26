@@ -2540,7 +2540,8 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
     RenderGridToSeqData(clear, [this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
-        
+        const bool editsRendered = (aborted && _lastBatchStopped) || WaitForRenderedEdits(60000);
+
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
         RenderIseqData(false, nullptr);  // render ISEQ layers above the Nutcracker layer
@@ -2563,7 +2564,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
             _fseqNotSaved.clear();
             if (KeepSavedRender()) {
                 _fseqNotSaved = "The render did not finish, so the FSEQ file was not written.";
-            } else if (!WaitForRenderedEdits(60000)) {
+            } else if (!editsRendered) {
                 _fseqNotSaved = "The FSEQ file was not written, because the last edits are still rendering.";
             } else {
                 spdlog::info("Saving fseq file.");

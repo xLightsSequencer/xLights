@@ -147,6 +147,9 @@ public:
     // The frames a canvas mode sequence renders over, however old the fseq is.
     // False, loading nothing, for a sequence in erase mode.
     bool LoadCanvasFrames(const std::string& fseqPath);
+    // True when WriteFseq(path) refuses, because the fseq holds the only copy of what a
+    // canvas mode sequence draws on.
+    bool KeepsCanvasFseq(const std::string& path) const;
 
     // RenderContext implementation. IsInShow*Folder, MakeRelativePath,
     // IsSequenceLoaded, GetCurrentMediaManager, AbortRender and CloseSequence
@@ -995,8 +998,8 @@ private:
     // frames may be blank. The engine's
     // aborted job count can't tell, as any later Render() resets it.
     std::atomic<bool> _fullRenderIncomplete{ false };
-    // The fseq a canvas mode sequence draws on, and whether its frames were not loaded or
-    // are gone. A render over black must not replace it (see WriteFseq).
+    // The fseq a canvas mode sequence draws on, empty while unknown, and whether its frames
+    // were not loaded or are gone. A render over black must not replace it (see WriteFseq).
     std::string _canvasFseq;
     std::atomic<bool> _canvasFramesLost{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost

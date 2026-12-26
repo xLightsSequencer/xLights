@@ -3621,9 +3621,8 @@ void iPadRenderContext::GenerateShaderPreview(ShaderMediaCacheEntry* entry) {
 
 bool iPadRenderContext::WriteFseq(const std::string& path) {
     if (!IsSequenceLoaded()) return false;
-    if (_canvasFramesLost && _sequenceFile->IsCanvasMode() && !_canvasFseq.empty() && ::FileExists(_canvasFseq)) {
-        spdlog::error("iPadRenderContext::WriteFseq: {} was not written. This canvas mode sequence draws on {}, whose frames could not be loaded or no longer fit.",
-                      path, _canvasFseq);
+    if (KeepsCanvasFseq(path)) {
+        spdlog::error("iPadRenderContext::WriteFseq: {} was not written. This canvas mode sequence draws on its fseq, whose frames could not be loaded or no longer fit.", path);
         return false;
     }
     // The fseq is written from what has been rendered so far (there is no
@@ -3655,7 +3654,15 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
         opts.embedded.push_back({{'X', 'S'}, _sequenceFile->GetFullPath(), ""});
     }
 
-    return FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts);
+    if (!FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts)) return false;
+    _canvasFseq = path;
+    _canvasFramesLost = false;
+    return true;
+}
+
+bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
+    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() &&
+           ::FileExists(_canvasFseq.empty() ? path : _canvasFseq);
 }
 
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {

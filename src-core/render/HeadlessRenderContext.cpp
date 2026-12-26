@@ -190,8 +190,9 @@ bool HeadlessRenderContext::OpenSequence(const std::string& path) {
             if (FileExists(fseq)) {
                 _canvasProblem = "This canvas mode sequence draws on " + fseq + ", which could not be loaded or has another length or timing. "
                                  "Render it in xLights, or delete the file to start from black.";
+            } else {
+                spdlog::warn("HeadlessRenderContext: {} is in canvas mode but there is no {}; rendering over black", path, fseq);
             }
-            spdlog::warn("HeadlessRenderContext: {} is in canvas mode but no frames could be loaded from {}; rendering over black", path, fseq);
         }
     }
     const auto sequenceDataEnd = std::chrono::steady_clock::now();

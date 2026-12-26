@@ -112,6 +112,10 @@ final class BatchRenderRunner {
             print("BatchRender: openSequence failed for \(entry.fullPath)")
             return false
         }
+        // Canvas mode renders over these. If they can't be loaded, the write below is refused.
+        let doc = document
+        let canvasPath = batchRenderFseqPath(forXsq: entry.fullPath)
+        _ = await Task.detached { doc.loadCanvasFrames(fseqPath: canvasPath) }.value
 
         var attempt = 0
         // A skipped pass (see `renderAll`'s BOOL return) is usually an

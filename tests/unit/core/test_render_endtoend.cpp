@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <filesystem>
+#include <fstream>
 
 #include "render/SequenceFile.h"
 #include "test_render_common.h"
@@ -333,7 +334,10 @@ TEST_CASE("A canvas mode sequence isn't rendered while its fseq can't be loaded"
     CHECK(show.ctx->CanvasProblem().empty());
     CHECK(show.ctx->RenderAndWait(60000));
 
-    std::filesystem::resize_file(fseq, std::filesystem::file_size(fseq) - 8);
+    // Cut off where the frames start: it still opens, but none can be read.
+    unsigned char header[6] = {};
+    std::ifstream(fseq, std::ios::binary).read(reinterpret_cast<char*>(header), sizeof(header));
+    std::filesystem::resize_file(fseq, header[4] + 256 * header[5]);
     REQUIRE(show.ctx->OpenSequence(show.xsqPath));
     CHECK_FALSE(show.ctx->CanvasProblem().empty());
     CHECK_FALSE(show.ctx->RenderAndWait(60000));
