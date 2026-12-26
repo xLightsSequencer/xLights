@@ -1554,12 +1554,12 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
         ControllerEthernet *it = discovered->controller;
         bool configuredChanged = false;
-        if (discovery.MatchConfiguredController(discovered, &configuredChanged) != nullptr) {
-            found = true;
-            continue;
-        }
+        auto known = discovery.MatchConfiguredController(discovered, &configuredChanged);
         if (configuredChanged) {
             found = true;
+        }
+        if (known != nullptr) {
+            continue;
         }
         auto c = _outputManager.GetControllers(it->GetIP());
         if (c.size() == 0) {
@@ -1572,7 +1572,6 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
                     && eth->GetProtocol() == it->GetProtocol()) {
                     if (ip_utils::IsValidHostname(eth->GetIP())) {
                         updated = true;
-                        found = true;
                     } else {
                         wxMessageDialog dialog(nullptr, "The discovered controller (" + it->GetIP() + ") matches an existing controller name (" + eth->GetName() + "/" + eth->GetIP() + "). Do you want to update the IP address of controller?", "Mismatch IP", wxYES_NO | wxCANCEL | wxICON_QUESTION);
                         dialog.SetYesNoCancelLabels("Yes", "Add New", "Skip");
@@ -1583,7 +1582,6 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
                             found = true;
                         } else if (result == wxID_CANCEL) {
                             updated = true;
-                            found = true;
                         } else {
                             addNew = true;
                         }

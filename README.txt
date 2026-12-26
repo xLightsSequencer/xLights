@@ -249,6 +249,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  IP address, such as an FPP also reachable over Tailscale
     -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
                                  device id, and prefers the address on the local network over a VPN address
+    -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
+                                 through an FPP proxy
+    -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
 
 2026.24  December 24, 2026
 
