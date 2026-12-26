@@ -169,6 +169,11 @@ public:
 
     // ---- callbacks set by UI layer ----
     void SetOnRenderStatusTimerStart(std::function<void()> fn) { _onRenderStatusTimerStart = std::move(fn); }
+    // Whether the frames of an edit or a range can be written without filling the storage. If not, the
+    // host is told, and `edited` (may be null) and the dirty rows are no longer waiting but left out
+    // (NoteRowSetup).
+    bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                       const Model* edited, int startFrame, int endFrame);
     // Called on the caller's thread when the render of an edit is left out because its
     // frames could fill the storage (SequenceData::StorageToWrite). A host that renders
     // whole sequences checks that itself, before it clears them.
@@ -222,11 +227,6 @@ private:
 
     std::function<void()> _onRenderStatusTimerStart;
     std::function<void(const SequenceData::Storage&)> _onStorageShort;
-    // Whether the frames of an edit can be written without filling the storage. If not, the
-    // host is told, and `edited` and the dirty rows are no longer waiting but left out
-    // (NoteRowSetup).
-    bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
-                       const Model* edited, int startFrame, int endFrame);
     std::function<void(const std::string&)> _onRenderJobComplete;
     std::function<void()> _onAllRenderJobsComplete;
 };

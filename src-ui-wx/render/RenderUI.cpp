@@ -25,7 +25,6 @@
 
 #include <log.h>
 
-#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -503,13 +502,13 @@ bool xLightsFrame::IsCanvasMode() const
     return CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE;
 }
 
-std::string xLightsFrame::RenderProblem(int startFrame, int endFrame) const
+std::string xLightsFrame::RenderProblem() const
 {
     if (_keepSavedRender && IsCanvasMode()) {
         // Effects over black would be saved over the only copy of what is under them.
         return "This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. Free up disk space, then open the sequence again.";
     }
-    const auto storage = _seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0), true);
+    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
     return storage.Enough() ? std::string() : StorageProblemText(storage);
 }
 
@@ -541,9 +540,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
 
-    if (const std::string problem = RenderProblem(startframe, endframe); !problem.empty()) {
-        spdlog::error("Time slice not rendered. {}", problem);
-        SetStatusTextColor(problem, *wxRED);
+    if (!_renderEngine->HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
         return;
     }
 

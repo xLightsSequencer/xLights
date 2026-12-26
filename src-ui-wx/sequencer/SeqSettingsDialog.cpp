@@ -1577,8 +1577,11 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        // Frames that could not be read were reported already.
-        if (full_name.GetExt() != "iseq" && !conv_params.frames_lost)
+        if (!conv_params.storage_problem.empty())
+        {
+            conv_params.PlayerError(conv_params.storage_problem);
+        }
+        else if( full_name.GetExt() != "iseq" )
         {
             FileConverter::WriteFalconPiFile(conv_params);
         }
@@ -1647,8 +1650,11 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    // Frames that could not be read were reported already.
-    if (full_name.GetExt() != "iseq" && !conv_params.frames_lost)
+    if (!conv_params.storage_problem.empty())
+    {
+        conv_params.PlayerError(conv_params.storage_problem);
+    }
+    else if( full_name.GetExt() != "iseq" )
     {
         FileConverter::WriteFalconPiFile( conv_params );
     }

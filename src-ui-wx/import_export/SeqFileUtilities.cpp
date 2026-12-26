@@ -451,7 +451,14 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
-            _keepSavedRender = read_params.frames_lost;
+            _keepSavedRender = !read_params.storage_problem.empty();
+            if (_keepSavedRender) {
+                if (IsNonInteractiveSave()) {
+                    SetStatusTextColor(read_params.storage_problem, *wxRED);
+                } else {
+                    DisplayError(read_params.storage_problem, this);
+                }
+            }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
             }

@@ -1387,7 +1387,6 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     if (numChannels < 0 || falconPeriods < 0 || (physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
         spdlog::error("FSEQ file {} claims {} channels x {} frames which is more than this machine can load - the file is probably corrupt.",
                       (const char*)params.inp_filename.c_str(), numChannels, falconPeriods);
-        params.frames_lost = true;
         params.PlayerError(wxString("Unable to load sequence data, the file appears to be corrupt:\n") + params.inp_filename);
         delete file;
         return;
@@ -1413,9 +1412,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         if (!storage.Enough()) {
             spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
             params.seq_data.init(0, 0, seqStepTime);
-            params.frames_lost = true;
-            params.PlayerError(wxString("Not enough free disk space to load the rendered data of this sequence. ") + storage.Text() +
-                               " Free up space, then open it again:\n" + params.inp_filename);
+            params.storage_problem = "Not enough free disk space to load the saved render. " + storage.Text() + " Free up space, then open it again.";
             delete file;
             return;
         }
@@ -1436,7 +1433,6 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             // the rest of the app is not left without memory.
             spdlog::error("FSEQ file {} could not be read past frame {} of {}; discarding its data.",
                           (const char*)params.inp_filename.c_str(), periodsRead, falconPeriods);
-            params.frames_lost = true;
             if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
                 params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
                 params.seq_data.init(0, 0, seqStepTime);

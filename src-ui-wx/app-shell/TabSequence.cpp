@@ -2786,6 +2786,7 @@ bool xLightsFrame::SaveSequence()
 
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Rendering."));
 
+        bool resized = false;
         // If number of channels is wrong then lets just dump and reallocate before render
         if ((_seqData.NumChannels() != roundTo4(GetMaxNumChannels())) ||
             (_seqData.FrameTime() != (unsigned int)CurrentSeqXmlFile->GetFrameMS()) )
@@ -2804,8 +2805,7 @@ bool xLightsFrame::SaveSequence()
                 int ms = wxAtoi(mss);
 
                 ReinitSeqData(GetMaxNumChannels(), CurrentSeqXmlFile->GetSequenceDurationMS() / ms, ms);
-                // Blank frames, until they are rendered.
-                _keepSavedRender = _keepSavedRender || !IsCanvasMode();
+                resized = true;
             } else {
                 spdlog::error("Render on Save: could not abort the in-flight render; skipping the seqData resize to avoid a use-after-free.");
             }
@@ -2813,16 +2813,17 @@ bool xLightsFrame::SaveSequence()
 
         if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
+            _keepSavedRender = _keepSavedRender || resized;
+            _fseqNotSaved = "The FSEQ file was not updated. " + problem;
             EnableSequenceControls(true);
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(problem), *wxRED);
+            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved), *wxRED);
             if (xsqSaved) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
             }
-            _fseqNotSaved = "The FSEQ file was not updated. " + problem;
             if (!IsNonInteractiveSave()) {
                 lock.unlock(); // the dialog runs an event loop
-                DisplayWarning((xsqSaved ? "The sequence was saved, but its FSEQ file was not updated.\n\n" : "The FSEQ file was not updated.\n\n") + problem, this);
+                DisplayWarning((xsqSaved ? "The sequence was saved. " : "") + _fseqNotSaved, this);
             }
             return xsqSaved;
         }
@@ -2845,16 +2846,25 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            spdlog::info("Saving fseq file.");
-            LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
-            SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-            WriteFalconPiFile(xlightsFilename);
-            spdlog::info("fseq file done.", true);
-            DisplayXlightsFilename(xlightsFilename);
+            const bool keepFseq = aborted && _keepSavedRender;
+            if (keepFseq) {
+                spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
+            } else {
+                spdlog::info("Saving fseq file.");
+                LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
+                SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
+                WriteFalconPiFile(xlightsFilename);
+                spdlog::info("fseq file done.", true);
+                DisplayXlightsFilename(xlightsFilename);
+            }
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
             wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"),xlightsFilename,elapsedTime);
-            spdlog::info("{}", displayBuff.utf8_string());
-            if (aborted) {
+            if (!keepFseq) {
+                spdlog::info("{}", displayBuff.utf8_string());
+            }
+            if (keepFseq) {
+                CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, so the FSEQ file was not updated. Save again.")), *wxRED);
+            } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
                           wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
@@ -2872,7 +2882,7 @@ bool xLightsFrame::SaveSequence()
     }
     wxString display_name;
     if (mSaveFseqOnSave && _keepSavedRender) {
-        _fseqNotSaved = "The FSEQ file was not updated, it holds a better render than the open sequence.";
+        _fseqNotSaved = "The FSEQ file was not updated, because there was not enough free disk space to load or render its frames.";
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {

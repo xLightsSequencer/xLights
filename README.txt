@@ -147,7 +147,6 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
     -bug (ryanbuzzanca)          macOS: rendering or opening a very large sequence with too little free disk space could freeze
                                  and restart the Mac. xLights now says how much space it needs instead
-    -bug (ryanbuzzanca)          Saving a sequence whose FSEQ file could not be loaded replaced that file with a black one
 
 2026.24  December 24, 2026
 
