@@ -97,7 +97,8 @@ bool WriteModel(const std::string& path,
 // Fill seqData, already sized for the sequence, with the frames of the fseq at
 // `path`; channels the file does not hold are zeroed. Returns false, with every
 // frame zeroed, when the file is missing, unreadable or has a different frame
-// count or step time.
+// count or step time, or when the frames need more free storage than there is
+// (see SequenceData::StorageToWrite).
 bool ReadFrames(const std::string& path, SequenceData& seqData);
 
 } // namespace FSEQFileIO

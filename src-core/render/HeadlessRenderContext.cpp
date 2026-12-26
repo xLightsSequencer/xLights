@@ -225,6 +225,7 @@ void HeadlessRenderContext::EnsureRenderEngine() {
 }
 
 bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
+    _storageProblem.clear();
     if (!IsSequenceLoaded()) {
         spdlog::error("HeadlessRenderContext: RenderAndWait with no sequence loaded");
         return false;
@@ -233,6 +234,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     const unsigned int numFrames = _seqData.NumFrames();
     if (numFrames == 0) {
         spdlog::error("HeadlessRenderContext: sequence has zero frames");
+        return false;
+    }
+    if (const auto storage = _seqData.StorageToWrite(0, numFrames - 1, true); !storage.Enough()) {
+        _storageProblem = "Not enough free disk space to render. " + storage.Text();
+        spdlog::error("HeadlessRenderContext: {}", _storageProblem);
         return false;
     }
 

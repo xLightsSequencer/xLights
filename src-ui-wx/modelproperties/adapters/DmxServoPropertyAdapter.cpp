@@ -10,6 +10,7 @@
 
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/advprops.h>
+#include <wx/app.h>
 #include <wx/msgdlg.h>
 
 #include "DmxServoPropertyAdapter.h"
@@ -93,6 +94,8 @@ int DmxServoPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         int min_channels = _servo.GetNumServos() * (_servo.Is16Bit() ? 2 : 1);
         if (_servo.GetDmxChannelCount() < min_channels) {
             _servo.UpdateChannelCount(min_channels, true);
+            // Shown later: a message box here would let the queued reload replace the model during this change.
+            wxTheApp->CallAfter([msg = wxString::Format("Channel count increased to %d to accommodate %d servos at %d bits.", min_channels, _servo.GetNumServos(), _servo.Is16Bit() ? 16 : 8)] { wxMessageBox(msg, "Minimum Channel Violation", wxOK | wxCENTER); });
         }
         _servo.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo::OnPropertyGridChange::NumServos");
@@ -114,6 +117,8 @@ int DmxServoPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
         int min_channels = _servo.GetNumServos() * (is16bit ? 2 : 1);
         if (_servo.GetDmxChannelCount() < min_channels) {
             _servo.UpdateChannelCount(min_channels, true);
+            // Shown later: a message box here would let the queued reload replace the model during this change.
+            wxTheApp->CallAfter([msg = wxString::Format("Channel count increased to %d to accommodate %d servos at %d bits.", min_channels, _servo.GetNumServos(), _servo.Is16Bit() ? 16 : 8)] { wxMessageBox(msg, "Minimum Channel Violation", wxOK | wxCENTER); });
         }
         _servo.SetUpdateNodeNames(true);
         _servo.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo::OnPropertyGridChange::Bits16");

@@ -9,9 +9,10 @@
  **************************************************************/
 
 #include "ValueCurveButton.h"
+#include "shared/utils/BitmapCache.h"
 #include "shared/utils/ValueCurveRendering.h"
+#include "shared/utils/wxUtilities.h"
 
-#include <wx/artprov.h>
 #include <wx/dcmemory.h>
 #include <wx/dnd.h>
 
@@ -82,6 +83,17 @@ ValueCurveButton::ValueCurveButton(wxWindow *parent,
 
     VCTextDropTarget* vcdt = new VCTextDropTarget(this, "ValueCurve");
     SetDropTarget(vcdt);
+
+    // The curve is drawn for one scaling, and the arrow for light or dark mode.
+    // UpdateBitmap sends no change event, so the effect does not count as edited.
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        UpdateBitmap();
+    });
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        UpdateBitmap();
+    });
 }
 
 ValueCurveButton::~ValueCurveButton()
@@ -113,8 +125,7 @@ void ValueCurveButton::UpdateBitmap() {
     if (GetValue()->IsActive()) {
         RenderNewBitmap();
     } else {
-        static wxBitmapBundle nsBitmap = wxArtProvider::GetBitmapBundle("xlART_valuecurve_notselected", wxART_BUTTON);
-        SetBitmap(nsBitmap);
+        SetBitmap(BitmapCache::GetPanelIcon("xlART_valuecurve_notselected"));
     }
 }
 
@@ -125,7 +136,9 @@ void ValueCurveButton::UpdateState()
 }
 
 void ValueCurveButton::RenderNewBitmap() {
-    SetBitmap(GetValueCurveImage(*_vc, 24, 24, GetContentScaleFactor()));
+    wxBitmap bitmap = GetValueCurveImage(*_vc, FromDIP(24), FromDIP(24), GetContentScaleFactor());
+    SetBitmapScale(bitmap, this);
+    SetBitmap(bitmap);
 }
 
 void ValueCurveButton::SetValue(const wxString& value)

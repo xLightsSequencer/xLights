@@ -21,6 +21,10 @@ MHPathPresetBitmapButton::MHPathPresetBitmapButton(wxWindow* parent, wxWindowID 
     const wxString& name)
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        RenderNewBitmap();
+    });
 }
 
 MHPathPresetBitmapButton::~MHPathPresetBitmapButton()
@@ -48,8 +52,9 @@ void MHPathPresetBitmapButton::SetPreset(const std::string& _settings)
 }
 
 void MHPathPresetBitmapButton::RenderNewBitmap() {
-    wxBitmap bmp = CreateImage(48, 48, GetContentScaleFactor());
+    wxBitmap bmp = CreateImage(FromDIP(48), FromDIP(48), GetContentScaleFactor());
     if ( bmp.IsOk() ) {
+        SetBitmapScale(bmp, this);
         SetBitmap(bmp);
     } else {
         // Fallback: Set a default or empty bitmap to avoid crashes

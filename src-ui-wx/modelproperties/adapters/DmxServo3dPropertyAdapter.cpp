@@ -11,6 +11,7 @@
 #include <wx/propgrid/propgrid.h>
 #include <wx/propgrid/advprops.h>
 #include <wx/propgrid/editors.h>
+#include <wx/app.h>
 #include <wx/msgdlg.h>
 
 #include "app-shell/Collaboration.h"
@@ -78,6 +79,8 @@ public:
                 int min_channels = m_model->GetNumServos() * (m_model->Is16Bit() ? 2 : 1);
                 if (m_model->GetDmxChannelCount() < min_channels) {
                     m_model->UpdateChannelCount(min_channels, true);
+                    // Shown later: a message box here would let the queued reload replace the model during this change.
+                    wxTheApp->CallAfter([msg = wxString::Format("Channel count increased to %d to accommodate %d servos at %d bits.", min_channels, m_model->GetNumServos(), m_model->Is16Bit() ? 16 : 8)] { wxMessageBox(msg, "Minimum Channel Violation", wxOK | wxCENTER); });
                 }
                 m_model->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo3d::ServoConfigDialogAdapter");
                 m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo3d::ServoConfigDialogAdapter");

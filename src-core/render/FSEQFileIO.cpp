@@ -367,6 +367,10 @@ bool ReadFrames(const std::string& path, SequenceData& seqData) {
                      file->getNumFrames(), file->getStepTime(), seqData.NumFrames(), seqData.FrameTime());
         return false;
     }
+    if (const auto storage = seqData.StorageToWrite(0, seqData.NumFrames() - 1, true); !storage.Enough()) {
+        spdlog::error("FSEQFileIO::ReadFrames: {} was not loaded, not enough free disk space. {}", path, storage.Text());
+        return false;
+    }
     file->setReadPattern(FSEQFile::ReadPattern::Bulk);
     file->prepareRead({ { 0, seqData.NumChannels() } }, 0);
     for (unsigned int f = 0; f < seqData.NumFrames(); ++f) {

@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <string_view>
 
-#include <wx/artprov.h>
 #include <wx/filename.h>
 #include <wx/intl.h>
 #include <wx/msgdlg.h>
@@ -29,6 +28,7 @@
 #include "preferences/PreferencesLayout.h"
 #include "render/ValueCurveConsts.h"
 #include "shared/dialogs/ValueCurveDialog.h"
+#include "shared/utils/BitmapCache.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
 #include "xLightsMain.h"
@@ -64,7 +64,7 @@ BufferSizeDialog::BufferSizeDialog(wxWindow* parent, bool usevc) :
         auto* side = new wxPanel(page);
         spin = new wxSpinCtrlDouble(side, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, min, max, value, 1);
         spin->SetDigits(2);
-        curve = new ValueCurveButton(side, curveId, wxArtProvider::GetBitmapBundle("xlART_valuecurve_notselected", wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, curveName);
+        curve = new ValueCurveButton(side, curveId, BitmapCache::GetPanelIcon("xlART_valuecurve_notselected"), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, curveName);
         curve->SetToolTip(_("Use a value curve"));
         curve->GetValue()->SetLimits(min, max);
         curve->Show(_usevc);
