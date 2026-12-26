@@ -832,7 +832,7 @@ TEST_CASE("Rendering a group's member alone gives the group's colour on its node
 
 TEST_CASE("A render batch is stopped when it was aborted or never began, not when rows were left out", "[render2][engine]") {
     RenderProgressInfo pi([](bool) {});
-    pi.numRows.store(3);
+    pi.totalJobs = 3;
     CHECK_FALSE(pi.IsStopped());
     CHECK_FALSE(pi.IsIncomplete());
 
@@ -842,12 +842,12 @@ TEST_CASE("A render batch is stopped when it was aborted or never began, not whe
     CHECK(pi.IsIncomplete());
 
     // the setup failed before it had any job
-    pi.numRows.store(0);
+    pi.totalJobs = 0;
     CHECK(pi.IsStopped());
 
     pi.setupFailed.store(false);
     CHECK_FALSE(pi.IsStopped());
-    pi.numRows.store(3);
+    pi.totalJobs = 3;
     pi.abortRequested.store(true);
     CHECK(pi.IsStopped());
     CHECK(pi.IsIncomplete());
@@ -1164,6 +1164,8 @@ TEST_CASE("A row whose render job can't be built lets go of its element and the 
     // Finishes, but is not reported as a complete render.
     CHECK_FALSE(ctx.RenderAndWait(60000));
     REQUIRE(ctx.IsRenderDone());
+    // Nor as a stopped one, whose frames are never saved.
+    CHECK_FALSE(ctx.RenderStopped());
     CHECK(ctx.thrown == 1);
     CHECK(ctx.RowsLeftOutOfRender() == std::vector<std::string>{ "R0" });
     seqauto_test::TestHost host(ctx);
