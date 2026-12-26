@@ -1918,7 +1918,7 @@ private:
         SeqDataType *dataBuf, int startAddr, int modelSize, Model* model); //.bin file
     bool WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const;
-    // While set (an automation export), ConversionError stores its first message here instead of showing it.
+    // While set, ConversionError stores its first message here instead of showing it.
     std::string* _conversionErrorSink = nullptr;
     bool _conversionFailed = false;
     // The converters report through ConversionError. While one of these exists, the messages go to
