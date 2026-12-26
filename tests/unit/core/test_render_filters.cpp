@@ -311,6 +311,15 @@ TEST_CASE("Blur of 3 on a short buffer averages the 3x3 window around each pixel
     CheckSmallBlur(Matrix("M", 1, 9, 5), 3, 1, 1);
 }
 
+TEST_CASE("Small blurs wider than two taps match the full window sum", "[render][filters][buffer]") {
+    // Window inside the row, window wider than half the row, window wider than the row.
+    CheckSmallBlur(Matrix("M", 1, 30, 5), 7, 3, 1);
+    CheckSmallBlur(Matrix("M", 1, 30, 5), 8, 4, 2);
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 12, 6, 2);
+    CheckSmallBlur(Matrix("M", 1, 9, 5), 15, 7, 1);
+    CheckSmallBlur(Matrix("M", 1, 5, 30), 20, 10, 2);
+}
+
 // The blurred frame is blurred again on each following frame of a persistent
 // layer, so an off-centre window would make one direction run ahead.
 TEST_CASE("An even blur does not move a persistent wipe", "[render][filters][buffer]") {

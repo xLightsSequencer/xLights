@@ -2020,6 +2020,92 @@ static inline int roundInt(float r) {
     return tmp;
 }
 
+// Box blur with a (2 * d + 1) square window whose taps weigh innerWeight per
+// axis, except the two end taps, which weigh 1. Taps outside the buffer are
+// dropped. The weights are separable, so each row sums its columns first and then
+// those sums across; the only rounding is one truncating divide at the end, which
+// keeps the result identical to summing the whole window (and to the GPU kernels).
+static void smallBoxBlur(const xlColor* src, xlColor* dst, int w, int h, int d, int innerWeight) {
+    static_assert(sizeof(xlColor) == 4);
+    auto tapWeight = [d, innerWeight](int offset) { return (uint32_t)(std::abs(offset) < d ? innerWeight : 1); };
+    auto weightSum = [&](int pos, int size) {
+        uint32_t sum = 0;
+        for (int i = std::max(0, pos - d); i <= std::min(size - 1, pos + d); ++i) {
+            sum += tapWeight(i - pos);
+        }
+        return sum;
+    };
+
+    static thread_local std::vector<uint32_t> columnSums;
+    columnSums.resize((size_t)w * 4);
+    uint32_t* const cols = columnSums.data();
+
+    // Every pixel in [x0, x1) has its whole window inside the row.
+    const int x0 = std::min(d, w);
+    const int x1 = std::max(x0, w - d);
+
+    for (int y = 0; y < h; ++y) {
+        std::fill(columnSums.begin(), columnSums.end(), 0u);
+        for (int j = std::max(0, y - d); j <= std::min(h - 1, y + d); ++j) {
+            const uint32_t weight = tapWeight(j - y);
+            const uint8_t* row = reinterpret_cast<const uint8_t*>(src + (size_t)j * w);
+            for (int i = 0; i < w * 4; ++i) {
+                cols[i] += weight * row[i];
+            }
+        }
+        const uint32_t rowWeight = weightSum(y, h);
+        uint8_t* out = reinterpret_cast<uint8_t*>(dst + (size_t)y * w);
+
+        auto edgePixel = [&](int x) {
+            uint32_t sum[4] = { 0, 0, 0, 0 };
+            for (int i = std::max(0, x - d); i <= std::min(w - 1, x + d); ++i) {
+                const uint32_t weight = tapWeight(i - x);
+                for (int c = 0; c < 4; ++c) {
+                    sum[c] += weight * cols[i * 4 + c];
+                }
+            }
+            const uint32_t total = weightSum(x, w) * rowWeight;
+            for (int c = 0; c < 4; ++c) {
+                out[x * 4 + c] = (uint8_t)(sum[c] / total);
+            }
+        };
+        for (int x = 0; x < x0; ++x) {
+            edgePixel(x);
+        }
+        for (int x = x1; x < w; ++x) {
+            edgePixel(x);
+        }
+
+        // Multiplying by the rounded-up reciprocal equals the integer divide for
+        // every sum up to 255 * total while 255 * total * total < 2^32.
+        const uint32_t total = (uint32_t)(innerWeight * (2 * d - 1) + 2) * rowWeight;
+        const bool useReciprocal = total < 4096;
+        const uint64_t reciprocal = (1ULL << 32) / total + 1;
+        if (d == 1 && useReciprocal) {
+            // Blur 2 and 3, written so that it vectorises.
+            for (int i = x0 * 4; i < x1 * 4; ++i) {
+                const uint32_t sum = cols[i - 4] + (uint32_t)innerWeight * cols[i] + cols[i + 4];
+                out[i] = (uint8_t)((sum * reciprocal) >> 32);
+            }
+            continue;
+        }
+        for (int x = x0; x < x1; ++x) {
+            uint32_t sum[4];
+            for (int c = 0; c < 4; ++c) {
+                sum[c] = cols[(x - d) * 4 + c] + cols[(x + d) * 4 + c];
+            }
+            for (int i = x - d + 1; i < x + d; ++i) {
+                for (int c = 0; c < 4; ++c) {
+                    sum[c] += (uint32_t)innerWeight * cols[i * 4 + c];
+                }
+            }
+            for (int c = 0; c < 4; ++c) {
+                out[x * 4 + c] = (uint8_t)(useReciprocal ? (sum[c] * reciprocal) >> 32 : sum[c] / total);
+            }
+        }
+    }
+}
+
 void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
     int b;
     if (layer->BlurValueCurve.IsActive()) {
@@ -2083,44 +2169,9 @@ void PixelBufferClass::Blur(LayerInfo* layer, float offset) {
         const int H = layer->BufferHt;
         if (!rb.dmx_buffer && W > 0 && H > 0 && rb.BufferWi == W && rb.BufferHt == H &&
             rb.transformScratch.size() >= (size_t)W * (size_t)H && rb.pixelVector.size() >= (size_t)W * (size_t)H) {
-            // Same window, same integer sums and same writes as the loop below,
-            // walked row by row over the snapshot instead of column by column
-            // through GetTransformScratchPixel/SetPixel. Reads come only from
-            // the snapshot, so the visiting order cannot change any result. On
-            // a wide group buffer the column-major walk touched a new row (and
-            // cache line) for every tap.
-            const xlColor* src = rb.transformScratch.data();
-            xlColor* dst = rb.pixels;
-            for (int y = 0; y < H; ++y) {
-                const int j0 = std::max(0, y - d);
-                const int j1 = std::min(H - 1, y + d);
-                for (int x = 0; x < W; ++x) {
-                    const int i0 = std::max(0, x - d);
-                    const int i1 = std::min(W - 1, x + d);
-                    int r = 0;
-                    int g = 0;
-                    int b2 = 0;
-                    int a = 0;
-                    int sm = 0;
-                    for (int j = j0; j <= j1; ++j) {
-                        const xlColor* row = src + (size_t)j * W;
-                        const int wy = std::abs(j - y) < d ? innerWeight : 1;
-                        for (int i = i0; i <= i1; ++i) {
-                            const xlColor& c = row[i];
-                            const int wt = std::abs(i - x) < d ? wy * innerWeight : wy;
-                            r += wt * c.red;
-                            g += wt * c.green;
-                            b2 += wt * c.blue;
-                            a += wt * c.alpha;
-                            sm += wt;
-                        }
-                    }
-                    if (sm <= 0) {
-                        sm = 1;
-                    }
-                    dst[(size_t)y * W + x] = xlColor(r / sm, g / sm, b2 / sm, a / sm);
-                }
-            }
+            // Same result as the loop below, without a bounds check and a full
+            // window sum per pixel.
+            smallBoxBlur(rb.transformScratch.data(), rb.pixels, W, H, d, innerWeight);
             return;
         }
         for (int x = 0; x < layer->BufferWi; x++) {
