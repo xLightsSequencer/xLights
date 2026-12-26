@@ -14,6 +14,7 @@
 #include <cmath>
 #include <set>
 
+#include <wx/display.h>
 #include <wx/msgdlg.h>
 #include <wx/settings.h>
 #include <wx/stattext.h>
@@ -24,6 +25,7 @@
 #include "models/DMX/DmxMovingHeadComm.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "preferences/PreferencesLayout.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -42,22 +44,8 @@ bool ContainsNoCase(const std::string& s, const char* needle) {
 MovingHeadSongDialog::MovingHeadSongDialog(wxWindow* parent, SequenceElements& elements, ModelManager& models) :
     wxDialog(parent, wxID_ANY, _("Generate Moving Head Effects"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
     _elements(elements) {
-    auto* top = new wxBoxSizer(wxVERTICAL);
-
-    auto* intro = new wxStaticText(this, wxID_ANY, _("Adds sparse white Moving Head effects (sweeps on section changes, ping-pong on chorus beats, an outro) driven by your bars and sections timing tracks. Existing effects on the selected heads are removed."));
-    intro->Wrap(540);
-    top->Add(intro, 0, wxALL, 8);
-
-    auto* tips = new wxStaticText(this, wxID_ANY,
-                                  _("Tips: create the timing tracks first with the audio analysis (Vamp) plugins.\n"
-                                    "Bars: QM Bar and Beat Tracker, Bars output. Check it follows the music - beats are assumed to be 4 per bar.\n"
-                                    "Sections: QM Segmenter. Its labels (1, 2, 3...) only group similar-sounding sections. Listen, then tick Chorus on the label that repeats as the chorus and Peak on the loudest ones. Lowering its number of segment types (e.g. 4-5) gives fewer labels to choose from."));
-    tips->Wrap(540);
-    tips->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-    top->Add(tips, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
-
-    auto* grid = new wxFlexGridSizer(2, 5, 5);
-    grid->AddGrowableCol(1);
+    _page = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxTAB_TRAVERSAL);
+    _page->SetScrollRate(0, FromDIP(10));
 
     wxArrayString timings;
     int barsSel = 0;
@@ -79,62 +67,20 @@ MovingHeadSongDialog::MovingHeadSongDialog(wxWindow* parent, SequenceElements& e
         }
     }
 
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Bars timing track:")), 0, wxALIGN_CENTER_VERTICAL);
-    _bars = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, timings);
+    _bars = new wxChoice(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, timings);
     if (!timings.empty()) {
         _bars->SetSelection(barsSel);
     }
-    _bars->SetToolTip(_("One mark per bar, e.g. QM Bar and Beat Tracker (Bars output)."));
-    grid->Add(_bars, 1, wxEXPAND);
-
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Sections timing track:")), 0, wxALIGN_CENTER_VERTICAL);
-    _sections = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sectionChoices);
+    _sections = new wxChoice(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, sectionChoices);
     _sections->SetSelection(sectionsSel);
-    _sections->SetToolTip(_("Optional. Section boundaries with labels, e.g. QM Segmenter. Without it every bar is treated as a verse bar."));
-    grid->Add(_sections, 1, wxEXPAND);
+    _labelInfo = new wxStaticText(_page, wxID_ANY, wxEmptyString);
+    _labelPanel = new wxScrolledWindow(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL | wxBORDER_THEME);
+    _labelPanel->SetScrollRate(0, FromDIP(10));
+    _labelSizer = new wxFlexGridSizer(3, FromDIP(4), FromDIP(12));
+    auto* labelMargin = new wxBoxSizer(wxVERTICAL);
+    labelMargin->Add(_labelSizer, 0, wxALL, FromDIP(6));
+    _labelPanel->SetSizer(labelMargin);
 
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Move-into-position time (ms):")), 0, wxALIGN_CENTER_VERTICAL);
-    _leadIn = new wxSpinCtrl(this, wxID_ANY, "1000", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 0, 5000, 1000);
-    _leadIn->SetToolTip(_("Dark time before each beam for the head to reach its position. When the gap is shorter, the end of the previous beam is trimmed (never below 40% of its length) to make room."));
-    grid->Add(_leadIn, 0);
-    grid->AddSpacer(0);
-    _useSlew = new wxCheckBox(this, wxID_ANY, _("Size the move time from each head's tilt slew limit"));
-    _useSlew->SetValue(true);
-    _useSlew->SetToolTip(_("Uses degrees-per-second from the model's tilt motor. Heads with no limit set (0) use the time above."));
-    grid->Add(_useSlew, 0);
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Chorus flash pattern:")), 0, wxALIGN_CENTER_VERTICAL);
-    wxArrayString pairings;
-    pairings.Add(_("Alternate odd / even heads"));
-    pairings.Add(_("Left half, then right half"));
-    _pairing = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, pairings);
-    _pairing->SetSelection(0);
-    grid->Add(_pairing, 1, wxEXPAND);
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Peak burst every N bars:")), 0, wxALIGN_CENTER_VERTICAL);
-    _burstEvery = new wxSpinCtrl(this, wxID_ANY, "4", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 32, 4);
-    _burstEvery->SetToolTip(_("In sections with Peak ticked, the all-heads burst plays on the bar after the section starts (which opens with a sweep) and then every N bars. 1 = every bar."));
-    grid->Add(_burstEvery, 0);
-    grid->Add(new wxStaticText(this, wxID_ANY, _("Chorus flash rhythm:")), 0, wxALIGN_CENTER_VERTICAL);
-    wxArrayString rhythms;
-    rhythms.Add(_("Every beat (busy)"));
-    rhythms.Add(_("Every 2 beats"));
-    rhythms.Add(_("Every bar (sparse)"));
-    _rhythm = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, rhythms);
-    _rhythm->SetSelection(1);
-    grid->Add(_rhythm, 1, wxEXPAND);
-    top->Add(grid, 0, wxEXPAND | wxALL, 8);
-
-    auto* labelHelp = new wxStaticText(this, wxID_ANY, _("Section labels - tick Chorus for the chorus sections, Peak for the ones that should get a flash burst:"));
-    labelHelp->Wrap(540);
-    top->Add(labelHelp, 0, wxLEFT | wxRIGHT, 8);
-    _labelInfo = new wxStaticText(this, wxID_ANY, wxEmptyString);
-    top->Add(_labelInfo, 0, wxLEFT | wxRIGHT, 8);
-    _labelPanel = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxSize(-1, 120), wxVSCROLL | wxBORDER_THEME);
-    _labelPanel->SetScrollRate(0, 10);
-    _labelSizer = new wxFlexGridSizer(3, 4, 12);
-    _labelPanel->SetSizer(_labelSizer);
-    top->Add(_labelPanel, 1, wxEXPAND | wxALL, 8);
-
-    top->Add(new wxStaticText(this, wxID_ANY, _("Moving head models (ordered left to right by layout position):")), 0, wxLEFT | wxRIGHT, 8);
     struct Head {
         std::string name;
         float x;
@@ -162,34 +108,81 @@ MovingHeadSongDialog::MovingHeadSongDialog(wxWindow* parent, SequenceElements& e
         _headNames.push_back(h.name);
         names.Add(h.name);
     }
-    _heads = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxSize(-1, 120), names);
+    _heads = new wxCheckListBox(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, names);
     for (unsigned int i = 0; i < names.size(); ++i) {
         _heads->Check(i, true);
     }
-    top->Add(_heads, 1, wxEXPAND | wxALL, 8);
+    const int headRows = std::clamp((int)names.size() + 1, 3, 9);
+    _heads->SetMinSize(wxSize(-1, headRows * (GetCharHeight() + FromDIP(5))));
+
+    wxArrayString pairings;
+    pairings.Add(_("Alternate odd / even heads"));
+    pairings.Add(_("Left half, then right half"));
+    _pairing = new wxChoice(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, pairings);
+    _pairing->SetSelection(0);
+    wxArrayString rhythms;
+    rhythms.Add(_("Every beat (busy)"));
+    rhythms.Add(_("Every 2 beats"));
+    rhythms.Add(_("Every bar (sparse)"));
+    _rhythm = new wxChoice(_page, wxID_ANY, wxDefaultPosition, wxDefaultSize, rhythms);
+    _rhythm->SetSelection(1);
+    _burstEvery = new wxSpinCtrl(_page, wxID_ANY, "4", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, 32, 4);
+    _burstEvery->SetToolTip(_("In sections with Peak ticked, all heads flash on the bar after the section starts and then again after this many bars. 1 = every bar."));
+    _leadIn = new wxSpinCtrl(_page, wxID_ANY, "1000", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 0, 5000, 1000);
+    _leadIn->SetToolTip(_("Dark time before each beam for the head to reach its position. When the gap is shorter, the end of the previous beam is trimmed (never below 40% of its length) to make room."));
+    _useSlew = new wxCheckBox(_page, wxID_ANY, _("Work out the move time from each head's tilt slew limit"));
+    _useSlew->SetValue(true);
+
+    PreferencesLayout layout(_page);
+    layout.AddText(_("Adds white Moving Head effects that follow your song: sweeps when a section starts, flashes in the chorus and an outro. Existing effects on the ticked heads are removed."));
+    layout.AddHeading(_("Timing Tracks"));
+    layout.AddRow(_("Bars"), _bars);
+    layout.AddText(_("One mark for each bar of 4 beats. The audio analysis can make this track: QM Bar and Beat Tracker, Bars output. Check that it follows the music."));
+    layout.AddRow(_("Sections"), _sections);
+    layout.AddText(_("Optional. Marks with a label for each part of the song. The audio analysis can make this track too: QM Segmenter gives similar parts the same number. With fewer segment types there are fewer labels."));
+    layout.AddWide(_labelInfo);
+    layout.AddWide(_labelPanel);
+    layout.AddHeading(_("Moving Heads"));
+    layout.AddText(_("From left to right in the layout."));
+    layout.AddWide(_heads);
     if (!notInSequence.empty()) {
         std::sort(notInSequence.begin(), notInSequence.end());
         wxString list;
         for (size_t i = 0; i < notInSequence.size(); ++i) {
             list += (i == 0 ? "" : ", ") + wxString(notInSequence[i]);
         }
-        auto* missing = new wxStaticText(this, wxID_ANY, wxString::Format(_("Not listed because they are not in this sequence (add them in the sequence's Display Elements / Master View): %s"), list));
-        missing->Wrap(540);
-        missing->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-        top->Add(missing, 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+        layout.AddText(wxString::Format(_("Not in this sequence, so not listed: %s. You can add them in Display Elements."), list));
     }
-    if (names.empty()) {
-        top->Add(new wxStaticText(this, wxID_ANY, _("No moving head models are in this sequence.")), 0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
-    }
+    layout.AddHeading(_("Style"));
+    layout.AddRow(_("Chorus flash pattern"), _pairing);
+    layout.AddRow(_("Chorus flash rhythm"), _rhythm);
+    layout.AddRow(_("Peak burst every (bars)"), _burstEvery);
+    layout.AddRow(_("Move time (ms)"), _leadIn);
+    layout.AddCheckBox(_useSlew, _("Heads without a limit use the move time above."));
+    layout.Finish();
 
-    top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
+    const int pageWidth = _page->GetSizer()->GetMinSize().x + wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this);
+    _page->SetMinSize(wxSize(pageWidth, FromDIP(240)));
+    _reason = new wxStaticText(this, wxID_ANY, wxEmptyString);
+
+    auto* top = new wxBoxSizer(wxVERTICAL);
+    top->Add(_page, 1, wxEXPAND);
+    top->Add(_reason, 0, wxALIGN_RIGHT | wxLEFT | wxRIGHT | wxTOP, FromDIP(12));
+    top->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(12));
+    FindWindow(wxID_OK)->SetLabel(_("Generate"));
     SetSizerAndFit(top);
-    SetMinSize(wxSize(580, 640));
-    SetSize(wxSize(620, 720));
+    wxSize size(GetSize().x, FromDIP(700));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CenterOnParent();
 
+    _bars->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { ValidateWindow(); });
+    _heads->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { ValidateWindow(); });
     _sections->Bind(wxEVT_CHOICE, &MovingHeadSongDialog::OnSectionsChanged, this);
     LoadSettings();
     RebuildLabelRows();
+    ValidateWindow();
+    _bars->SetFocus();
 }
 
 namespace {
@@ -377,14 +370,39 @@ void MovingHeadSongDialog::RebuildLabelRows() {
         _rows.push_back({ l, chorus, peak });
     }
     if (GetSectionsTrack().empty()) {
-        _labelInfo->SetLabel(_("No sections track selected - every bar will be treated as a verse bar."));
+        _labelInfo->SetLabel(_("Without a sections track every bar is treated as part of a verse."));
     } else if (_rows.empty()) {
         _labelInfo->SetLabel(_("No marks found in that track."));
     } else {
-        _labelInfo->SetLabel(wxString::Format(_("%d distinct labels found:"), (int)_rows.size()));
+        _labelInfo->SetLabel(_("Listen, then tick Chorus for the chorus and Peak for the loudest parts, which get a burst of flashes."));
     }
+    _labelInfo->Wrap(FromDIP(560));
+    ShowLabelRows();
+}
+
+void MovingHeadSongDialog::ShowLabelRows() {
+    _labelPanel->Show(!_rows.empty());
+    _labelPanel->SetMinSize(wxSize(-1, std::min(_labelPanel->GetSizer()->GetMinSize().y + FromDIP(4), FromDIP(170))));
     _labelPanel->FitInside();
     _labelPanel->Layout();
+    _page->FitInside();
+    _page->Layout();
+}
+
+void MovingHeadSongDialog::ValidateWindow() {
+    TimingElement* bars = GetBarsTrack().empty() ? nullptr : _elements.GetTimingElement(GetBarsTrack());
+    wxString reason;
+    if (_heads->IsEmpty()) {
+        reason = _("No moving heads are in this sequence.");
+    } else if (GetSelectedModels().empty()) {
+        reason = _("Tick at least one moving head.");
+    } else if (bars == nullptr) {
+        reason = _("Add a timing track for the bars first.");
+    } else if (bars->GetEffectLayerCount() == 0 || bars->GetEffectLayer(0)->GetEffectCount() < 2) {
+        reason = _("The bars track needs at least two marks.");
+    }
+    _reason->SetLabel(reason);
+    FindWindow(wxID_OK)->Enable(reason.empty());
     Layout();
 }
 

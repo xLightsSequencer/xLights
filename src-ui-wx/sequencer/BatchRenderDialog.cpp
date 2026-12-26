@@ -10,27 +10,24 @@
 
 #include "BatchRenderDialog.h"
 
-//(*InternalHeaders(BatchRenderDialog)
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/choicdlg.h>
+#include <wx/dir.h>
+#include <wx/display.h>
+#include <wx/filename.h>
 #include <wx/intl.h>
+#include <wx/menu.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
-#include <wx/string.h>
-#include <wx/textctrl.h>
-//*)
-
-#include <wx/dir.h>
-#include <wx/filename.h>
-#include <wx/menu.h>
 #include <wx/time.h>
 
+#include <algorithm>
 #include <memory>
-#include <set>
 
+#include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "utils/ExternalHooks.h"
 #include "utils/FileUtils.h"
@@ -46,18 +43,6 @@
 #include "controllers/FPP.h"
 #include "outputs/OutputManager.h"
 
-//(*IdInit(BatchRenderDialog)
-const wxWindowID BatchRenderDialog::ID_CHOICE_FILTER = wxNewId();
-const wxWindowID BatchRenderDialog::ID_CHOICE_FOLDER = wxNewId();
-const wxWindowID BatchRenderDialog::ID_STATICTEXT1 = wxNewId();
-const wxWindowID BatchRenderDialog::ID_TEXTCTRL1 = wxNewId();
-const wxWindowID BatchRenderDialog::ID_CHECKBOX1 = wxNewId();
-const wxWindowID BatchRenderDialog::ID_CHECKBOX_VALIDATE_ASSETS = wxNewId();
-const wxWindowID BatchRenderDialog::ID_PANEL_HOLDER = wxNewId();
-const wxWindowID BatchRenderDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID BatchRenderDialog::ID_BUTTON2 = wxNewId();
-//*)
-
 const long BatchRenderDialog::ID_MNU_SELECTALL = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTNONE = wxNewId();
 const long BatchRenderDialog::ID_MNU_SELECTHIGH = wxNewId();
@@ -68,102 +53,87 @@ const long BatchRenderDialog::ID_MNU_SELECTFOLDER = wxNewId();
 #define SORT_SEQ_NAME_COL 0
 #define SORT_SEQ_TIME_COL 1
 
-BEGIN_EVENT_TABLE(BatchRenderDialog,wxDialog)
-	//(*EventTable(BatchRenderDialog)
-	//*)
-EVT_TREELIST_ITEM_CONTEXT_MENU(wxID_ANY, BatchRenderDialog::SequenceListPopup)
+namespace {
+// The first entries of FolderChoice. The subfolders follow.
+constexpr int ALL_FOLDERS = 0;
+constexpr int SHOW_FOLDER_ONLY = 1;
+}
 
+BEGIN_EVENT_TABLE(BatchRenderDialog, wxDialog)
+EVT_TREELIST_ITEM_CONTEXT_MENU(wxID_ANY, BatchRenderDialog::SequenceListPopup)
 END_EVENT_TABLE()
 
-BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputManager) : m_outputManager(outputManager) {
-	//(*Initialize(BatchRenderDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxStaticText* StaticText1;
-	wxStaticText* StaticText2;
+BatchRenderDialog::BatchRenderDialog(wxWindow* parent, OutputManager* outputManager) :
+    wxDialog(parent, wxID_ANY, _("Batch Render"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER), m_outputManager(outputManager)
+{
+    auto* page = new wxPanel(this);
+    FolderChoice = new wxChoice(page, wxID_ANY);
+    FolderChoice->Append(_("All folders"));
+    FolderChoice->Append(_("Show folder only"));
+    FolderChoice->SetSelection(ALL_FOLDERS);
+    FolderChoice->SetMinSize(wxSize(FromDIP(260), -1));
+#ifdef __WXOSX__
+    const wxString folderLabel = _("Folder:");
+#else
+    const wxString folderLabel = _("Folder");
+#endif
+    auto* folderRow = new wxBoxSizer(wxHORIZONTAL);
+    folderRow->Add(new wxStaticText(page, wxID_ANY, folderLabel), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    folderRow->Add(FolderChoice, 0, wxALIGN_CENTER_VERTICAL);
 
-	Create(parent, wxID_ANY, _("Batch Render"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxCLOSE_BOX, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(3, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(1);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(1);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Filter:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FilterChoice = new wxChoice(this, ID_CHOICE_FILTER, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_FILTER"));
-	FilterChoice->SetSelection( FilterChoice->Append(_("Recursive Search")) );
-	FilterChoice->Append(_("Only Show Directory"));
-	FlexGridSizer2->Add(FilterChoice, 1, wxALL|wxEXPAND, 5);
-	StaticText2 = new wxStaticText(this, wxID_ANY, _("Folder:"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	FolderChoice = new wxChoice(this, ID_CHOICE_FOLDER, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_FOLDER"));
-	FlexGridSizer2->Add(FolderChoice, 1, wxALL|wxEXPAND, 5);
-	StaticText3 = new wxStaticText(this, ID_STATICTEXT1, _("Selected:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_Selected = new wxTextCtrl(this, ID_TEXTCTRL1, _("Text"), wxDefaultPosition, wxDefaultSize, wxTE_READONLY|wxTE_RIGHT, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-	FlexGridSizer2->Add(TextCtrl_Selected, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_ForceHighDefinition = new wxCheckBox(this, ID_CHECKBOX1, _("Force High Definition"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_ForceHighDefinition->SetValue(true);
-	FlexGridSizer2->Add(CheckBox_ForceHighDefinition, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_ValidateAssets = new wxCheckBox(this, ID_CHECKBOX_VALIDATE_ASSETS, _("Check for Missing/Relocated Files"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX_VALIDATE_ASSETS"));
-	CheckBox_ValidateAssets->SetValue(true);
-	CheckBox_ValidateAssets->SetToolTip(_("Check each sequence for missing or relocated referenced files as it renders and list them in the Issues column of the render progress window"));
-	FlexGridSizer2->Add(CheckBox_ValidateAssets, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	CheckListBoxHolder = new wxPanel(this, ID_PANEL_HOLDER, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_HOLDER"));
-	CheckListBoxHolder->SetMinSize(wxSize(150,200));
-	FlexGridSizer1->Add(CheckListBoxHolder, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	Button_Ok = new wxButton(this, ID_BUTTON1, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer3->Add(Button_Ok, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Cancel = new wxButton(this, ID_BUTTON2, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer3->Add(Button_Cancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->SetSizeHints(this);
-	Center();
+    CheckListBox_Sequences = new wxTreeListCtrl(page, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTL_CHECKBOX | wxTL_MULTIPLE, "ID_TREELISTVIEW_SEQUENCES");
+    CheckListBox_Sequences->SetMinSize(FromDIP(wxSize(620, 120)));
+    CheckListBox_Sequences->AppendColumn(_("Sequence"), wxCOL_WIDTH_AUTOSIZE, wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
+    CheckListBox_Sequences->AppendColumn(_("Modified"), FromDIP(150), wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
+    CheckListBox_Sequences->AppendColumn(_("Last render"), FromDIP(150), wxALIGN_LEFT, wxCOL_RESIZABLE | wxCOL_SORTABLE);
 
-	Connect(ID_CHOICE_FILTER, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&BatchRenderDialog::OnFilterChoiceSelect);
-	Connect(ID_CHOICE_FOLDER, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&BatchRenderDialog::OnFolderChoiceSelect);
-	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&BatchRenderDialog::OnButton_OkClick);
-	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&BatchRenderDialog::OnButton_CancelClick);
-	Connect(wxID_ANY, wxEVT_INIT_DIALOG, (wxObjectEventFunction)&BatchRenderDialog::OnInit);
-	//*)
+    auto* selection = new wxBoxSizer(wxHORIZONTAL);
+    auto addSelect = [&](long id, const wxString& label) {
+        auto* button = new wxButton(page, id, label);
+        button->Bind(wxEVT_BUTTON, &BatchRenderDialog::OnPopupCommand, this);
+        selection->Add(button, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+    };
+    addSelect(ID_MNU_SELECTALL, _("Select All"));
+    addSelect(ID_MNU_SELECTNONE, _("Select None"));
+    addSelect(ID_MNU_SELECTFPP, _("From FPP Playlist..."));
+    StaticText_Selected = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxALIGN_RIGHT | wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    StaticText_Selected->SetToolTip(_("Only the ticked sequences in the list above are rendered."));
+    selection->Add(StaticText_Selected, 1, wxALIGN_CENTER_VERTICAL);
 
-    CheckListBox_Sequences = new wxTreeListCtrl(this, wxID_ANY,
-                                                wxDefaultPosition, wxDefaultSize,
-                                                wxTL_CHECKBOX | wxTL_MULTIPLE, "ID_TREELISTVIEW_SEQUENCES");
-    Connect(CheckListBox_Sequences->GetId(), wxEVT_TREELIST_ITEM_CHECKED, (wxObjectEventFunction)&BatchRenderDialog::OnSequenceListToggled);
-    CheckListBox_Sequences->SetMinSize(wxSize(-1, 100));
-    CheckListBox_Sequences->AppendColumn("Sequence", wxCOL_WIDTH_AUTOSIZE,
-                                         wxALIGN_LEFT,
-                                         wxCOL_RESIZABLE | wxCOL_SORTABLE);
-    CheckListBox_Sequences->AppendColumn("  Modified Date  ", wxCOL_WIDTH_AUTOSIZE,
-                                         wxALIGN_CENTER,
-                                         wxCOL_RESIZABLE | wxCOL_SORTABLE);
-    CheckListBox_Sequences->AppendColumn("Last Render Date", wxCOL_WIDTH_AUTOSIZE,
-                                         wxALIGN_LEFT,
-                                         wxCOL_RESIZABLE | wxCOL_SORTABLE);
+    CheckBox_ForceHighDefinition = new wxCheckBox(page, wxID_ANY, _("Force high definition"));
+    CheckBox_ForceHighDefinition->SetValue(true);
+    CheckBox_ValidateAssets = new wxCheckBox(page, wxID_ANY, _("Check for missing or relocated files"));
+
+    PreferencesLayout layout(page);
+    // Not AddRow: a label column would indent the check boxes on macOS.
+    layout.AddWide(folderRow);
+    layout.AddWide(CheckListBox_Sequences, true);
+    layout.AddWide(selection);
+    layout.AddCheckBox(CheckBox_ForceHighDefinition, _("Render at full detail even when Low Definition Render is on."));
+    layout.AddCheckBox(CheckBox_ValidateAssets, _("Lists them in the Issues column of the progress window."));
+    layout.Finish();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    Button_Ok = static_cast<wxButton*>(FindWindow(wxID_OK));
+    Button_Ok->SetLabel(_("Render"));
+    SetSizerAndFit(sizer);
 
     auto* config = GetXLightsConfig();
     auto seqSortCol = config->ReadLong("BatchRendererSortCol", SORT_SEQ_NAME_COL);
     auto seqSortOrder = config->ReadBool("BatchRendererSortOrder", true);
     CheckListBox_Sequences->SetSortColumn(seqSortCol, seqSortOrder);
     CheckBox_ValidateAssets->SetValue(config->ReadBool("BatchRendererValidateAssets", true));
-    FlexGridSizer1->Replace(CheckListBoxHolder, CheckListBox_Sequences, true);
 
-    CheckListBoxHolder->Destroy();
+    FolderChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { FillSequenceList(); });
+    CheckListBox_Sequences->Bind(wxEVT_TREELIST_ITEM_CHECKED, [this](wxTreeListEvent&) { ValidateWindow(); });
+    Bind(wxEVT_BUTTON, &BatchRenderDialog::OnButton_OkClick, this, wxID_OK);
+    Bind(wxEVT_BUTTON, &BatchRenderDialog::OnButton_CancelClick, this, wxID_CANCEL);
+    Bind(wxEVT_INIT_DIALOG, &BatchRenderDialog::OnInit, this);
 
-    FlexGridSizer1->Layout();
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
-
-    SetEscapeId(Button_Cancel->GetId());
-    Button_Ok->SetDefault();
     ValidateWindow();
+    CheckListBox_Sequences->SetFocus();
 }
 
 void BatchRenderDialog::SequenceListPopup(wxTreeListEvent& event)
@@ -335,42 +305,27 @@ void BatchRenderDialog::GetSeqList(const wxString& folder, SeqScanProgress* prgs
     }
 }
 
-void BatchRenderDialog::GetFolderList(const wxString& folder) const {
-    FolderChoice->Append("");
-    wxArrayString subfolders;
-    wxDir dir(folder);
-    if (!dir.IsOpened()) {
-        return;
-    }
-    wxString strFile;
-
-    if (dir.GetFirst(&strFile, "*", wxDIR_HIDDEN | wxDIR_DIRS)) {
-        subfolders.Add(strFile);
-    }
-
-    while (dir.GetNext(&strFile)) {
-        subfolders.Add(strFile);
-    }
-    subfolders.Sort();
-    for (const auto& subfolder : subfolders) {
-        if (subfolder.StartsWith("Backup/") || subfolder.StartsWith("Backup\\")) {
-            continue;
+// The folders in the show folder that hold sequences, at any depth.
+void BatchRenderDialog::FillFolderList()
+{
+    wxArrayString folders;
+    for (const auto& name : allFiles) {
+        const size_t end = name.find_first_of("/\\");
+        if (end != wxString::npos && folders.Index(name.Left(end)) == wxNOT_FOUND) {
+            folders.Add(name.Left(end));
         }
-        if (subfolder.StartsWith(".")) {
-            continue;
-        }
-        FolderChoice->Append(subfolder);
     }
+    folders.Sort();
+    FolderChoice->Append(folders);
 }
 
-bool BatchRenderDialog::Prepare(const wxString &showDir)
+bool BatchRenderDialog::Prepare(const wxString& showDir)
 {
     SeqScanProgress prgs(this);
     showDirectory = showDir;
-    prgs.Pulse("Searching for Folder");
-    GetFolderList(showDir);
     prgs.Pulse("Searching for Sequences");
     GetSeqList(showDir, &prgs);
+    FillFolderList();
 
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
@@ -378,57 +333,36 @@ bool BatchRenderDialog::Prepare(const wxString &showDir)
         wxString folderSelect;
         config->Read("BatchRendererFilterSelection", &filterSelect);
         config->Read("BatchRendererFolderSelection", &folderSelect);
-        if (filterSelect != wxNOT_FOUND) {
-            FilterChoice->SetSelection(filterSelect);
-        }
-        int const ifoldSelect = FolderChoice->FindString(folderSelect);
-        if(ifoldSelect != wxNOT_FOUND) {
-            FolderChoice->SetSelection(ifoldSelect);
+        const int folder = FolderChoice->FindString(folderSelect, true);
+        if (filterSelect == 1) {
+            FolderChoice->SetSelection(SHOW_FOLDER_ONLY);
+        } else if (folder > SHOW_FOLDER_ONLY) {
+            FolderChoice->SetSelection(folder);
         }
 
         prgs.Pulse("Processing sequences...");
 
-        wxCommandEvent evt;
-        OnFilterChoiceSelect(evt);
-        GetSizer()->Fit(this);
-        GetSizer()->SetSizeHints(this);
-
-        auto const saved = config->ReadStringList("BatchRendererItemList");
-
-        if (!saved.empty()) {
-            std::set<std::string> const savedUploadItems(saved.begin(), saved.end());
-
-            wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
-            while (item.IsOk()) {
-                if (savedUploadItems.count(CheckListBox_Sequences->GetItemText(item).utf8_string()) != 0) {
-                    CheckListBox_Sequences->CheckItem(item);
-                }
-                item = CheckListBox_Sequences->GetNextItem(item);
-            }
+        for (const auto& saved : config->ReadStringList("BatchRendererItemList")) {
+            _ticked.insert(wxString::FromUTF8(saved));
         }
+        FillSequenceList();
     }
     prgs.Done();
     ValidateWindow();
     return true;
 }
 
-BatchRenderDialog::~BatchRenderDialog()
-{
-	//(*Destroy(BatchRenderDialog)
-	//*)
-}
-
 void BatchRenderDialog::OnInit(wxInitDialogEvent& event)
 {
-    SetSize(600, 400);
+    wxSize size = FromDIP(wxSize(780, 560));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    Center();
     wxPoint loc;
     wxSize sz;
     LoadWindowPosition("BatchRendererPos", sz, loc);
     if (loc.x != -1) {
-        if (sz.GetWidth() < 400)
-            sz.SetWidth(400);
-        if (sz.GetHeight() < 300)
-            sz.SetHeight(300);
+        sz.IncTo(GetMinSize());
         SetPosition(loc);
         SetSize(sz);
     }
@@ -436,71 +370,47 @@ void BatchRenderDialog::OnInit(wxInitDialogEvent& event)
     Layout();
 }
 
-void BatchRenderDialog::OnFilterChoiceSelect(wxCommandEvent& event)
+void BatchRenderDialog::RememberTicks()
 {
-    const wxArrayString filelist = GetFileList();
+    for (wxTreeListItem item = CheckListBox_Sequences->GetFirstItem(); item.IsOk(); item = CheckListBox_Sequences->GetNextItem(item)) {
+        if (CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED) {
+            _ticked.insert(CheckListBox_Sequences->GetItemText(item));
+        } else {
+            _ticked.erase(CheckListBox_Sequences->GetItemText(item));
+        }
+    }
+}
+
+void BatchRenderDialog::FillSequenceList()
+{
+    RememberTicks();
 
     CheckListBox_Sequences->Freeze();
     CheckListBox_Sequences->DeleteAllItems();
-
-    int const type = FilterChoice->GetSelection();
-    for (const auto& a : allFiles) {
-        const wxString name = a;
-        switch (type) {
-        case 0:
-            FolderChoice->Enable();
-            if (isFileInFolder(name)) {
-                wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(), name);
-                DisplayDateModified(a, item);
-                DisplayDateRendered(a, item);
+    for (const auto& name : allFiles) {
+        if (isFileInFolder(name)) {
+            wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(), name);
+            DisplayDateModified(name.ToStdString(), item);
+            DisplayDateRendered(name.ToStdString(), item);
+            if (_ticked.count(name) != 0) {
+                CheckListBox_Sequences->CheckItem(item);
             }
-            break;
-        case 1:
-            FolderChoice->Disable();
-            if (!name.Contains("/") && !name.Contains("\\")) {
-                wxTreeListItem item = CheckListBox_Sequences->AppendItem(CheckListBox_Sequences->GetRootItem(), name);
-                DisplayDateModified(a, item);
-                DisplayDateRendered(a, item);
-            }
-            break;
         }
     }
-
-    wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
-    while (item.IsOk()) {
-        if (filelist.Index(CheckListBox_Sequences->GetItemText(item)) != wxNOT_FOUND) {
-            CheckListBox_Sequences->CheckItem(item);
-            break;
-        }
-        item = CheckListBox_Sequences->GetNextItem(item);
-    }
-    CheckListBox_Sequences->SetColumnWidth(1, wxCOL_WIDTH_AUTOSIZE);
     CheckListBox_Sequences->SetColumnWidth(0, wxCOL_WIDTH_AUTOSIZE);
-
     CheckListBox_Sequences->Thaw();
     ValidateWindow();
 }
 
-void BatchRenderDialog::OnFolderChoiceSelect(wxCommandEvent& event)
-{
-    OnFilterChoiceSelect(event);
-}
-
 void BatchRenderDialog::ValidateWindow()
 {
-    auto count = UpdateCount();
-
-    if (count == 0) {
-        Button_Ok->Enable(false);
-    }
-    else {
-        Button_Ok->Enable(true);
-    }
+    Button_Ok->Enable(UpdateCount() != 0);
 }
 
 void BatchRenderDialog::OnButton_OkClick(wxCommandEvent& event)
 {
-    SaveSettings();
+    // FPP Connect's "Select Batch Render" takes the saved list as what was rendered.
+    SaveSettings(GetFileList());
     xLightsFrame* frame = static_cast<xLightsFrame*>(GetParent());
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
@@ -518,20 +428,26 @@ void BatchRenderDialog::OnButton_OkClick(wxCommandEvent& event)
 
 void BatchRenderDialog::OnButton_CancelClick(wxCommandEvent& event)
 {
-    SaveSettings();
+    RememberTicks();
+    wxArrayString ticked;
+    for (const auto& name : allFiles) {
+        if (_ticked.count(name) != 0) {
+            ticked.Add(name);
+        }
+    }
+    SaveSettings(ticked);
     EndDialog(wxID_CANCEL);
 }
 
-void BatchRenderDialog::OnSequenceListToggled(wxDataViewEvent& event)
-{
-    ValidateWindow();
-}
-
 bool BatchRenderDialog::isFileInFolder(const wxString& file) const {
-    const wxString folder = FolderChoice->GetString(FolderChoice->GetSelection());
-    if (folder.IsEmpty()) {
+    const int choice = FolderChoice->GetSelection();
+    if (choice == ALL_FOLDERS) {
         return true;
     }
+    if (choice == SHOW_FOLDER_ONLY) {
+        return !file.Contains("/") && !file.Contains("\\");
+    }
+    const wxString folder = FolderChoice->GetString(choice);
     if (file.StartsWith(folder + "\\") || file.StartsWith(folder + "/")) {
         return true;
     }
@@ -541,29 +457,32 @@ bool BatchRenderDialog::isFileInFolder(const wxString& file) const {
 uint32_t BatchRenderDialog::UpdateCount()
 {
     uint32_t selected { 0 };
+    uint32_t total { 0 };
 
     auto item = CheckListBox_Sequences->GetFirstItem();
     while (item.IsOk()) {
         if (CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED) {
             selected++;
         }
+        total++;
         item = CheckListBox_Sequences->GetNextItem(item);
     }
 
-    TextCtrl_Selected->SetValue(wxString::Format("%d", selected));
+    RememberTicks();
+    const auto ticked = (uint32_t)std::count_if(allFiles.begin(), allFiles.end(), [this](const wxString& name) { return _ticked.count(name) != 0; });
+    wxString text = total == 0 ? wxString(_("No sequences in this folder")) : wxString::Format(_("%u of %u selected"), selected, total);
+    if (ticked > selected) {
+        text += wxString::Format(_(", %u in other folders skipped"), ticked - selected);
+    }
+    StaticText_Selected->SetLabel(text);
     return selected;
 }
 
-void BatchRenderDialog::SaveSettings()
+void BatchRenderDialog::SaveSettings(const wxArrayString& files)
 {
     std::vector<std::string> selected;
-    wxTreeListItem item = CheckListBox_Sequences->GetFirstItem();
-    while (item.IsOk()) {
-        bool const isChecked = CheckListBox_Sequences->GetCheckedState(item) == wxCHK_CHECKED;
-        if (isChecked) {
-            selected.push_back(CheckListBox_Sequences->GetItemText(item).utf8_string());
-        }
-        item = CheckListBox_Sequences->GetNextItem(item);
+    for (const auto& name : files) {
+        selected.push_back(name.utf8_string());
     }
 
     unsigned int sortCol { SORT_SEQ_NAME_COL };
@@ -574,8 +493,9 @@ void BatchRenderDialog::SaveSettings()
     auto* config = GetXLightsConfig();
     if (config != nullptr) {
         config->WriteStringList("BatchRendererItemList", selected);
-        config->Write("BatchRendererFilterSelection", FilterChoice->GetSelection());
-        config->Write("BatchRendererFolderSelection", FolderChoice->GetString(FolderChoice->GetSelection()));
+        const int folder = FolderChoice->GetSelection();
+        config->Write("BatchRendererFilterSelection", folder == SHOW_FOLDER_ONLY ? 1 : 0);
+        config->Write("BatchRendererFolderSelection", folder > SHOW_FOLDER_ONLY ? FolderChoice->GetString(folder) : wxString());
         config->Write("BatchRendererSortCol", sortCol);
         config->Write("BatchRendererSortOrder", ascendingOrder);
         config->Write("BatchRendererValidateAssets", CheckBox_ValidateAssets->IsChecked());
@@ -616,7 +536,12 @@ void BatchRenderDialog::SelectFromFPPPlayList()
     std::transform(instances.begin(), instances.end(), std::back_inserter(itemList),
                    [](auto const& it) { return it->hostName + " " + it->ipAddress; });
 
-    wxSingleChoiceDialog dlg(this, "Select a FPP Device", "FPP", itemList);
+    if (itemList.empty()) {
+        DisplayInfo("No FPP was found on the network.", this);
+        return;
+    }
+
+    wxSingleChoiceDialog dlg(this, "Select an FPP Device", "FPP", itemList);
 
     if (dlg.ShowModal() == wxID_OK) {
         int const index = dlg.GetSelection();
@@ -631,7 +556,7 @@ void BatchRenderDialog::SelectFromFPPPlayList()
                 std::transform(fpp->playlists.begin(), fpp->playlists.end(), std::back_inserter(wxplaylists),
                                [](auto const& it) { return it; });
 
-                wxSingleChoiceDialog dlg(this, "Select a FPP PlayList", "PlayList", wxplaylists);
+                wxSingleChoiceDialog dlg(this, "Select an FPP Playlist", "Playlist", wxplaylists);
 
                 if (dlg.ShowModal() == wxID_OK) {
                     auto const selected_playlist = dlg.GetStringSelection();
