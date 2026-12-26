@@ -90,6 +90,10 @@ int DmxServoPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid,
     if ("NumServos" == name) {
         _servo.SetUpdateNodeNames(true);
         _servo.SetNumServos((int)event.GetPropertyValue().GetLong());
+        int min_channels = _servo.GetNumServos() * (_servo.Is16Bit() ? 2 : 1);
+        if (_servo.GetDmxChannelCount() < min_channels) {
+            _servo.UpdateChannelCount(min_channels, true);
+        }
         _servo.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "DmxServo::OnPropertyGridChange::NumServos");
         _servo.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "DmxServo::OnPropertyGridChange::NumServos");

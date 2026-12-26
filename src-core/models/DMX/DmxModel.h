@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 class DmxBeamAbility;
 class DmxColorAbility;
 class DmxDimmerAbility;
@@ -72,6 +73,9 @@ class DmxModel : public ModelWithScreenLocation<BoxedScreenLocation>
         [[nodiscard]] virtual bool CleanupFileLocations(RenderContext* ctx) override;
 
         [[nodiscard]] virtual std::vector<std::string> GenerateNodeNames() const;
+        // The generated names as a user may store them: without the characters a name cannot hold, and with a number
+        // after a name that is used twice or is in taken.
+        [[nodiscard]] std::vector<std::string> GenerateValidNodeNames(std::set<std::string> taken = {}) const;
 
         virtual std::vector<PWMOutput> GetPWMOutputs() const override;
         virtual void GetPWMOutputs(std::map<uint32_t, PWMOutput> &channels) const;

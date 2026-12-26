@@ -6384,7 +6384,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     DmxModel* dmx = dynamic_cast<DmxModel*>(m);
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const std::string& name : dmx->GenerateNodeNames()) {
+    for (const std::string& name : dmx->GenerateValidNodeNames()) {
         [out addObject:XLShowString(name)];
     }
     return out;
@@ -10867,6 +10867,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     BOOL ok = NO;
     BOOL changed = NO;
     std::string k = key.UTF8String;
+    const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
+    const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -12460,9 +12462,13 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "ServoNumServos") {
         int v = asInt(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->GetNumServos() != v) {
-            ds->SetNumServos(v); changed = YES;
+            ds->SetNumServos(v);
+            ds->SetUpdateNodeNames(true);
+            changed = YES;
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->GetNumServos() != v) {
-            ds3->SetNumServos(v); changed = YES;
+            ds3->SetNumServos(v);
+            ds3->UpdateNodeNames();
+            changed = YES;
         }
     } else if (k == "Servo3dNumStatic") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -12508,8 +12514,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         BOOL v = asBool(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->Is16Bit() != (bool)v) {
             ds->SetIs16Bit(v); changed = YES;
+            for (int i = 0; i < ds->GetNumServos(); ++i) {
+                if (Servo* s = ds->GetServo(i)) s->SetChannel(v ? i * 2 + 1 : i + 1);
+            }
+            ds->SetUpdateNodeNames(true);
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->Is16Bit() != (bool)v) {
             ds3->SetIs16Bit(v); changed = YES;
+            ds3->UpdateBits();
+            ds3->UpdateNodeNames();
         }
     } else if (k == "ServoBrightness") {
         double v = asDouble(&ok); if (!ok) return NO;
@@ -12684,6 +12696,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     if (changed) {
         m->IncrementChangeCount();
         m->Reinitialize();
+        // Reinitialize can raise the count too, to fit the servos.
+        if (dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) {
+            [self reworkAndRecalcStartChannels];
+        }
         _context->MarkLayoutModelDirty(modelName.UTF8String);
     }
     return changed;
@@ -19821,8 +19837,44 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
 // controller / port.
 - (void)reworkAndRecalcStartChannels {
     if (!_context || !_context->HasModelManager()) return;
-    _context->GetModelManager().ReworkStartChannel();
-    _context->GetModelManager().RecalcStartChannels();
+    auto& models = _context->GetModelManager();
+    auto& outputs = _context->GetOutputManager();
+    // Turning individual start channels off is all the rework does to them.
+    auto modelState = [](const Model* m) {
+        return std::make_tuple(m->GetModelStartChannel(), m->GetModelChain(), m->HasIndividualStartChannels());
+    };
+    std::map<std::string, std::tuple<std::string, std::string, bool>> before;
+    for (const auto& [name, m] : models.GetModels()) {
+        before[name] = modelState(m);
+    }
+    // Each output counts: the total stays the same when one controller
+    // grows by what another one loses.
+    auto outputSizes = [&outputs] {
+        std::vector<std::vector<std::pair<int, int32_t>>> sizes;
+        for (const auto& c : outputs.GetControllers()) {
+            auto& size = sizes.emplace_back();
+            for (const auto& o : c->GetOutputs()) {
+                size.emplace_back(o->GetUniverse(), o->GetChannels());
+            }
+        }
+        return sizes;
+    };
+    const auto oldSizes = outputSizes();
+
+    models.ReworkStartChannel();
+    models.RecalcStartChannels();
+
+    // Saving writes only what is marked as changed, and the rework moves
+    // the models behind the edited one too.
+    for (const auto& [name, m] : models.GetModels()) {
+        const auto it = before.find(name);
+        if (it != before.end() && it->second != modelState(m)) {
+            _context->MarkLayoutModelDirty(name);
+        }
+    }
+    if (outputSizes() != oldSizes) {
+        _context->MarkControllersDirty();
+    }
 }
 
 #pragma mark - J-31.6 — Controller upload

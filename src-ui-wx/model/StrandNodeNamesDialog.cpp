@@ -10,106 +10,97 @@
 
 #include "StrandNodeNamesDialog.h"
 
-//(*InternalHeaders(StrandNodeNamesDialog)
+#include <algorithm>
+#include <map>
+#include <set>
+
+#include <wx/button.h>
+#include <wx/display.h>
+#include <wx/grid.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
-#include <sstream>
-#include <wx/settings.h>
-#include "models/Model.h"
 #include "models/DMX/DmxModel.h"
+#include "models/Model.h"
+#include "shared/utils/wxUtilities.h"
 
-//(*IdInit(StrandNodeNamesDialog)
-const long StrandNodeNamesDialog::ID_GRID2 = wxNewId();
-const long StrandNodeNamesDialog::ID_GRID1 = wxNewId();
-const long StrandNodeNamesDialog::ID_BUTTON_GEN_NAMES = wxNewId();
-const long StrandNodeNamesDialog::ID_BUTTONOK = wxNewId();
-const long StrandNodeNamesDialog::ID_BUTTONCANCEL = wxNewId();
-//*)
+StrandNodeNamesDialog::StrandNodeNamesDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Strand and Node Names"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX) {
+    auto* help = new wxStaticText(this, wxID_ANY, _("Names are optional. Leave a row empty to use its number."));
 
-BEGIN_EVENT_TABLE(StrandNodeNamesDialog,wxDialog)
-	//(*EventTable(StrandNodeNamesDialog)
-	//*)
-END_EVENT_TABLE()
+    auto heading = [this](const wxString& title) {
+        auto* text = new wxStaticText(this, wxID_ANY, title);
+        text->SetFont(text->GetFont().Bold());
+        return text;
+    };
+    auto* grids = new wxFlexGridSizer(2, FromDIP(5), FromDIP(12));
+    grids->AddGrowableCol(0);
+    grids->AddGrowableCol(1);
+    grids->AddGrowableRow(1);
+    grids->Add(heading(_("Strand Names")));
+    grids->Add(heading(_("Node Names")));
+    StrandsGrid = CreateNamesGrid();
+    grids->Add(StrandsGrid, 1, wxEXPAND);
+    NodesGrid = CreateNamesGrid();
+    grids->Add(NodesGrid, 1, wxEXPAND);
+    grids->AddStretchSpacer(0);
+    ButtonGenNames = new wxButton(this, wxID_ANY, _("Generate Node Names"));
+    ButtonGenNames->Hide();
+    grids->Add(ButtonGenNames);
 
-StrandNodeNamesDialog::StrandNodeNamesDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(StrandNodeNamesDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxStaticText* StaticText1;
-	wxStaticText* StaticText2;
+    _problem = new wxStaticText(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxST_ELLIPSIZE_END);
+    _problem->SetForegroundColour(RedOrLightRed());
 
-	Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-	FlexGridSizer2->AddGrowableCol(0);
-	FlexGridSizer2->AddGrowableCol(1);
-	FlexGridSizer2->AddGrowableRow(1);
-	StaticText1 = new wxStaticText(this, wxID_ANY, _("Strand Names"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StaticText2 = new wxStaticText(this, wxID_ANY, _("Node Names"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
-	FlexGridSizer2->Add(StaticText2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StrandsGrid = new wxGrid(this, ID_GRID2, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxHSCROLL, _T("ID_GRID2"));
-	StrandsGrid->CreateGrid(10,1);
-	StrandsGrid->EnableEditing(true);
-	StrandsGrid->EnableGridLines(true);
-	StrandsGrid->SetDefaultCellFont( StrandsGrid->GetFont() );
-	StrandsGrid->SetDefaultCellTextColour( StrandsGrid->GetForegroundColour() );
-	FlexGridSizer2->Add(StrandsGrid, 1, wxALL|wxEXPAND, 5);
-	NodesGrid = new wxGrid(this, ID_GRID1, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxHSCROLL, _T("ID_GRID1"));
-	NodesGrid->CreateGrid(10,1);
-	NodesGrid->EnableEditing(true);
-	NodesGrid->EnableGridLines(true);
-	NodesGrid->SetDefaultCellFont( NodesGrid->GetFont() );
-	NodesGrid->SetDefaultCellTextColour( NodesGrid->GetForegroundColour() );
-	FlexGridSizer2->Add(NodesGrid, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer2->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonGenNames = new wxButton(this, ID_BUTTON_GEN_NAMES, _("Generate Node Names"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_GEN_NAMES"));
-	ButtonGenNames->Hide();
-	FlexGridSizer2->Add(ButtonGenNames, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	ButtonOk = new wxButton(this, ID_BUTTONOK, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTONOK"));
-	ButtonOk->SetDefault();
-	FlexGridSizer3->Add(ButtonOk, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonCancel = new wxButton(this, ID_BUTTONCANCEL, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTONCANCEL"));
-	FlexGridSizer3->Add(ButtonCancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    const int margin = FromDIP(12);
+    sizer->Add(help, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(grids, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(_problem, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, FromDIP(8));
+    SetSizer(sizer);
 
-	Connect(ID_GRID2,wxEVT_GRID_CELL_CHANGED,(wxObjectEventFunction)&StrandNodeNamesDialog::OnStrandsGridCellChanged);
-	Connect(ID_GRID1,wxEVT_GRID_CELL_CHANGED,(wxObjectEventFunction)&StrandNodeNamesDialog::OnNodesGridCellChanged);
-	Connect(ID_BUTTON_GEN_NAMES,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&StrandNodeNamesDialog::OnButtonGenNamesClick);
-	Connect(ID_BUTTONOK,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&StrandNodeNamesDialog::OnButtonOkClick);
-	Connect(ID_BUTTONCANCEL,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&StrandNodeNamesDialog::OnButtonCancelClick);
-	//*)
-
-    SetEscapeId(ID_BUTTONCANCEL);
-
-    ValidateWindow();
+    StrandsGrid->Bind(wxEVT_GRID_CELL_CHANGED, [this](wxGridEvent&) { ValidateWindow(); });
+    NodesGrid->Bind(wxEVT_GRID_CELL_CHANGED, [this](wxGridEvent&) { ValidateWindow(); });
+    ButtonGenNames->Bind(wxEVT_BUTTON, &StrandNodeNamesDialog::OnButtonGenNamesClick, this);
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        // A name still being typed is not in the grid yet, and may not be valid.
+        StrandsGrid->DisableCellEditControl();
+        NodesGrid->DisableCellEditControl();
+        event.Skip(FindWindow(wxID_OK)->IsEnabled());
+    }, wxID_OK);
 }
 
-StrandNodeNamesDialog::~StrandNodeNamesDialog()
-{
-	//(*Destroy(StrandNodeNamesDialog)
-	//*)
+wxGrid* StrandNodeNamesDialog::CreateNamesGrid() {
+    auto* grid = new wxGrid(this, wxID_ANY);
+    grid->CreateGrid(0, 1);
+    grid->HideColLabels();
+    grid->SetMinSize(FromDIP(wxSize(180, 160)));
+    grid->Bind(wxEVT_SIZE, [grid](wxSizeEvent& event) {
+        grid->SetColSize(0, std::max(grid->FromDIP(60), grid->GetClientSize().x - grid->GetRowLabelSize()));
+        event.Skip();
+    });
+    return grid;
 }
 
-void StrandNodeNamesDialog::Setup(const Model* md, const std::string& nodeNames, const std::string& strandNames)
-{
-    m = md;
-    std::vector<wxString> strands;
-    std::vector<wxString> nodes;
-    wxString tempstr = strandNames;
+void StrandNodeNamesDialog::FillGrid(wxGrid* grid, const std::vector<wxString>& names) {
+    int width = 0;
+    int height = 0;
+    wxFont font = grid->GetLabelFont();
+    grid->GetTextExtent(wxString::Format("%d", (int)names.size()), &width, &height, nullptr, nullptr, &font);
+
+    grid->BeginBatch();
+    grid->SetRowLabelSize(std::max(FromDIP(40), width + FromDIP(16)));
+    grid->AppendRows(names.size());
+    for (int x = 0; x < (int)names.size(); x++) {
+        grid->SetCellValue(x, 0, names[x]);
+    }
+    grid->EndBatch();
+}
+
+static std::vector<wxString> SplitNames(const std::string& names) {
+    std::vector<wxString> res;
+    wxString tempstr = names;
     while (tempstr.size() > 0) {
         wxString t2 = tempstr;
         if (tempstr[0] == ',') {
@@ -121,171 +112,114 @@ void StrandNodeNamesDialog::Setup(const Model* md, const std::string& nodeNames,
         } else {
             tempstr = "";
         }
-        strands.push_back(t2);
+        res.push_back(t2);
     }
+    return res;
+}
+
+void StrandNodeNamesDialog::Setup(const Model* md, const std::string& nodeNames, const std::string& strandNames) {
+    m = md;
+    SetTitle(wxString::Format(_("Strand and Node Names - %s"), md->GetName()));
+
+    std::vector<wxString> strands = SplitNames(strandNames);
     if ((int)strands.size() < md->GetNumStrands()) {
         strands.resize(md->GetNumStrands());
     }
-    StrandsGrid->BeginBatch();
-    StrandsGrid->SetMaxSize(StrandsGrid->GetSize());
-    StrandsGrid->HideColLabels();
-    StrandsGrid->DeleteRows(0, 10);
-    StrandsGrid->AppendRows(strands.size());
-    StrandsGrid->SetRowLabelSize(40);
+    FillGrid(StrandsGrid, strands);
 
-    for (int x = 0; x < (int)strands.size(); x++) {
-        StrandsGrid->SetCellValue(x, 0, strands[x]);
-    }
-    StrandsGrid->EndBatch();
-
-    tempstr=nodeNames;
-    nodes.clear();
-    while (tempstr.size() > 0) {
-        wxString t2 = tempstr;
-        if (tempstr[0] == ',') {
-            t2 = "";
-            tempstr = tempstr(1, tempstr.length());
-        } else if (tempstr.Contains(",")) {
-            t2 = tempstr.SubString(0, tempstr.Find(",") - 1);
-            tempstr = tempstr.SubString(tempstr.Find(",") + 1, tempstr.length());
-        } else {
-            tempstr = "";
-        }
-        nodes.push_back(t2);
-    }
+    std::vector<wxString> nodes = SplitNames(nodeNames);
     // A custom model with unused node numbers has more names than nodes
     if (size_t slots = md->GetNodeNameList().size(); nodes.size() < slots) {
         nodes.resize(slots);
     }
-    NodesGrid->BeginBatch();
-    NodesGrid->SetMaxSize(StrandsGrid->GetSize());
-    NodesGrid->HideColLabels();
-    NodesGrid->DeleteRows(0, 10);
-    NodesGrid->SetRowLabelSize(40);
+    FillGrid(NodesGrid, nodes);
 
-    NodesGrid->AppendRows(nodes.size());
-    for (int x = 0; x < (int)nodes.size(); x++) {
-        NodesGrid->SetCellValue(x, 0, nodes[x]);
-    }
-    NodesGrid->EndBatch();
-
-    if (md->IsDMXModel())
-    {
-        ButtonGenNames->Show();
-    }
-
+    ButtonGenNames->Show(md->IsDMXModel());
     ValidateWindow();
+
+    GetSizer()->SetSizeHints(this);
+    wxSize size = FromDIP(wxSize(560, 520));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CentreOnParent();
+}
+
+static std::string JoinNames(const wxGrid* grid) {
+    std::string names;
+    for (int x = grid->GetNumberRows(); x > 0; x--) {
+        if ("" != grid->GetCellValue(x - 1, 0) || names.size() > 0) {
+            if (names.size() > 0) {
+                names = "," + names;
+            }
+            names = grid->GetCellValue(x - 1, 0) + names;
+        }
+    }
+    return names;
 }
 
 std::string StrandNodeNamesDialog::GetNodeNames() {
-    std::string nodeNames;
-    for (int x = NodesGrid->GetNumberRows(); x > 0; x--) {
-        if ("" != NodesGrid->GetCellValue(x-1,0) || nodeNames.size() > 0) {
-            if (nodeNames.size() > 0) {
-                nodeNames = "," + nodeNames;
-            }
-            nodeNames = NodesGrid->GetCellValue(x-1,0) + nodeNames;
-        }
-    }
-    return nodeNames;
+    return JoinNames(NodesGrid);
 }
 
 std::string StrandNodeNamesDialog::GetStrandNames() {
-    std::string strandNames;
-    for (int x = StrandsGrid->GetNumberRows(); x > 0; x--) {
-        if ("" != StrandsGrid->GetCellValue(x-1,0) || strandNames.size() > 0) {
-            if (strandNames.size() > 0) {
-                strandNames = "," + strandNames;
-            }
-            strandNames = StrandsGrid->GetCellValue(x-1,0) + strandNames;
-        }
-    }
-    return strandNames;
+    return JoinNames(StrandsGrid);
 }
 
-void StrandNodeNamesDialog::ValidateWindow()
-{
-    bool valid = true;
-
-    std::vector<std::string> st;
-
-    for (int i = 0; i < StrandsGrid->GetNumberRows(); i++) {
-        auto const& strandname {StrandsGrid->GetCellValue(i, 0)};
-        if (strandname != Model::SafeModelName(strandname)) {
-            StrandsGrid->SetCellBackgroundColour(i, 0, *wxRED);
-            valid = false;
+wxString StrandNodeNamesDialog::MarkWrongNames(wxGrid* grid, const wxString& what) {
+    const int rows = grid->GetNumberRows();
+    std::vector<bool> wrong(rows);
+    std::map<std::string, int> firstRow;
+    wxString problem;
+    for (int i = 0; i < rows; i++) {
+        const std::string name = grid->GetCellValue(i, 0).ToStdString();
+        if (name.empty()) {
             continue;
         }
-        StrandsGrid->SetCellBackgroundColour(i, 0, wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-        if (!strandname.empty()) {
-            st.push_back(strandname);
-        }
-    }
-    std::sort(begin(st), end(st));
-    if (std::unique(begin(st), end(st)) != end(st))
-    {
-        valid = false;
-    }
-
-    if (valid)
-    {
-        std::vector<std::string> no;
-        for (int i = 0; i < NodesGrid->GetNumberRows(); i++) {
-            auto const& nodename{ NodesGrid->GetCellValue(i, 0) };
-            if (nodename != Model::SafeModelName(nodename)) {
-                NodesGrid->SetCellBackgroundColour(i, 0, *wxRED);
-                valid = false;
-                continue;
+        if (name != Model::SafeModelName(name)) {
+            wrong[i] = true;
+            if (problem.empty()) {
+                problem = name != Trim(name) ? wxString::Format(_("%s %d has a space before or after its name."), what, i + 1)
+                                             : wxString::Format(_("%s %d: a name cannot contain , ~ ! ; < > \" ' & : | / \\ @"), what, i + 1);
             }
-            NodesGrid->SetCellBackgroundColour(i, 0, wxSystemSettings::GetColour(wxSYS_COLOUR_LISTBOX));
-            if (!nodename.empty()) {
-                no.push_back(nodename);
+        } else if (const auto [first, isNew] = firstRow.emplace(name, i); !isNew) {
+            wrong[i] = true;
+            wrong[first->second] = true;
+            if (problem.empty()) {
+                problem = wxString::Format(_("%s %d and %s %d have the same name."), what, first->second + 1, what.Lower(), i + 1);
             }
         }
-
-        std::sort(begin(no), end(no));
-        if (std::unique(begin(no), end(no)) != end(no))
-        {
-            valid = false;
+    }
+    for (int i = 0; i < rows; i++) {
+        const wxColour colour = wrong[i] ? RedOrLightRed() : grid->GetDefaultCellTextColour();
+        if (grid->GetCellTextColour(i, 0) != colour) {
+            grid->SetCellTextColour(i, 0, colour);
         }
     }
-
-    if (valid)
-    {
-        ButtonOk->Enable();
-    }
-    else
-    {
-        ButtonOk->Enable(false);
-    }
-}
-void StrandNodeNamesDialog::OnButtonCancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
+    grid->ForceRefresh();
+    return problem;
 }
 
-void StrandNodeNamesDialog::OnButtonOkClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_OK);
+void StrandNodeNamesDialog::ValidateWindow() {
+    const wxString strandProblem = MarkWrongNames(StrandsGrid, _("Strand"));
+    const wxString nodeProblem = MarkWrongNames(NodesGrid, _("Node"));
+    const wxString problem = strandProblem.empty() ? nodeProblem : strandProblem;
+    _problem->SetLabelText(problem);
+    _problem->SetToolTip(problem);
+    FindWindow(wxID_OK)->Enable(problem.empty());
 }
 
-void StrandNodeNamesDialog::OnStrandsGridCellChanged(wxGridEvent& event)
-{
-    ValidateWindow();
-}
-
-void StrandNodeNamesDialog::OnNodesGridCellChanged(wxGridEvent& event)
-{
-    ValidateWindow();
-}
-
-void StrandNodeNamesDialog::OnButtonGenNamesClick(wxCommandEvent& event)
-{
+void StrandNodeNamesDialog::OnButtonGenNamesClick(wxCommandEvent& event) {
     if (m->IsDMXModel()) {
         DmxModel* dmx = (DmxModel*)m;
-        auto names = dmx->GenerateNodeNames();
-        for (int x = 0; x < (int)names.size(); x++) {
+        std::set<std::string> taken;
+        // A model with fewer channels than before still has the names of the old ones.
+        for (int x = dmx->GetDmxChannelCount(); x < NodesGrid->GetNumberRows(); x++) {
+            taken.insert(Trim(NodesGrid->GetCellValue(x, 0).ToStdString()));
+        }
+        const auto names = dmx->GenerateValidNodeNames(taken);
+        for (int x = 0; x < std::min((int)names.size(), NodesGrid->GetNumberRows()); x++) {
             NodesGrid->SetCellValue(x, 0, names[x]);
         }
+        ValidateWindow();
     }
 }
