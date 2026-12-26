@@ -1,7 +1,7 @@
 /* XPM */
 static const char * Guitar_64_xpm[] = {
 "64 64 314 2",
-"  	c None",
+"  	c #FFFFFF",
 ". 	c #333333",
 "+ 	c #403A33",
 "@ 	c #886635",

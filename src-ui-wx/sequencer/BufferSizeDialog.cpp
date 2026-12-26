@@ -12,6 +12,7 @@
 #include "shared/dialogs/ValueCurveDialog.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
+#include "shared/utils/BitmapCache.h"
 #include <pugixml.hpp>
 #include <string_view>
 #include "xLightsMain.h"
@@ -62,9 +63,8 @@ BEGIN_EVENT_TABLE(BufferSizeDialog,wxDialog)
 	//*)
 END_EVENT_TABLE()
 
-static const wxBitmapBundle& GetValueCurveNotSelectedBitmap() {
-    static wxBitmapBundle bundle = wxArtProvider::GetBitmapBundle("xlART_valuecurve_notselected", wxART_BUTTON);
-    return bundle;
+static wxBitmapBundle GetValueCurveNotSelectedBitmap() {
+    return BitmapCache::GetPanelIcon("xlART_valuecurve_notselected");
 }
 
 

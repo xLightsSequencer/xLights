@@ -10,6 +10,9 @@
 #include "discovery/Discovery.h"
 #include "outputs/ControllerEthernet.h"
 #include "outputs/OutputManager.h"
+#include "utils/ip_utils.h"
+
+#include "../support/FakeHttpServer.h"
 
 namespace {
 
@@ -266,3 +269,33 @@ TEST_CASE("Discovery keeps separate devices that report no usable id", "[discove
     d.MergeDeviceAddresses([](const DiscoveredData&) { return false; });
     CHECK(d.GetResults().size() == 4);
 }
+
+TEST_CASE("Discovery prefers a direct address over a proxied one", "[discovery]") {
+    OutputManager om;
+    Discovery d(&om);
+    // TEST-NET-3 and -2: neither is on a local network
+    Discover(d, om, "Tree", "203.0.113.9", "M1-0000abcd1234")->SetProxy("198.51.100.1");
+    Discover(d, om, "Tree", "198.51.100.9", "M1-0000abcd1234");
+
+    d.MergeDeviceAddresses(Reachable);
+    CHECK(ResultIPs(d) == IPs{ "198.51.100.9" });
+}
+
+#ifndef _WIN32
+TEST_CASE("Discovery checks a proxied device through its proxy", "[discovery]") {
+    FakeHttpServer proxy([](const FakeRequest&) { return FakeResponse{ 200, "ok" }; });
+    REQUIRE(proxy.ok());
+    const std::string address = proxy.Address();
+    ip_utils::SetWebPort("127.0.0.1", (int)std::strtol(address.substr(address.rfind(':') + 1).c_str(), nullptr, 10));
+
+    OutputManager om;
+    Discovery d(&om);
+    Discover(d, om, "Tree", "203.0.113.9", "M1-0000abcd1234")->SetProxy("127.0.0.1");
+    Discover(d, om, "Tree", "203.0.113.10", "M1-0000abcd1234")->SetProxy("127.0.0.1");
+    d.MergeDeviceAddresses();
+    ip_utils::SetWebPort("127.0.0.1", 80);
+
+    CHECK(ResultIPs(d) == IPs{ "203.0.113.9" });
+    CHECK(proxy.Count("/proxy/203.0.113.9/") == 1);
+}
+#endif

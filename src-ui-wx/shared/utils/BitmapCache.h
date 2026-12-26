@@ -16,6 +16,9 @@
 class BitmapCache {
 public:
     static void SetupArtProvider();
+    // The picture of a panel button for the light or dark mode in use now. A button
+    // that stays open must ask again on wxEVT_SYS_COLOUR_CHANGED.
+    static wxBitmapBundle GetPanelIcon(const wxString& id);
     
     static wxBitmapBundle GetPapgayoIcon();
     static wxBitmapBundle GetPapgayoXIcon();

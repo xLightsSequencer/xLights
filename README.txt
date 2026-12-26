@@ -93,6 +93,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
                                  model or controller, was replaced by the first one in the list without a word
     -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (dkulp)                 Start channel dialog - an old start channel without a prefix (model:channel, output:channel)
+                                 became a plain channel number when the model was gone or it named an output
+    -bug (dkulp)                 iPad - Start channel - an old start channel without a prefix opened as channel 1
+    -bug (dkulp)                 Start channel and model chain dialogs could choose the wrong model when two names differ only
+                                 in upper and lower case
+    -bug (dkulp)                 DMX skull - changing the 16-bit option did not reach its servos until the show was reloaded
+    -bug (dkulp)                 DMX skull - an 8-bit skull with the default limits had servos with no range to move in
+    -bug (dkulp)                 Import models and groups - Select Siblings skipped groups inside a group
+    -bug (dkulp)                 Position zones - export and import could not tell zones with the same label and channel apart
     -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
                                  the next node, and repeated names were not numbered
     -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
@@ -214,6 +223,21 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
+    -bug (ryanbuzzanca)          Windows: icons and small buttons in the Sequencer's settings panels are no longer cut off
+                                 or left at the old size when the screen scaling is above 100% or changes
+    -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
+                                 Block and Sphere model icons, are readable and have no white box
+    -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
+    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
+    -bug (ryanbuzzanca)          macOS: narrow Layer Blending and Layer Settings panels no longer cut off buttons or
+                                 need a horizontal scroll bar
+    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller columns follow the screen
+                                 scaling, also after moving xLights to another screen
+    -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
+                                 off at the right
+    -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
+    -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
+                                 folder and the Save button are readable in light and dark mode
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
@@ -249,6 +273,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  IP address, such as an FPP also reachable over Tailscale
     -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
                                  device id, and prefers the address on the local network over a VPN address
+    -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
+                                 through an FPP proxy
+    -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -bug (ryanbuzzanca)          Saving could replace a good FSEQ file with black or unfinished frames, after the FSEQ could only
                                  be read in part, the sequence length, timing or channels changed, or a render was stopped. The
                                  file is now left alone until the sequence is rendered again

@@ -73,8 +73,10 @@ void ModelChainDialog::Set(Model* m, const ModelManager& models) {
     }
 
     ModelChoice->Append(list);
-    ModelChoice->SetSelection(0);
-    if (!ModelChoice->SetStringSelection(chain) && !chain.empty() && chain != "Beginning") {
+    // SetStringSelection would ignore case, but names that differ only in case are different models.
+    const int chosen = ModelChoice->FindString(chain, true);
+    ModelChoice->SetSelection(chosen == wxNOT_FOUND ? 0 : chosen);
+    if (chosen == wxNOT_FOUND && !chain.empty() && chain != "Beginning") {
         _problem->SetLabelText(wxString::Format(_("%s can no longer be chosen. With OK, this model becomes the first on the port."), chain));
         _problem->Wrap(FromDIP(360));
         _problem->Show();
