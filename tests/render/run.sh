@@ -99,7 +99,7 @@ export XL_SERIAL=1 XL_NO_GPU_COMPUTE=1 XL_NO_METAL_FX=ALL XL_HEADLESS_NO_GL=1
 
 render() { # outdir
     local files=()
-    while IFS= read -r f; do files+=("$f"); done < <(ls "$STAGE"/*.xsq | grep -F -- "$FILTER" | sort)
+    while IFS= read -r f; do files+=("$f"); done < <(ls "$STAGE"/*.xsq | grep -F -- "$FILTER" | LC_ALL=C sort)
     [ ${#files[@]} -gt 0 ] || { echo "no sequences match '$FILTER'" >&2; return 2; }
     "$BIN" --headless -s "$STAGE" --outputdir "$1" "${files[@]}" >"$1/render.log" 2>&1 || {
         echo "render failed (see $1/render.log)" >&2; return 1; }
@@ -110,8 +110,9 @@ render() { # outdir
     return $n
 }
 hashes() { # outdir -> sorted hash report on stdout
+    # The report is diffed against the manifest, so its order must not depend on the locale.
     local files=()
-    while IFS= read -r f; do files+=("$f"); done < <(ls "$1"/*.fseq | sort)
+    while IFS= read -r f; do files+=("$f"); done < <(ls "$1"/*.fseq | LC_ALL=C sort)
     # The app can print stray text to stdout without a newline (e.g. a device-detection message on a headless
     # builder), which glues itself onto the next line. Re-anchor each sequence line on the file name it must start with.
     local names=""; for f in "${files[@]}"; do names="$names $(basename "$f")"; done
