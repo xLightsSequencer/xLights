@@ -50,6 +50,7 @@ class MainSequencer: public wxPanel
         void SetTimingRowsFolded(bool folded);
         void ScrollTimingRows(int by);
         void ShowTimingTrack(const Element* element);
+        void RefreshTimingFoldBar();
         bool UpdateTimeDisplay(int time_ms, const std::vector<float> &fps, bool render = true);
         void UpdateSelectedDisplay(int selected);
         bool GetSelectedEffectsData(wxString& copy_data, bool includeElementInfo = false, bool forPreset = false, bool relativeMode = false);

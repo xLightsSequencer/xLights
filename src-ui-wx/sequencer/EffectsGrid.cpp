@@ -901,11 +901,6 @@ void EffectsGrid::FindNext() {
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetAllRowInformation(mSearchRow);
-    if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Find is only supported on timing tracks.", "Find", wxOK | wxICON_INFORMATION);
-        return;
-    }
-
     EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(ri);
     if (effectLayer == nullptr) {
         wxMessageBox("No effect layer found.", "Find", wxOK | wxICON_INFORMATION);
@@ -939,11 +934,6 @@ void EffectsGrid::FindPrevious() {
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetAllRowInformation(mSearchRow);
-    if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Find is only supported on timing tracks.", "Find", wxOK | wxICON_INFORMATION);
-        return;
-    }
-
     EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(ri);
     if (effectLayer == nullptr) {
         wxMessageBox("No effect layer found.", "Find", wxOK | wxICON_INFORMATION);
@@ -977,11 +967,6 @@ void EffectsGrid::Replace() {
     }
 
     Row_Information_Struct* ri = mSequenceElements->GetAllRowInformation(mSearchRow);
-    if (ri->element->GetType() != ElementType::ELEMENT_TYPE_TIMING) {
-        wxMessageBox("Replace All is only supported on timing tracks.", "Replace All", wxOK | wxICON_INFORMATION);
-        return;
-    }
-
     EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(ri);
     if (effectLayer == nullptr) {
         wxMessageBox("No effect layer found.", "Replace All", wxOK | wxICON_INFORMATION);
@@ -2588,7 +2573,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                     mDragAddToSelection = true;
                     mAdditiveDragBaseSelection.clear();
                     for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-                        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+                        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
                         if (el == nullptr) continue;
                         for (int i = 0; i < el->GetEffectCount(); i++) {
                             Effect* e = el->GetEffect(i);
@@ -2633,7 +2618,7 @@ bool EffectsGrid::AreAllSelectedEffectsOnTheSameElement() const {
     Element* selected = nullptr;
 
     for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
         if (el->GetSelectedEffectCount() > 0) {
             if (selected == nullptr) {
                 selected = el->GetParentElement();
@@ -2654,7 +2639,7 @@ int EffectsGrid::GetSelectedEffectCount(const std::string& effectName) const {
         return 0;
     }
     for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
         count += el->GetSelectedEffectCount(effectName);
     }
 
@@ -4896,9 +4881,12 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
         const bool isMark = row < mSequenceElements->GetNumberOfTimingRows();
         const int notShown = mSequenceElements->GetTotalNumberOfTimingRows() - mSequenceElements->GetNumberOfTimingRows();
         row = (isMark ? mSequenceElements->GetFullTimingRow(row) : row + notShown) + 1;
-        const int end = isMark ? mSequenceElements->GetTotalNumberOfTimingRows() : mSequenceElements->GetAllRowInformationSize();
+        int end = isMark ? mSequenceElements->GetTotalNumberOfTimingRows() : mSequenceElements->GetAllRowInformationSize();
+        if (isMark && mSequenceElements->GetTimingRowsFolded()) {
+            end = mSequenceElements->GetFullTimingRow(mSequenceElements->GetNumberOfTimingRows() - 1) + 1; // no other track can be shown
+        }
         while (row < end) {
-            EffectLayer* new_el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* new_el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (new_el != nullptr) {
                 if (new_el->GetRangeIsClearMS(mSelectedEffect->GetStartTimeMS(), mSelectedEffect->GetEndTimeMS())) {
                     mSequenceElements->get_undo_mgr().CreateUndoStep();
@@ -5273,7 +5261,7 @@ std::list<Effect*> EffectsGrid::GetSelectedEffects() const {
     std::list<Effect*> res;
 
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
 
         for (int x = 0; x < el->GetEffectCount(); x++) {
             Effect* ef = el->GetEffect(x);
@@ -5588,7 +5576,7 @@ void EffectsGrid::DeleteSelectedEffects() {
     mSequenceElements->get_undo_mgr().CreateUndoStep();
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
         Element* element = mSequenceElements->GetAllRowInformation(i)->element;
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
         int start = 99999999;
         int end = -1;
         for (int x = 0; x < el->GetEffectCount(); x++) {
@@ -5765,7 +5753,7 @@ void EffectsGrid::CloseGap() {
     std::vector<std::tuple<Effect*, int, int>> selectedEffects;
 
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
-        auto* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        auto* el = mSequenceElements->GetAllRowsEffectLayer(i);
         for (auto* ef : el->GetEffects()) {
             if (ef->GetSelected() != EFFECT_NOT_SELECTED) {
                 auto const st = ef->GetStartTimeMS();
@@ -5887,7 +5875,7 @@ void EffectsGrid::AlignSelectedEffectsToTimingMark() {
     };
     mSequenceElements->get_undo_mgr().CreateUndoStep();
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
-        auto* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        auto* el = mSequenceElements->GetAllRowsEffectLayer(i);
         for (int k = 0; k < 20; k++) {//crappy recursion
             bool moved{ false };
             for (auto* ef : el->GetEffects()) {
@@ -5961,7 +5949,7 @@ bool EffectsGrid::PapagayoEffectsSelected() const {
 
 bool EffectsGrid::AtLeastOneEffectSelected() const {
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
         if (el->GetSelectedEffectCount() > 0) {
             return true;
         }
@@ -5972,7 +5960,7 @@ bool EffectsGrid::AtLeastOneEffectSelected() const {
 std::set<EffectLayer*> EffectsGrid::GetLayersWithSelectedEffects() const {
     std::set<EffectLayer*> layers;
     for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(i));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
         if (el && (el->GetSelectedEffectCount() > 0)) {
             layers.insert(el);
         }
@@ -6554,7 +6542,7 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
     int timestopaste = 1;
 
     if (number_of_timings > 0 && number_of_effects > 0) {
-        if (number_of_original_timing_rows != (xlights->IsACActive() ? number_of_timing_rows : all_timing_rows)) {
+        if (number_of_original_timing_rows != all_timing_rows) {
             DisplayWarning("Number of timing rows does not match how many existed when copied.");
             return res;
         }
@@ -6651,9 +6639,7 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
                     DisplayWarning("Not enough timing rows to paste timing effects starting on this row.");
                     return res;
                 }
-                if (!xlights->IsACActive()) {
-                    drop_row_offset += full_drop_row - mDropRow;
-                }
+                drop_row_offset += full_drop_row - mDropRow;
             } else if (number_of_timings == 0 && number_of_effects > 0) // if only model effects make sure target row isn't in timing tracks
             {
                 if (mDropRow < number_of_timing_rows || (ac_range && range_top < number_of_timing_rows)) {
@@ -6949,16 +6935,14 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
                     int eff_row = wxAtoi(efdata[5]);
                     drop_row = eff_row + drop_row_offset + rpts;
                     Row_Information_Struct* row_info = nullptr;
-                    if (is_timing_effect && !xlights->IsACActive()) {
+                    if (is_timing_effect) {
                         if (drop_row >= 0 && drop_row < all_timing_rows) {
                             row_info = mSequenceElements->GetAllRowInformation(drop_row);
                         }
                     } else {
-                        if (!is_timing_effect) {
-                            drop_row += mSequenceElements->GetFirstVisibleModelRow();
-                            if (number_of_timings > 0 && !xlights->IsACActive()) {
-                                drop_row -= all_timing_rows - number_of_timing_rows;
-                            }
+                        drop_row += mSequenceElements->GetFirstVisibleModelRow();
+                        if (number_of_timings > 0) {
+                            drop_row -= all_timing_rows - number_of_timing_rows;
                         }
                         row_info = mSequenceElements->GetRowInformationFromRow(drop_row);
                     }
@@ -7382,7 +7366,7 @@ void EffectsGrid::ButtUpStretchMultipleEffects(bool right) {
     ((MainSequencer*)mParent)->TagAllSelectedEffects();
 
     for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
         el->ButtUpStretchAllSelectedEffects(right, mTimeline->GetTimeLength(), mSequenceElements->get_undo_mgr());
     }
     mCellRangeSelected = false;
@@ -8524,7 +8508,14 @@ void EffectsGrid::DrawHiddenTimingLines() {
     for (int row = 0; row < mSequenceElements->GetTotalNumberOfTimingRows(); row++) {
         const Row_Information_Struct* ri = mSequenceElements->GetAllRowInformation(row);
         auto* element = dynamic_cast<TimingElement*>(ri->element);
-        if (element == nullptr || !element->GetActive() || ri->layerIndex != 0 || GetLayerRow(element->GetEffectLayer(0)) >= 0) {
+        if (element == nullptr || !element->GetActive() || ri->layerIndex != 0) {
+            continue;
+        }
+        bool shown = false;
+        for (int i = 0; i < mSequenceElements->GetNumberOfTimingRows() && !shown; i++) {
+            shown = mSequenceElements->GetFullTimingRow(i) == row;
+        }
+        if (shown) {
             continue;
         }
         xlColor c(xlights->color_mgr.GetTimingColor(ri->colorIndex));
@@ -9023,15 +9014,15 @@ void EffectsGrid::GetRangeOfMovementForSelectedEffects(int& toLeft, int& toRight
     toLeft = NO_MAX;
     toRight = NO_MAX;
 
-    for (int row = 0; row < (int)mSequenceElements->GetVisibleRowInformationSize(); row++) {
+    for (int row = mSequenceElements->GetNumberOfTimingRows(); row < (int)mSequenceElements->GetVisibleRowInformationSize(); row++) {
         EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(row);
         el->GetMaximumRangeOfMovementForSelectedEffects(left, right);
         toLeft = toLeft < left ? toLeft : left;
         toRight = toRight < right ? toRight : right;
     }
-    // Marks in timing rows that are not shown move along
+    // Every timing row, also those that are scrolled or folded away
     for (int row = 0; row < mSequenceElements->GetTotalNumberOfTimingRows(); row++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
         el->GetMaximumRangeOfMovementForSelectedEffects(left, right);
         toLeft = std::min(toLeft, left);
         toRight = std::min(toRight, right);
@@ -9046,7 +9037,7 @@ void EffectsGrid::MoveAllSelectedEffects(int deltaMS, bool offset) const {
 
     if (!offset) {
         for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (el == nullptr)
                 spdlog::critical("MoveAllSelectedEffect EffectLayer A was NULL ... this is going to crash.");
             el->MoveAllSelectedEffects(deltaMS, mSequenceElements->get_undo_mgr());
@@ -9055,7 +9046,7 @@ void EffectsGrid::MoveAllSelectedEffects(int deltaMS, bool offset) const {
         int start_row = -1;
         int end_row = -1;
         for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (el == nullptr)
                 spdlog::critical("MoveAllSelectedEffect EffectLayer B was NULL ... this is going to crash.");
             if (el->GetSelectedEffectCount() > 0) {
@@ -9072,7 +9063,7 @@ void EffectsGrid::MoveAllSelectedEffects(int deltaMS, bool offset) const {
         }
         delta_step = mTimeline->RoundToMultipleOfPeriod(delta_step, mSequenceElements->GetFrequency());
         for (int row = start_row; row <= end_row; row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (el != nullptr) {
                 if (mResizingMode == EFFECT_RESIZE_RIGHT || mResizingMode == EFFECT_RESIZE_MOVE) {
                     el->MoveAllSelectedEffects(delta_step * (row - start_row), mSequenceElements->get_undo_mgr());
@@ -9530,14 +9521,14 @@ void EffectsGrid::StretchAllSelectedEffects(int deltaMS, bool offset) const {
 
     if (!offset) {
         for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             el->StretchAllSelectedEffects(deltaMS, mSequenceElements->get_undo_mgr());
         }
     } else {
         int start_row = -1;
         int end_row = -1;
         for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (el->GetSelectedEffectCount() > 0) {
                 if (start_row == -1) {
                     start_row = row;
@@ -9549,7 +9540,7 @@ void EffectsGrid::StretchAllSelectedEffects(int deltaMS, bool offset) const {
         int delta_step = deltaMS / (end_row - start_row);
         delta_step = mTimeline->RoundToMultipleOfPeriod(delta_step, mSequenceElements->GetFrequency());
         for (int row = start_row; row <= end_row; row++) {
-            EffectLayer* el = mSequenceElements->GetEffectLayer(mSequenceElements->GetAllRowInformation(row));
+            EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
             if (mResizingMode == EFFECT_RESIZE_RIGHT || mResizingMode == EFFECT_RESIZE_MOVE) {
                 el->StretchAllSelectedEffects(delta_step * (row - start_row), mSequenceElements->get_undo_mgr());
             } else {
