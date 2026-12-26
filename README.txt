@@ -176,6 +176,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  added without a message when no words were found
     -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
+    -enh (ryanbuzzanca)          Render All, Render on Save and batch render start sooner on large sequences, most of all
+                                 on a Mac when the sequence is over half of its memory
+    -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
+                                 overwriting it with a partial one
 
 2026.24  December 24, 2026
 

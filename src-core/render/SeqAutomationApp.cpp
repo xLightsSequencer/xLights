@@ -96,7 +96,7 @@ SeqAutomationResult CmdRenderAll(ISeqAutomationHost& host, const nlohmann::json&
     if (!finished) {
         b["msg"] = "Rendering started; poll getRenderStatus until it reports the render is done.";
     } else if (AddRenderCompleteness(host, b)) {
-        b["msg"] = "The render is incomplete: some models may be dark (skippedRows, when known). Render again.";
+        b["msg"] = "The render is incomplete: some models may be dark or out of date (skippedRows, when known). Render again.";
     } else {
         b["msg"] = "Rendered.";
     }
