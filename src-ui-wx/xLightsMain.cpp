@@ -21,6 +21,7 @@
 #include <wx/debugrpt.h>
 #include <wx/dir.h>
 #include <wx/grid.h>
+#include <wx/hyperlink.h>
 #include <wx/mimetype.h>
 #include <wx/msgdlg.h>
 #include <wx/numdlg.h>
