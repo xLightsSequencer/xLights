@@ -181,12 +181,14 @@ struct TestHost : ISeqAutomationHost {
     bool LastFullRenderIncomplete() const override { return lastRenderIncomplete; }
     bool IsCheckOptionDisabled(const std::string& option) const override { return checksOff.count(option) > 0; }
     std::vector<bool> lights;
+    std::string saveLeftOut;
     bool SaveSequence(const std::string& path, std::string& why) override {
         if (!saveRefusal.empty()) {
             why = saveRefusal;
             return false;
         }
         sequenceSaves.push_back(path);
+        why = saveLeftOut;
         return true;
     }
     bool RenderAll(bool highDefinition, bool& finished, std::string&) override {

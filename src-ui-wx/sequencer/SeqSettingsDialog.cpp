@@ -1577,14 +1577,24 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        if( full_name.GetExt() != "iseq" )
+        if (!conv_params.load_problem.empty())
         {
-            FileConverter::WriteFalconPiFile(conv_params);
+            // No iseq was made, and every render would look for it.
+            TreeCtrl_Data_Layers->Delete(branch1);
+            data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
+            conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem));
         }
-        TreeCtrl_Data_Layers->SetItemText(branch_data, "Data: " + data_file.GetFullPath());
-        TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));
-        UpdateDataLayer();
-        return_val = true;
+        else
+        {
+            if( full_name.GetExt() != "iseq" )
+            {
+                FileConverter::WriteFalconPiFile(conv_params);
+            }
+            TreeCtrl_Data_Layers->SetItemText(branch_data, "Data: " + data_file.GetFullPath());
+            TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));
+            UpdateDataLayer();
+            return_val = true;
+        }
     }
 
     ImportDialog->Destroy();
@@ -1646,7 +1656,11 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    if( full_name.GetExt() != "iseq" )
+    if (!conv_params.load_problem.empty())
+    {
+        conv_params.PlayerError(wxString::FromUTF8(conv_params.load_problem));
+    }
+    else if( full_name.GetExt() != "iseq" )
     {
         FileConverter::WriteFalconPiFile( conv_params );
     }

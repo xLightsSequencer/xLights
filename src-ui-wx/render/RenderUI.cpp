@@ -493,6 +493,45 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
 }
 
 // ---------------------------------------------------------------------------
+// Free disk space — very large sequences are rendered into temporary files
+// ---------------------------------------------------------------------------
+
+std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storage)
+{
+    return "Not enough free disk space to render. " + storage.Text() + " Free up space, then render again.";
+}
+
+bool xLightsFrame::IsCanvasMode() const
+{
+    return CurrentSeqXmlFile != nullptr && CurrentSeqXmlFile->IsCanvasMode();
+}
+
+std::string xLightsFrame::RenderProblem()
+{
+    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
+    if (!storage.Enough() && _framesIncomplete) {
+        _keepSavedRender = true;
+    }
+    if (!_fseqLoadProblem.empty() && IsCanvasMode()) {
+        // Effects over black would be saved over the only copy of what is under them.
+        return std::string("This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. ") +
+               (_fseqLoadNeedsSpace ? "Free up disk space" : "Restore that file, or delete it to render without it") +
+               ", then open the sequence again.";
+    }
+    return storage.Enough() ? std::string() : StorageProblemText(storage);
+}
+
+std::string xLightsFrame::FramesProblem() const
+{
+    if (!_keepSavedRender) {
+        return "";
+    }
+    return std::string("The frames are not complete, because ") +
+           (_fseqLoadProblem.empty() ? "there was not enough free disk space to render them." : "the saved FSEQ file could not be loaded.") +
+           (IsCanvasMode() && !_fseqLoadProblem.empty() ? "" : " Render All first.");
+}
+
+// ---------------------------------------------------------------------------
 // RenderTimeSlice — renders a time range with full UI state management
 // ---------------------------------------------------------------------------
 
@@ -519,6 +558,10 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     int endframe = endms / _seqData.FrameTime() + 1;
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
+
+    if (!_renderEngine->HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
+        return;
+    }
 
     EnableSequenceControls(false);
     mRendering = true;
@@ -584,6 +627,12 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         return false;
     };
 
+    if (!doRender) {
+        if (const std::string problem = FramesProblem(); !problem.empty()) {
+            return fail("Not exported. " + problem);
+        }
+    }
+
     if (endFrame == 0)
         endFrame = _seqData.NumFrames();
 
@@ -618,7 +667,10 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     wxYield();
 
     if (doRender) {
-        RenderAll();
+        std::string problem;
+        if (!RenderAll(&problem)) {
+            return fail("Not exported. " + problem);
+        }
         while (mRendering) {
             wxYield();
         }

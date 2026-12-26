@@ -237,6 +237,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
     -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
     -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
+    -bug (ryanbuzzanca)          macOS: rendering or opening a very large sequence with too little free disk space could freeze
+                                 and restart the Mac. xLights now says how much space it needs instead
+    -bug (dkulp)                 macOS: an FSEQ file bigger than the memory was reported as corrupt and not loaded
+    -bug (dkulp)                 A save no longer replaces an FSEQ file that could not be loaded with a black one
+    -bug (dkulp)                 Command line batch render (-r) ends with exit code 1 when a sequence could not be opened
+                                 or rendered
+    -change (dkulp)              Automation: saveSequence with Render on Save on answers once the FSEQ file is written, and
+                                 says so when it wasn't
     -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
                                  IP address, such as an FPP also reachable over Tailscale
     -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
