@@ -4908,8 +4908,13 @@ static void CreateController(Discovery &discovery, DiscoveredData *inst) {
         if (inst->controller->GetProtocol() != OUTPUT_DDP) {
             inst->controller->SetProtocol(OUTPUT_DDP);
         }
+        std::string Model = inst->typeId == 0xC2 ? "ESPixelStickV3" : "ESPixelStickV4";
+        inst->SetVendor("ForkInEye");
+        inst->SetModel(Model);
+        inst->SetVariant(inst->platformModel);
+
         inst->controller->SetVendor("ForkInEye");
-        inst->controller->SetModel(inst->typeId == 0xC2 ? "ESPixelStickV3" : "ESPixelStickV4");
+        inst->controller->SetModel(Model);
         inst->controller->SetVariant(inst->platformModel);
 
         dynamic_cast<DDPOutput*>(inst->controller->GetOutputs().front())->SetKeepChannelNumber(false);
