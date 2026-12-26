@@ -20123,6 +20123,7 @@ public:
 
     discovery.Discover();
     FPP::FinishControllerSeeding(discovery, seedAddresses);
+    discovery.MergeDeviceAddresses();
 
     // Walk each result. Auto-add when there's no conflict;
     // otherwise capture the conflict for the SwiftUI side to
@@ -20218,7 +20219,7 @@ public:
         }
 
         // No conflict — hold it until the user confirms the add.
-        // A device answering on several IPs (e.g. wifi + ethernet) is one controller.
+        // A device without an id answering on several IPs (e.g. wifi + ethernet) is one controller.
         bool sameNamePending = std::any_of(_pendingDiscoveredControllers.begin(), _pendingDiscoveredControllers.end(),
                                            [eth](const auto& p) {
                                                return p->GetName() == eth->GetName() && p->GetProtocol() == eth->GetProtocol();
@@ -20231,6 +20232,8 @@ public:
                 eth->SetVendor("FPP");
             }
         }
+        // MatchConfiguredController did not record it if the layout is locked
+        eth->SetUUID(Discovery::UsableUUID(d->uuid));
         [pendingNames addObject:[NSString stringWithFormat:@"%s (%s)", eth->GetName().c_str(), eth->GetIP().c_str()]];
         _pendingDiscoveredControllers.emplace_back(eth);
         d->controller = nullptr;

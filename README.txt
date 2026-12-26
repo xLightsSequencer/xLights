@@ -214,6 +214,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
     -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
     -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
+    -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
+                                 IP address, such as an FPP also reachable over Tailscale
+    -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
+                                 device id, and prefers the address on the local network over a VPN address
 
 2026.24  December 24, 2026
 
