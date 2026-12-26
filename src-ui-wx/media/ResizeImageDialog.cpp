@@ -24,13 +24,14 @@
 static constexpr int METHOD_CROP_OR_BORDER = 4;
 static constexpr int MAX_PIXELS = 10000;
 
-ResizeImageDialog::ResizeImageDialog(wxWindow* parent) :
-    wxDialog(parent, wxID_ANY, _("Resize Image"))
+ResizeImageDialog::ResizeImageDialog(wxWindow* parent, const wxSize& original) :
+    wxDialog(parent, wxID_ANY, _("Resize Image")),
+    _original(original)
 {
     auto* page = new wxPanel(this);
-    StaticText_CurrentSize = new wxStaticText(page, wxID_ANY, wxEmptyString);
-    WidthSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, 1);
-    HeightSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, 1);
+    StaticText_CurrentSize = new wxStaticText(page, wxID_ANY, wxString::Format(_("%d x %d pixels"), _original.x, _original.y));
+    WidthSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, std::clamp(_original.x, 1, MAX_PIXELS));
+    HeightSpinCtrl = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, std::clamp(_original.y, 1, MAX_PIXELS));
     for (auto* spin : { WidthSpinCtrl, HeightSpinCtrl }) {
         spin->SetMinSize(spin->GetBestSize()); // it follows the limits, which change
     }
@@ -95,8 +96,6 @@ ResizeImageDialog::~ResizeImageDialog()
 void ResizeImageDialog::OnInit(wxInitDialogEvent& event)
 {
     event.Skip();
-    _original = wxSize(WidthSpinCtrl->GetValue(), HeightSpinCtrl->GetValue());
-    StaticText_CurrentSize->SetLabel(wxString::Format(_("%d x %d pixels"), _original.x, _original.y));
     OnMethodChanged();
     Fit();
     CenterOnParent();

@@ -113,7 +113,7 @@
             "controlType": "custom",
             "default": 127876,
             "min": 32,
-            "max": 917631,
+            "max": 1114111,
             "description": "Unicode code point of the emoji or character to display when Object to Draw is set to Emoji.",
             "serializedSettings": [
                 {
@@ -122,7 +122,7 @@
                     "type": "int",
                     "control": "spin",
                     "min": 32,
-                    "max": 917631,
+                    "max": 1114111,
                     "default": 127876,
                     "description": "Unicode code point drawn when E_CHOICE_Shape_ObjectToDraw is Emoji (127876 = Christmas tree)."
                 }

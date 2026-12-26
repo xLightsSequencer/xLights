@@ -1939,12 +1939,31 @@ void VideoMediaCacheEntry::GeneratePreview(int maxWidth, int maxHeight) {
 
     // Store results under lock
     std::scoped_lock lock(_cacheMutex);
-    if (_previewFrames.empty()) {
+    if (!frames.empty()) {
         _previewFrames = std::move(frames);
         _previewFrameTimes = std::move(frameTimes);
         _previewWidth = maxWidth;
         _previewHeight = maxHeight;
     }
+}
+
+std::pair<int, int> VideoMediaCacheEntry::GetNativeSize() {
+    std::string path;
+    {
+        std::scoped_lock lock(_cacheMutex);
+        if (_nativeSize) return *_nativeSize;
+        path = _resolvedPath;
+    }
+    std::pair<int, int> size(0, 0);
+    if (!path.empty() && FileExists(path)) {
+        VideoReader reader(path, 0, 0, true, true);
+        if (reader.IsValid()) {
+            size = { reader.GetWidth(), reader.GetHeight() };
+        }
+    }
+    std::scoped_lock lock(_cacheMutex);
+    _nativeSize = size;
+    return size;
 }
 
 bool VideoMediaCacheEntry::LoadFromXml(const pugi::xml_node& node) {

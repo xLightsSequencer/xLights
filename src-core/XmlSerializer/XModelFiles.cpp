@@ -68,20 +68,9 @@ bool IsContainedRelative(const std::string& p) {
     return true;
 }
 
-std::string Sanitize(const std::string& name) {
-    std::string out;
-    for (unsigned char c : name) {
-        out += (std::isalnum(c) || c == ' ' || c == '-' || c == '_' || c == '.') ? (char)c : '_';
-    }
-    out = Trim(out);
-    while (!out.empty() && out.front() == '.') out.erase(out.begin());
-    while (!out.empty() && out.back() == '.') out.pop_back();
-    return out.empty() ? "model" : out;
-}
-
 } // namespace
 
-Packer::Packer(const std::string& prop) : _dir(std::string(Folder) + "/" + Sanitize(prop)) {}
+Packer::Packer(const std::string& prop) : _dir(std::string(Folder) + "/" + FileUtils::SanitizeFolderName(prop)) {}
 
 std::string Packer::UniquePath(const std::string& dir, const std::string& name) {
     const fs::path n(name);
