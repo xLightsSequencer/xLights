@@ -147,7 +147,7 @@ void HousePreviewPanel::OnRewindButtonClick(wxCommandEvent& event)
     StaticText_Time->SetLabel(FORMATTIME(0));
     SliderPosition->SetValue(0);
     _xLights->GetMainSequencer()->PanelTimeLine->ResetMarkers(0);
-    _xLights->GetMainSequencer()->PanelWaveForm->Refresh(false); // the event below does nothing while an effect is paused
+    _xLights->GetMainSequencer()->PanelWaveForm->Refresh(false); // the event below does not paint it while an effect is played or paused
     wxCommandEvent playEvent(EVT_SEQUENCE_FIRST_FRAME);
     wxPostEvent(_xLights, playEvent);
 }
