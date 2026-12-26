@@ -159,7 +159,8 @@ public:
     void OnViewSelect(wxCommandEvent& event);
     void OnListCtrlItemCheck(wxCommandEvent& event);
     void UpdateModelsForSelectedView();
-    // Like Initialize, but fills the lists again only if something in them changed
+    // Like Initialize, but fills the lists again only if something in them changed and leaves the refresh of the
+    // sequencer rows to the caller
     void RowsChanged();
     void RemoveModelFromLists(const std::string& modelName);
     void DoMakeMaster();

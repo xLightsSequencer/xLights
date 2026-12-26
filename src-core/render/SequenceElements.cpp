@@ -1568,6 +1568,14 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
                     ModelElement* melem = dynamic_cast<ModelElement*>(elements[x]);
                     if (subModel != "") {
                         SubModelElement* selem = melem->GetSubModel(subModel);
+                        if (selem == nullptr) {
+                            // The submodel may be new in the layout, and the rows of its model come later
+                            Model* mcls = elem->GetSequenceElements()->GetRenderContext()->GetModel(modelName);
+                            if (mcls != nullptr) {
+                                melem->Init(*mcls);
+                                selem = melem->GetSubModel(subModel);
+                            }
+                        }
                         addSubModelElement(selem, mRowInformation, rowIndex, elements, nestDepth);
                     }
                     else {

@@ -7,6 +7,7 @@
 
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "models/SubModel.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
@@ -223,6 +224,29 @@ TEST_CASE("A group shown with strands lists its members nested", "[seq2][rows]")
     f.mat->GetSubModel("Sub")->AddEffectLayer();
     f.se.PopulateRowInformation();
     CHECK(f.Names().size() == n.size());
+}
+
+TEST_CASE("A group lists a new submodel of a model below it at once", "[seq2][rows]") {
+    RowFixture f;
+    f.Add("<model name=\"Prop\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StringType=\"RGB Nodes\" StartChannel=\"200\"/>");
+    f.Add("<modelGroup name=\"Above\" models=\"Prop/New\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* above = dynamic_cast<ModelElement*>(f.se.AddElement("Above", "model", true, false, true, false, false));
+    auto* prop = dynamic_cast<ModelElement*>(f.se.AddElement("Prop", "model", true, false, true, false, false));
+    for (auto* m : { above, prop }) {
+        if (m->GetEffectLayerCount() == 0) m->AddEffectLayer();
+    }
+    f.se.PopulateRowInformation();
+    REQUIRE(prop->GetSubModel("New") == nullptr);
+
+    Model* model = f.ctx.AllModels["Prop"];
+    REQUIRE(model != nullptr);
+    model->AddSubmodel(new SubModel(model, "New", false, true, "Default"));
+    above->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    const auto n = f.Names();
+    REQUIRE(n.size() >= 3);
+    CHECK(std::vector<std::string>(n.end() - 3, n.end()) == std::vector<std::string>{ "Above", "Prop/New", "Prop" });
 }
 
 TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][rows]") {
