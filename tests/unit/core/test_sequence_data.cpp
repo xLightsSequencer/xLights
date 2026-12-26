@@ -522,6 +522,42 @@ TEST_CASE("SequenceData base64 encoding of empty data is empty", "[sequence][seq
     CHECK(sd.base64_encode().empty());
 }
 
+TEST_CASE("FSEQFileIO ReadFrames loads a matching fseq and blanks the frames otherwise", "[sequence][seqdata][fseqio]") {
+    TempDir td;
+    SequenceData src;
+    src.init(8, 4, 50);
+    for (unsigned f = 0; f < 4; ++f) {
+        for (unsigned c = 0; c < 8; ++c) {
+            src[f][c] = (unsigned char)(f * 8 + c + 1);
+        }
+    }
+    const auto p = td.File("a.fseq");
+    REQUIRE(FSEQFileIO::Write(p, src, nullptr, nullptr));
+
+    // More channels than the file: the rest are zeroed, whatever was there.
+    SequenceData dst;
+    dst.init(12, 4, 50);
+    dst[2][10] = 99;
+    const auto before = dst.Version();
+    REQUIRE(FSEQFileIO::ReadFrames(p, dst));
+    CHECK(dst.Version() != before);
+    CHECK(dst[2][0] == 17);
+    CHECK(dst[3][7] == 32);
+    CHECK(dst[2][10] == 0);
+
+    CHECK_FALSE(FSEQFileIO::ReadFrames(td.File("missing.fseq"), dst));
+    CHECK(dst[2][0] == 0);
+
+    SequenceData longer;
+    longer.init(8, 5, 50);
+    longer[0][0] = 7;
+    CHECK_FALSE(FSEQFileIO::ReadFrames(p, longer));
+    CHECK(longer[0][0] == 0);
+    SequenceData slower;
+    slower.init(8, 4, 25);
+    CHECK_FALSE(FSEQFileIO::ReadFrames(p, slower));
+}
+
 TEST_CASE("FSEQFileIO Write rejects bad input", "[sequence][seqdata][fseqio]") {
     TempDir td;
     SequenceData empty;
@@ -824,6 +860,34 @@ TEST_CASE("SequenceData init holds nothing when storage is too short for its fil
         CHECK(sd.IsValidData());
         CHECK(sd.StorageNeeded() == 0);
     }
+}
+
+TEST_CASE("FSEQFileIO ReadFrames loads nothing that the disk has no room for", "[sequence][seqdata][fseqio][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    TempDir td;
+    SequenceData src;
+    src.init(10000, 40, 25);
+    src[3][7] = 9;
+    const auto p = td.File("a.fseq");
+    REQUIRE(FSEQFileIO::Write(p, src, nullptr, nullptr));
+
+    SequenceData::SetFileBackedForTesting(true);
+    SequenceData::SetFreeStorageForTesting(500000);
+    SequenceData dst;
+    dst.init(10000, 40, 25);
+    REQUIRE(dst.IsValidData());
+    REQUIRE(dst.NeedsStorageToWrite());
+    CHECK(FSEQFileIO::ReadFrames(p, dst));
+    CHECK(dst[3][7] == 9);
+
+    SequenceData::SetFreeStorageForTesting(499999);
+    CHECK_FALSE(FSEQFileIO::ReadFrames(p, dst));
+    CHECK(dst[3][7] == 0);
 }
 
 TEST_CASE("StorageToWrite tells what a render still has to find on the disk", "[sequence][seqdata][freestorage]") {

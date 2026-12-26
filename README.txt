@@ -106,6 +106,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
                                  a base show update could miss the DDP settings that came with a new one
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
+    -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
+    -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -180,6 +182,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  on a Mac when the sequence is over half of its memory
     -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
                                  overwriting it with a partial one
+    -bug (dkulp)                 Canvas mode keeps the frames in the fseq when the sequence also has data layers, and in
+                                 --headless renders
+    -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
+    -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
+    -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
     -bug (ryanbuzzanca)          macOS: rendering or opening a very large sequence with too little free disk space could freeze
                                  and restart the Mac. xLights now says how much space it needs instead
 
