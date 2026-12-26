@@ -76,6 +76,7 @@ private:
     void DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY);
     wxString GetRowLabel(const Row_Information_Struct* rowInfo) const;
     wxString GetRowName(const Row_Information_Struct* rowInfo) const;
+    wxString GetTopRowLabel(wxDC& dc, const Row_Information_Struct* rowInfo, int width) const;
     int SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const;
     void RefreshSelectedEffectPanelIfOnElement(Element* element) const;
     

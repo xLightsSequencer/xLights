@@ -63,6 +63,8 @@
 
 static float ComputeRHFontSize();
 static void SetFontPixelSize(wxFont& font, float f, const wxWindow* window);
+static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo);
+static wxString LaterLayerText(const Row_Information_Struct* rowInfo);
 
 BEGIN_EVENT_TABLE(RowHeading, wxWindow)
 EVT_LEFT_DOWN(RowHeading::mouseLeftDown)
@@ -253,19 +255,6 @@ RowHeading::RowHeading(MainSequencer* parent, wxWindowID id, const wxPoint &pos,
         SetMinSize(wxSize(FromDIP(_rowHeadingWidth), -1));
     });
     _scrollTimer.Bind(wxEVT_TIMER, &RowHeading::OnScrollTimer, this);
-}
-
-// A row of layer 2 and up of a model, submodel or strand, which has only the number and name of the layer.
-static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo)
-{
-    return rowInfo->layerIndex > 0 && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING;
-}
-
-// What follows the name of the element on such a row; a number in brackets there would be the number of layers.
-static wxString LaterLayerText(const Row_Information_Struct* rowInfo)
-{
-    const wxString text = wxString::Format(", layer %d", rowInfo->layerIndex + 1);
-    return rowInfo->layerName.empty() ? text : text + ": " + rowInfo->layerName;
 }
 
 RowHeading::~RowHeading()
@@ -2738,6 +2727,29 @@ static wxFont AssignedNameFont(const wxFont& rowFont)
     return font;
 }
 
+// A row of layer 2 and up of a model, submodel or strand, which has only the number and name of the layer.
+static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo)
+{
+    return rowInfo->layerIndex > 0 && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING;
+}
+
+// What follows the name on such a row. Not "[3]": after a name that means that there are 3 layers.
+static wxString LaterLayerText(const Row_Information_Struct* rowInfo)
+{
+    const wxString text = wxString::Format(", layer %d", rowInfo->layerIndex + 1);
+    return rowInfo->layerName.empty() ? text : text + ": " + rowInfo->layerName;
+}
+
+// The text, shortened to the width; empty where not even that fits.
+static wxString ShortenedText(const wxString& text, wxDC& dc, int width)
+{
+    if (width <= 0) {
+        return wxString();
+    }
+    const wxString shortened = wxControl::Ellipsize(text, dc, wxELLIPSIZE_END, width, wxELLIPSIZE_FLAGS_NONE);
+    return dc.GetTextExtent(shortened).x > width ? wxString() : shortened;
+}
+
 int RowHeading::SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const
 {
     const wxString who = AssignedName(rowInfo);
@@ -2803,6 +2815,19 @@ wxString RowHeading::GetRowName(const Row_Information_Struct* rowInfo) const
         }
     }
     return name;
+}
+
+// The text of the top row when the row with the name is scrolled away. Only the names are shortened, as
+// a layer number that is cut off would read as another layer.
+wxString RowHeading::GetTopRowLabel(wxDC& dc, const Row_Information_Struct* rowInfo, int width) const
+{
+    const wxString layer = LaterLayerText(rowInfo).Trim();
+    const wxString number = layer.BeforeFirst(':');
+    const int layerWidth = std::max(dc.GetTextExtent(number).x, std::min(dc.GetTextExtent(layer).x, width / 2)) + FromDIP(2);
+    const wxString name = ShortenedText(GetRowName(rowInfo), dc, width - layerWidth);
+    const wxString label = name.empty() ? number.Mid(2) : name + number;
+    const wxString layerName = ShortenedText(layer.Mid(number.length() + 2), dc, width - dc.GetTextExtent(label + ": ").x);
+    return layerName.empty() ? label : label + ": " + layerName;
 }
 
 void RowHeading::render( wxPaintEvent& event )
@@ -2940,14 +2965,8 @@ void RowHeading::render( wxPaintEvent& event )
         wxRect r(DEFAULT_ROW_HEADING_MARGIN + indentX, startY, w - DEFAULT_ROW_HEADING_MARGIN - indentX, DEFAULT_ROW_HEADING_HEIGHT);
         r.width = std::max(0, r.width - SpaceRightOfLabel(dc, rowInfo, m));
         if (i == mSequenceElements->GetNumberOfTimingRows() && IsLaterModelLayer(rowInfo)) {
-            // The row with the name is scrolled away. A long name must not push out the layer number.
-            label = LaterLayerText(rowInfo).Trim();
-            const int numberWidth = dc.GetTextExtent(label.BeforeFirst(':')).x + FromDIP(2);
-            const int layerWidth = std::max(numberWidth, std::min(dc.GetTextExtent(label).x + FromDIP(2), r.width / 2));
-            const int nameWidth = std::max(0, r.width - layerWidth);
-            label = wxControl::Ellipsize(GetRowName(rowInfo), dc, wxELLIPSIZE_END, nameWidth, wxELLIPSIZE_FLAGS_NONE) + label;
-        }
-        if (dc.GetTextExtent(label).x > r.width) {
+            label = GetTopRowLabel(dc, rowInfo, r.width);
+        } else if (dc.GetTextExtent(label).x > r.width) {
             label = wxControl::Ellipsize(label, dc, wxELLIPSIZE_END, r.width, wxELLIPSIZE_FLAGS_NONE);
         }
         dc.DrawLabel(label, r, wxALIGN_CENTER_VERTICAL | wxALIGN_LEFT);

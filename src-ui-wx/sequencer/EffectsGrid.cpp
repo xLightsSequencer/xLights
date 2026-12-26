@@ -86,6 +86,7 @@
 #define EFFECT_RESIZE_FADE_IN 6
 #define EFFECT_RESIZE_FADE_OUT 7
 #define TIMING_ALPHA (0x60)
+#define SHARED_TIMING_ALPHA (0x9C) // looks like two lines of TIMING_ALPHA on top of each other
 #define MINIMUM_TIMING_LINE_GAP FromDIP(4)
 #define DRAG_THRESHOLD FromDIP(3)
 #define DRAG_COLLISION_SLACK 40
@@ -8364,7 +8365,6 @@ void EffectsGrid::DrawTimingEffects(int row) {
 
 void EffectsGrid::AddTimingLines(const EffectLayer* layer, int colorIndex, int top) {
     xlColor c(xlights->color_mgr.GetTimingColor(colorIndex).ReadableOnBlack());
-    c.alpha = TIMING_ALPHA;
 
     std::vector<int> times;
     times.reserve(layer->GetEffectCount() * 2);
@@ -8372,12 +8372,16 @@ void EffectsGrid::AddTimingLines(const EffectLayer* layer, int colorIndex, int t
         times.push_back(eff->GetStartTimeMS());
         times.push_back(eff->GetEndTimeMS());
     }
+    std::sort(times.begin(), times.end());
     const double minGapMS = (double)MINIMUM_TIMING_LINE_GAP * mTimeline->TimePerMajorTickInMS() / PIXELS_PER_MAJOR_HASH;
-    for (int ms : TimingLinesToDraw(std::move(times), minGapMS)) {
+    for (int ms : TimingLinesToDraw(times, minGapMS)) {
         EFFECT_SCREEN_MODE mode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
         int x1, x2, x3, x4;
         mTimeline->GetPositionsFromTimeRange(ms, ms, mode, x1, x2, x3, x4);
         if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_ON) {
+            // the end of one mark is often the start of the next
+            const auto [first, last] = std::equal_range(times.begin(), times.end(), ms);
+            c.alpha = last - first > 1 ? SHARED_TIMING_ALPHA : TIMING_ALPHA;
             timingLines->AddVertex(x1, top, c);
             timingLines->AddVertex(x1, GetSize().y, c);
         }
