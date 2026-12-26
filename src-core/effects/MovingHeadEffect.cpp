@@ -151,13 +151,14 @@ std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& 
         bool wants_prism_rotate = false;
         bool wants_scroll = false;
         for (const auto& cmd : Split(mh_settings, ';')) {
-            size_t colon = cmd.find(':');
-            std::string type = cmd.substr(0, colon);
+            std::string type;
+            std::string value;
+            SplitCommand(cmd, type, value);
             int wheel = 0;
             bool is_vc = false;
             GoboCommandKind gk = ParseGoboCommand(type, wheel, is_vc);
             if (gk == GOBO_SLOT) {
-                gobo_slot[wheel] = colon == std::string::npos || colon + 2 > cmd.size() ? "" : cmd.substr(colon + 2);
+                gobo_slot[wheel] = value;
             } else if (gk == GOBO_ROTATE) {
                 wants_rotate[wheel] = true;
             } else if (gk == GOBO_SHAKE) {
@@ -165,7 +166,7 @@ std::list<std::string> MovingHeadEffect::CheckEffectSettings(const SettingsMap& 
             } else if (type == "Strobe" || type == "Strobe VC") {
                 wants_strobe = true;
             } else if (type == "Prism") {
-                prism_slot = colon == std::string::npos || colon + 2 > cmd.size() ? "" : cmd.substr(colon + 2);
+                prism_slot = value;
             } else if (type == "PrismRotate" || type == "PrismRotate VC") {
                 wants_prism_rotate = true;
             } else if (type == "ColorScroll" || type == "ColorScroll VC") {
@@ -463,9 +464,9 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
     {
         std::string cmd = all_cmds[j];
         if( cmd == xlEMPTY_STRING ) continue;
-        int pos = cmd.find(":");
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos+2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        SplitCommand(cmd, cmd_type, settings);
         std::replace( settings.begin(), settings.end(), '@', ';');
         if( cmd_type == "Cycles" ) {
             cycles = atof(settings.c_str());
@@ -478,9 +479,9 @@ void MovingHeadEffect::RenderMovingHead(std::string mh_settings, int loc, const 
     {
         std::string cmd = all_cmds[j];
         if( cmd == xlEMPTY_STRING ) continue;
-        int pos = cmd.find(":");
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos+2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        SplitCommand(cmd, cmd_type, settings);
         std::replace( settings.begin(), settings.end(), '@', ';');
     
         if( cmd_type == "Pan" ) {
@@ -903,6 +904,17 @@ void MovingHeadEffect::GetValueCurvePosition(float& position, const std::string&
     position = vc.GetOutputValueAtDivided(eff_pos, startMS, endMS);
 }
 
+void MovingHeadEffect::SplitCommand(const std::string& cmd, std::string& type, std::string& value)
+{
+    const size_t colon = cmd.find(':');
+    type = cmd.substr(0, colon);
+    value.clear();
+    if (colon != std::string::npos) {
+        const size_t start = colon + 1;
+        value = cmd.substr(start < cmd.size() && cmd[start] == ' ' ? start + 1 : start);
+    }
+}
+
 bool MovingHeadEffect::GetHeadStartPosition(const std::string& mh_settings, int loc, long effStartMS, long effEndMS, float& pan, float& tilt)
 {
     // Mirrors RenderMovingHead's parsing/position-calculation, but kept as an independent
@@ -944,9 +956,9 @@ bool MovingHeadEffect::GetHeadStartPosition(const std::string& mh_settings, int 
     for (size_t j = 0; j < all_cmds.size(); ++j) {
         std::string cmd = all_cmds[j];
         if (cmd == xlEMPTY_STRING) continue;
-        int pos = cmd.find(":");
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos + 2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        SplitCommand(cmd, cmd_type, settings);
         std::replace(settings.begin(), settings.end(), '@', ';');
 
         if (cmd_type == "Pan") {

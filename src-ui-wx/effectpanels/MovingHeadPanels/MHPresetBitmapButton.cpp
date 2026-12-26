@@ -11,6 +11,7 @@
 #include "MHPresetBitmapButton.h"
 
 #include "Color.h"
+#include "effects/MovingHeadEffect.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
@@ -109,9 +110,9 @@ wxBitmap MHPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
             {
                 std::string cmd = all_cmds[j];
                 if( cmd == xlEMPTY_STRING ) continue;
-                int pos = cmd.find(":");
-                std::string cmd_type = cmd.substr(0, pos);
-                std::string settings = cmd.substr(pos+2, cmd.length());
+                std::string cmd_type;
+                std::string settings;
+                MovingHeadEffect::SplitCommand(cmd, cmd_type, settings);
                 std::replace( settings.begin(), settings.end(), '@', ';');
                 
                 if( cmd_type == "Pan" ) {

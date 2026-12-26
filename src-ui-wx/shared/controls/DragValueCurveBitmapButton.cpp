@@ -14,6 +14,7 @@
 #include <wx/dnd.h>
 #include "xLightsMain.h"
 #include "UtilFunctions.h"
+#include "shared/utils/wxUtilities.h"
 
 DragValueCurveBitmapButton::DragValueCurveBitmapButton(wxWindow* parent, wxWindowID id, const wxBitmapBundle& bitmap, const wxPoint& pos,
     const wxSize& size, long style, const wxValidator& validator,
@@ -21,6 +22,15 @@ DragValueCurveBitmapButton::DragValueCurveBitmapButton(wxWindow* parent, wxWindo
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
     Connect(wxEVT_LEFT_DOWN, wxMouseEventHandler(DragValueCurveBitmapButton::OnMouseLeftDown));
+#ifdef __WXMSW__
+    // The picture is drawn for one size, which changes with the display scaling.
+    Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        if (!_vc.empty() && _vc != "VALUECURVE_CLEAR" && event.GetSize().GetWidth() > 0 && event.GetSize().GetHeight() > 0) {
+            SetValueCurve(std::string(_vc));
+        }
+    });
+#endif
 }
 
 DragValueCurveBitmapButton::~DragValueCurveBitmapButton()
@@ -50,7 +60,9 @@ void DragValueCurveBitmapButton::SetValueCurve(const std::string& valueCurve)
 
     if (vc.IsOk()) {
         wxSize size = GetSize();
-        SetBitmap(GetValueCurveImage(vc, size.GetWidth(), size.GetHeight(), GetContentScaleFactor()));
+        wxBitmap bmp = GetValueCurveImage(vc, size.GetWidth(), size.GetHeight(), GetContentScaleFactor());
+        SetBitmapScale(bmp, this);
+        SetBitmap(bmp);
     }
 }
 

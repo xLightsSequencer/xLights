@@ -86,10 +86,10 @@ wxBitmap MHPatternPresetBitmapButton::CreateImage( int w, int h, double scaleFac
     for (size_t i = 0; i < cmds.size(); ++i) {
         std::string cmd = cmds[i].ToStdString();
         if (cmd.empty()) continue;
-        size_t pos = cmd.find(":");
-        if (pos == std::string::npos) continue;
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string value = cmd.substr(pos + 2);
+        std::string cmd_type;
+        std::string value;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, value);
+        if (value.empty()) continue;
         if (cmd_type == "Pattern") {
             algorithm = value;
         } else if (cmd_type == "PatternWidth") {

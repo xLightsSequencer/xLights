@@ -238,6 +238,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
     -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
                                  folder and the Save button are readable in light and dark mode
+    -enh (ryanbuzzanca)          The Guitar effect icon has a white background, like the icons beside it
+    -bug (dkulp)                 Moving Head: a preset or effect setting with a missing value could crash
+    -bug (dkulp)                 macOS and Linux: changing Color Palette Size left the old pictures in the palette buttons
+    -bug (dkulp)                 Windows: the buttons in the Colours and Value Curves panels and the color button of Bulk
+                                 Edit Colour follow the screen scaling
     -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
                                  with another scaling, or when a saved layout or perspective is from one
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen

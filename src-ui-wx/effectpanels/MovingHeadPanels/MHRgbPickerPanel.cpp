@@ -19,9 +19,9 @@
 #include "color/xlColourPickerDialog.h"
 namespace
 {
-    const int BorderWidth = 5;
+    const int wheelInset = 6;
     const int handleRadius = 10;
-    const double v_size = 20;
+    const int v_size = 20;
 }
 
 BEGIN_EVENT_TABLE(MHRgbPickerPanel, wxPanel)
@@ -42,7 +42,7 @@ MHRgbPickerPanel::MHRgbPickerPanel(IMHRgbPickerPanelParent* rgbPickerParent, wxW
     m_rgbPickerParent(rgbPickerParent)
 {
     SetBackgroundStyle(wxBG_STYLE_PAINT);
-    CreateHsvBitmap(wxSize(256, 256));
+    CreateHsvBitmap(FromDIP(wxSize(256, 256)));
     CreateHsvBitmapMask();
 }
 
@@ -83,6 +83,7 @@ void MHRgbPickerPanel::OnPaint(wxPaintEvent& /*event*/) {
     pdc.DrawBitmap(*m_hsvBitmap, 0, 0, true);
 
     // draw color handles
+    const int handleSize = FromDIP(handleRadius);
     int handle = 1;
     for (auto it = m_handles.begin(); it != m_handles.end(); ++it) {
         wxPoint ptUI {NormalizedToUI2((*it).pt)};
@@ -90,16 +91,17 @@ void MHRgbPickerPanel::OnPaint(wxPaintEvent& /*event*/) {
         wxBrush b {xlColorToWxColour(c)};
         pdc.SetBrush(b);
         pdc.SetPen(*wxBLACK_PEN);
-        pdc.DrawCircle(ptUI, handleRadius-1);
-        pdc.DrawCircle(ptUI, handleRadius);
-        pdc.DrawCircle(ptUI, handleRadius+1);
+        pdc.DrawCircle(ptUI, handleSize-1);
+        pdc.DrawCircle(ptUI, handleSize);
+        pdc.DrawCircle(ptUI, handleSize+1);
         if (c.asHSV().value > 0.5) {
             pdc.SetTextForeground(*wxBLACK);
         } else {
             pdc.SetTextForeground(*wxWHITE);
         }
         wxString text = wxString::Format("%d", handle);
-        pdc.DrawText(text, ptUI.x-4, ptUI.y-8);
+        const wxSize textSize = pdc.GetTextExtent(text);
+        pdc.DrawText(text, ptUI.x - textSize.x / 2, ptUI.y - textSize.y / 2);
         handle++;
     }
     // draw color value bar
@@ -117,7 +119,8 @@ void MHRgbPickerPanel::OnPaint(wxPaintEvent& /*event*/) {
         pdc.GradientFillLinear(rect, init_color, dest_color);
 
         // Draw triangle setpoint
-        wxPoint points[] = { wxPoint(setpoint,v_top+10), wxPoint(setpoint-10,v_top+20), wxPoint(setpoint+10,v_top+20) };
+        const int half = FromDIP(v_size / 2);
+        wxPoint points[] = { wxPoint(setpoint,v_top+half), wxPoint(setpoint-half,v_top+v_height), wxPoint(setpoint+half,v_top+v_height) };
         int num_points {3};
         if( value > 0.4 ) {
             pdc.SetBrush(*wxBLACK_BRUSH);
@@ -326,28 +329,30 @@ bool MHRgbPickerPanel::HitTestV( wxPoint2DDouble& ptUI )
 
 int MHRgbPickerPanel::HitTest( wxPoint2DDouble& ptUI )
 {
+    const int handleSize = FromDIP(handleRadius);
     for (int i = 0; i < (int)m_handles.size(); ++i ) {
         wxPoint2DDouble pt{NormalizedToUI(m_handles[i].pt)};
-        if( (ptUI.m_x > pt.m_x - handleRadius) &&
-        (ptUI.m_x < pt.m_x + handleRadius) &&
-        (ptUI.m_y > pt.m_y - handleRadius) &&
-        (ptUI.m_y < pt.m_y + handleRadius) ) {
+        if( (ptUI.m_x > pt.m_x - handleSize) &&
+        (ptUI.m_x < pt.m_x + handleSize) &&
+        (ptUI.m_y > pt.m_y - handleSize) &&
+        (ptUI.m_y < pt.m_y + handleSize) ) {
             return i;
         }
     }
     return -1;
 }
 
-// Usable area rect: BorderWidth+1, BorderWidth+1, sz.GetWidth()-2*BorderWidth-2, sz.GetHeight()-2*BorderWidth-2;
+// Usable area rect: the circle region without wheelInset on each side
 
 wxPoint2DDouble MHRgbPickerPanel::UItoNormalized(const wxPoint2DDouble& pt) const
 {
     // Normalise relative to the circle region (offset by circle_offset_x horizontally)
     double circ_side = 2.0 * center;
-    double ox = circle_offset_x + BorderWidth + 1;
-    double oy = BorderWidth + 1;
-    double szw = circ_side - 2 * BorderWidth - 2;
-    double szh = circ_side - 2 * BorderWidth - 2;
+    const int inset = FromDIP(wheelInset);
+    double ox = circle_offset_x + inset;
+    double oy = inset;
+    double szw = circ_side - 2 * inset;
+    double szh = circ_side - 2 * inset;
 
     double x = (pt.m_x - ox) / szw;
     double y = (pt.m_y - oy) / szh;
@@ -358,10 +363,11 @@ wxPoint2DDouble MHRgbPickerPanel::UItoNormalized(const wxPoint2DDouble& pt) cons
 wxPoint2DDouble MHRgbPickerPanel::NormalizedToUI(const wxPoint2DDouble& pt) const
 {
     double circ_side = 2.0 * center;
-    double ox = circle_offset_x + BorderWidth + 1;
-    double oy = BorderWidth + 1;
-    double szw = circ_side - 2 * BorderWidth - 2;
-    double szh = circ_side - 2 * BorderWidth - 2;
+    const int inset = FromDIP(wheelInset);
+    double ox = circle_offset_x + inset;
+    double oy = inset;
+    double szw = circ_side - 2 * inset;
+    double szh = circ_side - 2 * inset;
 
     double x = pt.m_x * szw;
     double y = pt.m_y * szh;
@@ -377,16 +383,17 @@ wxPoint MHRgbPickerPanel::NormalizedToUI2(const wxPoint2DDouble& pt) const
 void MHRgbPickerPanel::CreateHsvBitmap(const wxSize& newSize)
 {
     // Fit the circle in min(width, height - value-bar), centred horizontally
-    const int vbar_reserve = (int)v_size + 10;
+    const int vbar_reserve = FromDIP(v_size + 10);
     float side = (float)std::min(newSize.GetWidth(),
-                                 std::max(50, newSize.GetHeight() - vbar_reserve));
+                                 std::max(FromDIP(50), newSize.GetHeight() - vbar_reserve));
     circle_offset_x = (newSize.GetWidth() - side) / 2.0f;
     center = side / 2.0f;
-    radius = center - 10.0f;
+    radius = center - FromDIP(10);
 
     v_left  = circle_offset_x + center - radius;
     v_top   = side;
     v_width = radius * 2.0;
+    v_height = FromDIP(v_size);
 
     if( m_hsvBitmap != nullptr ) {
         delete m_hsvBitmap;
