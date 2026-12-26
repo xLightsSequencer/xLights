@@ -457,7 +457,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             _fseqLoadProblem = read_params.load_problem;
             _framesIncomplete = skipFrameData || !_fseqLoadProblem.empty();
             if (!_fseqLoadProblem.empty()) {
-                ShowLoadProblem(_fseqLoadProblem);
+                ShowProblem(_fseqLoadProblem);
             }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
@@ -1349,10 +1349,10 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                 FileConverter::ReadFalconFile(read_params);
                 if (!read_params.load_problem.empty()) {
                     if (IsNonInteractiveSave()) {
-                        ShowLoadProblem(read_params.load_problem);
+                        ShowProblem(read_params.load_problem);
                     } else {
-                        // After the render: this can run in its callback, where a dialog would run it again.
-                        CallAfter(&xLightsFrame::ShowLoadProblem, read_params.load_problem);
+                        // Later: this can run in the callback of a render, and none could finish while a dialog is open there.
+                        CallAfter(&xLightsFrame::ShowProblem, read_params.load_problem);
                     }
                 }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;

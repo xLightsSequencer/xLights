@@ -19,6 +19,7 @@
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/SubModel.h"
+#include "utils/FileUtils.h"
 #include "utils/ShowFileGuard.h"
 #include "utils/UtilFunctions.h"
 #include "utils/ExternalHooks.h"
@@ -28,6 +29,7 @@
 
 #include <climits>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -310,6 +312,7 @@ bool Write(const std::string& path,
     if (const auto slash = path.find_last_of("/\\"); slash != std::string::npos && slash > 0) {
         ShowFileGuard::RemoveStaleTempFiles(path.substr(0, slash));
     }
+    const bool existed = FileUtils::FileExistsNoDownload(path);
     // A file already there stays as it is until the new one is complete.
     const bool written = ShowFileGuard::WriteFileAtomically(path, ShowFileGuard::Writer([&](const std::string& writePath) {
         std::unique_ptr<FSEQFile> file(
@@ -322,6 +325,10 @@ bool Write(const std::string& path,
     }));
     if (!written) {
         spdlog::error("FSEQFileIO::Write: could not write {}", path);
+        // Where only writing in place works, the start of a new file can be left. It would
+        // count as the saved render, which a canvas mode sequence draws on.
+        std::error_code ec;
+        if (!existed) std::filesystem::remove(path, ec);
         return false;
     }
     spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",

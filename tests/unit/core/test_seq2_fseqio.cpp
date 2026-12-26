@@ -360,4 +360,22 @@ TEST_CASE("A full drive is reported by the FSEQ writer", "[seq2][fseqio]") {
     CHECK(file->writeFailed());
     CHECK_FALSE(file->close());
 }
+
+TEST_CASE("A file that failed can be closed while compressed blocks are still waiting", "[seq2][fseqio]") {
+    constexpr uint32_t channels = 40000, frames = 300;
+    std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile("/dev/full", 2, FSEQFile::CompressionType::zstd));
+    REQUIRE(file);
+    file->setChannelCount(channels);
+    file->setNumFrames(frames);
+    file->setStepTime(25);
+    file->writeHeader();
+    std::vector<uint8_t> frame(channels);
+    uint32_t seed = 1;
+    for (uint32_t i = 0; i < frames; ++i) {
+        for (auto& c : frame) c = (uint8_t)((seed = seed * 1664525u + 1013904223u) >> 24); // doesn't compress
+        file->addFrame(i, frame.data());
+    }
+    file->finalize();
+    CHECK_FALSE(file->close());
+}
 #endif

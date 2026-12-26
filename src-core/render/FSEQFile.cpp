@@ -2916,6 +2916,13 @@ void V2FSEQFile::finalize() {
     FSEQFile::finalize();
 }
 
+bool V2FSEQFile::close() {
+    // After a failure its writer thread can still be writing to the file.
+    delete m_handler;
+    m_handler = nullptr;
+    return FSEQFile::close();
+}
+
 uint32_t V2FSEQFile::getMaxChannel() const {
     uint32_t ret = m_seqChannelCount;
     for (auto& a : m_sparseRanges) {

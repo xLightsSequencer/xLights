@@ -103,7 +103,7 @@ public:
     virtual void finalize();
     // Closes the file, after finalize(). Network drives can report a write
     // that failed only now. False when any part of the file wasn't written.
-    bool close();
+    virtual bool close();
     // A file that can't be written (a full drive, or no memory to compress a
     // frame) logs the error instead of throwing and is left incomplete; this
     // reports that once finalize() has returned.
@@ -218,6 +218,7 @@ public:
     virtual void addFrame(uint32_t frame,
                           const uint8_t *data) override;
     virtual void finalize() override;
+    virtual bool close() override;
 
     virtual void dumpInfo(bool indent = false) override;
 

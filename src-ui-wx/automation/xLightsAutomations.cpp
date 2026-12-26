@@ -884,11 +884,13 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }
 
             bool damaged = false;
-            for (size_t frame = 0; frame < seq->getNumFrames(); frame++) {
+            // Not when the player already has this sequence: nothing is sent then.
+            const size_t framesToRead = fpp->WillUploadSequence() ? seq->getNumFrames() : 0;
+            for (size_t frame = 0; frame < framesToRead; frame++) {
                 int lastBuffered = 0;
                 size_t startFrame = frame;
                 //Read a bunch of frames so each parallel thread has more info to work with before returning out here
-                while (lastBuffered < FRAMES_TO_BUFFER && frame < seq->getNumFrames()) {
+                while (lastBuffered < FRAMES_TO_BUFFER && frame < framesToRead) {
                     FSEQFile::FrameData* f = seq->getFrame(frame);
                     if (f != nullptr) {
                         if (!f->readFrame(&frames[lastBuffered][0], frames[lastBuffered].size())) {

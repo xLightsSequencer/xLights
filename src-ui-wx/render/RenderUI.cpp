@@ -551,7 +551,7 @@ bool xLightsFrame::WriteSavedRender()
     if (!WriteFalconPiFile(xlightsFilename)) {
         _fseqProblem = error.empty() ? "The FSEQ file could not be written." : error;
         if (!IsNonInteractiveSave()) {
-            CallAfter(&xLightsFrame::ShowLoadProblem, _fseqProblem);
+            CallAfter(&xLightsFrame::ShowProblem, _fseqProblem);
         }
         return false;
     }
@@ -605,7 +605,7 @@ std::string xLightsFrame::ReloadCanvas()
     const std::string name = wxFileName(file).GetFullName().utf8_string();
     std::unique_ptr<FSEQFile> header(FSEQFile::openFSEQFile(file.utf8_string()));
     if (header != nullptr && header->getStepTime() != (int)_seqData.FrameTime()) {
-        return fmt::format("Not rendered. This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
+        return fmt::format("This canvas mode sequence draws on {}, which has a frame every {} ms while the sequence has one every {} ms. "
                            "Set the sequence timing back to {} ms, or delete the file to start from black.",
                            name, header->getStepTime(), _seqData.FrameTime(), header->getStepTime());
     }
@@ -629,12 +629,15 @@ std::string xLightsFrame::RenderProblem()
     if (IsCanvasMode() && _framesIncomplete && !AbortRender()) {
         return "The last render is still stopping. Try again in a moment.";
     }
+    if (CurrentSeqXmlFile == nullptr) {
+        return "The sequence was closed."; // the wait can handle events
+    }
     if (IsCanvasMode() && _framesIncomplete) {
         const bool saved = KeepSavedRender();
         if (_wholeRenderUnsaved) {
             _wholeRenderUnsaved = false; // said once
-            return fmt::format("Not rendered. The last complete render was not saved, and its frames have changed since. This canvas mode sequence will start from {} again, "
-                               "so anything only that render drew is lost. Put back any effects you replaced since then, or render again to go on without them.",
+            return fmt::format("The last complete render was not saved, and its frames have changed since. This canvas mode sequence will start from {} again, "
+                               "so anything only that render drew is lost. Put back any effects you replaced since then, or try again to go on without them.",
                                saved ? "the saved FSEQ file" : "black");
         }
         if (saved) {
@@ -651,7 +654,7 @@ std::string xLightsFrame::RenderProblem()
     return std::string();
 }
 
-void xLightsFrame::ShowLoadProblem(const std::string& problem)
+void xLightsFrame::ShowProblem(const std::string& problem)
 {
     if (IsNonInteractiveSave()) {
         SetStatusTextWarning(wxString::FromUTF8(problem));

@@ -1594,7 +1594,7 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             // No iseq was made, and every render would look for it.
             TreeCtrl_Data_Layers->Delete(branch1);
             data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
-            conv_params.PlayerError(wxString::FromUTF8(problem + " The data layer was not added."));
+            conv_params.PlayerError(wxString::FromUTF8(problem + "\n\nThe data layer was not added."));
         }
         else
         {
@@ -1677,7 +1677,7 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
     scope.reset();
     if (!problem.empty())
     {
-        conv_params.PlayerError(wxString::FromUTF8(problem + " The data layer was not updated."));
+        conv_params.PlayerError(wxString::FromUTF8(problem + "\n\nThe data layer was not updated."));
     }
     //TreeCtrl_Data_Layers->SetItemText(branch_num_channels, wxString::Format("Number of Channels: %d", new_data_layer->GetNumChannels()));  FIXME update in case channel number changes
     Button_Close->Enable(true);

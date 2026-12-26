@@ -1346,7 +1346,7 @@ public:
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
     // The frames were made anew, a whole render of them was stopped, or their fseq could not
-    // be loaded, and since then none was rendered to the end, loaded or written.
+    // be loaded, and since then none was rendered to the end or loaded.
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
     wxRecursionGuardFlag _inUpdateRenderStatus = 0;
@@ -1378,7 +1378,7 @@ public:
     // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
     // its saved render again. Returns why that failed and what to do, or nothing.
     std::string ReloadCanvas();
-    void ShowLoadProblem(const std::string& problem);
+    void ShowProblem(const std::string& problem);
     // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
     std::string _fseqProblem;
     int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
@@ -1998,9 +1998,11 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
-    // Call right before a whole render. Why it can't start: the disk is too full, or the saved
-    // render a canvas mode sequence draws on can't be loaded. Otherwise empty, and a canvas mode
-    // sequence with incomplete frames has its render stopped and those frames loaded again or cleared.
+    // Call right before a whole render. Why it can't start: the disk is too full, the last render
+    // is still stopping, or the saved render a canvas mode sequence draws on can't be loaded. Also
+    // once when that would lose a complete render that was never saved; the next call goes on.
+    // Otherwise empty, and a canvas mode sequence with incomplete frames has its render stopped
+    // and those frames loaded again or cleared.
     std::string RenderProblem();
     // Why the frames in memory can't be exported as they are; otherwise empty.
     std::string FramesProblem() const;
