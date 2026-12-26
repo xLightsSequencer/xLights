@@ -533,6 +533,11 @@ TEST_CASE("A node counted within its strand has the name of that node", "[models
     // past the end of strand 1, not the first node of strand 2
     CHECK(m->GetStrandNodeName(0, 3).empty());
     CHECK(m->GetStrandNodeName(0, 3, true) == "Node 4");
+    // a strand the model no longer has
+    CHECK(m->GetStrandNodeName(2, 0).empty());
+    Model* custom = f.Add(ModelXml("C", "Custom", "CustomWidth=\"2\" CustomHeight=\"1\" CustomModel=\"1,2\" NodeNames=\"x,y\""));
+    CHECK(custom->GetStrandNodeName(0, 1) == "y");
+    CHECK(custom->GetStrandNodeName(1, 1).empty());
 }
 
 TEST_CASE("Strand length is nodes divided by strands", "[models][geometry]") {

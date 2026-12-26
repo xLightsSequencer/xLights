@@ -836,10 +836,11 @@ public:
     }
 
     // GetNodeName for a node counted within its strand; def numbers it within the strand too.
-    // Past the end of the strand there is no node, so no name.
+    // A node or strand the model doesn't have has no name.
     [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
     {
-        std::string name = node < GetStrandLength(strand) ? GetNodeName(MapToNodeIndex(strand, node)) : "";
+        const bool exists = strand < GetNumStrands() && node < GetStrandLength(strand);
+        std::string name = exists ? GetNodeName(MapToNodeIndex(strand, node)) : "";
         if (name.empty() && def) {
             return std::string("Node ") + std::to_string(node + 1);
         }

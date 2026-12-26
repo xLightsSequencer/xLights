@@ -433,7 +433,8 @@ TEST_CASE("A node name an older version took from another strand is corrected on
     REQUIRE(ctx.LoadSequenceElements(file, *doc));
     auto& se = ctx.GetSequenceElements();
 
-    // the model is hidden, so listing the rows does not name its nodes; the effect stays on the node it was on, only the name changes
+    // the model is hidden, so listing the rows does not name its nodes;
+    // the effect stays on the node it was on, only the name changes
     auto* m = dynamic_cast<ModelElement*>(se.GetElement("Named"));
     REQUIRE(m != nullptr);
     REQUIRE(m->GetStrand(1) != nullptr);
