@@ -578,8 +578,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             j["media"] = CurrentSeqXmlFile->GetMediaFile();
             j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
             j["framems"] = CurrentSeqXmlFile->GetFrameMS();
-            if (_fseqNotLoaded) {
-                j["msg"] = "Opened, but there was not enough free disk space to load the saved render.";
+            if (!_fseqProblem.empty()) {
+                j["msg"] = "Opened without its saved render. " + _fseqProblem;
             }
             return sendResponse(j.dump(), "", 200, true);
         }

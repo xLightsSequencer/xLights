@@ -1021,8 +1021,8 @@ void xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* conve
                                   &mediaFilename); // media filename
 
     FileConverter::ReadFalconFile(read_params);
-    if (!read_params.storage_problem.empty()) {
-        read_params.PlayerError(read_params.storage_problem);
+    if (!read_params.problem.empty()) {
+        read_params.PlayerError(read_params.problem);
     }
 }
 
@@ -1073,7 +1073,7 @@ void xLightsFrame::ReadXlightsFile(const wxString& FileName, wxString* mediaFile
     f.Close();
 }
 
-void xLightsFrame::WriteFalconPiFile(const wxString& filename, bool allowSparse)
+bool xLightsFrame::WriteFalconPiFile(const wxString& filename, bool allowSparse)
 {
     
 
@@ -1092,5 +1092,5 @@ void xLightsFrame::WriteFalconPiFile(const wxString& filename, bool allowSparse)
         write_params.ranges = FSEQFileIO::ComputeSparseRanges(_sequenceElements, *this);
     }
 
-    FileConverter::WriteFalconPiFile(write_params);
+    return FileConverter::WriteFalconPiFile(write_params);
 }

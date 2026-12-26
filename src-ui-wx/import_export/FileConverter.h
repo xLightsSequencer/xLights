@@ -52,9 +52,8 @@ public:
     // Read the header and size seq_data as usual, but don't decompress the frames.
     // For callers that are about to re-render every frame anyway.
     bool skip_frame_data = false;
-    // Why the frames were not read, when they could have filled the disk. seq_data is left
-    // empty then, and the caller has to tell the user.
-    std::string storage_problem;
+    // Why the file, or some of its frames, was not read. The caller has to tell the user.
+    std::string problem;
     ReadMode read_mode;
     xLightsFrame* xLightsFrm = nullptr;
     ConvertDialog* convertDialog = nullptr;
@@ -95,7 +94,7 @@ class FileConverter
         static void ReadGlediatorFile(ConvertParameters& params);
         static void ReadConductorFile(ConvertParameters& params);
         static void ReadFalconFile(ConvertParameters& params);
-        static void WriteFalconPiFile(ConvertParameters& params);
+        static bool WriteFalconPiFile(ConvertParameters& params);
 
     
         static bool LoadVixenProfile(ConvertParameters& params, const wxString& ProfileName,

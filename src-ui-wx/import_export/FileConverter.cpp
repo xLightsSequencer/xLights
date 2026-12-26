@@ -1337,10 +1337,11 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         params.xLightsFrm->ConversionInit();
     }
 
+    const std::string name = wxFileName(params.inp_filename).GetFullName().utf8_string();
     FSEQFile *file = FSEQFile::openFSEQFile(params.inp_filename);
     if (!file) {
-        spdlog::debug("Unable to load sequence: {}.", (const char*)params.inp_filename.c_str());
-        params.PlayerError(wxString("Unable to load sequence:\n") + params.inp_filename);
+        spdlog::error("Unable to load sequence: {}.", params.inp_filename.utf8_string());
+        params.problem = name + " could not be opened. It may be damaged, or in use by another program.";
         return;
     }
     int numChannels = file->getMaxChannel();
@@ -1385,9 +1386,14 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     const uint64_t neededBytes = (uint64_t)std::max(numChannels, 0) * (uint64_t)std::max(falconPeriods, 0);
     const uint64_t physicalMB = GetPhysicalMemorySizeMB();
     if (numChannels < 0 || falconPeriods < 0 || (physicalMB > 0 && neededBytes / (1024 * 1024) > physicalMB)) {
-        spdlog::error("FSEQ file {} claims {} channels x {} frames which is more than this machine can load - the file is probably corrupt.",
+        spdlog::error("FSEQ file {} claims {} channels x {} frames which is more than this machine can load.",
                       (const char*)params.inp_filename.c_str(), numChannels, falconPeriods);
-        params.PlayerError(wxString("Unable to load sequence data, the file appears to be corrupt:\n") + params.inp_filename);
+        if (numChannels < 0 || falconPeriods < 0) {
+            params.problem = name + " could not be loaded, it appears to be damaged.";
+        } else {
+            params.problem = fmt::format("{} was not loaded. It holds {:.1f} GB of frames and this computer has {:.1f} GB of memory. If it should be smaller, it may be damaged.",
+                                         name, neededBytes / (1024.0 * 1024.0 * 1024.0), physicalMB / 1024.0);
+        }
         delete file;
         return;
     }
@@ -1401,6 +1407,12 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
         params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
         params.seq_data.init(numChannels, falconPeriods, seqStepTime);
+        if (numChannels > 0 && falconPeriods > 0 && !params.seq_data.IsValidData()) {
+            spdlog::error("FSEQ file {} was not loaded, no memory for its frames.", params.inp_filename.utf8_string());
+            params.problem = "There was not enough memory to load " + name + ".";
+            delete file;
+            return;
+        }
     }
     if (params.skip_frame_data) {
         delete file;
@@ -1412,7 +1424,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         if (!storage.Enough()) {
             spdlog::error("FSEQ file {} was not loaded, not enough free disk space. {}", (const char*)params.inp_filename.c_str(), storage.Text());
             params.seq_data.init(0, 0, seqStepTime);
-            params.storage_problem = "Not enough free disk space to load " + wxFileName(params.inp_filename).GetFullName().utf8_string() + ". " + storage.Text() + " Free up space, then try again.";
+            params.problem = "Not enough free disk space to load " + name + ". " + storage.Text() + " Free up space, then try again.";
             delete file;
             return;
         }
@@ -1425,7 +1437,9 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
 
     uint8_t *tmpBuf = new uint8_t[numChannels];
     int periodsRead = 0;
-    while (periodsRead < falconPeriods) {
+    // The file can be longer than the data it is read into.
+    const int periods = std::min(falconPeriods, (int)params.seq_data.NumFrames());
+    while (periodsRead < periods) {
         FSEQFile::FrameData *data = file->getFrame(periodsRead);
         if (data == nullptr) {
             // The reader swallows its own exceptions (typically running out of
@@ -1433,6 +1447,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             // the rest of the app is not left without memory.
             spdlog::error("FSEQ file {} could not be read past frame {} of {}; discarding its data.",
                           (const char*)params.inp_filename.c_str(), periodsRead, falconPeriods);
+            params.problem = fmt::format("{} could not be read past frame {} of {}. It may be damaged.", name, periodsRead, falconPeriods);
             if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
                 params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
                 params.seq_data.init(0, 0, seqStepTime);
@@ -1445,6 +1460,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
+                params.problem = "Some frames of " + name + " could not be read. It may be damaged.";
             }
         } else {
             if (data->readFrame(tmpBuf, numChannels))
@@ -1466,6 +1482,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
             {
                 // fseq file corrupt
                 spdlog::error("FSEQ file seems to be corrupt.");
+                params.problem = "Some frames of " + name + " could not be read. It may be damaged.";
             }
         }
         delete data;
@@ -1478,7 +1495,7 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
     delete file;
 }
 
-void FileConverter::WriteFalconPiFile(ConvertParameters& params)
+bool FileConverter::WriteFalconPiFile(ConvertParameters& params)
 {
     spdlog::debug("Start fseq write");
 
@@ -1590,6 +1607,8 @@ void FileConverter::WriteFalconPiFile(ConvertParameters& params)
     if (!FSEQFileIO::Write(params.out_filename.ToStdString(), params.seq_data,
                            params.elements, params.xLightsFrm, opts)) {
         params.ConversionError(wxString("Unable to create file: ") + params.out_filename + ". Check directory and file permissions.");
+        return false;
     }
     spdlog::debug("End fseq write");
+    return true;
 }

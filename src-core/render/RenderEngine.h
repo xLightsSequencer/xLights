@@ -174,7 +174,7 @@ public:
     // (NoteRowSetup).
     bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
                        const Model* edited, int startFrame, int endFrame);
-    // Called on the caller's thread when the render of an edit is left out because its
+    // Called on the caller's thread when the render of an edit or a range is left out because its
     // frames could fill the storage (SequenceData::StorageToWrite). A host that renders
     // whole sequences checks that itself, before it clears them.
     void SetOnStorageShort(std::function<void(const SequenceData::Storage&)> fn) { _onStorageShort = std::move(fn); }

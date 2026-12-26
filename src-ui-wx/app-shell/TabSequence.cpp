@@ -2509,7 +2509,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         SetStatusTextColor(seq + ": " + problem, *wxRED);
         _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
         if (_batchRenderDialog != nullptr) {
-            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _fseqNotLoaded && IsCanvasMode() ? _("its saved FSEQ could not be loaded") : _("not enough free disk space"));
+            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(problem));
         }
         // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
         mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -2536,7 +2536,6 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     ProgressBar->Show();
     GaugeSizer->Layout();
     spdlog::info("Rendering on save.");
-    _framesIncomplete = true;
     RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
@@ -2829,7 +2828,6 @@ bool xLightsFrame::SaveSequence()
         ProgressBar->Show();
         GaugeSizer->Layout();
         spdlog::info("Rendering on save.");
-        _framesIncomplete = true;
         RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
@@ -2845,15 +2843,14 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            const bool keepFseq = aborted && _keepSavedRender;
+            const bool keepFseq = KeepSavedRender();
             if (keepFseq) {
                 spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
             } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
                 SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-                WriteFalconPiFile(xlightsFilename);
-                _framesIncomplete = false;
+                WriteSavedRender();
                 spdlog::info("fseq file done.", true);
                 DisplayXlightsFilename(xlightsFilename);
             }
@@ -2869,8 +2866,6 @@ bool xLightsFrame::SaveSequence()
                 CallAfter(&xLightsFrame::SetStatusTextColor,
                           wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
             } else {
-                _keepSavedRender = false;
-                _fseqNotLoaded = false;
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
             EnableSequenceControls(true);
@@ -2882,15 +2877,14 @@ bool xLightsFrame::SaveSequence()
         return xsqSaved;
     }
     wxString display_name;
-    if (mSaveFseqOnSave && _keepSavedRender) {
-        _fseqNotSaved = "The FSEQ file was not updated, because there was not enough free disk space to load or render its frames.";
+    if (mSaveFseqOnSave && KeepSavedRender()) {
+        _fseqNotSaved = "The FSEQ file was not updated, because the sequence is not fully rendered. Render All, then save again.";
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-        WriteFalconPiFile(xlightsFilename, true);
-        _framesIncomplete = false;
+        WriteSavedRender(true);
         spdlog::info("fseq file done.");
         DisplayXlightsFilename(xlightsFilename);
         display_name = xlightsFilename;
@@ -2903,7 +2897,7 @@ bool xLightsFrame::SaveSequence()
     if (_fseqNotSaved.empty()) {
         CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     } else {
-        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
+        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved), *wxRED);
     }
     EnableSequenceControls(true);
     if (xsqSaved) {
@@ -3133,7 +3127,6 @@ void xLightsFrame::RenderAll()
     SuspendAutoSave(true); // no need to auto save during render all
     spdlog::debug("Rendering all.");
     spdlog::debug("Model blending: {}", CurrentSeqXmlFile->supportsModelBlending() ? "On" : "Off");
-    _framesIncomplete = true;
     RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
@@ -3148,9 +3141,6 @@ void xLightsFrame::RenderAll()
             spdlog::warn("Render all did not complete; some models may be dark.");
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
         } else {
-            _keepSavedRender = false;
-            _fseqNotLoaded = false;
-            _framesIncomplete = false;
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
         }

@@ -1577,12 +1577,12 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        if (!conv_params.storage_problem.empty())
+        if (!conv_params.problem.empty())
         {
             // No iseq was made, and every render would look for it.
             TreeCtrl_Data_Layers->Delete(branch1);
             data_layers.RemoveDataLayer(data_layers.GetNumLayers() - 1);
-            conv_params.PlayerError(conv_params.storage_problem);
+            conv_params.PlayerError(conv_params.problem);
         }
         else
         {
@@ -1656,9 +1656,9 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    if (!conv_params.storage_problem.empty())
+    if (!conv_params.problem.empty())
     {
-        conv_params.PlayerError(conv_params.storage_problem);
+        conv_params.PlayerError(conv_params.problem);
     }
     else if( full_name.GetExt() != "iseq" )
     {

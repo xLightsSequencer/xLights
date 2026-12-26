@@ -451,15 +451,11 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
-            _framesIncomplete = false;
-            _fseqNotLoaded = !read_params.storage_problem.empty();
-            _keepSavedRender = _fseqNotLoaded;
-            if (_fseqNotLoaded) {
-                if (IsNonInteractiveSave()) {
-                    SetStatusTextColor(read_params.storage_problem, *wxRED);
-                } else {
-                    DisplayError(read_params.storage_problem, this);
-                }
+            _savedRender = xlightsFilename;
+            _fseqProblem = read_params.problem;
+            _framesIncomplete = skipFrameData || !_fseqProblem.empty();
+            if (!_fseqProblem.empty()) {
+                ShowLoadProblem(_fseqProblem);
             }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
@@ -665,11 +661,13 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         spdlog::debug("Sequence Num Channels: {} or {}", numChan, _seqData.NumChannels());
         spdlog::debug("Sequence Num Frames: {}", (int)(CurrentSeqXmlFile->GetSequenceDurationMS() / ms));
 
-        if ((roundTo4(numChan) != _seqData.NumChannels()) ||
+        if ((roundTo4(numChan) != _seqData.NumChannels()) || (_seqData.FrameTime() != (unsigned int)ms) ||
             (CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
             if (_seqData.NumChannels() > 0) {
                 if (roundTo4(numChan) != _seqData.NumChannels()) {
                     spdlog::warn("Fseq file had {} channels but sequence has {} channels so dumping the fseq data.", _seqData.NumChannels(), numChan);
+                } else if (_seqData.FrameTime() != (unsigned int)ms) {
+                    spdlog::warn("Fseq file had a frame every {} ms but sequence has one every {} ms so dumping the fseq data.", _seqData.FrameTime(), ms);
                 } else {
                     if ((CurrentSeqXmlFile->GetSequenceDurationMS() / ms) > (long)_seqData.NumFrames()) {
                         spdlog::warn("Fseq file had {} frames but sequence has {} frames so dumping the fseq data.",
@@ -1162,8 +1160,8 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ClearSkippedRows();
     }
     _lastFullRenderIncomplete = false;
-    _keepSavedRender = false;
-    _fseqNotLoaded = false;
+    _savedRender.clear();
+    _fseqProblem.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1320,6 +1318,9 @@ void xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
                                               data_layer); // provide data layer for channel offsets
 
                 FileConverter::ReadFalconFile(read_params);
+                if (!read_params.problem.empty()) {
+                    ShowLoadProblem(read_params.problem);
+                }
                 read_mode = ConvertParameters::READ_MODE_IGNORE_BLACK;
                 ++layers_rendered;
             }

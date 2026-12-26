@@ -830,6 +830,29 @@ TEST_CASE("Rendering a group's member alone gives the group's colour on its node
     for (unsigned n = 0; n < 4; ++n) CHECK(show.result.rgb(10, n) == kRed);
 }
 
+TEST_CASE("A render batch is stopped when it was aborted or never began, not when rows were left out", "[render2][engine]") {
+    RenderProgressInfo pi([](bool) {});
+    pi.numRows.store(3);
+    CHECK_FALSE(pi.IsStopped());
+    CHECK_FALSE(pi.IsIncomplete());
+
+    // the other rows were rendered
+    pi.setupFailed.store(true);
+    CHECK_FALSE(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
+
+    // the setup failed before it had any job
+    pi.numRows.store(0);
+    CHECK(pi.IsStopped());
+
+    pi.setupFailed.store(false);
+    CHECK_FALSE(pi.IsStopped());
+    pi.numRows.store(3);
+    pi.abortRequested.store(true);
+    CHECK(pi.IsStopped());
+    CHECK(pi.IsIncomplete());
+}
+
 TEST_CASE("Aborting a long render stops it and leaves the engine usable", "[render2][engine]") {
     ShowSpec small;
     small.models = Matrix("M", 1, 64, 64);

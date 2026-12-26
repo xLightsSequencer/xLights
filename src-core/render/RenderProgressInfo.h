@@ -84,6 +84,9 @@ public:
     std::atomic<bool> setupFailed{ false };
     // What the callback is told: some frames may not hold what they should.
     bool IsIncomplete() const { return abortRequested.load() || setupFailed.load(); }
+    // Stopped part way, or never begun. Otherwise an incomplete batch rendered every
+    // row but the ones its setup left out.
+    bool IsStopped() const { return abortRequested.load() || (setupFailed.load() && numRows.load() == 0); }
 
     // Stall watchdog state (see RenderEngine::CheckForStalledRender).
     long long lastProgressSum = -1;

@@ -1338,14 +1338,20 @@ public:
     std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
-    // The disk was too full to load the fseq, or to render frames that were not complete. A
-    // save must not replace the fseq with them until a render completes.
-    bool _keepSavedRender = false;
-    bool _fseqNotLoaded = false;    // the first of these two
-    // The frames were made anew, or a whole render of them began, and since then no render
-    // completed and no fseq was loaded or written.
+    // The frames were made anew, a whole render of them was stopped, or their fseq could not
+    // be loaded, and since then none was rendered to the end, loaded or written.
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    bool _renderStopped = false; // the batch whose callback runs was (RenderProgressInfo::IsStopped)
+    wxString _savedRender;       // the fseq the open sequence was opened with or saved to
+    std::string _fseqProblem;    // why that fseq could not be loaded; empty if it was
+    // Incomplete frames must not replace the fseq: it holds the last good render.
+    bool KeepSavedRender() const;
+    void WriteSavedRender(bool allowSparse = false);
+    // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
+    // the saved fseq again. Returns why that failed, or nothing.
+    std::string ReloadCanvas();
+    void ShowLoadProblem(const std::string& problem);
     std::string _fseqNotSaved; // why the last SaveSequence left the fseq as it was; empty if it didn't
     bool IsCanvasMode() const;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
@@ -1877,7 +1883,7 @@ public:
     void WriteLSPFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int cpn);  //      LSP UserPatterns.xml
     void ReadXlightsFile(const wxString& FileName, wxString *mediaFilename = nullptr);
     void ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg);
-    void WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
+    bool WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
     void WriteGIFForPreset(const std::string& preset);
     void WriteGIFForPreset(const std::string& preset, EffectPresetManager& manager, const std::string& presetDir);
 
@@ -1940,9 +1946,8 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
-    // Why the sequence can't be rendered now: the disk is too full, or it was too full to load
-    // the saved render a canvas mode sequence draws on. Otherwise empty. Sets _keepSavedRender
-    // when that leaves incomplete frames.
+    // Why the sequence can't be rendered now: the disk is too full, or the saved render a canvas
+    // mode sequence draws on can't be loaded. Otherwise empty.
     std::string RenderProblem();
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
