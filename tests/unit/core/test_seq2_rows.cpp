@@ -252,9 +252,10 @@ TEST_CASE("Timing rows scroll on their own when there are more than fit", "[seq2
     CHECK(f.se.GetSelectedTimingRow() == -1);
 
     // The number asked for, with room left for models, which stay where they were
-    f.se.SetFirstVisibleModelRow(1);
     f.se.SetTimingRowsDisplayed(5);
     CHECK(f.se.GetNumberOfTimingRows() == 5);
+    f.se.SetFirstVisibleModelRow(1);
+    CHECK(f.se.GetFirstVisibleModelRow() == 1);
     f.se.SetTimingRowsDisplayed(50);
     CHECK(f.se.GetNumberOfTimingRows() == 6);
     CHECK(f.se.GetFirstVisibleModelRow() == 1);
@@ -474,6 +475,7 @@ TEST_CASE("A timing track can be scrolled into view", "[seq2][rows]") {
 
     // more rows than fit: from its first one
     while (tracks[4]->GetEffectLayerCount() < 5) tracks[4]->AddEffectLayer();
+    tracks[4]->SetCollapsed(false);
     f.se.PopulateRowInformation();
     f.se.ShowTimingTrack(tracks[4]);
     CHECK(f.se.GetRowInformation(0)->element == tracks[4]);
