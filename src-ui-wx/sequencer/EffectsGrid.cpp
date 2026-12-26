@@ -6461,7 +6461,11 @@ Effect* EffectsGrid::PasteImpl(const wxString& data, const wxString& pasteDataVe
     if (ac_range) {
         // The keys set this row, a drag with the mouse does not
         mDropRow = mSequenceElements->GetVisibleRow(mRangeCursorRow == mRangeEndRow ? mRangeEndRow : mRangeStartRow);
-        selectedrows = std::abs(mRangeEndRow - mRangeStartRow) + 1; // it can also end above its start
+        // It can also end above its start, or left of it
+        selectedrows = std::abs(mRangeEndRow - mRangeStartRow) + 1;
+        if (mRangeEndCol >= 0 && mRangeEndCol < mRangeStartCol && mSequenceElements->GetSelectedTimingRow() >= 0) {
+            mDropStartTimeMS = GetMSFromColumn(mRangeEndCol);
+        }
     }
 
     if (mPartialCellSelected || OneCellSelected() || xlights->IsACActive() || row_paste) {
