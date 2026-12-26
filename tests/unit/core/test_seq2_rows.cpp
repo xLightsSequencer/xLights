@@ -155,6 +155,15 @@ TEST_CASE("Node rows have the names of their own nodes on every strand", "[seq2]
     }
     CHECK(rings->GetStrand(0)->GetNodeLayerCount() != rings->GetStrand(1)->GetNodeLayerCount());
     CHECK(all == std::vector<std::string>{ "n1", "n2", "n3", "n4", "n5" });
+
+    // the strands of a layered star are wired from the last to the first
+    f.Add("<model name=\"Star\" DisplayAs=\"Star\" NumStrings=\"1\" NodesPerString=\"10\" StarPoints=\"5\" LayerSizes=\"5,5\" StringType=\"RGB Nodes\" StartChannel=\"400\" NodeNames=\"s1,s2,s3,s4,s5,s6,s7,s8,s9,s10\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* star = dynamic_cast<ModelElement*>(f.se.AddElement("Star", "model", true, false, true, false, false));
+    REQUIRE(star != nullptr);
+    REQUIRE(star->GetStrandCount() == 2);
+    CHECK(star->GetStrand(0)->GetNodeLayer(0)->GetNodeName() == "s6");
+    CHECK(star->GetStrand(1)->GetNodeLayer(0)->GetNodeName() == "s1");
 }
 
 TEST_CASE("Unused submodels can be hidden once the model has effects", "[seq2][rows]") {

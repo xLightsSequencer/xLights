@@ -354,8 +354,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
                                  through an FPP proxy
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
-    -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: nodes on every strand after the first had the
-                                 names of the first nodes of the model instead of their own
+    -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: on a model with several strands, nodes could
+                                 have the names of nodes on another strand
 
 2026.24  December 24, 2026
 

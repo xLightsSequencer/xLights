@@ -530,6 +530,9 @@ TEST_CASE("A node counted within its strand has the name of that node", "[models
     CHECK(m->GetStrandNodeName(1, 1).empty());
     CHECK(m->GetStrandNodeName(1, 1, true) == "Node 2");
     CHECK(m->GetStrandNodeName(1, 2, true) == "f");
+    // past the end of strand 1, not the first node of strand 2
+    CHECK(m->GetStrandNodeName(0, 3).empty());
+    CHECK(m->GetStrandNodeName(0, 3, true) == "Node 4");
 }
 
 TEST_CASE("Strand length is nodes divided by strands", "[models][geometry]") {

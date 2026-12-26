@@ -835,10 +835,11 @@ public:
         return "";
     }
 
-    // GetNodeName for a node counted within its strand; def numbers it within the strand too
+    // GetNodeName for a node counted within its strand; def numbers it within the strand too.
+    // Past the end of the strand there is no node, so no name.
     [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
     {
-        std::string name = GetNodeName(MapToNodeIndex(strand, node));
+        std::string name = node < GetStrandLength(strand) ? GetNodeName(MapToNodeIndex(strand, node)) : "";
         if (name.empty() && def) {
             return std::string("Node ") + std::to_string(node + 1);
         }

@@ -414,11 +414,11 @@ TEST_CASE("Effects on submodels, strands and nodes survive a save and load", "[s
     CHECK(l.se().GetSongStructureManager().GetViewCount() == 1);
 }
 
-TEST_CASE("A node name saved from another strand is corrected once the row is listed", "[seq2][xsq]") {
+TEST_CASE("A node name an older version took from another strand is corrected on load", "[seq2][xsq]") {
     TempDir td;
     // older versions named the nodes of every strand after the first nodes of the model
     auto p = td.Write("old.xsq", Doc("<ColorPalettes></ColorPalettes><EffectDB><Effect></Effect></EffectDB>"
-                                     "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"Named\" visible=\"1\"/></DisplayElements>"
+                                     "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"Named\" visible=\"0\"/></DisplayElements>"
                                      "<ElementEffects><Element type=\"model\" name=\"Named\"><EffectLayer/>"
                                      "<Strand index=\"1\"><Node index=\"2\" name=\"c\"><Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"100\"/></Node></Strand>"
                                      "</Element></ElementEffects>"));
@@ -432,9 +432,8 @@ TEST_CASE("A node name saved from another strand is corrected once the row is li
     REQUIRE(doc);
     REQUIRE(ctx.LoadSequenceElements(file, *doc));
     auto& se = ctx.GetSequenceElements();
-    se.PopulateRowInformation();
 
-    // the effect stays on the node it was on, only the name changes
+    // the model is hidden, so listing the rows does not name its nodes; the effect stays on the node it was on, only the name changes
     auto* m = dynamic_cast<ModelElement*>(se.GetElement("Named"));
     REQUIRE(m != nullptr);
     REQUIRE(m->GetStrand(1) != nullptr);

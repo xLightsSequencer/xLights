@@ -445,8 +445,7 @@ void StrandElement::InitFromModel(Model &model) {
     int nc = model.GetStrandLength(mStrand);
     mName = model.GetStrandName(mStrand);
     for (int x = 0; x < static_cast<int>(mNodeLayers.size()); x++) {
-        // a layer past the end of the strand has no node, and must not take one of the next strand
-        mNodeLayers[x]->SetNodeName(x < nc ? model.GetStrandNodeName(mStrand, x) : "");
+        mNodeLayers[x]->SetNodeName(model.GetStrandNodeName(mStrand, x));
     }
     while (mNodeLayers.size() < static_cast<size_t>(nc)) {
         NodeLayer *nl = new NodeLayer(this, model.GetStrandNodeName(mStrand, static_cast<int>(mNodeLayers.size())));
