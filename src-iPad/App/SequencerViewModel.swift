@@ -6254,9 +6254,8 @@ class SequencerViewModel {
     }
 
     /// AI-driven lyric timing track. Fires off SFSpeech (or whichever
-    /// service is configured) on a background queue, prefers the
-    /// HTDemucs vocals stem when it's been computed, and on success
-    /// creates a populated timing track named "AutoGen" (uniquified
+    /// service is configured) on a background queue against the audio
+    /// track selected in the waveform, and on success creates a populated timing track named "AutoGen" (uniquified
     /// by the bridge if there's a collision).
     ///
     /// `serviceName` picks which SPEECH2TEXT-capable service to use.
