@@ -12,11 +12,10 @@
 
 #include <wx/textdlg.h>
 #include "xLightsMain.h"
-#include "layout/LayoutPanel.h"
-#include "layout/ViewsModelsPanel.h"
 #include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "shared/utils/wxUtilities.h"
+#include "utils/ExternalHooks.h"
 #include <wx/sizer.h>
 #include <wx/dirdlg.h>
 #include <wx/display.h>
@@ -243,14 +242,8 @@ void ShowDirectoriesDialog::OnButtonChangeShowDirPermanently(wxCommandEvent& eve
 
 void ShowDirectoriesDialog::OnButtonCheckShowFolderTemporarily(wxCommandEvent& event)
 {
-    _xLights->GetDisplayElementsPanel()->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-    _xLights->GetLayoutPanel()->ClearUndo();
     wxASSERT(!_xLights->_permanentShowFolder.empty());
-    if (_xLights->SetDir(_xLights->_permanentShowFolder, true)) {
-        EndModal(wxID_OK);
-        return;
-    }
-    UpdateControlsState();
+    SwitchToFolder(_xLights->_permanentShowFolder, true);
 }
 
 void ShowDirectoriesDialog::OnButtonChangeTemporarilyAgain(wxCommandEvent& event)
@@ -266,6 +259,7 @@ void ShowDirectoriesDialog::OnButtonChangeBaseShowDir(wxCommandEvent& event)
 {
     wxDirDialog DirDialog1(this, _("Choose Base Show Folder"), wxEmptyString, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
     if (DirDialog1.ShowModal() == wxID_OK) {
+        ObtainAccessToURL(ToStdString(DirDialog1.GetPath()), true);
         _xLights->SetBaseShowDir(DirDialog1.GetPath());
     }
     UpdateControlsState();
@@ -273,13 +267,7 @@ void ShowDirectoriesDialog::OnButtonChangeBaseShowDir(wxCommandEvent& event)
 
 void ShowDirectoriesDialog::OnButtonOpenBaseShowDir(wxCommandEvent& event)
 {
-    _xLights->GetDisplayElementsPanel()->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-    _xLights->GetLayoutPanel()->ClearUndo();
-    if (_xLights->SetDir(_xLights->_outputManager.GetBaseShowDir(), false)) {
-        EndModal(wxID_OK);
-        return;
-    }
-    UpdateControlsState();
+    SwitchToFolder(_xLights->_outputManager.GetBaseShowDir(), false);
 }
 
 void ShowDirectoriesDialog::OnButtonClearBaseShowDir(wxCommandEvent& event)

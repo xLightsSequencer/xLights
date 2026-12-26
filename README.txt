@@ -34,7 +34,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
     -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
                                  scaling, and Resize Image can keep the proportions
-    -change (ryanbuzzanca)       Rename, Embed and Extract are no longer in the media chooser of an effect, only in Sequence
+    -change (ryanbuzzanca)       Embed All and Extract All are no longer in the media chooser of an effect, only in Sequence
                                  Settings, Media
     -enh (ryanbuzzanca)          Shape effect, Choose a Character: jump to emoji, arrows or symbols, and see the chosen one large
     -bug (ryanbuzzanca)          Resize Image showed 100 as the size of larger pictures and could not go above it, and
@@ -49,6 +49,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  taken for the download
     -bug (ryanbuzzanca)          Zipped models and matrix faces: a file that was only partly extracted before was used again, and
                                  a zip file could write outside its folder
+    -bug (dkulp)                 Zipped models and matrix faces: one with the same file names as an earlier one, such as a
+                                 corrected version, got the earlier files. Each now has its own folder
+    -bug (dkulp)                 Zipped models and matrix faces: a zip file made on a Mac could fail to import, and a damaged
+                                 download was used again for days
+    -bug (dkulp)                 Download Models: the picture arrows followed another model after using the search button
+    -bug (dkulp)                 Use Vendor Certified Model could insert another model when the download failed
+    -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
+                                 emptied Display Elements and the Layout undo
+    -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
+    -bug (dkulp)                 Media: the size shown for a video was the size of its preview
+    -bug (dkulp)                 Download Sequences and Lyrics left an empty Downloads folder in the show folder
     -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed
     -bug (ryanbuzzanca)          Download Models: not downloading one vendor could hide another with a similar name
     -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix
@@ -69,6 +80,29 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+    -enh (ryanbuzzanca)          Model dialogs (start channel, dimming curve, aliases, submodel generator, names and more)
+                                 are simpler, say what is wrong when OK is off, and fit small and scaled screens
+    -bug (ryanbuzzanca)          DMX 3D servos - the 16-bit option in the setup dialog did nothing
+    -bug (ryanbuzzanca)          DMX servos - with more servos than channels, the channels were added but the models after it
+                                 kept their old start channels
+    -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
+                                 channels changed, and 16-bit servos shared channels until they were renumbered by hand
+    -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
+                                 new sizes of the controllers
+    -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
+                                 model or controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
+                                 the next node, and repeated names were not numbered
+    -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
+                                 hold were kept
+    -bug (ryanbuzzanca)          Aliases - spaces before or after an alias were saved, so it never matched
+    -bug (ryanbuzzanca)          Dimming curve dialog - the curve of a missing file was drawn at twice the brightness, and
+                                 choosing another type kept showing the curves of the previous one
+    -bug (ryanbuzzanca)          Generate SubModels - grids were limited by the size of the slice type chosen before
+    -bug (ryanbuzzanca)          Import models and groups - deselecting everything kept a ticked Viewpoints row that the
+                                 filter was hiding
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing
@@ -76,6 +110,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
+    -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
+                                 controller entry with the same IP address sends
+    -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
+    -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not again for each of its strings
+    -bug (ryanbuzzanca)          Controllers list and Visualiser: channels on PWM ports were shown one too low
+    -bug (ryanbuzzanca)          iPad - Visualize: PWM, LED Panel and Virtual Matrix ports no longer show Invalid protocol
     -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
                                  that says what is missing, and layouts that fit small screens and high display scaling
     -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file
@@ -118,7 +159,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  using both get new start channels: render again and update the controller
     -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
                                  a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Keep Channel Numbers
+    -bug (ryanbuzzanca)          A base show update missed some output settings or crashed with a serial port on an FPP
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
+    -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
+    -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)
+    -bug (dkulp)                 Update From Base: a global FPP Proxy or Force Local IP it brought in could be lost on closing
+    -bug (dkulp)                 Generic Serial lost its prefix and postfix after a base show update or a protocol change
+    -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
+    -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
+                                 fail to start when the FPP is set by host name
+    -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
+                                 nodes for them
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -189,6 +241,19 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  added without a message when no words were found
     -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
+    -enh (ryanbuzzanca)          Render All, Render on Save and batch render start sooner on large sequences, most of all
+                                 on a Mac when the sequence is over half of its memory
+    -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
+                                 overwriting it with a partial one
+    -bug (dkulp)                 Canvas mode keeps the frames in the fseq when the sequence also has data layers, and in
+                                 --headless renders
+    -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
+    -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
+    -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
+    -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
+                                 IP address, such as an FPP also reachable over Tailscale
+    -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
+                                 device id, and prefers the address on the local network over a VPN address
 
 2026.24  December 24, 2026
 

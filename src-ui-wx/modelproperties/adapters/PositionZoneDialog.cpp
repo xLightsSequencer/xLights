@@ -1,11 +1,14 @@
 #include "PositionZoneDialog.h"
 
-//(*InternalHeaders(PositionZoneDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <algorithm>
+
+#include <wx/button.h>
 #include <wx/choicdlg.h>
+#include <wx/display.h>
+#include <wx/grid.h>
+#include <wx/intl.h>
 #include <wx/msgdlg.h>
+#include <wx/sizer.h>
 #include <wx/stattext.h>
 
 #include <spdlog/spdlog.h>
@@ -14,32 +17,17 @@
 #include "models/OutputModelManager.h"
 #include "shared/dialogs/CheckboxSelectDialog.h"
 
-//(*IdInit(PositionZoneDialog)
-const wxWindowID PositionZoneDialog::ID_GRID_Zones = wxNewId();
-const wxWindowID PositionZoneDialog::ID_BUTTON_AddZone = wxNewId();
-const wxWindowID PositionZoneDialog::ID_BUTTON_DeleteZone = wxNewId();
-//*)
-const wxWindowID PositionZoneDialog::ID_BUTTON_ExportZones = wxNewId();
-const wxWindowID PositionZoneDialog::ID_BUTTON_ImportZones = wxNewId();
+PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<PositionZone>& zones, wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, wxString::Format(_("Position Zones - %s"), model.GetName()), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+    _model(model), _zones(zones) {
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    const int gap = FromDIP(8);
+    auto* help = new wxStaticText(this, wxID_ANY, _("While the head points into a zone, xLights sets the DMX channel of that zone to its value. Pan, tilt and value go from 0 to 255. The label is a note for yourself."));
+    help->Wrap(FromDIP(500));
+    sizer->Add(help, 0, wxALL, gap);
 
-BEGIN_EVENT_TABLE(PositionZoneDialog,wxDialog)
-    //(*EventTable(PositionZoneDialog)
-    //*)
-END_EVENT_TABLE()
-
-PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<PositionZone>& zones, wxWindow* parent) : _model(model), _zones(zones) {
-    //(*Initialize(PositionZoneDialog)
-    wxFlexGridSizer* FlexGridSizer2;
-    wxStdDialogButtonSizer* StdDialogButtonSizer1;
-
-    Create(parent, wxID_ANY, _("Position Zones"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE|wxRESIZE_BORDER, _T("wxID_ANY"));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    Grid_Zones = new wxGrid(this, ID_GRID_Zones, wxDefaultPosition, wxDefaultSize, wxVSCROLL|wxHSCROLL, _T("ID_GRID_Zones"));
+    Grid_Zones = new wxGrid(this, wxID_ANY);
     Grid_Zones->CreateGrid(0,7);
-    Grid_Zones->EnableEditing(true);
-    Grid_Zones->EnableGridLines(true);
     Grid_Zones->SetColLabelValue(0, _("Label"));
     Grid_Zones->SetColLabelValue(1, _("Pan Min"));
     Grid_Zones->SetColLabelValue(2, _("Pan Max"));
@@ -47,50 +35,40 @@ PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<Posi
     Grid_Zones->SetColLabelValue(4, _("Tilt Max"));
     Grid_Zones->SetColLabelValue(5, _("Channel"));
     Grid_Zones->SetColLabelValue(6, _("Value"));
-    Grid_Zones->SetDefaultCellFont( Grid_Zones->GetFont() );
-    Grid_Zones->SetDefaultCellTextColour( Grid_Zones->GetForegroundColour() );
-    FlexGridSizer1->Add(Grid_Zones, 1, wxALL, 5);
-    FlexGridSizer2 = new wxFlexGridSizer(0, 2, 0, 0);
-    Button_AddZone = new wxButton(this, ID_BUTTON_AddZone, _("Add Zone"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_AddZone"));
-    FlexGridSizer2->Add(Button_AddZone, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_DeleteZone = new wxButton(this, ID_BUTTON_DeleteZone, _("Delete Zone"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_DeleteZone"));
-    FlexGridSizer2->Add(Button_DeleteZone, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-    StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-    StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-    StdDialogButtonSizer1->Realize();
-    FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    SetSizer(FlexGridSizer1);
-    FlexGridSizer1->SetSizeHints(this);
+    Grid_Zones->SetRowLabelSize(FromDIP(40));
+    Grid_Zones->SetDefaultColSize(FromDIP(72));
+    Grid_Zones->SetMinSize(FromDIP(wxSize(500, 160)));
+    // The labels get the width that the numbers leave.
+    Grid_Zones->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        const int numbers = Grid_Zones->GetRowLabelSize() + 6 * FromDIP(72);
+        Grid_Zones->SetColSize(0, std::max(FromDIP(100), Grid_Zones->GetClientSize().x - numbers));
+        event.Skip();
+    });
+    sizer->Add(Grid_Zones, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
-    Connect(ID_GRID_Zones, wxEVT_GRID_CELL_CHANGED, (wxObjectEventFunction)&PositionZoneDialog::OnGrid_ZonesCellChanged);
-    Connect(ID_BUTTON_AddZone, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&PositionZoneDialog::OnButton_AddZoneClick);
-    Connect(ID_BUTTON_DeleteZone, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&PositionZoneDialog::OnButton_DeleteZoneClick);
-    //*)
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto addButton = [this, buttons, gap](const wxString& label, void (PositionZoneDialog::*onClick)(wxCommandEvent&)) {
+        auto* button = new wxButton(this, wxID_ANY, label);
+        button->Bind(wxEVT_BUTTON, onClick, this);
+        buttons->Add(button, 0, wxRIGHT, gap);
+        return button;
+    };
+    addButton(_("Add Zone"), &PositionZoneDialog::OnButton_AddZoneClick);
+    Button_DeleteZone = addButton(_("Delete Zone"), &PositionZoneDialog::OnButton_DeleteZoneClick);
+    addButton(_("Import Zones..."), &PositionZoneDialog::OnButton_ImportZonesClick);
+    Button_ExportZones = addButton(_("Export Zones..."), &PositionZoneDialog::OnButton_ExportZonesClick);
+    sizer->Add(buttons, 0, wxALL, gap);
+    auto* outer = new wxBoxSizer(wxVERTICAL);
+    outer->Add(sizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+    outer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
 
-    // export/import zones to/from other moving head props in the layout
-    Button_ExportZones = new wxButton(this, ID_BUTTON_ExportZones, _("Export Zones..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ExportZones"));
-    FlexGridSizer2->Add(Button_ExportZones, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_ImportZones = new wxButton(this, ID_BUTTON_ImportZones, _("Import Zones..."), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON_ImportZones"));
-    FlexGridSizer2->Add(Button_ImportZones, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Connect(ID_BUTTON_ExportZones, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&PositionZoneDialog::OnButton_ExportZonesClick);
-    Connect(ID_BUTTON_ImportZones, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&PositionZoneDialog::OnButton_ImportZonesClick);
-
-    // instruction text above the grid
-    const wxString bullet(wxUniChar(0x2022));
-    const wxString helpTextLabel = wxString::Format(
-        _("Define zones that trigger a DMX channel output when the moving head enters that pan/tilt range.\n"
-          "  %s  Label: optional word or two to describe this zone\n"
-          "  %s  Pan Min/Max: pan channel value range (0-255) that defines this zone\n"
-          "  %s  Tilt Min/Max: tilt channel value range (0-255) that defines this zone\n"
-          "  %s  Channel: DMX channel number to set when the head is inside this zone\n"
-          "  %s  Value: DMX value (0-255) to send on that channel"),
-        bullet, bullet, bullet, bullet, bullet);
-    wxStaticText* helpText = new wxStaticText(this, wxID_ANY, helpTextLabel);
-    FlexGridSizer1->Prepend(helpText, 0, wxALL | wxEXPAND, 8);
-    FlexGridSizer1->RemoveGrowableRow(0);
-    FlexGridSizer1->AddGrowableRow(1);
+    Grid_Zones->Bind(wxEVT_GRID_CELL_CHANGED, &PositionZoneDialog::OnGrid_ZonesCellChanged, this);
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        // A value still being typed is not in the zones yet, and may be refused.
+        _valueRefused = false;
+        Grid_Zones->DisableCellEditControl();
+        event.Skip(!_valueRefused);
+    }, wxID_OK);
 
     // per-column spin editors with min/max ranges
     auto makeAttr = [](int min, int max) {
@@ -109,15 +87,17 @@ PositionZoneDialog::PositionZoneDialog(DmxMovingHeadAdv& model, std::vector<Posi
     for (const auto& zone : _zones) {
         AppendZoneRow(zone);
     }
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    ZonesChanged();
+
+    SetSizerAndFit(outer);
+    wxSize size = FromDIP(wxSize(680, 420));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CentreOnParent();
 }
 
 PositionZoneDialog::~PositionZoneDialog()
 {
-    //(*Destroy(PositionZoneDialog)
-    //*)
-
     // Safe to notify now: ShowModal() has already returned by this point (this
     // dialog's destructor cannot run while its own modal loop is still active),
     // so the deferred rerender/save work can no longer land mid-dialog.
@@ -170,9 +150,17 @@ void PositionZoneDialog::OnButton_AddZoneClick(wxCommandEvent& event)
     PositionZone zone;
     AppendZoneRow(zone);
     _zones.push_back(zone);
+    ZonesChanged();
 
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    const int row = Grid_Zones->GetNumberRows() - 1;
+    Grid_Zones->GoToCell(row, 0);
+    Grid_Zones->SetFocus();
+}
+
+void PositionZoneDialog::ZonesChanged()
+{
+    Button_DeleteZone->Enable(!_zones.empty());
+    Button_ExportZones->Enable(!_zones.empty());
 }
 
 void PositionZoneDialog::OnButton_ExportZonesClick(wxCommandEvent& event)
@@ -301,9 +289,7 @@ void PositionZoneDialog::OnButton_ImportZonesClick(wxCommandEvent& event)
         _zones.push_back(sourceZones[i]);
         ++importCount;
     }
-
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    ZonesChanged();
 
     wxMessageBox(wxString::Format("Imported %d zone(s) from '%s'.", importCount, propItems[propIndex]),
                  "Import Zones", wxOK | wxICON_INFORMATION, this);
@@ -315,7 +301,7 @@ void PositionZoneDialog::OnButton_DeleteZoneClick(wxCommandEvent& event)
     if (row < 0 || row >= (int)_zones.size())
         return;
 
-    if (wxMessageBox("Are you sure you want to delete this zone?", "Are you sure?", wxYES_NO | wxCENTER, this) == wxNO)
+    if (wxMessageBox(wxString::Format(_("Delete zone %d?"), row + 1), _("Delete Zone"), wxYES_NO | wxCENTER, this) != wxYES)
         return;
 
     // The confirmation pumps the event loop, so the row captured before it can
@@ -325,9 +311,7 @@ void PositionZoneDialog::OnButton_DeleteZoneClick(wxCommandEvent& event)
 
     _zones.erase(_zones.begin() + row);
     Grid_Zones->DeleteRows(row);
-
-    FlexGridSizer1->Fit(this);
-    FlexGridSizer1->SetSizeHints(this);
+    ZonesChanged();
 }
 
 void PositionZoneDialog::OnGrid_ZonesCellChanged(wxGridEvent& event)
@@ -349,51 +333,52 @@ void PositionZoneDialog::OnGrid_ZonesCellChanged(wxGridEvent& event)
     switch (col) {
     case 1: // Pan Min
         if (val < 0 || val > 255)
-            errMsg = "Pan Min must be 0-255.";
+            errMsg = "Pan Min must be from 0 to 255.";
         else if (val > _zones[row].pan_max)
-            errMsg = "Pan Min must be <= Pan Max.";
+            errMsg = "Pan Min cannot be higher than Pan Max.";
         else
             _zones[row].pan_min = val;
         break;
     case 2: // Pan Max
         if (val < 0 || val > 255)
-            errMsg = "Pan Max must be 0-255.";
+            errMsg = "Pan Max must be from 0 to 255.";
         else if (val < _zones[row].pan_min)
-            errMsg = "Pan Max must be >= Pan Min.";
+            errMsg = "Pan Max cannot be lower than Pan Min.";
         else
             _zones[row].pan_max = val;
         break;
     case 3: // Tilt Min
         if (val < 0 || val > 255)
-            errMsg = "Tilt Min must be 0-255.";
+            errMsg = "Tilt Min must be from 0 to 255.";
         else if (val > _zones[row].tilt_max)
-            errMsg = "Tilt Min must be <= Tilt Max.";
+            errMsg = "Tilt Min cannot be higher than Tilt Max.";
         else
             _zones[row].tilt_min = val;
         break;
     case 4: // Tilt Max
         if (val < 0 || val > 255)
-            errMsg = "Tilt Max must be 0-255.";
+            errMsg = "Tilt Max must be from 0 to 255.";
         else if (val < _zones[row].tilt_min)
-            errMsg = "Tilt Max must be >= Tilt Min.";
+            errMsg = "Tilt Max cannot be lower than Tilt Min.";
         else
             _zones[row].tilt_max = val;
         break;
     case 5: // Channel
         if (val < 1)
-            errMsg = "Channel must be >= 1.";
+            errMsg = "Channel must be 1 or higher.";
         else
             _zones[row].channel = val;
         break;
     case 6: // Value
         if (val < 0 || val > 255)
-            errMsg = "Value must be 0-255.";
+            errMsg = "Value must be from 0 to 255.";
         else
             _zones[row].value = (uint8_t)val;
         break;
     }
 
     if (!errMsg.empty()) {
+        _valueRefused = true;
         wxMessageBox(errMsg, "Invalid Value", wxOK | wxICON_WARNING, this);
         // revert the cell to the current stored value
         switch (col) {

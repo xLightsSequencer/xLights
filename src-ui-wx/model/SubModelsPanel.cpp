@@ -44,7 +44,7 @@
 #include "models/CustomModel.h"
 #include "sequencer/SubBufferPanel.h"
 #include "model/SubModelGenerateDialog.h"
-#include "model/EditSubmodelAliasesDialog.h"
+#include "model/EditAliasesDialog.h"
 #include "model/NodeSelectGrid.h"
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
@@ -2248,7 +2248,7 @@ void SubModelsPanel::Aliases()
         return;
 
     const std::list<std::string> before = sm->GetAliases();
-    EditSubmodelAliasesDialog dlg(GetParent(), model, submodelname);
+    EditAliasesDialog dlg(GetParent(), sm);
     if (dlg.ShowModal() == wxID_OK && sm->GetAliases() != before) {
         _aliasesChanged = true;
         NotifyChange();

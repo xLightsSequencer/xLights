@@ -1508,51 +1508,19 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
     SetStatusText("Processing discovered controllers...");
     spdlog::debug("[Discovery] Processing discovered controllers...");
-    struct FPPDiscInfo {
-        std::string hostname;
-        std::string ip;
-        std::string uuid;
-        int ipsPerUUID;
-        bool isUniqueHostname;
-        bool isPingable;
+    discovery.MergeDeviceAddresses();
 
-        bool operator<(const FPPDiscInfo& other) const {
-            return std::tie(hostname, ip, uuid) < std::tie(other.hostname, other.ip, other.uuid);
-        }
-    };
-    std::vector<FPPDiscInfo> fppDiscInfo;
-
-    for (const auto& it : discovery.GetResults()) {
-        if (!it->ip.empty() && it->controller != nullptr) {
-            fppDiscInfo.push_back({it->hostname, it->ip, it->uuid, 0, true, true});
-        }
-    }
-
-    std::map<std::string, int> ipsPerUUID;
     std::map<std::string, std::set<std::string>> uniqueHostnames;
-    for (const auto& info : fppDiscInfo) {
-        if (!info.uuid.empty()) {
-            ipsPerUUID[info.uuid]++;
-        }
-        if (!info.hostname.empty()) {
-            uniqueHostnames[info.hostname].insert(info.uuid);
+    for (const auto& it : discovery.GetResults()) {
+        if (!it->ip.empty() && it->controller != nullptr && !it->hostname.empty()) {
+            uniqueHostnames[it->hostname].insert(it->uuid);
         }
     }
 
     std::string dupHostnames;
-    std::map<std::string, bool> isPingable;
-    for (auto& it : fppDiscInfo) {
-        it.ipsPerUUID = ipsPerUUID[it.uuid];
-        if (it.ipsPerUUID > 1) {
-            auto res = IPOutput::Ping(it.ip, "");
-            it.isPingable = (res == Output::PINGSTATE::PING_OK);
-        }
-        isPingable[it.ip] = it.isPingable;
-        it.isUniqueHostname = (uniqueHostnames[it.hostname].size() == 1);
-        if (uniqueHostnames[it.hostname].size() > 1) {
-            if (dupHostnames.find(it.hostname) == std::string::npos) {
-                dupHostnames += it.hostname + ",";
-            }
+    for (const auto& [hostname, uuids] : uniqueHostnames) {
+        if (uuids.size() > 1) {
+            dupHostnames += hostname + ",";
         }
     }
 
@@ -1606,40 +1574,30 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
                         updated = true;
                         found = true;
                     } else {
-                        if (isPingable[it->GetIP()]) {
-                            wxMessageDialog dialog(nullptr, "The discovered controller (" + it->GetIP() + ") matches an existing controller name (" + eth->GetName() + "/" + eth->GetIP() + "). Do you want to update the IP address of controller?", "Mismatch IP", wxYES_NO | wxCANCEL | wxICON_QUESTION);
-                            dialog.SetYesNoCancelLabels("Yes", "Add New", "Skip");
-                            int result = dialog.ShowModal();
-                            if (result == wxID_YES) {
-                                updated = true;
-                                eth->SetIP(it->GetIP());
-                                found = true;
-                            } else if (result == wxID_CANCEL) {
-                                updated = true;
-                                found = true;
-                            } else {
-                                addNew = true;
-                            }
-                        } else {
+                        wxMessageDialog dialog(nullptr, "The discovered controller (" + it->GetIP() + ") matches an existing controller name (" + eth->GetName() + "/" + eth->GetIP() + "). Do you want to update the IP address of controller?", "Mismatch IP", wxYES_NO | wxCANCEL | wxICON_QUESTION);
+                        dialog.SetYesNoCancelLabels("Yes", "Add New", "Skip");
+                        int result = dialog.ShowModal();
+                        if (result == wxID_YES) {
+                            updated = true;
+                            eth->SetIP(it->GetIP());
+                            found = true;
+                        } else if (result == wxID_CANCEL) {
                             updated = true;
                             found = true;
+                        } else {
+                            addNew = true;
                         }
                     }
                 }
             }
             if (!updated) {
-                if (isPingable[it->GetIP()]) {
-                    // a device answering on several IPs (e.g. wifi + ethernet) is one controller
-                    bool sameNameQueued = std::any_of(newControllers.begin(), newControllers.end(), [&](const auto& p) {
-                        return p.first->controller->GetName() == it->GetName()
-                            && p.first->controller->GetProtocol() == it->GetProtocol();
-                    });
-                    if (!sameNameQueued && newControllerIPs.insert(it->GetIP()).second) {
-                        newControllers.emplace_back(discovered, addNew);
-                    }
-                } else {
-                    discovered->controller = nullptr;
-                    found = true;
+                // a device without an id answering on several IPs (e.g. wifi + ethernet) is one controller
+                bool sameNameQueued = std::any_of(newControllers.begin(), newControllers.end(), [&](const auto& p) {
+                    return p.first->controller->GetName() == it->GetName()
+                        && p.first->controller->GetProtocol() == it->GetProtocol();
+                });
+                if (!sameNameQueued && newControllerIPs.insert(it->GetIP()).second) {
+                    newControllers.emplace_back(discovered, addNew);
                 }
             }
         } else {

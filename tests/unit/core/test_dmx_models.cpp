@@ -421,6 +421,29 @@ TEST_CASE("Preset settings round trip", "[models2][dmx]") {
     CHECK(Serialize(m2) == s1);
 }
 
+TEST_CASE("Valid node names clean and number the preset descriptions", "[models2][dmx]") {
+    ShowFixture f;
+    auto* mh = As<DmxMovingHeadAdv>(f.Add(Dmx("MH", "DmxMovingHeadAdv", "DmxChannelCount=\"20\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" "
+        "DmxPresetChannel0=\"14\" DmxPresetValue0=\"0\" DmxPresetDesc0=\"Red, slow\" DmxPresetChannel1=\"15\" DmxPresetValue1=\"0\" DmxPresetDesc1=\"Prism\" DmxPresetChannel2=\"16\" DmxPresetValue2=\"0\" DmxPresetDesc2=\" Prism \" "
+        "DmxPresetChannel3=\"17\" DmxPresetValue3=\"0\" DmxPresetDesc3=\"Prism /\" DmxPresetChannel4=\"18\" DmxPresetValue4=\"0\" DmxPresetDesc4=\",\" DmxPresetChannel5=\"19\" DmxPresetValue5=\"0\" DmxPresetDesc5=\"Red\"")));
+
+    const auto names = mh->GenerateValidNodeNames();
+    REQUIRE(names.size() == 20);
+    CHECK(names[4] == "Red");
+    CHECK(names[13] == "Red slow");
+    CHECK(names[14] == "Prism");
+    CHECK(names[15] == "Prism 2");
+    CHECK(names[16] == "Prism 3");
+    CHECK(names[17].empty());
+    CHECK(names[18] == "Red 2");
+    CHECK(names[19].empty());
+
+    const auto others = mh->GenerateValidNodeNames({ "Prism", "Prism 2", "Blue" });
+    CHECK(others[6] == "Blue 2");
+    CHECK(others[14] == "Prism 3");
+    CHECK(others[15] == "Prism 4");
+}
+
 TEST_CASE("Moving head advanced names its channels", "[models2][dmx]") {
     ShowFixture f;
     auto* mh = As<DmxMovingHeadAdv>(f.Add(Dmx("MH", "DmxMovingHeadAdv", "DmxChannelCount=\"20\" DmxShutterChannel=\"11\" DmxShutterOnValue=\"255\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\"",

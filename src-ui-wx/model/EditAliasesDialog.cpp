@@ -1,221 +1,149 @@
+/***************************************************************
+ * This source files comes from the xLights project
+ * https://www.xlights.org
+ * https://github.com/xLightsSequencer/xLights
+ * See the github commit history for a record of contributing
+ * developers.
+ * Copyright claimed based on commit dates recorded in Github
+ * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
+ **************************************************************/
+
 #include "EditAliasesDialog.h"
-#include "models/Model.h"
 
-//(*InternalHeaders(EditAliasesDialog)
-#include <wx/bitmap.h>
-#include <wx/image.h>
+#include <algorithm>
+#include <list>
+
+#include <wx/button.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
-#include <wx/artprov.h>
+#include <wx/listbox.h>
+#include <wx/msgdlg.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 #include <wx/textdlg.h>
 
-//(*IdInit(EditAliasesDialog)
-const wxWindowID EditAliasesDialog::ID_LISTBOX1 = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BITMAPBUTTONUP = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BITMAPBUTTONDOWN = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BUTTON2 = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BUTTON3 = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BUTTON4 = wxNewId();
-const wxWindowID EditAliasesDialog::ID_BUTTON5 = wxNewId();
-//*)
+#include "models/Model.h"
 
-BEGIN_EVENT_TABLE(EditAliasesDialog,wxDialog)
-	//(*EventTable(EditAliasesDialog)
-	//*)
-END_EVENT_TABLE()
+EditAliasesDialog::EditAliasesDialog(wxWindow* parent, Model* m) :
+    wxDialog(parent, wxID_ANY, wxString::Format(_("Aliases - %s"), m->GetFullName()), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER), _m(m) {
+    auto* help = new wxStaticText(this, wxID_ANY, wxString::Format(_("Other names for %s. They are used to match it when a sequence calls it something else."), m->GetName()));
+    help->Wrap(FromDIP(400));
 
-EditAliasesDialog::EditAliasesDialog(wxWindow* parent, Model* m, wxWindowID id, const wxPoint& pos, const wxSize& size) :
-    _m(m)
-{
-	//(*Initialize(EditAliasesDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-	wxFlexGridSizer* FlexGridSizer4;
-
-	Create(parent, wxID_ANY, _("Model Aliases"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxMAXIMIZE_BOX, _T("wxID_ANY"));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 3, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(0);
-	ListBoxAliases = new wxListBox(this, ID_LISTBOX1, wxDefaultPosition, wxDefaultSize, 0, 0, wxLB_SINGLE, wxDefaultValidator, _T("ID_LISTBOX1"));
-	FlexGridSizer1->Add(ListBoxAliases, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer4 = new wxFlexGridSizer(0, 1, 0, 0);
-	ButtonMoveUp = new wxBitmapButton(this, ID_BITMAPBUTTONUP, wxArtProvider::GetBitmapBundle("wxART_GO_UP", wxART_TOOLBAR), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTONUP"));
-	FlexGridSizer4->Add(ButtonMoveUp, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonMoveDown = new wxBitmapButton(this, ID_BITMAPBUTTONDOWN, wxArtProvider::GetBitmapBundle("wxART_GO_DOWN", wxART_TOOLBAR), wxDefaultPosition, wxDefaultSize, wxBU_AUTODRAW, wxDefaultValidator, _T("ID_BITMAPBUTTONDOWN"));
-	FlexGridSizer4->Add(ButtonMoveDown, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer4, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-	ButtonAdd = new wxButton(this, ID_BUTTON1, _("Add"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer2->Add(ButtonAdd, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonEdit = new wxButton(this, ID_BUTTON5, _("Edit"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON5"));
-	FlexGridSizer2->Add(ButtonEdit, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonDelete = new wxButton(this, ID_BUTTON2, _("Delete"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(ButtonDelete, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 2);
-	FlexGridSizer3 = new wxFlexGridSizer(0, 3, 0, 0);
-	ButtonOk = new wxButton(this, ID_BUTTON3, _("Ok"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON3"));
-	ButtonOk->SetDefault();
-	FlexGridSizer3->Add(ButtonOk, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	ButtonCancel = new wxButton(this, ID_BUTTON4, _("Cancel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-	FlexGridSizer3->Add(ButtonCancel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_LISTBOX1, wxEVT_COMMAND_LISTBOX_SELECTED, (wxObjectEventFunction)&EditAliasesDialog::OnListBoxAliasesSelect);
-	Connect(ID_LISTBOX1, wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnListBoxAliasesDClick);
-	Connect(ID_BITMAPBUTTONUP, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonMoveUpClick);
-	Connect(ID_BITMAPBUTTONDOWN, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonMoveDownClick);
-	Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonAddClick);
-	Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonDeleteClick);
-	Connect(ID_BUTTON5, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonEditClick);
-	Connect(ID_BUTTON3, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonOkClick);
-	Connect(ID_BUTTON4, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&EditAliasesDialog::OnButtonCancelClick);
-	//*)
-
-	for (const auto& it : _m->GetAliases())
-	{
-        ListBoxAliases->Append(it);
-	}
-
-    SetSizerAndFit(FlexGridSizer1);
-	SetEscapeId(ID_BUTTON4);
-
-	ValidateWindow();
-}
-
-EditAliasesDialog::~EditAliasesDialog()
-{
-	//(*Destroy(EditAliasesDialog)
-	//*)
-}
-
-void EditAliasesDialog::ValidateWindow()
-{
-    if (ListBoxAliases->GetSelection() >= 0) {
-        ButtonDelete->Enable();
-        ButtonEdit->Enable();
-    } else {
-        ButtonDelete->Disable();
-        ButtonEdit->Disable();
+    _list = new wxListBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 0, nullptr, wxLB_SINGLE);
+    _list->SetMinSize(FromDIP(wxSize(240, 160)));
+    for (const auto& it : _m->GetAliases()) {
+        _list->Append(it);
     }
-    if (ListBoxAliases->GetSelection() >= 0 && ListBoxAliases->GetSelection() < (int)ListBoxAliases->GetCount()) {
-        ButtonMoveUp->Enable(true);
-        ButtonMoveDown->Enable(true);
-    } else {
-        ButtonMoveUp->Enable(false);
-        ButtonMoveDown->Enable(false);
-    }
-}
 
-void EditAliasesDialog::OnButtonAddClick(wxCommandEvent& event)
-{
-    wxTextEntryDialog te(this, "Alias to add", "Add an alias");
+    auto* buttons = new wxBoxSizer(wxVERTICAL);
+    auto button = [this, buttons](const wxString& label, auto onClick) {
+        auto* b = new wxButton(this, wxID_ANY, label);
+        b->Bind(wxEVT_BUTTON, [this, onClick](wxCommandEvent&) {
+            onClick();
+            ValidateWindow();
+        });
+        buttons->Add(b, 0, wxEXPAND | wxBOTTOM, FromDIP(5));
+        return b;
+    };
+    button(_("Add..."), [this] { AddAlias(); });
+    _edit = button(_("Edit..."), [this] { EditAlias(); });
+    _delete = button(_("Delete"), [this] { DeleteAlias(); });
+    _up = button(_("Move Up"), [this] { MoveAlias(-1); });
+    _down = button(_("Move Down"), [this] { MoveAlias(1); });
 
-    if (te.ShowModal() == wxID_OK) {
-        auto add = te.GetValue().Lower();
+    auto* content = new wxBoxSizer(wxHORIZONTAL);
+    content->Add(_list, 1, wxEXPAND | wxRIGHT, FromDIP(8));
+    content->Add(buttons);
 
-        bool found = false;
-        for (size_t i = 0; !found && i < ListBoxAliases->GetCount(); ++i) {
-            if (ListBoxAliases->GetString(i) == add)
-                found = true;
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(help, 0, wxALL, FromDIP(12));
+    sizer->Add(content, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(12));
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+
+    _list->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { ValidateWindow(); });
+    _list->Bind(wxEVT_LISTBOX_DCLICK, [this](wxCommandEvent&) { EditAlias(); });
+    _list->Bind(wxEVT_KEY_DOWN, [this](wxKeyEvent& event) {
+        if (event.GetKeyCode() == WXK_DELETE || event.GetKeyCode() == WXK_BACK) {
+            DeleteAlias();
+            ValidateWindow();
+        } else {
+            event.Skip();
         }
-
-        if (!found) {
-            ListBoxAliases->Append(add);
+    });
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        std::list<std::string> aliases;
+        for (const auto& it : _list->GetStrings()) {
+            aliases.push_back(it.ToStdString());
         }
-    }
+        _m->SetAliases(aliases);
+        event.Skip();
+    }, wxID_OK);
+
     ValidateWindow();
+    _list->SetFocus();
 }
 
-void EditAliasesDialog::OnButtonDeleteClick(wxCommandEvent& event)
-{
-    if (ListBoxAliases->GetSelection() >= 0) {
-        ListBoxAliases->Delete(ListBoxAliases->GetSelection());
-    }
-    ValidateWindow();
+void EditAliasesDialog::ValidateWindow() {
+    const int row = _list->GetSelection();
+    _edit->Enable(row != wxNOT_FOUND);
+    _delete->Enable(row != wxNOT_FOUND);
+    _up->Enable(row > 0);
+    _down->Enable(row != wxNOT_FOUND && row + 1 < (int)_list->GetCount());
 }
 
-void EditAliasesDialog::OnButtonEditClick(wxCommandEvent& event)
-{
-    int sel = ListBoxAliases->GetSelection();
-    if (sel < 0) return;
-
-    wxTextEntryDialog te(this, "Alias", "Edit alias", ListBoxAliases->GetString(sel));
-
-    if (te.ShowModal() == wxID_OK) {
-        auto edited = te.GetValue().Lower();
-
-        bool found = false;
-        for (size_t i = 0; !found && i < ListBoxAliases->GetCount(); ++i) {
-            if ((int)i != sel && ListBoxAliases->GetString(i) == edited)
-                found = true;
+wxString EditAliasesDialog::AskForAlias(const wxString& title, int row) {
+    wxString alias = row < 0 ? wxString() : _list->GetString(row);
+    while (true) {
+        wxTextEntryDialog te(this, _("Alias (upper and lower case do not matter):"), title, alias);
+        if (te.ShowModal() != wxID_OK) {
+            return wxString();
         }
-
-        if (!found) {
-            ListBoxAliases->SetString(sel, edited);
-            ListBoxAliases->SetSelection(sel);
+        alias = te.GetValue().Lower().Strip(wxString::both);
+        if (alias.empty()) {
+            return wxString();
         }
+        const int existing = _list->FindString(alias);
+        if (existing == wxNOT_FOUND || existing == row) {
+            return alias;
+        }
+        wxMessageBox(wxString::Format(_("\"%s\" is already in the list."), alias), title, wxOK | wxICON_INFORMATION, this);
     }
-    ValidateWindow();
 }
 
-void EditAliasesDialog::OnButtonOkClick(wxCommandEvent& event)
-{
-    std::list<std::string> aliases;
-    for (size_t i = 0; i < ListBoxAliases->GetCount(); ++i)
-	{
-        aliases.push_back(ListBoxAliases->GetString(i));
-	}
-    _m->SetAliases(aliases);
-    EndDialog(wxID_OK);
+void EditAliasesDialog::AddAlias() {
+    const wxString alias = AskForAlias(_("Add Alias"), -1);
+    if (!alias.empty()) {
+        _list->SetSelection(_list->Append(alias));
+    }
 }
 
-void EditAliasesDialog::OnButtonCancelClick(wxCommandEvent& event)
-{
-    EndDialog(wxID_CANCEL);
-}
-
-void EditAliasesDialog::OnListBoxAliasesSelect(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void EditAliasesDialog::OnListBoxAliasesDClick(wxCommandEvent& event)
-{
-    OnButtonEditClick(event);
-}
-
-void EditAliasesDialog::OnButtonMoveUpClick(wxCommandEvent& event) {
-    if (ListBoxAliases->GetCount() == 0) {
+void EditAliasesDialog::EditAlias() {
+    const int row = _list->GetSelection();
+    if (row == wxNOT_FOUND) {
         return;
     }
-
-    int selectedIndex = ListBoxAliases->GetSelection();
-
-    if (selectedIndex != wxNOT_FOUND && selectedIndex > 0) {
-        wxString selectedItem = ListBoxAliases->GetString(selectedIndex);
-        ListBoxAliases->Delete(selectedIndex);
-        ListBoxAliases->Insert(selectedItem, selectedIndex - 1);
-        ListBoxAliases->SetSelection(selectedIndex - 1);
+    const wxString alias = AskForAlias(_("Edit Alias"), row);
+    if (!alias.empty()) {
+        _list->SetString(row, alias);
+        _list->SetSelection(row);
     }
 }
 
-void EditAliasesDialog::OnButtonMoveDownClick(wxCommandEvent& event) {
-    if (ListBoxAliases->GetCount() == 0) {
+void EditAliasesDialog::DeleteAlias() {
+    const int row = _list->GetSelection();
+    if (row == wxNOT_FOUND) {
         return;
     }
-
-    int selectedIndex = ListBoxAliases->GetSelection();
-
-    if (selectedIndex != wxNOT_FOUND && selectedIndex < (int)(ListBoxAliases->GetCount() - 1)) {
-        wxString selectedItem = ListBoxAliases->GetString(selectedIndex);
-        ListBoxAliases->Delete(selectedIndex);
-        ListBoxAliases->Insert(selectedItem, selectedIndex + 1);
-        ListBoxAliases->SetSelection(selectedIndex + 1);
+    _list->Delete(row);
+    if (!_list->IsEmpty()) {
+        _list->SetSelection(std::min(row, (int)_list->GetCount() - 1));
     }
+}
+
+void EditAliasesDialog::MoveAlias(int offset) {
+    const int row = _list->GetSelection();
+    const wxString alias = _list->GetString(row);
+    _list->Delete(row);
+    _list->Insert(alias, row + offset);
+    _list->SetSelection(row + offset);
 }
