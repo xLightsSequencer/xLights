@@ -151,6 +151,54 @@ TEST_CASE("A group shown with strands lists its members nested", "[seq2][rows]")
     CHECK(f.Names().size() == n.size());
 }
 
+TEST_CASE("A visible row stays with its model row when the models scroll", "[seq2][rows]") {
+    RowFixture f;
+    f.mat->ShowStrands(true);
+    f.se.SetMaxRowsDisplayed(5);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetNumberOfTimingRows() == 2);
+    REQUIRE(f.se.GetFirstVisibleModelRow() == 0);
+    const auto elementAt = [&](int visibleRow) {
+        const auto* ri = visibleRow < 0 ? nullptr : f.se.GetVisibleRowInformation(visibleRow);
+        return ri == nullptr ? nullptr : ri->element;
+    };
+    const Element* element = elementAt(3);
+    REQUIRE(element != nullptr);
+
+    int row = f.se.ScrollVisibleRow(3, f.se.SetFirstVisibleModelRow(1));
+    CHECK(row == 2);
+    CHECK(elementAt(row) == element);
+
+    // off the top it is no row on the screen, whatever takes its place, and none of the timing rows
+    row = f.se.ScrollVisibleRow(row, f.se.SetFirstVisibleModelRow(2));
+    CHECK(row < -1);
+    CHECK(row == f.se.GetVisibleRow(3));
+    row = f.se.ScrollVisibleRow(row, f.se.SetFirstVisibleModelRow(3));
+    CHECK(row < -1);
+
+    // and it is back where it was
+    row = f.se.ScrollVisibleRow(row, f.se.SetFirstVisibleModelRow(0));
+    CHECK(row == 3);
+    CHECK(elementAt(row) == element);
+
+    // the same for the first model row, and off the bottom
+    row = f.se.ScrollVisibleRow(2, f.se.SetFirstVisibleModelRow(3));
+    CHECK(row < -1);
+    CHECK(f.se.ScrollVisibleRow(row, f.se.SetFirstVisibleModelRow(0)) == 2);
+    f.se.SetFirstVisibleModelRow(3);
+    row = f.se.ScrollVisibleRow(4, f.se.SetFirstVisibleModelRow(0));
+    CHECK(row == 7);
+    CHECK(elementAt(row) == nullptr);
+    CHECK(f.se.ScrollVisibleRow(row, f.se.SetFirstVisibleModelRow(3)) == 4);
+
+    // timing rows do not scroll, and no row stays no row
+    CHECK(f.se.ScrollVisibleRow(1, 3) == 1);
+    CHECK(f.se.ScrollVisibleRow(-1, 3) == -1);
+    CHECK(f.se.GetVisibleRow(1) == 1);
+    CHECK(f.se.GetVisibleRow(-1) == -1);
+    CHECK(f.se.GetVisibleRow(5) == 2);
+}
+
 TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][rows]") {
     RowFixture f;
     f.mat->ShowStrands(true);

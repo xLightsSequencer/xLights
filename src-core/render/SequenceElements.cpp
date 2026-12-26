@@ -1770,6 +1770,20 @@ int SequenceElements::SetFirstVisibleModelRow(int row)
     return mFirstVisibleModelRow - old;
 }
 
+int SequenceElements::GetVisibleRow(int row) const
+{
+    if (row < mTimingRowCount) return row;
+    const int modelRow = row - mTimingRowCount;
+    return modelRow < mFirstVisibleModelRow ? -2 - modelRow : row - mFirstVisibleModelRow;
+}
+
+int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
+{
+    if (visibleRow < -1) return GetVisibleRow(mTimingRowCount - 2 - visibleRow);
+    if (visibleRow < mTimingRowCount) return visibleRow;
+    return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
+}
+
 int SequenceElements::GetNumberOfTimingRows() const
 {
     return mTimingRowCount;

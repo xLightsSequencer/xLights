@@ -415,7 +415,7 @@ private:
     bool mDragDropping;
     int mDropStartX;
     int mDropEndX;
-    int mDropRow;
+    int mDropRow = -1; // a visible row, see SequenceElements::GetVisibleRow
     int mDropStartTimeMS;
     int mRightClickStartTimeMS;
     int mDropEndTimeMS;

@@ -2349,7 +2349,8 @@ void MainSequencer::ScrollToRow(int row)
 {
     if (mSequenceElements == nullptr) return;
 
-    mSequenceElements->SetFirstVisibleModelRow(row);
+    int scroll = mSequenceElements->SetFirstVisibleModelRow(row);
+    PanelEffectGrid->ScrollBy(scroll);
     UpdateEffectGridVerticalScrollBar();
 }
 

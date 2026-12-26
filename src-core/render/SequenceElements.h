@@ -133,6 +133,11 @@ public:
     void MoveElementUp(const std::string &name, int view);
     void MoveElementDown(const std::string &name, int view);
     int SetFirstVisibleModelRow(int row);
+    // The row in the visible row information of an index in the row information. A model row
+    // scrolled off the top gets a number below -1, which keeps its place among the model rows.
+    int GetVisibleRow(int row) const;
+    // What such a visible row became when SetFirstVisibleModelRow scrolled by that many rows
+    int ScrollVisibleRow(int visibleRow, int by) const;
     void SetCurrentView(int view);
     void AddMissingModelsToSequence(const std::string &models, bool visible = true);
     int GetCurrentView() const { return mCurrentView; }

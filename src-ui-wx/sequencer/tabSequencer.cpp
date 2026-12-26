@@ -1449,7 +1449,8 @@ void xLightsFrame::ResizeMainSequencer()
     // Set max rows to determine correct row information size
     _sequenceElements.SetMaxRowsDisplayed(mainSequencer->PanelRowHeadings->GetMaxRows());
     // Also refills the visible rows, and pulls the first one back if more rows now fit
-    _sequenceElements.SetFirstVisibleModelRow(_sequenceElements.GetFirstVisibleModelRow());
+    int scroll = _sequenceElements.SetFirstVisibleModelRow(_sequenceElements.GetFirstVisibleModelRow());
+    mainSequencer->PanelEffectGrid->ScrollBy(scroll);
 
     mainSequencer->PanelWaveForm->Refresh();
     mainSequencer->PanelTimeLine->Refresh();
@@ -1825,7 +1826,7 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
 
 void xLightsFrame::SelectedRowChanged(wxCommandEvent& event)
 {
-    mainSequencer->PanelRowHeadings->SetSelectedRow(event.GetInt());
+    mainSequencer->PanelRowHeadings->SetSelectedRow(_sequenceElements.GetVisibleRow(event.GetInt()));
     playModel = GetModel(event.GetString().ToStdString());
     ResetModelPreviewIfModelChanged();
 }
