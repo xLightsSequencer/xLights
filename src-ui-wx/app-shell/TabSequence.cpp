@@ -2801,7 +2801,10 @@ bool xLightsFrame::SaveSequence()
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
-            
+            // A stopped render holds a mix of new, old and dark frames, so the last complete
+            // fseq stays. One that left rows out is written: rendering again may leave them out too.
+            const bool stopped = aborted && _finishedRenderStopped;
+
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
             RenderIseqData(false, nullptr);  // render ISEQ layers above the Nutcracker layer
@@ -2812,16 +2815,24 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            spdlog::info("Saving fseq file.");
-            LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
-            SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-            WriteFalconPiFile(xlightsFilename);
-            spdlog::info("fseq file done.", true);
+            if (!stopped) {
+                spdlog::info("Saving fseq file.");
+                LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
+                SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
+                WriteFalconPiFile(xlightsFilename);
+                spdlog::info("fseq file done.", true);
+            }
             DisplayXlightsFilename(xlightsFilename);
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
             wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"),xlightsFilename,elapsedTime);
-            spdlog::info("{}", displayBuff.utf8_string());
-            if (aborted) {
+            if (!stopped) {
+                spdlog::info("{}", displayBuff.utf8_string());
+            }
+            if (stopped) {
+                spdlog::warn("The render was stopped; {} was not written.", xlightsFilename.utf8_string());
+                CallAfter(&xLightsFrame::SetStatusTextColor,
+                          wxString::Format(_("%s     Render stopped, the fseq was not updated. Save again to update it."), xlightsFilename), *wxRED);
+            } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
                           wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);

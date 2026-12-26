@@ -1341,6 +1341,8 @@ public:
     std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
+    // Whether the batch whose callback is running was stopped, rather than leaving rows out.
+    bool _finishedRenderStopped = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
