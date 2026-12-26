@@ -19,7 +19,7 @@
 #define HORIZONTAL_PADDING          10
 #define PIXELS_PER_MAJOR_HASH       100
 #define DEFAULT_ROW_HEADING_HEIGHT  RowHeading::rowHeadingSize
-#define DEFAULT_ROW_HEADING_MARGIN  16
+#define DEFAULT_ROW_HEADING_MARGIN  FromDIP(16)
 
 wxDECLARE_EVENT(EVT_ROW_HEADINGS_CHANGED, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SHOW_DISPLAY_ELEMENTS, wxCommandEvent);
@@ -72,6 +72,9 @@ private:
     bool ExpandElementIfEffects(Element* e);
     bool ModelInView(const std::string& model, int view) const;
     void SetWidth(int w);
+    void LoadWidth();
+    void DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY);
+    wxString GetRowLabel(const Row_Information_Struct* rowInfo) const;
     void RefreshSelectedEffectPanelIfOnElement(Element* element) const;
     
     wxBitmapBundle papagayo_icon;
@@ -83,7 +86,8 @@ private:
     int mSelectedRow = -1;
     SequenceElements* mSequenceElements = nullptr;
     bool mCanPaste = false;
-    const int _minRowHeadingWidth = 158;
+    const int _minRowHeadingWidth = 158; // in DIPs, like _rowHeadingWidth
+    int _rowHeadingWidth = _minRowHeadingWidth;
     bool _dragging = false;
     bool _rowDragging = false;
     int _rowDragSourceIdx = -1;

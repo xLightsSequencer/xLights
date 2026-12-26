@@ -11,6 +11,7 @@
 #include "MHPatternPresetBitmapButton.h"
 #include "effects/MovingHeadEffect.h"
 #include "utils/UtilFunctions.h"
+#include "shared/utils/wxUtilities.h"
 
 #include <wx/graphics.h>
 
@@ -19,6 +20,10 @@ MHPatternPresetBitmapButton::MHPatternPresetBitmapButton(wxWindow* parent, wxWin
     const wxString& name)
     : wxBitmapButton(parent, id, bitmap, pos, size, style, validator, name)
 {
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        RenderNewBitmap();
+    });
 }
 
 MHPatternPresetBitmapButton::~MHPatternPresetBitmapButton()
@@ -47,7 +52,9 @@ void MHPatternPresetBitmapButton::SetPreset(const std::string& _settings)
 }
 
 void MHPatternPresetBitmapButton::RenderNewBitmap() {
-    SetBitmap(CreateImage(48, 48, GetContentScaleFactor()));
+    wxBitmap bmp = CreateImage(FromDIP(48), FromDIP(48), GetContentScaleFactor());
+    SetBitmapScale(bmp, this);
+    SetBitmap(bmp);
 }
 
 wxBitmap MHPatternPresetBitmapButton::CreateImage( int w, int h, double scaleFactor ) {
@@ -79,10 +86,10 @@ wxBitmap MHPatternPresetBitmapButton::CreateImage( int w, int h, double scaleFac
     for (size_t i = 0; i < cmds.size(); ++i) {
         std::string cmd = cmds[i].ToStdString();
         if (cmd.empty()) continue;
-        size_t pos = cmd.find(":");
-        if (pos == std::string::npos) continue;
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string value = cmd.substr(pos + 2);
+        std::string cmd_type;
+        std::string value;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, value);
+        if (value.empty()) continue;
         if (cmd_type == "Pattern") {
             algorithm = value;
         } else if (cmd_type == "PatternWidth") {

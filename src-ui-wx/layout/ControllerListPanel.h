@@ -112,6 +112,7 @@ private:
     // rows it deletes and re-selects as selection changes.
     bool _rebuildingTree = false;
     std::vector<int> _colIdx;
+    std::set<unsigned> _draggedColumns; // width set by hand, only filled on Windows
 
     wxSearchCtrl* _controllerFilterCtrl = nullptr;
     wxString _controllerFilterString;

@@ -467,12 +467,16 @@ public:
         std::string settings;
         std::string version;
         int gridSpacing = 0;
+        // As 2026.24 and older saved it, in pixels of the screen it was saved on; gridSpacing is
+        // worked out from it when loading. Written back as it is while it still gives the size in use.
+        int gridSpacingPixels = 0;
         int iconSize = 0;
         // Permanent layout record id (utils/LayoutObjectId.h). A new
         // perspective gets one here; a loaded one takes the file's.
         std::string objectId = LayoutObjectId::Generate();
     };
 
+    void ReadPerspectiveViewSettings(pugi::xml_node node, Perspective& p) const;
     void CapturePerspectiveViewSettings(Perspective& p) const;
     void ApplyPerspectiveViewSettings(const Perspective& p);
     void ViewSizePreferencesChanged();
@@ -542,7 +546,7 @@ public:
     void MarkModelsAsNeedingRender();
     void CheckUnsavedChanges();
     void SetStatusText(const wxString &msg, int filename = 0) override;
-    void SetStatusTextColor(const wxString &msg, const wxColor& colour);
+    void SetStatusTextWarning(const wxString& msg);
 	std::string GetChannelToControllerMapping(int32_t channel);
     void GetControllerDetailsForChannel(int32_t channel, std::string& controllername, std::string& type, std::string& protocol, std::string& description, int32_t& channeloffset, std::string &ip, std::string& u, std::string& inactive, std::string& baud, int& start_universe, int& start_universe_channel);
 
@@ -1338,9 +1342,28 @@ public:
     bool _lowDefinitionRender = false;
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
-    std::vector<std::string> _batchRenderOpenFailures; // "file: reason" for each sequence the running batch could not open
+    std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
     std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
     bool _lastFullRenderIncomplete = false;
+    // The fseq could not be loaded, or the disk was too full to render frames that were not
+    // complete. A save must not replace the fseq with them until a render completes.
+    bool _keepSavedRender = false;
+    std::string _fseqLoadProblem;     // why, in the first of these two cases
+    bool _fseqLoadNeedsSpace = false; // and whether that was the disk
+    // The fseq that holds this sequence's saved render: under the old name after a Save As.
+    wxString _savedRenderFile;
+    // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
+    // of its saved render. Returns what to add to the message when that can't be done.
+    std::string CarryOverSavedRender();
+    void NoteSavedRender();
+    // The frames were made anew, or a whole render of them began, and since then no render
+    // completed and no fseq was loaded or written.
+    bool _framesIncomplete = false;
+    void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
+    std::string _fseqProblem;
+    int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
+    bool IsCanvasMode() const;
     // Whether the batch whose callback is running was stopped, rather than leaving rows out.
     bool _finishedRenderStopped = false;
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
@@ -1482,8 +1505,10 @@ public:
     bool SmallWaveform() const { return _smallWaveform; }
     void SetSmallWaveform(bool b);
 
+    // The step chosen in the preferences, in DIPs; the rows follow the screen scaling.
     int GridSpacing() const { return mGridSpacing; }
     void SetGridSpacing(int i);
+    int GridSpacingFromPixels(int pixels) const;
 
     bool TimingPlayOnDClick() const { return mTimingPlayOnDClick;}
     void SetTimingPlayOnDClick(bool b);
@@ -1777,6 +1802,7 @@ public:
     xlUnsavedFlag UnsavedPresetChanges{ "Effect Presets" };
     wxTimer _presenceTimer;
     wxStaticText* _presenceHint = nullptr;
+    bool _statusTextIsWarning = false;
     // Presence file I/O runs on a worker thread (the show folder can be a
     // stalled network share). The worker posts its result back only while
     // `alive`, which closing the frame clears under `lock`.
@@ -1935,6 +1961,13 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
+    // Why the sequence can't be rendered now: the disk is too full, or it was too full to load
+    // the saved render a canvas mode sequence draws on. Otherwise empty. Sets _keepSavedRender
+    // when that leaves incomplete frames.
+    std::string RenderProblem();
+    // Why the frames in memory can't be exported as they are; otherwise empty.
+    std::string FramesProblem() const;
+    static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);
     void RenderDone();
@@ -1975,7 +2008,9 @@ public:
 
     void SetSequenceEnd(int ms);
     void SetFrequency(int frequency);
-    void RenderAll();
+    // False when it didn't start; with `why` the reason goes there instead of in a dialog.
+    // True as well when one is already running.
+    bool RenderAll(std::string* why = nullptr);
 
     void SetXmlSetting(const std::string& settingName, const std::string& value);
     std::string GetXmlSetting(const std::string& settingName, const std::string& defaultValue) const;
@@ -2140,10 +2175,12 @@ private:
     // written back only in ~xLightsFrame() (matches how mIconSize etc. persist).
     std::vector<std::pair<std::string, bool>> _effectsToolbarLayout;
     void RebuildEffectsToolbar();
+    // Sets the pane of each docked toolbar to the size the toolbar needs now.
+    void FitToolbarPanes();
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;
-    int mGridSpacing;
+    int mGridSpacing = 16;
     bool mGridIconBackgrounds;
     bool mShowAlternateTimingFormat = false;
     bool mShowGroupEffectIndicator = true;

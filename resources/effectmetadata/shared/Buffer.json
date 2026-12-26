@@ -72,6 +72,7 @@
                 "Rotate CW 90 Flip Horizontal"
             ],
             "default": "None",
+            "expandToFill": true,
             "suppressIfDefault": true,
             "description": "Fixed geometric transform applied to the buffer coordinate system before the effect renders."
         },

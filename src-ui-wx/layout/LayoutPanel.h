@@ -105,6 +105,15 @@ private:
         SetColour(wxAUI_DOCKART_INACTIVE_CAPTION_TEXT_COLOUR, wxSystemSettings::GetColour(wxSYS_COLOUR_INACTIVECAPTIONTEXT));
     }
 };
+#elif defined(__WXMSW__)
+// wxWidgets draws the titles in 8 point Arial, smaller than every other text.
+class PaneDockArt : public wxAuiDefaultDockArt {
+public:
+    PaneDockArt() {
+        SetFont(wxAUI_DOCKART_CAPTION_FONT, wxSystemSettings::GetFont(wxSYS_DEFAULT_GUI_FONT));
+        SetMetric(wxAUI_DOCKART_CAPTION_SIZE, 20); // DIP, wxWidgets scales it
+    }
+};
 #else
 using PaneDockArt = wxAuiDefaultDockArt;
 #endif
@@ -231,12 +240,13 @@ class LayoutPanel: public wxPanel
         void QueueStartHintsUpdate();
         wxAuiManager* layout_mgr = nullptr;
         wxString _savedFloatingPerspective;
-        int _savedSashPos = -1;
+        int _savedSashPos = -1; // DIP
         bool _defaultSash = false; // the user has not placed the sash, so the default width applies
         bool _auiInitialized = false;
         void UpdateLayoutSplitter();
         void ReapplyPaneAttributes();
         void DockPanesOnMissingDisplays();
+        wxSize FloatingPaneSize() const;
         int LeftPanelDefaultWidth() const;
 		wxTreeListCtrl* TreeListViewModels = nullptr;
         wxDataViewModel* TreeListMiewInternalModel = nullptr;

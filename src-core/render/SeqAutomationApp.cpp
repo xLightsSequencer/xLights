@@ -77,7 +77,7 @@ SeqAutomationResult CmdSaveSequence(ISeqAutomationHost& host, const nlohmann::js
         return Error(503, why.empty() ? "Sequence not saved, see the log." : why);
     }
     nlohmann::json b = nlohmann::json::object();
-    b["msg"] = "Sequence Saved.";
+    b["msg"] = why.empty() ? "Sequence Saved." : "Sequence Saved. " + why;
     b["fullseq"] = host.SequenceFile();
     return Ok(b);
 }

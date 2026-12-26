@@ -452,6 +452,18 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
             read_params.skip_frame_data = skipFrameData;
 
             FileConverter::ReadFalconFile(read_params);
+            _framesIncomplete = false;
+            _fseqLoadProblem = read_params.load_problem;
+            _fseqLoadNeedsSpace = read_params.storage_short;
+            _keepSavedRender = !_fseqLoadProblem.empty();
+            _savedRenderFile = xlightsFilename;
+            if (!_fseqLoadProblem.empty()) {
+                if (IsNonInteractiveSave()) {
+                    SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+                } else {
+                    DisplayError(_fseqLoadProblem, this);
+                }
+            }
             if (mf != "") {
                 media_file = mapFileName(wxFileName::FileName(mf));
             }
@@ -1153,6 +1165,9 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ClearSkippedRows();
     }
     _lastFullRenderIncomplete = false;
+    _keepSavedRender = false;
+    _fseqLoadProblem.clear();
+    _savedRenderFile.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");

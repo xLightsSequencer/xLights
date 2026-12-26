@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <climits>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -858,6 +859,172 @@ TEST_CASE("SequenceData init holds nothing when storage is too short for its fil
         sd.init(channels, frames, 25);
         CHECK(sd.IsValidData());
         CHECK(sd.StorageNeeded() == 0);
+    }
+}
+
+TEST_CASE("FSEQFileIO ReadFrames loads nothing that the disk has no room for", "[sequence][seqdata][fseqio][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    TempDir td;
+    SequenceData src;
+    src.init(10000, 40, 25);
+    src[3][7] = 9;
+    const auto p = td.File("a.fseq");
+    REQUIRE(FSEQFileIO::Write(p, src, nullptr, nullptr));
+
+    SequenceData::SetFileBackedForTesting(true);
+    SequenceData::SetFreeStorageForTesting(500000);
+    SequenceData dst;
+    dst.init(10000, 40, 25);
+    REQUIRE(dst.IsValidData());
+    REQUIRE(dst.NeedsStorageToWrite());
+    CHECK(FSEQFileIO::ReadFrames(p, dst));
+    CHECK(dst[3][7] == 9);
+
+    SequenceData::SetFreeStorageForTesting(499999);
+    CHECK_FALSE(FSEQFileIO::ReadFrames(p, dst));
+    CHECK(dst[3][7] == 0);
+}
+
+TEST_CASE("StorageToWrite tells what a render still has to find on the disk", "[sequence][seqdata][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    // As above: 4,000,000 bytes of frames and a quarter more
+    const unsigned channels = 10000, frames = 400;
+    const uint64_t needed = 5000000;
+    SequenceData sd;
+
+    SECTION("frames kept in memory need none") {
+        SequenceData::SetFreeStorageForTesting(0);
+        sd.init(channels, frames, 25);
+        CHECK_FALSE(sd.NeedsStorageToWrite());
+        CHECK(sd.StorageToWrite(0, frames - 1).Enough());
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == 0);
+    }
+    SECTION("no frames need none") {
+        SequenceData::SetFreeStorageForTesting(0);
+        CHECK_FALSE(sd.NeedsStorageToWrite());
+        CHECK(sd.StorageToWrite(0, 0).Enough());
+    }
+    SECTION("the frames of temporary files") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        REQUIRE(sd.IsValidData());
+        CHECK(sd.NeedsStorageToWrite());
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == needed);
+        CHECK(sd.StorageToWrite(0, frames - 1).available == needed);
+        CHECK(sd.StorageToWrite(0, frames - 1).Enough());
+
+        SequenceData::SetFreeStorageForTesting(needed - 1);
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 1).Enough());
+        // past the end is the same as up to the end
+        CHECK(sd.StorageToWrite(0, INT_MAX).needed == needed);
+        // a tenth of the frames, and a quarter more
+        CHECK(sd.StorageToWrite(100, 139).needed == needed / 10);
+        CHECK(sd.StorageToWrite(100, 139).Enough());
+        CHECK(sd.StorageToWrite(frames, frames + 5).needed == 0);
+        CHECK(sd.StorageToWrite(5, 4).needed == 0);
+
+        // what is written has its storage already
+        memset(&sd[0][0], 1, (size_t)channels * frames);
+        REQUIRE(msync(&sd[0][0], (size_t)channels * frames, MS_SYNC) == 0);
+        SequenceData::SetFreeStorageForTesting(0);
+        CHECK(sd.StorageToWrite(0, frames - 2).Enough());
+        // but a render of it all takes room besides
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == needed - 4000000);
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 1).Enough());
+        // new, empty files need it again
+        REQUIRE(sd.ZeroFileBackedBlocks());
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 2).Enough());
+        CHECK(sd.StorageToWrite(0, frames - 1).needed == needed);
+    }
+    SECTION("only a caller that can wait gets space that comes back late") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        SequenceData::SetFreeStorageForTesting(0);
+        {
+            SequenceData closed; // its space is what comes back
+            SequenceData::SetFreeStorageForTesting(needed * 2);
+            closed.init(channels, frames, 25);
+            REQUIRE(closed.IsValidData());
+            SequenceData::SetFreeStorageForTesting(0);
+        }
+        std::thread late([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+            SequenceData::SetFreeStorageForTesting(needed);
+        });
+        const bool atOnce = sd.StorageToWrite(0, frames - 1).Enough();
+        const bool waited = sd.StorageToWrite(0, frames - 1, true).Enough();
+        late.join();
+        CHECK_FALSE(atOnce);
+        CHECK(waited);
+    }
+    SECTION("nothing is waited for when no file was closed lately") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        SequenceData::SetFreeStorageForTesting(0);
+        const auto start = std::chrono::steady_clock::now();
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 1, true).Enough());
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(90));
+    }
+    SECTION("frames that are promised to other renders") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        CHECK(sd.StorageToWrite(100, 139, false, 40).needed == needed / 5);
+        // never more than the files have yet to be given
+        CHECK(sd.StorageToWrite(100, 139, false, INT_MAX).needed == needed);
+    }
+    SECTION("frames that are yet to be made") {
+        const uint64_t bytes = (uint64_t)channels * frames;
+        SequenceData::SetFreeStorageForTesting(0);
+        CHECK_FALSE(SequenceData::KeptInFiles(bytes));
+        CHECK(SequenceData::StorageToLoad(bytes).Enough());
+
+        SequenceData::SetFileBackedForTesting(true);
+        CHECK(SequenceData::KeptInFiles(bytes));
+        CHECK_FALSE(SequenceData::KeptInFiles(0));
+        SequenceData::SetFreeStorageForTesting(needed);
+        CHECK(SequenceData::StorageToLoad(bytes).needed == needed);
+        CHECK(SequenceData::StorageToLoad(bytes).Enough());
+        SequenceData::SetFreeStorageForTesting(needed - 1);
+        CHECK_FALSE(SequenceData::StorageToLoad(bytes).Enough());
+
+        // storage promised to a sequence that is open isn't free
+        SequenceData::SetFreeStorageForTesting(needed);
+        sd.init(channels, frames, 25);
+        CHECK(SequenceData::StorageToLoad(bytes).available == needed - bytes);
+    }
+    SECTION("the two sizes never read the same when there is too little") {
+        CHECK(SequenceData::Storage{ 38210000000, 20190000000 }.Text() == "It needs 38.3 GB and 20.1 GB is free.");
+        CHECK(SequenceData::Storage{ 1000000001, 1000000000 }.Text() == "It needs 1.1 GB and 1.0 GB is free.");
+    }
+    SECTION("storage promised to another sequence isn't free") {
+        SequenceData::SetFileBackedForTesting(true);
+        SequenceData::SetFreeStorageForTesting(100000000);
+        SequenceData other;
+        other.init(channels, frames, 25);
+        sd.init(channels, frames, 25);
+        REQUIRE(other.IsValidData());
+        REQUIRE(sd.IsValidData());
+
+        SequenceData::SetFreeStorageForTesting(needed);
+        CHECK_FALSE(sd.StorageToWrite(0, frames - 1).Enough());
+        CHECK(sd.StorageToWrite(0, frames - 1).available < needed);
+        other.init(0, 0, 25);
+        CHECK(sd.StorageToWrite(0, frames - 1).Enough());
     }
 }
 #endif

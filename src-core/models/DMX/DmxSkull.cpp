@@ -139,6 +139,17 @@ public:
 
 
 
+// The default limits of a skull are all above 255. Clamped to 8 bits both would
+// be 255, which leaves the servo no range to move in.
+static void SetServoBits(Servo& servo, bool is16bit)
+{
+    if (!is16bit && servo.GetMinLimit() >= 255 && servo.GetMaxLimit() > 255) {
+        servo.SetMinLimit(1);
+        servo.SetMaxLimit(255);
+    }
+    servo.Set16Bit(is16bit);
+}
+
 std::unique_ptr<Servo> DmxSkull::CreateServo(const std::string& name, int type, const std::string& style)
 {
     std::unique_ptr<Servo> servo = std::make_unique<Servo>(name, false);
@@ -148,7 +159,7 @@ std::unique_ptr<Servo> DmxSkull::CreateServo(const std::string& name, int type, 
     servo->SetStyle(style);
     servo->SetChannel(default_channels[type]);
     servo->Init(this);
-    servo->Set16Bit(_16bit);
+    SetServoBits(*servo, _16bit);
     return servo;
 }
 
@@ -208,6 +219,16 @@ Mesh* DmxSkull::CreateMesh(const std::string& name, bool add_path)
         return eye_r_mesh.get();
     }
     return nullptr;
+}
+
+void DmxSkull::SetIs16Bit(bool val)
+{
+    _16bit = val;
+    for (Servo* servo : { jaw_servo.get(), pan_servo.get(), tilt_servo.get(), nod_servo.get(), eye_ud_servo.get(), eye_lr_servo.get() }) {
+        if (servo != nullptr) {
+            SetServoBits(*servo, val);
+        }
+    }
 }
 
 void DmxSkull::InitModel()

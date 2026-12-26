@@ -704,11 +704,11 @@ MovingHeadPanel::MovingHeadPanel(wxWindow* parent) : xlEffectPanel()
     SetName("ID_PANEL_MOVINGHEAD");
 
     // canvas
-    m_movingHeadCanvasPanel = new MovingHeadCanvasPanel(this, PanelPosition, wxID_ANY, wxDefaultPosition, wxSize(250, 250));
+    m_movingHeadCanvasPanel = new MovingHeadCanvasPanel(this, PanelPosition, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(250, 250)));
     FlexGridSizerPositionCanvas->Add(m_movingHeadCanvasPanel, 0, wxALL | wxEXPAND);
-    m_movingHeadDimmerPanel = new MovingHeadDimmerPanel(this, PanelDimmer, wxID_ANY, wxDefaultPosition, wxSize(250, 125));
+    m_movingHeadDimmerPanel = new MovingHeadDimmerPanel(this, PanelDimmer, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(250, 125)));
     FlexGridSizerDimmerCanvas->Add(m_movingHeadDimmerPanel, 0, wxALL | wxEXPAND);
-    m_sketchCanvasPanel = new SketchCanvasPanel(this, PanelPathing, wxID_ANY, wxDefaultPosition, wxSize(250, 250));
+    m_sketchCanvasPanel = new SketchCanvasPanel(this, PanelPathing, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(250, 250)));
     FlexGridSizerPathCanvas->Add(m_sketchCanvasPanel, 0, wxALL | wxEXPAND);
 
     m_sketchCanvasPanel->UpdatePathState(SketchCanvasPathState::DefineStartPoint);
@@ -721,11 +721,11 @@ MovingHeadPanel::MovingHeadPanel(wxWindow* parent) : xlEffectPanel()
         "⚠ Path crosses behind the fixture - may cause a fast pan/tilt snap",
         wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
     m_pathWarningText->SetForegroundColour(*wxRED);
-    m_pathWarningText->Wrap(240);
+    m_pathWarningText->Wrap(FromDIP(240));
     FlexGridSizerPathCanvas->Add(m_pathWarningText, 0, wxALL | wxEXPAND, 2);
     m_pathWarningText->Hide();
 
-    m_rgbColorPanel = new MHRgbPickerPanel(this, PanelColor, wxID_ANY, wxDefaultPosition, wxSize(250, 250));
+    m_rgbColorPanel = new MHRgbPickerPanel(this, PanelColor, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(250, 250)));
     FlexGridSizerColor->Add(m_rgbColorPanel, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL);
     PanelColor->Show();
     // Start with only the Color page shown; ColorWheel is re-added on demand in
@@ -1006,7 +1006,7 @@ void MovingHeadPanel::LoadMHPreset(const std::string& fn)
         }
         wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)FlexGridSizerPresets->GetItemCount());
         long id = wxNewId();
-        MHPresetBitmapButton* presetBtn = new MHPresetBitmapButton(PanelPosition, id, wxNullBitmap, wxDefaultPosition, wxSize(60, 30), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
+        MHPresetBitmapButton* presetBtn = new MHPresetBitmapButton(PanelPosition, id, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(60, 30)), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
         presetBtn->SetLabel(fn);
         presetBtn->SetToolTip(fn);
         presets.push_back( presetBtn );
@@ -1020,7 +1020,7 @@ void MovingHeadPanel::LoadMHPreset(const std::string& fn)
         std::string data = root.attribute("data").as_string();
         wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)FlexGridSizerPathPresets->GetItemCount());
         long id = wxNewId();
-        MHPathPresetBitmapButton* presetBtn = new MHPathPresetBitmapButton(PanelPathing, id, wxNullBitmap, wxDefaultPosition, wxSize(48, 48), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
+        MHPathPresetBitmapButton* presetBtn = new MHPathPresetBitmapButton(PanelPathing, id, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(48, 48)), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
         presetBtn->SetLabel(fn);
         presetBtn->SetToolTip(fn);
         path_presets.push_back( presetBtn );
@@ -1034,7 +1034,7 @@ void MovingHeadPanel::LoadMHPreset(const std::string& fn)
         std::string data = root.attribute("data").as_string();
         wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)FlexGridSizerDimmerPresets->GetItemCount());
         long id = wxNewId();
-        MHDimmerPresetBitmapButton* presetBtn = new MHDimmerPresetBitmapButton(PanelDimmer, id, wxNullBitmap, wxDefaultPosition, wxSize(48, 48), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
+        MHDimmerPresetBitmapButton* presetBtn = new MHDimmerPresetBitmapButton(PanelDimmer, id, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(48, 48)), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
         presetBtn->SetLabel(fn);
         presetBtn->SetToolTip(fn);
         dimmer_presets.push_back( presetBtn );
@@ -1048,7 +1048,7 @@ void MovingHeadPanel::LoadMHPreset(const std::string& fn)
         std::string data = root.attribute("data").as_string();
         wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)FlexGridSizerPatternPresets->GetItemCount());
         long id = wxNewId();
-        MHPatternPresetBitmapButton* presetBtn = new MHPatternPresetBitmapButton(PanelPattern, id, wxNullBitmap, wxDefaultPosition, wxSize(48, 48), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
+        MHPatternPresetBitmapButton* presetBtn = new MHPatternPresetBitmapButton(PanelPattern, id, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(48, 48)), wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
         presetBtn->SetLabel(fn);
         presetBtn->SetToolTip(fn);
         pattern_presets.push_back( presetBtn );
@@ -1274,8 +1274,9 @@ void MovingHeadPanel::ApplyPatternPreset(const std::string& pattern_def)
         if (cmd == xlEMPTY_STRING) continue;
         size_t pos = cmd.find(":");
         if (pos == std::string::npos) continue;
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos + 2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, settings);
         std::replace(settings.begin(), settings.end(), '@', ';');
 
         if (cmd_type == "Pattern") {
@@ -1426,10 +1427,10 @@ void MovingHeadPanel::OnButtonPresetClick(wxCommandEvent& event)
         wxArrayString cmds = wxSplit(mh_settings, ';');
         for( size_t j = 0; j < cmds.size(); ++j ) {
             std::string cmd = cmds[j].ToStdString();
-            int pos = cmd.find(":");
-            if( pos == (int)std::string::npos ) continue;
-            if( cmd.substr(0, pos) == "Heads" ) {
-                std::string heads_str = cmd.substr(pos + 2);
+            std::string cmd_type;
+            std::string heads_str;
+            MovingHeadEffect::SplitCommand(cmd, cmd_type, heads_str);
+            if( cmd_type == "Heads" ) {
                 wxArrayString head_nums = wxSplit(heads_str, ',');
                 for( size_t k = 0; k < head_nums.size(); ++k ) {
                     long num = 0;
@@ -1924,7 +1925,7 @@ void MovingHeadPanel::UpdateColorPanel()
         DmxColorAbility* ptrColorAbility = first_mhead->GetColorAbility();
         auto colors = ptrColorAbility->GetColors();
         if( m_wheelColorPanel == nullptr) {
-            m_wheelColorPanel = new MHColorWheelPanel(this, PanelColorWheel, wxID_ANY, wxDefaultPosition, wxSize(250, 250));
+            m_wheelColorPanel = new MHColorWheelPanel(this, PanelColorWheel, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(250, 250)));
             m_wheelColorPanel->DefineColours(colors);
             FlexGridSizerColorWheel->Add(m_wheelColorPanel, 0, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL);
             PanelColorWheel->Show();
@@ -2025,7 +2026,7 @@ void MovingHeadPanel::CreateBeamPanel()
         "Strobe 0 Hz holds the shutter open. Gobos are picked by slot name (or number); a negative rotation turns counter-clockwise, "
         "and shake needs a gobo picked. Prisms are picked by slot name too (\"Off\" for none). Color Scroll spins a colour wheel, "
         "in wheel turns a minute. The model needs the matching channel, a Strobe shutter range, gobo wheel, prism or colour wheel scroll range.");
-    help->Wrap(260);
+    help->Wrap(FromDIP(260));
     outer->Add(help, 0, wxALL | wxEXPAND, 5);
 
     auto* grid = new wxFlexGridSizer(0, 5, 0, 0);
@@ -2751,8 +2752,9 @@ void MovingHeadPanel::UpdateStatusPanel()
                 {
                     std::string cmd = all_cmds[j];
                     if( cmd == xlEMPTY_STRING ) continue;
-                    int pos = cmd.find(":");
-                    std::string cmd_type = cmd.substr(0, pos);
+                    std::string cmd_type;
+                    std::string cmd_value;
+                    MovingHeadEffect::SplitCommand(cmd, cmd_type, cmd_value);
                     if (cmd_type == "Pan" || cmd_type == "Pan VC") {
                         pos_set = true;
                         if (cmd != "Pan: 0.0")
@@ -2773,13 +2775,13 @@ void MovingHeadPanel::UpdateStatusPanel()
                         path_set = true;
                     } else if (cmd_type == "Pattern") {
                         pattern_set = true;
-                        pattern_name = cmd.substr(cmd.find(':') + 2);
+                        pattern_name = cmd_value;
                     } else if (cmd_type == "Color") {
                         color_set = true;
                     } else if (cmd_type == "Dimmer") {
                         dimmer_set = true;
                     } else if (cmd_type == "Heads") {
-                        std::string hascmd_heads = cmd.substr(cmd.find(':') + 2);
+                        std::string hascmd_heads = cmd_value;
                         if (hasrealvalues && headselect_set == false) {
                             /*
                             auto setMH = wxSplit(hascmd_heads, ',');
@@ -3827,9 +3829,9 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
     {
         std::string cmd = all_cmds[j];
         if( cmd == xlEMPTY_STRING ) continue;
-        int pos = cmd.find(":");
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos+2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, settings);
         std::replace( settings.begin(), settings.end(), '@', ';');
 
         if( cmd_type == "Pan" ) {

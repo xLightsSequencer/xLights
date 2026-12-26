@@ -14,6 +14,7 @@
 #include <wx/dataobj.h>
 #include <wx/dataview.h>
 #include <wx/dnd.h>
+#include <wx/headerctrl.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/tokenzr.h>
@@ -148,11 +149,11 @@ public:
             hasAttr = true;
         }
         if (c->IsFromBase()) {
-            attr.SetColour(c->IsActive() ? CyanOrBlue() : wxColour(0x80, 0x80, 0xFF));
+            attr.SetColour(c->IsActive() ? CyanOrBlue() : (IsDarkMode() ? wxColour(0x80, 0x80, 0xFF) : wxColour(90, 90, 170)));
             return true;
         }
         if (!c->IsActive()) {
-            attr.SetColour(*wxLIGHT_GREY);
+            attr.SetColour(IsDarkMode() ? *wxLIGHT_GREY : wxColour(110, 110, 110));
             return true;
         }
         return hasAttr;
@@ -309,8 +310,9 @@ void ControllerListPanel::CreateTree() {
     LayoutUtils::CreateImageList(bundles);
     _ledIcons = AppendControllerLedIcons(bundles);
 
-    wxImageList* imgList = wxBitmapBundle::CreateImageList(_tree, bundles);
-    _tree->AssignImageList(imgList);
+    // The bundles are what is drawn. SetItemImage() does nothing without an image list as well.
+    _tree->SetImages(bundles);
+    _tree->AssignImageList(wxBitmapBundle::CreateImageList(_tree, bundles));
 
     // Column 0 (Name) is fixed; the rest are appended in saved order because
     // wxTreeListCtrl cannot programmatically reorder columns after creation.
@@ -377,6 +379,28 @@ void ControllerListPanel::CreateTree() {
     // EVT_TREELIST_ITEM_CONTEXT_MENU(wxID_ANY, ...), which would otherwise
     // pop up the model-tree menu on top of ours.
     _tree->Bind(wxEVT_TREELIST_ITEM_CONTEXT_MENU, &ControllerListPanel::OnContextMenu, this);
+
+#ifdef wxHAS_GENERIC_DATAVIEWCTRL
+    _tree->GetDataView()->GenericGetHeader()->Bind(wxEVT_HEADER_END_RESIZE, [this](wxHeaderCtrlEvent& event) {
+        event.Skip();
+        _draggedColumns.insert(event.GetColumn());
+    });
+    // A double click on the divider fits the column to its contents, so measure it again too
+    _tree->GetDataView()->GenericGetHeader()->Bind(wxEVT_HEADER_SEPARATOR_DCLICK, [this](wxHeaderCtrlEvent& event) {
+        event.Skip();
+        _draggedColumns.erase(event.GetColumn());
+    });
+    // The generic control (Windows) has just scaled every width and made it fixed. That
+    // suits a dragged width, but automatic ones were already measured at the new scaling.
+    _tree->Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        event.Skip();
+        for (unsigned i = 0; i < _tree->GetColumnCount(); i++) {
+            if (!_draggedColumns.count(i)) {
+                _tree->SetColumnWidth(i, wxCOL_WIDTH_AUTOSIZE);
+            }
+        }
+    });
+#endif
 }
 
 int ControllerListPanel::ColIndex(const wxString& title) const {

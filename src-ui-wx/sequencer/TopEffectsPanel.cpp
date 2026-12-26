@@ -14,6 +14,7 @@
 #include <wx/artprov.h>
 #include "sequencer/EffectDropTarget.h"
 #include "Off.xpm"
+#include "shared/utils/BitmapCache.h"
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "sequencer/MainSequencer.h"
@@ -78,6 +79,10 @@ TopEffectsPanel::TopEffectsPanel(wxWindow* parent,wxWindowID id,const wxPoint& p
 
     BitmapButtonSelectedEffect->SetBitmap(wxBitmap(Off));
     SetMinSize(wxSize(50, 50));
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        BitmapButtonRandomize->SetBitmap(BitmapCache::GetPanelIcon("xlART_DICE_ICON"));
+    });
 }
 
 TopEffectsPanel::~TopEffectsPanel()

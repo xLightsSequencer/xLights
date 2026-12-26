@@ -80,6 +80,7 @@ void MHColorWheelPanel::OnPaint(wxPaintEvent& /*event*/)
     pdc.DrawBitmap(*m_hsvBitmap, wr.x, wr.y, true);
 
     // draw color handles
+    const int handleSize = FromDIP(handleRadius);
     int handle = 1;
     for (auto it = m_handles.begin(); it != m_handles.end(); ++it) {
         wxPoint ptUI {NormalizedToUI2((*it).pt)};
@@ -87,13 +88,14 @@ void MHColorWheelPanel::OnPaint(wxPaintEvent& /*event*/)
         wxBrush b {xlColorToWxColour(c)};
         pdc.SetBrush(b);
         pdc.SetPen(*wxBLACK_PEN);
-        pdc.DrawCircle(ptUI, handleRadius-1);
-        pdc.DrawCircle(ptUI, handleRadius);
-        pdc.DrawCircle(ptUI, handleRadius+1);
+        pdc.DrawCircle(ptUI, handleSize-1);
+        pdc.DrawCircle(ptUI, handleSize);
+        pdc.DrawCircle(ptUI, handleSize+1);
         double lum = (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) / 255.0;
         pdc.SetTextForeground(lum > 0.5 ? *wxBLACK : *wxWHITE);
         wxString text = wxString::Format("%d", handle);
-        pdc.DrawText(text, ptUI.x-4, ptUI.y-8);
+        const wxSize textSize = pdc.GetTextExtent(text);
+        pdc.DrawText(text, ptUI.x - textSize.x / 2, ptUI.y - textSize.y / 2);
         handle++;
     }
 }
@@ -219,12 +221,13 @@ void MHColorWheelPanel::OnLeave(wxMouseEvent& /*event*/)
 
 int MHColorWheelPanel::HitTest( wxPoint2DDouble& ptUI )
 {
+    const int handleSize = FromDIP(handleRadius);
     for (int i = 0; i < (int)m_handles.size(); ++i ) {
         wxPoint2DDouble pt{NormalizedToUI(m_handles[i].pt)};
-        if( (ptUI.m_x > pt.m_x - handleRadius) &&
-        (ptUI.m_x < pt.m_x + handleRadius) &&
-        (ptUI.m_y > pt.m_y - handleRadius) &&
-        (ptUI.m_y < pt.m_y + handleRadius) ) {
+        if( (ptUI.m_x > pt.m_x - handleSize) &&
+        (ptUI.m_x < pt.m_x + handleSize) &&
+        (ptUI.m_y > pt.m_y - handleSize) &&
+        (ptUI.m_y < pt.m_y + handleSize) ) {
             return i;
         }
     }
@@ -288,7 +291,7 @@ void MHColorWheelPanel::RemapHandlesToFilters()
 void MHColorWheelPanel::CreateHsvBitmap(const wxSize& newSize)
 {
     center = (float)newSize.GetWidth() / 2.0f;
-    radius = center - 10.0f;
+    radius = center - FromDIP(10);
 
     if( m_hsvBitmap != nullptr ) {
         delete m_hsvBitmap;
