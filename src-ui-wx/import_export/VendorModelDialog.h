@@ -10,22 +10,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
  
-//(*Headers(VendorModelDialog)
-#include <wx/animate.h>
-#include <wx/button.h>
-#include <wx/checkbox.h>
 #include <wx/dialog.h>
-#include <wx/hyperlink.h>
-#include <wx/notebook.h>
-#include <wx/panel.h>
-#include <wx/sizer.h>
-#include <wx/splitter.h>
+#include <wx/image.h>
 #include <wx/srchctrl.h>
-#include <wx/statbmp.h>
-#include <wx/stattext.h>
-#include <wx/textctrl.h>
 #include <wx/treectrl.h>
-//*)
 
 #include <pugixml.hpp>
 #include <wx/filename.h>
@@ -37,7 +25,16 @@
 #include <wx/uri.h>
 #include "CachedFileDownloader.h"
 
+class wxAnimationCtrl;
+class wxButton;
+class wxCheckBox;
+class wxGenericStaticBitmap;
+class wxHyperlinkCtrl;
+class wxPanel;
 class wxProgressDialog;
+class wxSplitterWindow;
+class wxStaticText;
+class wxTextCtrl;
 
 // R-VendorCatalog (2026-05-13): data classes moved to
 // `src-core/import_export/VendorCatalog.h`. Alias the legacy
@@ -78,7 +75,11 @@ class VendorModelDialog: public wxDialog
     std::unordered_map<const MVendorCategory*, wxString> _categorySearchText;
     std::unordered_map<const MVendorCategory*, std::vector<MModel*>> _categoryModels;
     std::unordered_map<const MVendor*, std::vector<MModel*>> _uncategorizedModels;
+    // The name in the list of vendors, which can differ from the one in the vendor's own file.
+    std::unordered_map<const MVendor*, std::string> _listNames;
     wxTimer _filterTimer;
+    wxString _insertLabel;
+    MVendor* _shownVendor = nullptr;
     bool _initialBuild = true;
     bool _treeRebuilding = false;
     static constexpr int kFilterDebounceMs = 200;
@@ -95,12 +96,17 @@ class VendorModelDialog: public wxDialog
     void OnFilterTimer(wxTimerEvent& event);
     void ValidateWindow();
     void PopulateVendorPanel(MVendor* vendor);
-    void PopulateModelPanel(MModel* vendor);
-    void PopulateModelPanel(MModelWiring* vendor);
+    void PopulateModelPanel(MModel* model);
+    void PopulateModelPanel(MModelWiring* wiring);
+    void PopulateItemPanel(const std::list<std::string>& imageFiles, const std::string& description, const std::string& webpage, const wxString& note);
+    void ShowDetails(wxWindow* panel);
+    void ShowDownloadFailed();
     void LoadModelImage(const std::list<std::string>& imageFiles, int image);
-    void LoadImage(wxStaticBitmap* sb, wxImage* img) const;
-    [[nodiscard]] bool IsVendorSuppressed(const std::string& vendor);
-    void SuppressVendor(const std::string& vendor, bool suppress);
+    void LoadImage(wxGenericStaticBitmap* sb, wxImage* img) const;
+    [[nodiscard]] static std::string SuppressList();
+    [[nodiscard]] std::string ListName(const MVendor* vendor) const;
+    [[nodiscard]] bool IsVendorSuppressed(const MVendor* vendor) const;
+    void SuppressVendor(const MVendor* vendor, bool suppress);
 	[[nodiscard]] bool DownloadModel(MModelWiring* wiring);
     [[nodiscard]] std::vector<MModelWiring*> GetSelectedWirings();
     void DownloadSelectedModels();
@@ -109,7 +115,7 @@ class VendorModelDialog: public wxDialog
 
 	public:
 
-		VendorModelDialog(wxWindow* parent, const std::string& showFolder, wxWindowID id=wxID_ANY, const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+		VendorModelDialog(wxWindow* parent, const std::string& showFolder);
 		virtual ~VendorModelDialog();
         [[nodiscard]] std::string GetModelFile() const { return _modelFile; }
         [[nodiscard]] int GetModelWidthMM() const { return _modelWidthMM; }
@@ -122,86 +128,41 @@ class VendorModelDialog: public wxDialog
             return CachedFileDownloader::GetDefaultCache();
         }
 
-		//(*Declarations(VendorModelDialog)
-		wxAnimationCtrl* AnimationCtrl1;
-		wxButton* Button_InsertModel;
-		wxButton* Button_Next;
-		wxButton* Button_Prior;
-		wxCheckBox* CheckBox_DontDownload;
-		wxHyperlinkCtrl* HyperlinkCtrl_Facebook;
-		wxHyperlinkCtrl* HyperlinkCtrl_ModelWebLink;
-		wxHyperlinkCtrl* HyperlinkCtrl_Website;
-		wxNotebook* NotebookPanels;
-		wxPanel* ItemImagePanel;
-		wxPanel* Panel1;
-		wxPanel* Panel3;
-		wxPanel* PanelVendor;
-		wxPanel* Panel_Item;
-		wxSearchCtrl* TextCtrl_Search;
-		wxSplitterWindow* SplitterWindow1;
-		wxStaticBitmap* StaticBitmap_ModelImage;
-		wxStaticBitmap* StaticBitmap_VendorImage;
-		wxStaticText* StaticText2;
-		wxStaticText* StaticText5;
-		wxStaticText* StaticText6;
-		wxStaticText* StaticText_Disclaimer;
-		wxTextCtrl* TextCtrl_ModelDetails;
-		wxTextCtrl* TextCtrl_VendorDetails;
-		wxTreeCtrl* TreeCtrl_Navigator;
-		//*)
-
-	protected:
-
-		//(*Identifiers(VendorModelDialog)
-		static const wxWindowID ID_TREECTRL1;
-		static const wxWindowID ID_TEXTCTRL3;
-		static const wxWindowID ID_PANEL3;
-		static const wxWindowID ID_CHECKBOX1;
-		static const wxWindowID ID_STATICBITMAP1;
-		static const wxWindowID ID_TEXTCTRL1;
-		static const wxWindowID ID_STATICTEXT8;
-		static const wxWindowID ID_HYPERLINKCTRL4;
-		static const wxWindowID ID_STATICTEXT4;
-		static const wxWindowID ID_HYPERLINKCTRL2;
-		static const wxWindowID ID_PANEL2;
-		static const wxWindowID ID_BUTTON2;
-		static const wxWindowID ID_STATICBITMAP2;
-		static const wxWindowID ID_ANIMATIONCTRL1;
-		static const wxWindowID ID_BUTTON3;
-		static const wxWindowID ID_PANEL5;
-		static const wxWindowID ID_TEXTCTRL2;
-		static const wxWindowID ID_STATICTEXT7;
-		static const wxWindowID ID_HYPERLINKCTRL3;
-		static const wxWindowID ID_BUTTON1;
-		static const wxWindowID ID_PANEL4;
-		static const wxWindowID ID_NOTEBOOK1;
-		static const wxWindowID ID_PANEL1;
-		static const wxWindowID ID_SPLITTERWINDOW1;
-		//*)
-
-		static const long ID_FILTERTIMER;
+		wxAnimationCtrl* AnimationCtrl1 = nullptr;
+		wxButton* Button_InsertModel = nullptr;
+		wxButton* Button_Next = nullptr;
+		wxButton* Button_Prior = nullptr;
+		wxCheckBox* CheckBox_DontDownload = nullptr;
+		wxHyperlinkCtrl* HyperlinkCtrl_Facebook = nullptr;
+		wxHyperlinkCtrl* HyperlinkCtrl_ModelWebLink = nullptr;
+		wxHyperlinkCtrl* HyperlinkCtrl_Website = nullptr;
+		wxPanel* ItemImagePanel = nullptr;
+		wxPanel* Panel1 = nullptr;
+		wxPanel* Panel3 = nullptr;
+		wxPanel* PanelVendor = nullptr;
+		wxPanel* Panel_Item = nullptr;
+		wxSearchCtrl* TextCtrl_Search = nullptr;
+		wxSplitterWindow* SplitterWindow1 = nullptr;
+		wxGenericStaticBitmap* StaticBitmap_ModelImage = nullptr;
+		wxGenericStaticBitmap* StaticBitmap_VendorImage = nullptr;
+		wxStaticText* StaticText_Disclaimer = nullptr;
+		wxStaticText* StaticText_Hint = nullptr;
+		wxStaticText* StaticText_Note = nullptr;
+		wxTextCtrl* TextCtrl_ModelDetails = nullptr;
+		wxTextCtrl* TextCtrl_VendorDetails = nullptr;
+		wxTreeCtrl* TreeCtrl_Navigator = nullptr;
 
 	private:
 
-		//(*Handlers(VendorModelDialog)
-		void OnHyperlinkCtrl_ModelWebLinkClick(wxCommandEvent& event);
 		void OnButton_NextClick(wxCommandEvent& event);
 		void OnButton_PriorClick(wxCommandEvent& event);
 		void OnButton_InsertModelClick(wxCommandEvent& event);
-		void OnNotebookPanelsPageChanged(wxNotebookEvent& event);
 		void OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event);
 		void OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event);
-		void OnHyperlinkCtrl_eMailClick(wxCommandEvent& event);
-		void OnHyperlinkCtrl_WebsiteClick(wxCommandEvent& event);
-		void OnHyperlinkCtrl_FacebookClick(wxCommandEvent& event);
-		void OnClose(wxCloseEvent& event);
 		void OnResize(wxSizeEvent& event);
 		void OnCheckBox_DontDownloadClick(wxCommandEvent& event);
 		void OnTextCtrl_SearchText(wxCommandEvent& event);
 		void OnTextCtrl_SearchTextEnter(wxCommandEvent& event);
 		void OnButton_SearchClick(wxCommandEvent& event);
 		void OnSearchCancelClick(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
 };
