@@ -144,6 +144,9 @@ public:
     // `RenderAll`. On any mismatch returns false and leaves `_sequenceData`
     // untouched so a normal render can proceed.
     bool TryLoadFseq(const std::string& fseqPath, const std::string& xsqPath);
+    // The frames a canvas mode sequence renders over, however old the fseq is.
+    // False, loading nothing, for a sequence in erase mode.
+    bool LoadCanvasFrames(const std::string& fseqPath);
 
     // RenderContext implementation. IsInShow*Folder, MakeRelativePath,
     // IsSequenceLoaded, GetCurrentMediaManager, AbortRender and CloseSequence
@@ -332,7 +335,10 @@ public:
     // had a job aborted (via SignalAbort; that counter resets at every
     // Render() start).
     bool WasRenderAborted() const;
-    void OnSequenceDataReinitialized() override { _fullRenderIncomplete = true; }
+    void OnSequenceDataReinitialized() override {
+        _fullRenderIncomplete = true;
+        _canvasFramesLost = true;
+    }
 
     // Coarse fraction (0..1) of the in-flight Render() call's frame work
     // that has completed. Walks every active RenderProgressInfo's per-row
@@ -989,6 +995,10 @@ private:
     // frames may be blank. The engine's
     // aborted job count can't tell, as any later Render() resets it.
     std::atomic<bool> _fullRenderIncomplete{ false };
+    // The fseq a canvas mode sequence draws on, and whether its frames were not loaded or
+    // are gone. A render over black must not replace it (see WriteFseq).
+    std::string _canvasFseq;
+    std::atomic<bool> _canvasFramesLost{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,
     // so SequenceElements::modelsToRender never sees it and the 0.5s

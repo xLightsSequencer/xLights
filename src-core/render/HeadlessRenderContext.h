@@ -49,6 +49,9 @@ public:
     // Why the last RenderAndWait rendered nothing for lack of storage; otherwise empty. The
     // frames are blank then, so don't write them over a good fseq.
     const std::string& StorageProblem() const { return _storageProblem; }
+    // Why the open canvas mode sequence isn't rendered: its fseq is there but could not be
+    // loaded. Otherwise empty.
+    const std::string& CanvasProblem() const { return _canvasProblem; }
     // The last RenderAndWait did not get to the end, so its frames must not replace an fseq.
     // False when only some rows were left out.
     bool RenderStopped() const { return _renderStopped; }
@@ -79,5 +82,6 @@ private:
     int _previewWidth = 1280;
     int _previewHeight = 720;
     std::string _storageProblem;
+    std::string _canvasProblem;
     std::atomic<bool> _renderStopped{ false };
 };

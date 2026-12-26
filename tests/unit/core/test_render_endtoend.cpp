@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <filesystem>
 
+#include "render/SequenceFile.h"
 #include "test_render_common.h"
 
 using namespace renderhelp;
@@ -276,6 +278,71 @@ TEST_CASE("Rendering the same show twice gives identical fseq contents", "[rende
     REQUIRE(fb.ok);
     CHECK(fa.frames == fb.frames);
     CHECK(fa.data == fb.data);
+}
+
+TEST_CASE("Only a canvas mode sequence renders over the frames in its fseq", "[render][endtoend][fseq]") {
+    const bool canvas = GENERATE(true, false);
+    CAPTURE(canvas);
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    REQUIRE(show.ctx->WriteFseq(show.dir.File("seq.fseq")));
+
+    // The effect now covers only the second half.
+    ShowSpec s2;
+    s2.effects.push_back(Eff("M", 0, "On", 500, 1000, Pal("#00FF00")));
+    const std::string path = show.dir.Write("seq.xsq", BuildXsq(s2));
+    REQUIRE(show.ctx->OpenSequence(path));
+    show.ctx->_sequenceFile->SetRenderMode(canvas ? SequenceFile::CANVAS_MODE : SequenceFile::ERASE_MODE);
+    REQUIRE(show.ctx->_sequenceFile->Save(show.ctx->_sequenceElements));
+
+    REQUIRE(show.ctx->OpenSequence(path));
+    REQUIRE(show.ctx->_sequenceFile->IsCanvasMode() == canvas);
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    show.Capture();
+    CHECK(show.result.rgb(3, 0) == (canvas ? kRed : Rendered::Rgb{ 0, 0, 0 }));
+    CHECK(show.result.rgb(15, 0) == kGreen);
+}
+
+TEST_CASE("A canvas mode sequence without a usable fseq renders over black", "[render][endtoend][fseq]") {
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 500, 1000, Pal("#00FF00")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    show.ctx->_sequenceFile->SetRenderMode(SequenceFile::CANVAS_MODE);
+    REQUIRE(show.ctx->_sequenceFile->Save(show.ctx->_sequenceElements));
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    show.Capture();
+    CHECK(show.result.rgb(3, 0) == Rendered::Rgb{ 0, 0, 0 });
+    CHECK(show.result.rgb(15, 0) == kGreen);
+}
+
+TEST_CASE("A canvas mode sequence isn't rendered while its fseq can't be loaded", "[render][endtoend][fseq]") {
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const std::string fseq = show.dir.File("seq.fseq");
+    REQUIRE(show.ctx->WriteFseq(fseq));
+    show.ctx->_sequenceFile->SetRenderMode(SequenceFile::CANVAS_MODE);
+    REQUIRE(show.ctx->_sequenceFile->Save(show.ctx->_sequenceElements));
+
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK(show.ctx->CanvasProblem().empty());
+    CHECK(show.ctx->RenderAndWait(60000));
+
+    std::filesystem::resize_file(fseq, std::filesystem::file_size(fseq) - 8);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK_FALSE(show.ctx->CanvasProblem().empty());
+    CHECK_FALSE(show.ctx->RenderAndWait(60000));
+    CHECK(show.ctx->RenderStopped());
+
+    std::filesystem::remove(fseq);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK(show.ctx->CanvasProblem().empty());
+    CHECK(show.ctx->RenderAndWait(60000));
 }
 
 TEST_CASE("WriteFseq fails when no sequence is open", "[render][endtoend][fseq]") {

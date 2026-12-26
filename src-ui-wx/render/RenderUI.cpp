@@ -513,12 +513,7 @@ std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storag
 
 bool xLightsFrame::IsCanvasMode() const
 {
-    if (CurrentSeqXmlFile == nullptr) {
-        return false;
-    }
-    DataLayerSet& layers = CurrentSeqXmlFile->GetDataLayers();
-    return layers.GetNumLayers() == 1 && layers.GetDataLayer(0)->GetName() == "Nutcracker" &&
-           layers.GetDataLayer(0)->GetDataSource() == SequenceFile::CANVAS_MODE;
+    return CurrentSeqXmlFile != nullptr && CurrentSeqXmlFile->IsCanvasMode();
 }
 
 bool xLightsFrame::KeepSavedRender() const

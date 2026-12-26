@@ -2563,6 +2563,8 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
             _fseqNotSaved.clear();
             if (KeepSavedRender()) {
                 _fseqNotSaved = "The render did not finish, so the FSEQ file was not written.";
+            } else if (!WaitForRenderedEdits(60000)) {
+                _fseqNotSaved = "The FSEQ file was not written, because the last edits are still rendering.";
             } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
@@ -2845,15 +2847,17 @@ bool xLightsFrame::SaveSequence()
 
         ProgressBar->Show();
         GaugeSizer->Layout();
-        _fseqNotSaved.clear(); // stopping the render of the last save may have set it
         spdlog::info("Rendering on save.");
         const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+        _fseqNotSaved.clear(); // stopping the render of the last save may have set it
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             // A stopped render holds a mix of new, old and dark frames, so the last complete
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
             const bool stopped = aborted && _lastBatchStopped;
+            // An edit made meanwhile blanks its frames until it is rendered.
+            const bool editsRendered = stopped || WaitForRenderedEdits(60000);
 
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2865,10 +2869,11 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            bool keepFseq = stopped;
+            bool keepFseq = stopped || !editsRendered;
             if (keepFseq) {
-                _fseqNotSaved = "The render did not finish, so the FSEQ file was not written. Save again.";
-                spdlog::warn("The render was stopped; {} was not written.", xlightsFilename.utf8_string());
+                _fseqNotSaved = stopped ? "The render did not finish, so the FSEQ file was not written. Save again."
+                                        : "The FSEQ file was not written, because the last edits are still rendering. Save again when they are done.";
+                spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqNotSaved);
             } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());

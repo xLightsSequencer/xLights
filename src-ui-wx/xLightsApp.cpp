@@ -2105,8 +2105,8 @@ bool xLightsApp::OnInit()
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
                 if (!ctx.RenderAndWait()) {
                     allOk = false;
-                    if (!ctx.StorageProblem().empty()) {
-                        fprintf(stderr, "%s: not rendered, its fseq was left as it was. %s\n", seqPath.c_str(), ctx.StorageProblem().c_str());
+                    if (const std::string problem = !ctx.StorageProblem().empty() ? ctx.StorageProblem() : ctx.CanvasProblem(); !problem.empty()) {
+                        fprintf(stderr, "%s: not rendered, its fseq was left as it was. %s\n", seqPath.c_str(), problem.c_str());
                         ctx.CloseSequence();
                         continue;
                     }
