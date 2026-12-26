@@ -486,7 +486,74 @@ void Discovery::Close(bool wait) {
 Discovery::CurlData::~CurlData() {
 }
 
-void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
+void Discovery::MarkHostAlive(const std::string &host) {
+    if (!aliveHosts.insert(host).second) {
+        return;
+    }
+    auto it = whenAlive.find(host);
+    if (it == whenAlive.end()) {
+        return;
+    }
+    auto fns = std::move(it->second);
+    whenAlive.erase(it);
+    for (auto &fn : fns) {
+        fn();
+    }
+}
+
+void Discovery::WhenHostAlive(const std::string &host, std::function<void()>&& fn) {
+    if (IsHostAlive(host)) {
+        fn();
+    } else {
+        whenAlive[host].push_back(std::move(fn));
+    }
+}
+
+void Discovery::Defer(const std::string &host, int waitMs, std::function<void()>&& fn) {
+    if (deferredDone.count(host) != 0) {
+        // what it would wait for has already happened
+        fn();
+        return;
+    }
+    deferred.push_back(Deferred{ host, static_cast<uint64_t>(GetCurrentTimeMillis() + waitMs), std::move(fn) });
+}
+
+void Discovery::FinishDeferred(const std::string &host) {
+    deferredDone.insert(host);
+    RunDeferred(0, &host);
+}
+
+bool Discovery::RunDeferred(uint64_t nowMs, const std::string *host) {
+    std::vector<std::function<void()>> due;
+    for (auto it = deferred.begin(); it != deferred.end();) {
+        if (host != nullptr ? it->host == *host : it->dueMs <= nowMs) {
+            due.push_back(std::move(it->fn));
+            it = deferred.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto &fn : due) {
+        fn();
+    }
+    return !due.empty();
+}
+
+void Discovery::RetryCurl(const std::string &host, const std::string &url, int delayMs, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback) {
+    auto it = https.find(host);
+    if (it != https.end() && it->second != nullptr) {
+        // the key AddCurl stores: the host with its web port, an IPv6 address in brackets
+        it->second->urls.erase("http://" + ip_utils::WebHost(host) + url);
+    }
+    // the delay, a connection and the answer
+    uint64_t const until = GetCurrentTimeMillis() + delayMs + 4000;
+    if (until > discoveryFinishTime) {
+        discoveryFinishTime = until;
+    }
+    AddCurl(host, url, std::move(callback), delayMs);
+}
+
+void Discovery::AddCurl(const std::string &host, const std::string &url, std::function<bool(int rc, const std::string &buffer, const std::string &errorBuffer)>&& callback, int delayMs) {
     auto logger = spdlog::get("curl");
     std::string furl = "http://" + ip_utils::WebHost(host) + url;
     Discovery::CurlData *data = https[host];
@@ -516,6 +583,9 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
         long rc = 0;
         curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &rc);
+        if (rc != 0) {
+            MarkHostAlive(host);
+        }
 
         logger->info("    Discovery CURL Callback - URL: {}  Host: {}  RC: {}    Size: {}", furl.c_str(), hostDesc.c_str(), rc, cpd ? cpd->resp.size() : -1);
         if (rc == 401) {
@@ -531,7 +601,7 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
             std::string resp(reinterpret_cast<char*>(cpd->resp.data()), cpd->resp.size());
             callback(rc, resp, cpd->errorResp);
         }
-    });
+    }, true, delayMs);
 }
 
 bool Discovery::HandleAuth(const std::string &host, CURL* curl, int origAuthStatus) {
@@ -937,7 +1007,7 @@ void Discovery::Discover() {
     uint8_t buffer[1501];
     finished = false;
     uint32_t instanceCount = 0;
-    while ((running || (curMs < endBroadcastTime))
+    while ((running || !deferred.empty() || (curMs < endBroadcastTime))
            && (curMs < discoveryFinishTime)){
         int readSize = 0;
         //first check to see if any of the socket have received data
@@ -963,6 +1033,10 @@ void Discovery::Discover() {
         running = CurlManager::INSTANCE.processCurls();
         _delegate->YieldToUI();
         curMs = GetCurrentTimeMillis();
+        if (RunDeferred(curMs, nullptr)) {
+            // what ran has queued requests
+            running = true;
+        }
 
         // If discovery is finding new instances, we'll increase
         // the timeouts so if there are a LOT of instances where
@@ -979,5 +1053,8 @@ void Discovery::Discover() {
             }
         }
     }
+    deferred.clear();
+    deferredDone.clear();
+    whenAlive.clear();
     finished = true;
 }
