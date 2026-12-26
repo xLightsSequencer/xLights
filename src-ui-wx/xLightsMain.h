@@ -1387,6 +1387,7 @@ public:
     int _controllerPingInterval = 0;
     int _fseqVersion;
     int _timelineZooming;
+    int _playheadMode = 0;
     bool _wasMaximised = false;
     bool _suspendRender = false;
     wxArrayString _randomEffectsToUse;
@@ -1568,6 +1569,12 @@ public:
 
     int GetTimelineZooming() const { return _timelineZooming; }
     void SetTimelineZooming(int choice) { _timelineZooming = choice; }
+
+    // 0 = clicking the ruler plays from there and Space just stops,
+    // 1 = clicking parks the playhead and Space returns to the playback start
+    int GetPlayheadMode() const { return _playheadMode; }
+    void SetPlayheadMode(int choice) { _playheadMode = choice == 1 ? 1 : 0; }
+    bool IsClickToPlay() const { return _playheadMode == 0; }
 
     bool ExcludeVideosFromPackagedSequences() const { return _excludeVideosFromPackagedSequences;}
     void SetExcludeVideosFromPackagedSequences(bool b) {_excludeVideosFromPackagedSequences = b;}

@@ -258,7 +258,7 @@ void Waveform::mouseLeftUp( wxMouseEvent& event)
 
     wxCommandEvent eventSelected(EVT_WAVE_FORM_HIGHLIGHT);
     if (mTimeline->GetNewEndTimeMS() == -1) {
-        if (normalSelection) {
+        if (normalSelection && !xLightsApp::GetFrame()->IsClickToPlay()) {
             _clickSeekMS = mTimeline->GetAbsoluteTimeMSfromPosition(event.GetX());
             if (xLightsApp::GetFrame()->GetPlayStatus() == PLAY_TYPE_MODEL) {
                 // seeking pauses playback, so make sure this isn't a double click to zoom
