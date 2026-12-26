@@ -2853,6 +2853,7 @@ bool xLightsFrame::SaveSequence()
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
                 SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
                 WriteFalconPiFile(xlightsFilename);
+                _framesIncomplete = false;
                 spdlog::info("fseq file done.", true);
                 DisplayXlightsFilename(xlightsFilename);
             }
@@ -2869,7 +2870,7 @@ bool xLightsFrame::SaveSequence()
                           wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
             } else {
                 _keepSavedRender = false;
-                _framesIncomplete = false;
+                _fseqNotLoaded = false;
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
             EnableSequenceControls(true);
@@ -2902,7 +2903,7 @@ bool xLightsFrame::SaveSequence()
     if (_fseqNotSaved.empty()) {
         CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     } else {
-        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
+        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (_fseqNotLoaded && IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
     }
     EnableSequenceControls(true);
     if (xsqSaved) {
@@ -3148,6 +3149,7 @@ void xLightsFrame::RenderAll()
             CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
         } else {
             _keepSavedRender = false;
+            _fseqNotLoaded = false;
             _framesIncomplete = false;
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
