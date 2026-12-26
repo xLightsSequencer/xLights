@@ -348,6 +348,19 @@ TEST_CASE("Check Sequence lists a gap between two models on a port once", "[diag
     SECTION("the model checks leave out multicast") { check("MULTICAST", 2, 0); }
 }
 
+TEST_CASE("Check Sequence lists a gap between two models with several strings once", "[diagnostics][checksequence][controllerwarnings]") {
+    auto check = [](const char* vendor, const char* model, const char* variant, size_t underControllers) {
+        VendorShow show(vendor, model, variant, 8, OUTPUT_E131, 510, 1, "192.168.1.50");
+        show.Pixels("A", 1, 50, 1, "", "ws2811", 4);   // channels 1-600
+        show.Pixels("B", 1, 50, 701, "", "ws2811", 4); // 100 channels left out
+        CHECK(SectionIssues(show, "models", "overlapgap", Issue::WARNING).size() == 1);
+        CHECK(VendorIssues(show, Issue::WARNING).size() == underControllers);
+    };
+    SECTION("virtual strings") { check("Falcon", "F16V4", kVariant, 0); }
+    // each port sends one start and one length there, so the gap on each of them matters
+    SECTION("no virtual strings") { check("Advatek", "PixLite E16-S Mk3", "Normal", 4); }
+}
+
 TEST_CASE("Controller checks list warnings beside errors", "[diagnostics][checksequence][controllerwarnings]") {
     VendorShow show("Falcon", "F16V4", kVariant, 4);
     show.Pixels("Far", 200, 10, 121); // no such port

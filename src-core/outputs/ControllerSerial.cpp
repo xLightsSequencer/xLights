@@ -156,7 +156,7 @@ ControllerSerial::ControllerSerial(OutputManager* om, const ControllerSerial& fr
     if (_serialOutput == nullptr) {
         // sent through an FPP: only the DDP output is in _outputs, see VMVChanged()
         _serialOutput = static_cast<SerialOutput*>(from._serialOutput->Copy());
-        _outputs.front()->SetFPPProxyIP(_outputManager->GetGlobalFPPProxy());
+        _outputs.front()->SetGlobalFPPProxyIP(_outputManager->GetGlobalFPPProxy());
     }
     SetSpeed(from._speed);
     SetPrefix(from._saveablePrefix);
@@ -253,8 +253,11 @@ bool ControllerSerial::UpdateFrom(Controller* from)
         _serialOutput = static_cast<SerialOutput*>(fromSerial->_serialOutput->Copy());
     }
 
+    ApplyPrefixAndPostfix(); // the output can be a copy, which doesn't have them
+
     if (!_outputs.empty() && _outputs.front() != _serialOutput) {
-        _outputs.front()->SetFPPProxyIP(GetFPPProxy());
+        _outputs.front()->SetFPPProxyIP(_fppProxy);
+        _outputs.front()->SetGlobalFPPProxyIP(_outputManager->GetGlobalFPPProxy());
     }
 
     if (changed) {
@@ -297,7 +300,8 @@ void ControllerSerial::VMVChanged() {
                 ip = _port.substr(0, _port.find(":"));
             }
             out->SetIP(ip, IsActive());
-            out->SetFPPProxyIP(_fppProxy != "" ? _fppProxy : _outputManager->GetGlobalFPPProxy());
+            out->SetFPPProxyIP(_fppProxy);
+            out->SetGlobalFPPProxyIP(_outputManager->GetGlobalFPPProxy());
             out->SetChannels(ch);
             out->Enable(IsActive());
             _outputs.push_back(out);
@@ -349,6 +353,22 @@ void ControllerSerial::SetSpeed(int speed) {
             _dirty = true;
         }
     }
+}
+
+void ControllerSerial::ApplyPrefixAndPostfix()
+{
+    _prefix = Encode(_saveablePrefix);
+    _postfix = Encode(_saveablePostfix);
+    if (_serialOutput != nullptr) {
+        _serialOutput->SetPrefix(_prefix);
+        _serialOutput->SetPostfix(_postfix);
+    }
+}
+
+void ControllerSerial::RefreshResolvedIP()
+{
+    if (_outputs.empty()) return;
+    if (auto* o = dynamic_cast<IPOutput*>(_outputs.front())) o->RefreshResolvedIP();
 }
 
 void ControllerSerial::SetPrefix(const std::string& prefix)
@@ -441,6 +461,7 @@ void ControllerSerial::SetProtocol(const std::string& type)
         }
         delete _serialOutput;
         _serialOutput = o;
+        ApplyPrefixAndPostfix();
     }
 }
 #pragma endregion

@@ -946,6 +946,23 @@ TEST_CASE("PWM outputs are checked against the channels the controller sends", "
     CHECK(cud.GetControllerPWMPort(1)->GetStartChannel() == 1);
     CHECK(cud.GetControllerPWMPort(1)->GetEndChannel() == 1);
     CHECK(cud.GetControllerPWMPort(1)->Channels() == 1);
+    CHECK(first->GetUniverseStartChannel() == 1);
+    CHECK(cud.GetControllerPWMPort(2)->GetFirstModel()->GetUniverseStartChannel() == 40);
+    CHECK(cud.GetControllerPWMPort(3)->GetFirstModel()->GetUniverse() == -1); // past the end
+}
+
+TEST_CASE("Each PWM output has the universe of its own channel", "[fpp3][uploaddata]") {
+    FppShow s("TestHat", OUTPUT_DDP, 100);
+    s.Add(R"(<model name="PW" DisplayAs="Single Line" parm1="1" parm2="3" parm3="1" StringType="Node Single Color" StartChannel="!Ctl:41" Controller="Ctl"><ControllerConnection Protocol="PWM" Port="1"/></model>)");
+    s.Recalc();
+    UDController cud(s.ctl, &s.om, &s.mm, false);
+    for (int port = 1; port <= 3; port++) {
+        auto* m = cud.GetControllerPWMPort(port)->GetFirstModel();
+        INFO(port);
+        CHECK(m->GetOneBasedStartChannel() == 40 + port);
+        CHECK(m->GetUniverseStartChannel() == 40 + port);
+        CHECK(m->GetUniverse() == s.ctl->GetFirstOutput()->GetUniverse());
+    }
 }
 
 TEST_CASE("UDController Check lists a message about a model once, not for each string", "[fpp3][uploaddata][check]") {

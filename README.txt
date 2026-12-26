@@ -88,6 +88,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
+                                 controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
     -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not again for each of its strings
     -bug (ryanbuzzanca)          Controllers list and Visualiser: channels on PWM ports were shown one too low
@@ -126,6 +128,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
     -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)
+    -bug (dkulp)                 Update From Base: a global FPP Proxy or Force Local IP it brought in could be lost on closing
+    -bug (dkulp)                 Generic Serial lost its prefix and postfix after a base show update or a protocol change
+    -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
+    -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
+                                 fail to start when the FPP is set by host name
+    -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
+                                 nodes for them
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer

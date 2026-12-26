@@ -20,6 +20,7 @@
 
 #include "utils/CurlManager.h"
 #include "utils/ip_utils.h"
+#include "utils/string_utils.h"
 
 #include <log.h>
 
@@ -140,6 +141,13 @@ void IPOutput::SetIP(const std::string& ip, bool isActive, bool resolve) {
             }));
         }
     }
+}
+
+void IPOutput::RefreshResolvedIP() {
+    if (_ip.empty() || (!hasAlpha(_ip) && GetResolvedIP() == _ip)) return;
+    ip_utils::ResolveIP(_ip, _resolveGuard.Wrap([this](const std::string& r) {
+        SetResolvedIP(r);
+    }));
 }
 #pragma endregion 
 

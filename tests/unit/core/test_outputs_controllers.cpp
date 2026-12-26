@@ -3,6 +3,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include <pugixml.hpp>
 
@@ -14,10 +15,13 @@
 #include "outputs/DDPOutput.h"
 #include "outputs/DMXOutput.h"
 #include "outputs/E131Output.h"
+#include "outputs/LorController.h"
+#include "outputs/LorControllers.h"
 #include "outputs/NullOutput.h"
 #include "outputs/OutputManager.h"
 #include "outputs/SerialOutput.h"
 #include "support/TempDir.h"
+#include "utils/ip_utils.h"
 
 namespace {
 
@@ -809,7 +813,7 @@ TEST_CASE("Controller UpdateFrom takes the FPP proxy to the outputs", "[outputs]
         }
     };
     check(ethernet(was), ethernet(now), now);
-    check(viaFPP(was), viaFPP(now), now.empty() ? "10.0.0.7" : now);
+    check(viaFPP(was), viaFPP(now), now);
 }
 
 TEST_CASE("Controller UpdateFrom takes no change from the FPP proxy of the show", "[outputs]") {
@@ -819,9 +823,20 @@ TEST_CASE("Controller UpdateFrom takes no change from the FPP proxy of the show"
     baseOm.SetGlobalFPPProxy("10.0.0.9");
     auto a = Load(om, viaFPP);
     auto b = Load(baseOm, viaFPP);
-    REQUIRE(a->GetFirstOutput()->GetFPPProxyIP() != b->GetFirstOutput()->GetFPPProxyIP());
+    REQUIRE(a->GetFirstOutput()->GetFPPProxyIPToUse() != b->GetFirstOutput()->GetFPPProxyIPToUse());
     CHECK_FALSE(a->UpdateFrom(b.get()));
-    CHECK(a->GetFirstOutput()->GetFPPProxyIP() == "10.0.0.8");
+    CHECK(a->GetFirstOutput()->GetFPPProxyIPToUse() == "10.0.0.8");
+
+    // also when the output is replaced by a copy
+    auto wider = Load(baseOm, Replaced(viaFPP, "MaxChannels=\"100\"", "MaxChannels=\"200\""));
+    CHECK(a->UpdateFrom(wider.get()));
+    CHECK(a->GetFirstOutput()->GetFPPProxyIPToUse() == "10.0.0.8");
+    std::unique_ptr<Controller> copy(b->Copy(&om));
+    CHECK(copy->GetFirstOutput()->GetFPPProxyIPToUse() == "10.0.0.8");
+
+    // and a proxy that changes later
+    a->SetGlobalFPPProxy("10.0.0.10");
+    CHECK(a->GetFirstOutput()->GetFPPProxyIPToUse() == "10.0.0.10");
 }
 
 TEST_CASE("Controller vendor model variant setters", "[outputs]") {
@@ -1144,4 +1159,87 @@ TEST_CASE("Controller GetOutput rejects an index equal to the size", "[outputs]"
     CHECK(c->GetOutput(n - 1) != nullptr);
     CHECK(c->GetOutput(n) == nullptr);
     CHECK(c->GetOutput(-1) == nullptr);
+}
+
+TEST_CASE("A base show update that only brings in global settings reports a change", "[outputs]") {
+    std::string attribute;
+    SECTION("FPP proxy") { attribute = "GlobalFPPProxy=\"10.0.0.7\""; }
+    SECTION("Force Local IP") { attribute = "GlobalForceLocalIP=\"10.0.0.7\""; }
+    TempDir base;
+    base.Write("xlights_networks.xml", "<Networks " + attribute + "/>");
+    TempDir local;
+    local.Write("xlights_networks.xml", "<Networks BaseShowDir=\"" + base.path.string() + "\"/>");
+    OutputManager om;
+    REQUIRE(om.Load(local.path.string()));
+    bool acceptAll = false, rejectAll = false, changed = false;
+    REQUIRE(om.MergeFromBase(false, acceptAll, rejectAll, nullptr, &changed));
+    CHECK(changed);
+    REQUIRE(om.MergeFromBase(false, acceptAll, rejectAll, nullptr, &changed));
+    CHECK_FALSE(changed);
+}
+
+TEST_CASE("A serial controller's output keeps its prefix and postfix when it is replaced", "[outputs]") {
+    const std::string xml = R"(<Controller Id="1" Name="s" Type="Serial" Protocol="Generic Serial" Port="COM3" Speed="57600" Prefix="\x7E" Postfix="\x0D" ActiveState="Inactive"><network NetworkType="Generic Serial" Id="1" ComPort="COM3" BaudRate="57600" MaxChannels="100"/></Controller>)";
+    OutputManager om;
+    auto c = Load(om, xml);
+    auto* s = dynamic_cast<ControllerSerial*>(c.get());
+    REQUIRE(s != nullptr);
+    std::vector<uint8_t> prefix{ 0x7E }, postfix{ 0x0D };
+    REQUIRE(s->GetSerialOutput()->GetPrefix() == prefix);
+    SECTION("by a base show update") {
+        CHECK(c->UpdateFrom(Load(om, Replaced(xml, "MaxChannels=\"100\"", "MaxChannels=\"50\"")).get()));
+        REQUIRE(c->GetChannels() == 50);
+    }
+    SECTION("by a base show update with another prefix") {
+        CHECK(c->UpdateFrom(Load(om, Replaced(xml, "x7E", "x7F")).get()));
+        prefix = { 0x7F };
+    }
+    SECTION("by a protocol change") {
+        s->SetProtocol(OUTPUT_RENARD);
+        s->SetProtocol(OUTPUT_GENERICSERIAL);
+    }
+    CHECK(s->GetSerialOutput()->GetPrefix() == prefix);
+    CHECK(s->GetSerialOutput()->GetPostfix() == postfix);
+}
+
+TEST_CASE("Ethernet SetProtocol takes the FPP proxy to the new outputs", "[outputs]") {
+    OutputManager om;
+    auto c = Load(om, kEthPlain);
+    auto* e = dynamic_cast<ControllerEthernet*>(c.get());
+    e->SetFPPProxy("10.0.0.8");
+    for (const auto* protocol : { OUTPUT_ARTNET, OUTPUT_DDP, OUTPUT_E131, OUTPUT_KINET, OUTPUT_OPC }) {
+        INFO(protocol);
+        e->SetProtocol(protocol);
+        REQUIRE(e->GetOutputCount() > 0);
+        for (auto* o : e->GetOutputs()) {
+            CHECK(o->GetFPPProxyIP() == "10.0.0.8");
+        }
+    }
+}
+
+TEST_CASE("The host name of the FPP a serial port is on is looked up before output starts", "[outputs]") {
+    OutputManager om;
+    // inactive while loading, so nothing has looked it up
+    auto* c = Load(om, R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="localhost:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)").release();
+    om.AddController(c);
+    REQUIRE(c->GetFirstOutput()->GetResolvedIP() == "localhost");
+    om.ResolveControllerIPs(true);
+    CHECK(c->GetFirstOutput()->GetResolvedIP() != "localhost");
+    CHECK(ip_utils::IsIPValid(c->GetFirstOutput()->GetResolvedIP()));
+}
+
+TEST_CASE("LOR device lists delete their devices", "[outputs]") {
+    struct Counted : LorController {
+        int& deleted;
+        explicit Counted(int& d) : deleted(d) {}
+        ~Counted() override { ++deleted; }
+    };
+    int deleted = 0;
+    {
+        LorControllers list;
+        list.GetControllers().push_back(new Counted(deleted));
+        LorControllers copy(list);
+        CHECK(copy.GetControllers().front() != list.GetControllers().front());
+    }
+    CHECK(deleted == 1);
 }

@@ -176,8 +176,11 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
     }
     _ddpStartsAtOne = fromEth->_ddpStartsAtOne;
 
-    // outputs copied from the base show hold its global Force Local IP, not this show's
-    if (_outputManager != nullptr) SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+    // outputs copied from the base show hold its global settings, not this show's
+    if (_outputManager != nullptr) {
+        SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+        SetGlobalFPPProxy(_outputManager->GetGlobalFPPProxy());
+    }
 
     if (changed) {
         _dirty = true;
@@ -421,6 +424,7 @@ void ControllerEthernet::SetProtocol(const std::string& protocol) {
     SetIP(GetIP()); // this ensures IP cascades as appropriate
     SetId(GetId()); // this ensure ids cascade as appropriate
     for (auto& it : _outputs) {
+        it->SetFPPProxyIP(_fppProxy);
         PassForceLocalIPs(it);
     }
 
@@ -476,6 +480,7 @@ void ControllerEthernet::PassForceLocalIPs(Output* output) const
 
 void ControllerEthernet::AppendOutput(Output* output)
 {
+    output->SetFPPProxyIP(_fppProxy);
     PassForceLocalIPs(output);
     _outputs.push_back(output);
 }

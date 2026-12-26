@@ -66,6 +66,7 @@ private:
 
     #pragma region Private Functions
     bool ChannelsOnOutputs(const std::list<Output*>& outputs) const;
+    void SetUniverse(Controller* controller, OutputManager* om);
     #pragma endregion
 
 public:
@@ -129,15 +130,16 @@ public:
 
     bool Check(Controller* controller, const ControllerCaps* rules, std::string& res) const;
     
-    void SetPWMLedPortProperties(const std::string &l, int b, float g, uint32_t sc, uint32_t ec) {
+    void SetPWMLedPortProperties(Controller* controller, OutputManager* om, const std::string &l, int b, float g, uint32_t sc, uint32_t ec) {
         pwmProperties.type = 0;
         pwmProperties.label = l;
         pwmProperties.brightness = b;
         pwmProperties.gamma = g;
         _startChannel = sc;
         _endChannel = ec;
+        SetUniverse(controller, om);
     }
-    void SetPWMServoPortProperties(const std::string &l,
+    void SetPWMServoPortProperties(Controller* controller, OutputManager* om, const std::string &l,
                                    int cmin, int cmax, bool creverse,
                                    const std::string &zb, const std::string &dt,
                                    uint32_t sc, uint32_t ec) {
@@ -150,6 +152,7 @@ public:
         pwmProperties.dateType = dt;
         _startChannel = sc;
         _endChannel = ec;
+        SetUniverse(controller, om);
     }
     const PWMProperties &GetPWMProperties() const { return pwmProperties; }
     #pragma endregion
@@ -213,6 +216,8 @@ class UDControllerPort
 	public:
 
     using ChannelRanges = std::vector<std::pair<int32_t, int32_t>>; // first and last channel
+    static ChannelRanges GetUsedChannels(const ModelManager& models);
+    static bool AllChannelsUsed(const ChannelRanges& used, int32_t first, int32_t last);
 
     #pragma region Constructors and Destructors
     UDControllerPort(const std::string& type, int port, const std::string& protocol = "") { _type = type; _protocol = protocol; _port = port; _valid = true; _invalidReason = ""; }
