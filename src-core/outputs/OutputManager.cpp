@@ -152,8 +152,13 @@ void OutputManager::ResolveControllerIPs(bool includeInactive, bool wait) const 
         ip_utils::ResolveIP(_globalFPPProxy, [](const std::string&) {});
     }
     for (const auto& ctrl : GetControllers()) {
+        if (!includeInactive && !ctrl->IsActive()) continue;
+        if (auto serial = dynamic_cast<ControllerSerial*>(ctrl)) {
+            serial->RefreshResolvedIP();
+            continue;
+        }
         auto eth = dynamic_cast<ControllerEthernet*>(ctrl);
-        if (eth == nullptr || (!includeInactive && !eth->IsActive())) continue;
+        if (eth == nullptr) continue;
         eth->RefreshResolvedIP();
         if (!eth->GetFPPProxy().empty()) {
             ip_utils::ResolveIP(eth->GetFPPProxy(), [](const std::string&) {});
@@ -447,11 +452,13 @@ bool OutputManager::MergeFromBase(bool prompt, bool& acceptAll, bool& rejectAll,
 
         if (_globalFPPProxy == "" && baseOM.GetGlobalFPPProxy() != "") {
             SetGlobalFPPProxy(baseOM.GetGlobalFPPProxy());
+            changed = true;
             spdlog::debug("Updating global FPP Proxy from base show folder.");
         }
 
         if (_globalForceLocalIP == "" && baseOM.GetGlobalForceLocalIP() != "") {
             SetGlobalForceLocalIP(baseOM.GetGlobalForceLocalIP());
+            changed = true;
             spdlog::debug("Updating global Force Local IP from base show folder.");
         }
 
@@ -489,7 +496,10 @@ bool OutputManager::MergeFromBase(bool prompt, bool& acceptAll, bool& rejectAll,
 
                     // we only update if controller originally came from base
                     if (force || it->IsFromBase()) {
-                        if (force) it->SetFromBase(true);
+                        if (force) {
+                            it->SetFromBase(true);
+                            changed = true;
+                        }
                         bool const thischanged = it->UpdateFrom(baseit);
                         changed = thischanged || changed;
                         if (thischanged) spdlog::debug("Controller '{}' updated from base show folder.", (const char*)it->GetName().c_str());

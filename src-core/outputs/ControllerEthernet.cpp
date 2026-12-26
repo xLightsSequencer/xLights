@@ -72,6 +72,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, pugi::xml_node node, c
     _universePerString = std::string_view(node.attribute("UPS").as_string("FALSE")) == "TRUE";
     SetForceLocalIP(node.attribute("ForceLocalIP").as_string(""));
     _uuid = node.attribute("UUID").as_string("");
+    if (auto c = ControllerCaps::GetControllerConfig(_vendor, _model, _variant)) _ddpStartsAtOne = c->DDPStartsAtOne();
     _dirty = false;
 }
 
@@ -98,6 +99,7 @@ ControllerEthernet::ControllerEthernet(OutputManager* om, const ControllerEthern
     _universePerString = from._universePerString;
     _forceLocalIP = from._forceLocalIP;
     _uuid = from._uuid;
+    _ddpStartsAtOne = from._ddpStartsAtOne;
 }
 
 ControllerEthernet::~ControllerEthernet() {
@@ -138,7 +140,7 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
 
     if (_ip != fromEth->_ip) {
         changed = true;
-        _ip = fromEth->_ip;
+        SetIP(fromEth->_ip);
     }
     if (_type != fromEth->_type) {
         changed = true;
@@ -172,9 +174,13 @@ bool ControllerEthernet::UpdateFrom(Controller* from)
         changed = true;
         _uuid = fromEth->_uuid;
     }
+    _ddpStartsAtOne = fromEth->_ddpStartsAtOne;
 
-    // outputs copied from the base show hold its global Force Local IP, not this show's
-    if (_outputManager != nullptr) SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+    // outputs copied from the base show hold its global settings, not this show's
+    if (_outputManager != nullptr) {
+        SetGlobalForceLocalIP(_outputManager->GetGlobalForceLocalIP());
+        SetGlobalFPPProxy(_outputManager->GetGlobalFPPProxy());
+    }
 
     if (changed) {
         _dirty = true;
@@ -194,6 +200,7 @@ void ControllerEthernet::SetIP(const std::string& ip) {
     auto const& iip = ip_utils::CleanupIP(ip);
     if (_ip != iip) {
         _ip = iip;
+        _resolveGuard.Reset(); // a lookup of the old address may still be running
         if (IsActive()) {
             std::unique_lock<std::shared_mutex> lock(_resolveMutex);
             _resolvedIp = _ip;
@@ -207,6 +214,9 @@ void ControllerEthernet::SetIP(const std::string& ip) {
                     it->SetResolvedIP(_resolvedIp);
                 }
             }));
+        } else {
+            std::unique_lock<std::shared_mutex> lock(_resolveMutex);
+            _resolvedIp.clear(); // of the old address; PostSetActive() resolves the new one
         }
         _dirty = true;
         if (_outputManager != nullptr) _outputManager->UpdateUnmanaged();
@@ -314,7 +324,8 @@ void ControllerEthernet::SetProtocol(const std::string& protocol) {
             SetId(ddpo->GetId());
             
             auto c = ControllerCaps::GetControllerConfig(_vendor, _model, _variant);
-            if( c && c->DDPStartsAtOne() )
+            _ddpStartsAtOne = c && c->DDPStartsAtOne();
+            if (_ddpStartsAtOne)
                 ddpo->SetKeepChannelNumber(false);
             
         } else if (_type == OUTPUT_TWINKLY) {
@@ -413,6 +424,7 @@ void ControllerEthernet::SetProtocol(const std::string& protocol) {
     SetIP(GetIP()); // this ensures IP cascades as appropriate
     SetId(GetId()); // this ensure ids cascade as appropriate
     for (auto& it : _outputs) {
+        it->SetFPPProxyIP(_fppProxy);
         PassForceLocalIPs(it);
     }
 
@@ -468,6 +480,7 @@ void ControllerEthernet::PassForceLocalIPs(Output* output) const
 
 void ControllerEthernet::AppendOutput(Output* output)
 {
+    output->SetFPPProxyIP(_fppProxy);
     PassForceLocalIPs(output);
     _outputs.push_back(output);
 }
@@ -746,14 +759,17 @@ void ControllerEthernet::VMVChanged()
             SetMonitoring(false);
         }
         if (autoLayout) {
-            if (!prefer.empty()) {
-                auto* ddp = (_type == prefer && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
-                if (ddp != nullptr) {
-                    // already on DDP: a new output would lose the user's other settings
-                    ddp->SetKeepChannelNumber(!c->DDPStartsAtOne());
-                } else {
-                    SetProtocol(prefer);
+            auto* ddp = ((prefer.empty() || _type == prefer) && _outputs.size() == 1) ? dynamic_cast<DDPOutput*>(_outputs.front()) : nullptr;
+            if (ddp != nullptr) {
+                // already on DDP: a new output would lose the user's settings. Keep Channel Numbers only
+                // changes with its default, or on a type that UDController::Check refuses it on
+                bool const ddpStartsAtOne = c->DDPStartsAtOne();
+                if (ddpStartsAtOne != _ddpStartsAtOne || (ddpStartsAtOne && c->GetDDPChannelsPerPixel() > 0)) {
+                    ddp->SetKeepChannelNumber(!ddpStartsAtOne);
                 }
+                _ddpStartsAtOne = ddpStartsAtOne;
+            } else if (!prefer.empty()) {
+                SetProtocol(prefer);
             }
             auto const& state = c->GetPreferredState();
             if (!state.empty()) {

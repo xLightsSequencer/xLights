@@ -14,6 +14,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "support/TempDir.h"
+#include "utils/FileUtils.h"
 #include "utils/VectorMath.h"
 #include "utils/ZipUtils.h"
 #include "utils/xlImage.h"
@@ -262,6 +263,66 @@ TEST_CASE("ZipUtils extraction replaces an incomplete file and keeps a changed o
     CHECK(ReadAll(d.File("blank.obj")) == "x");
     CHECK(ReadAll(d.File("edited.obj")) == "changed");
     CHECK(ReadAll(d.File("longer.obj")) == "abcdef");
+}
+
+TEST_CASE("ZipUtils extraction keeps names with a colon where the system allows them", "[utils]") {
+    TempDir d;
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "Star 12:00.xmodel", "model" }, { "a/b:c.png", "png" }, { "good.txt", "good" } }));
+
+    auto files = ZipUtils::ExtractAll(zip, d.File("out"));
+    REQUIRE(files.has_value());
+#ifdef _WIN32
+    CHECK(*files == std::vector<std::string>{ Native(d.File("out/good.txt")) });
+#else
+    CHECK(*files == std::vector<std::string>{ d.File("out/Star 12:00.xmodel"), d.File("out/a/b:c.png"), d.File("out/good.txt") });
+    CHECK(ReadAll(d.File("out/Star 12:00.xmodel")) == "model");
+#endif
+}
+
+TEST_CASE("ZipUtils extraction leaves out the metadata files of macOS", "[utils]") {
+    TempDir d;
+    const std::string zip = d.Write("t.zip", BuildStoredZip({ { "sub/star.xmodel", "model" }, { "__MACOSX/sub/._star.xmodel", "x" }, { "sub/._star.xmodel", "x" }, { "__MACOSX/other", "x" } }));
+
+    auto files = ZipUtils::ExtractAll(zip, d.File("out"));
+    REQUIRE(files.has_value());
+    CHECK(*files == std::vector<std::string>{ Native(d.File("out/sub/star.xmodel")) });
+    CHECK_FALSE(std::filesystem::exists(d.File("out/__MACOSX")));
+}
+
+TEST_CASE("ZipUtils extracts archives with the same file names into different folders", "[utils]") {
+    TempDir d;
+    const std::string first = d.Write("1.zip", BuildStoredZip({ { "star.xmodel", "one" }, { "star.png", "png" } }));
+    const std::string second = d.Write("2.zip", BuildStoredZip({ { "star.xmodel", "two" }, { "star.png", "png" } }));
+    const std::string parent = d.File("out");
+
+    auto files = ZipUtils::ExtractToOwnFolder(first, parent, "Star: 24\"");
+    REQUIRE(files.has_value());
+    CHECK(files->front() == Native(d.File("out/Star_ 24_/star.xmodel")));
+
+    files = ZipUtils::ExtractToOwnFolder(second, parent, "Star: 24\"");
+    REQUIRE(files.has_value());
+    CHECK(*files == std::vector<std::string>{ Native(d.File("out/Star_ 24_-2/star.xmodel")), Native(d.File("out/Star_ 24_-2/star.png")) });
+    CHECK(ReadAll(files->front()) == "two");
+    CHECK(ReadAll(d.File("out/Star_ 24_/star.xmodel")) == "one");
+
+    // The same archive again, also when it was only partly extracted, uses its own folder
+    d.Write("out/Star_ 24_/star.xmodel", "o");
+    files = ZipUtils::ExtractToOwnFolder(first, parent, "Star: 24\"");
+    REQUIRE(files.has_value());
+    CHECK(files->front() == Native(d.File("out/Star_ 24_/star.xmodel")));
+    CHECK(ReadAll(files->front()) == "one");
+    CHECK_FALSE(std::filesystem::exists(d.File("out/Star_ 24_-3")));
+
+    CHECK_FALSE(ZipUtils::ExtractToOwnFolder(d.Write("bad.zip", "<html>"), parent, "bad").has_value());
+    CHECK_FALSE(std::filesystem::exists(d.File("out/bad")));
+}
+
+TEST_CASE("SanitizeFolderName gives a name every system allows", "[utils]") {
+    CHECK(FileUtils::SanitizeFolderName("Mega Tree-2_v1.0") == "Mega Tree-2_v1.0");
+    CHECK(FileUtils::SanitizeFolderName("../a/b\\c:d") == "_a_b_c_d");
+    CHECK(FileUtils::SanitizeFolderName(" .name. ") == "name");
+    CHECK(FileUtils::SanitizeFolderName("") == "model");
+    CHECK(FileUtils::SanitizeFolderName("...") == "model");
 }
 
 TEST_CASE("ZipUtils extraction reports what it can't read or write", "[utils]") {

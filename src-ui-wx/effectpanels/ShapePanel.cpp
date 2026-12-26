@@ -227,7 +227,7 @@ wxWindow* ShapePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer, c
         auto* rowSizer = new wxBoxSizer(wxHORIZONTAL);
         _charSpin = new BulkEditSpinCtrl(parentWin, wxNewId(), "127876",
                                           wxDefaultPosition, wxSize(65, -1),
-                                          wxSP_ARROW_KEYS, 32, 917631, 127876,
+                                          wxSP_ARROW_KEYS, 32, 0x10FFFF, 127876,
                                           "ID_SPINCTRL_Shape_Char");
         rowSizer->Add(_charSpin, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
 
