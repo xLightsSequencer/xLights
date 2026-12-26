@@ -208,8 +208,8 @@ public:
     int SetFirstVisibleTimingRow(int row);
     // Index among all timing rows of one of the shown ones, -1 for any other row
     int GetFullTimingRow(int row) const;
-    // Scrolls as little as needed to show the rows of the track, the first ones if they don't all fit
-    void ShowTimingTrack(const Element* element);
+    // Scrolls as little as needed to show that layer of the track, and as many of its rows as fit
+    void ShowTimingTrack(const Element* element, int layer = 0);
     // Like GetRowInformation, but with every timing row, shown or not
     int GetAllRowInformationSize() const;
     Row_Information_Struct* GetAllRowInformation(size_t index);

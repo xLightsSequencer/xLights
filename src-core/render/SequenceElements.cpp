@@ -1862,7 +1862,7 @@ int SequenceElements::GetFullTimingRow(int row) const
     return -1;
 }
 
-void SequenceElements::ShowTimingTrack(const Element* element)
+void SequenceElements::ShowTimingTrack(const Element* element, int layer)
 {
     int first = -1;
     int last = -1;
@@ -1873,6 +1873,7 @@ void SequenceElements::ShowTimingTrack(const Element* element)
         }
     }
     if (first < 0 || mTimingRowsFolded) return;
+    const int wanted = std::clamp(first + layer, first, last);
 
     // An active track that would scroll out takes the row at that edge (see LayoutTimingRows)
     int active = -1;
@@ -1887,13 +1888,13 @@ void SequenceElements::ShowTimingTrack(const Element* element)
         return row >= firstVisible + (active >= 0 && active < firstVisible ? 1 : 0) && row <= lastVisible - (active > lastVisible ? 1 : 0);
     };
     int best = mFirstVisibleTimingRow;
-    std::tuple<bool, int, int> bestScore(false, 0, 0); // shows the first row, how many rows, how near
+    std::tuple<bool, int, int> bestScore(false, 0, 0); // shows that layer, how many rows, how near
     for (int i = 0; i <= static_cast<int>(mAllTimingRows.size()) - mTimingRowCount; ++i) {
         int rows = 0;
         for (int row = first; row <= last; ++row) {
             rows += shows(i, row) ? 1 : 0;
         }
-        const std::tuple<bool, int, int> score(shows(i, first), rows, -std::abs(i - mFirstVisibleTimingRow));
+        const std::tuple<bool, int, int> score(shows(i, wanted), rows, -std::abs(i - mFirstVisibleTimingRow));
         if (rows > 0 && (std::get<1>(bestScore) == 0 || score > bestScore)) {
             best = i;
             bestScore = score;

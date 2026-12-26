@@ -534,9 +534,9 @@ void MainSequencer::RefreshTimingFoldBar()
     _timingFoldBar->Refresh();
 }
 
-void MainSequencer::ShowTimingTrack(const Element* element)
+void MainSequencer::ShowTimingTrack(const Element* element, int layer)
 {
-    mSequenceElements->ShowTimingTrack(element);
+    mSequenceElements->ShowTimingTrack(element, layer);
     UpdateEffectGridVerticalScrollBar();
 }
 

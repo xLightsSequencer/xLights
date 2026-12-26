@@ -60,6 +60,7 @@ private:
     void mouseEnter(wxMouseEvent& event);
     void mouseLeave(wxMouseEvent& event);
     void mouseMove(wxMouseEvent& event);
+    void mouseWheelMoved(wxMouseEvent& event);
     void OnLostMouseCapture(wxMouseCaptureLostEvent& event);
     void ProcessTooltip(wxMouseEvent& event);
     void rightClick(wxMouseEvent& event);
@@ -67,7 +68,9 @@ private:
     void OnScrollTimer(wxTimerEvent& event);
     void ComputeRowDragTarget(int cursorY);
     bool IsDraggingTimingRow() const;
+    bool CanMoveTimingDivider() const;
     bool IsOnTimingDivider(int y) const;
+    void EndDividerDrag();
     void OnLayerPopup(wxCommandEvent& event);
     std::vector<std::string> ParseTags(const wxString& tagString);
     void DrawHeading(wxPaintDC* dc, pugi::xml_node model, int width, int row);
@@ -104,7 +107,8 @@ private:
     int _rowDragIndicatorY = -1;
     bool _dividerDragging = false;
     int _dividerStartY = 0;
-    int _dividerStartRows = 0;
+    int _dividerStartRows = 0;    // shown
+    int _dividerStartSetting = 0; // see GetTimingRowsDisplayed
     wxPoint _rowDragStart;
     int _lastDragY = 0;
     int _scrollDir = 0;

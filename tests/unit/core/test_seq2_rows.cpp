@@ -490,6 +490,12 @@ TEST_CASE("A timing track can be scrolled into view", "[seq2][rows]") {
     f.se.ShowTimingTrack(tracks[4]);
     CHECK(f.se.GetRowInformation(0)->element == tracks[4]);
     CHECK(f.se.GetRowInformation(0)->layerIndex == 0);
+    f.se.ShowTimingTrack(tracks[4], 4); // or that layer
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 2);
+    f.se.ShowTimingTrack(tracks[4], 3); // in view already
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 2);
+    f.se.ShowTimingTrack(tracks[4], 1);
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 1);
 
     // an active track kept at the edge still knows its place
     tracks[7]->SetCollapsed(true);
