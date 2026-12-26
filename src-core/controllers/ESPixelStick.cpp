@@ -230,7 +230,8 @@ bool ESPixelStick::SetWsConfig(std::string const& SectionName, std::string const
         spdlog::error(std::string("SetWsConfig: ERROR: Could not parse json: ") + ex.what());
     }
 
-    std::string const returnValue = Response.get<std::string>();
+    // no answer, or one without a result, is a failure
+    std::string const returnValue = Response.is_string() ? Response.get<std::string>() : "";
     // spdlog::debug(std::string("SetWsConfig: returnValue: '") + returnValue + "'");
     bool const result = returnValue == "OK";
     // spdlog::debug(std::string("SetWsConfig: result: ") + std::to_string(result));

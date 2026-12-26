@@ -117,6 +117,14 @@ TEST_CASE("Esps2 SetHttpConfig fails when the controller rejects the post", "[ve
     CHECK_FALSE(e->SetHttpConfig("output_config", "output_config", nlohmann::json::object()));
 }
 
+TEST_CASE("Esps2 SetWsConfig without an answer is a failure and does not throw", "[vendors2][esps2][http]") {
+    FakeHttpServer srv(AdminHandler(R"({"admin":{"version":"4.0"}})"));
+    auto e = MakeHttpEsps(srv);
+    bool ok = true;
+    REQUIRE_NOTHROW(ok = e->SetWsConfig("input", "input_config", nlohmann::json{ { "a", 1 } }));
+    CHECK_FALSE(ok);
+}
+
 TEST_CASE("Esps2 GetFromJSON extracts values after a header", "[vendors2][esps2]") {
     VendorsTestInit();
     FakeHttpServer srv(AdminHandler(R"({"admin":{"version":"4.0"}})"));
