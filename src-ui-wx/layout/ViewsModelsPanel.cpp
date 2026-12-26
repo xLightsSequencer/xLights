@@ -1098,7 +1098,7 @@ void ViewsModelsPanel::OnButton_RemoveAllClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::Clear()
 {
-    _listSources.clear();
+    _listSources.reset();
     ListCtrlModels->ClearAll();
 
     for (int i = 0; i < ListCtrlNonModels->GetItemCount(); ++i) {
@@ -1334,6 +1334,7 @@ void ViewsModelsPanel::OnListCtrlItemCheck(wxCommandEvent& event)
         }
     }
     else {
+        _listSources.reset();
         e->SetVisible(!e->GetVisible());
         TimingElement* te = dynamic_cast<TimingElement*>(e);
         if (te != nullptr) {
@@ -1994,6 +1995,7 @@ void ViewsModelsPanel::OnModelsPopup(wxCommandEvent& event)
 
 void ViewsModelsPanel::ShowAllModels(bool show)
 {
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
         ListCtrlModels->SetChecked(i, show);
         Element* element = (Element*)ListCtrlModels->GetItemData(i);
@@ -2007,6 +2009,7 @@ void ViewsModelsPanel::ShowAllModels(bool show)
 
 void ViewsModelsPanel::HideUnusedModels()
 {
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
         Element* element = (Element*)ListCtrlModels->GetItemData(i);
         if (!element->HasEffects()) {
@@ -3049,9 +3052,9 @@ void ViewsModelsPanel::OnButton_TopClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::RemoveModelFromLists(const std::string& modelName)
 {
-    _listSources.clear();
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
-        if (ListCtrlModels->GetItemText(i, 1) == modelName) {
+        if (ListCtrlModels->GetItemText(i, 2) == modelName) {
             ListCtrlModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
             break;
         }

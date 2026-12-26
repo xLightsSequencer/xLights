@@ -25,6 +25,7 @@
 #include "render/SequenceData.h"
 #include <list>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,7 +81,8 @@ class ViewsModelsPanel : public wxPanel
         bool isGroup = false;
         bool operator==(const ListSource&) const = default;
     };
-    std::vector<ListSource> _listSources; // when the lists were last filled
+    // As of the last fill. Empty when a check box or a row was changed since, so the next row change fills the lists again
+    std::optional<std::vector<ListSource>> _listSources;
 
     std::vector<ListSource> GetListSources() const;
     bool AreViewsUpToDate() const;
