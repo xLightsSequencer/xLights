@@ -138,10 +138,13 @@ public:
 
     [[nodiscard]] const std::list<Vendor*>& Vendors() const { return _vendors; }
 
-    // Download `url` into `destFolder` as `fileName` (skipping the
-    // fetch if it already exists). Returns the saved path, or "" on
-    // failure. Used by the bridge to land sequences/lyrics straight
-    // in the show folder rather than the shared cache.
+    // Download `url` into `destFolder` as `fileName`. A file that is
+    // already there is never changed: when it is the same as the
+    // download its path is returned, otherwise the download gets a
+    // free name such as "song (2).zip". Returns the saved path, or ""
+    // on failure. Used by the bridge and the desktop dialog to land
+    // sequences/lyrics straight in the show folder rather than the
+    // shared cache.
     static std::string DownloadTo(const std::string& url,
                                   const std::string& destFolder,
                                   const std::string& fileName);
