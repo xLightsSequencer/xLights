@@ -471,7 +471,7 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         // load the fseq data file if it exists
         const bool fseq_exists = FileExists(fseq_file);
         if (fseq_exists) {
-            // RenderIseqData clears the whole buffer before the re-render, so the frame
+            // The whole buffer is cleared before the re-render, so the frame
             // data would be discarded. Canvas mode is the exception -- it augments the
             // existing fseq -- but the render mode isn't known until the xml is parsed
             // below, so that case reads the frames there instead.

@@ -2824,7 +2824,7 @@ bool xLightsFrame::SaveSequence()
             if (aborted) {
                 spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
-                          wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
+                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);
             } else {
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
@@ -3081,8 +3081,8 @@ void xLightsFrame::RenderAll()
         ProgressBar->SetValue(100);
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
         if (aborted) {
-            spdlog::warn("Render all did not complete; some models may be dark.");
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
+            spdlog::warn("Render all did not complete; some models may be dark or out of date.");
+            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")), *wxRED);
         } else {
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);

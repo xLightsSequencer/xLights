@@ -588,7 +588,8 @@ public:
     void ConversionError(const wxString& msg);
     void SetMediaFilename(const wxString& filename);
     // For the bottom layers, returns whether the render that follows has to clear the
-    // frames first (RenderGridToSeqData's clear); false when that is already done.
+    // frames first (RenderGridToSeqData's clear); false when that is already done, or in
+    // canvas mode, which keeps the frames.
     bool RenderIseqData(bool bottom_layers, ConvertLogDialog* plog);
     bool IsSequenceDataValid() const
     { return _seqData.IsValidData(); }

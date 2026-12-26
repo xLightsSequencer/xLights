@@ -529,7 +529,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
-    // Never clear: like Render All, the effects render over the data layers
+    // Never clear: the effects render over the data layers
     // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
     // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,
