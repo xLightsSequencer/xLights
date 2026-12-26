@@ -3653,7 +3653,7 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
         opts.embedded.push_back({{'X', 'S'}, _sequenceFile->GetFullPath(), ""});
     }
 
-    const bool existed = ::FileExists(path);
+    const bool existed = FileUtils::FileExistsNoDownload(path);
     if (!FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts)) {
         // The start of a new file would count as the one a canvas mode sequence draws on.
         std::error_code ec;
@@ -3665,7 +3665,7 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
 }
 
 bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
-    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() && ::FileExists(path);
+    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() && FileUtils::FileExistsNoDownload(path);
 }
 
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {

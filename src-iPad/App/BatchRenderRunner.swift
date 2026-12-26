@@ -92,6 +92,21 @@ final class BatchRenderRunner {
         cancelRequested = false
     }
 
+    /// Loads the frames in the fseq that a canvas mode sequence renders over; nothing to do
+    /// for others. False when they can't be loaded: writing the fseq would be refused, so
+    /// there is no point in rendering.
+    private func loadCanvasFrames(entry: SequenceEntry) async -> Bool {
+        let path = batchRenderFseqPath(forXsq: entry.fullPath)
+        _ = await Task.detached { [document] in document.loadCanvasFrames(fseqPath: path) }.value
+        // Without storage they can't be loaded either; the render pass reports that.
+        guard document.keepsCanvasFseq(atPath: path), document.renderStorageNeeded() == 0 else { return true }
+        print("BatchRender: the canvas frames in \(path) could not be loaded")
+        if problem == nil {
+            problem = "Some canvas mode sequences were not rendered, because the FSEQ they draw on couldn't be loaded or has another length. Restore the file, or delete it to start from black."
+        }
+        return false
+    }
+
     /// Returns true if we wrote a fresh fseq for this sequence; false on
     /// open / write failure. Logs but doesn't propagate errors — the loop
     /// continues to the next entry on failure.
@@ -112,16 +127,7 @@ final class BatchRenderRunner {
             print("BatchRender: openSequence failed for \(entry.fullPath)")
             return false
         }
-        // Canvas mode renders over the frames in the fseq. When they can't be loaded, writing
-        // it is refused, so there is no point in rendering.
-        let doc = document
-        let canvasPath = batchRenderFseqPath(forXsq: entry.fullPath)
-        _ = await Task.detached { doc.loadCanvasFrames(fseqPath: canvasPath) }.value
-        if document.keepsCanvasFseq(atPath: canvasPath) && document.renderStorageNeeded() == 0 {
-            print("BatchRender: the canvas frames in \(canvasPath) could not be loaded")
-            if problem == nil {
-                problem = "Some canvas mode sequences were not rendered, because the FSEQ they draw on couldn't be loaded or has another length. Restore the file, or delete it to start from black."
-            }
+        if !(await loadCanvasFrames(entry: entry)) {
             document.closeSequence()
             return false
         }
@@ -198,7 +204,8 @@ final class BatchRenderRunner {
             if attempt < maxAttempts {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 // Not over what the aborted pass has drawn already.
-                _ = await Task.detached { doc.loadCanvasFrames(fseqPath: canvasPath) }.value
+                if cancelRequested { break }
+                if !(await loadCanvasFrames(entry: entry)) { break }
             }
         }
 
