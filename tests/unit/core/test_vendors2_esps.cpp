@@ -388,6 +388,35 @@ TEST_CASE("Esps2 SetInputUniverses reports whether the upload worked", "[vendors
     CHECK(s.ui.Said("could not upload the input configuration") == !accepts);
 }
 
+TEST_CASE("Esps2 SetInputUniverses without a firmware version is a failure", "[vendors2][esps2][http]") {
+    const std::string version = GENERATE("", "3.0");
+    INFO("version " << version);
+    FakeHttpServer srv(AdminHandler(R"({"admin":{"version":")" + version + R"("}})"));
+    auto e = MakeHttpEsps(srv);
+    VendorShow s("Acme", "Plain", "", 1);
+    CHECK(e->SetInputUniverses(s.ctl, &s.ui) == !version.empty());
+    CHECK(s.ui.Said("could not read the firmware version") == version.empty());
+}
+
+TEST_CASE("Esps2 UploadForImmediateOutput fails when only the inputs fail", "[vendors2][esps2][http]") {
+    const bool accepts = GENERATE(true, false);
+    INFO("accepts " << accepts);
+    FakeHttpServer srv([accepts](const FakeRequest& r) {
+        FakeResponse resp;
+        if (r.path == "/conf/admininfo.json") resp.body = R"({"admin":{"version":"4.0"}})";
+        else if (r.method == "POST") resp.status = accepts || r.path != "/conf/input_config.json" ? 200 : 500;
+        else if (r.path == "/conf/output_config.json") resp.body = kOutputConfig;
+        else resp.body = R"({"input_config":{"channels":{"0":{"type":0,"0":{"type":"E1.31","universe":99,"universe_limit":512}}}}})";
+        return resp;
+    });
+    auto e = MakeHttpEsps(srv);
+    VendorShow s("Acme", "Plain", "", 1);
+    const bool ok = e->UploadForImmediateOutput(&s.mm, &s.om, s.ctl, &s.ui);
+    INFO("ui: " << s.ui.All());
+    CHECK(ok == accepts);
+    CHECK(srv.Count("/conf/output_config.json") > 0);
+}
+
 TEST_CASE("Esps2 SetInputUniverses on a pre v4 controller does nothing network side", "[vendors2][esps2][http]") {
     FakeHttpServer srv(AdminHandler(R"({"admin":{"version":"3.0"}})"));
     auto e = MakeHttpEsps(srv);

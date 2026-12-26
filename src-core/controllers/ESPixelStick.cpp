@@ -355,7 +355,13 @@ int EspsV4Protocol::WriteConfigToJson(nlohmann::json& JsonConfig)
 #pragma region Getters and Setters
 bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
     
-    if (_version.size() > 0 && _version[0] == '4') {
+    if (_version.empty()) {
+        spdlog::error("ESPixelStick Inputs Upload: no firmware version from {}.", _ip);
+        ui->ShowMessage("ESPixelStick: could not read the firmware version from " + _ip + ".", "Error");
+        return false;
+    }
+
+    if (_version[0] == '4') {
         //only needed on V4.   V3 will upload inputs with outputs
 
         bool changed = false;
@@ -459,8 +465,8 @@ bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
 }
 
 bool ESPixelStick::UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
-    SetInputUniverses(controller, ui);
-    return SetOutputs(allmodels, outputManager, controller, ui);
+    const bool inputsUploaded = SetInputUniverses(controller, ui);
+    return SetOutputs(allmodels, outputManager, controller, ui) && inputsUploaded;
 }
 
 bool ESPixelStick::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
