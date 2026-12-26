@@ -116,6 +116,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  using both get new start channels: render again and update the controller
     -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
                                  a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Keep Channel Numbers
+    -bug (ryanbuzzanca)          A base show update missed some output settings or crashed with a serial port on an FPP
     -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
     -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)

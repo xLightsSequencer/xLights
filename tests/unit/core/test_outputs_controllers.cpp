@@ -12,10 +12,12 @@
 #include "outputs/ControllerNull.h"
 #include "outputs/ControllerSerial.h"
 #include "outputs/DDPOutput.h"
+#include "outputs/DMXOutput.h"
 #include "outputs/E131Output.h"
 #include "outputs/NullOutput.h"
 #include "outputs/OutputManager.h"
 #include "outputs/SerialOutput.h"
+#include "support/TempDir.h"
 
 namespace {
 
@@ -36,6 +38,11 @@ std::unique_ptr<Controller> Load(OutputManager& om, const std::string& xml) {
     pugi::xml_document doc;
     REQUIRE(doc.load_string(xml.c_str()));
     return std::unique_ptr<Controller>(Controller::Create(&om, doc.first_child(), ""));
+}
+
+std::string Replaced(std::string s, const std::string& from, const std::string& to) {
+    REQUIRE(s.find(from) != std::string::npos);
+    return s.replace(s.find(from), from.size(), to);
 }
 
 const char* kEthXml = R"(<Controller Id="5" Name="Roof" Description="  the roof  " Type="Ethernet" Protocol="E131" IP="10.1.2.3" Priority="80" ActiveState="Active" Vendor="FooVendor" Model="BarModel" Variant="Baz" AutoSize="1" AutoLayout="1" SuppressDuplicates="1" Monitor="0">
@@ -565,7 +572,77 @@ TEST_CASE("Controller UpdateFrom reports changes", "[outputs]") {
     dynamic_cast<ControllerEthernet*>(b.get())->SetIP("10.9.9.9");
     CHECK(a->UpdateFrom(b.get()));
     CHECK(a->GetIP() == "10.9.9.9");
+    CHECK(a->GetFirstOutput()->GetIP() == "10.9.9.9");
     CHECK_FALSE(a->UpdateFrom(b.get()));
+}
+
+TEST_CASE("Controller UpdateFrom takes over the resolved address with a new IP", "[outputs]") {
+    OutputManager om;
+    auto a = Load(om, kEthPlain);
+    auto b = Load(om, kEthPlain);
+    a->SetActive("Active");
+    b->SetActive("Active");
+    REQUIRE(a->GetResolvedIP(false) == a->GetIP());
+    dynamic_cast<ControllerEthernet*>(b.get())->SetIP("10.9.9.9");
+    SECTION("active") {}
+    SECTION("inactive in the base show, then activated") {
+        b->SetActive("Inactive");
+    }
+    CHECK(a->UpdateFrom(b.get()));
+    CHECK(a->GetResolvedIP(true) == "10.9.9.9");
+    a->SetActive("Inactive");
+    a->SetActive("Active");
+    CHECK(a->GetResolvedIP(false) == "10.9.9.9");
+    CHECK(a->GetFirstOutput()->GetResolvedIP() == "10.9.9.9");
+}
+
+TEST_CASE("A lookup of the old address doesn't replace a new one", "[outputs]") {
+    OutputManager om;
+    const std::string was = "10.1.2.3", now = "10.9.9.9";
+    SECTION("controller") {
+        struct Probe : ControllerEthernet {
+            using ControllerEthernet::ControllerEthernet;
+            using ControllerEthernet::_resolveGuard;
+        } c(&om);
+        c.SetIP(was);
+        bool replaced = false;
+        auto lookup = c._resolveGuard.Wrap([&](const std::string&) { replaced = true; });
+        SECTION("the same address keeps the lookup") {
+            c.SetIP(was);
+            lookup("10.0.0.1");
+            CHECK(replaced);
+        }
+        SECTION("new address") {
+            c.SetIP(now);
+            lookup("10.0.0.1");
+            CHECK_FALSE(replaced);
+        }
+        SECTION("new address while inactive") {
+            c.SetActive("Inactive");
+            c.SetIP(now);
+            lookup("10.0.0.1");
+            CHECK_FALSE(replaced);
+            c.SetActive("Active");
+            CHECK(c.GetResolvedIP(false) == now);
+        }
+    }
+    SECTION("output") {
+        struct Probe : DDPOutput {
+            using IPOutput::_resolveGuard;
+        } o;
+        o.SetIP(was, true);
+        auto lookup = o._resolveGuard.Wrap([&o](const std::string& r) { o.SetResolvedIP(r); });
+        SECTION("the same address keeps the lookup") {
+            o.SetIP(was, true);
+            lookup("10.0.0.1");
+            CHECK(o.GetResolvedIP() == "10.0.0.1");
+        }
+        SECTION("new address") {
+            o.SetIP(now, true);
+            lookup("10.0.0.1");
+            CHECK(o.GetResolvedIP() == now);
+        }
+    }
 }
 
 TEST_CASE("Ethernet UpdateFrom marks the controller dirty", "[outputs]") {
@@ -589,6 +666,162 @@ TEST_CASE("Controller UpdateFrom copies outputs when they differ", "[outputs]") 
     b->DeleteAllOutputs();
     CHECK(a->UpdateFrom(b.get()));
     CHECK(a->GetOutputCount() == 0);
+}
+
+TEST_CASE("Controller UpdateFrom copies output settings that are not in the description", "[outputs]") {
+    auto ethernet = [](const std::string& protocol, const std::string& outputs) {
+        return "<Controller Id=\"5\" Name=\"Roof\" Type=\"Ethernet\" Protocol=\"" + protocol + "\" IP=\"10.1.2.3\" ActiveState=\"Active\">" + outputs + "</Controller>";
+    };
+    auto serial = [](const std::string& protocol, const std::string& outputs) {
+        return "<Controller Id=\"1\" Name=\"s\" Type=\"Serial\" Protocol=\"" + protocol + "\" Port=\"COM3\" Speed=\"57600\" ActiveState=\"Inactive\">" + outputs + "</Controller>";
+    };
+    const std::string ddp = R"(<network ChannelsPerPacket="1440" KeepChannelNumbers="1" NetworkType="DDP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="3000"/>)";
+    const std::string lor = R"(<network NetworkType="LOR Optimised" MaxChannels="32"><controllers><controller UnitId="1" NumChannels="32" CntlrType="AC Controller" AddrMode="0" CntlrDesc="Porch" Expanded="TRUE"/></controllers></network>)";
+    std::string was, now;
+    SECTION("DDP Channels Per Packet") {
+        was = ethernet("DDP", ddp);
+        now = ethernet("DDP", Replaced(ddp, "1440", "480"));
+    }
+    SECTION("DDP Keep Channel Numbers") {
+        was = ethernet("DDP", ddp);
+        now = ethernet("DDP", Replaced(ddp, "KeepChannelNumbers=\"1\"", "KeepChannelNumbers=\"0\""));
+    }
+    SECTION("ArtNet Force Source Port") {
+        was = ethernet("ArtNet", R"(<network NetworkType="ArtNet" ComPort="10.1.2.3" BaudRate="1" MaxChannels="510"/>)");
+        now = ethernet("ArtNet", R"(<network NetworkType="ArtNet" ComPort="10.1.2.3" BaudRate="1" MaxChannels="510" ForceSourcePort="TRUE"/>)");
+    }
+    SECTION("ZCPP multicast") {
+        was = ethernet("ZCPP", R"(<network NetworkType="ZCPP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="100" DontConfigure="TRUE"/>)");
+        now = ethernet("ZCPP", R"(<network NetworkType="ZCPP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="100" DontConfigure="TRUE" Multicast="TRUE"/>)");
+    }
+    SECTION("the unit id of a LOR device") {
+        was = serial("LOR Optimised", lor);
+        now = serial("LOR Optimised", Replaced(lor, "UnitId=\"1\"", "UnitId=\"2\""));
+    }
+    OutputManager om;
+    auto a = Load(om, was);
+    auto b = Load(om, now);
+    CHECK_FALSE(Load(om, was)->UpdateFrom(a.get()));
+    CHECK(a->UpdateFrom(b.get()));
+    CHECK(a->IsDirty());
+    CHECK(SaveToString(*a) == SaveToString(*b));
+    CHECK_FALSE(a->UpdateFrom(b.get()));
+}
+
+TEST_CASE("Controller UpdateFrom leaves the unsaved flag of its outputs alone", "[outputs]") {
+    OutputManager om;
+    auto a = Load(om, kEthPlain);
+    auto b = Load(om, kEthPlain);
+    a->GetFirstOutput()->SetChannels(100);
+    b->GetFirstOutput()->SetChannels(100);
+    CHECK_FALSE(a->UpdateFrom(b.get()));
+    CHECK(a->IsDirty());
+    CHECK(b->IsDirty());
+}
+
+TEST_CASE("A base show update without changes reports none", "[outputs]") {
+    // the show has a controller of its own before those of the base show;
+    // inactive controllers aren't pinged
+    const std::string shared = R"(
+        <Controller Id="5" Name="Roof" Type="Ethernet" Protocol="DDP" IP="10.1.2.3" ActiveState="Inactive" FromBase="1">
+            <network ChannelsPerPacket="1440" KeepChannelNumbers="1" NetworkType="DDP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="3000"/>
+        </Controller>
+        <Controller Id="7" Name="Lor" Type="Serial" Protocol="LOR Optimised" Port="COM3" Speed="57600" ActiveState="Inactive" FromBase="1">
+            <network NetworkType="LOR Optimised" MaxChannels="32"><controllers><controller UnitId="1" NumChannels="32" CntlrType="AC Controller" AddrMode="0" CntlrDesc="Porch" Expanded="TRUE"/></controllers></network>
+        </Controller>)";
+    TempDir base;
+    base.Write("xlights_networks.xml", "<Networks>" + shared + "</Networks>");
+    TempDir local;
+    local.Write("xlights_networks.xml", "<Networks BaseShowDir=\"" + base.path.string() + "\">" +
+                                            R"(<Controller Id="4" Name="Own" Type="Null"><network NetworkType="NULL" Id="4" MaxChannels="7"/></Controller>)" +
+                                            Replaced(shared, "Expanded=\"TRUE\"", "Expanded=\"FALSE\"") + "</Networks>");
+    OutputManager om;
+    REQUIRE(om.Load(local.path.string()));
+    REQUIRE(om.GetController("Roof")->GetStartChannel() == 8);
+    bool acceptAll = false, rejectAll = false, changed = false;
+    REQUIRE(om.MergeFromBase(false, acceptAll, rejectAll, nullptr, &changed));
+    CHECK_FALSE(changed);
+}
+
+TEST_CASE("Controllers added by a base show update are the same in the next one", "[outputs]") {
+    std::string controller;
+    SECTION("DDP") {
+        controller = R"(<Controller Id="5" Name="c" Type="Ethernet" Protocol="DDP" IP="10.1.2.3" FPPProxy="10.0.0.8" ActiveState="Inactive"><network NetworkType="DDP" ComPort="10.1.2.3" BaudRate="5" MaxChannels="3000"/></Controller>)";
+    }
+    SECTION("LOR") {
+        controller = R"(<Controller Id="5" Name="c" Type="Serial" Protocol="LOR" Port="COM3" Speed="57600" ActiveState="Inactive"><network NetworkType="LOR" ComPort="COM3" BaudRate="57600" MaxChannels="32"/></Controller>)";
+    }
+    SECTION("a serial port on an FPP") {
+        controller = R"(<Controller Id="5" Name="c" Type="Serial" Vendor="FPP" Model="FPP" Protocol="Renard" Port="10.0.0.30:ttyUSB0" Speed="57600" ActiveState="Inactive"><network NetworkType="Renard" ComPort="ttyUSB0" BaudRate="57600" MaxChannels="100"/></Controller>)";
+    }
+    // the steps of OutputManager::MergeFromBase, which would ping the FPP
+    OutputManager om, baseOm;
+    om.SetGlobalFPPProxy("10.0.0.7");
+    baseOm.SetGlobalFPPProxy("10.0.0.9");
+    auto from = Load(baseOm, controller);
+    Controller* c = from->Copy(&om);
+    om.AddController(c);
+    CHECK_FALSE(c->UpdateFrom(from.get()));
+
+    auto loaded = Load(om, controller);
+    CHECK(c->GetProtocol() == loaded->GetProtocol());
+    CHECK(c->GetOutputCount() == 1);
+    CHECK(c->GetFirstOutput()->GetType() == loaded->GetFirstOutput()->GetType());
+    CHECK(c->GetFirstOutput()->GetFPPProxyIP() == loaded->GetFirstOutput()->GetFPPProxyIP());
+    CHECK(c->GetChannels() == loaded->GetChannels());
+}
+
+TEST_CASE("Controller UpdateFrom takes the FPP proxy to the outputs", "[outputs]") {
+    auto ethernet = [](const std::string& proxy) {
+        return "<Controller Id=\"5\" Name=\"e\" Type=\"Ethernet\" Protocol=\"E131\" IP=\"10.1.2.3\" FPPProxy=\"" + proxy + "\" ActiveState=\"Inactive\">" +
+               R"(<network NetworkType="E131" ComPort="10.1.2.3" BaudRate="1" MaxChannels="510"/><network NetworkType="E131" ComPort="10.1.2.3" BaudRate="2" MaxChannels="510"/></Controller>)";
+    };
+    auto viaFPP = [](const std::string& proxy) {
+        return "<Controller Id=\"1\" Name=\"s\" Type=\"Serial\" Vendor=\"FPP\" Model=\"FPP\" Protocol=\"DMX\" Port=\"10.0.0.30:ttyUSB0\" Speed=\"250000\" FPPProxy=\"" + proxy + "\" ActiveState=\"Inactive\">" +
+               R"(<network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    };
+    std::string was, now;
+    SECTION("added") {
+        now = "10.0.0.8";
+    }
+    SECTION("changed") {
+        was = "10.0.0.8";
+        now = "10.0.0.9";
+    }
+    SECTION("removed") {
+        was = "10.0.0.8";
+    }
+    OutputManager om, baseOm;
+    om.SetGlobalFPPProxy("10.0.0.7");
+    baseOm.SetGlobalFPPProxy("10.0.0.6");
+    auto check = [&](const std::string& before, const std::string& after, const std::string& outputProxy) {
+        auto c = Load(om, before);
+        auto from = Load(baseOm, after);
+        CHECK(c->UpdateFrom(from.get()));
+        auto reloaded = Load(om, SaveToString(*c));
+        for (auto* it : { c.get(), reloaded.get() }) {
+            CHECK(it->GetControllerFPPProxy() == now);
+            CHECK(it->GetOutputCount() == from->GetOutputCount());
+            for (auto* o : it->GetOutputs()) {
+                CHECK(o->GetFPPProxyIP() == outputProxy);
+            }
+            CHECK_FALSE(it->UpdateFrom(from.get()));
+        }
+    };
+    check(ethernet(was), ethernet(now), now);
+    check(viaFPP(was), viaFPP(now), now.empty() ? "10.0.0.7" : now);
+}
+
+TEST_CASE("Controller UpdateFrom takes no change from the FPP proxy of the show", "[outputs]") {
+    const char* viaFPP = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    OutputManager om, baseOm;
+    om.SetGlobalFPPProxy("10.0.0.8");
+    baseOm.SetGlobalFPPProxy("10.0.0.9");
+    auto a = Load(om, viaFPP);
+    auto b = Load(baseOm, viaFPP);
+    REQUIRE(a->GetFirstOutput()->GetFPPProxyIP() != b->GetFirstOutput()->GetFPPProxyIP());
+    CHECK_FALSE(a->UpdateFrom(b.get()));
+    CHECK(a->GetFirstOutput()->GetFPPProxyIP() == "10.0.0.8");
 }
 
 TEST_CASE("Controller vendor model variant setters", "[outputs]") {
@@ -775,6 +1008,76 @@ TEST_CASE("Serial controller that stops being an FPP sends to its own port again
     CHECK(u->GetFirstOutput() == u->GetSerialOutput());
     CHECK(u->GetPort() == "COM3");
     CHECK(u->GetChannels() == 50);
+}
+
+TEST_CASE("Serial controller deletes its serial output once", "[outputs]") {
+    struct CountedOutput : DMXOutput {
+        int& deleted;
+        CountedOutput(const DMXOutput& from, int& d) : DMXOutput(from), deleted(d) {}
+        ~CountedOutput() override { ++deleted; }
+    };
+    struct Probe : ControllerSerial {
+        using ControllerSerial::ControllerSerial;
+        void Count(int& deleted) {
+            auto* o = new CountedOutput(dynamic_cast<DMXOutput&>(*_serialOutput), deleted);
+            if (_outputs.front() == _serialOutput) _outputs.front() = o;
+            delete _serialOutput;
+            _serialOutput = o;
+        }
+    };
+    const std::string viaFPP = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+    const std::string otherFPP = Replaced(viaFPP, "MaxChannels=\"100\"", "MaxChannels=\"50\"");
+    const std::string direct = Replaced(Replaced(viaFPP, "Vendor=\"FPP\" Model=\"FPP\"", ""), "10.0.0.30:", "");
+    const std::string otherDirect = Replaced(direct, "MaxChannels=\"100\"", "MaxChannels=\"50\"");
+    std::string xml, base;
+    SECTION("on an FPP") {
+        xml = viaFPP;
+        SECTION("deleted") {}
+        SECTION("updated from the same one") { base = viaFPP; }
+        SECTION("updated from another one") { base = otherFPP; }
+        SECTION("no longer on it after an update") { base = direct; }
+    }
+    SECTION("direct") {
+        xml = direct;
+        SECTION("deleted") {}
+        SECTION("updated from another one") { base = otherDirect; }
+        SECTION("on an FPP after an update") { base = viaFPP; }
+        SECTION("on another FPP after an update") { base = otherFPP; }
+    }
+    OutputManager om;
+    int deleted = 0;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(xml.c_str()));
+    {
+        Probe c(&om, doc.first_child(), "");
+        c.Count(deleted);
+        if (!base.empty()) {
+            auto from = Load(om, base);
+            CHECK(c.UpdateFrom(from.get()) == (base != xml));
+            CHECK(SaveToString(c) == SaveToString(*from));
+            CHECK_FALSE(c.UpdateFrom(from.get()));
+        }
+    }
+    CHECK(deleted == 1);
+}
+
+TEST_CASE("Serial controller UpdateFrom marks the controller dirty", "[outputs]") {
+    OutputManager om;
+    std::string xml, changed;
+    SECTION("speed, which a DMX output doesn't have") {
+        xml = R"(<Controller Id="1" Name="s" Type="Serial" Protocol="DMX" Port="COM3" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="COM3" BaudRate="250000" MaxChannels="100"/></Controller>)";
+        changed = Replaced(xml, "Speed=\"250000\"", "Speed=\"9600\"");
+    }
+    SECTION("the serial port on an FPP") {
+        xml = R"(<Controller Id="1" Name="s" Type="Serial" Vendor="FPP" Model="FPP" Protocol="DMX" Port="10.0.0.30:ttyUSB0" Speed="250000" ActiveState="Inactive"><network NetworkType="DMX" Id="1" ComPort="ttyUSB0" BaudRate="250000" MaxChannels="100"/></Controller>)";
+        changed = Replaced(xml, ":ttyUSB0", ":ttyUSB1");
+    }
+    auto a = Load(om, xml);
+    a->ClearDirty();
+    CHECK_FALSE(a->UpdateFrom(Load(om, xml).get()));
+    CHECK_FALSE(a->IsDirty());
+    CHECK(a->UpdateFrom(Load(om, changed).get()));
+    CHECK(a->IsDirty());
 }
 
 TEST_CASE("Serial controller Copy and UpdateFrom", "[outputs]") {
