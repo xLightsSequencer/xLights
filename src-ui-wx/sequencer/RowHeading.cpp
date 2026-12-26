@@ -75,6 +75,7 @@ EVT_LEFT_DCLICK(RowHeading::leftDoubleClick)
 EVT_ENTER_WINDOW(RowHeading::mouseEnter)
 EVT_LEAVE_WINDOW(RowHeading::mouseLeave)
 EVT_MOTION(RowHeading::mouseMove)
+EVT_MOUSEWHEEL(RowHeading::mouseWheelMoved)
 EVT_MOUSE_CAPTURE_LOST(RowHeading::OnLostMouseCapture)
 EVT_PAINT(RowHeading::render)
 END_EVENT_TABLE()
@@ -349,10 +350,15 @@ bool RowHeading::IsDraggingTimingRow() const
     return e != nullptr && e->GetType() == ElementType::ELEMENT_TYPE_TIMING;
 }
 
+bool RowHeading::CanMoveTimingDivider() const
+{
+    return mSequenceElements->GetTotalNumberOfTimingRows() > 1 && !mSequenceElements->GetTimingRowsFolded();
+}
+
 bool RowHeading::IsOnTimingDivider(int y) const
 {
     const int rows = mSequenceElements->GetNumberOfTimingRows();
-    return mSequenceElements->GetTotalNumberOfTimingRows() > 1 && !mSequenceElements->GetTimingRowsFolded() && std::abs(y - rows * DEFAULT_ROW_HEADING_HEIGHT) <= FromDIP(3);
+    return CanMoveTimingDivider() && std::abs(y - rows * DEFAULT_ROW_HEADING_HEIGHT) <= FromDIP(3);
 }
 
 void RowHeading::TimingRowsChanged(const SequenceElements::TimingRowsChange& change)
@@ -376,7 +382,9 @@ void RowHeading::ComputeRowDragTarget(int cursorY)
     for (int r = 0; r < visCount; ++r) {
         auto* ri = mSequenceElements->GetVisibleRowInformation(r);
         if (timing && mSequenceElements->GetFullTimingRow(r) != mSequenceElements->GetFirstVisibleTimingRow() + r) {
-            continue; // the active track, kept in view away from its place
+            // the active track, kept in view away from its place
+            if (!blocks.empty()) blocks.back().blockEndY = r * DEFAULT_ROW_HEADING_HEIGHT;
+            continue;
         }
         if (ri && ri->layerIndex == 0 && ri->strandIndex < 0 && ri->nodeIndex < 0 && !ri->submodel) {
             int idx = mSequenceElements->GetElementIndex(ri->element->GetFullName(), view);
@@ -458,9 +466,10 @@ void RowHeading::mouseMove(wxMouseEvent& event)
     if (_dividerDragging) {
         const int by = std::lround(static_cast<double>(event.GetY() - _dividerStartY) / DEFAULT_ROW_HEADING_HEIGHT);
         // At least the two rows it takes to scroll through the tracks
-        const int rows = by == 0 ? _dividerStartRows : std::max(2, _dividerStartRows + by);
-        if (rows != mSequenceElements->GetNumberOfTimingRows()) {
-            static_cast<MainSequencer*>(GetParent())->SetTimingRowsDisplayed(rows);
+        const int rows = by == 0 ? _dividerStartRows : std::clamp(_dividerStartRows + by, 2, mSequenceElements->GetTotalNumberOfTimingRows());
+        const int setting = rows == _dividerStartRows ? _dividerStartSetting : rows;
+        if (setting != mSequenceElements->GetTimingRowsDisplayed()) {
+            static_cast<MainSequencer*>(GetParent())->SetTimingRowsDisplayed(setting);
         }
         return;
     }
@@ -527,9 +536,8 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
     }
 
     if (_dividerDragging) {
-        _dividerDragging = false;
+        EndDividerDrag();
         if (HasCapture()) ReleaseMouse();
-        GetXLightsConfig()->Write("xLightsTimingRows", mSequenceElements->GetTimingRowsDisplayed());
         return;
     }
 
@@ -545,10 +553,24 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
     _rowDragSourceIdx = -1;
 }
 
+void RowHeading::EndDividerDrag()
+{
+    _dividerDragging = false;
+    GetXLightsConfig()->Write("xLightsTimingRows", mSequenceElements->GetTimingRowsDisplayed());
+}
+
+void RowHeading::mouseWheelMoved(wxMouseEvent& event)
+{
+    // Left to itself, the event reaches the parent on Linux with a position in this window
+    GetParent()->GetEventHandler()->SafelyProcessEvent(event);
+}
+
 void RowHeading::OnLostMouseCapture(wxMouseCaptureLostEvent&)
 {
+    if (_dividerDragging) {
+        EndDividerDrag();
+    }
     _dragging = false;
-    _dividerDragging = false;
     _rowDragging = false;
     _scrollTimer.Stop();
     _scrollDir = 0;
@@ -576,6 +598,7 @@ void RowHeading::mouseLeftDown(wxMouseEvent& event)
         _dividerDragging = true;
         _dividerStartY = event.GetY();
         _dividerStartRows = mSequenceElements->GetNumberOfTimingRows();
+        _dividerStartSetting = mSequenceElements->GetTimingRowsDisplayed();
         return;
     }
     mSelectedRow = event.GetY() / DEFAULT_ROW_HEADING_HEIGHT;
@@ -3248,7 +3271,7 @@ void RowHeading::render( wxPaintEvent& event )
         dc.SetPen(*wxTRANSPARENT_PEN);
         dc.SetBrush(wxBrush(xlColorToWxColour(TimingDividerColor())));
         dc.DrawRectangle(0, y - half, w, 2 * half);
-        if (!mSequenceElements->GetTimingRowsFolded()) {
+        if (CanMoveTimingDivider()) {
             // a grip
             const int grip = FromDIP(28);
             dc.DrawRectangle((w - grip) / 2, y - 2 * half, grip, 4 * half);

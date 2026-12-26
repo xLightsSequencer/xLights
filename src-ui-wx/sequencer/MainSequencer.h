@@ -49,7 +49,7 @@ class MainSequencer: public wxPanel
         void SetTimingRowsDisplayed(int rows);
         void SetTimingRowsFolded(bool folded);
         void ScrollTimingRows(int by);
-        void ShowTimingTrack(const Element* element);
+        void ShowTimingTrack(const Element* element, int layer = 0);
         void RefreshTimingFoldBar();
         bool UpdateTimeDisplay(int time_ms, const std::vector<float> &fps, bool render = true);
         void UpdateSelectedDisplay(int selected);

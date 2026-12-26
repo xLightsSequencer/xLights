@@ -917,7 +917,7 @@ void EffectsGrid::FindNext() {
             eff->SetSelected(EFFECT_SELECTED);
             int timeMS = (eff->GetStartTimeMS() + eff->GetEndTimeMS()) / 2;
             mTimeline->SetTimelinePosition(timeMS);
-            ((MainSequencer*)mParent)->ShowTimingTrack(ri->element);
+            ((MainSequencer*)mParent)->ShowTimingTrack(ri->element, ri->layerIndex);
             RaiseSelectedEffectChanged(eff, false, true);
             Draw();
             return;
@@ -950,7 +950,7 @@ void EffectsGrid::FindPrevious() {
             eff->SetSelected(EFFECT_SELECTED);
             int timeMS = (eff->GetStartTimeMS() + eff->GetEndTimeMS()) / 2;
             mTimeline->SetTimelinePosition(timeMS);
-            ((MainSequencer*)mParent)->ShowTimingTrack(ri->element);
+            ((MainSequencer*)mParent)->ShowTimingTrack(ri->element, ri->layerIndex);
             RaiseSelectedEffectChanged(eff, false, true);
             Draw();
             return;
@@ -4900,7 +4900,7 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
                                                                                    false);
                     if (ef != nullptr) {
                         if (isMark) {
-                            ((MainSequencer*)mParent)->ShowTimingTrack(new_el->GetParentElement());
+                            ((MainSequencer*)mParent)->ShowTimingTrack(new_el->GetParentElement(), mSequenceElements->GetAllRowInformation(row)->layerIndex);
                         }
                         mSelectedRow = GetLayerRow(new_el);
                         mSelectedEffect = ef;
