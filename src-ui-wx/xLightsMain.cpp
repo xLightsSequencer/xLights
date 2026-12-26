@@ -4248,6 +4248,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     if (startFrame < 0 || startFrame >= numFrames) {
         return fail("The first frame to export is outside the sequence.");
     }
+    if (const std::string problem = FramesProblem(); !problem.empty()) {
+        return fail(problem);
+    }
     if (frameCount <= 0 || frameCount > numFrames - startFrame) {
         frameCount = numFrames - startFrame;
     }

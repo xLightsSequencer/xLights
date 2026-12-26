@@ -453,13 +453,15 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
             FileConverter::ReadFalconFile(read_params);
             _framesIncomplete = false;
-            _fseqNotLoaded = !read_params.storage_problem.empty();
-            _keepSavedRender = _fseqNotLoaded;
-            if (_fseqNotLoaded) {
+            _fseqLoadProblem = read_params.load_problem;
+            _fseqLoadNeedsSpace = read_params.storage_short;
+            _keepSavedRender = !_fseqLoadProblem.empty();
+            _savedRenderFile = xlightsFilename;
+            if (!_fseqLoadProblem.empty()) {
                 if (IsNonInteractiveSave()) {
-                    SetStatusTextColor(read_params.storage_problem, *wxRED);
+                    SetStatusTextColor(wxString::FromUTF8(_fseqLoadProblem), *wxRED);
                 } else {
-                    DisplayError(read_params.storage_problem, this);
+                    DisplayError(_fseqLoadProblem, this);
                 }
             }
             if (mf != "") {
@@ -1164,7 +1166,8 @@ bool xLightsFrame::CloseSequence()
     }
     _lastFullRenderIncomplete = false;
     _keepSavedRender = false;
-    _fseqNotLoaded = false;
+    _fseqLoadProblem.clear();
+    _savedRenderFile.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");

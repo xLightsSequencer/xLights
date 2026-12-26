@@ -171,7 +171,7 @@ public:
     void SetOnRenderStatusTimerStart(std::function<void()> fn) { _onRenderStatusTimerStart = std::move(fn); }
     // Whether the frames of an edit or a range can be written without filling the storage. If not, the
     // host is told, and `edited` (may be null) and the dirty rows are no longer waiting but left out
-    // (NoteRowSetup).
+    // (NoteRowSetup). Renders still queued or running keep the storage they have yet to use.
     bool HasStorageFor(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
                        const Model* edited, int startFrame, int endFrame);
     // Called on the caller's thread when the render of an edit is left out because its

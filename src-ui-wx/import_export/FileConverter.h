@@ -52,9 +52,11 @@ public:
     // Read the header and size seq_data as usual, but don't decompress the frames.
     // For callers that are about to re-render every frame anyway.
     bool skip_frame_data = false;
-    // Why the frames were not read, when they could have filled the disk. seq_data is left
-    // empty then, and the caller has to tell the user.
-    std::string storage_problem;
+    // READ_MODE_LOAD_MAIN and READ_MODE_IMPORT: why the frames were not read. seq_data holds
+    // none of them then, and the caller has to tell the user.
+    std::string load_problem;
+    // load_problem is that they could have filled the disk.
+    bool storage_short = false;
     ReadMode read_mode;
     xLightsFrame* xLightsFrm = nullptr;
     ConvertDialog* convertDialog = nullptr;

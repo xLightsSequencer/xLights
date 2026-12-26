@@ -503,10 +503,7 @@ std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storag
 
 bool xLightsFrame::IsCanvasMode() const
 {
-    if (CurrentSeqXmlFile == nullptr) {
-        return false;
-    }
-    return CurrentSeqXmlFile->GetRenderMode() == SequenceFile::CANVAS_MODE;
+    return CurrentSeqXmlFile != nullptr && CurrentSeqXmlFile->IsCanvasMode();
 }
 
 std::string xLightsFrame::RenderProblem()
@@ -515,11 +512,23 @@ std::string xLightsFrame::RenderProblem()
     if (!storage.Enough() && _framesIncomplete) {
         _keepSavedRender = true;
     }
-    if (_fseqNotLoaded && IsCanvasMode()) {
+    if (!_fseqLoadProblem.empty() && IsCanvasMode()) {
         // Effects over black would be saved over the only copy of what is under them.
-        return "This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. Free up disk space, then open the sequence again.";
+        return std::string("This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. ") +
+               (_fseqLoadNeedsSpace ? "Free up disk space" : "Restore that file, or delete it to render without it") +
+               ", then open the sequence again.";
     }
     return storage.Enough() ? std::string() : StorageProblemText(storage);
+}
+
+std::string xLightsFrame::FramesProblem() const
+{
+    if (!_keepSavedRender) {
+        return "";
+    }
+    return std::string("The frames are not complete, because ") +
+           (_fseqLoadProblem.empty() ? "there was not enough free disk space to render them." : "the saved FSEQ file could not be loaded.") +
+           (IsCanvasMode() && !_fseqLoadProblem.empty() ? "" : " Render All first.");
 }
 
 // ---------------------------------------------------------------------------
@@ -618,8 +627,8 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         return false;
     };
 
-    if (doRender) {
-        if (const std::string problem = RenderProblem(); !problem.empty()) {
+    if (!doRender) {
+        if (const std::string problem = FramesProblem(); !problem.empty()) {
             return fail("Not exported. " + problem);
         }
     }
@@ -658,7 +667,10 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     wxYield();
 
     if (doRender) {
-        RenderAll();
+        std::string problem;
+        if (!RenderAll(&problem)) {
+            return fail("Not exported. " + problem);
+        }
         while (mRendering) {
             wxYield();
         }

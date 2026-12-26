@@ -216,6 +216,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
     -bug (ryanbuzzanca)          macOS: rendering or opening a very large sequence with too little free disk space could freeze
                                  and restart the Mac. xLights now says how much space it needs instead
+    -bug (dkulp)                 macOS: an FSEQ file bigger than the memory was reported as corrupt and not loaded
+    -bug (dkulp)                 A save no longer replaces an FSEQ file that could not be loaded with a black one
+    -bug (dkulp)                 Command line batch render (-r) ends with exit code 1 when a sequence could not be opened
+                                 or rendered
+    -change (dkulp)              Automation: saveSequence with Render on Save on answers once the FSEQ file is written, and
+                                 says so when it wasn't
 
 2026.24  December 24, 2026
 

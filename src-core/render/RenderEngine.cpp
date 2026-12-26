@@ -4543,6 +4543,25 @@ void RenderEngine::MakeGroupNodes(SequenceElements& seqElements,
     }
 }
 
+// Each row's job widens to the range that is dirty on it (RenderJob::ComputeRenderRange).
+static void WidenToDirtyRanges(SequenceElements& seqElements, const SequenceData& seqData, const std::list<Model*>& rows,
+                               int& startFrame, int& endFrame) {
+    const int frameTime = seqData.FrameTime();
+    for (const Model* m : rows) {
+        const Element* el = seqElements.GetElement(m->GetName());
+        int st = -1, ed = -1;
+        if (el != nullptr) {
+            el->GetDirtyRange(st, ed);
+        }
+        if (st != -1 && frameTime > 0) {
+            startFrame = std::min(startFrame, st / frameTime);
+            endFrame = std::max(endFrame, ed / frameTime);
+        }
+    }
+    startFrame = std::max(startFrame, 0);
+    endFrame = std::clamp(endFrame, 0, std::max((int)seqData.NumFrames() - 1, 0));
+}
+
 void RenderEngine::Render(SequenceElements& seqElements,
                           SequenceData& seqData,
                           const std::list<Model*> models,
@@ -4582,6 +4601,11 @@ void RenderEngine::Render(SequenceElements& seqElements,
     pi->startFrame = startFrame;
     pi->endFrame = endFrame;
     pi->seqData = &seqData;
+    if (seqData.NeedsStorageToWrite()) {
+        pi->firstWritten = startFrame;
+        pi->lastWritten = endFrame;
+        WidenToDirtyRanges(seqElements, seqData, models, pi->firstWritten, pi->lastWritten);
+    }
     pi->heldChannels = CollectHeldChannels(GetRenderTree().GetModels());
     _renderProgressInfo.push_back(pi);
     // The status timer is a wxTimer - it has to be started from here, never
@@ -5220,22 +5244,28 @@ bool RenderEngine::HasStorageFor(SequenceElements& seqElements, const SequenceDa
     if (!seqData.NeedsStorageToWrite()) {
         return true;
     }
-    // Each row's job widens to the range that is dirty on it (ComputeRenderRange).
-    const int frameTime = seqData.FrameTime();
-    for (const Model* m : rows) {
-        const Element* el = seqElements.GetElement(m->GetName());
-        int st = -1, ed = -1;
-        if (el != nullptr) {
-            el->GetDirtyRange(st, ed);
-        }
-        if (st != -1 && frameTime > 0) {
-            startFrame = std::min(startFrame, st / frameTime);
-            endFrame = std::max(endFrame, ed / frameTime);
+    WidenToDirtyRanges(seqElements, seqData, rows, startFrame, endFrame);
+
+    // What the renders already started will write still counts as free until they have.
+    std::vector<std::pair<int, int>> promised;
+    for (const RenderProgressInfo* rpi : _renderProgressInfo) {
+        if (rpi->seqData == &seqData && !rpi->completed.load() && !rpi->abortRequested.load()) {
+            promised.emplace_back(rpi->firstWritten, rpi->lastWritten);
         }
     }
-    startFrame = std::max(startFrame, 0);
-    endFrame = std::clamp(endFrame, 0, std::max((int)seqData.NumFrames() - 1, 0));
-    const auto storage = seqData.StorageToWrite(startFrame, endFrame);
+    std::sort(promised.begin(), promised.end());
+    unsigned int promisedFrames = 0;
+    int next = 0; // the first frame not counted yet
+    for (const auto& [first, last] : promised) {
+        const int from = std::max(first, next);
+        if (from <= last) {
+            const int shared = std::max(0, std::min(last, endFrame) - std::max(from, startFrame) + 1);
+            promisedFrames += last - from + 1 - shared;
+            next = last + 1;
+        }
+    }
+
+    const auto storage = seqData.StorageToWrite(startFrame, endFrame, false, promisedFrames);
     if (storage.Enough()) {
         return true;
     }
