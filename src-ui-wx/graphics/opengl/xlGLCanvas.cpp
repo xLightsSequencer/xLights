@@ -382,7 +382,7 @@ void AddDebugLog(xlGLCanvas* c)
     }
 
     if (glDebugMessageCallbackARB != nullptr) {
-        logger->debug("Adding debug callback.  {}", (int)glDebugMessageControlARB);
+        logger->debug("Adding debug callback.  {:#x}", reinterpret_cast<uintptr_t>(glDebugMessageControlARB));
         LOG_GL_ERRORV(glDebugMessageCallbackARB(DebugLog, c));
         if (glDebugMessageControlARB != nullptr) {
             GLuint unusedIds = 0;

@@ -199,7 +199,7 @@ namespace {
 #ifdef __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused"
-#else
+#elif defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
@@ -237,7 +237,7 @@ namespace {
     }
 #ifdef __clang__
 #pragma clang diagnostic pop
-#else
+#elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
 
@@ -561,7 +561,7 @@ namespace {
         return (boundMin.x < p.x && boundMin.y < p.y) && (p.x < boundMax.x && p.y < boundMax.y);
     }
     Vec2D project(const Vec2D& p) {
-        return p * Vec2D(1.0, -1.2) + Vec2D(0.0, -0.02);
+        return p * Vec2D(1.0f, -1.2f) + Vec2D(0.0f, -0.02f);
     }
     xlColor bgColor(const Vec2D& p, Vec2D& pto, const ColorBuffer& cb) {
         xlColor c = xlBLACK;
@@ -758,7 +758,7 @@ namespace {
             return lessThan(boundMin, p) && lessThan(p, boundMax);
         }
         Vec2D project_for_swap(const Vec2D& p) {
-            return p * Vec2D(1.0, -1.2) + Vec2D(0.0, -0.02);
+            return p * Vec2D(1.0f, -1.2f) + Vec2D(0.0f, -0.02f);
         }
         xlColor bgColor(const Vec2D& p, const Vec2D& pfr, const Vec2D& pto, const ColorBuffer& toBuffer, const RenderBuffer* fromBuffer) {
             xlColor c = xlBLACK;
@@ -819,10 +819,10 @@ namespace {
     namespace ShatterTransitionCode {
         // procedural white noise
         Vec2D hash2(const Vec2D& p) {
-            double a = dot(p, Vec2D(127.1, 311.7));
-            double b = dot(p, Vec2D(269.5, 183.3));
+            double a = dot(p, Vec2D(127.1f, 311.7f));
+            double b = dot(p, Vec2D(269.5f, 183.3f));
             Vec2D c(RenderBuffer::sin(a), RenderBuffer::sin(b));
-            Vec2D d(4958.5453 * c);
+            Vec2D d(4958.5453f * c);
             double dummy1, dummy2;
             return Vec2D(std::modf(d.x, &dummy1), std::modf(d.y, &dummy2));
         }
@@ -871,7 +871,7 @@ namespace {
 
         float transition = 1.f;
         if (originalShard.Dist(currentShard) < 0.0001)
-            transition = SmoothStep(0.70, 1.0, progress);
+            transition = SmoothStep(0.70f, 1.0f, progress);
 
         xlColor toColor = tex2D(cb, c4);
         xlColor fromColor = (rb1 == nullptr) ? xlBLACK : tex2D(*rb1, s, t);
