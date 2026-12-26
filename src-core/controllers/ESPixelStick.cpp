@@ -828,6 +828,12 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
             auto targetProtocolName = Lower(port->GetProtocol());
             auto const type = port->GetType();
 
+            if (targetProtocolName.empty())
+            {
+                // no protocol defined for this port. Disable it.
+                CurrentEspsPort.Disable();
+                continue;
+            }
             if (targetProtocolName == "genericserial")
             {
                 targetProtocolName = "serial";
