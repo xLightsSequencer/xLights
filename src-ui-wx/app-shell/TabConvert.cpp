@@ -619,6 +619,10 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
     
     if (v2) {
         V2FSEQFile* file = (V2FSEQFile*)FSEQFile::createFSEQFile(filename, 2);
+        if (file == nullptr) {
+            ConversionError(wxString("Unable to create file: ") + filename);
+            return;
+        }
         file->setNumFrames(endFrame - startFrame);
         file->setStepTime(dataBuf->FrameTime());
         file->setChannelCount(startAddr + modelSize);
@@ -632,7 +636,7 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
             file->addFrame(x - startFrame, &(*dataBuf)[x][0]);
         }
         file->finalize();
-        if (file->writeFailed()) {
+        if (!file->close()) {
             ConversionError("Unable to write " + filename + ".");
         }
         delete file;

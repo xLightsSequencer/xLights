@@ -34,6 +34,7 @@
 #include <functional>
 #include <initializer_list>
 #include <list>
+#include <optional>
 #include <sstream>
 
 #include "SeqSettingsDialog.h"
@@ -1533,6 +1534,8 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
                                       false,                                                    // turn off all channels at end
                                       false,                                                    // map empty channels (mainly LOR)
                                       false );                                                  // map no network channels (mainly LOR)
+        std::string problem;
+        std::optional<xLightsFrame::ConversionScope> scope(std::in_place, xLightsParent, &problem);
 
         if( isLor )
         {
@@ -1577,12 +1580,15 @@ bool SeqSettingsDialog::ImportDataLayer(const wxString& filetypes, ConvertLogDia
             conv_params.media_filename = nullptr;
             FileConverter::ReadFalconFile(conv_params);
         }
-        std::string problem = conv_params.load_problem;
+        if (problem.empty())
+        {
+            problem = conv_params.load_problem;
+        }
         if (problem.empty() && full_name.GetExt() != "iseq")
         {
-            xLightsFrame::ConversionScope scope(xLightsParent, &problem);
             FileConverter::WriteFalconPiFile(conv_params);
         }
+        scope.reset();
         if (!problem.empty())
         {
             // No iseq was made, and every render would look for it.
@@ -1627,6 +1633,8 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
                                   layer->GetLORConvertParams() & 0x1,                       // turn off all channels at end
                                   (layer->GetLORConvertParams() >> 1) & 0x1,                // map empty channels (mainly LOR)
                                   (layer->GetLORConvertParams() >> 2) & 0x1 );              // map no network channels (mainly LOR)
+    std::string problem;
+    std::optional<xLightsFrame::ConversionScope> scope(std::in_place, xLightsParent, &problem);
     if( full_name.GetExt() == "lms" || full_name.GetExt() == "las")
     {
         FileConverter::ReadLorFile(conv_params);
@@ -1658,12 +1666,15 @@ void SeqSettingsDialog::OnButton_ReimportClick(wxCommandEvent& event)
         conv_params.media_filename = nullptr;
         FileConverter::ReadFalconFile(conv_params);
     }
-    std::string problem = conv_params.load_problem;
+    if (problem.empty())
+    {
+        problem = conv_params.load_problem;
+    }
     if (problem.empty() && full_name.GetExt() != "iseq")
     {
-        xLightsFrame::ConversionScope scope(xLightsParent, &problem);
         FileConverter::WriteFalconPiFile( conv_params );
     }
+    scope.reset();
     if (!problem.empty())
     {
         conv_params.PlayerError(wxString::FromUTF8(problem + " The data layer was not updated."));

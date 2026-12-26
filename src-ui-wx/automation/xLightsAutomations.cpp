@@ -866,12 +866,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             m2 = "";
         }
 
+        std::string uploadProblem;
         FSEQFile* seq = FSEQFile::openFSEQFile(fseq);
         if (seq) {
             // every frame is read in order below to build the upload
             seq->setReadPattern(FSEQFile::ReadPattern::Bulk);
             fpp->ResetUnreachable();
             const size_t failuresBefore = fpp->faileduploads.size();
+            const size_t messagesBefore = fpp->messages.size();
             if (fpp->PrepareUploadSequence(seq, fseq, m2, fseqversion, cType, sparse)) {
                 res = false;
             }
@@ -936,13 +938,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             if (fpp->faileduploads.size() > failuresBefore) {
                 res = false;
             }
+            if (fpp->messages.size() > messagesBefore) {
+                uploadProblem = " " + fpp->messages.back();
+            }
             delete seq;
         } else {
             return sendResponse("Failed to generate FSEQ.", "msg", 503, false);
         }
 
         if (!res) {
-            return sendResponse("Failed to upload.", "msg", 503, false);
+            return sendResponse("Failed to upload." + uploadProblem, "msg", 503, false);
         }
         return sendResponse("Sequence uploaded.", "msg", 200, false);
     } else if (cmd == "checkSequence") {

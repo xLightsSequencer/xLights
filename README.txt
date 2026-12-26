@@ -297,7 +297,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  file is now left alone until the sequence is rendered again
     -bug (ryanbuzzanca)          An FSEQ file that could not be written to the end, on a full drive say, was left cut off in place
                                  of the old one. The old file now stays until the new one is complete
-    -bug (ryanbuzzanca)          FPP Connect sent a damaged FSEQ file with black frames in it and called it uploaded
+    -bug (ryanbuzzanca)          FPP Connect and the HinksPix export converted a damaged FSEQ file with black frames in it and
+                                 called it done
+    -bug (ryanbuzzanca)          Exporting a model or a video reported success after a render was stopped, with frames missing
     -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was about to be sent
     -bug (ryanbuzzanca)          iPad - A canvas mode sequence whose FSEQ could not be loaded in full was rendered over black and
                                  saved over it, in batch renders and packages too. The file is now left alone

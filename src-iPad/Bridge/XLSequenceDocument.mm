@@ -22325,26 +22325,8 @@ static std::string FPPFailureMessage(const FPP* f) {
             uint32_t startFrame = frame;
             while (lastBuffered < FRAMES_TO_BUFFER && frame < numFrames) {
                 FSEQFile::FrameData* fd = seq->getFrame(frame);
-                if (!fd) {
+                if (!fd || !fd->readFrame(frames[lastBuffered].data(), channels)) {
                     damaged = true;
-                    lastBuffered++;
-                    frame++;
-                    continue;
-                }
-                if (!fd->readFrame(frames[lastBuffered].data(), channels)) {
-                    delete fd;
-                    cancelledFlag = false;
-                    // Mark every prepared target as failed — a corrupt
-                    // source fseq is a batch-level fault.
-                    for (TargetCtx& c : ctxs) {
-                        if (c.prepared && !c.failed) {
-                            c.failed = true;
-                            c.message = "FSEQ corrupt at frame " +
-                                std::to_string(startFrame + lastBuffered);
-                        }
-                    }
-                    frame = numFrames;  // break outer loop
-                    break;
                 }
                 delete fd;
                 lastBuffered++;
@@ -22386,6 +22368,7 @@ static std::string FPPFailureMessage(const FPP* f) {
             pumpCurls();
         }
         if (!cancelledFlag && (damaged || seq->readFailed())) {
+            // A damaged source is a fault of every target that is sent it.
             for (TargetCtx& c : ctxs) {
                 if (c.prepared && !c.failed && c.fpp->WillUploadSequence()) {
                     c.failed = true;

@@ -1193,7 +1193,7 @@ void FileConverter::ReadGlediatorFile(ConvertParameters& params)
 
     if (!f.Open(params.inp_filename.c_str()))
     {
-        params.PlayerError(wxString("Unable to load sequence:\n")+params.inp_filename);
+        params.ConversionError(wxString("Unable to load sequence:\n")+params.inp_filename);
         return;
     }
 
@@ -1288,7 +1288,7 @@ void FileConverter::ReadConductorFile(ConvertParameters& params)
     wxFile f;
     if (!f.Open(params.inp_filename.c_str()))
     {
-        params.PlayerError(wxString("Unable to load sequence:\n") + params.inp_filename);
+        params.ConversionError(wxString("Unable to load sequence:\n") + params.inp_filename);
         return;
     }
 

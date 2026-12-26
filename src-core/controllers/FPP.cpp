@@ -1815,10 +1815,7 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
         if (newRanges.empty() && isEffectSeq) {
             // The effect touches none of this controller's channels, so it needs no file.
             lastUploadNoChannels = true;
-            if (tempFileName != "") {
-                { std::error_code ec; std::filesystem::remove(tempFileName, ec); }
-                tempFileName = "";
-            }
+            removeTempFile();
             return false;
         }
         for (auto &a : newRanges) {
@@ -1876,10 +1873,7 @@ bool FPP::PrepareUploadSequence(FSEQFile *file,
     if (outputFile == nullptr) {
         spdlog::error("FPP::PrepareUploadSequence - Unable to create temporary FSEQ file {}", fileName);
         messages.push_back("Unable to create the temporary sequence file " + fileName + ".");
-        if (tempFileName != "") {
-            { std::error_code ec; std::filesystem::remove(tempFileName, ec); }
-            tempFileName = "";
-        }
+        removeTempFile();
         return true;
     }
     outputFile->initializeFromFSEQ(*file);
@@ -1919,7 +1913,7 @@ bool FPP::FinalizeUploadSequence() {
     if (outputFile) {
         if (!outputFileIsOriginal) {
             outputFile->finalize();
-            if (outputFile->writeFailed() && uploadProblem.empty()) {
+            if (!outputFile->close() && uploadProblem.empty()) {
                 uploadProblem = "Could not write the sequence file " + tempFileName;
             }
             delete outputFile;
@@ -1942,13 +1936,11 @@ bool FPP::FinalizeUploadSequence() {
             if (fppType == FPP_TYPE::ESPIXELSTICK) {
                 // sent after this returns and maybe zipped a second time, so uploadFile removes it
                 cancelled = uploadFile(baseSeqName, tempFileName, false, !outputFileIsOriginal);
+                tempFileName.clear();
             } else {
                 cancelled = uploadOrCopyFile(baseSeqName, tempFileName, directory);
+                removeTempFile();
             }
-            if (!outputFileIsOriginal && fppType != FPP_TYPE::ESPIXELSTICK) {
-                { std::error_code ec; std::filesystem::remove(tempFileName, ec); }
-            }
-            tempFileName = "";
             outputFileIsOriginal = false;
         }
     } else {

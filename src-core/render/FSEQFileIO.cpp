@@ -19,6 +19,7 @@
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/SubModel.h"
+#include "utils/ShowFileGuard.h"
 #include "utils/UtilFunctions.h"
 #include "utils/ExternalHooks.h"
 
@@ -27,7 +28,6 @@
 
 #include <climits>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -292,14 +292,7 @@ static bool WriteContents(FSEQFile* file,
         file->addFrame(fr - startFrame, &seqData[fr][0]);
     }
     file->finalize();
-    if (file->writeFailed()) {
-        spdlog::error("FSEQFileIO::Write: could not write {}", path);
-        return false;
-    }
-
-    spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",
-                 numFrames, seqData.NumChannels(), path);
-    return true;
+    return !file->writeFailed() && file->close();
 }
 
 bool Write(const std::string& path,
@@ -313,53 +306,26 @@ bool Write(const std::string& path,
         return false;
     }
 
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    fs::path target(path);
-    if (fs::is_symlink(target, ec)) {
-        // Replace the file, not the link to it.
-        if (const fs::path real = fs::canonical(target, ec); !ec) target = real;
+    // The FSEQ folder can be one that nothing else sweeps.
+    if (const auto slash = path.find_last_of("/\\"); slash != std::string::npos && slash > 0) {
+        ShowFileGuard::RemoveStaleTempFiles(path.substr(0, slash));
     }
-    // Written beside the file it replaces, which stays as it is until the new one is complete.
-    fs::path written = target;
-    written += ".tmp";
-    const auto create = [&options](const fs::path& p) {
-        return std::unique_ptr<FSEQFile>(
-            FSEQFile::createFSEQFile(p.string(), options.version, options.compression, options.compressionLevel));
-    };
-    auto file = create(written);
-    if (!file) {
-        // The folder may not take new files where this one may be written.
-        written = target;
-        file = create(written);
-    }
-    if (!file) {
-        spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", path);
-        return false;
-    }
-    const bool complete = WriteContents(file.get(), path, seqData, elements, ctx, options);
-    file.reset(); // closes it
-    if (written == target) {
-        return complete;
-    }
-    if (!complete) {
-        fs::remove(written, ec);
-        return false;
-    }
-    if (const auto old = fs::status(target, ec); !ec && fs::exists(old)) {
-        fs::permissions(written, old.permissions(), ec);
-    }
-    fs::rename(written, target, ec);
-    if (ec) {
-        // Windows doesn't replace a file that another program is reading, but does write to it.
-        spdlog::info("FSEQFileIO::Write: {} could not be replaced ({}), copying over it", path, ec.message());
-        fs::copy_file(written, target, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            spdlog::error("FSEQFileIO::Write: could not write {} ({}). The new file is {}", path, ec.message(), written.string());
+    // A file already there stays as it is until the new one is complete.
+    const bool written = ShowFileGuard::WriteFileAtomically(path, ShowFileGuard::Writer([&](const std::string& writePath) {
+        std::unique_ptr<FSEQFile> file(
+            FSEQFile::createFSEQFile(writePath, options.version, options.compression, options.compressionLevel));
+        if (!file) {
+            spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", writePath);
             return false;
         }
-        fs::remove(written, ec);
+        return WriteContents(file.get(), path, seqData, elements, ctx, options);
+    }));
+    if (!written) {
+        spdlog::error("FSEQFileIO::Write: could not write {}", path);
+        return false;
     }
+    spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",
+                 std::min(options.endFrame, static_cast<uint32_t>(seqData.NumFrames())) - options.startFrame, seqData.NumChannels(), path);
     return true;
 }
 

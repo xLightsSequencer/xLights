@@ -3626,7 +3626,7 @@ void iPadRenderContext::GenerateShaderPreview(ShaderMediaCacheEntry* entry) {
 bool iPadRenderContext::WriteFseq(const std::string& path) {
     if (!IsSequenceLoaded()) return false;
     if (KeepsCanvasFseq(path)) {
-        spdlog::error("iPadRenderContext::WriteFseq: {} was not written. This canvas mode sequence draws on its fseq, whose frames could not be loaded or no longer fit.", path);
+        spdlog::error("iPadRenderContext::WriteFseq: {} was not written. This canvas mode sequence draws on its fseq, whose frames are not loaded or no longer fit.", path);
         return false;
     }
     // The fseq is written from what has been rendered so far (there is no

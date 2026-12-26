@@ -2880,8 +2880,9 @@ bool xLightsFrame::SaveSequence()
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
             const bool stopped = aborted && _lastBatchStopped;
             // An edit made meanwhile blanks its frames until it is rendered.
+            const bool editsRendered = stopped || WaitForRenderedEdits(60000);
             // A whole render that started since then may have been stopped.
-            const bool editsRendered = stopped || (WaitForRenderedEdits(60000) && !KeepSavedRender());
+            const bool laterStopped = !stopped && KeepSavedRender();
 
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2893,9 +2894,10 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            bool keepFseq = stopped || !editsRendered;
+            bool keepFseq = stopped || !editsRendered || laterStopped;
             if (keepFseq) {
                 _fseqProblem = (stopped ? "The render was stopped, so the FSEQ file was not updated. Save again to update it."
+                                : laterStopped ? "The FSEQ file was not updated. " + FramesProblem()
                                         : "The last edits are still rendering, so the FSEQ file was not updated. Save again when they are done.") +
                                CarryOverSavedRender();
                 spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
@@ -3175,7 +3177,7 @@ void xLightsFrame::NoteSavedRender()
     _savedRenderFile = xlightsFilename;
     _savedRenderHasOldName = false;
     _savedRenderIncomplete = false;
-    _canvasRenderUnsaved = false;
+    _wholeRenderUnsaved = false;
 }
 
 std::string xLightsFrame::CarryOverSavedRender()
@@ -3198,7 +3200,8 @@ std::string xLightsFrame::CarryOverSavedRender()
 #endif
         if (copied && wxRenameFile(copy, xlightsFilename, true)) {
             spdlog::info("{} is a copy of {}, the saved render of this sequence.", xlightsFilename.utf8_string(), _savedRenderFile.utf8_string());
-            NoteSavedRender();
+            _savedRenderFile = xlightsFilename;
+            _savedRenderHasOldName = false;
             return "";
         }
         wxRemoveFile(copy);
@@ -3225,7 +3228,7 @@ bool xLightsFrame::RenderAll(std::string* why)
         }
         return false;
     }
-    // Before anything is cleared.
+    // Before the controls are disabled.
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
         SetStatusTextWarning(problem);

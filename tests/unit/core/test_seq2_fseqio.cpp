@@ -18,6 +18,8 @@
 #include <pugixml.hpp>
 
 #include <cstring>
+#include <filesystem>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -306,14 +308,23 @@ TEST_CASE("FSEQFileIO Write replaces a file only with a complete one", "[seq2][f
         REQUIRE(fd->readFrame(buf.data(), (uint32_t)buf.size()));
         return (int)buf[3];
     };
+    const auto files = [&] {
+        return std::distance(std::filesystem::directory_iterator(td.path), std::filesystem::directory_iterator());
+    };
     REQUIRE(write(10, path));
     CHECK(value(path) == 10);
-    CHECK_FALSE(std::filesystem::exists(path + ".tmp"));
+    CHECK(files() == 1);
 
     SECTION("an existing file") {
         REQUIRE(write(20, path));
         CHECK(value(path) == 20);
-        CHECK_FALSE(std::filesystem::exists(path + ".tmp"));
+        CHECK(files() == 1);
+    }
+    SECTION("nothing to write") {
+        o.startFrame = 20;
+        CHECK_FALSE(write(20, path));
+        CHECK(value(path) == 10);
+        CHECK(files() == 1);
     }
 #ifndef _WIN32
     SECTION("the file behind a link") {
@@ -330,17 +341,23 @@ TEST_CASE("FSEQFileIO Write replaces a file only with a complete one", "[seq2][f
         CHECK(std::filesystem::status(path).permissions() == perms);
     }
 #endif
-#ifdef __linux__
-    SECTION("a full drive leaves it as it was") {
-        // The new file is written to a device that is always full.
-        std::filesystem::create_symlink("/dev/full", path + ".tmp");
-        CHECK_FALSE(write(20, path));
-        CHECK(value(path) == 10);
-    }
-#endif
-    SECTION("beside a file that can't be made, it is written in place") {
-        std::filesystem::create_directory(path + ".tmp");
-        REQUIRE(write(20, path));
-        CHECK(value(path) == 20);
-    }
 }
+
+#ifdef __linux__
+TEST_CASE("A full drive is reported by the FSEQ writer", "[seq2][fseqio]") {
+    const int version = GENERATE(1, 2);
+    const auto compression = version == 1 ? FSEQFile::CompressionType::none : GENERATE(FSEQFile::CompressionType::none, FSEQFile::CompressionType::zstd);
+    CAPTURE(version, (int)compression);
+    std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile("/dev/full", version, compression));
+    REQUIRE(file);
+    file->setChannelCount(12);
+    file->setNumFrames(20);
+    file->setStepTime(25);
+    file->writeHeader();
+    const std::vector<uint8_t> frame(12, 1);
+    for (uint32_t i = 0; i < 20; ++i) file->addFrame(i, frame.data());
+    file->finalize();
+    CHECK(file->writeFailed());
+    CHECK_FALSE(file->close());
+}
+#endif

@@ -1170,7 +1170,7 @@ bool xLightsFrame::CloseSequence()
     _savedRenderFile.clear();
     _savedRenderHasOldName = false;
     _savedRenderIncomplete = false;
-    _canvasRenderUnsaved = false;
+    _wholeRenderUnsaved = false;
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");

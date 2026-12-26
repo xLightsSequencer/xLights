@@ -441,7 +441,7 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
             _framesIncomplete = aborted && _lastBatchStopped;
             if (!_framesIncomplete) {
                 _fseqLoadProblem.clear();
-                _canvasRenderUnsaved = IsCanvasMode();
+                _wholeRenderUnsaved = true;
             }
         }
         done(aborted);
@@ -626,27 +626,27 @@ std::string xLightsFrame::RenderProblem()
     if (!storage.Enough()) {
         return StorageProblemText(storage);
     }
-    if (IsCanvasMode() && KeepSavedRender()) {
-        // Effects over black would be saved over the only copy of what is under them.
-        if (!AbortRender()) {
-            return "The last render is still stopping. Try again in a moment.";
+    if (IsCanvasMode() && _framesIncomplete && !AbortRender()) {
+        return "The last render is still stopping. Try again in a moment.";
+    }
+    if (IsCanvasMode() && _framesIncomplete) {
+        const bool saved = KeepSavedRender();
+        if (_wholeRenderUnsaved) {
+            _wholeRenderUnsaved = false; // said once
+            return fmt::format("Not rendered. The last complete render was not saved, and its frames have changed since. This canvas mode sequence will start from {} again, "
+                               "so anything only that render drew is lost. Put back any effects you replaced since then, or render again to go on without them.",
+                               saved ? "the saved FSEQ file" : "black");
         }
-        if (_canvasRenderUnsaved) {
-            _canvasRenderUnsaved = false; // said once
-            return "Not rendered. The last complete render was not saved, and its frames have changed since. This canvas mode sequence will draw on "
-                   "the saved FSEQ file again, so anything only that render drew is lost. Put back any effects you replaced since then, or render again to go on without them.";
-        }
-        if (const std::string problem = ReloadCanvas(); !problem.empty()) {
-            return problem;
+        if (saved) {
+            // Effects over black would be saved over the only copy of what is under them.
+            if (const std::string problem = ReloadCanvas(); !problem.empty()) {
+                return problem;
+            }
+        } else {
+            ClearSequenceData();
         }
         _framesIncomplete = false;
         _fseqLoadProblem.clear();
-    } else if (IsCanvasMode() && _framesIncomplete) {
-        // Nothing is saved to draw on, so not on what a stopped render left either.
-        if (!AbortRender()) {
-            return "The last render is still stopping. Try again in a moment.";
-        }
-        ClearSequenceData();
     }
     return std::string();
 }
@@ -662,7 +662,7 @@ void xLightsFrame::ShowLoadProblem(const std::string& problem)
 
 std::string xLightsFrame::FramesProblem() const
 {
-    if (!KeepSavedRender() && !(_framesIncomplete && _savedRenderIncomplete)) {
+    if (!_framesIncomplete) {
         return "";
     }
     return std::string("The sequence is not fully rendered") +

@@ -657,9 +657,20 @@ void FSEQFile::parseVariableHeaders(const std::vector<uint8_t>& header, int read
     }
 }
 void FSEQFile::finalize() {
-    if ((fflush(m_seqFile) != 0 || ferror(m_seqFile)) && !m_writeFailed.exchange(true)) {
+    // Without a file it is a memory buffer, or the file couldn't be created.
+    const bool failed = m_seqFile ? fflush(m_seqFile) != 0 || ferror(m_seqFile) : m_filename != "-memory-";
+    if (failed && !m_writeFailed.exchange(true)) {
         LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
     }
+}
+bool FSEQFile::close() {
+    if (m_seqFile) {
+        if (fclose(m_seqFile) != 0 && !m_writeFailed.exchange(true)) {
+            LogErr(VB_SEQUENCE, "Error closing %s, the drive may be full\n", m_filename.c_str());
+        }
+        m_seqFile = nullptr;
+    }
+    return !m_writeFailed;
 }
 
 static const int V1FSEQ_HEADER_SIZE = 28;
@@ -946,6 +957,9 @@ public:
     }
     void preload(uint64_t pos, uint64_t size) {
         m_file->preload(pos, size);
+    }
+    void noteWriteFailed() {
+        m_file->m_writeFailed = true;
     }
 
     virtual void prepareRead(uint32_t frame) {}
@@ -1625,6 +1639,7 @@ public:
             size_t zr = ZSTD_compressStream2(m_cctx, &output, &input, ZSTD_e_continue);
             if (ZSTD_isError(zr)) {
                 LogErr(VB_SEQUENCE, "zstd could not compress sequence block %d: %s\n", (int)m_curBlock, ZSTD_getErrorName(zr));
+                noteWriteFailed();
                 return;
             }
         }
@@ -1640,6 +1655,7 @@ public:
         while ((zr = ZSTD_compressStream2(m_cctx, &m_outBuffer, &input, ZSTD_e_end)) > 0) {
             if (ZSTD_isError(zr)) {
                 LogErr(VB_SEQUENCE, "zstd could not finish sequence block %d: %s\n", (int)m_curBlock, ZSTD_getErrorName(zr));
+                noteWriteFailed();
                 break;
             }
             write(m_outBuffer.dst, m_outBuffer.pos);
@@ -1721,6 +1737,7 @@ public:
         m_rawPool.put(std::move(b->raw));
         if (ZSTD_isError(r)) {
             LogErr(VB_SEQUENCE, "ZSTD block compression failed: %s\n", ZSTD_getErrorName(r));
+            noteWriteFailed();
             b->comp.len = 0;
         } else {
             b->comp.len = r;
@@ -2185,6 +2202,7 @@ public:
             int zr = deflate(m_stream, Z_NO_FLUSH);
             if (zr != Z_OK) {
                 LogErr(VB_SEQUENCE, "zlib could not compress sequence block %d: %d\n", (int)m_curBlock, zr);
+                noteWriteFailed();
                 break;
             }
         }
@@ -2237,6 +2255,7 @@ public:
             while ((zr = deflate(m_stream, Z_FINISH)) != Z_STREAM_END) {
                 if (zr != Z_OK) {
                     LogErr(VB_SEQUENCE, "zlib could not finish sequence block %d: %d\n", (int)m_curBlock, zr);
+                    noteWriteFailed();
                     break;
                 }
                 uint64_t sz = V2FSEQ_OUT_BUFFER_SIZE;
@@ -2261,6 +2280,7 @@ public:
             while ((zr = deflate(m_stream, Z_FINISH)) != Z_STREAM_END) {
                 if (zr != Z_OK) {
                     LogErr(VB_SEQUENCE, "zlib could not finish sequence block %d: %d\n", (int)m_curBlock, zr);
+                    noteWriteFailed();
                     break;
                 }
                 uint64_t sz = V2FSEQ_OUT_BUFFER_SIZE;

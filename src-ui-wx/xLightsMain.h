@@ -1355,8 +1355,9 @@ public:
     wxString _savedRenderFile;
     bool _savedRenderHasOldName = false;
     bool _savedRenderIncomplete = false; // it was written from incomplete frames, so it is not worth keeping
-    // A whole canvas mode render finished and is only in the frames: loading the saved one again loses it.
-    bool _canvasRenderUnsaved = false;
+    // A whole render finished and is only in the frames: starting from the saved one again,
+    // as canvas mode does, loses it.
+    bool _wholeRenderUnsaved = false;
     unsigned int _wholeRenders = 0; // started so far
     void NoteSavedRender();
     // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
@@ -1364,7 +1365,8 @@ public:
     // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
     // of its saved render. Returns what to add to the message when that can't be done.
     std::string CarryOverSavedRender();
-    // Sets _fseqProblem when it fails, which it also tells the user, and when the frames it wrote are incomplete.
+    // Sets _fseqProblem when nothing was written or the frames it wrote are incomplete. Shows a
+    // message only when the write itself failed.
     bool WriteSavedRender();
     // Waits for the edits that are being rendered: their frames are blank until they are done.
     bool WaitForRenderedEdits(int maxTimeMS);
@@ -1947,9 +1949,10 @@ private:
     // While set, ConversionError stores its first message here instead of showing it.
     std::string* _conversionErrorSink = nullptr;
     bool _conversionFailed = false;
+
+public:
     // The converters report through ConversionError. While one of these exists, the messages go to
     // `sink` (null shows them), and whether one failed is asked of that conversion alone.
-public:
     struct ConversionScope {
         xLightsFrame* frame;
         std::string* prevSink;
@@ -1967,7 +1970,6 @@ public:
     };
 
 private:
-
     // sequence
     void LoadEffectsFile();
     void CreateDefaultEffectsXml(pugi::xml_document& doc);
@@ -1996,8 +1998,9 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
-    // Why the sequence can't be rendered now: the disk is too full, or the saved render a canvas
-    // mode sequence draws on can't be loaded. Otherwise empty.
+    // Call right before a whole render. Why it can't start: the disk is too full, or the saved
+    // render a canvas mode sequence draws on can't be loaded. Otherwise empty, and a canvas mode
+    // sequence with incomplete frames has its render stopped and those frames loaded again or cleared.
     std::string RenderProblem();
     // Why the frames in memory can't be exported as they are; otherwise empty.
     std::string FramesProblem() const;

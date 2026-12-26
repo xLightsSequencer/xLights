@@ -4034,7 +4034,7 @@ class SequencerViewModel {
     private static let fseqSkippedMessage =
         "FSEQ not written — the render couldn't start. Render All and save again to write it."
     private static let fseqCanvasMessage =
-        "The sequence is saved, but its FSEQ was left as it was. This canvas mode sequence draws on the frames in it, which couldn't be loaded or no longer fit. Restore the file or the old length and open the sequence again, or delete the file to start from black."
+        "The sequence is saved, but its FSEQ was left as it was. This canvas mode sequence draws on the frames in it, which aren't loaded or no longer fit. Open the sequence again to load them. If that doesn't help, restore the file or the old length, or delete the file to start from black."
     private static let fseqWriteFailedMessage =
         "The sequence is saved, but its FSEQ couldn't be written. Check that the FSEQ folder is still available, then save again."
 

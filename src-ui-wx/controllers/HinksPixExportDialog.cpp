@@ -1996,21 +1996,16 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     };
 
     uint32_t frame = 0;
-    bool loggedBadFrame = false;
+    bool damaged = false;
 
     //mostly copied from Joe's pull request(#1441) in Jan 2019
     while (frame < ogNumber_of_Frames) {
         FSEQFile::FrameData* data = xf->getFrame(frame);
 
-        // a corrupt/truncated FSEQ returns no frame data; export that frame as off
-        if (data == nullptr) {
-            if (!loggedBadFrame) {
-                spdlog::warn("HinksPix HSEQ {}: could not read frame {} from {}; unreadable frames export as off.", shortHSEQName, frame, fseqFile);
-                loggedBadFrame = true;
-            }
+        // a corrupt/truncated FSEQ returns no frame data
+        if (data == nullptr || !data->readFrame(tmpBuf.data(), (uint32_t)tmpBuf.size())) {
+            damaged = true;
             std::fill(tmpBuf.begin(), tmpBuf.end(), 0);
-        } else {
-            data->readFrame(tmpBuf.data(), (uint32_t)tmpBuf.size()); // we have a read frame
         }
 
         int64_t dest = 0;
@@ -2035,6 +2030,17 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     }
 
     ef->finalize();
+
+    if (damaged || xf->readFailed()) {
+        errorMsg = fmt::format("Some frames of {} could not be read. Render the sequence again.", fseqFile);
+        spdlog::error("HinksPix HSEQ {}: {}", shortHSEQName, errorMsg);
+        return false;
+    }
+    if (!ef->close()) {
+        errorMsg = fmt::format("Unable to write {}. Check the free space on its drive.", shortHSEQName);
+        spdlog::error("HinksPix HSEQ: {}", errorMsg);
+        return false;
+    }
 
     spdlog::debug("HinksPix Completed HSEQ {}", shortHSEQName);
     return true;
