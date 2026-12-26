@@ -2903,7 +2903,7 @@ bool xLightsFrame::SaveSequence()
     if (_fseqNotSaved.empty()) {
         CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
     } else {
-        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (_fseqNotLoaded && IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
+        CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_fseqNotSaved) + (IsCanvasMode() ? "" : " Render All, then save again."), *wxRED);
     }
     EnableSequenceControls(true);
     if (xsqSaved) {
