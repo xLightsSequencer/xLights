@@ -241,6 +241,77 @@ EVT_PAINT(TimeDisplayControl::Paint)
 EVT_SYS_COLOUR_CHANGED(TimeDisplayControl::OnSysColourChanged)
 END_EVENT_TABLE()
 
+// The header above the timing rows, which folds them away except for the active track.
+class TimingFoldBar : public wxWindow
+{
+public:
+    TimingFoldBar(wxWindow* parent, std::function<void()> toggle)
+        : wxWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxFULL_REPAINT_ON_RESIZE), _toggle(std::move(toggle)) {
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        SetName("TimingFoldBar");
+        SetMinSize(wxSize(-1, GetCharHeight() + FromDIP(6)));
+        Bind(wxEVT_PAINT, &TimingFoldBar::OnPaint, this);
+        Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent&) { _toggle(); });
+        Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent&) { _toggle(); });
+        Bind(wxEVT_ENTER_WINDOW, [this](wxMouseEvent&) { _hover = true; Refresh(); });
+        Bind(wxEVT_LEAVE_WINDOW, [this](wxMouseEvent&) { _hover = false; Refresh(); });
+        Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& e) { Refresh(); e.Skip(); });
+        Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& e) { SetMinSize(wxSize(-1, GetCharHeight() + FromDIP(6))); e.Skip(); });
+    }
+    bool AcceptsFocus() const override { return false; }
+
+    void Set(int tracks, bool folded) {
+        if (tracks == _tracks && folded == _folded) return;
+        _tracks = tracks;
+        _folded = folded;
+        SetLabel(wxString::Format(_("Timing tracks (%d)"), tracks)); // also read aloud by screen readers
+        SetToolTip(folded ? _("Unfold the timing tracks") : _("Fold the timing tracks, so that only the active one stays"));
+        Refresh();
+    }
+
+private:
+    void OnPaint(wxPaintEvent&) {
+        wxAutoBufferedPaintDC dc(this);
+        const wxSize size = GetClientSize();
+        auto* colors = ColorManager::instance();
+        const xlColor header = colors->GetColor(ColorManager::COLOR_ROW_HEADER);
+        xlColor label = colors->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
+        if (!label.HasSufficientContrast(header)) {
+            label = xlBLACK.HasSufficientContrast(header) ? xlBLACK : xlWHITE;
+        }
+        const wxColour text = xlColorToWxColour(label);
+        wxColour back = xlColorToWxColour(header);
+        if (_hover) {
+            back = back.ChangeLightness(back.GetLuminance() < 0.5 ? 115 : 92);
+        }
+        dc.SetBackground(back);
+        dc.Clear();
+
+        const int mid = size.y / 2;
+        const int left = FromDIP(5);
+        const int half = FromDIP(4);
+        const int depth = FromDIP(5);
+        dc.SetPen(text);
+        dc.SetBrush(text);
+        if (_folded) {
+            const wxPoint points[] = { { left + 1, mid - half }, { left + 1 + depth, mid }, { left + 1, mid + half } };
+            dc.DrawPolygon(3, points);
+        } else {
+            const wxPoint points[] = { { left, mid - depth / 2 }, { left + 2 * half, mid - depth / 2 }, { left + half, mid - depth / 2 + depth } };
+            dc.DrawPolygon(3, points);
+        }
+        dc.SetFont(GetFont());
+        dc.SetTextForeground(text);
+        const int x = left + 2 * half + FromDIP(5);
+        dc.DrawText(wxControl::Ellipsize(GetLabel(), dc, wxELLIPSIZE_END, std::max(0, size.x - x)), x, (size.y - dc.GetCharHeight()) / 2);
+    }
+
+    std::function<void()> _toggle;
+    int _tracks = -1;
+    bool _folded = false;
+    bool _hover = false;
+};
+
 MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id, const wxPoint& pos, const wxSize& size)
 {
     
@@ -353,6 +424,23 @@ MainSequencer::MainSequencer(wxWindow* parent, bool smallWaveform, wxWindowID id
     FlexGridSizer2->Add(timeDisplay, 1, wxALL |wxEXPAND, 0);
     FlexGridSizer2->AddGrowableRow(4);
 
+    _timingFoldBar = new TimingFoldBar(this, [this] { SetTimingRowsFolded(!mSequenceElements->GetTimingRowsFolded()); });
+    FlexGridSizer2->Add(_timingFoldBar, 1, wxEXPAND, 0);
+
+    // The timing rows scroll on their own, so each part gets a scroll bar beside it
+    _timingScrollBar = new wxScrollBar(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSB_VERTICAL | wxALWAYS_SHOW_SB, wxDefaultValidator, "TimingScrollBar");
+    _timingScrollBar->SetMinSize(wxSize(-1, 0));
+    _timingScrollBar->Hide();
+    for (const auto& type : { wxEVT_SCROLL_TOP, wxEVT_SCROLL_BOTTOM, wxEVT_SCROLL_LINEUP, wxEVT_SCROLL_LINEDOWN, wxEVT_SCROLL_PAGEUP,
+                              wxEVT_SCROLL_PAGEDOWN, wxEVT_SCROLL_THUMBTRACK, wxEVT_SCROLL_CHANGED }) {
+        _timingScrollBar->Bind(type, &MainSequencer::OnTimingScrollBar, this);
+    }
+    _verticalScrollBars = new wxBoxSizer(wxVERTICAL);
+    FlexGridSizer1->Detach(ScrollBarEffectsVertical);
+    _verticalScrollBars->Add(_timingScrollBar, 0, wxEXPAND | wxRESERVE_SPACE_EVEN_IF_HIDDEN);
+    _verticalScrollBars->Add(ScrollBarEffectsVertical, 1, wxEXPAND);
+    FlexGridSizer1->Insert(5, _verticalScrollBars, 1, wxEXPAND);
+
     FlexGridSizer2->Fit(this);
     FlexGridSizer2->SetSizeHints(this);
 
@@ -413,6 +501,53 @@ MainSequencer::~MainSequencer()
 void MainSequencer::SetSequenceElements(SequenceElements* elements)
 {
     mSequenceElements = elements;
+    if (mSequenceElements != nullptr) {
+        auto* config = GetXLightsConfig();
+        mSequenceElements->SetTimingRowsChanged([this](const SequenceElements::TimingRowsChange& change) {
+            PanelEffectGrid->TimingRowsChanged(change);
+            PanelRowHeadings->TimingRowsChanged(change);
+        });
+        mSequenceElements->SetTimingRowsDisplayed(std::max<int>(SequenceElements::AUTO_TIMING_ROWS, config->ReadLong("xLightsTimingRows", SequenceElements::AUTO_TIMING_ROWS)));
+        mSequenceElements->SetTimingRowsFolded(config->ReadBool("xLightsTimingRowsFolded", false));
+    }
+}
+
+void MainSequencer::SetTimingRowsDisplayed(int rows)
+{
+    mSequenceElements->SetTimingRowsDisplayed(rows);
+    UpdateEffectGridVerticalScrollBar();
+}
+
+void MainSequencer::SetTimingRowsFolded(bool folded)
+{
+    // Not under the mouse during a drag in the grid
+    if (PanelEffectGrid->HasCapture()) return;
+    mSequenceElements->SetTimingRowsFolded(folded);
+    GetXLightsConfig()->Write("xLightsTimingRowsFolded", folded);
+    UpdateEffectGridVerticalScrollBar();
+}
+
+void MainSequencer::ScrollTimingRows(int by)
+{
+    if (PanelEffectGrid->HasCapture()) return;
+    mSequenceElements->SetFirstVisibleTimingRow(mSequenceElements->GetFirstVisibleTimingRow() + by);
+    UpdateEffectGridVerticalScrollBar();
+}
+
+void MainSequencer::RefreshTimingFoldBar()
+{
+    _timingFoldBar->Refresh();
+}
+
+void MainSequencer::ShowTimingTrack(const Element* element, int layer)
+{
+    mSequenceElements->ShowTimingTrack(element, layer);
+    UpdateEffectGridVerticalScrollBar();
+}
+
+void MainSequencer::OnTimingScrollBar(wxScrollEvent&)
+{
+    ScrollTimingRows(_timingScrollBar->GetThumbPosition() - mSequenceElements->GetFirstVisibleTimingRow());
 }
 
 void MainSequencer::SetShowAlternateTimingMark(bool b) {
@@ -423,10 +558,28 @@ void MainSequencer::UpdateEffectGridVerticalScrollBar()
 {
     int position = mSequenceElements->GetFirstVisibleModelRow();
     int range = mSequenceElements->GetTotalNumberOfModelRows();
-    int pageSize = mSequenceElements->GetMaxModelsDisplayed();
-    int thumbSize = mSequenceElements->GetMaxModelsDisplayed();
+    int pageSize = std::max(1, mSequenceElements->GetMaxModelsDisplayed());
+    int thumbSize = pageSize;
     ScrollBarEffectsVertical->SetScrollbar(position,thumbSize,range,pageSize);
     ScrollBarEffectsVertical->Refresh();
+
+    const int timingRows = mSequenceElements->GetNumberOfTimingRows();
+    const int allTimingRows = mSequenceElements->GetTotalNumberOfTimingRows();
+    const bool scrolls = !mSequenceElements->GetTimingRowsFolded() && timingRows < allTimingRows;
+    const int height = timingRows * DEFAULT_ROW_HEADING_HEIGHT;
+    if (height != _timingScrollBar->GetMinSize().GetHeight() || scrolls != _timingScrollBar->IsShown()) {
+        _timingScrollBar->SetMinSize(wxSize(-1, height));
+        _timingScrollBar->Show(scrolls);
+        _verticalScrollBars->Layout();
+    }
+    if (scrolls) {
+        _timingScrollBar->SetScrollbar(mSequenceElements->GetFirstVisibleTimingRow(), timingRows, allTimingRows, timingRows);
+    }
+    int tracks = 0;
+    for (int i = 0; i < allTimingRows; ++i) {
+        if (mSequenceElements->GetAllRowInformation(i)->layerIndex == 0) ++tracks;
+    }
+    _timingFoldBar->Set(tracks, mSequenceElements->GetTimingRowsFolded());
     PanelEffectGrid->Draw();
     PanelRowHeadings->Refresh();
 }
@@ -557,6 +710,16 @@ void MainSequencer::mouseWheelMoved(wxMouseEvent& event)
             }
         }
         
+        // Over the timing rows it scrolls those, if they do not all fit
+        auto* source = wxDynamicCast(event.GetEventObject(), wxWindow);
+        const int y = PanelEffectGrid->ScreenToClient(source != nullptr ? source->ClientToScreen(event.GetPosition()) : wxGetMousePosition()).y;
+        if (_timingScrollBar->IsShown() && y >= 0 && y < mSequenceElements->GetNumberOfTimingRows() * DEFAULT_ROW_HEADING_HEIGHT) {
+            if (positionAdj && i != 0) {
+                ScrollTimingRows(i < 0 ? positionAdj : -positionAdj);
+            }
+            return;
+        }
+
         if (positionAdj) {
             if (i < 0) {
                 if (position < ScrollBarEffectsVertical->GetRange()-1) {
@@ -1471,7 +1634,10 @@ bool MainSequencer::GetSelectedEffectsData(wxString& copy_data, bool includeElem
     int column_start_time = -1000;
     int number_of_timings = 0;
     int number_of_effects = 0;
-    int number_of_timing_rows = mSequenceElements->GetNumberOfTimingRows();
+    // The rows are numbered as if every timing row was shown, so that the data does not
+    // depend on how the timing rows were scrolled or folded when it was copied.
+    int number_of_timing_rows = mSequenceElements->GetTotalNumberOfTimingRows();
+    const int timing_rows_not_shown = number_of_timing_rows - mSequenceElements->GetNumberOfTimingRows();
     int first_timing_row = -1;
     int last_timing_row = 0;
     wxString effect_data;
@@ -1483,18 +1649,18 @@ bool MainSequencer::GetSelectedEffectsData(wxString& copy_data, bool includeElem
         }
     }
 
-    for(int i=0;i<mSequenceElements->GetRowInformationSize();i++)
+    for(int i=0;i<mSequenceElements->GetAllRowInformationSize();i++)
     {
         int row_number;
         if( i < number_of_timing_rows )
         {
-            row_number = mSequenceElements->GetRowInformation(i)->Index;
+            row_number = i;
         }
         else
         {
-            row_number = mSequenceElements->GetRowInformation(i)->Index-mSequenceElements->GetFirstVisibleModelRow();
+            row_number = i-mSequenceElements->GetFirstVisibleModelRow();
         }
-        EffectLayer* el = mSequenceElements->GetEffectLayer(i);
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
         for (int x = 0; x < el->GetEffectCount(); x++) {
             Effect *ef = el->GetEffect(x);
             if( ef == nullptr ) break;
@@ -1521,7 +1687,7 @@ bool MainSequencer::GetSelectedEffectsData(wxString& copy_data, bool includeElem
                     ++number_of_effects;
                     wxString element_suffix;
                     if (includeElementInfo) {
-                        auto* ri = mSequenceElements->GetRowInformation(i);
+                        auto* ri = mSequenceElements->GetAllRowInformation(i);
                         auto* se = ri ? dynamic_cast<SubModelElement*>(ri->element) : nullptr;
                         if (se != nullptr) {
                             element_suffix = wxString("\tSUBMODEL:") + se->GetName();
@@ -1539,7 +1705,7 @@ bool MainSequencer::GetSelectedEffectsData(wxString& copy_data, bool includeElem
                             column_start_time = tel->GetEffect(start_column)->GetStartTimeMS();
                         }
                     }
-                    Row_Information_Struct* ri = mSequenceElements->GetRowInformation(i);
+                    Row_Information_Struct* ri = mSequenceElements->GetAllRowInformation(i);
                     int layerIndex = ri ? ri->layerIndex : 0;
                     wxString layer_suffix = wxString::Format("\tLAYER:%d", layerIndex);
                     if( column_start_time != -1000 )  // add paste by cell info
@@ -1602,7 +1768,7 @@ bool MainSequencer::GetSelectedEffectsData(wxString& copy_data, bool includeElem
     if (forPreset) {
         int selStart = PanelEffectGrid->GetStartRow();
         if (selStart >= 0 && selStart >= mSequenceElements->GetNumberOfTimingRows()) {
-            int relAnchor = selStart - mSequenceElements->GetFirstVisibleModelRow();
+            int relAnchor = selStart + timing_rows_not_shown - mSequenceElements->GetFirstVisibleModelRow();
             if (relAnchor >= 0)
                 anchorToken = wxString::Format("\tANCHOR_ROW:%d", relAnchor);
         }
@@ -2297,16 +2463,16 @@ void MainSequencer::SetEffectDuration(const std::string& effectType, const uint3
 
 void MainSequencer::TagAllSelectedEffects()
 {
-    for(int row=0;row<mSequenceElements->GetRowInformationSize();row++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(row);
+    for (int row = 0; row < mSequenceElements->GetAllRowInformationSize(); row++) {
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(row);
         el->TagAllSelectedEffects();
     }
 }
 
 void MainSequencer::UnTagAllEffects()
 {
-    for (int i = 0; i < mSequenceElements->GetRowInformationSize(); i++) {
-        EffectLayer* el = mSequenceElements->GetEffectLayer(i);
+    for (int i = 0; i < mSequenceElements->GetAllRowInformationSize(); i++) {
+        EffectLayer* el = mSequenceElements->GetAllRowsEffectLayer(i);
         if (el != nullptr) {
             el->UnTagAllEffects();
         }

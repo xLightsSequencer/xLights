@@ -182,6 +182,149 @@ TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][ro
     CHECK(f.se.GetFirstVisibleModelRow() == 0);
 }
 
+TEST_CASE("Timing rows scroll on their own when there are more than fit", "[seq2][rows]") {
+    RowFixture f;
+    // T1 and T2 (collapsed) take two rows, so T1 to T12 take 12
+    for (int i = 3; i <= 12; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+    }
+    f.mat->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    const int models = 6;
+    auto shown = [&] {
+        std::string s;
+        for (int i = 0; i < f.se.GetNumberOfTimingRows(); ++i) s += f.se.GetRowInformation(i)->element->GetName() + " ";
+        return s;
+    };
+    // whatever is shown, the rows are numbered without a gap and the models follow
+    auto check = [&] {
+        CHECK(f.se.GetTotalNumberOfModelRows() == models);
+        CHECK(f.se.GetTotalNumberOfTimingRows() == 12);
+        CHECK(f.se.GetAllRowInformationSize() == 12 + models);
+        for (int i = 0; i < f.se.GetRowInformationSize(); ++i) CHECK(f.se.GetRowInformation(i)->Index == i);
+        CHECK(f.se.GetRowInformation(f.se.GetNumberOfTimingRows())->element == f.mat);
+        CHECK(f.se.GetAllRowInformation(12)->element == f.mat);
+        CHECK(f.se.GetAllRowInformation(11)->element->GetName() == "T12");
+        CHECK(f.se.GetAllRowInformation(12 + models) == nullptr);
+    };
+
+    // By default they are all pinned, and with room for 9 rows no model is in sight
+    f.se.SetMaxRowsDisplayed(9);
+    f.se.SetFirstVisibleModelRow(0);
+    CHECK(f.se.GetNumberOfTimingRows() == 12);
+    CHECK(f.se.GetMaxModelsDisplayed() < 0);
+    check();
+
+    f.se.SetTimingRowsDisplayed(SequenceElements::AUTO_TIMING_ROWS);
+    CHECK(shown() == "T1 T2 T3 ");
+    CHECK(f.se.GetMaxModelsDisplayed() == 6);
+    CHECK(f.se.GetVisibleRowInformation(3)->element == f.mat);
+    check();
+
+    // T1 is active: it stays when the others scroll
+    CHECK(f.se.SetFirstVisibleTimingRow(4) == 4);
+    CHECK(shown() == "T1 T6 T7 ");
+    CHECK(f.se.GetSelectedTimingRow() == 0);
+    CHECK(f.se.GetVisibleEffectLayer(f.se.GetSelectedTimingRow()) == f.t1->GetEffectLayer(0));
+    CHECK(f.se.SetFirstVisibleTimingRow(100) == 5);
+    CHECK(shown() == "T1 T11 T12 ");
+    check();
+
+    // A track further down stays at the other edge
+    f.t1->SetActive(false);
+    f.se.GetTimingElement("T8")->SetActive(true);
+    f.se.PopulateRowInformation();
+    CHECK(shown() == "T8 T11 T12 ");
+    f.se.SetFirstVisibleTimingRow(-3);
+    CHECK(shown() == "T1 T2 T8 ");
+    CHECK(f.se.GetSelectedTimingRow() == 2);
+    f.se.SetFirstVisibleTimingRow(6);
+    CHECK(shown() == "T7 T8 T9 ");
+    CHECK(f.se.GetSelectedTimingRow() == 1);
+    check();
+
+    // No active track, no row kept
+    f.se.GetTimingElement("T8")->SetActive(false);
+    f.se.PopulateRowInformation();
+    f.se.SetFirstVisibleTimingRow(0);
+    CHECK(shown() == "T1 T2 T3 ");
+    CHECK(f.se.GetSelectedTimingRow() == -1);
+
+    // The number asked for, with room left for models, which stay where they were
+    f.se.SetTimingRowsDisplayed(5);
+    CHECK(f.se.GetNumberOfTimingRows() == 5);
+    f.se.SetFirstVisibleModelRow(1);
+    CHECK(f.se.GetFirstVisibleModelRow() == 1);
+    f.se.SetTimingRowsDisplayed(50);
+    CHECK(f.se.GetNumberOfTimingRows() == 6);
+    CHECK(f.se.GetFirstVisibleModelRow() == 1);
+    check();
+    f.se.SetMaxRowsDisplayed(2);
+    CHECK(f.se.GetNumberOfTimingRows() == 1);
+    check();
+
+    // One row would only ever show the active track
+    f.se.SetMaxRowsDisplayed(9);
+    f.se.SetTimingRowsDisplayed(1);
+    CHECK(f.se.GetNumberOfTimingRows() == 2);
+    check();
+
+    // They all fit in a third
+    f.se.SetTimingRowsDisplayed(SequenceElements::AUTO_TIMING_ROWS);
+    f.se.SetMaxRowsDisplayed(40);
+    CHECK(f.se.GetNumberOfTimingRows() == 12);
+    CHECK(f.se.SetFirstVisibleTimingRow(3) == 0);
+    check();
+}
+
+TEST_CASE("Folded timing rows leave the active track", "[seq2][rows]") {
+    RowFixture f;
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(20);
+    f.se.SetFirstVisibleModelRow(0);
+    f.se.SetTimingRowsFolded(true);
+    CHECK(f.se.GetNumberOfTimingRows() == 1);
+    CHECK(f.se.GetRowInformation(0)->element == f.t1);
+    CHECK(f.se.GetSelectedTimingRow() == 0);
+    CHECK(f.se.GetTotalNumberOfTimingRows() == 2);
+    CHECK(f.se.SetFirstVisibleTimingRow(1) == 0);
+
+    // with all of its layers
+    f.t1->SetActive(false);
+    f.t2->SetActive(true);
+    f.t2->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    CHECK(f.se.GetNumberOfTimingRows() == f.t2->GetEffectLayerCount());
+    CHECK(f.se.GetRowInformation(0)->element == f.t2);
+
+    // Switched off it stays, as there is always one track to see
+    f.t2->SetActive(false);
+    f.se.PopulateRowInformation();
+    CHECK(f.se.GetNumberOfTimingRows() == f.t2->GetEffectLayerCount());
+    CHECK(f.se.GetRowInformation(0)->element == f.t2);
+    CHECK(f.se.GetSelectedTimingRow() == -1);
+
+    f.se.SetTimingRowsFolded(false);
+    CHECK(f.se.GetNumberOfTimingRows() == f.se.GetTotalNumberOfTimingRows());
+}
+
+TEST_CASE("Selecting and unselecting everything reaches timing rows that are not shown", "[seq2][rows]") {
+    RowFixture f;
+    Effect* hidden = Add(f.t2->GetEffectLayer(0), "", 0, 100);
+    Effect* onModel = Add(f.mat->GetEffectLayer(0), "On", 0, 100);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(20);
+    f.se.SetTimingRowsFolded(true);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 1);
+    f.se.SelectAllEffects();
+    CHECK(hidden->GetSelected() != EFFECT_NOT_SELECTED);
+    CHECK(onModel->GetSelected() != EFFECT_NOT_SELECTED);
+    f.se.UnSelectAllEffects();
+    CHECK(hidden->GetSelected() == EFFECT_NOT_SELECTED);
+    CHECK(onModel->GetSelected() == EFFECT_NOT_SELECTED);
+}
+
 TEST_CASE("Selecting effects by visible rows and timing marks", "[seq2][rows]") {
     RowFixture f;
     Add(f.t1->GetEffectLayer(0), "", 0, 100);
@@ -203,7 +346,9 @@ TEST_CASE("Selecting effects by visible rows and timing marks", "[seq2][rows]") 
     CHECK(f.se.SelectVisibleEffectsInRowAndTimeRange(2, 99, 0, 1000) == 3);
     CHECK(f.se.SelectVisibleEffectsInRowAndTimeRange(99, 100, 0, 1000) == 0);
 
-    f.se.SetSelectedTimingRow(-1);
+    f.t1->SetActive(false);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetSelectedTimingRow() == -1);
     CHECK(f.se.GetNumberOfActiveTimingEffects() == 0);
     CHECK(f.se.SelectEffectsInRowAndColumnRange(2, -1, 0, 1) == 0);
 }
@@ -240,4 +385,176 @@ TEST_CASE("AddMissingModelsToSequence adds the parent of a submodel", "[seq2][ro
     CHECK(se.GetElementCount() == 1);
     se.AddMissingModelsToSequence("");
     CHECK(se.GetElementCount() == 1);
+}
+
+TEST_CASE("Stored row numbers follow when the shown timing rows change", "[seq2][rows]") {
+    RowFixture f;
+    // T1 to T8, one row each
+    for (int i = 3; i <= 8; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+    }
+    f.mat->ShowStrands(true);
+    f.t1->SetActive(false);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(9);
+    f.se.SetTimingRowsDisplayed(4);
+    f.se.SetFirstVisibleModelRow(1);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 4);
+
+    // every row number must keep meaning the same row
+    auto name = [&](int row) { return f.se.GetRowInformation(row)->element->GetFullName() + "/" + std::to_string(f.se.GetRowInformation(row)->layerIndex) + "/" + std::to_string(f.se.GetRowInformation(row)->strandIndex); };
+    std::vector<std::string> before;
+    std::vector<int> visible; // index in the row information of each visible row
+    int calls = 0;
+    auto remember = [&] {
+        before.clear();
+        visible.clear();
+        for (int i = 0; i < f.se.GetRowInformationSize(); ++i) before.push_back(name(i));
+        for (size_t i = 0; i < f.se.GetVisibleRowInformationSize(); ++i) visible.push_back(f.se.GetVisibleRowInformation(i)->Index);
+    };
+    f.se.SetTimingRowsChanged([&](const SequenceElements::TimingRowsChange& change) {
+        ++calls;
+        CHECK(change.Row(-1) == -1);
+        CHECK(change.VisibleRow(-1) == -1);
+        for (int i = 0; i < (int)before.size(); ++i) {
+            const int row = change.Row(i);
+            if (row >= 0) {
+                CHECK(name(row) == before[i]);
+            } else {
+                // only what is not shown any more
+                for (int k = 0; k < f.se.GetRowInformationSize(); ++k) CHECK(name(k) != before[i]);
+            }
+        }
+        for (int i = 0; i < (int)visible.size(); ++i) {
+            const int row = change.VisibleRow(i);
+            if (row >= 0 && row < (int)f.se.GetVisibleRowInformationSize()) {
+                CHECK(name(f.se.GetVisibleRowInformation(row)->Index) == before[visible[i]]);
+            } else {
+                for (size_t k = 0; k < f.se.GetVisibleRowInformationSize(); ++k) CHECK(name(f.se.GetVisibleRowInformation(k)->Index) != before[visible[i]]);
+            }
+        }
+    });
+    remember();
+    f.se.SetFirstVisibleTimingRow(2);
+    CHECK(calls == 1);
+    remember();
+    f.se.SetFirstVisibleTimingRow(2);
+    f.se.PopulateRowInformation();
+    CHECK(calls == 1);
+    f.se.SetTimingRowsDisplayed(2);
+    CHECK(calls == 2);
+    remember();
+    f.se.SetTimingRowsFolded(true);
+    CHECK(calls == 3);
+    remember();
+    f.se.SetTimingRowsFolded(false);
+    remember();
+    f.se.SetTimingRowsDisplayed(SequenceElements::AUTO_TIMING_ROWS);
+    remember();
+    f.se.SetMaxRowsDisplayed(30);
+    CHECK(f.se.GetNumberOfTimingRows() == 8);
+    CHECK(calls > 4);
+}
+
+TEST_CASE("A timing track can be scrolled into view", "[seq2][rows]") {
+    RowFixture f;
+    std::vector<Element*> tracks;
+    for (int i = 3; i <= 10; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+        tracks.push_back(t);
+    }
+    f.t1->SetActive(false);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(3);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 3);
+
+    f.se.ShowTimingTrack(tracks[0]); // T3 is in view already
+    CHECK(f.se.GetFirstVisibleTimingRow() == 0);
+    f.se.ShowTimingTrack(tracks[2]);
+    CHECK(f.se.GetFirstVisibleTimingRow() == 2);
+    CHECK(f.se.GetFullTimingRow(2) == 4);
+    f.se.ShowTimingTrack(f.t1);
+    CHECK(f.se.GetFirstVisibleTimingRow() == 0);
+    f.se.ShowTimingTrack(f.mat);
+    CHECK(f.se.GetFirstVisibleTimingRow() == 0);
+    CHECK(f.se.GetFullTimingRow(3) == -1);
+    CHECK(f.se.GetFullTimingRow(-1) == -1);
+
+    // more rows than fit: from its first one
+    while (tracks[4]->GetEffectLayerCount() < 5) tracks[4]->AddEffectLayer();
+    tracks[4]->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    f.se.ShowTimingTrack(tracks[4]);
+    CHECK(f.se.GetRowInformation(0)->element == tracks[4]);
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 0);
+    f.se.ShowTimingTrack(tracks[4], 4); // or that layer
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 2);
+    f.se.ShowTimingTrack(tracks[4], 3); // in view already
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 2);
+    f.se.ShowTimingTrack(tracks[4], 1);
+    CHECK(f.se.GetRowInformation(0)->layerIndex == 1);
+
+    // an active track kept at the edge still knows its place
+    tracks[7]->SetCollapsed(true);
+    dynamic_cast<TimingElement*>(tracks[7])->SetActive(true);
+    f.se.PopulateRowInformation();
+    f.se.SetFirstVisibleTimingRow(0);
+    CHECK(f.se.GetRowInformation(2)->element == tracks[7]);
+    CHECK(f.se.GetFullTimingRow(2) == f.se.GetTotalNumberOfTimingRows() - 1);
+}
+
+TEST_CASE("A timing track is not scrolled behind the active one", "[seq2][rows]") {
+    RowFixture f;
+    std::vector<Element*> tracks = { f.t1, f.t2 };
+    for (int i = 3; i <= 12; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+        tracks.push_back(t);
+    }
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(3);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 3);
+    auto shown = [&] {
+        std::string s;
+        for (int i = 0; i < f.se.GetNumberOfTimingRows(); ++i) s += f.se.GetRowInformation(i)->element->GetName() + ":" + std::to_string(f.se.GetRowInformation(i)->layerIndex) + " ";
+        return s;
+    };
+
+    SECTION("above it") {
+        f.se.SetFirstVisibleTimingRow(9);
+        f.se.ShowTimingTrack(tracks[4]);
+        CHECK(shown() == "T1:0 T5:0 T6:0 ");
+        f.se.ShowTimingTrack(tracks[5]); // in view already
+        CHECK(shown() == "T1:0 T5:0 T6:0 ");
+        while (tracks[7]->GetEffectLayerCount() < 3) tracks[7]->AddEffectLayer();
+        tracks[7]->SetCollapsed(false);
+        f.se.PopulateRowInformation();
+        f.se.ShowTimingTrack(tracks[7]);
+        CHECK(shown() == "T1:0 T8:0 T8:1 ");
+    }
+    SECTION("below it") {
+        f.t1->SetActive(false);
+        dynamic_cast<TimingElement*>(tracks[11])->SetActive(true);
+        f.se.PopulateRowInformation();
+        f.se.SetFirstVisibleTimingRow(0);
+        REQUIRE(shown() == "T1:0 T2:0 T12:0 ");
+        f.se.ShowTimingTrack(tracks[2]);
+        CHECK(shown() == "T2:0 T3:0 T12:0 ");
+    }
+}
+
+TEST_CASE("A folded timing track shows all of its layers", "[seq2][rows]") {
+    RowFixture f;
+    while (f.t1->GetEffectLayerCount() < 3) f.t1->AddEffectLayer();
+    f.t1->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(2);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 2);
+    f.se.SetTimingRowsFolded(true);
+    CHECK(f.se.GetNumberOfTimingRows() == 3);
 }

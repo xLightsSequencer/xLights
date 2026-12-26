@@ -32,6 +32,7 @@ wxDECLARE_EVENT(EVT_SEQUENCE_CHANGED, wxCommandEvent);
 wxDECLARE_EVENT(EVT_SCROLL_RIGHT, wxCommandEvent);
 
 class TimeDisplayControl;
+class TimingFoldBar;
 
 class MainSequencer: public wxPanel
 {
@@ -43,6 +44,13 @@ class MainSequencer: public wxPanel
 		virtual ~MainSequencer();
 		void SetSequenceElements(SequenceElements* elements);
         void UpdateEffectGridVerticalScrollBar();
+        // The timing rows: how many are shown (see SequenceElements::SetTimingRowsDisplayed),
+        // and whether they are folded away except for the active track.
+        void SetTimingRowsDisplayed(int rows);
+        void SetTimingRowsFolded(bool folded);
+        void ScrollTimingRows(int by);
+        void ShowTimingTrack(const Element* element, int layer = 0);
+        void RefreshTimingFoldBar();
         bool UpdateTimeDisplay(int time_ms, const std::vector<float> &fps, bool render = true);
         void UpdateSelectedDisplay(int selected);
         bool GetSelectedEffectsData(wxString& copy_data, bool includeElementInfo = false, bool forPreset = false, bool relativeMode = false);
@@ -173,6 +181,10 @@ class MainSequencer: public wxPanel
         wxWindow *mParent;
         SequenceElements* mSequenceElements;
         wxSearchCtrl* _seqFilterCtrl = nullptr;
+        wxScrollBar* _timingScrollBar = nullptr; // beside the timing rows, above ScrollBarEffectsVertical
+        wxSizer* _verticalScrollBars = nullptr;
+        TimingFoldBar* _timingFoldBar = nullptr;
+        void OnTimingScrollBar(wxScrollEvent& event);
 
         void ShowSeqFilterPanel(bool show);
         void CloseSeqFilterPanel(const std::string& scrollToModel);

@@ -45,6 +45,11 @@ public:
     void SetShowGroupEffectIndicator(bool b) { groupEffectIndicator = b; }
 
     static int rowHeadingSize;
+    // The line between the timing rows and the models, drawn here and in the grid
+    static xlColor TimingDividerColor() { return { 128, 128, 128 }; }
+
+    // Keeps the row number of the selected heading valid
+    void TimingRowsChanged(const SequenceElements::TimingRowsChange& change);
     
 protected:
 private:
@@ -55,11 +60,17 @@ private:
     void mouseEnter(wxMouseEvent& event);
     void mouseLeave(wxMouseEvent& event);
     void mouseMove(wxMouseEvent& event);
+    void mouseWheelMoved(wxMouseEvent& event);
+    void OnLostMouseCapture(wxMouseCaptureLostEvent& event);
     void ProcessTooltip(wxMouseEvent& event);
     void rightClick(wxMouseEvent& event);
     void leftDoubleClick(wxMouseEvent &event);
     void OnScrollTimer(wxTimerEvent& event);
     void ComputeRowDragTarget(int cursorY);
+    bool IsDraggingTimingRow() const;
+    bool CanMoveTimingDivider() const;
+    bool IsOnTimingDivider(int y) const;
+    void EndDividerDrag();
     void OnLayerPopup(wxCommandEvent& event);
     std::vector<std::string> ParseTags(const wxString& tagString);
     void DrawHeading(wxPaintDC* dc, pugi::xml_node model, int width, int row);
@@ -94,6 +105,10 @@ private:
     int _rowDragSourceIdx = -1;
     int _rowDragTargetBefore = -1;
     int _rowDragIndicatorY = -1;
+    bool _dividerDragging = false;
+    int _dividerStartY = 0;
+    int _dividerStartRows = 0;    // shown
+    int _dividerStartSetting = 0; // see GetTimingRowsDisplayed
     wxPoint _rowDragStart;
     int _lastDragY = 0;
     int _scrollDir = 0;
@@ -163,6 +178,7 @@ private:
     static const long ID_ROW_MNU_REMOVE_TIMING_WORDS_PHONEMES;
     static const long ID_ROW_MNU_SHOWALLTIMING;
     static const long ID_ROW_MNU_HIDEALLTIMING;
+    static const long ID_ROW_MNU_FOLDTIMING;
     static const long ID_ROW_MNU_GENERATE_SUBDIVIDED_TRACKS;
     static const long ID_ROW_MNU_GENERATE_FROM_ONSETS;
     static const long ID_ROW_MNU_GENERATE_FROM_TEMPO;

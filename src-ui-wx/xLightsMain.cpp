@@ -4681,6 +4681,7 @@ void xLightsFrame::RefreshUIColors()
     color_mgr.RefreshColors();
     mainSequencer->PanelEffectGrid->ForceRefresh();
     mainSequencer->PanelRowHeadings->Refresh();
+    mainSequencer->RefreshTimingFoldBar();
     mainSequencer->PanelTimeLine->Refresh();
     mainSequencer->PanelWaveForm->Refresh();
 }
