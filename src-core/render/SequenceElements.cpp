@@ -12,6 +12,7 @@
 #include <limits>
 
 #include <algorithm>
+#include <tuple>
 #include <spdlog/fmt/fmt.h>
 
 #include "SequenceElements.h"
@@ -228,6 +229,11 @@ EffectLayer* SequenceElements::GetEffectLayer(int row) {
 EffectLayer* SequenceElements::GetVisibleEffectLayer(int row) {
     if (row == -1) return nullptr;
     return GetEffectLayer(GetVisibleRowInformation(row));
+}
+
+EffectLayer* SequenceElements::GetAllRowsEffectLayer(int row) {
+    if (row == -1) return nullptr;
+    return GetEffectLayer(GetAllRowInformation(row));
 }
 
 static Element* CreateElement(SequenceElements *se, const std::string &name, const std::string &type,
@@ -1464,11 +1470,6 @@ int SequenceElements::GetMinPeriod()
     return (int)((double)1000.0/(double)mFrequency);
 }
 
-void SequenceElements::SetSelectedTimingRow(int row)
-{
-    mSelectedTimingRow = row;
-}
-
 int SequenceElements::GetSelectedTimingRow()
 {
     return mSelectedTimingRow;
@@ -1638,7 +1639,7 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
 }
 
 void SequenceElements::addTimingElement(TimingElement* elem, std::vector<Row_Information_Struct>& mRowInformation,
-    int& rowIndex, int& selectedTimingRow, int& timingRowCount, int& timingColorIndex)
+    int& rowIndex, int& timingColorIndex)
 {
     if (elem->GetEffectLayerCount() > 1) {
         hasPapagayoTiming = true;
@@ -1651,13 +1652,8 @@ void SequenceElements::addTimingElement(TimingElement* elem, std::vector<Row_Inf
             ri.Collapsed = elem->GetCollapsed();
             ri.colorIndex = timingColorIndex;
             ri.layerIndex = j;
-            if (selectedTimingRow < 0 && j == 0) {
-                selectedTimingRow = elem->GetActive() ? rowIndex : -1;
-            }
-
             ri.Index = rowIndex++;
             mRowInformation.push_back(ri);
-            timingRowCount++;
         }
     }
     else {
@@ -1668,12 +1664,8 @@ void SequenceElements::addTimingElement(TimingElement* elem, std::vector<Row_Inf
         ri.layerName = "";
         ri.colorIndex = timingColorIndex;
         ri.layerIndex = 0;
-        if (selectedTimingRow < 0) {
-            selectedTimingRow = elem->GetActive() ? rowIndex : -1;
-        }
         ri.Index = rowIndex++;
         mRowInformation.push_back(ri);
-        timingRowCount++;
     }
     timingColorIndex++;
 }
@@ -1682,8 +1674,6 @@ void SequenceElements::PopulateRowInformation()
 {
     int timingRowIndex = 0;
     int timingColorIndex = 0;
-    int activeTimingRow = -1;
-    int timingRowCount = 0;
     const int firstModelRow = mFirstVisibleModelRow;
     mSelectedTimingRow = -1;
     mRowInformation.clear();
@@ -1699,7 +1689,7 @@ void SequenceElements::PopulateRowInformation()
             {
                 if ((mCurrentView == MASTER_VIEW || TimingIsPartOfView(dynamic_cast<TimingElement*>(elem), mCurrentView)) && elem->GetVisible())
                 {
-                    addTimingElement(dynamic_cast<TimingElement*>(elem), mAllTimingRows, timingRowIndex, activeTimingRow, timingRowCount, timingColorIndex);
+                    addTimingElement(dynamic_cast<TimingElement*>(elem), mAllTimingRows, timingRowIndex, timingColorIndex);
                 }
             }
         }
@@ -1736,6 +1726,9 @@ int SequenceElements::GetTimingRowLimit() const
     }
     // Leaves room for some model rows, however small the window
     const int most = std::max(1, mMaxRowsDisplayed - 3);
+    if (mTimingRowsFolded) {
+        return most; // the one track that is left can't be scrolled
+    }
     const int wanted = mTimingRowsDisplayed == AUTO_TIMING_ROWS ? std::max(3, mMaxRowsDisplayed / 3) : mTimingRowsDisplayed;
     return std::clamp(wanted, std::min(2, most), most);
 }
@@ -1806,9 +1799,9 @@ int SequenceElements::TimingRowsChange::VisibleRow(int row) const
 
 void SequenceElements::NotifyTimingRowsChanged(int firstModelRow)
 {
-    std::vector<std::pair<const void*, int>> rows;
+    std::vector<std::pair<SeqObjectId, int>> rows;
     for (int i = 0; i < mTimingRowCount; ++i) {
-        rows.emplace_back(mRowInformation[i].element, mRowInformation[i].layerIndex);
+        rows.emplace_back(mRowInformation[i].element->GetUid(), mRowInformation[i].layerIndex);
     }
     if (rows == mNotifiedTimingRows) return;
     TimingRowsChange change;
@@ -1824,24 +1817,26 @@ void SequenceElements::NotifyTimingRowsChanged(int firstModelRow)
     }
 }
 
-void SequenceElements::SetTimingRowsDisplayed(int rows)
+void SequenceElements::RelayoutTimingRows()
 {
-    if (rows == mTimingRowsDisplayed) return;
-    mTimingRowsDisplayed = rows;
     const int firstModelRow = mFirstVisibleModelRow;
     LayoutTimingRows();
     SetFirstVisibleModelRow(mFirstVisibleModelRow);
     NotifyTimingRowsChanged(firstModelRow);
 }
 
+void SequenceElements::SetTimingRowsDisplayed(int rows)
+{
+    if (rows == mTimingRowsDisplayed) return;
+    mTimingRowsDisplayed = rows;
+    RelayoutTimingRows();
+}
+
 void SequenceElements::SetTimingRowsFolded(bool folded)
 {
     if (folded == mTimingRowsFolded) return;
     mTimingRowsFolded = folded;
-    const int firstModelRow = mFirstVisibleModelRow;
-    LayoutTimingRows();
-    SetFirstVisibleModelRow(mFirstVisibleModelRow);
-    NotifyTimingRowsChanged(firstModelRow);
+    RelayoutTimingRows();
 }
 
 int SequenceElements::SetFirstVisibleTimingRow(int row)
@@ -1877,9 +1872,34 @@ void SequenceElements::ShowTimingTrack(const Element* element)
             last = static_cast<int>(i);
         }
     }
-    if (first < 0) return;
-    int row = std::max(mFirstVisibleTimingRow, last - mTimingRowCount + 1);
-    SetFirstVisibleTimingRow(std::min(row, first));
+    if (first < 0 || mTimingRowsFolded) return;
+
+    // An active track that would scroll out takes the row at that edge (see LayoutTimingRows)
+    int active = -1;
+    for (int i = 0; i < static_cast<int>(mAllTimingRows.size()) && active < 0; ++i) {
+        const Row_Information_Struct& ri = mAllTimingRows[i];
+        if (ri.layerIndex == 0 && ri.element != element && dynamic_cast<TimingElement*>(ri.element)->GetActive()) {
+            active = i;
+        }
+    }
+    const auto shows = [&](int firstVisible, int row) {
+        const int lastVisible = firstVisible + mTimingRowCount - 1;
+        return row >= firstVisible + (active >= 0 && active < firstVisible ? 1 : 0) && row <= lastVisible - (active > lastVisible ? 1 : 0);
+    };
+    int best = mFirstVisibleTimingRow;
+    std::tuple<bool, int, int> bestScore(false, 0, 0); // shows the first row, how many rows, how near
+    for (int i = 0; i <= static_cast<int>(mAllTimingRows.size()) - mTimingRowCount; ++i) {
+        int rows = 0;
+        for (int row = first; row <= last; ++row) {
+            rows += shows(i, row) ? 1 : 0;
+        }
+        const std::tuple<bool, int, int> score(shows(i, first), rows, -std::abs(i - mFirstVisibleTimingRow));
+        if (rows > 0 && (std::get<1>(bestScore) == 0 || score > bestScore)) {
+            best = i;
+            bestScore = score;
+        }
+    }
+    SetFirstVisibleTimingRow(best);
 }
 
 int SequenceElements::GetAllRowInformationSize() const

@@ -185,7 +185,6 @@ public:
     void ClearSelectedRanges();
 
     int GetSelectedTimingRow();
-    void SetSelectedTimingRow(int row);
 
     // Rows of timing tracks that are shown now. They come first in the row
     // information, so this is also the index of the first model row there.
@@ -209,7 +208,7 @@ public:
     int SetFirstVisibleTimingRow(int row);
     // Index among all timing rows of one of the shown ones, -1 for any other row
     int GetFullTimingRow(int row) const;
-    // Scrolls until the rows of the track are shown, or its first rows
+    // Scrolls as little as needed to show the rows of the track, the first ones if they don't all fit
     void ShowTimingTrack(const Element* element);
     // Like GetRowInformation, but with every timing row, shown or not
     int GetAllRowInformationSize() const;
@@ -261,6 +260,8 @@ public:
     EffectLayer* GetEffectLayer(const Row_Information_Struct *s) const;
     EffectLayer* GetEffectLayer(int row);
     EffectLayer* GetVisibleEffectLayer(int row);
+    // For an index of GetAllRowInformation
+    EffectLayer* GetAllRowsEffectLayer(int row);
 
     virtual void IncrementChangeCount(Element *el);
     unsigned int GetChangeCount() const { return mChangeCount; }
@@ -348,7 +349,7 @@ private:
         return (element1->GetIndex() < element2->GetIndex());
     }
     void addTimingElement(TimingElement *elem, std::vector<Row_Information_Struct> &mRowInformation,
-        int &rowIndex, int &selectedTimingRow, int &timingRowCount, int &timingColorIndex);
+        int &rowIndex, int &timingColorIndex);
 
     void ClearAllViews();
     std::vector<std::vector <Element*> > mAllViews;
@@ -363,6 +364,8 @@ private:
     int GetTimingRowLimit() const;
     // Puts the timing rows to show at the start of mRowInformation
     void LayoutTimingRows();
+    // After the limit or the fold changed
+    void RelayoutTimingRows();
     // Tells _timingRowsChanged; firstModelRow is the first visible one before the change
     void NotifyTimingRowsChanged(int firstModelRow);
     // A vector of the visible elements that are in shown current window view
@@ -404,9 +407,8 @@ private:
     bool mTimingRowsFolded = false;
     SeqObjectId mFoldedTimingTrack = 0;
     std::function<void(const TimingRowsChange&)> _timingRowsChanged;
-    // Element and layer of each shown timing row when _timingRowsChanged was last told. Only
-    // compared, the elements may be gone.
-    std::vector<std::pair<const void*, int>> mNotifiedTimingRows;
+    // Element and layer of each shown timing row when _timingRowsChanged was last told
+    std::vector<std::pair<SeqObjectId, int>> mNotifiedTimingRows;
     unsigned int mChangeCount;
     unsigned int mMasterViewChangeCount;
     UndoManager undo_mgr;

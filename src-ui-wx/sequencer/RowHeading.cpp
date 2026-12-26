@@ -53,6 +53,7 @@
 #include "TimingDialogLayout.h"
 
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <string_view>
 #include <unordered_map>
@@ -71,6 +72,7 @@ EVT_LEFT_DCLICK(RowHeading::leftDoubleClick)
 EVT_ENTER_WINDOW(RowHeading::mouseEnter)
 EVT_LEAVE_WINDOW(RowHeading::mouseLeave)
 EVT_MOTION(RowHeading::mouseMove)
+EVT_MOUSE_CAPTURE_LOST(RowHeading::OnLostMouseCapture)
 EVT_PAINT(RowHeading::render)
 END_EVENT_TABLE()
 
@@ -345,7 +347,7 @@ bool RowHeading::IsDraggingTimingRow() const
 bool RowHeading::IsOnTimingDivider(int y) const
 {
     const int rows = mSequenceElements->GetNumberOfTimingRows();
-    return rows > 0 && !mSequenceElements->GetTimingRowsFolded() && std::abs(y - rows * DEFAULT_ROW_HEADING_HEIGHT) <= FromDIP(3);
+    return mSequenceElements->GetTotalNumberOfTimingRows() > 1 && !mSequenceElements->GetTimingRowsFolded() && std::abs(y - rows * DEFAULT_ROW_HEADING_HEIGHT) <= FromDIP(3);
 }
 
 void RowHeading::TimingRowsChanged(const SequenceElements::TimingRowsChange& change)
@@ -379,6 +381,11 @@ void RowHeading::ComputeRowDragTarget(int cursorY)
         }
     }
 
+    if (timing && blocks.empty()) {
+        _rowDragTargetBefore = -1; // no other track to drop it between
+        _rowDragIndicatorY = -1;
+        return;
+    }
     _rowDragTargetBefore = elemCount;
     _rowDragIndicatorY = visCount * DEFAULT_ROW_HEADING_HEIGHT;
     for (const auto& b : blocks) {
@@ -444,8 +451,9 @@ void RowHeading::mouseMove(wxMouseEvent& event)
     }
 
     if (_dividerDragging) {
+        const int by = std::lround(static_cast<double>(event.GetY() - _dividerStartY) / DEFAULT_ROW_HEADING_HEIGHT);
         // At least the two rows it takes to scroll through the tracks
-        const int rows = std::max(2, (event.GetY() + DEFAULT_ROW_HEADING_HEIGHT / 2) / DEFAULT_ROW_HEADING_HEIGHT);
+        const int rows = by == 0 ? _dividerStartRows : std::max(2, _dividerStartRows + by);
         if (rows != mSequenceElements->GetNumberOfTimingRows()) {
             static_cast<MainSequencer*>(GetParent())->SetTimingRowsDisplayed(rows);
         }
@@ -461,8 +469,6 @@ void RowHeading::mouseMove(wxMouseEvent& event)
         }
     }
 
-    ProcessTooltip(event);
-
     if (_dragging) {
         SetWidth(event.GetX());
     }
@@ -470,9 +476,14 @@ void RowHeading::mouseMove(wxMouseEvent& event)
     static const wxCursor s_sizeWE(wxCURSOR_SIZEWE);
     static const wxCursor s_arrow(wxCURSOR_ARROW);
     auto size = GetSize();
-    if (HasCapture() || (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth())) {
+    const bool onEdge = HasCapture() || (event.GetX() > size.GetWidth() - FromDIP(5) && event.GetX() < size.GetWidth());
+    const bool onDivider = !onEdge && IsOnTimingDivider(event.GetY());
+    if (!onDivider) {
+        ProcessTooltip(event);
+    }
+    if (onEdge) {
         SetCursor(s_sizeWE);
-    } else if (IsOnTimingDivider(event.GetY())) {
+    } else if (onDivider) {
         static const wxCursor s_sizeNS(wxCURSOR_SIZENS);
         SetCursor(s_sizeNS);
         const wxString tip = _("Drag to show more or fewer timing tracks\nDouble-click for the usual size");
@@ -529,9 +540,23 @@ void RowHeading::mouseLeftUp(wxMouseEvent& event)
     _rowDragSourceIdx = -1;
 }
 
+void RowHeading::OnLostMouseCapture(wxMouseCaptureLostEvent&)
+{
+    _dragging = false;
+    _dividerDragging = false;
+    _rowDragging = false;
+    _scrollTimer.Stop();
+    _scrollDir = 0;
+    _rowDragSourceIdx = -1;
+    _rowDragTargetBefore = -1;
+    _rowDragIndicatorY = -1;
+    Refresh(false);
+}
+
 void RowHeading::mouseLeftDown(wxMouseEvent& event)
 {
     _dragging = false;
+    _dividerDragging = false;
     _rowDragging = false;
     _rowDragSourceIdx = -1;
 
@@ -544,6 +569,8 @@ void RowHeading::mouseLeftDown(wxMouseEvent& event)
     if (IsOnTimingDivider(event.GetY())) {
         CaptureMouse();
         _dividerDragging = true;
+        _dividerStartY = event.GetY();
+        _dividerStartRows = mSequenceElements->GetNumberOfTimingRows();
         return;
     }
     mSelectedRow = event.GetY() / DEFAULT_ROW_HEADING_HEIGHT;
@@ -582,7 +609,8 @@ void RowHeading::mouseLeftDown(wxMouseEvent& event)
             wxPostEvent(GetParent(), eventRowHeaderChanged);
         } else {
             Row_Information_Struct* ri = mSequenceElements->GetVisibleRowInformation(mSelectedRow);
-            if (ri && ri->layerIndex == 0 && ri->strandIndex < 0 && ri->nodeIndex < 0 && !ri->submodel) {
+            const bool foldedTiming = e->GetType() == ElementType::ELEMENT_TYPE_TIMING && mSequenceElements->GetTimingRowsFolded();
+            if (ri && ri->layerIndex == 0 && ri->strandIndex < 0 && ri->nodeIndex < 0 && !ri->submodel && !foldedTiming) {
                 int view = mSequenceElements->GetCurrentView();
                 _rowDragSourceIdx = mSequenceElements->GetElementIndex(ri->element->GetFullName(), view);
                 _rowDragStart = event.GetPosition();
@@ -876,7 +904,7 @@ void RowHeading::rightClick( wxMouseEvent& event)
                     if (mSequenceElements->GetHiddenTimingCount() > 0) {
                         mnuLayer.Append(ID_ROW_MNU_SHOWALLTIMING, "Show All Timing Tracks");
                     }
-                    mnuLayer.AppendCheckItem(ID_ROW_MNU_FOLDTIMING, "Show Only the Active Timing Track")->Check(mSequenceElements->GetTimingRowsFolded());
+                    mnuLayer.AppendCheckItem(ID_ROW_MNU_FOLDTIMING, "Fold the Timing Tracks")->Check(mSequenceElements->GetTimingRowsFolded());
                     mnuLayer.Append(ID_ROW_MNU_ADD_TIMING_TRACK_ALL_VIEWS, "Add Timing Tracks to All Views");
                     mnuLayer.Append(ID_ROW_MNU_SELECT_TIMING_EFFECTS, "Select Timing Marks");
                     mnuLayer.Append(ID_ROW_MNU_GENERATE_SUBDIVIDED_TRACKS, "Generate Subdivided Timing Tracks");

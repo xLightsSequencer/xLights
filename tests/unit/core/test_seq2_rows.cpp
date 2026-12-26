@@ -346,7 +346,9 @@ TEST_CASE("Selecting effects by visible rows and timing marks", "[seq2][rows]") 
     CHECK(f.se.SelectVisibleEffectsInRowAndTimeRange(2, 99, 0, 1000) == 3);
     CHECK(f.se.SelectVisibleEffectsInRowAndTimeRange(99, 100, 0, 1000) == 0);
 
-    f.se.SetSelectedTimingRow(-1);
+    f.t1->SetActive(false);
+    f.se.PopulateRowInformation();
+    REQUIRE(f.se.GetSelectedTimingRow() == -1);
     CHECK(f.se.GetNumberOfActiveTimingEffects() == 0);
     CHECK(f.se.SelectEffectsInRowAndColumnRange(2, -1, 0, 1) == 0);
 }
@@ -417,12 +419,20 @@ TEST_CASE("Stored row numbers follow when the shown timing rows change", "[seq2]
         CHECK(change.VisibleRow(-1) == -1);
         for (int i = 0; i < (int)before.size(); ++i) {
             const int row = change.Row(i);
-            if (row >= 0) CHECK(name(row) == before[i]);
-            else CHECK(before[i].starts_with("T"));
+            if (row >= 0) {
+                CHECK(name(row) == before[i]);
+            } else {
+                // only what is not shown any more
+                for (int k = 0; k < f.se.GetRowInformationSize(); ++k) CHECK(name(k) != before[i]);
+            }
         }
         for (int i = 0; i < (int)visible.size(); ++i) {
             const int row = change.VisibleRow(i);
-            if (row >= 0 && row < (int)f.se.GetVisibleRowInformationSize()) CHECK(name(f.se.GetVisibleRowInformation(row)->Index) == before[visible[i]]);
+            if (row >= 0 && row < (int)f.se.GetVisibleRowInformationSize()) {
+                CHECK(name(f.se.GetVisibleRowInformation(row)->Index) == before[visible[i]]);
+            } else {
+                for (size_t k = 0; k < f.se.GetVisibleRowInformationSize(); ++k) CHECK(name(f.se.GetVisibleRowInformation(k)->Index) != before[visible[i]]);
+            }
         }
     });
     remember();
@@ -488,4 +498,57 @@ TEST_CASE("A timing track can be scrolled into view", "[seq2][rows]") {
     f.se.SetFirstVisibleTimingRow(0);
     CHECK(f.se.GetRowInformation(2)->element == tracks[7]);
     CHECK(f.se.GetFullTimingRow(2) == f.se.GetTotalNumberOfTimingRows() - 1);
+}
+
+TEST_CASE("A timing track is not scrolled behind the active one", "[seq2][rows]") {
+    RowFixture f;
+    std::vector<Element*> tracks = { f.t1, f.t2 };
+    for (int i = 3; i <= 12; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+        tracks.push_back(t);
+    }
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(3);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 3);
+    auto shown = [&] {
+        std::string s;
+        for (int i = 0; i < f.se.GetNumberOfTimingRows(); ++i) s += f.se.GetRowInformation(i)->element->GetName() + ":" + std::to_string(f.se.GetRowInformation(i)->layerIndex) + " ";
+        return s;
+    };
+
+    SECTION("above it") {
+        f.se.SetFirstVisibleTimingRow(9);
+        f.se.ShowTimingTrack(tracks[4]);
+        CHECK(shown() == "T1:0 T5:0 T6:0 ");
+        f.se.ShowTimingTrack(tracks[5]); // in view already
+        CHECK(shown() == "T1:0 T5:0 T6:0 ");
+        while (tracks[7]->GetEffectLayerCount() < 3) tracks[7]->AddEffectLayer();
+        tracks[7]->SetCollapsed(false);
+        f.se.PopulateRowInformation();
+        f.se.ShowTimingTrack(tracks[7]);
+        CHECK(shown() == "T1:0 T8:0 T8:1 ");
+    }
+    SECTION("below it") {
+        f.t1->SetActive(false);
+        dynamic_cast<TimingElement*>(tracks[11])->SetActive(true);
+        f.se.PopulateRowInformation();
+        f.se.SetFirstVisibleTimingRow(0);
+        REQUIRE(shown() == "T1:0 T2:0 T12:0 ");
+        f.se.ShowTimingTrack(tracks[2]);
+        CHECK(shown() == "T2:0 T3:0 T12:0 ");
+    }
+}
+
+TEST_CASE("A folded timing track shows all of its layers", "[seq2][rows]") {
+    RowFixture f;
+    while (f.t1->GetEffectLayerCount() < 3) f.t1->AddEffectLayer();
+    f.t1->SetCollapsed(false);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(2);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 2);
+    f.se.SetTimingRowsFolded(true);
+    CHECK(f.se.GetNumberOfTimingRows() == 3);
 }

@@ -60,6 +60,7 @@ private:
     void mouseEnter(wxMouseEvent& event);
     void mouseLeave(wxMouseEvent& event);
     void mouseMove(wxMouseEvent& event);
+    void OnLostMouseCapture(wxMouseCaptureLostEvent& event);
     void ProcessTooltip(wxMouseEvent& event);
     void rightClick(wxMouseEvent& event);
     void leftDoubleClick(wxMouseEvent &event);
@@ -102,6 +103,8 @@ private:
     int _rowDragTargetBefore = -1;
     int _rowDragIndicatorY = -1;
     bool _dividerDragging = false;
+    int _dividerStartY = 0;
+    int _dividerStartRows = 0;
     wxPoint _rowDragStart;
     int _lastDragY = 0;
     int _scrollDir = 0;
