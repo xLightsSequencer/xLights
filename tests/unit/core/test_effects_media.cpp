@@ -1678,6 +1678,31 @@ TEST_CASE("Moving head effect only renders on moving head models", "[effects][me
     CHECK(fr.lit(0) == 0);
 }
 
+TEST_CASE("Moving head commands without a value do not throw", "[effects][media]") {
+    auto split = [](const std::string& cmd) {
+        std::string type = "old", value = "old";
+        MovingHeadEffect::SplitCommand(cmd, type, value);
+        return std::make_pair(type, value);
+    };
+    using P = std::pair<std::string, std::string>;
+    CHECK(split("Pan: 10.0") == P("Pan", "10.0"));
+    CHECK(split("Pan:10.0") == P("Pan", "10.0"));
+    CHECK(split("Gobo1: a: b") == P("Gobo1", "a: b"));
+    CHECK(split("Pan: ") == P("Pan", ""));
+    CHECK(split("Pan:") == P("Pan", ""));
+    CHECK(split("Pan") == P("Pan", ""));
+    CHECK(split("") == P("", ""));
+
+    float pan = 0, tilt = 0;
+    REQUIRE(MovingHeadEffect::GetHeadStartPosition("Pan:;Tilt: 20;Heads: 1", 1, 0, 1000, pan, tilt));
+    CHECK(pan == Catch::Approx(0.0f));
+    CHECK(tilt == Catch::Approx(20.0f));
+
+    Fx f(MovingHead());
+    Effect* e = f.Add("Moving Head", "", { { "E_TEXTCTRL_MH1_Settings", "Cycles:;Pan: 45.0;Tilt:;Heads: 1" } });
+    CHECK_NOTHROW(f.RunDmx(e, { 0 }));
+}
+
 TEST_CASE("Moving head head position spreads heads around the centre", "[effects][media]") {
     float pan = 0, tilt = 0;
     REQUIRE(MovingHeadEffect::GetHeadStartPosition("Pan: 10;Tilt: 20;PanOffset: 6;TiltOffset: 2;Heads: 1,2,3", 1, 0, 1000, pan, tilt));

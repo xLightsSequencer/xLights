@@ -628,6 +628,7 @@ wxString ShowInFileManagerLabel() {
     return _("Show in File Manager");
 #endif
 }
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
@@ -660,11 +661,9 @@ void SetSuppressDarkMode(bool suppress) {
 #endif
 
 bool IsDarkMode() {
-    return wxSystemSettings::GetAppearance().IsDark()
-#ifdef __WXMSW__
-           && !IsSuppressDarkMode()
-#endif
-        ;
+    // Not the suppress dark mode preference: it only takes effect at the next start, and a dark
+    // Windows contrast theme keeps the background dark in spite of it.
+    return wxSystemSettings::GetAppearance().IsDark();
 }
 
 void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window) {

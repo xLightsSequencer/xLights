@@ -1274,8 +1274,9 @@ void MovingHeadPanel::ApplyPatternPreset(const std::string& pattern_def)
         if (cmd == xlEMPTY_STRING) continue;
         size_t pos = cmd.find(":");
         if (pos == std::string::npos) continue;
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos + 2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, settings);
         std::replace(settings.begin(), settings.end(), '@', ';');
 
         if (cmd_type == "Pattern") {
@@ -1426,10 +1427,10 @@ void MovingHeadPanel::OnButtonPresetClick(wxCommandEvent& event)
         wxArrayString cmds = wxSplit(mh_settings, ';');
         for( size_t j = 0; j < cmds.size(); ++j ) {
             std::string cmd = cmds[j].ToStdString();
-            int pos = cmd.find(":");
-            if( pos == (int)std::string::npos ) continue;
-            if( cmd.substr(0, pos) == "Heads" ) {
-                std::string heads_str = cmd.substr(pos + 2);
+            std::string cmd_type;
+            std::string heads_str;
+            MovingHeadEffect::SplitCommand(cmd, cmd_type, heads_str);
+            if( cmd_type == "Heads" ) {
                 wxArrayString head_nums = wxSplit(heads_str, ',');
                 for( size_t k = 0; k < head_nums.size(); ++k ) {
                     long num = 0;
@@ -2025,7 +2026,7 @@ void MovingHeadPanel::CreateBeamPanel()
         "Strobe 0 Hz holds the shutter open. Gobos are picked by slot name (or number); a negative rotation turns counter-clockwise, "
         "and shake needs a gobo picked. Prisms are picked by slot name too (\"Off\" for none). Color Scroll spins a colour wheel, "
         "in wheel turns a minute. The model needs the matching channel, a Strobe shutter range, gobo wheel, prism or colour wheel scroll range.");
-    help->Wrap(260);
+    help->Wrap(FromDIP(260));
     outer->Add(help, 0, wxALL | wxEXPAND, 5);
 
     auto* grid = new wxFlexGridSizer(0, 5, 0, 0);
@@ -2751,8 +2752,9 @@ void MovingHeadPanel::UpdateStatusPanel()
                 {
                     std::string cmd = all_cmds[j];
                     if( cmd == xlEMPTY_STRING ) continue;
-                    int pos = cmd.find(":");
-                    std::string cmd_type = cmd.substr(0, pos);
+                    std::string cmd_type;
+                    std::string cmd_value;
+                    MovingHeadEffect::SplitCommand(cmd, cmd_type, cmd_value);
                     if (cmd_type == "Pan" || cmd_type == "Pan VC") {
                         pos_set = true;
                         if (cmd != "Pan: 0.0")
@@ -2773,13 +2775,13 @@ void MovingHeadPanel::UpdateStatusPanel()
                         path_set = true;
                     } else if (cmd_type == "Pattern") {
                         pattern_set = true;
-                        pattern_name = cmd.substr(cmd.find(':') + 2);
+                        pattern_name = cmd_value;
                     } else if (cmd_type == "Color") {
                         color_set = true;
                     } else if (cmd_type == "Dimmer") {
                         dimmer_set = true;
                     } else if (cmd_type == "Heads") {
-                        std::string hascmd_heads = cmd.substr(cmd.find(':') + 2);
+                        std::string hascmd_heads = cmd_value;
                         if (hasrealvalues && headselect_set == false) {
                             /*
                             auto setMH = wxSplit(hascmd_heads, ',');
@@ -3827,9 +3829,9 @@ void MovingHeadPanel::RecallSettings(const std::string mh_settings)
     {
         std::string cmd = all_cmds[j];
         if( cmd == xlEMPTY_STRING ) continue;
-        int pos = cmd.find(":");
-        std::string cmd_type = cmd.substr(0, pos);
-        std::string settings = cmd.substr(pos+2, cmd.length());
+        std::string cmd_type;
+        std::string settings;
+        MovingHeadEffect::SplitCommand(cmd, cmd_type, settings);
         std::replace( settings.begin(), settings.end(), '@', ';');
 
         if( cmd_type == "Pan" ) {
