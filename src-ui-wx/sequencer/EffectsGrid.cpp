@@ -9139,6 +9139,7 @@ void EffectsGrid::ApplyEffectMoveDrag() {
     // Add new effects at target positions (unselected so delete pass only removes originals).
     Effect* newAnchorEff = nullptr;
     std::vector<Effect*> newEffects;
+    std::set<Effect*> placed;
     for (auto& snap : mEffectMoveSnapshots) {
         if (snap.effect->IsLocked()) continue;
         int targetVisibleRow = snap.origVisibleRow + rowDelta;
@@ -9173,10 +9174,19 @@ void EffectsGrid::ApplyEffectMoveDrag() {
             if (snap.effect == mEffectMoveAnchorEffect)
                 newAnchorEff = newEff;
             newEffects.push_back(newEff);
+            placed.insert(snap.effect);
         }
     }
 
     if (!mEffectMoveCopyMode) {
+        // Selected effects without a new place, such as those on rows that were out of view, stay where they are
+        for (int row = 0; row < mSequenceElements->GetRowInformationSize(); row++) {
+            EffectLayer* el = mSequenceElements->GetEffectLayer(row);
+            if (el == nullptr) continue;
+            for (Effect* e : el->GetEffects()) {
+                if (placed.count(e) == 0) e->SetSelected(EFFECT_NOT_SELECTED);
+            }
+        }
         // Move: delete originals from their source layers
         ((MainSequencer*)mParent)->TagAllSelectedEffects();
         for (int row = 0; row < mSequenceElements->GetRowInformationSize(); row++) {
