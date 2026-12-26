@@ -187,7 +187,45 @@ public:
     int GetSelectedTimingRow();
     void SetSelectedTimingRow(int row);
 
+    // Rows of timing tracks that are shown now. They come first in the row
+    // information, so this is also the index of the first model row there.
     int GetNumberOfTimingRows() const;
+    // How many rows the timing tracks may take: ALL_TIMING_ROWS, a third of
+    // the rows that fit (AUTO_TIMING_ROWS) or a number, which leaves room for
+    // some model rows. With more than that the timing rows scroll on their own.
+    // The row information then holds the shown timing rows only, always with
+    // the active track among them.
+    static constexpr int ALL_TIMING_ROWS = -1;
+    static constexpr int AUTO_TIMING_ROWS = 0;
+    void SetTimingRowsDisplayed(int rows);
+    int GetTimingRowsDisplayed() const { return mTimingRowsDisplayed; }
+    // Folded: only the active timing track is shown, or the last one that was.
+    void SetTimingRowsFolded(bool folded);
+    bool GetTimingRowsFolded() const { return mTimingRowsFolded; }
+    // Shown or not
+    int GetTotalNumberOfTimingRows() const { return static_cast<int>(mAllTimingRows.size()); }
+    int GetFirstVisibleTimingRow() const { return mFirstVisibleTimingRow; }
+    // Returns by how many rows it scrolled
+    int SetFirstVisibleTimingRow(int row);
+    // Index among all timing rows of one of the shown ones, -1 for any other row
+    int GetFullTimingRow(int row) const;
+    // Scrolls until the rows of the track are shown, or its first rows
+    void ShowTimingTrack(const Element* element);
+    // Like GetRowInformation, but with every timing row, shown or not
+    int GetAllRowInformationSize() const;
+    Row_Information_Struct* GetAllRowInformation(size_t index);
+    // Which row a row number means after the shown timing rows changed
+    struct TimingRowsChange {
+        std::vector<int> timingRows; // the new number of each timing row shown before, -1 if it is not shown now
+        int modelRows = 0;           // how far the model rows moved
+        int modelScroll = 0;         // and by how many rows they scrolled along
+        // An index in the row information
+        int Row(int row) const;
+        // An index in the visible row information
+        int VisibleRow(int row) const;
+    };
+    // Called whenever the shown timing rows change, for those who keep row numbers
+    void SetTimingRowsChanged(std::function<void(const TimingRowsChange&)> changed) { _timingRowsChanged = std::move(changed); }
     int GetNumberOfTimingElements();
     int GetNumberOfActiveTimingEffects();
     bool ElementExists(const std::string &elementName, int view = MASTER_VIEW);
@@ -317,8 +355,16 @@ private:
 
     // A vector of all the visible elements that may not be on screen
     // because they all do not fit. The timing elements will always
-    // be the first in this list.
+    // be the first in this list, but only those that are shown (see
+    // SetTimingRowsDisplayed).
     std::vector<Row_Information_Struct> mRowInformation;
+    // The rows of every timing track in the view
+    std::vector<Row_Information_Struct> mAllTimingRows;
+    int GetTimingRowLimit() const;
+    // Puts the timing rows to show at the start of mRowInformation
+    void LayoutTimingRows();
+    // Tells _timingRowsChanged; firstModelRow is the first visible one before the change
+    void NotifyTimingRowsChanged(int firstModelRow);
     // A vector of the visible elements that are in shown current window view
     // Scrolling up/down changes this vector. The timing elements will always
     // be the first in this list.
@@ -352,6 +398,15 @@ private:
 
     // mFirstVisibleModelRow=0 is first model row not the row in Row_Information struct.
     int mFirstVisibleModelRow;
+    // Index in mAllTimingRows
+    int mFirstVisibleTimingRow = 0;
+    int mTimingRowsDisplayed = ALL_TIMING_ROWS;
+    bool mTimingRowsFolded = false;
+    SeqObjectId mFoldedTimingTrack = 0;
+    std::function<void(const TimingRowsChange&)> _timingRowsChanged;
+    // Element and layer of each shown timing row when _timingRowsChanged was last told. Only
+    // compared, the elements may be gone.
+    std::vector<std::pair<const void*, int>> mNotifiedTimingRows;
     unsigned int mChangeCount;
     unsigned int mMasterViewChangeCount;
     UndoManager undo_mgr;
