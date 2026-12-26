@@ -87,6 +87,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
+    -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
+    -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not again for each of its strings
+    -bug (ryanbuzzanca)          Controllers list and Visualiser: channels on PWM ports were shown one too low
+    -bug (ryanbuzzanca)          iPad - Visualize: PWM, LED Panel and Virtual Matrix ports no longer show Invalid protocol
     -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
                                  that says what is missing, and layouts that fit small screens and high display scaling
     -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file
