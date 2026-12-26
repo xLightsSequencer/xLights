@@ -14,7 +14,9 @@
 #include <algorithm>
 #include <list>
 #include <numeric>
+#include <string_view>
 #include <thread>
+#include <unordered_set>
 #include "UtilFunctions.h"
 #include <log.h>
 #include "SequenceElements.h"
@@ -860,17 +862,14 @@ void ModelElement::Init(Model &model) {
         //no strands for a model group
         return;
     }
+    std::unordered_set<std::string_view> known;
+    for (const auto& sm : mSubModels) {
+        known.insert(sm->GetName());
+    }
     for (const auto& sm : model.GetSubModels()) {
-        bool found = false;
-        for (const auto& sm2 : mSubModels) {
-            if (sm2->GetName() == sm->Name())
-            {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
+        if (!known.contains(sm->Name())) {
             mSubModels.push_back(new SubModelElement(this, sm->Name()));
+            known.insert(mSubModels.back()->GetName());
         }
     }
     int ns = model.GetNumStrands();

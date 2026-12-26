@@ -709,12 +709,41 @@ void ViewsModelsPanel::PopulateModels(const std::string& selectModels)
     ListCtrlModels->SetColumnWidth(2, wxLIST_AUTOSIZE_USEHEADER);
 
     SortNonModels();
+    _listSources = GetListSources();
 
     ListCtrlModels->Thaw();
     ListCtrlNonModels->Thaw();
     ListCtrlModels->Refresh();
     ListCtrlNonModels->Refresh();
     Thaw();
+}
+
+std::vector<ViewsModelsPanel::ListSource> ViewsModelsPanel::GetListSources() const
+{
+    std::vector<ListSource> sources;
+    if (_sequenceElements == nullptr) return sources;
+
+    const int currentView = _sequenceElements->GetCurrentView();
+    for (int i = 0; i < (int)_sequenceElements->GetElementCount(); i++) {
+        Element* elem = _sequenceElements->GetElement(i);
+        if (elem != nullptr) {
+            TimingElement* te = dynamic_cast<TimingElement*>(elem);
+            sources.push_back({ .element = elem, .name = elem->GetName(), .visible = elem->GetVisible(),
+                                .inView = currentView == MASTER_VIEW || (te != nullptr && _sequenceElements->TimingIsPartOfView(te, currentView)) });
+        }
+    }
+    if (currentView != MASTER_VIEW) {
+        SequenceView* view = _sequenceViewManager->GetSelectedView();
+        if (view != nullptr) {
+            for (const auto& it : view->GetModels()) {
+                sources.push_back({ .name = it, .inView = true });
+            }
+        }
+    }
+    for (const auto& it : _xlFrame->AllModels) {
+        sources.push_back({ .name = it.first, .isGroup = it.second->GetDisplayAs() == DisplayAsType::ModelGroup });
+    }
+    return sources;
 }
 
 bool ViewsModelsPanel::IsModelAGroup(const std::string& modelname) const
@@ -1069,6 +1098,7 @@ void ViewsModelsPanel::OnButton_RemoveAllClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::Clear()
 {
+    _listSources.clear();
     ListCtrlModels->ClearAll();
 
     for (int i = 0; i < ListCtrlNonModels->GetItemCount(); ++i) {
@@ -1109,6 +1139,28 @@ void ViewsModelsPanel::Initialize()
     if (_sequenceViewManager->GetView(_sequenceElements->GetCurrentView()) == nullptr) _sequenceElements->SetCurrentView(0);
 
     SelectView(_sequenceElements->GetViewName(_sequenceElements->GetCurrentView()));
+    ValidateWindow();
+}
+
+void ViewsModelsPanel::RowsChanged()
+{
+    if (_seqData == nullptr || _seqData->NumFrames() == 0) {
+        Clear();
+        return;
+    }
+
+    StoreModelsOfSelectedView();
+    _sequenceElements->SetViewsManager(_sequenceViewManager);
+    if (_sequenceViewManager->GetView(_sequenceElements->GetCurrentView()) == nullptr) _sequenceElements->SetCurrentView(MASTER_VIEW);
+    ApplyView(_sequenceElements->GetViewName(_sequenceElements->GetCurrentView()));
+
+    if (!AreViewsUpToDate()) {
+        PopulateViews();
+        ListCtrlViews->SetChecked(_sequenceElements->GetCurrentView(), true);
+    }
+    if (_listSources != GetListSources()) {
+        PopulateModels();
+    }
     ValidateWindow();
 }
 
@@ -1204,6 +1256,12 @@ void ViewsModelsPanel::UpdateModelsForSelectedView()
 {
     if (_sequenceElements == nullptr || _sequenceViewManager == nullptr) return;
 
+    StoreModelsOfSelectedView();
+    PopulateModels();
+}
+
+void ViewsModelsPanel::StoreModelsOfSelectedView()
+{
     int currentView = _sequenceElements->GetCurrentView();
     if (currentView != MASTER_VIEW) {
         wxString viewName = ListCtrlViews->GetItemText(currentView, 1);
@@ -1221,7 +1279,6 @@ void ViewsModelsPanel::UpdateModelsForSelectedView()
         SequenceView* view = _sequenceViewManager->GetView(viewName.ToStdString());
         if (view != nullptr) view->SetModels(models.ToStdString());
     }
-    PopulateModels();
 }
 
 #pragma region View List
@@ -1309,14 +1366,7 @@ void ViewsModelsPanel::SelectView(const std::string& view)
 
     ListCtrlViews->SetChecked(_sequenceElements->GetCurrentView(), false);
 
-    int selected_view = GetViewIndex(view);
-    if (selected_view > 0) {
-        std::string modelsString = _sequenceElements->GetViewModels(view);
-        _sequenceElements->AddMissingModelsToSequence(modelsString);
-        _sequenceElements->PopulateView(modelsString, selected_view);
-    }
-    _sequenceElements->SetCurrentView(selected_view);
-    _sequenceElements->SetTimingVisibility(view);
+    ApplyView(view);
     PopulateModels();
     ListCtrlViews->SetChecked(_sequenceElements->GetCurrentView(), true);
     if (_mainViewsChoice != nullptr) {
@@ -1325,6 +1375,18 @@ void ViewsModelsPanel::SelectView(const std::string& view)
 
     _xlFrame->DoForceSequencerRefresh();
     ValidateWindow();
+}
+
+void ViewsModelsPanel::ApplyView(const std::string& view)
+{
+    int selected_view = GetViewIndex(view);
+    if (selected_view > 0) {
+        std::string modelsString = _sequenceElements->GetViewModels(view);
+        _sequenceElements->AddMissingModelsToSequence(modelsString);
+        _sequenceElements->PopulateView(modelsString, selected_view);
+    }
+    _sequenceElements->SetCurrentView(selected_view);
+    _sequenceElements->SetTimingVisibility(view);
 }
 
 int ViewsModelsPanel::GetViewIndex(const wxString& name)
@@ -1388,6 +1450,21 @@ void ViewsModelsPanel::PopulateViews()
     if (_mainViewsChoice != nullptr) {
         _mainViewsChoice->SetSelection(_sequenceViewManager->GetSelectedViewIndex());
     }
+}
+
+bool ViewsModelsPanel::AreViewsUpToDate() const
+{
+    const auto views = _sequenceViewManager->GetViews();
+    const int selected = _sequenceViewManager->GetSelectedViewIndex();
+    if (ListCtrlViews->GetItemCount() != (int)views.size()) return false;
+    if (_mainViewsChoice != nullptr &&
+        (_mainViewsChoice->GetCount() != views.size() || _mainViewsChoice->GetSelection() != selected)) return false;
+    int i = 0;
+    for (const auto& it : views) {
+        if (ListCtrlViews->GetItemText(i, 1) != wxString(it->GetName()) || ListCtrlViews->IsChecked(i) != (i == selected)) return false;
+        i++;
+    }
+    return true;
 }
 
 void ViewsModelsPanel::AddViewToList(const wxString& viewName, bool isChecked)
@@ -2972,6 +3049,7 @@ void ViewsModelsPanel::OnButton_TopClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::RemoveModelFromLists(const std::string& modelName)
 {
+    _listSources.clear();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
         if (ListCtrlModels->GetItemText(i, 1) == modelName) {
             ListCtrlModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
