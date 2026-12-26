@@ -93,6 +93,15 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
                                  model or controller, was replaced by the first one in the list without a word
     -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (dkulp)                 Start channel dialog - an old start channel without a prefix (model:channel, output:channel)
+                                 became a plain channel number when the model was gone or it named an output
+    -bug (dkulp)                 iPad - Start channel - an old start channel without a prefix opened as channel 1
+    -bug (dkulp)                 Start channel and model chain dialogs could choose the wrong model when two names differ only
+                                 in upper and lower case
+    -bug (dkulp)                 DMX skull - changing the 16-bit option did not reach its servos until the show was reloaded
+    -bug (dkulp)                 DMX skull - an 8-bit skull with the default limits had servos with no range to move in
+    -bug (dkulp)                 Import models and groups - Select Siblings skipped groups inside a group
+    -bug (dkulp)                 Position zones - export and import could not tell zones with the same label and channel apart
     -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
                                  the next node, and repeated names were not numbered
     -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
