@@ -32,6 +32,30 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
+                                 scaling, and Resize Image can keep the proportions
+    -change (ryanbuzzanca)       Rename, Embed and Extract are no longer in the media chooser of an effect, only in Sequence
+                                 Settings, Media
+    -enh (ryanbuzzanca)          Shape effect, Choose a Character: jump to emoji, arrows or symbols, and see the chosen one large
+    -bug (ryanbuzzanca)          Resize Image showed 100 as the size of larger pictures and could not go above it, and
+                                 Crop/Border in the AI image window scaled the picture instead
+    -bug (ryanbuzzanca)          A failed download of a shader, matrix face, model, sequence or lyrics gave no message or was
+                                 treated as if it had worked
+    -bug (ryanbuzzanca)          Download a Shader: a failed download deleted the copy in the show folder, and a new one
+                                 replaced it without asking
+    -bug (ryanbuzzanca)          Download Sequences and Lyrics: a file in the show folder with the name of the download was
+                                 renamed and taken for the download
+    -bug (ryanbuzzanca)          iPad - Download Sequences / Lyrics: a file in the show folder with the name of the download was
+                                 taken for the download
+    -bug (ryanbuzzanca)          Zipped models and matrix faces: a file that was only partly extracted before was used again, and
+                                 a zip file could write outside its folder
+    -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed
+    -bug (ryanbuzzanca)          Download Models: not downloading one vendor could hide another with a similar name
+    -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix
+    -bug (ryanbuzzanca)          Import options: Cancel did not undo Restore Defaults
+    -bug (ryanbuzzanca)          The picture of a media file was drawn too large and cut off on Windows at a display scale of 200%
+    -bug (ryanbuzzanca)          macOS dark mode: the selected row of a list or tree was black on dark grey while another
+                                 control had the focus
     -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
                                  windows are clearer: they say how to use them, show only the settings that apply, and fit
                                  small and high resolution screens
@@ -88,6 +112,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  instead of 0.29
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
+                                 of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
+    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
+                                 using both get new start channels: render again and update the controller
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
+                                 a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -144,7 +175,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
-
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
+                                 not sent again uncompressed
+    -bug (dkulp)                 FPP Connect: a sequence sent to an ESPixelStick a second time left its
+                                 temporary file behind
+    -bug (dkulp)                 The uploadSequence automation command answered before the files were
+                                 sent, so it reported success for an upload that then failed
+    -bug (frenchmakers)          AI Speech 2 Lyrics: normal length songs no longer go over OpenAI's upload
+                                 limit, and the reason for a failure is shown
+    -bug (dkulp)                 AI Speech 2 Lyrics: words could overlap on the new timing track, and an empty track was
+                                 added without a message when no words were found
+    -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
+    -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
 
 2026.24  December 24, 2026
 

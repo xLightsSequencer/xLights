@@ -29,6 +29,16 @@ void BreakdownWord(EffectLayer* phoneme_layer, int start_time, int end_time,
                    PhonemeDictionary& dictionary, UndoManager& undo_mgr,
                    const std::string& language = LYRIC_LANGUAGE_ENGLISH);
 
+struct LyricMark {
+    std::string text;
+    int startMS = 0;
+    int endMS = 0;
+};
+
+// Transcribed words as timing marks: trimmed, on frame boundaries, at least a frame
+// long and not overlapping. Blank words, and words with no room left, are dropped.
+std::vector<LyricMark> PlaceLyricMarks(const std::vector<LyricMark>& words, double frequency);
+
 // Which language to break down each word of a lyric track in: the given one, or
 // with LYRIC_LANGUAGE_AUTO the one detected for the phrase the word is in, or
 // another one that knows the word when that one doesn't. The caller loads the

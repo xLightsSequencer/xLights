@@ -33,6 +33,9 @@ protected:
     // them on a worker thread.
     void setEndpoint(const std::string& url, const std::string& key);
 
+    // False if requests may go out without a key, as a local server usually needs none.
+    [[nodiscard]] virtual bool RequiresToken() const { return true; }
+
     // Build a model-picker property: a Choice populated from the cached model
     // list when one is available, otherwise a free-text String so the user can
     // type a model name before the list has been fetched.
@@ -58,4 +61,14 @@ public:
     [[nodiscard]] AIImageGenerator* createAIImageGenerator() const override;
 
     [[nodiscard]] AILyricTrack GenerateLyricTrack(const std::string& audioPath) const override;
+
+    // The audio file as a 16 kHz mono 16-bit WAV, the rate speech models work at. About 2 MB
+    // a minute, where OpenAI refuses uploads over 25 MB. Empty if the file can't be decoded.
+    [[nodiscard]] static std::string MakeSpeechWav(const std::string& audioPath);
+
+    // A compressed original is often smaller than the WAV; sending it keeps long songs under the limit.
+    [[nodiscard]] static bool ShouldUploadOriginal(const std::string& audioPath, size_t wavSize);
+
+    // The words of an /audio/transcriptions answer, or an error fit to show the user.
+    [[nodiscard]] static AILyricTrack ParseTranscription(long httpCode, const std::string& response);
 };

@@ -93,6 +93,7 @@
 #include "ai/aiType.h"
 #include "ai/aiBase.h"
 #include "ai/ServiceManager.h"
+#include "lyrics/LyricBreakdown.h"
 
 #include "../automation/AutomationAgentBar.h"
 
@@ -5158,7 +5159,7 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         // framework — blocking main directly here deadlocks against
         // SFSpeechRecognizer's prompt UI.
         wxProgressDialog dlg("Generating Lyrics",
-                              "Transcribing audio with on-device speech recognition. This can take a minute…",
+                              "Transcribing audio. This can take a minute…",
                               100, this,
                               wxPD_APP_MODAL | wxPD_AUTO_HIDE);
         dlg.Show();
@@ -5181,18 +5182,20 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         cleanupTemp();
 
         if (!lyrics.error.empty()) {
-            wxMessageBox("Failed to generate lyrics. Please check the media file and try again.", "Error", wxICON_ERROR);
+            wxMessageBox("Failed to generate lyrics.\n\n" + wxString::FromUTF8(lyrics.error), "Error", wxICON_ERROR);
             return;
         }
 
-        auto roudTimestoMilli = [&](int start, int end) {
-            int const startTime = RoundToMultipleOfPeriod(start , CurrentSeqXmlFile->GetFrequency());
-            int endTime = RoundToMultipleOfPeriod(end , CurrentSeqXmlFile->GetFrequency());
-            if (startTime == endTime) {
-                endTime = RoundToMultipleOfPeriod(startTime + CurrentSeqXmlFile->GetFrameMS(), CurrentSeqXmlFile->GetFrequency());
-            }
-            return std::make_pair(startTime, endTime);
-        };
+        std::vector<LyricMark> words;
+        words.reserve(lyrics.lyrics.size());
+        for (auto const& lyric : lyrics.lyrics) {
+            words.push_back({ lyric.word, lyric.startMS, lyric.endMS });
+        }
+        auto const marks = PlaceLyricMarks(words, CurrentSeqXmlFile->GetFrequency());
+        if (marks.empty()) {
+            wxMessageBox("No words were found in the audio. Try again with the vocals stem or a clearer audio source.", "Generate Lyrics", wxICON_INFORMATION);
+            return;
+        }
 
         std::string track_name = GetUniqueTimingName("AutoGen");
 
@@ -5203,17 +5206,8 @@ void xLightsFrame::GenerateAILyrics(wxCommandEvent& /* command*/) {
         }
         EffectLayer* effectLayer = element->GetEffectLayer(0);
 
-        for (auto const& lyric : lyrics.lyrics) {
-            auto [wordStartTime, wordEndTime] = roudTimestoMilli(lyric.startMS, lyric.endMS);
-            auto cword = Trim(lyric.word);
-            if (cword.empty()) {
-                continue;
-            }
-            bool const hasText = std::any_of(cword.begin(), cword.end(), [](unsigned char ch) { return !std::isspace(ch); });
-            if (!hasText) {
-                continue;
-            }
-            effectLayer->AddEffect(0, cword, "", "", wordStartTime, wordEndTime, EFFECT_NOT_SELECTED, false);
+        for (auto const& mark : marks) {
+            effectLayer->AddEffect(0, mark.text, "", "", mark.startMS, mark.endMS, EFFECT_NOT_SELECTED, false);
         }
 
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);

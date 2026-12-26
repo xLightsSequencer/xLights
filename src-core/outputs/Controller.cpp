@@ -227,6 +227,9 @@ bool Controller::UpdateFrom(Controller* from)
         _description = from->_description;
     }
 
+    // changing any of these can also change the outputs' settings
+    const bool vmvChanged = GetVendor() != from->GetVendor() || GetModel() != from->GetModel() || GetVariant() != from->GetVariant();
+
     if (GetVendor() != from->GetVendor()) {
         changed = true;
         SetVendor(from->GetVendor());
@@ -286,7 +289,7 @@ bool Controller::UpdateFrom(Controller* from)
         _monitor = from->_monitor;
     }
 
-    bool outputsSame = _outputs.size() == from->_outputs.size();
+    bool outputsSame = !vmvChanged && _outputs.size() == from->_outputs.size();
     if (outputsSame) {
         auto itto = _outputs.begin();
         auto itfrom = from->_outputs.begin();

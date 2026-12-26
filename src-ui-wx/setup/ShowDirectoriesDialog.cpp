@@ -14,15 +14,17 @@
 #include "xLightsMain.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
+#include "preferences/PreferencesLayout.h"
 #include "settings/XLightsConfigAdapter.h"
+#include "shared/utils/wxUtilities.h"
 #include <wx/sizer.h>
-#include <wx/statbox.h>
-#include <wx/gbsizer.h>
 #include <wx/dirdlg.h>
-#include <wx/settings.h>
+#include <wx/display.h>
 #include <wx/filename.h>
+#include <wx/panel.h>
 
 #include <algorithm>
+#include <functional>
 
 namespace {
     constexpr int MAX_SHOW_FAVORITES = 30;
@@ -40,7 +42,6 @@ const wxWindowID ShowDirectoriesDialog::ID_BUTTON_CHANGE_PERMANENT = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_BUTTON_CHANGE_TEMPORARY = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_BUTTON_CHANGE_TEMP_AGAIN = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_STATICTEXT_SHOWDIR = wxNewId();
-const wxWindowID ShowDirectoriesDialog::ID_STATICTEXT_BASE_LABEL = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_BUTTON_CHANGE_BASE = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_BUTTON_OPEN_BASE = wxNewId();
 const wxWindowID ShowDirectoriesDialog::ID_BUTTON_CLEAR_BASE = wxNewId();
@@ -74,141 +75,113 @@ wxBEGIN_EVENT_TABLE(ShowDirectoriesDialog, wxDialog)
 wxEND_EVENT_TABLE()
 
 ShowDirectoriesDialog::ShowDirectoriesDialog(xLightsFrame* parent)
-    : wxDialog(parent, wxID_ANY, _("Directories"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
+    : wxDialog(parent, wxID_ANY, _("Show Folder"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER)
 {
     _xLights = parent;
 
-    wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+    auto* page = new wxPanel(this);
+    PreferencesLayout layout(page);
 
-    wxStaticBoxSizer* staticBoxSizer = new wxStaticBoxSizer(wxVERTICAL, this, _("Directories"));
-    wxGridBagSizer* gridBagSizer = new wxGridBagSizer(10, 10);
+    auto addPath = [this, page](wxSizer* sizer, wxWindowID id, std::function<wxString()> folder) {
+        auto* text = new wxStaticText(page, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_MIDDLE | wxST_NO_AUTORESIZE);
+        text->SetMinSize(wxSize(FromDIP(200), -1)); // a long path is shortened, it does not widen the window
+        text->Bind(wxEVT_LEFT_DCLICK, [folder](wxMouseEvent&) {
+            if (!folder().empty()) wxLaunchDefaultApplication(folder());
+        });
+        sizer->Add(text, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+        return text;
+    };
+    auto addButton = [this, page](wxSizer* sizer, wxWindowID id, const wxString& label) {
+        auto* button = new wxButton(page, id, label);
+        sizer->Add(button, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        return button;
+    };
+    auto addShowButton = [&addButton](wxSizer* sizer, std::function<wxString()> folder) {
+        auto* button = addButton(sizer, wxID_ANY, ShowInFileManagerLabel());
+        button->Bind(wxEVT_BUTTON, [folder](wxCommandEvent&) { wxLaunchDefaultApplication(folder()); });
+        return button;
+    };
 
-    // Row 0: Show Directory Header & Path
-    wxStaticText* labelShowDir = new wxStaticText(this, wxID_ANY, _("Show Directory:"), wxDefaultPosition, wxDefaultSize, 0);
-    gridBagSizer->Add(labelShowDir, wxGBPosition(0, 0), wxDefaultSpan, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
+    const auto showFolder = [this]() { return _xLights->CurrentDir; };
+    auto* showSizer = new wxBoxSizer(wxVERTICAL);
+    ShowDirectoryLabel = addPath(showSizer, ID_STATICTEXT_SHOWDIR, showFolder);
+    auto* showButtons = new wxBoxSizer(wxHORIZONTAL);
+    Button_ChangeShowDirPermanently = addButton(showButtons, ID_BUTTON_CHANGE_PERMANENT, _("Choose Folder..."));
+    Button_ChangeTemporarilyAgain = addButton(showButtons, ID_BUTTON_CHANGE_TEMP_AGAIN, _("Choose for This Session..."));
+    Button_CheckShowFolderTemporarily = addButton(showButtons, ID_BUTTON_CHANGE_TEMPORARY, _("Back to Permanent Folder"));
+    Button_ShowFolder = addShowButton(showButtons, showFolder);
+    showSizer->Add(showButtons, 0, wxBOTTOM, FromDIP(8));
+    StaticText_SessionNote = new wxStaticText(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END | wxST_NO_AUTORESIZE);
+    StaticText_SessionNote->SetMinSize(wxSize(FromDIP(200), -1));
+    showSizer->Add(StaticText_SessionNote, 0, wxEXPAND);
+    layout.AddHeading(_("Current Show Folder"));
+    layout.AddWide(showSizer);
 
-    ShowDirectoryLabel = new wxStaticText(this, ID_STATICTEXT_SHOWDIR, _("{Show Directory not set}"), wxDefaultPosition, wxDefaultSize, 0);
-    ShowDirectoryLabel->SetToolTip(_("Double-click to open in file manager"));
-    ShowDirectoryLabel->Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent&) {
-        if (!_xLights->CurrentDir.IsEmpty()) {
-            wxLaunchDefaultApplication(_xLights->CurrentDir);
-        }
-    });
-    gridBagSizer->Add(ShowDirectoryLabel, wxGBPosition(0, 1), wxDefaultSpan, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-
-    // Row 1: Show Directory Buttons (aligned under path)
-    wxBoxSizer* showButtonsSizer = new wxBoxSizer(wxHORIZONTAL);
-    Button_ChangeShowDirPermanently = new wxButton(this, ID_BUTTON_CHANGE_PERMANENT, _("Change Permanently"), wxDefaultPosition, wxDefaultSize, 0);
-    showButtonsSizer->Add(Button_ChangeShowDirPermanently, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-    Button_CheckShowFolderTemporarily = new wxButton(this, ID_BUTTON_CHANGE_TEMPORARY, _("Change Temporarily"), wxDefaultPosition, wxDefaultSize, 0);
-    showButtonsSizer->Add(Button_CheckShowFolderTemporarily, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-    Button_ChangeTemporarilyAgain = new wxButton(this, ID_BUTTON_CHANGE_TEMP_AGAIN, _("Change Temporarily Again"), wxDefaultPosition, wxDefaultSize, 0);
-    Button_ChangeTemporarilyAgain->Hide();
-    showButtonsSizer->Add(Button_ChangeTemporarilyAgain, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-    gridBagSizer->Add(showButtonsSizer, wxGBPosition(1, 1), wxDefaultSpan, wxTOP | wxBOTTOM | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-
-    // Row 2: Base Show Directory Header & Path
-    StaticText_BaseShowDirLabel = new wxStaticText(this, ID_STATICTEXT_BASE_LABEL, _("Base Show Directory:"), wxDefaultPosition, wxDefaultSize, 0);
-    StaticText_BaseShowDir = new wxStaticText(this, ID_STATICTEXT_BASE_PATH, _("No base show directory"), wxDefaultPosition, wxDefaultSize, 0);
-    StaticText_BaseShowDir->SetToolTip(_("Double-click to open in file manager"));
-    StaticText_BaseShowDir->Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent&) {
-        const std::string baseDir = _xLights->_outputManager.GetBaseShowDir();
-        if (!baseDir.empty()) {
-            wxLaunchDefaultApplication(baseDir);
-        }
-    });
-
-    // Row 3: Base Show Directory Buttons (aligned under base path). Only built
-    // when the base show folder feature is enabled, so there are no orphan
-    // children left parked at the dialog origin when it is off.
+    // Only built when the base show folder feature is enabled.
     if (_xLights->IsShowBaseShowFolder()) {
-        wxBoxSizer* baseButtonsSizer = new wxBoxSizer(wxHORIZONTAL);
-        Button_ChangeBaseShowDir = new wxButton(this, ID_BUTTON_CHANGE_BASE, _("Change"), wxDefaultPosition, wxDefaultSize, 0);
-        baseButtonsSizer->Add(Button_ChangeBaseShowDir, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-        Button_OpenBaseShowDir = new wxButton(this, ID_BUTTON_OPEN_BASE, _("Open"), wxDefaultPosition, wxDefaultSize, 0);
-        Button_OpenBaseShowDir->SetToolTip(_("Open the base show folder"));
-        baseButtonsSizer->Add(Button_OpenBaseShowDir, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-        Button_ClearBaseShowDir = new wxButton(this, ID_BUTTON_CLEAR_BASE, _("Clear"), wxDefaultPosition, wxDefaultSize, 0);
-        baseButtonsSizer->Add(Button_ClearBaseShowDir, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-        CheckBox_AutoUpdateBase = new wxCheckBox(this, ID_CHECKBOX_AUTO_UPDATE, _("Auto Update On Load"), wxDefaultPosition, wxDefaultSize, 0);
-        CheckBox_AutoUpdateBase->SetValue(false);
-        baseButtonsSizer->Add(CheckBox_AutoUpdateBase, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-        Button_UpdateBase = new wxButton(this, ID_BUTTON_UPDATE_BASE, _("Update"), wxDefaultPosition, wxDefaultSize, 0);
-        baseButtonsSizer->Add(Button_UpdateBase, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, 10);
-
-        gridBagSizer->Add(StaticText_BaseShowDirLabel, wxGBPosition(2, 0), wxDefaultSpan, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-        gridBagSizer->Add(StaticText_BaseShowDir, wxGBPosition(2, 1), wxDefaultSpan, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-        gridBagSizer->Add(baseButtonsSizer, wxGBPosition(3, 1), wxDefaultSpan, wxTOP | wxBOTTOM | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 5);
-    } else {
-        StaticText_BaseShowDirLabel->Hide();
-        StaticText_BaseShowDir->Hide();
+        const auto baseFolder = [this]() { return wxString(_xLights->_outputManager.GetBaseShowDir()); };
+        auto* baseSizer = new wxBoxSizer(wxVERTICAL);
+        StaticText_BaseShowDir = addPath(baseSizer, ID_STATICTEXT_BASE_PATH, baseFolder);
+        auto* baseButtons = new wxBoxSizer(wxHORIZONTAL);
+        Button_ChangeBaseShowDir = addButton(baseButtons, ID_BUTTON_CHANGE_BASE, _("Choose Folder..."));
+        Button_OpenBaseShowDir = addButton(baseButtons, ID_BUTTON_OPEN_BASE, _("Switch for This Session"));
+        Button_OpenBaseShowDir->SetToolTip(_("Make the base show folder the show folder until xLights closes"));
+        Button_ShowBaseFolder = addShowButton(baseButtons, baseFolder);
+        Button_ClearBaseShowDir = addButton(baseButtons, ID_BUTTON_CLEAR_BASE, _("Clear"));
+        Button_ClearBaseShowDir->SetToolTip(_("Stop using a base show folder"));
+        baseSizer->Add(baseButtons, 0, wxBOTTOM, FromDIP(8));
+        auto* updateSizer = new wxBoxSizer(wxHORIZONTAL);
+        CheckBox_AutoUpdateBase = new wxCheckBox(page, ID_CHECKBOX_AUTO_UPDATE, _("Update from the base show folder each time the show folder opens"));
+        updateSizer->Add(CheckBox_AutoUpdateBase, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(12));
+        Button_UpdateBase = addButton(updateSizer, ID_BUTTON_UPDATE_BASE, _("Update Now"));
+        baseSizer->Add(updateSizer);
+        layout.AddHeading(_("Base Show Folder"));
+        layout.AddText(_("Controllers and models can be brought in from a base show folder that several shows share."));
+        layout.AddWide(baseSizer);
     }
 
-    gridBagSizer->AddGrowableCol(1);
-    staticBoxSizer->Add(gridBagSizer, 1, wxALL | wxEXPAND, 5);
-    mainSizer->Add(staticBoxSizer, 0, wxALL | wxEXPAND, 10);
-
-    // Favorites: pinned quick-switch slots for show folders you use often.
-    wxStaticBoxSizer* favBox = new wxStaticBoxSizer(wxVERTICAL, this, _("Favorite Show Folders"));
-    FavoritesList = new wxListCtrl(this, ID_LISTCTRL_FAVORITES, wxDefaultPosition, wxSize(-1, FromDIP(120)),
+    layout.AddHeading(_("Favorite Show Folders"));
+    layout.AddText(_("Folders you switch between often. They are also in the File menu."));
+    FavoritesList = new wxListCtrl(page, ID_LISTCTRL_FAVORITES, wxDefaultPosition, wxDefaultSize,
                                    wxLC_REPORT | wxLC_SINGLE_SEL);
+    FavoritesList->SetMinSize(FromDIP(wxSize(300, 100)));
     FavoritesList->AppendColumn(_("Name"), wxLIST_FORMAT_LEFT, FromDIP(160));
     FavoritesList->AppendColumn(_("Folder"), wxLIST_FORMAT_LEFT, FromDIP(420));
-    favBox->Add(FavoritesList, 1, wxALL | wxEXPAND, 5);
+    FavoritesList->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        event.Skip();
+        FillListColumn(FavoritesList, 1);
+    });
+    layout.AddWide(FavoritesList, true);
 
     wxBoxSizer* favButtons = new wxBoxSizer(wxHORIZONTAL);
-    Button_AddFavorite = new wxButton(this, ID_BUTTON_ADD_FAV, _("Add Current"));
-    Button_AddFavorite->SetToolTip(_("Pin the current show folder as a favorite"));
-    favButtons->Add(Button_AddFavorite, 0, wxRIGHT, 8);
-    Button_RenameFavorite = new wxButton(this, ID_BUTTON_RENAME_FAV, _("Rename"));
-    Button_RenameFavorite->SetToolTip(_("Change the name shown in the File menu"));
-    favButtons->Add(Button_RenameFavorite, 0, wxRIGHT, 8);
-    Button_RemoveFavorite = new wxButton(this, ID_BUTTON_REMOVE_FAV, _("Remove"));
-    favButtons->Add(Button_RemoveFavorite, 0, wxRIGHT, 8);
+    Button_GoFavPermanent = addButton(favButtons, ID_BUTTON_GO_FAV_PERM, _("Switch to Folder"));
+    Button_GoFavTemporary = addButton(favButtons, ID_BUTTON_GO_FAV_TEMP, _("Switch for This Session"));
     favButtons->AddStretchSpacer(1);
-    Button_GoFavPermanent = new wxButton(this, ID_BUTTON_GO_FAV_PERM, _("Switch Permanently"));
-    favButtons->Add(Button_GoFavPermanent, 0, wxRIGHT, 8);
-    Button_GoFavTemporary = new wxButton(this, ID_BUTTON_GO_FAV_TEMP, _("Switch Temporarily"));
-    favButtons->Add(Button_GoFavTemporary, 0, 0, 0);
-    favBox->Add(favButtons, 0, wxALL | wxEXPAND, 5);
+    Button_AddFavorite = addButton(favButtons, ID_BUTTON_ADD_FAV, _("Add Current"));
+    Button_AddFavorite->SetToolTip(_("Make the current show folder a favorite"));
+    Button_RenameFavorite = addButton(favButtons, ID_BUTTON_RENAME_FAV, _("Rename..."));
+    Button_RenameFavorite->SetToolTip(_("Change the name shown in the File menu"));
+    Button_RemoveFavorite = new wxButton(page, ID_BUTTON_REMOVE_FAV, _("Remove"));
+    favButtons->Add(Button_RemoveFavorite, 0, wxALIGN_CENTER_VERTICAL);
+    layout.AddWide(favButtons);
+    layout.Finish();
 
-    mainSizer->Add(favBox, 1, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 10);
+    wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
+    mainSizer->Add(page, 1, wxEXPAND);
+    mainSizer->Add(CreateStdDialogButtonSizer(wxCLOSE), 0, wxEXPAND | wxALL, FromDIP(10));
+    SetEscapeId(wxID_CLOSE);
 
-    // Dialog buttons (Close)
-    wxBoxSizer* buttonSizer = new wxBoxSizer(wxHORIZONTAL);
-    wxButton* closeButton = new wxButton(this, wxID_CANCEL, _("Close"));
-    buttonSizer->Add(closeButton, 0, wxALL | wxALIGN_CENTER_VERTICAL, 5);
-    mainSizer->Add(buttonSizer, 0, wxALIGN_RIGHT | wxALL, 10);
-
-    // Populate the real path labels before Fit() so the sizer measures their
-    // actual (possibly long) text instead of the short placeholder strings the
-    // labels were constructed with.
     LoadFavorites();
     RefreshFavoritesList();
     UpdateControlsState();
 
     SetSizerAndFit(mainSizer);
-
-    // A long directory path can make the natural fit wider than the display;
-    // clamp to that, but otherwise let the sizer's own fit width stand rather
-    // than forcing every dialog up to some fixed minimum.
-    int w, h;
-    GetSize(&w, &h);
-    int maxW = wxGetDisplaySize().GetWidth();
-    if (w > maxW) {
-        SetSize(maxW, h);
-        w = maxW;
-    }
-    SetMinSize(wxSize(w, h));
+    wxSize size = GetSize();
+    size.IncTo(FromDIP(wxSize(660, 440)));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
     CenterOnParent();
-    Layout();
+    Button_ChangeShowDirPermanently->SetFocus();
 }
 
 ShowDirectoriesDialog::~ShowDirectoriesDialog()
@@ -222,47 +195,41 @@ void ShowDirectoriesDialog::UpdateControlsState()
     bool permanent = (_xLights->_permanentShowFolder.empty() || _xLights->_permanentShowFolder == currentDir.ToStdString());
     bool readOnly = _xLights->IsReadOnlyMode();
 
-    ShowDirectoryLabel->SetLabel(currentDir);
+    ShowDirectoryLabel->SetLabelText(currentDir.empty() ? _("No show folder chosen yet") : currentDir);
+    ShowDirectoryLabel->SetToolTip(currentDir);
+    Button_ShowFolder->Enable(!currentDir.empty());
 
     // The base-show-folder controls only exist when that feature is enabled.
     if (CheckBox_AutoUpdateBase != nullptr) {
+        const bool hasBase = !baseShowDir.empty();
         CheckBox_AutoUpdateBase->SetValue(_xLights->_outputManager.IsAutoUpdateFromBaseShowDir());
         CheckBox_AutoUpdateBase->Enable(!readOnly);
-
-        if (baseShowDir.empty()) {
-            StaticText_BaseShowDir->SetLabel(_("No Base Show Directory"));
-            Button_UpdateBase->Disable();
-            Button_ClearBaseShowDir->Disable();
-        } else {
-            StaticText_BaseShowDir->SetLabel(baseShowDir);
-            Button_UpdateBase->Enable(!readOnly);
-            Button_ClearBaseShowDir->Enable(!readOnly);
-        }
+        StaticText_BaseShowDir->SetLabelText(hasBase ? wxString(baseShowDir) : _("No base show folder"));
+        StaticText_BaseShowDir->SetToolTip(baseShowDir);
+        Button_UpdateBase->Enable(hasBase && !readOnly);
+        Button_ClearBaseShowDir->Enable(hasBase && !readOnly);
+        Button_OpenBaseShowDir->Enable(hasBase && !readOnly);
+        Button_ShowBaseFolder->Enable(hasBase);
         Button_ChangeBaseShowDir->Enable(!readOnly);
     }
 
     Button_ChangeShowDirPermanently->Enable(!readOnly);
     Button_CheckShowFolderTemporarily->Enable(!readOnly);
     Button_ChangeTemporarilyAgain->Enable(!readOnly);
+    Button_CheckShowFolderTemporarily->Show(!permanent);
+    Button_CheckShowFolderTemporarily->SetToolTip(_xLights->_permanentShowFolder);
 
-    if (permanent) {
-        ShowDirectoryLabel->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
-        wxFont font = ShowDirectoryLabel->GetFont();
-        font.SetWeight(wxFONTWEIGHT_NORMAL);
-        ShowDirectoryLabel->SetFont(font);
-        Button_CheckShowFolderTemporarily->SetLabelText(_("Change Temporarily"));
-        Button_ChangeTemporarilyAgain->Hide();
-    } else {
-        ShowDirectoryLabel->SetForegroundColour(wxColor(255, 200, 0));
-        wxFont font = ShowDirectoryLabel->GetFont();
-        font.SetWeight(wxFONTWEIGHT_BOLD);
-        ShowDirectoryLabel->SetFont(font);
-        Button_CheckShowFolderTemporarily->SetLabelText(_("Restore to Permanent"));
-        Button_ChangeTemporarilyAgain->Show();
+    wxString note = _("A folder chosen for this session is used only until xLights closes.");
+    if (readOnly) {
+        note = _("xLights is in read-only mode, so the show folder cannot be changed.");
+    } else if (!permanent) {
+        note = wxString::Format(_("Used for this session only. The permanent show folder is %s"), _xLights->_permanentShowFolder);
     }
+    StaticText_SessionNote->SetLabelText(note);
+    StaticText_SessionNote->SetToolTip(permanent ? wxString() : note);
 
     UpdateFavoriteButtons();
-    Layout();
+    ShowDirectoryLabel->GetParent()->Layout();
 }
 
 void ShowDirectoriesDialog::OnButtonChangeShowDirPermanently(wxCommandEvent& event)
@@ -276,18 +243,10 @@ void ShowDirectoriesDialog::OnButtonChangeShowDirPermanently(wxCommandEvent& eve
 
 void ShowDirectoriesDialog::OnButtonCheckShowFolderTemporarily(wxCommandEvent& event)
 {
-    wxString currentDir = _xLights->CurrentDir;
-    bool permanent = (_xLights->_permanentShowFolder.empty() || _xLights->_permanentShowFolder == currentDir.ToStdString());
-    bool changed;
-    if (permanent) {
-        changed = _xLights->PromptForShowDirectory(false);
-    } else {
-        _xLights->GetDisplayElementsPanel()->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-        _xLights->GetLayoutPanel()->ClearUndo();
-        wxASSERT(!_xLights->_permanentShowFolder.empty());
-        changed = _xLights->SetDir(_xLights->_permanentShowFolder, true);
-    }
-    if (changed) {
+    _xLights->GetDisplayElementsPanel()->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
+    _xLights->GetLayoutPanel()->ClearUndo();
+    wxASSERT(!_xLights->_permanentShowFolder.empty());
+    if (_xLights->SetDir(_xLights->_permanentShowFolder, true)) {
         EndModal(wxID_OK);
         return;
     }
@@ -305,7 +264,7 @@ void ShowDirectoriesDialog::OnButtonChangeTemporarilyAgain(wxCommandEvent& event
 
 void ShowDirectoriesDialog::OnButtonChangeBaseShowDir(wxCommandEvent& event)
 {
-    wxDirDialog DirDialog1(this, _("Select Base Show Directory"), wxEmptyString, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
+    wxDirDialog DirDialog1(this, _("Choose Base Show Folder"), wxEmptyString, wxDD_DEFAULT_STYLE, wxDefaultPosition, wxDefaultSize, _T("wxDirDialog"));
     if (DirDialog1.ShowModal() == wxID_OK) {
         _xLights->SetBaseShowDir(DirDialog1.GetPath());
     }
@@ -397,6 +356,7 @@ void ShowDirectoriesDialog::RefreshFavoritesList()
         const long row = FavoritesList->InsertItem(FavoritesList->GetItemCount(), f.name);
         FavoritesList->SetItem(row, 1, f.path);
     }
+    FillListColumn(FavoritesList, 1);
     UpdateFavoriteButtons();
 }
 
@@ -420,7 +380,7 @@ void ShowDirectoriesDialog::OnRenameFavorite(wxCommandEvent& event)
 
 wxString ShowDirectoriesDialog::PromptFavoriteName(const wxString& suggested, const wxString& title)
 {
-    wxTextEntryDialog dlg(this, _("Name for this show folder:"), title, suggested);
+    wxTextEntryDialog dlg(this, _("Name for this show folder"), title, suggested);
     if (dlg.ShowModal() != wxID_OK) return wxEmptyString;
     return dlg.GetValue().Trim(true).Trim(false);
 }
