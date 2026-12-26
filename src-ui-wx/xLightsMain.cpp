@@ -1890,6 +1890,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsDisableKeyAccelerations", &_disableKeyAcceleration, false);
     spdlog::debug("Disable Key Accelerations: {}.", _disableKeyAcceleration ? "Y": "N");
 
+    int playheadMode = 0;
+    config->Read("xLightsPlayheadMode", &playheadMode, 0);
+    SetPlayheadMode(playheadMode);
+    spdlog::debug("Playhead Mode: {}.", _playheadMode);
+
     config->Read("xLightsTimelineZooming", &_timelineZooming, 0);
     config->Read("xLightsPlayVolume", &playVolume, 100);
     MenuItem_LoudVol->Check(playVolume == 100);
@@ -2639,6 +2644,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsModelBlendDefaultOff", _modelBlendDefaultOff);
     config->Write("xLightsLowDefinitionRender", _lowDefinitionRender);
     config->Write("xLightsTimelineZooming", _timelineZooming);
+    config->Write("xLightsPlayheadMode", _playheadMode);
     config->Write("xLightsSnapToTimingMarks", _snapToTimingMarks);
     config->Write("xLightsFSEQVersion", _fseqVersion);
     config->Write("xLightsVersion", xlights_version_string);

@@ -354,6 +354,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
                                  through an FPP proxy
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
+    -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
+                                 behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
 
 2026.24  December 24, 2026
 
