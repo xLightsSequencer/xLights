@@ -316,6 +316,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
                                  model, are much faster in sequences with many models
+    -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
+                                 the next row change
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
