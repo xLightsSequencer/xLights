@@ -182,6 +182,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  on a Mac when the sequence is over half of its memory
     -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
                                  overwriting it with a partial one
+    -bug (dkulp)                 Canvas mode keeps the frames in the fseq when the sequence also has data layers, and in
+                                 --headless renders
+    -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
+    -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
+    -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
 
 2026.24  December 24, 2026
 

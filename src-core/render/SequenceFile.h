@@ -228,6 +228,8 @@ public:
 
     void SetRenderMode(const std::string& mode);
     std::string GetRenderMode();
+    // A canvas mode sequence renders over the frames in its fseq, so a full render must not clear them.
+    bool IsCanvasMode() { return GetRenderMode() == CANVAS_MODE; }
 
     bool supportsModelBlending() const { return supports_model_blending; }
     void setSupportsModelBlending(bool b) { supports_model_blending = b; }
