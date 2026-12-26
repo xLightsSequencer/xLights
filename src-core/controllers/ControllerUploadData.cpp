@@ -17,6 +17,7 @@
 #include "../models/ModelManager.h"
 #include "../models/Model.h"
 #include "../outputs/ControllerEthernet.h"
+#include "../outputs/DDPOutput.h"
 #include "ControllerCaps.h"
 #include "UtilFunctions.h"
 #include "../models/Pixels.h"
@@ -28,6 +29,7 @@
 
 #include <spdlog/fmt/fmt.h>
 #include <numeric>
+#include <set>
 
 #include <log.h>
 
@@ -282,6 +284,9 @@ UDControllerPort::~UDControllerPort() {
         delete _models.back();
         _models.pop_back();
     }
+    for (auto* it : _overlapping) {
+        delete it;
+    }
     while (_virtualStrings.size() > 0) {
         delete _virtualStrings.front();
         _virtualStrings.pop_front();
@@ -396,6 +401,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it)->GetName()
                         );
                         if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
                     }
@@ -408,6 +414,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it2)->GetName()
                         );
                         if (eliminateOverlaps) (*it)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it);
                         _models.erase(it);
                         erased = true;
                     }
@@ -418,6 +425,7 @@ UDControllerPortModel * UDControllerPort::AddModel(Model* m, Controller* control
                             (*it)->GetName()
                         );
                         if (eliminateOverlaps) (*it2)->GetModel()->SetControllerPort(0);
+                        _overlapping.push_back(*it2);
                         _models.erase(it2);
                         erased = true;
                     }
@@ -1178,8 +1186,9 @@ bool UDControllerPort::Check(Controller* c, bool pixel, const ControllerCaps* ru
         if (it->GetStartChannel() > ch + 1 && lastSmartRemote == it->GetSmartRemote()) {
             if (it->GetSmartRemote() == 0) {
                 if (rules->IsValidSerialProtocol(_protocol) ||
-                    rules->SupportsUniversePerString()) {
-                    // we dont warn about serial or packed gaps ... they are normal 
+                    rules->SupportsUniversePerString() ||
+                    rules->PixelPortsMustBeSequential()) {
+                    // we dont warn about serial or packed gaps ... they are normal; a gap in sequential ports is an error of its own
                 }
                 else {
                     res += fmt::format("WARN: Gap in models on pixel port {} channel {} to {}.\n", _port, ch, it->GetStartChannel());
@@ -1899,6 +1908,119 @@ bool UDController::IsError(const std::string& check)
     return Contains(check, "ERR:");
 }
 
+// The controller takes the ports' pixels as one stream and can't tell where a port starts, so a pixel
+// is only in the right place when the channels run on from port to port and from model to model.
+bool UDController::CheckPixelPortsAreSequential(std::string& res) const {
+
+    bool success = true;
+
+    // a port can be in the list without a model on it
+    std::string empty;
+    int emptyPorts = 0;
+    int previous = 0;
+    for (const auto& [port, p] : _pixelPorts) {
+        if (port < 1 || p->GetModelCount() == 0) continue;
+        if (const int count = port - previous - 1; count > 0) {
+            if (!empty.empty()) empty += ", ";
+            empty += count == 1 ? std::to_string(port - 1) : fmt::format("{}-{}", previous + 1, port - 1);
+            emptyPorts += count;
+        }
+        previous = port;
+    }
+    if (emptyPorts > 0) {
+        res += fmt::format("ERR: Pixel port{} {} {} no model, but a later port has one. This controller shows the ports as rows with no gaps, so the later rows would move up. Change the models' ports so none is empty, or put a model on the empty rows.\n",
+                           emptyPorts == 1 ? "" : "s", empty, emptyPorts == 1 ? "has" : "have");
+        success = false;
+    }
+
+    std::map<int, std::vector<const UDControllerPortModel*>> ports;
+    std::map<std::string, const Model*> models;
+    for (const auto& [port, p] : _pixelPorts) {
+        auto& onPort = ports[port];
+        for (const auto* m : p->GetModels()) onPort.push_back(m);
+        for (const auto* m : p->GetOverlappingModels()) onPort.push_back(m);
+        for (const auto* m : onPort) models[m->GetModel()->GetName()] = m->GetModel();
+    }
+
+    // a shadow model is on the channels of its model on purpose, so it isn't a row of its own
+    std::map<const Model*, const Model*> shadows;
+    std::map<std::string, const Model*> shadowed = models;
+    for (const auto& [name, m] : models) {
+        if (!m->IsShadowModel()) continue;
+        const Model* other = shadowed.try_emplace(m->GetShadowModelFor(), m).first->second;
+        for (auto it = shadows.find(other); it != shadows.end(); it = shadows.find(other)) other = it->second;
+        if (other != m && m->GetFirstChannel() <= other->GetLastChannel() && other->GetFirstChannel() <= m->GetLastChannel()) {
+            shadows[m] = other;
+        }
+    }
+    for (auto& [port, onPort] : ports) {
+        std::erase_if(onPort, [&](const auto* m) { return shadows.contains(m->GetModel()); });
+        std::sort(onPort.begin(), onPort.end(), [](const auto* a, const auto* b) {
+            return a->GetStartChannel() != b->GetStartChannel() ? a->GetStartChannel() < b->GetStartChannel() : a->GetName() < b->GetName();
+        });
+    }
+
+    // auto layout goes by protocol before port, see ModelManager::ReworkStartChannel
+    constexpr const char* SAME_PROTOCOL = "Give all the models on the controller the same pixel protocol.";
+    auto sortKey = [](const UDControllerPortModel* m) { return Lower(m->GetProtocol()) + ":"; };
+
+    bool mixedUp = false;
+    std::set<std::pair<const Model*, const Model*>> reported; // two matrices are on many ports together: report them once
+    for (const auto& [port, onPort] : ports) {
+        const UDControllerPortModel* before = nullptr;
+        for (const auto* m : onPort) {
+            if (before != nullptr && m->GetStartChannel() != before->GetEndChannel() + 1) {
+                mixedUp = true;
+                const Model* a = before->GetModel();
+                const Model* b = m->GetModel();
+                // one model twice on a port is on smart remotes, which is reported already
+                if (a != b && reported.insert(std::minmax(a, b)).second) {
+                    const bool overlap = m->GetStartChannel() <= before->GetEndChannel();
+                    // only the last string of one model and the first of the next can follow each other
+                    const bool canFollow = (before->GetString() == -1 || before->GetString() == a->GetNumPhysicalStrings() - 1) && m->IsFirstModelString();
+                    std::string advice;
+                    if (canFollow && !_controller->IsAutoLayout()) {
+                        advice = "Set the start channels so each model follows the one before it.";
+                    } else if (_controller->IsAutoLayout() && sortKey(before) != sortKey(m)) {
+                        advice = SAME_PROTOCOL;
+                    } else {
+                        advice = fmt::format("Put {} on ports of its own after the other models. If they are side by side, use one model as wide as both. All rows need the same number of pixels.", b->GetName());
+                    }
+                    res += fmt::format("ERR: Pixel port {} has models {} and {}, but {}. This controller takes the pixels row by row, so the picture would be mixed up. {}\n",
+                                       port, a->GetName(), b->GetName(), overlap ? "they share channels" : "their channels don't follow each other", advice);
+                }
+            }
+            if (before == nullptr || m->GetEndChannel() > before->GetEndChannel()) before = m;
+        }
+    }
+    if (mixedUp) return false; // the ports don't follow each other either, for the same reason
+
+    std::vector<std::string> protocols; // from port to port
+    for (const auto& [port, onPort] : ports) {
+        if (!onPort.empty()) protocols.push_back(sortKey(onPort.front()));
+    }
+
+    int32_t const first = _controller->GetStartChannel();
+    int32_t expected = first;
+    for (const auto& [port, onPort] : ports) {
+        if (onPort.empty()) continue;
+        const auto* m = onPort.front();
+        if (m->GetStartChannel() != expected) {
+            std::string advice = "Turn on Auto Layout Models for the controller, or change the model's start channel.";
+            if (_controller->IsAutoLayout()) {
+                advice = !std::is_sorted(protocols.begin(), protocols.end()) ? SAME_PROTOCOL : fmt::format("Take models that aren't rows of the matrix off the controller, and check that the strings of {} are in the order of their ports.", m->GetModel()->GetName());
+            }
+            res += fmt::format("ERR: Pixel port {} (model {}) starts at channel {} of the controller but has to start at {}, {}. This controller takes the pixels row by row. {}\n",
+                               port, m->GetModel()->GetName(), m->GetStartChannel() - first + 1, expected - first + 1,
+                               expected == first ? "its first channel" : "right after the port before it", advice);
+            return false; // the ports after it are off by the same amount
+        }
+        expected = onPort.back()->GetEndChannel() + 1;
+    }
+
+    return success;
+}
+
 bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
     if (rules == nullptr) {
@@ -1918,7 +2040,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
     }
     else {
         std::vector<int> blocksAreSmart;
-        blocksAreSmart.resize(100); // just add a lot ... lazy but i cant rely on may pixel port for the controller
+        blocksAreSmart.resize(std::max(100, (GetMaxPixelPort() + 3) / 4)); // models can be on ports past the max pixel port of the controller
         for (auto& it : blocksAreSmart) {
             it = 0;
         }
@@ -2118,6 +2240,7 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
 
             for (const auto& it : _pixelPorts) {
                 int const bank = (it.second->GetPort() - 1) / banksize;
+                if (bank < 0 || bank >= (int)bankSizes.size()) continue; // some controllers have ports past their last bank
                 if (it.second->Channels() > bankSizes[bank]) {
                     bankSizes[bank] = it.second->Channels();
                     bankLargestPort[bank] = it.second->GetPort();
@@ -2170,6 +2293,40 @@ bool UDController::Check(const ControllerCaps* rules, std::string& res) {
             res += fmt::format("ERR: {} is not a protocol this controller supports.\n", eth->GetProtocol());
             success = false;
         }
+    }
+
+    if (const int perPixel = rules->GetDDPChannelsPerPixel(); perPixel > 0 && _controller->GetProtocol() == OUTPUT_DDP) {
+        const auto* ddp = dynamic_cast<const DDPOutput*>(_controller->GetFirstOutput());
+        if (ddp != nullptr && ddp->GetChannels() > ddp->GetChannelsPerPacket() && ddp->GetChannelsPerPacket() % perPixel != 0) {
+            res += fmt::format("ERR: Channels Per Packet is {}. This controller needs a number that divides by {}, or colours can be wrong after the first packet.\n", ddp->GetChannelsPerPacket(), perPixel);
+            success = false;
+        }
+        if (ddp != nullptr && rules->DDPStartsAtOne() && ddp->IsKeepChannelNumbers()) {
+            res += "ERR: Keep Channel Numbers is on but this controller counts its DDP channels from 1. Turn it off.\n";
+            success = false;
+        }
+        std::set<Model*> reported;
+        for (const auto& it : _pixelPorts) {
+            for (const auto& it2 : it.second->GetModels()) {
+                Model* m = it2->GetModel();
+                // a superstring's colours can be spread over several pixels
+                if (m->GetStringType() == "Superstring") {
+                    if (it2->Channels() % perPixel != 0 && reported.insert(m).second) {
+                        res += fmt::format("ERR: Model {} has strings of {} channels but this controller reads {} channels per pixel from DDP. Give each string a number of channels that divides by {}.\n",
+                            m->GetName(), it2->Channels(), perPixel, perPixel);
+                        success = false;
+                    }
+                } else if (it2->GetChannelsPerPixel() != perPixel && reported.insert(m).second) {
+                    res += fmt::format("ERR: Model {} has {} channels per node but this controller reads {} channels per pixel from DDP. Set its String Type to RGB Nodes{}.\n",
+                        m->GetName(), it2->GetChannelsPerPixel(), perPixel, it2->GetChannelsPerPixel() > perPixel ? "; the controller can work out the white of RGBW pixels itself" : "");
+                    success = false;
+                }
+            }
+        }
+    }
+
+    if (rules->PixelPortsMustBeSequential()) {
+        success &= CheckPixelPortsAreSequential(res);
     }
 
     if (rules->GetMaxSerialPort() == 0 && !rules->SupportsExtraSerialPorts() && _serialPorts.size() > 0) {

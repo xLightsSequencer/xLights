@@ -3549,10 +3549,10 @@ typedef NS_ENUM(NSInteger, XLEffectBracketState) {
 //   @"autoLayout"    — NSNumber (BOOL)
 //   @"autoSize"      — NSNumber (BOOL)
 //   @"description"   — NSString
-//   @"caps.openSourceFirmware" — NSNumber (BOOL); when YES, the
-//                      iPad surfaces Upload / Visualize actions
-//                      in the long-press menu. nil-caps
-//                      controllers default to NO.
+//   @"caps.openSourceFirmware" — NSNumber (BOOL); shows Visualize,
+//                      and Upload with either of these two:
+//   @"caps.supportsUpload", @"caps.supportsInputOnlyUpload"
+//                    — NSNumber (BOOL). Without caps all are NO.
 - (NSArray<NSDictionary*>*)controllersListSummary;
 
 // Phase J-31 — full editable detail for a specific controller.
