@@ -140,7 +140,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
-
+    -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
+                                 the files on its card get a date
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
+                                 not sent again uncompressed
+    -bug (dkulp)                 FPP Connect: a sequence sent to an ESPixelStick a second time left its
+                                 temporary file behind
+    -bug (dkulp)                 The uploadSequence automation command answered before the files were
+                                 sent, so it reported success for an upload that then failed
+    -bug (frenchmakers)          AI Speech 2 Lyrics: normal length songs no longer go over OpenAI's upload
+                                 limit, and the reason for a failure is shown
+    -bug (dkulp)                 AI Speech 2 Lyrics: words could overlap on the new timing track, and an empty track was
+                                 added without a message when no words were found
+    -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
+    -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
 
 2026.24  December 24, 2026
 

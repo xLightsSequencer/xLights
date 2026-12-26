@@ -107,7 +107,7 @@ void OpenAIImageGenerator::generateImage(const std::string& prompt,
         return;
     }
 
-    if (token.empty()) {
+    if (token.empty() && requires_token) {
         result.error = "OpenAI token key not configured";
         cb(std::move(result));
         return;
@@ -145,9 +145,10 @@ void OpenAIImageGenerator::generateImage(const std::string& prompt,
     // Content-Type is already set by CurlManager::HTTPSPost's "JSON" contentType
     // arg below; adding it again here duplicates the header and curl folds the
     // two into one comma-joined value that OpenAI rejects as unsupported.
-    std::vector<std::pair<std::string, std::string>> headers = {
-        { "Authorization", "Bearer " + token }
-    };
+    std::vector<std::pair<std::string, std::string>> headers;
+    if (!token.empty()) {
+        headers.push_back({ "Authorization", "Bearer " + token });
+    }
 
     spdlog::debug("OpenAI image request: {}", jsonBody);
 
