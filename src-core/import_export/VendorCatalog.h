@@ -163,6 +163,11 @@ private:
     void ParseCategories(pugi::xml_node n);
 };
 
+// The names of the vendors the user hid, as kept in the settings: each
+// one followed by '|'.
+[[nodiscard]] bool IsInSuppressList(const std::string& list, const std::string& vendor);
+[[nodiscard]] std::string UpdateSuppressList(const std::string& list, const std::string& vendor, bool suppress);
+
 // Top-level catalog loader. Hits the master vendor index, then
 // each vendor's URL (with cache + backup fallback). Suppressed
 // vendors are kept as name-only entries so the UI can offer to

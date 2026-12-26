@@ -10,21 +10,26 @@
 
 #include "VendorModelDialog.h"
 
-//(*InternalHeaders(VendorModelDialog)
-#include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
 #include <algorithm>
+#include <filesystem>
 #include <log.h>
+#include <wx/animate.h>
+#include <wx/button.h>
+#include <wx/checkbox.h>
+#include <wx/display.h>
+#include <wx/generic/statbmpg.h>
+#include <wx/hyperlink.h>
+#include <wx/intl.h>
 #include <wx/msgdlg.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/splitter.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
 #include <wx/stopwatch.h>
 #include <wx/progdlg.h>
 #include "settings/XLightsConfigAdapter.h"
-#include <wx/dir.h>
 #include <wx/tokenzr.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
 #include <wx/regex.h>
 
 #include "CachedFileDownloader.h"
@@ -33,6 +38,8 @@
 #include "shared/utils/wxFilterQuery.h"
 #include "utils/ExternalHooks.h"
 #include "import_export/VendorCatalog.h"
+#include "utils/ZipUtils.h"
+#include "utils/string_utils.h"
 
 // R-VendorCatalog (2026-05-13): the data classes + XML parser
 // for the vendor catalog moved to `src-core/import_export/`
@@ -46,8 +53,12 @@ using MVendorCategory = vendor_catalog::Category;
 // Replaces the legacy `MModel::GetColour()` / `MModelWiring::GetColour()`
 // methods which lived on the data classes when they used `wxColour`.
 // Orange = no downloadable xmodel; cyan-or-blue = a wiring exists.
+static wxColour NotDownloadableColour() {
+    return IsDarkMode() ? wxColour(255, 128, 0) : wxColour(184, 80, 0);
+}
+
 static wxColour TreeItemColourForModel(const MModel* m) {
-    return m->HasDownloadableXmodel() ? CyanOrBlue() : wxColour(255, 128, 0);
+    return m->HasDownloadableXmodel() ? CyanOrBlue() : NotDownloadableColour();
 }
 
 // Extract the host portion ("example.com") from a URL string.
@@ -116,184 +127,153 @@ private:
     MModelWiring* _wiring;
 };
 
-//(*IdInit(VendorModelDialog)
-const wxWindowID VendorModelDialog::ID_TREECTRL1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_TEXTCTRL3 = wxNewId();
-const wxWindowID VendorModelDialog::ID_PANEL3 = wxNewId();
-const wxWindowID VendorModelDialog::ID_CHECKBOX1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_STATICBITMAP1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_TEXTCTRL1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_STATICTEXT8 = wxNewId();
-const wxWindowID VendorModelDialog::ID_HYPERLINKCTRL4 = wxNewId();
-const wxWindowID VendorModelDialog::ID_STATICTEXT4 = wxNewId();
-const wxWindowID VendorModelDialog::ID_HYPERLINKCTRL2 = wxNewId();
-const wxWindowID VendorModelDialog::ID_PANEL2 = wxNewId();
-const wxWindowID VendorModelDialog::ID_BUTTON2 = wxNewId();
-const wxWindowID VendorModelDialog::ID_STATICBITMAP2 = wxNewId();
-const wxWindowID VendorModelDialog::ID_ANIMATIONCTRL1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_BUTTON3 = wxNewId();
-const wxWindowID VendorModelDialog::ID_PANEL5 = wxNewId();
-const wxWindowID VendorModelDialog::ID_TEXTCTRL2 = wxNewId();
-const wxWindowID VendorModelDialog::ID_STATICTEXT7 = wxNewId();
-const wxWindowID VendorModelDialog::ID_HYPERLINKCTRL3 = wxNewId();
-const wxWindowID VendorModelDialog::ID_BUTTON1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_PANEL4 = wxNewId();
-const wxWindowID VendorModelDialog::ID_NOTEBOOK1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_PANEL1 = wxNewId();
-const wxWindowID VendorModelDialog::ID_SPLITTERWINDOW1 = wxNewId();
-//*)
-
-const long VendorModelDialog::ID_FILTERTIMER = wxNewId();
-
-BEGIN_EVENT_TABLE(VendorModelDialog,wxDialog)
-	//(*EventTable(VendorModelDialog)
-	//*)
-END_EVENT_TABLE()
-
-VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFolder, wxWindowID id, const wxPoint& pos, const wxSize& size)
+static wxString DisclaimerText()
 {
-    _showFolder = showFolder;
+    return _("Models are provided by the vendors, not by xLights. They are free to use in your layout, but the designs are copyrighted and not licensed for recreation or public distribution.");
+}
 
-    //(*Initialize(VendorModelDialog)
-    wxFlexGridSizer* FlexGridSizer10;
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer5;
-    wxFlexGridSizer* FlexGridSizer6;
-    wxFlexGridSizer* FlexGridSizer7;
-    wxFlexGridSizer* FlexGridSizer8;
+VendorModelDialog::VendorModelDialog(wxWindow* parent, const std::string& showFolder) :
+    wxDialog(parent, wxID_ANY, _("Download Models"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    _showFolder(showFolder), _insertLabel(_("Insert Model"))
+{
+    const int gap = FromDIP(10);
+    const int halfGap = FromDIP(5);
 
+    auto addImage = [this](wxWindow* panel) {
+        auto* image = new wxGenericStaticBitmap(panel, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
+        image->SetScaleMode(wxStaticBitmapBase::Scale_AspectFit);
+        image->SetMinSize(FromDIP(wxSize(160, 100)));
+        return image;
+    };
+    auto addDetails = [this](wxWindow* panel) {
+        auto* text = new wxTextCtrl(panel, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+        text->SetMinSize(FromDIP(wxSize(160, 80)));
+        return text;
+    };
+    auto addLink = [](wxWindow* panel, const wxString& label) {
+        auto* link = new wxHyperlinkCtrl(panel, wxID_ANY, label, "https://xlights.org");
+        SetLinkColours(link);
+        return link;
+    };
 
-    Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("id"));
-    SetClientSize(wxSize(800,600));
-    Move(wxDefaultPosition);
-    SetMinSize(wxSize(800,400));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
-    SplitterWindow1->SetMinimumPaneSize(10);
-    SplitterWindow1->SetSashGravity(0.5);
-    Panel3 = new wxPanel(SplitterWindow1, ID_PANEL3, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL3"));
-    FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer2->AddGrowableCol(0);
-    FlexGridSizer2->AddGrowableRow(1);
-    TextCtrl_Search = new wxSearchCtrl(Panel3, ID_TEXTCTRL3, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, wxDefaultValidator, _T("ID_TEXTCTRL3"));
-    FlexGridSizer2->Add(TextCtrl_Search, 0, wxALL|wxEXPAND, 5);
-    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, ID_TREECTRL1, wxDefaultPosition, wxSize(200,-1), wxTR_FULL_ROW_HIGHLIGHT|wxTR_HIDE_ROOT|wxTR_ROW_LINES|wxTR_MULTIPLE|wxTR_DEFAULT_STYLE|wxVSCROLL|wxHSCROLL, wxDefaultValidator, _T("ID_TREECTRL1"));
-    FlexGridSizer2->Add(TreeCtrl_Navigator, 1, wxALL|wxEXPAND, 5);
-    Panel3->SetSizer(FlexGridSizer2);
-    Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-    FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer3->AddGrowableCol(0);
-    FlexGridSizer3->AddGrowableRow(0);
-    NotebookPanels = new wxNotebook(Panel1, ID_NOTEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
-    PanelVendor = new wxPanel(NotebookPanels, ID_PANEL2, wxPoint(43,60), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
-    FlexGridSizer4 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer4->AddGrowableCol(0);
-    FlexGridSizer4->AddGrowableRow(1);
-    CheckBox_DontDownload = new wxCheckBox(PanelVendor, ID_CHECKBOX1, _("Don\'t download this vendors list of models"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-    CheckBox_DontDownload->SetValue(false);
-    FlexGridSizer4->Add(CheckBox_DontDownload, 1, wxALL|wxEXPAND, 5);
-    StaticBitmap_VendorImage = new wxStaticBitmap(PanelVendor, ID_STATICBITMAP1, wxNullBitmap, wxDefaultPosition, wxSize(256,128), 0, _T("ID_STATICBITMAP1"));
-    StaticBitmap_VendorImage->SetMinSize(wxSize(256,128));
-    FlexGridSizer4->Add(StaticBitmap_VendorImage, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    TextCtrl_VendorDetails = new wxTextCtrl(PanelVendor, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY|wxTE_LEFT, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-    FlexGridSizer4->Add(TextCtrl_VendorDetails, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer5 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer5->AddGrowableCol(1);
-    FlexGridSizer5->AddGrowableRow(0);
-    StaticText6 = new wxStaticText(PanelVendor, ID_STATICTEXT8, _("Facebook:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-    FlexGridSizer5->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_Facebook = new wxHyperlinkCtrl(PanelVendor, ID_HYPERLINKCTRL4, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL4"));
-    FlexGridSizer5->Add(HyperlinkCtrl_Facebook, 1, wxALL|wxEXPAND, 5);
-    StaticText2 = new wxStaticText(PanelVendor, ID_STATICTEXT4, _("Website:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-    FlexGridSizer5->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_Website = new wxHyperlinkCtrl(PanelVendor, ID_HYPERLINKCTRL2, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL2"));
-    FlexGridSizer5->Add(HyperlinkCtrl_Website, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer4->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 5);
-    PanelVendor->SetSizer(FlexGridSizer4);
-    Panel_Item = new wxPanel(NotebookPanels, ID_PANEL4, wxPoint(41,9), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL4"));
-    FlexGridSizer6 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer6->AddGrowableCol(0);
-    FlexGridSizer6->AddGrowableRow(1);
-    ItemImagePanel = new wxPanel(Panel_Item, ID_PANEL5, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL5"));
-    FlexGridSizer7 = new wxFlexGridSizer(0, 3, 0, 0);
-    FlexGridSizer7->AddGrowableCol(1);
-    FlexGridSizer7->AddGrowableRow(0);
-    Button_Prior = new wxButton(ItemImagePanel, ID_BUTTON2, _T("<"), wxDefaultPosition, wxSize(30,-1), 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer7->Add(Button_Prior, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer10 = new wxFlexGridSizer(0, 1, 0, 0);
-    StaticBitmap_ModelImage = new wxStaticBitmap(ItemImagePanel, ID_STATICBITMAP2, wxNullBitmap, wxDefaultPosition, wxSize(256,256), 0, _T("ID_STATICBITMAP2"));
-    StaticBitmap_ModelImage->SetMinSize(wxSize(256,256));
-    FlexGridSizer10->Add(StaticBitmap_ModelImage, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-        wxAnimation anim_1(wxEmptyString);
-    AnimationCtrl1 = new wxAnimationCtrl(ItemImagePanel, ID_ANIMATIONCTRL1, anim_1, wxDefaultPosition, wxSize(256,256), wxAC_DEFAULT_STYLE, _T("ID_ANIMATIONCTRL1"));
-    AnimationCtrl1->SetMinSize(wxSize(256,256));
-    FlexGridSizer10->Add(AnimationCtrl1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer7->Add(FlexGridSizer10, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Button_Next = new wxButton(ItemImagePanel, ID_BUTTON3, _T(">"), wxDefaultPosition, wxSize(30,-1), 0, wxDefaultValidator, _T("ID_BUTTON3"));
-    FlexGridSizer7->Add(Button_Next, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    ItemImagePanel->SetSizer(FlexGridSizer7);
-    FlexGridSizer6->Add(ItemImagePanel, 1, wxALL|wxEXPAND, 0);
-    TextCtrl_ModelDetails = new wxTextCtrl(Panel_Item, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY|wxTE_LEFT, wxDefaultValidator, _T("ID_TEXTCTRL2"));
-    FlexGridSizer6->Add(TextCtrl_ModelDetails, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer8 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer8->AddGrowableCol(1);
-    StaticText5 = new wxStaticText(Panel_Item, ID_STATICTEXT7, _("Web Link:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
-    FlexGridSizer8->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_ModelWebLink = new wxHyperlinkCtrl(Panel_Item, ID_HYPERLINKCTRL3, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL3"));
-    FlexGridSizer8->Add(HyperlinkCtrl_ModelWebLink, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer6->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 5);
-    Button_InsertModel = new wxButton(Panel_Item, ID_BUTTON1, _("Insert Model"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer6->Add(Button_InsertModel, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Panel_Item->SetSizer(FlexGridSizer6);
-    NotebookPanels->AddPage(PanelVendor, _("Vendor"), false);
-    NotebookPanels->AddPage(Panel_Item, _("Item"), false);
-    FlexGridSizer3->Add(NotebookPanels, 1, wxALL|wxEXPAND, 5);
-    Panel1->SetSizer(FlexGridSizer3);
-    SplitterWindow1->SplitVertically(Panel3, Panel1);
-    FlexGridSizer1->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 5);
-    StaticText_Disclaimer = new wxStaticText(this, wxID_ANY, _("NOTE: Models are provided by the vendors, not by xLights. They are free to use in your layout, but the designs are copyrighted and not licensed for recreation or public distribution."), wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL | wxST_NO_AUTORESIZE, _T("StaticText_Disclaimer"));
-    FlexGridSizer1->Add(StaticText_Disclaimer, 0, wxLEFT|wxRIGHT|wxBOTTOM|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    Layout();
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(220));
 
-    Connect(ID_TEXTCTRL3, wxEVT_COMMAND_TEXT_UPDATED, (wxObjectEventFunction)&VendorModelDialog::OnTextCtrl_SearchText);
-    Connect(ID_TEXTCTRL3, wxEVT_COMMAND_TEXT_ENTER, (wxObjectEventFunction)&VendorModelDialog::OnTextCtrl_SearchTextEnter);
-    Connect(ID_TEXTCTRL3, wxEVT_COMMAND_SEARCHCTRL_SEARCH_BTN, (wxObjectEventFunction)&VendorModelDialog::OnButton_SearchClick);
-    Connect(ID_TEXTCTRL3, wxEVT_COMMAND_SEARCHCTRL_CANCEL_BTN, (wxObjectEventFunction)&VendorModelDialog::OnSearchCancelClick);
-    Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_ITEM_ACTIVATED, (wxObjectEventFunction)&VendorModelDialog::OnTreeCtrl_NavigatorItemActivated);
-    Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_SEL_CHANGED, (wxObjectEventFunction)&VendorModelDialog::OnTreeCtrl_NavigatorSelectionChanged);
-    Connect(ID_CHECKBOX1, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&VendorModelDialog::OnCheckBox_DontDownloadClick);
-    Connect(ID_HYPERLINKCTRL4, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorModelDialog::OnHyperlinkCtrl_FacebookClick);
-    Connect(ID_HYPERLINKCTRL2, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorModelDialog::OnHyperlinkCtrl_WebsiteClick);
-    Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&VendorModelDialog::OnButton_PriorClick);
-    Connect(ID_BUTTON3, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&VendorModelDialog::OnButton_NextClick);
-    Connect(ID_HYPERLINKCTRL3, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorModelDialog::OnHyperlinkCtrl_ModelWebLinkClick);
-    Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&VendorModelDialog::OnButton_InsertModelClick);
-    Connect(ID_NOTEBOOK1, wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, (wxObjectEventFunction)&VendorModelDialog::OnNotebookPanelsPageChanged);
-    Connect(wxID_ANY, wxEVT_CLOSE_WINDOW, (wxObjectEventFunction)&VendorModelDialog::OnClose);
-    Connect(wxEVT_SIZE, (wxObjectEventFunction)&VendorModelDialog::OnResize);
-    //*)
-
-    SetSize(800, 600);
-    StaticText_Disclaimer->Wrap(std::max(1, GetClientSize().GetWidth() - 10));
-
-    TextCtrl_Search->SetDescriptiveText(_("Filter models..."));
+    Panel3 = new wxPanel(SplitterWindow1);
+    TextCtrl_Search = new wxSearchCtrl(Panel3, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
+    TextCtrl_Search->SetDescriptiveText(_("Search models"));
     TextCtrl_Search->ShowCancelButton(true);
-    _filterTimer.SetOwner(this, ID_FILTERTIMER);
-    Bind(wxEVT_TIMER, &VendorModelDialog::OnFilterTimer, this, ID_FILTERTIMER);
+    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_MULTIPLE | wxTR_DEFAULT_STYLE);
+    auto* legend = new wxStaticText(Panel3, wxID_ANY, _("Orange models cannot be downloaded"));
+    legend->SetForegroundColour(NotDownloadableColour());
+    auto* left = new wxBoxSizer(wxVERTICAL);
+    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
+    left->Add(legend, 0, wxTOP, halfGap);
+    Panel3->SetSizer(left);
 
-    PopulateModelPanel((MModel*)nullptr);
-    PopulateVendorPanel(nullptr);
+    Panel1 = new wxPanel(SplitterWindow1);
+    StaticText_Hint = new wxStaticText(Panel1, wxID_ANY, _("Choose a vendor or a model to see it here."));
 
-    HyperlinkCtrl_Facebook->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_Website->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_ModelWebLink->SetNormalColour(CyanOrBlue());
+    PanelVendor = new wxPanel(Panel1);
+    StaticBitmap_VendorImage = addImage(PanelVendor);
+    TextCtrl_VendorDetails = addDetails(PanelVendor);
+    HyperlinkCtrl_Website = addLink(PanelVendor, _("Open the vendor's website"));
+    HyperlinkCtrl_Facebook = addLink(PanelVendor, _("Open the vendor's Facebook page"));
+    CheckBox_DontDownload = new wxCheckBox(PanelVendor, wxID_ANY, _("Don't download this vendor's list of models"));
+    auto* vendorSizer = new wxBoxSizer(wxVERTICAL);
+    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, halfGap);
+    vendorSizer->Add(TextCtrl_VendorDetails, 1, wxEXPAND);
+    vendorSizer->Add(HyperlinkCtrl_Website, 0, wxTOP, halfGap);
+    vendorSizer->Add(HyperlinkCtrl_Facebook, 0, wxTOP, halfGap);
+    vendorSizer->Add(CheckBox_DontDownload, 0, wxTOP, gap);
+    PanelVendor->SetSizer(vendorSizer);
+
+    Panel_Item = new wxPanel(Panel1);
+    ItemImagePanel = new wxPanel(Panel_Item);
+    Button_Prior = new wxButton(ItemImagePanel, wxID_ANY, "<", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    Button_Prior->SetToolTip(_("Previous picture"));
+    StaticBitmap_ModelImage = addImage(ItemImagePanel);
+    AnimationCtrl1 = new wxAnimationCtrl(ItemImagePanel, wxID_ANY);
+    AnimationCtrl1->SetMinSize(FromDIP(wxSize(160, 100)));
+    Button_Next = new wxButton(ItemImagePanel, wxID_ANY, ">", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+    Button_Next->SetToolTip(_("Next picture"));
+    auto* imageSizer = new wxBoxSizer(wxHORIZONTAL);
+    imageSizer->Add(Button_Prior, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
+    imageSizer->Add(StaticBitmap_ModelImage, 1, wxEXPAND);
+    imageSizer->Add(AnimationCtrl1, 1, wxEXPAND);
+    imageSizer->Add(Button_Next, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, halfGap);
+    ItemImagePanel->SetSizer(imageSizer);
+    TextCtrl_ModelDetails = addDetails(Panel_Item);
+    StaticText_Note = new wxStaticText(Panel_Item, wxID_ANY, wxEmptyString);
+    HyperlinkCtrl_ModelWebLink = addLink(Panel_Item, "https://xlights.org");
+    auto* itemSizer = new wxBoxSizer(wxVERTICAL);
+    itemSizer->Add(ItemImagePanel, 3, wxEXPAND | wxBOTTOM, halfGap);
+    itemSizer->Add(TextCtrl_ModelDetails, 2, wxEXPAND);
+    itemSizer->Add(StaticText_Note, 0, wxTOP, halfGap);
+    itemSizer->Add(HyperlinkCtrl_ModelWebLink, 0, wxTOP, halfGap);
+    Panel_Item->SetSizer(itemSizer);
+
+    auto* right = new wxBoxSizer(wxVERTICAL);
+    right->Add(StaticText_Hint, 0, wxLEFT, halfGap);
+    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, halfGap);
+    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, halfGap);
+    Panel1->SetSizer(right);
+    SplitterWindow1->SplitVertically(Panel3, Panel1);
+
+    StaticText_Disclaimer = new wxStaticText(this, wxID_ANY, DisclaimerText(), wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE);
+
+    auto* buttons = new wxStdDialogButtonSizer();
+    Button_InsertModel = new wxButton(this, wxID_OK, _insertLabel);
+    Button_InsertModel->SetDefault();
+    buttons->AddButton(Button_InsertModel);
+    buttons->AddButton(new wxButton(this, wxID_CANCEL));
+    buttons->Realize();
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(SplitterWindow1, 1, wxEXPAND | wxALL, gap);
+    sizer->Add(StaticText_Disclaimer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(sizer);
+
+    TextCtrl_Search->Bind(wxEVT_TEXT, &VendorModelDialog::OnTextCtrl_SearchText, this);
+    TextCtrl_Search->Bind(wxEVT_TEXT_ENTER, &VendorModelDialog::OnTextCtrl_SearchTextEnter, this);
+    TextCtrl_Search->Bind(wxEVT_SEARCH, &VendorModelDialog::OnButton_SearchClick, this);
+    TextCtrl_Search->Bind(wxEVT_SEARCH_CANCEL, &VendorModelDialog::OnSearchCancelClick, this);
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_ITEM_ACTIVATED, &VendorModelDialog::OnTreeCtrl_NavigatorItemActivated, this);
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &VendorModelDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
+    CheckBox_DontDownload->Bind(wxEVT_CHECKBOX, &VendorModelDialog::OnCheckBox_DontDownloadClick, this);
+    Button_Prior->Bind(wxEVT_BUTTON, &VendorModelDialog::OnButton_PriorClick, this);
+    Button_Next->Bind(wxEVT_BUTTON, &VendorModelDialog::OnButton_NextClick, this);
+    Button_InsertModel->Bind(wxEVT_BUTTON, &VendorModelDialog::OnButton_InsertModelClick, this);
+    Bind(wxEVT_SIZE, &VendorModelDialog::OnResize, this);
+    // A caller may give the button another name before it shows the dialog.
+    Bind(wxEVT_INIT_DIALOG, [this](wxInitDialogEvent& event) {
+        _insertLabel = Button_InsertModel->GetLabelText();
+        event.Skip();
+    });
+    _filterTimer.SetOwner(this);
+    Bind(wxEVT_TIMER, &VendorModelDialog::OnFilterTimer, this, _filterTimer.GetId());
+
+    ShowDetails(nullptr);
     ValidateWindow();
+
+    SetMinSize(FromDIP(wxSize(560, 440)));
+    wxSize size = FromDIP(wxSize(780, 540));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    Layout();
+    SplitterWindow1->SetSashPosition(FromDIP(320));
+    CenterOnParent();
+    TextCtrl_Search->SetFocus();
+}
+
+void VendorModelDialog::ShowDetails(wxWindow* panel)
+{
+    StaticText_Hint->Show(panel == nullptr);
+    PanelVendor->Show(panel == PanelVendor);
+    Panel_Item->Show(panel == Panel_Item);
+    Panel1->Layout();
 }
 
 bool VendorModelDialog::DlgInit(wxProgressDialog* prog, int low, int high)
@@ -310,8 +290,7 @@ bool VendorModelDialog::FindModelFile(const std::string &vendor, const std::stri
         if (v->_name == vendor) {
             for (auto &m: v->_models) {
                 if (m->_name == model && !m->_wiring.empty()) {
-                    (void)DownloadModel(m->_wiring.front());
-                    if (_modelFile != "") {
+                    if (DownloadModel(m->_wiring.front())) {
                         return true;
                     }
                 }
@@ -381,7 +360,7 @@ bool VendorModelDialog::LoadTree(wxProgressDialog* prog, int low, int high)
                     }
                 }
 
-                if (name != "" && IsVendorSuppressed(name))
+                if (vendor_catalog::IsInSuppressList(SuppressList(), name))
                 {
                     MVendor* mv = new MVendor(name);
                     _vendors.push_back(mv);
@@ -400,7 +379,12 @@ bool VendorModelDialog::LoadTree(wxProgressDialog* prog, int low, int high)
                                 prog->Update(high, "Parsing " + name + " data.");
                             MVendor* mv = new MVendor(*d, maxModels);
                             _vendors.push_back(mv);
+                            _listNames[mv] = name;
                             delete d;
+                            if (vendor_catalog::IsInSuppressList(SuppressList(), mv->_name)) {
+                                // saved by an earlier release, which used the name in the vendor's own file
+                                SuppressVendor(mv, true);
+                            }
                             spdlog::debug("Vendor {} downloaded.", name);
                         } else {
                             delete d;
@@ -585,9 +569,7 @@ void VendorModelDialog::RebuildTreeUI()
     // The tree about to be deleted may contain _lastSearchItem; using the
     // stale id after DeleteAllItems reads a deleted item.
     _lastSearchItem = wxTreeItemId();
-
-    // Hoist the suppress-list read; IsVendorSuppressed hits wxConfig per call.
-    std::string const suppressList = GetXLightsConfig()->Read("xLightsVendorSuppress", "DMX Fixture Library|");
+    _shownItem = wxTreeItemId();
 
     TreeCtrl_Navigator->UnselectAll();
     TreeCtrl_Navigator->DeleteAllItems();
@@ -597,7 +579,7 @@ void VendorModelDialog::RebuildTreeUI()
         const wxString vendorLower = wxString::FromUTF8(it->_name).Lower();
         wxTreeItemId v = TreeCtrl_Navigator->AppendItem(root, wxString::FromUTF8(it->_name), -1, -1, new MVendorTreeItemData(it));
         int added = 0;
-        if (!Contains(suppressList, it->_name)) {
+        if (!IsVendorSuppressed(it)) {
             added = AddHierarchy(v, it, it->_categories);
             auto um = _uncategorizedModels.find(it);
             if (um != _uncategorizedModels.end()) {
@@ -631,8 +613,7 @@ void VendorModelDialog::RebuildTreeUI()
     _initialBuild = false;
 
     // The rebuild dropped any selection; keep the detail panels in step.
-    PopulateVendorPanel(nullptr);
-    PopulateModelPanel((MModel*)nullptr);
+    ShowDetails(nullptr);
 
     // Refresh after the RebuildScope destructor runs Thaw — repainting
     // inside the freeze leaves the visible area showing a stale frame.
@@ -644,74 +625,66 @@ void VendorModelDialog::RebuildTreeUI()
 
 VendorModelDialog::~VendorModelDialog()
 {
-	//(*Destroy(VendorModelDialog)
-	//*)
-
     GetCache().Save();
+
+    // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
+    _treeRebuilding = true;
+    TreeCtrl_Navigator->ClearFocusedItem();
+    TreeCtrl_Navigator->DeleteAllItems();
 
     for (const auto& it : _vendors) {
         delete it;
     }
 }
 
-void VendorModelDialog::OnHyperlinkCtrl_ModelWebLinkClick(wxCommandEvent& event)
+const std::list<std::string>* VendorModelDialog::ShownImages() const
 {
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_ModelWebLink->GetURL());
+    if (!_shownItem.IsOk())
+    {
+        return nullptr;
+    }
+    auto* data = (VendorBaseTreeItemData*)TreeCtrl_Navigator->GetItemData(_shownItem);
+    if (data == nullptr)
+    {
+        return nullptr;
+    }
+    const std::string type = data->GetType();
+    if (type == "Model")
+    {
+        return &((MModelTreeItemData*)data)->GetModel()->_imageFiles;
+    }
+    if (type == "Wiring")
+    {
+        return &((MWiringTreeItemData*)data)->GetWiring()->_imageFiles;
+    }
+    return nullptr;
+}
+
+void VendorModelDialog::StepImage(int step)
+{
+    const auto* images = ShownImages();
+    const int image = _currImage + step;
+    if (images != nullptr && image >= 0 && image < (int)images->size())
+    {
+        _currImage = image;
+        LoadModelImage(*images, _currImage);
+    }
+    ValidateWindow();
 }
 
 void VendorModelDialog::OnButton_PriorClick(wxCommandEvent& event)
 {
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Model")
-            {
-                _currImage--;
-                LoadModelImage(((MModelTreeItemData*)tid)->GetModel()->_imageFiles, _currImage);
-            }
-            else if (type == "Wiring")
-            {
-                _currImage--;
-                LoadModelImage(((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles, _currImage);
-            }
-            ValidateWindow();
-        }
-    }
+    StepImage(-1);
 }
 
 void VendorModelDialog::OnButton_NextClick(wxCommandEvent& event)
 {
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Model")
-            {
-                _currImage++;
-                LoadModelImage(((MModelTreeItemData*)tid)->GetModel()->_imageFiles, _currImage);
-            }
-            else if (type == "Wiring")
-            {
-                _currImage++;
-                LoadModelImage(((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles, _currImage);
-            }
-            ValidateWindow();
-        }
-    }
+    StepImage(1);
 }
 
 bool VendorModelDialog::DownloadModel(MModelWiring* wiring)
 {
-
+    _modelFile.clear();
     wiring->DownloadXModel();
 
     // If the download was cancelled or otherwise failed, the xmodel file won't exist on disk
@@ -721,76 +694,26 @@ bool VendorModelDialog::DownloadModel(MModelWiring* wiring)
 
     const wxFileName xmodelPath(wiring->_xmodelFile);
     if (xmodelPath.GetExt().Lower() == "zip") {
-        // we need to open the zip ... place the files in the "modeldownload" folder in the show folder
-        spdlog::debug("    opening zipped model " + _modelFile);
-
-        auto dir = _showFolder + GetPathSeparator() + "modeldownload";
-        if (!wxDir::Exists(dir)) {
-            spdlog::debug("Creating modeldownload directory " + dir);
-            wxMkdir(dir);
-        }
+        // we need to open the zip ... place the files in a folder of their own in the "modeldownload" folder in the show folder
+        spdlog::debug("    opening zipped model " + wiring->_xmodelFile);
 
         // files should be .jpg/png/bmp/obj ... and one xmodel file
-        wxFileInputStream fin(xmodelPath.GetFullPath());
-        if (fin.IsOk()) {
-            wxZipInputStream zin(fin);
-            if (zin.IsOk()) {
-                wxZipEntry* ent = zin.GetNextEntry();
-                while (ent != nullptr) {
-
-                    // create any needed subfolders
-                    if (ent->GetName().Contains('\\') || ent->GetName().Contains('/')) {
-                        wxArrayString aa = wxSplit(ent->GetName(), '\\');
-                        wxArrayString bb = wxSplit(ent->GetName(), '/');
-
-                        auto createdirs = [](const wxString& parent, const wxString& sub) {
-                            auto d = parent + wxFileName::GetPathSeparator() + sub;
-                            if (!wxDir::Exists(d)) {
-                                spdlog::debug("Creating modeldownload subdirectory " + d.ToStdString());
-                                wxMkdir(d);
-                            }
-                            return d;
-                        };
-
-                        wxString parent = dir;
-                        for (size_t i = 0; i < aa.size() - 1; i++) {
-                            parent = createdirs(parent, aa[i]);
-                        }
-
-                        parent = dir;
-                        for (size_t i = 0; i < bb.size() - 1; i++) {
-                            parent = createdirs(parent, bb[i]);
-                        }
-                    }
-
-                    auto file = dir + GetPathSeparator() + ent->GetName();
-                    if (wxFileName(ent->GetName()).GetExt().Lower() == "xmodel") {
-                        _modelFile = file;
-                        _modelWidthMM = wiring->GetWidthMM();
-                        _modelHeightMM = wiring->GetHeightMM();
-                        _modelDepthMM = wiring->GetDepthMM();
-                    }
-
-                    if (!FileExists(file)) {
-                        spdlog::debug("        model file " + file.ToStdString() + " downloaded.");
-                        wxFileOutputStream fout(file);
-                        zin.Read(fout);
-                    }
-                    else {
-                        spdlog::warn("        skipping file " + file.ToStdString() + " it already exists.");
-                    }
-
-                    ent = zin.GetNextEntry();
-                }
-            }
-            else {
-                spdlog::error("Failed to open zip file.");
-                return false;
-            }
-        }
-        else {
-            spdlog::error("Failed to open zip file.");
+        const auto files = ZipUtils::ExtractToOwnFolder(wiring->_xmodelFile, _showFolder + GetPathSeparator() + "modeldownload",
+                                                        wiring->_model != nullptr ? wiring->_model->_name : wiring->_name);
+        if (!files) {
+            // The next try has to download it again, a damaged file would stay in the cache for days.
+            std::error_code ec;
+            std::filesystem::remove(wiring->_xmodelFile, ec);
+            wiring->_xmodelFile.clear();
             return false;
+        }
+        for (const auto& file : *files) {
+            if (EndsWith(::Lower(file), ".xmodel")) {
+                _modelFile = file;
+                _modelWidthMM = wiring->GetWidthMM();
+                _modelHeightMM = wiring->GetHeightMM();
+                _modelDepthMM = wiring->GetDepthMM();
+            }
         }
     }
     else {
@@ -836,7 +759,7 @@ std::vector<MModelWiring*> VendorModelDialog::GetSelectedWirings()
             }
         }
 
-        if (wiring != nullptr && std::find(wirings.begin(), wirings.end(), wiring) == wirings.end()) {
+        if (wiring != nullptr && wiring->HasDownloadableXmodel() && std::find(wirings.begin(), wirings.end(), wiring) == wirings.end()) {
             wirings.push_back(wiring);
         }
     }
@@ -888,14 +811,16 @@ void VendorModelDialog::OnButton_InsertModelClick(wxCommandEvent& event)
     DownloadSelectedModels();
 
     if (_downloadedModels.empty()) {
+        ShowDownloadFailed();
         return;
     }
 
     EndDialog(wxID_OK);
 }
 
-void VendorModelDialog::OnNotebookPanelsPageChanged(wxNotebookEvent& event)
+void VendorModelDialog::ShowDownloadFailed()
 {
+    wxMessageBox(_("Nothing was inserted because a model could not be downloaded. Try again later or choose another model."), GetTitle(), wxOK | wxICON_WARNING, this);
 }
 
 void VendorModelDialog::OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event)
@@ -922,9 +847,13 @@ void VendorModelDialog::OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event)
                 wiring = ((MWiringTreeItemData*)tid)->GetWiring();
             }
 
-            if (wiring != nullptr) {
+            if (wiring == nullptr) {
+                event.Skip();
+            } else if (wiring->HasDownloadableXmodel()) {
                 if (DownloadModel(wiring)) {
                     EndDialog(wxID_OK);
+                } else {
+                    ShowDownloadFailed();
                 }
             }
         }
@@ -961,6 +890,8 @@ void VendorModelDialog::UpdatePanelForItem(wxTreeItemId item)
 
     SetCursor(wxCURSOR_WAIT);
 
+    _shownItem = item;
+    wxWindow* shown = nullptr;
     if (item.IsOk())
     {
         wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(item);
@@ -971,67 +902,31 @@ void VendorModelDialog::UpdatePanelForItem(wxTreeItemId item)
 
             if (type == "Vendor")
             {
-                NotebookPanels->GetPage(0)->Show();
-                NotebookPanels->GetPage(1)->Hide();
-                NotebookPanels->SetSelection(0);
                 PopulateVendorPanel(((MVendorTreeItemData*)tid)->GetVendor());
-                PopulateModelPanel((MModel*)nullptr);
-            }
-            else if (type == "Model")
-            {
-                NotebookPanels->GetPage(0)->Hide();
-                NotebookPanels->GetPage(1)->Show();
-                NotebookPanels->SetSelection(1);
-                PopulateModelPanel(((MModelTreeItemData*)tid)->GetModel());
-                PopulateVendorPanel(((MModelTreeItemData*)tid)->GetModel()->_vendor);
-            }
-            else if (type == "Wiring")
-            {
-                NotebookPanels->GetPage(0)->Hide();
-                NotebookPanels->GetPage(1)->Show();
-                NotebookPanels->SetSelection(1);
-                PopulateModelPanel(((MWiringTreeItemData*)tid)->GetWiring());
-                PopulateVendorPanel(((MWiringTreeItemData*)tid)->GetWiring()->_model->_vendor);
+                shown = PanelVendor;
             }
             else if (type == "Category")
             {
-                NotebookPanels->GetPage(0)->Show();
-                NotebookPanels->GetPage(1)->Hide();
-                NotebookPanels->SetSelection(0);
                 PopulateVendorPanel(((MCategoryTreeItemData*)tid)->GetCategory()->_vendor);
-                PopulateModelPanel((MModel*)nullptr);
+                shown = PanelVendor;
             }
-            else
+            else if (type == "Model")
             {
-                NotebookPanels->GetPage(0)->Hide();
-                NotebookPanels->GetPage(1)->Hide();
+                PopulateModelPanel(((MModelTreeItemData*)tid)->GetModel());
+                shown = Panel_Item;
+            }
+            else if (type == "Wiring")
+            {
+                PopulateModelPanel(((MWiringTreeItemData*)tid)->GetWiring());
+                shown = Panel_Item;
             }
         }
-        else
-        {
-            NotebookPanels->GetPage(0)->Hide();
-            NotebookPanels->GetPage(1)->Hide();
-        }
     }
-    else
-    {
-        NotebookPanels->GetPage(0)->Hide();
-        NotebookPanels->GetPage(1)->Hide();
-    }
+    ShowDetails(shown);
 
     ValidateWindow();
     SetCursor(wxCURSOR_DEFAULT);
     busy = false;
-}
-
-void VendorModelDialog::OnHyperlinkCtrl_WebsiteClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_Website->GetURL());
-}
-
-void VendorModelDialog::OnHyperlinkCtrl_FacebookClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_Facebook->GetURL());
 }
 
 void VendorModelDialog::ValidateWindow()
@@ -1039,138 +934,46 @@ void VendorModelDialog::ValidateWindow()
 
     // Check multi-select for Insert button state and label
     auto wirings = GetSelectedWirings();
-    if (wirings.size() > 1) {
-        Button_InsertModel->Enable();
-        Button_InsertModel->SetLabel(wxString::Format("Insert %zu Models", wirings.size()));
-    } else if (wirings.size() == 1) {
-        Button_InsertModel->Enable();
-        Button_InsertModel->SetLabel("Insert Model");
-    } else {
-        Button_InsertModel->Disable();
-        Button_InsertModel->SetLabel("Insert Model");
-    }
+    Button_InsertModel->Enable(!wirings.empty());
+    Button_InsertModel->SetLabel(wirings.size() > 1 ? wxString::Format(_("Insert %zu Models"), wirings.size()) : _insertLabel);
+    Layout(); // the wider text needs a wider button
 
-    // Recalculate layout once after label/state changes so the button resizes
-    // to fit the wider "Insert N Models" text. Guard against null parents/sizers.
-    if (wxWindow* parent = Button_InsertModel->GetParent()) {
-        if (wxSizer* sizer = parent->GetSizer()) {
-            sizer->Layout();
-        }
-    }
-
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            int imageCount = 0;
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Wiring")
-            {
-                imageCount = ((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles.size();
-            }
-
-            if (type == "Model")
-            {
-                imageCount = ((MModelTreeItemData*)tid)->GetModel()->_imageFiles.size();
-            }
-
-            if (_currImage > 0)
-            {
-                Button_Prior->Enable();
-            }
-            else
-            {
-                Button_Prior->Disable();
-            }
-
-            if (_currImage < imageCount - 1)
-            {
-                Button_Next->Enable();
-            }
-            else
-            {
-                Button_Next->Disable();
-            }
-        }
-    }
-    else
-    {
-        Button_Next->Disable();
-        Button_Prior->Disable();
-    }
+    const auto* images = ShownImages();
+    const int imageCount = images == nullptr ? 0 : (int)images->size();
+    Button_Prior->Enable(imageCount > 0 && _currImage > 0);
+    Button_Next->Enable(_currImage < imageCount - 1);
 }
 
 void VendorModelDialog::PopulateVendorPanel(MVendor* vendor)
 {
+    _shownVendor = vendor;
     if (vendor == nullptr)
     {
-        NotebookPanels->GetPage(0)->Hide();
         return;
     }
 
-    CheckBox_DontDownload->SetValue(IsVendorSuppressed(vendor->_name));
+    CheckBox_DontDownload->SetValue(IsVendorSuppressed(vendor));
 
-    if (FileExists(vendor->_logoFile))
+    const bool hasLogo = FileExists(vendor->_logoFile) && _vendorImage.LoadFile(wxString(vendor->_logoFile));
+    StaticBitmap_VendorImage->Show(hasLogo);
+    if (hasLogo)
     {
-        _vendorImage.LoadFile(wxString(vendor->_logoFile));
-        if (_vendorImage.IsOk())
-        {
-            StaticBitmap_VendorImage->Show();
-            LoadImage(StaticBitmap_VendorImage, &_vendorImage);
-        }
-        else
-        {
-            StaticBitmap_VendorImage->Hide();
-        }
-    }
-    else
-    {
-        StaticBitmap_VendorImage->Hide();
+        LoadImage(StaticBitmap_VendorImage, &_vendorImage);
     }
 
     TextCtrl_VendorDetails->SetValue(vendor->GetDescription());
 
-    if (!vendor->_facebook.empty())
-    {
-        StaticText6->Show();
-        HyperlinkCtrl_Facebook->Show();
-        HyperlinkCtrl_Facebook->SetURL(vendor->_facebook);
-        HyperlinkCtrl_Facebook->SetLabel(vendor->_facebook);
-    }
-    else
-    {
-        StaticText6->Hide();
-        HyperlinkCtrl_Facebook->Hide();
-    }
-    if (!vendor->_website.empty())
-    {
-        StaticText2->Show();
-        HyperlinkCtrl_Website->Show();
-        HyperlinkCtrl_Website->SetURL(vendor->_website);
-        HyperlinkCtrl_Website->SetLabel(vendor->_website);
-    }
-    else
-    {
-        StaticText2->Hide();
-        HyperlinkCtrl_Website->Hide();
-    }
+    ShowLink(HyperlinkCtrl_Facebook, vendor->_facebook);
+    ShowLink(HyperlinkCtrl_Website, vendor->_website);
     PanelVendor->Layout();
 }
 
-void VendorModelDialog::LoadImage(wxStaticBitmap* sb, wxImage* image) const
+void VendorModelDialog::LoadImage(wxGenericStaticBitmap* sb, wxImage* image) const
 {
     if (image->GetWidth() == 0 || image->GetHeight() == 0) return;
 
-    wxImage disp = image->Copy();
-
-    float x = (float)sb->GetSize().GetWidth() / (float)disp.GetWidth();
-    float y = (float)sb->GetSize().GetHeight() / (float)disp.GetHeight();
-    float scale = std::min(x, y);
-
-    sb->SetBitmap(disp.Rescale((float)disp.GetWidth() * scale, (float)disp.GetHeight() * scale));
+    sb->SetBitmap(wxBitmap(*image));
+    sb->GetParent()->Layout();
 }
 
 void VendorModelDialog::LoadModelImage(const std::list<std::string>& imageFiles, int image)
@@ -1180,6 +983,8 @@ void VendorModelDialog::LoadModelImage(const std::list<std::string>& imageFiles,
     if (AnimationCtrl1->IsPlaying()) {
         AnimationCtrl1->Stop();
     }
+    AnimationCtrl1->Hide();
+    StaticBitmap_ModelImage->Hide();
 
     auto it = imageFiles.begin();
     for (int i = 0; i < image; i++) {
@@ -1189,236 +994,107 @@ void VendorModelDialog::LoadModelImage(const std::list<std::string>& imageFiles,
     if (FileExists(*it)) {
         const wxFileName fn(*it);
         wxString ext = fn.GetExt().Lower();
-        bool isAnimation = false;
-        if (ext != "jpg" && ext != "jpeg" && ext != "png" && ext != "bmp") {
-            if (animation.LoadFile(fn.GetFullPath(), wxANIMATION_TYPE_GIF)) {
-                isAnimation = true;
-                StaticBitmap_ModelImage->Hide();
-                AnimationCtrl1->Show();
-                AnimationCtrl1->SetAnimation(animation);
-                AnimationCtrl1->Play();
-            }
-        }
-        if (!isAnimation) {
-            _modelImage.LoadFile(fn.GetFullPath());
-            if (_modelImage.IsOk()) {
-                StaticBitmap_ModelImage->Show();
-                AnimationCtrl1->Hide();
-                LoadImage(StaticBitmap_ModelImage, &_modelImage);
-            }
+        if (ext != "jpg" && ext != "jpeg" && ext != "png" && ext != "bmp" &&
+            animation.LoadFile(fn.GetFullPath(), wxANIMATION_TYPE_GIF)) {
+            AnimationCtrl1->Show();
+            AnimationCtrl1->SetAnimation(animation);
+            AnimationCtrl1->Play();
+        } else if (_modelImage.LoadFile(fn.GetFullPath())) {
+            StaticBitmap_ModelImage->Show();
+            LoadImage(StaticBitmap_ModelImage, &_modelImage);
         }
     }
+    ItemImagePanel->Layout();
+    ItemImagePanel->Refresh();
 }
 
 void VendorModelDialog::PopulateModelPanel(MModel* model)
 {
-    if (model == nullptr)
-    {
-        StaticBitmap_ModelImage->Hide();
-        Button_Prior->Hide();
-        Button_Next->Hide();
-        StaticText5->Hide();
-        TextCtrl_ModelDetails->Hide();
-        HyperlinkCtrl_ModelWebLink->Hide();
-        NotebookPanels->GetPage(1)->Hide();
-        return;
-    }
-
     model->DownloadImages();
-    if (model->_imageFiles.size() > 0)
+    wxString note;
+    if (!model->HasDownloadableXmodel())
     {
-        StaticBitmap_ModelImage->Show();
-        Button_Prior->Show();
-        Button_Next->Show();
-        _currImage = 0;
-        LoadModelImage(model->_imageFiles, _currImage);
+        note = _("This model cannot be downloaded.");
     }
-    else
+    else if (model->_wiring.size() > 1)
     {
-        StaticBitmap_ModelImage->Hide();
-        Button_Prior->Hide();
-        Button_Next->Hide();
+        note = _("Choose one of its wiring options in the list to insert it.");
     }
-
-    TextCtrl_ModelDetails->Show();
-    TextCtrl_ModelDetails->SetValue(model->GetDescription());
-
-    if (!model->_webpage.empty())
-    {
-        StaticText5->Show();
-        HyperlinkCtrl_ModelWebLink->Show();
-        HyperlinkCtrl_ModelWebLink->SetURL(model->_webpage);
-        HyperlinkCtrl_ModelWebLink->SetLabel("View model at " + ExtractURLServer(model->_webpage));
-    }
-    else
-    {
-        StaticText5->Hide();
-        HyperlinkCtrl_ModelWebLink->Hide();
-    }
-
-    if (model->_wiring.size() == 0 || model->_wiring.front()->_xmodelLink.empty())
-    {
-        Button_InsertModel->Hide();
-    }
-    else
-    {
-        Button_InsertModel->Show();
-    }
-
-    Panel_Item->Layout();
+    PopulateItemPanel(model->_imageFiles, model->GetDescription(), model->_webpage, note);
 }
 
 void VendorModelDialog::PopulateModelPanel(MModelWiring* wiring)
 {
-    if (wiring == nullptr)
-    {
-        StaticBitmap_ModelImage->Hide();
-        Button_Prior->Hide();
-        Button_Next->Hide();
-        StaticText5->Hide();
-        TextCtrl_ModelDetails->Hide();
-        HyperlinkCtrl_ModelWebLink->Hide();
-        NotebookPanels->GetPage(1)->Hide();
-        return;
-    }
-
     wiring->DownloadImages();
-    if (wiring->_imageFiles.size() > 0)
+    PopulateItemPanel(wiring->_imageFiles, wiring->GetDescription(), wiring->_model->_webpage,
+                      wiring->HasDownloadableXmodel() ? wxString() : _("This model cannot be downloaded."));
+}
+
+void VendorModelDialog::PopulateItemPanel(const std::list<std::string>& imageFiles, const std::string& description, const std::string& webpage, const wxString& note)
+{
+    ItemImagePanel->Show(!imageFiles.empty());
+    Button_Prior->Show(imageFiles.size() > 1);
+    Button_Next->Show(imageFiles.size() > 1);
+    _currImage = 0;
+    if (!imageFiles.empty())
     {
-        StaticBitmap_ModelImage->Show();
-        Button_Prior->Show();
-        Button_Next->Show();
-        _currImage = 0;
-        LoadModelImage(wiring->_imageFiles, _currImage);
-    }
-    else
-    {
-        StaticBitmap_ModelImage->Hide();
-        Button_Prior->Hide();
-        Button_Next->Hide();
+        LoadModelImage(imageFiles, _currImage);
     }
 
-    TextCtrl_ModelDetails->Show();
-    TextCtrl_ModelDetails->SetValue(wiring->GetDescription());
+    TextCtrl_ModelDetails->SetValue(description);
+    StaticText_Note->SetLabel(note);
+    StaticText_Note->Show(!note.empty());
 
-    if (!wiring->_model->_webpage.empty())
+    if (!webpage.empty())
     {
-        StaticText5->Show();
-        HyperlinkCtrl_ModelWebLink->Show();
-        HyperlinkCtrl_ModelWebLink->SetURL(wiring->_model->_webpage);
-        HyperlinkCtrl_ModelWebLink->SetLabel("View model at " + ExtractURLServer(wiring->_model->_webpage));
+        HyperlinkCtrl_ModelWebLink->SetLabel("View model at " + ExtractURLServer(webpage));
     }
-    else
-    {
-        StaticText5->Hide();
-        HyperlinkCtrl_ModelWebLink->Hide();
-    }
-
-    if (wiring->_xmodelLink.empty())
-    {
-        Button_InsertModel->Hide();
-    }
-    else
-    {
-        Button_InsertModel->Show();
-    }
+    ShowLink(HyperlinkCtrl_ModelWebLink, webpage);
 
     Panel_Item->Layout();
 }
 
-void VendorModelDialog::OnClose(wxCloseEvent& event)
-{
-    _filterTimer.Stop();
-    EndDialog(wxID_CLOSE);
-}
-
 void VendorModelDialog::OnResize(wxSizeEvent& event)
 {
-    wxDialog::OnSize(event);
-    StaticText_Disclaimer->SetLabel(_("NOTE: Models are provided by the vendors, not by xLights. They are free to use in your layout, but the designs are copyrighted and not licensed for recreation or public distribution."));
-    StaticText_Disclaimer->Wrap(StaticText_Disclaimer->GetSize().GetWidth());
-
-    if (NotebookPanels->GetSelection() == 0)
-    {
-        if (StaticBitmap_VendorImage->IsShown() && _vendorImage.IsOk())
-        {
-            if (_vendorImage.GetSize() != StaticBitmap_VendorImage->GetSize())
-            {
-                LoadImage(StaticBitmap_VendorImage, &_vendorImage);
-            }
-        }
-    }
-    else
-    {
-        if (StaticBitmap_ModelImage->IsShown() && _modelImage.IsOk())
-        {
-            if (_modelImage.GetSize() != StaticBitmap_ModelImage->GetSize())
-            {
-                LoadImage(StaticBitmap_ModelImage, &_modelImage);
-            }
-        }
-    }
-
-    ItemImagePanel->Refresh();
-    PanelVendor->Refresh();
+    StaticText_Disclaimer->SetLabel(DisclaimerText());
+    StaticText_Disclaimer->Wrap(std::max(1, GetClientSize().GetWidth() - 2 * FromDIP(10)));
+    event.Skip();
 }
 
 void VendorModelDialog::OnCheckBox_DontDownloadClick(wxCommandEvent& event)
 {
-    std::string vendor;
-    wxTreeItemId startid = GetFocusedItem();
+    if (_shownVendor == nullptr) return;
 
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(startid);
-
-        if (tid != nullptr)
-        {
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Vendor")
-            {
-                vendor = ((MVendorTreeItemData*)tid)->GetVendor()->_name;
-            }
-        }
-    }
-
-    if (vendor == "") return;
+    SuppressVendor(_shownVendor, event.IsChecked());
 
     if (!event.IsChecked())
     {
-        wxMessageBox("Close and open the vendor download to load this vendor's model list.");
+        wxMessageBox(_("This vendor's models are listed the next time you open this window."), GetTitle(), wxOK | wxICON_INFORMATION, this);
     }
-
-    SuppressVendor(vendor, event.IsChecked());
 }
 
-bool VendorModelDialog::IsVendorSuppressed(const std::string& vendor)
+std::string VendorModelDialog::SuppressList()
 {
-    auto* config = GetXLightsConfig();
-
-    std::string const suppress = config->Read("xLightsVendorSuppress", "DMX Fixture Library|");
-
-    return Contains(suppress, vendor);
+    return GetXLightsConfig()->Read("xLightsVendorSuppress", "DMX Fixture Library|");
 }
 
-void VendorModelDialog::SuppressVendor(const std::string& vendor, bool suppress)
+std::string VendorModelDialog::ListName(const MVendor* vendor) const
 {
-    auto* config = GetXLightsConfig();
+    const auto it = _listNames.find(vendor);
+    return it == _listNames.end() || it->second.empty() ? vendor->_name : it->second;
+}
 
-    std::string s = config->Read("xLightsVendorSuppress", "DMX Fixture Library|");
+bool VendorModelDialog::IsVendorSuppressed(const MVendor* vendor) const
+{
+    const std::string list = SuppressList();
+    return vendor_catalog::IsInSuppressList(list, ListName(vendor)) || vendor_catalog::IsInSuppressList(list, vendor->_name);
+}
 
-    if (suppress && !Contains(s, vendor))
-    {
-        if (!EndsWith(s, "|")) s += "|";
-        s += vendor;
-    }
-    else if (!suppress && Contains(s, vendor))
-    {
-        Replace(s, vendor, "");
-        Replace(s, "||", "|");
-    }
-    config->Write("xLightsVendorSuppress", s);
+void VendorModelDialog::SuppressVendor(const MVendor* vendor, bool suppress)
+{
+    // Only the list's name is kept: it is the one known before the vendor's file is downloaded.
+    const std::string list = vendor_catalog::UpdateSuppressList(SuppressList(), vendor->_name, false);
+    GetXLightsConfig()->Write("xLightsVendorSuppress", vendor_catalog::UpdateSuppressList(list, ListName(vendor), suppress));
 }
 
 void VendorModelDialog::OnTextCtrl_SearchText(wxCommandEvent& event)

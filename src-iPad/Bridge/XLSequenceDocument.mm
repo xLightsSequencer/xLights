@@ -1260,13 +1260,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!_context || !_context->IsSequenceLoaded()) return @"Erase";
     auto* sf = _context->GetSequenceFile();
     if (!sf) return @"Erase";
-    // Desktop stores the literal choice string ("Erase"/"Canvas") on
-    // the Nutcracker data layer once the user picks one; an untouched
-    // sequence reports the ERASE_MODE sentinel. Normalize both to the
-    // two UI-facing strings.
-    const std::string mode = sf->GetRenderMode();
-    if (mode == "Canvas" || mode == SequenceFile::CANVAS_MODE) return @"Canvas";
-    return @"Erase";
+    // A stored literal "Canvas" (older iPad versions, the desktop's Render Mode
+    // list) has always rendered as erase, so it is reported as that.
+    return sf->IsCanvasMode() ? @"Canvas" : @"Erase";
 }
 
 - (BOOL)setRenderMode:(NSString*)mode {
@@ -1276,10 +1272,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf || mode.length == 0) return NO;
     std::string m([mode UTF8String]);
     if (m != "Erase" && m != "Canvas") return NO;
-    const std::string cur = sf->GetRenderMode();
-    const bool curCanvas = (cur == "Canvas" || cur == SequenceFile::CANVAS_MODE);
-    if ((m == "Canvas") == curCanvas) return NO;
-    sf->SetRenderMode(m);
+    const bool canvas = m == "Canvas";
+    if (canvas == sf->IsCanvasMode()) return NO;
+    sf->SetRenderMode(canvas ? SequenceFile::CANVAS_MODE : SequenceFile::ERASE_MODE);
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -2560,6 +2555,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         ? std::string([xsqPath UTF8String])
         : std::string();
     return _context->TryLoadFseq(fseq, xsq) ? YES : NO;
+}
+
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath {
+    if (!_context || fseqPath.length == 0) return NO;
+    return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
@@ -20376,8 +20376,8 @@ static NSDictionary* BuildWiringModelEntry(UDControllerPortModel* pm,
     }
     if (pm) {
         d[@"string"]               = @(pm->GetString());
-        d[@"startChannel"]         = @((long long)pm->GetStartChannel());
-        d[@"endChannel"]           = @((long long)pm->GetEndChannel());
+        d[@"startChannel"]         = @((long long)pm->GetOneBasedStartChannel());
+        d[@"endChannel"]           = @((long long)pm->GetOneBasedEndChannel());
         d[@"channels"]             = @((long long)pm->Channels());
         d[@"smartRemote"]          = @(pm->GetSmartRemote());
         char letter = pm->GetSmartRemoteLetter();
@@ -20430,7 +20430,8 @@ static NSString* PortDisplayName(const std::string& type, int portNum) {
 static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
                                            Controller* controller,
                                            const ControllerCaps* caps,
-                                           bool isPixel) {
+                                           bool isPixel,
+                                           UDControllerPort::ChannelRanges* used = nullptr) {
     if (!port) return @{};
     const std::string type = port->GetType();
     NSMutableArray<NSDictionary*>* modelEntries = [NSMutableArray array];
@@ -20443,11 +20444,12 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     // _protocol is empty, which is always true for ports the
     // user hasn't dropped a model onto yet. The empty case is
     // shown as a "Drop here" target in the UI, not as a
-    // hardware-validity error.
+    // hardware-validity error. Check only has rules for pixel and
+    // serial ports, so like UDController::Check leave out the others.
     bool valid = true;
     std::string reason;
-    if (port->GetModelCount() > 0 && caps) {
-        valid = port->Check(controller, isPixel, caps, reason);
+    if ((type == "Pixel" || type == "Serial") && port->GetModelCount() > 0 && caps) {
+        valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
     if (type == "Serial" && caps != nullptr) {
@@ -20529,16 +20531,17 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int capsSerial = caps ? caps->GetMaxSerialPort() : 0;
     const int hiPixel  = std::max(capsPixel,  cud.GetMaxPixelPort());
     const int hiSerial = std::max(capsSerial, cud.GetMaxSerialPort());
+    UDControllerPort::ChannelRanges used;
     for (int p = 1; p <= hiPixel; ++p) {
         if (cud.HasPixelPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"pixel", p, "Pixel")];
         }
     }
     for (int p = 1; p <= hiSerial; ++p) {
         if (cud.HasSerialPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false, &used)];
         } else if (p <= capsSerial || caps == nullptr || !caps->IsExtraSerialPort(p)) {
             // an adapter port only shows once a model is on it, not as a dozen empty rows
             NSMutableDictionary* e = [BuildEmptyPortEntry(@"serial", p, "Serial") mutableCopy];

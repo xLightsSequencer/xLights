@@ -529,11 +529,7 @@ void AIImageDialog::OnResizeButtonClick(wxCommandEvent& event)
     int currentWidth = _currentImage.GetWidth();
     int currentHeight = _currentImage.GetHeight();
 
-    ResizeImageDialog dlg(this);
-    dlg.WidthSpinCtrl->SetRange(1, 10000);
-    dlg.WidthSpinCtrl->SetValue(currentWidth);
-    dlg.HeightSpinCtrl->SetRange(1, 10000);
-    dlg.HeightSpinCtrl->SetValue(currentHeight);
+    ResizeImageDialog dlg(this, _currentImage.GetSize());
     
     if (dlg.ShowModal() != wxID_OK) {
         return; // User cancelled
@@ -542,6 +538,18 @@ void AIImageDialog::OnResizeButtonClick(wxCommandEvent& event)
     int newWidth = dlg.WidthSpinCtrl->GetValue();
     int newHeight = dlg.HeightSpinCtrl->GetValue();
     int scalingType = dlg.ResizeChoice->GetSelection();
+
+    if (scalingType == 4) {
+        // Crop, or add a black border
+        _currentImage.Resize(wxSize(newWidth, newHeight),
+                             wxPoint((newWidth - currentWidth) / 2, (newHeight - currentHeight) / 2),
+                             0, 0, 0);
+        cropPanel->SetImage(_currentImage);
+        cropPanel->ClearSelection();
+        UpdateSizeLabel();
+        RelayoutGrowOnly();
+        return;
+    }
 
     // Map scaling type to wxImageResizeQuality
     wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
@@ -557,9 +565,6 @@ void AIImageDialog::OnResizeButtonClick(wxCommandEvent& event)
             break;
         case 3: // Box Average
             quality = wxIMAGE_QUALITY_BOX_AVERAGE;
-            break;
-        case 4: // Crop/Border
-            quality = wxIMAGE_QUALITY_HIGH; // Use high quality for crop/border
             break;
         default:
             quality = wxIMAGE_QUALITY_HIGH;

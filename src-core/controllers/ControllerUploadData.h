@@ -91,6 +91,9 @@ public:
     int32_t Channels() const { return _endChannel - _startChannel + 1; }
     int32_t GetStartChannel() const { return _startChannel; }
     int32_t GetEndChannel() const { return _endChannel; }
+    // GetStartChannel and GetEndChannel count from 0 for PWM outputs, as the FPP upload needs, and from 1 for all others. These always count from 1
+    int32_t GetOneBasedStartChannel() const { return IsPWMProtocol(_protocol) ? _startChannel + 1 : _startChannel; }
+    int32_t GetOneBasedEndChannel() const { return IsPWMProtocol(_protocol) ? _endChannel + 1 : _endChannel; }
     int GetDMXChannelOffset() const;
 
     int GetUniverse() const { return _universe; }
@@ -196,6 +199,7 @@ class UDControllerPort
 	int _port = -1;
     std::string _protocol;
 	std::list<UDControllerPortModel*> _models;
+    std::list<UDControllerPortModel*> _overlapping; // taken out of _models by AddModel
     bool _valid = false;
     std::string _invalidReason;
     std::list<UDVirtualString*> _virtualStrings;
@@ -207,6 +211,8 @@ class UDControllerPort
     #pragma endregion
 
 	public:
+
+    using ChannelRanges = std::vector<std::pair<int32_t, int32_t>>; // first and last channel
 
     #pragma region Constructors and Destructors
     UDControllerPort(const std::string& type, int port, const std::string& protocol = "") { _type = type; _protocol = protocol; _port = port; _valid = true; _invalidReason = ""; }
@@ -223,6 +229,8 @@ class UDControllerPort
     UDControllerPortModel *AddModel(Model* m, Controller* controller, OutputManager* om, int string = 0, bool eliminateOverlaps = false);
     bool ContainsModel(Model* m, int string) const;
     std::list<UDControllerPortModel*> GetModels() const { return _models; }
+    // models left out of GetModels() because they share channels with another model on the port
+    const std::list<UDControllerPortModel*>& GetOverlappingModels() const { return _overlapping; }
     int CountEmptySmartRemotesBefore(int sr) const;
     bool SetAllModelsToControllerName(const std::string& controllerName);
     bool SetAllModelsToValidProtocols(const std::vector<std::string>& protocols, const std::string& force);
@@ -317,7 +325,9 @@ class UDControllerPort
     void SetPackedStrings(bool packed) { _packedStrings = packed; }
 
     void Dump() const;
-    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res) const;
+    // usedChannels: the channels models use, filled in on first need. Pass the same one when checking several ports of a show, it is slow to work out
+    // modelMessages: the messages about models listed so far. Pass the same one for several ports to list each message once
+    bool Check(Controller* c, bool pixel, const ControllerCaps* rules, std::string& res, ChannelRanges* usedChannels = nullptr, std::set<std::string>* modelMessages = nullptr) const;
     [[nodiscard]] std::vector<std::string> ExportAsCSV(ExportSettings::SETTINGS const& settings, float brightness) const;
     [[nodiscard]] std::string ExportAsJSON() const;
 #pragma endregion
@@ -345,6 +355,7 @@ class UDController
 
     #pragma region Private Functions
     bool ModelProcessed(Model* m, int string);
+    bool CheckPixelPortsAreSequential(std::string& res) const;
     #pragma endregion
 
     void ClearPorts();
