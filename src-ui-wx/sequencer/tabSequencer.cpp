@@ -1364,8 +1364,17 @@ bool xLightsFrame::SeekPlaybackAudio(AudioManager* audio, int ms)
 void xLightsFrame::MousePositionUpdated( wxCommandEvent& event)
 {
     if (mainSequencer) {
-        mainSequencer->PanelTimeLine->SetMousePositionMS(event.GetInt());
-        mainSequencer->PanelTimeLine->Update();
+        TimeLine* timeline = mainSequencer->PanelTimeLine;
+        const int drawnPosition = timeline->GetMousePosition();
+        timeline->SetMousePositionMS(event.GetInt());
+        if (timeline->GetMousePosition() == drawnPosition && mainSequencer->PanelWaveForm->IsSelectedEffectDrawn()) {
+            // painting the waveform also moves the zoom marker to the mouse, and a click may have moved it away since
+            if (_timelineZooming == 1) {
+                timeline->SetZoomMarkerMS(timeline->GetAbsoluteTimeMSfromPosition(drawnPosition));
+            }
+            return;
+        }
+        timeline->Update(); // only paints if a drag has just changed the selection
         mainSequencer->PanelWaveForm->Refresh();
         mainSequencer->PanelWaveForm->Update();
     }
@@ -1454,7 +1463,6 @@ void xLightsFrame::ResizeMainSequencer()
     mainSequencer->PanelWaveForm->Refresh();
     mainSequencer->PanelTimeLine->Refresh();
     mainSequencer->PanelRowHeadings->Refresh();
-    mainSequencer->PanelEffectGrid->Refresh();
     mainSequencer->ScrollBarEffectsHorizontal->Refresh();
     mainSequencer->ScrollBarEffectsVertical->Refresh();
 

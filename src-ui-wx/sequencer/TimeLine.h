@@ -169,6 +169,7 @@ private:
     void triggerPlay();
     void DrawTag(wxDC& dc, int tag, int position, int y_bottom);
     void RaiseSequenceChange() const;
+    void ApplyZoomLevel(int level);
     bool mIsInitialized;
     int mStartTimeMS;
     int mEndTimeMS;

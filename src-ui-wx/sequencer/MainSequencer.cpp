@@ -2213,14 +2213,6 @@ void MainSequencer::SequenceChanged(wxCommandEvent& event)
 void MainSequencer::TimelineChanged( wxCommandEvent& event)
 {
     TimelineChangeArguments *tla = (TimelineChangeArguments*)(event.GetClientData());
-    PanelWaveForm->SetZoomLevel(tla->ZoomLevel);
-    PanelWaveForm->SetStartPixelOffset(tla->StartPixelOffset);
-    UpdateTimeDisplay(tla->CurrentTimeMS, {});
-    PanelTimeLine->Refresh();
-    PanelTimeLine->Update();
-    PanelWaveForm->render();
-    PanelEffectGrid->SetStartPixelOffset(tla->StartPixelOffset);
-    PanelEffectGrid->Draw();
     UpdateEffectGridHorizontalScrollBar();
     delete tla;
 }

@@ -26,6 +26,8 @@
 #define VERTICAL_PADDING            10
 #define NO_WAVE_VIEW_SELECTED       -1
 #define WAVEFORM_SIDE_MARGIN        25
+#define MAX_WAVE_VIEWS              20       // one for each zoom level
+#define MAX_WAVE_VIEW_COLUMNS       4000000  // of all views together, 12 bytes each; a 4 minute song needs 1 million at the closest zoom
 wxDECLARE_EVENT(EVT_WAVE_FORM_MOVED, wxCommandEvent);
 wxDECLARE_EVENT(EVT_WAVE_FORM_HIGHLIGHT, wxCommandEvent);
 wxDECLARE_EVENT(EVT_TIME_SELECTED, wxCommandEvent);
@@ -67,6 +69,8 @@ class Waveform : public GRAPHICS_BASE_CLASS
         // position instead of the (stale) real effect times.
         void SetEffectDragOverride(int startMS, int endMS);
         void ClearEffectDragOverride();
+        // false when the selected effect has changed since the last paint
+        bool IsSelectedEffectDrawn() const;
 
         void SetTimeFrequency(int frequency);
         int GetTimeFrequency() const;
@@ -166,7 +170,6 @@ class Waveform : public GRAPHICS_BASE_CLASS
         //int mMediaTrackSize;
         int mFrequency;
         int mZoomLevel;
-        int mLastEffectiveTick = 0;
         //bool mPointSize;
         bool m_dragging;
         wxTimer _clickSeekTimer;
@@ -175,6 +178,8 @@ class Waveform : public GRAPHICS_BASE_CLASS
         DRAG_MODE m_drag_mode;
         int mEffectDragOverrideStartMS = -1;
         int mEffectDragOverrideEndMS = -1;
+        int mDrawnEffectStartMS = -1;
+        int mDrawnEffectEndMS = -1;
 		AudioManager* _media;
         AUDIOSAMPLETYPE _type = AUDIOSAMPLETYPE::RAW;
         int _lowNote = -1;
@@ -251,7 +256,6 @@ class Waveform : public GRAPHICS_BASE_CLASS
         {
         private:
             float mSamplesPerPixel = 1;
-            int mZoomLevel = 0;
             int _lowNote = -1;
             int _highNote = -1;
             AUDIOSAMPLETYPE _type = AUDIOSAMPLETYPE::RAW;
@@ -267,12 +271,12 @@ class Waveform : public GRAPHICS_BASE_CLASS
             mutable std::unique_ptr<xlVertexAccumulator> rmsFill = nullptr;
             mutable int lastRenderStart = -1;
             mutable int lastRenderSize = 0;
+            mutable int lastRenderHeight = 0;
             std::vector<MINMAX> MinMaxs;
             mutable bool _doubleHeight = false;
 
-            WaveView(int ZoomLevel, float SamplesPerPixel, AudioManager* media, AUDIOSAMPLETYPE type, int lowNote, int highNote)
+            WaveView(float SamplesPerPixel, AudioManager* media, AUDIOSAMPLETYPE type, int lowNote, int highNote)
             {
-                mZoomLevel = ZoomLevel;
                 mSamplesPerPixel = SamplesPerPixel;
                 SetMinMaxSampleSet(SamplesPerPixel, media, type, lowNote, highNote);
                 lastRenderStart = -1;
@@ -281,14 +285,9 @@ class Waveform : public GRAPHICS_BASE_CLASS
                 _lowNote = lowNote;
                 _highNote = highNote;
             }
-            WaveView(int ZoomLevel)
-            {
-                mZoomLevel = ZoomLevel;
-                lastRenderStart = -1;
-                lastRenderSize = 0;
-            }
 
             WaveView(WaveView && v) = default;
+            WaveView& operator=(WaveView&& v) = default;
 
             virtual ~WaveView();
 
@@ -296,7 +295,7 @@ class Waveform : public GRAPHICS_BASE_CLASS
             {
                 lastRenderStart = -1;
             }
-            int GetZoomLevel() const { return  mZoomLevel; }
+            float GetSamplesPerPixel() const { return mSamplesPerPixel; }
             AUDIOSAMPLETYPE GetType() const { return _type; }
             int GetLowNote() const { return _lowNote; }
             int GetHighNote() const { return _highNote; }
@@ -320,5 +319,5 @@ class Waveform : public GRAPHICS_BASE_CLASS
         float translateOffset(float f);
 
         std::vector<WaveView> views;
-        int FindWaveView() const;
+        void SelectWaveView();
 };
