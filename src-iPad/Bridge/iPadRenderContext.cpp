@@ -3080,7 +3080,11 @@ bool iPadRenderContext::RenderAll() {
                            nullptr, clear,
                            [this, clear](bool aborted) {
                                _fullRenderIncomplete = aborted;
-                               if (clear && !aborted) {
+                               // Not when it only left rows out: rendering again may leave them out too.
+                               _fullRenderStopped = aborted && _lastBatchStopped;
+                               if (_fullRenderStopped) {
+                                   _canvasFramesLost = true; // canvas mode has drawn on some of them
+                               } else if (clear && !aborted) {
                                    _canvasFramesLost = false;
                                }
                            });
@@ -3675,6 +3679,23 @@ bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
     if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
     _canvasFramesLost = !FSEQFileIO::ReadFrames(fseqPath, _seqData);
     return !_canvasFramesLost;
+}
+
+void iPadRenderContext::ReloadLostCanvasFrames(const std::string& fseqPath) {
+    std::lock_guard<std::timed_mutex> gate(_modelMutationGate);
+    if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return;
+    // An edit can have started to render since the caller stopped the last render.
+    if (!AbortRender(5000)) return;
+    // RenderAll does this too, but would then blank what is loaded here.
+    xLightsShowContext::EnsureSequenceDataSized(true);
+    if (!_canvasFramesLost || !_fullRenderStopped) return;
+    if (FileUtils::IsCloudPlaceholder(fseqPath)) {
+        // The download would hold the gate. The frames stay lost, so WriteFseq leaves the file alone.
+        spdlog::warn("iPadRenderContext: canvas mode, {} is not on this device, so it was not loaded before the render", fseqPath);
+        return;
+    }
+    spdlog::info("iPadRenderContext: canvas mode, loading {} again before the render", fseqPath);
+    _canvasFramesLost = !FSEQFileIO::ReadFrames(fseqPath, _seqData);
 }
 
 bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,

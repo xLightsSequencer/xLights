@@ -823,9 +823,15 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // or failed. Does nothing and returns NO in erase mode.
 - (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath
     NS_SWIFT_NAME(loadCanvasFrames(fseqPath:));
+// Call off the main thread before each later `renderAll`, once no earlier one is
+// still running: loads those frames again when a stopped render has drawn on
+// them or they were resized. An empty path leaves them black. Does nothing in
+// erase mode, when the last render finished, or while the file is only in iCloud.
+- (void)reloadLostCanvasFramesFromPath:(NSString*)fseqPath
+    NS_SWIFT_NAME(reloadLostCanvasFrames(fseqPath:));
 // YES when writeFseqToPath: refuses, because the sequence is in canvas mode and
 // the frames it draws on are not loaded from its fseq (that failed, or a
-// stopped erase mode render replaced them) or no longer fit.
+// stopped render replaced or drew on them) or no longer fit.
 - (BOOL)keepsCanvasFseqAtPath:(NSString*)path NS_SWIFT_NAME(keepsCanvasFseq(atPath:));
 
 // Timing track rename / delete. `renameTiming…` wires through

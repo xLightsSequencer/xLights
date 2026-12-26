@@ -1646,7 +1646,11 @@ void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
             _parent->ConversionError(wxString("Cannot convert from Falcon Player file to Falcon Player file!"));
             return;
         }
-        _parent->ReadFalconFile(Filename, this);
+        if (!_parent->ReadFalconFile(Filename, this))
+        {
+            AppendConvertStatus(wxString("ERROR: the file was not converted: ") + Filename + wxString("\n"));
+            return;
+        }
     }
 #ifndef FPP
     else if (ext == wxString("seq"))

@@ -697,8 +697,8 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
         nlohmann::json j;
         nlohmann::json incomplete = nlohmann::json::array();
-        for (const auto& [seq, skipped] : _batchRenderIncomplete) {
-            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped } });
+        for (const auto& [seq, skipped, problem] : _batchRenderIncomplete) {
+            incomplete.push_back({ { "seq", seq }, { "skippedRows", skipped }, { "problem", problem } });
         }
         j["incomplete"] = incomplete;
         int code = 200;
@@ -713,7 +713,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                   " sequences not rendered: " + failed;
         }
         if (!_batchRenderIncomplete.empty()) {
-            msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";
+            msg += " Something is missing in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete).";
         }
         j["msg"] = msg;
         return sendResponse(AutomationJsonText(j), "", code, true);
@@ -927,10 +927,16 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                 Falcon falcon(fpp->ipAddress, proxy);
 
                 if (falcon.IsConnected()) {
-                    falcon.UploadSequence(fpp->GetTempFile(), fseq, fpp->mode == "remote" ? "" : m2, nullptr);
+                    if (!falcon.UploadSequence(fpp->GetTempFile(), fseq, fpp->mode == "remote" ? "" : m2, nullptr)) {
+                        res = false;
+                    }
                 } else {
                     res = false;
                 }
+                fpp->ClearTempFile();
+            } else if (fpp->fppType == FPP_TYPE::GENIUS || fpp->fppType == FPP_TYPE::POWERDMX) {
+                uploadProblem = " Use FPP Connect to send a sequence to this controller.";
+                res = false;
                 fpp->ClearTempFile();
             }
             // The files are only queued so far; one that fails is recorded once it has been sent.

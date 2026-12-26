@@ -1343,7 +1343,12 @@ public:
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
     std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
-    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    struct IncompleteBatchFile {
+        std::string sequence;
+        std::vector<std::string> skippedRows;
+        std::string problem;
+    };
+    std::vector<IncompleteBatchFile> _batchRenderIncomplete; // saved with models, frames or a data layer missing
     bool _lastFullRenderIncomplete = false;
     // The frames were made anew, a whole render of them was stopped, or their fseq could not
     // be loaded, and since then none was rendered to the end or loaded.
@@ -1355,12 +1360,19 @@ public:
     wxString _savedRenderFile;
     bool _savedRenderHasOldName = false;
     bool _savedRenderIncomplete = false; // it was written from incomplete frames, so it is not worth keeping
+    bool _savedRenderLacksLayer = false; // it was written without a data layer: another one without it may replace it
     // A whole render finished and is only in the frames: starting from the saved one again,
     // as canvas mode does, loses it.
     bool _wholeRenderUnsaved = false;
     unsigned int _wholeRenders = 0; // started so far
+    bool _wholeRenderPending = false; // the last of them has yet to finish and run its callback
+    // Why a data layer below or above the effects is missing from the frames; empty once a render has loaded them all.
+    std::string _bottomLayerProblem;
+    std::string _topLayerProblem;
+    std::string DataLayerProblem() const { return _bottomLayerProblem.empty() ? _topLayerProblem : _bottomLayerProblem; }
     void NoteSavedRender();
     // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
+    // Nor frames without one of their data layers, unless the saved render lacks one too.
     bool KeepSavedRender() const;
     // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
     // of its saved render. Returns what to add to the message when that can't be done.
@@ -1369,6 +1381,8 @@ public:
     // message only when the write itself failed.
     bool WriteSavedRender();
     // Waits for the edits that are being rendered: their frames are blank until they are done.
+    // Not to be called while _wholeRenderPending: that can take minutes, and its frames count as
+    // incomplete until its callback has run, which this doesn't do.
     bool WaitForRenderedEdits(int maxTimeMS);
     // What render threads need done on the main thread. Runs from the event loop, or from
     // RunMainThreadCalls() where the main thread waits for renders without one.
@@ -1914,7 +1928,7 @@ public:
     void WriteLcbFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int ver, int cpn);  //      LOR *.lcb
     void WriteLSPFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int cpn);  //      LSP UserPatterns.xml
     void ReadXlightsFile(const wxString& FileName, wxString *mediaFilename = nullptr);
-    void ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg);
+    bool ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg); // false, after saying why, when not all of it was read
     bool WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
     void WriteGIFForPreset(const std::string& preset);
     void WriteGIFForPreset(const std::string& preset, EffectPresetManager& manager, const std::string& presetDir);
@@ -2006,6 +2020,8 @@ public:
     std::string RenderProblem();
     // Why the frames in memory can't be exported as they are; otherwise empty.
     std::string FramesProblem() const;
+    // The same, or else why a data layer is missing from them.
+    std::string FramesOrLayerProblem() const;
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);
@@ -2139,6 +2155,9 @@ public:
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
     bool SaveSequence(); // false when the xsq was not written
+    // Takes saveLock, or says that a save is still running. Never waits for that one: it can be
+    // further up on this same thread, in a dialog or a wxYield.
+    std::unique_lock<std::mutex> LockForSave();
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
     // Set by an automation command with force=true: the next CloseSequence drops

@@ -147,6 +147,11 @@ public:
     // The frames a canvas mode sequence renders over, however old the fseq is.
     // False, loading nothing, for a sequence in erase mode.
     bool LoadCanvasFrames(const std::string& fseqPath);
+    // Call before a full render. Loads those frames again if the last full render was stopped,
+    // or none has finished since they were allocated. Black when that fails, but left as they are
+    // when the file is not on this device. Does nothing after a finished render, as the next one
+    // draws on that.
+    void ReloadLostCanvasFrames(const std::string& fseqPath);
     // True when WriteFseq(path) refuses, because the file there holds the only copy of what
     // a canvas mode sequence draws on.
     bool KeepsCanvasFseq(const std::string& path) const;
@@ -340,6 +345,7 @@ public:
     bool WasRenderAborted() const;
     void OnSequenceDataReinitialized() override {
         _fullRenderIncomplete = true;
+        _fullRenderStopped = true;
         _canvasFramesLost = true;
     }
 
@@ -998,8 +1004,11 @@ private:
     // frames may be blank. The engine's
     // aborted job count can't tell, as any later Render() resets it.
     std::atomic<bool> _fullRenderIncomplete{ false };
-    // The frames a canvas mode sequence draws on were not loaded from its fseq or are gone.
-    // A render over black must not replace that file (see WriteFseq).
+    // The last full render was stopped rather than leaving rows out, or there was none since
+    // the frames were reallocated.
+    std::atomic<bool> _fullRenderStopped{ false };
+    // The frames a canvas mode sequence draws on were not loaded from its fseq, or are gone or
+    // partly drawn on. A render over them must not replace that file (see WriteFseq).
     std::atomic<bool> _canvasFramesLost{ false };
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,

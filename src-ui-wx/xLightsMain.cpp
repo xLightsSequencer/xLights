@@ -5516,10 +5516,10 @@ bool xLightsFrame::SaveWorking()
     if (_renderMode || _checkSequenceMode)
         return true;
 
-    // dont save if currently saving
+    // dont save if currently saving; false, as that save can still be cancelled
     std::unique_lock<std::mutex> lock(saveLock, std::try_to_lock);
     if (!lock.owns_lock())
-        return true;
+        return false;
 
     std::string origPath = CurrentSeqXmlFile->GetFullPath();
     std::string tmp = ShowAutosave::SequenceAutosavePath(origPath);

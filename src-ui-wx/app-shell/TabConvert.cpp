@@ -647,6 +647,7 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
             return;
         }
         wxUint32 stepSize = roundTo4(numChans);
+        wxLogNull noDialogs; // ConversionError reports what fails
         wxFile f;
         spdlog::debug("Creating file {}. Channels: {} Frames {}, Start Channel {}, Model Size {}.",
                           (const char*)filename.c_str(),
@@ -686,14 +687,15 @@ void xLightsFrame::WriteFalconPiModelFile(const wxString& filename, long numChan
         buf[17] = (wxUint8)((modelSize >> 8) & 0xFF);
         buf[18] = (wxUint8)((modelSize >> 16) & 0xFF);
         buf[19] = (wxUint8)((modelSize >> 24) & 0xFF);
-        f.Write(buf, ESEQ_HEADER_LENGTH);
+        bool written = f.Write(buf, ESEQ_HEADER_LENGTH) == ESEQ_HEADER_LENGTH;
 
-        size_t size = dataBuf->NumFrames();
-        size *= stepSize;
-
-        f.Write(&(*dataBuf)[0][0], size);
-
-        f.Close();
+        // One by one: large data is in several blocks. SequenceData pads each frame to the step size.
+        for (unsigned int x = startFrame; written && x < endFrame; x++) {
+            written = f.Write(&(*dataBuf)[x][0], stepSize) == stepSize;
+        }
+        if (!f.Close() || !written) {
+            ConversionError("Unable to write " + filename + ".");
+        }
     }
 }
 
@@ -1015,7 +1017,7 @@ void xLightsFrame::WriteMinleonNECModelFile(const wxString& filename, long numCh
     spdlog::debug("Model Minleon Network Effects Controller file written successfully.");
 }
 
-void xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg)
+bool xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg)
 {
     ConvertParameters read_params(FileName,                               // input filename
                                   _seqData,                               // sequence data object
@@ -1029,7 +1031,9 @@ void xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* conve
     FileConverter::ReadFalconFile(read_params);
     if (!read_params.load_problem.empty()) {
         read_params.PlayerError(wxString::FromUTF8(read_params.load_problem));
+        return false;
     }
+    return true;
 }
 
 wxString FromAscii(const char* val)

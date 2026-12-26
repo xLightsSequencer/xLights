@@ -20,6 +20,7 @@
 #include "../import_export/FileConverter.h"
 #include "../import_export/SeqExportDialog.h"
 #include "utils/ExternalHooks.h"
+#include "utils/FileUtils.h"
 #include "utils/UtilFunctions.h"
 #include "models/ModelGroup.h"
 #include "render/FSEQFileIO.h"
@@ -437,6 +438,7 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
     std::function<void(bool)> callback = [this, render = ++_wholeRenders, done = std::move(done)](bool aborted) {
         // A render that finished before the next one started says nothing about the frames of that one.
         if (render == _wholeRenders) {
+            _wholeRenderPending = false;
             _lastFullRenderIncomplete = aborted;
             _framesIncomplete = aborted && _lastBatchStopped;
             if (!_framesIncomplete) {
@@ -447,6 +449,7 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
         done(aborted);
     };
     _framesIncomplete = true;
+    _wholeRenderPending = true;
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
         if (clear) {
@@ -529,11 +532,13 @@ bool xLightsFrame::IsCanvasMode() const
 
 bool xLightsFrame::KeepSavedRender() const
 {
-    if (!_framesIncomplete || _savedRenderIncomplete || _savedRenderFile.empty()) {
+    const bool losesLayer = !_savedRenderLacksLayer && !DataLayerProblem().empty();
+    if ((!_framesIncomplete && !losesLayer) || _savedRenderIncomplete || _savedRenderFile.empty()) {
         return false;
     }
     // xlightsFilename follows the FSEQ folder in Preferences.
-    return FileExists(_savedRenderFile) || (!_savedRenderHasOldName && FileExists(xlightsFilename));
+    return FileUtils::FileExistsNoDownload(_savedRenderFile.utf8_string()) ||
+           (!_savedRenderHasOldName && FileUtils::FileExistsNoDownload(xlightsFilename.utf8_string()));
 }
 
 bool xLightsFrame::WriteSavedRender()
@@ -560,6 +565,10 @@ bool xLightsFrame::WriteSavedRender()
     if (_framesIncomplete) {
         _savedRenderIncomplete = true;
         _fseqProblem = "The sequence is not fully rendered, so parts of the FSEQ file are dark or out of date. Render All, then save again.";
+        spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+    } else if (const std::string problem = DataLayerProblem(); !problem.empty()) {
+        _savedRenderLacksLayer = true;
+        _fseqProblem = "The FSEQ file is incomplete. " + problem;
         spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
     }
     return true;
@@ -668,8 +677,17 @@ std::string xLightsFrame::FramesProblem() const
     if (!_framesIncomplete) {
         return "";
     }
+    if (_wholeRenderPending) {
+        return "The sequence is still rendering. Try again when it is done.";
+    }
     return std::string("The sequence is not fully rendered") +
            (_fseqLoadProblem.empty() ? "" : ", and its saved FSEQ file could not be loaded") + ". Render All first.";
+}
+
+std::string xLightsFrame::FramesOrLayerProblem() const
+{
+    const std::string problem = FramesProblem();
+    return problem.empty() ? DataLayerProblem() : problem;
 }
 
 // ---------------------------------------------------------------------------

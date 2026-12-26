@@ -4219,6 +4219,12 @@ class SequencerViewModel {
             // for this queue. The previous render stops first, as preparing can
             // resize a group it is using.
             let prepared = doc.abortRenderAndWait(5.0) && DispatchQueue.main.sync { doc.prepareGroupsForRender() }
+            // A canvas mode sequence can't draw over what a stopped render has drawn
+            // already. Not when cancelled: another sequence can be opening then.
+            let canvasFseq = prepared ? DispatchQueue.main.sync { () -> String? in
+                token.isPending ? (FolderConfig.fseqPath(forXsq: doc.currentSequencePath()) ?? "") : nil
+            } : nil
+            if let canvasFseq { doc.reloadLostCanvasFrames(fseqPath: canvasFseq) }
             let started = prepared && doc.renderAll()
             if token.finish() {
                 // Cancelled while it was being set up. The canceller's abort

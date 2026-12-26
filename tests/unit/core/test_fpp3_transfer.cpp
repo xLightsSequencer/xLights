@@ -791,6 +791,9 @@ TEST_CASE("An upload that is not finished keeps the user's fseq", "[fpp3][transf
     REQUIRE(f->NeedCustomSequence() == sparse);
     SECTION("canceled") {
     }
+    SECTION("its temp file is cleared") {
+        if (!sparse) f->ClearTempFile(); // the copy is still open
+    }
     SECTION("another sequence is prepared") {
         f->PrepareUploadSequence(nextFile.get(), next, "", 2, FSEQFile::CompressionType::zstd, sparse);
     }
@@ -1112,7 +1115,12 @@ TEST_CASE("Sequence upload to a non FPP builds an uncompressed copy for its hand
     std::unique_ptr<FSEQFile> copy(FSEQFile::openFSEQFile(f->GetTempFile()));
     REQUIRE(copy);
     CHECK(copy->getNumFrames() == 4);
-    f->ClearTempFile();
+    copy.reset();
+    const std::string temp = f->GetTempFile();
+    f->ClearTempFile(); // once it has been sent
+    CHECK(f->GetTempFile().empty());
+    CHECK_FALSE(std::filesystem::exists(temp));
+    CHECK(std::filesystem::exists(path));
 }
 
 TEST_CASE("Sequence upload with media checks the media too", "[fpp3][transfer][sequence]") {

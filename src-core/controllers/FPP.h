@@ -160,7 +160,8 @@ class FPP : public BaseController
     static constexpr const char* DAMAGED_SEQUENCE = "The FSEQ file is damaged, some of its frames could not be read. Render the sequence again.";
     bool FinalizeUploadSequence();
     std::string GetTempFile() const { return tempFileName; }
-    void ClearTempFile() { tempFileName = ""; }
+    // Call once GetTempFile() has been sent: deletes it, unless it is the user's own file.
+    void ClearTempFile() { removeTempFile(); }
     // Describes the sequence prepared by the most recent PrepareUploadSequence() call,
     // valid until FinalizeUploadSequence(). For UI/logging only.
     uint32_t GetUploadChannelCount() const { return lastUploadChannelCount; }

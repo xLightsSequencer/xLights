@@ -1136,6 +1136,17 @@ bool xLightsFrame::CloseSequence()
             return false;
         }
         if (dlg.GetSaveChanges()) {
+            const auto waitForRender = [this]() {
+                while (!_renderEngine->IsRenderDone()) {
+                    wxMilliSleep(10);
+                    wxYield();
+                }
+            };
+            if (_wholeRenderPending && mSaveFseqOnSave && !mRenderOnSave) {
+                // The save would skip the FSEQ, and the frames go with the sequence.
+                SequenceBusyScope busy(this, "Close Sequence");
+                waitForRender();
+            }
             // A refused or cancelled save (the file changed on disk, no name
             // chosen, a write error) keeps the sequence open rather than
             // dropping the changes.
@@ -1143,10 +1154,7 @@ bool xLightsFrame::CloseSequence()
                 return false;
             }
             // must wait for the rendering to complete
-            while (!_renderEngine->IsRenderDone()) {
-                wxMilliSleep(10);
-                wxYield();
-            }
+            waitForRender();
         } else {
             DiscardSequenceChanges(autosaveToKeep);
         }
@@ -1165,12 +1173,18 @@ bool xLightsFrame::CloseSequence()
         _renderEngine->ReleaseSetupMemory();
         _renderEngine->ClearSkippedRows();
     }
+    // One that would not stop says nothing about the next sequence.
+    ++_wholeRenders;
+    _wholeRenderPending = false;
     _lastFullRenderIncomplete = false;
     _fseqLoadProblem.clear();
     _savedRenderFile.clear();
     _savedRenderHasOldName = false;
     _savedRenderIncomplete = false;
+    _savedRenderLacksLayer = false;
     _wholeRenderUnsaved = false;
+    _bottomLayerProblem.clear();
+    _topLayerProblem.clear();
 
     _renderCache.CleanupCache(&_sequenceElements);
     _renderCache.SetSequence(renderCacheDirectory, "");
@@ -1305,6 +1319,9 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
         }
     }
 
+    std::string& layerProblem = bottom_layers ? _bottomLayerProblem : _topLayerProblem;
+    layerProblem.clear();
+
     DataLayerSet& data_layers = CurrentSeqXmlFile->GetDataLayers();
     ConvertParameters::ReadMode read_mode;
     bool clearInRender = false;
@@ -1348,6 +1365,9 @@ bool xLightsFrame::RenderIseqData(bool bottom_layers, ConvertLogDialog* plog)
 
                 FileConverter::ReadFalconFile(read_params);
                 if (!read_params.load_problem.empty()) {
+                    spdlog::error("Data layer {}: {}", data_layer->GetName(), read_params.load_problem);
+                    layerProblem = "A data layer could not be loaded: " + read_params.load_problem +
+                                   " Restore its file or remove it in the sequence settings, then render again.";
                     if (IsNonInteractiveSave()) {
                         ShowProblem(read_params.load_problem);
                     } else {
