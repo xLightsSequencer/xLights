@@ -8852,14 +8852,8 @@ void xLightsFrame::OnMenuItem_DownloadSequencesSelected(wxCommandEvent& event)
         return;
     }
 
-    wxString downloadDir = CurrentDir + wxFileName::GetPathSeparator() + "Downloads";
-
-    if (!wxDirExists(downloadDir)) {
-        wxMkdir(downloadDir);
-    }
-
     VendorMusicDialog dlg(this);
-    if (dlg.DlgInit("", downloadDir)) {
+    if (dlg.DlgInit("", ToStdString(CurrentDir))) {
         dlg.ShowModal();
     } else {
         DisplayError("Unable to access online repositories.", this);

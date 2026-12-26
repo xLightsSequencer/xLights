@@ -37,6 +37,7 @@ class MatrixFaceDownloadDialog: public wxDialog
     std::list<MFaceCategory*> _categories;
     std::list<MFace*> _faces;
     std::string _faceFile;
+    std::string _faceName;
     wxImage _faceImage;
     int _width = -1;
     int _height = -1;
@@ -60,6 +61,7 @@ class MatrixFaceDownloadDialog: public wxDialog
 		MatrixFaceDownloadDialog(wxWindow* parent);
 		virtual ~MatrixFaceDownloadDialog();
         std::string GetFaceFile() const { return _faceFile; }
+        std::string GetFaceName() const { return _faceName; }
         bool DlgInit(int width, int height);
         static CachedFileDownloader& GetCache();
 

@@ -18,7 +18,7 @@ fine-grained — a menu entry, a dialog field, a gesture):
 
 | Theme | ✅ | 🟡 | ❌ | 🚫 | 🔵 | Biggest gap in one line |
 |---|---|---|---|---|---|---|
-| 01 File & show lifecycle | 89 | 48 | 30 | 7 | 17 | Show-folder backup/restore landed 2026-08-10 in desktop's interchange format; biggest remaining: Data Layers and the legacy converter bridge |
+| 01 File & show lifecycle | 90 | 47 | 30 | 7 | 17 | Show-folder backup/restore landed 2026-08-10 in desktop's interchange format; biggest remaining: Data Layers and the legacy converter bridge |
 | 02 Sequencer grid & editing | 146 | 39 | 30 | 2 | 11 | No cell-range selection (blocks paste-to-region, random effects, half the context menu); AC mode absent (formally deferred) |
 | 03 Timing, lyrics & audio | 121 | 22 | 18 | 6 | 6 | No keyboard timing-mark entry during playback; dictionary editor saves unvalidated phonemes |
 | 04 Effects catalog & panels | 84 | 11 | 3 | 2 | 3 | 50/57 effects fully ✅ (53/57 render, 51/57 settings UI); gaps are assist surfaces + Moving Head preset/authoring depth |
@@ -31,7 +31,7 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 11 Preferences & shortcuts | 36 | 20 | 50 | 1 | 2 | No unified settings surface — 36 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
 | 12 AI, automation, scripting | 57 | 11 | 3 | 97 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
 | 13 Tools, diagnostics, help | 58 | 14 | 12 | 5 | 6 | Light test & Check Sequence share core engines; gaps are targeting trees, report export, crash-time capture |
-| **Total (01–13)** | **1096** | **302** | **348** | **157** | **85** | |
+| **Total (01–13)** | **1097** | **301** | **348** | **157** | **85** | |
 
 Theme 11 additionally has 8 ➖ rows. Theme 14 (reverse parity) now has **50** 🔵 rows with a
 14-rank desktop-adoption shortlist. Theme 15 has 143 desktop cross-OS rows with no iPad status.
