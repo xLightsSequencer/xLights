@@ -348,8 +348,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 
 // Render mode (desktop SeqSettings `RenderModeChoice`): "Erase" or
 // "Canvas". Stored on the sequence's Nutcracker data layer. "Canvas"
-// preserves prior-frame pixels so layered effects accumulate; "Erase"
-// (default) clears each frame. Changing requires a re-render on save.
+// renders over the frames already in the fseq; "Erase" (default) clears
+// them first. Changing requires a re-render on save.
 - (NSString*)renderMode;
 - (BOOL)setRenderMode:(NSString*)mode;
 
@@ -818,6 +818,11 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // empty to skip the staleness check (not recommended in normal flows).
 - (BOOL)tryLoadFseqFromPath:(NSString*)fseqPath xsqPath:(NSString*)xsqPath
     NS_SWIFT_NAME(tryLoadFseq(fseqPath:xsqPath:));
+// When the sequence is in canvas mode, load the frames its render draws over
+// from `fseqPath`. Call before the first render when tryLoadFseq was not used
+// or failed. Does nothing and returns NO in erase mode.
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath
+    NS_SWIFT_NAME(loadCanvasFrames(fseqPath:));
 
 // Timing track rename / delete. `renameTiming…` wires through
 // `SequenceElements::RenameTimingTrack` so effect references to

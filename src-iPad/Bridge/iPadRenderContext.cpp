@@ -3051,7 +3051,8 @@ bool iPadRenderContext::RenderAll() {
     // on every RenderAll. This call only reallocates when something
     // changed (duration / frame rate / channel count); otherwise
     // it's a no-op. `RenderEngine::Render(..., clear=true)` zeros
-    // the existing frames per-range so we don't need to ourselves.
+    // the existing frames per-range so we don't need to ourselves;
+    // canvas mode renders over them instead.
     xLightsShowContext::EnsureSequenceDataSized(true);
 
     unsigned int numFrames = _seqData.NumFrames();
@@ -3072,7 +3073,7 @@ bool iPadRenderContext::RenderAll() {
     _renderEngine->Render(_sequenceElements, _seqData,
                            models, empty,
                            0, (int)numFrames - 1,
-                           nullptr, true,
+                           nullptr, !_sequenceFile->IsCanvasMode(),
                            [this](bool aborted) { _fullRenderIncomplete = aborted; });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
@@ -3645,6 +3646,11 @@ bool iPadRenderContext::WriteFseq(const std::string& path) {
     }
 
     return FSEQFileIO::Write(path, _seqData, &_sequenceElements, this, opts);
+}
+
+bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
+    if (!IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
+    return FSEQFileIO::ReadFrames(fseqPath, _seqData);
 }
 
 bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,

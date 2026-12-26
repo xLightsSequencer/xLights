@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "media/VideoReader.h"
+#include "media/VideoReaderImpl.h"
 #include "render/SequenceMedia.h"
 #include "support/TempDir.h"
 #include "utils/Base64.h"
@@ -17,6 +19,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -668,6 +671,82 @@ TEST_CASE("Video entries are path only", "[seq2][media]") {
 
     VideoMediaCacheEntry unloaded("x.mp4");
     CHECK_FALSE(unloaded.IsOk());
+}
+
+namespace {
+
+// A 1920 x 1080 video that is read at the size asked for, or its own size for 0 x 0.
+class SizedReader : public VideoReaderImpl {
+public:
+    SizedReader(int w, int h) : _w(w > 0 ? w : 1920), _h(h > 0 ? h : 1080), _pixels((size_t)_w * _h * 4, 255) {
+        _frame.data = _pixels.data();
+        _frame.linesize = _w * 4;
+        _frame.width = _w;
+        _frame.height = _h;
+        _frame.format = VideoPixelFormat::RGBA;
+    }
+    int GetLengthMS() const override { return 100; }
+    void Seek(int, bool) override {}
+    VideoFrame* GetNextFrame(int, int) override { return &_frame; }
+    bool IsValid() const override { return true; }
+    int GetWidth() const override { return _w; }
+    int GetHeight() const override { return _h; }
+    bool AtEnd() const override { return false; }
+    int GetPos() override { return 0; }
+    std::string GetFilename() const override { return "sized"; }
+    int GetPixelChannels() const override { return 4; }
+
+private:
+    int _w, _h;
+    std::vector<uint8_t> _pixels;
+    VideoFrame _frame;
+};
+
+struct SizedReaderScope {
+    int opened = 0;
+    SizedReaderScope() {
+        VideoReader::SetImplFactoryForTests([this](const std::string&, int w, int h) { ++opened; return new SizedReader(w, h); });
+    }
+    ~SizedReaderScope() { VideoReader::SetImplFactoryForTests(nullptr); }
+};
+
+} // namespace
+
+TEST_CASE("A video preview is made again for another size", "[seq2][media]") {
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    SequenceMedia m;
+    auto v = m.GetVideo(d.Write("clip.mp4", "video"));
+    REQUIRE(v);
+    SizedReaderScope reader;
+
+    v->GeneratePreview(16, 16);
+    REQUIRE(v->GetPreviewFrameCount() == 2);
+    CHECK(v->GetPreviewFrame(0)->GetWidth() == 16);
+
+    v->GeneratePreview(40, 40);
+    REQUIRE(v->GetPreviewFrameCount() == 2);
+    CHECK(v->GetPreviewFrame(0)->GetWidth() == 40);
+    CHECK(reader.opened == 2);
+
+    v->GeneratePreview(40, 40);
+    CHECK(reader.opened == 2);
+}
+
+TEST_CASE("The native size of a video does not depend on its preview", "[seq2][media]") {
+    TempDir d;
+    FixFileGuard g(d.path.string());
+    SequenceMedia m;
+    auto v = m.GetVideo(d.Write("clip.mp4", "video"));
+    REQUIRE(v);
+    SizedReaderScope reader;
+
+    v->GeneratePreview(16, 16);
+    CHECK(v->GetNativeSize() == std::pair<int, int>(1920, 1080));
+    const int opened = reader.opened;
+    CHECK(v->GetNativeSize() == std::pair<int, int>(1920, 1080));
+    CHECK(reader.opened == opened);
+    CHECK(m.GetVideo(d.File("absent.mp4"))->GetNativeSize() == std::pair<int, int>(0, 0));
 }
 
 TEST_CASE("Video and audio entries load from xml by path", "[seq2][media]") {

@@ -67,6 +67,7 @@ class VendorModelDialog: public wxDialog
 	int _modelDepthMM = -1;
     std::vector<DownloadedModelInfo> _downloadedModels;
     wxTreeItemId _lastSearchItem;
+    wxTreeItemId _shownItem; // in the details panel; a search moves it without the focus
     std::vector<wxString> _filterTokens;                          // lower-cased
     // Search index, built once after load: lower-cased text per model
     // (name + wiring names), per category (vendor + category path), and
@@ -112,6 +113,8 @@ class VendorModelDialog: public wxDialog
     void DownloadSelectedModels();
     [[nodiscard]] wxTreeItemId GetFocusedItem() const;
     void UpdatePanelForItem(wxTreeItemId item);
+    [[nodiscard]] const std::list<std::string>* ShownImages() const;
+    void StepImage(int step);
 
 	public:
 

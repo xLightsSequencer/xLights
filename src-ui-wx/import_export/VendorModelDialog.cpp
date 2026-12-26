@@ -11,6 +11,7 @@
 #include "VendorModelDialog.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <log.h>
 #include <wx/animate.h>
 #include <wx/button.h>
@@ -289,8 +290,7 @@ bool VendorModelDialog::FindModelFile(const std::string &vendor, const std::stri
         if (v->_name == vendor) {
             for (auto &m: v->_models) {
                 if (m->_name == model && !m->_wiring.empty()) {
-                    (void)DownloadModel(m->_wiring.front());
-                    if (_modelFile != "") {
+                    if (DownloadModel(m->_wiring.front())) {
                         return true;
                     }
                 }
@@ -569,6 +569,7 @@ void VendorModelDialog::RebuildTreeUI()
     // The tree about to be deleted may contain _lastSearchItem; using the
     // stale id after DeleteAllItems reads a deleted item.
     _lastSearchItem = wxTreeItemId();
+    _shownItem = wxTreeItemId();
 
     TreeCtrl_Navigator->UnselectAll();
     TreeCtrl_Navigator->DeleteAllItems();
@@ -636,59 +637,54 @@ VendorModelDialog::~VendorModelDialog()
     }
 }
 
+const std::list<std::string>* VendorModelDialog::ShownImages() const
+{
+    if (!_shownItem.IsOk())
+    {
+        return nullptr;
+    }
+    auto* data = (VendorBaseTreeItemData*)TreeCtrl_Navigator->GetItemData(_shownItem);
+    if (data == nullptr)
+    {
+        return nullptr;
+    }
+    const std::string type = data->GetType();
+    if (type == "Model")
+    {
+        return &((MModelTreeItemData*)data)->GetModel()->_imageFiles;
+    }
+    if (type == "Wiring")
+    {
+        return &((MWiringTreeItemData*)data)->GetWiring()->_imageFiles;
+    }
+    return nullptr;
+}
+
+void VendorModelDialog::StepImage(int step)
+{
+    const auto* images = ShownImages();
+    const int image = _currImage + step;
+    if (images != nullptr && image >= 0 && image < (int)images->size())
+    {
+        _currImage = image;
+        LoadModelImage(*images, _currImage);
+    }
+    ValidateWindow();
+}
+
 void VendorModelDialog::OnButton_PriorClick(wxCommandEvent& event)
 {
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Model")
-            {
-                _currImage--;
-                LoadModelImage(((MModelTreeItemData*)tid)->GetModel()->_imageFiles, _currImage);
-            }
-            else if (type == "Wiring")
-            {
-                _currImage--;
-                LoadModelImage(((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles, _currImage);
-            }
-            ValidateWindow();
-        }
-    }
+    StepImage(-1);
 }
 
 void VendorModelDialog::OnButton_NextClick(wxCommandEvent& event)
 {
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Model")
-            {
-                _currImage++;
-                LoadModelImage(((MModelTreeItemData*)tid)->GetModel()->_imageFiles, _currImage);
-            }
-            else if (type == "Wiring")
-            {
-                _currImage++;
-                LoadModelImage(((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles, _currImage);
-            }
-            ValidateWindow();
-        }
-    }
+    StepImage(1);
 }
 
 bool VendorModelDialog::DownloadModel(MModelWiring* wiring)
 {
-
+    _modelFile.clear();
     wiring->DownloadXModel();
 
     // If the download was cancelled or otherwise failed, the xmodel file won't exist on disk
@@ -698,12 +694,17 @@ bool VendorModelDialog::DownloadModel(MModelWiring* wiring)
 
     const wxFileName xmodelPath(wiring->_xmodelFile);
     if (xmodelPath.GetExt().Lower() == "zip") {
-        // we need to open the zip ... place the files in the "modeldownload" folder in the show folder
+        // we need to open the zip ... place the files in a folder of their own in the "modeldownload" folder in the show folder
         spdlog::debug("    opening zipped model " + wiring->_xmodelFile);
 
         // files should be .jpg/png/bmp/obj ... and one xmodel file
-        const auto files = ZipUtils::ExtractAll(wiring->_xmodelFile, _showFolder + GetPathSeparator() + "modeldownload");
+        const auto files = ZipUtils::ExtractToOwnFolder(wiring->_xmodelFile, _showFolder + GetPathSeparator() + "modeldownload",
+                                                        wiring->_model != nullptr ? wiring->_model->_name : wiring->_name);
         if (!files) {
+            // The next try has to download it again, a damaged file would stay in the cache for days.
+            std::error_code ec;
+            std::filesystem::remove(wiring->_xmodelFile, ec);
+            wiring->_xmodelFile.clear();
             return false;
         }
         for (const auto& file : *files) {
@@ -889,6 +890,7 @@ void VendorModelDialog::UpdatePanelForItem(wxTreeItemId item)
 
     SetCursor(wxCURSOR_WAIT);
 
+    _shownItem = item;
     wxWindow* shown = nullptr;
     if (item.IsOk())
     {
@@ -936,49 +938,10 @@ void VendorModelDialog::ValidateWindow()
     Button_InsertModel->SetLabel(wirings.size() > 1 ? wxString::Format(_("Insert %zu Models"), wirings.size()) : _insertLabel);
     Layout(); // the wider text needs a wider button
 
-    if (GetFocusedItem().IsOk())
-    {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(GetFocusedItem());
-
-        if (tid != nullptr)
-        {
-            int imageCount = 0;
-            std::string type = ((VendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "Wiring")
-            {
-                imageCount = ((MWiringTreeItemData*)tid)->GetWiring()->_imageFiles.size();
-            }
-
-            if (type == "Model")
-            {
-                imageCount = ((MModelTreeItemData*)tid)->GetModel()->_imageFiles.size();
-            }
-
-            if (_currImage > 0)
-            {
-                Button_Prior->Enable();
-            }
-            else
-            {
-                Button_Prior->Disable();
-            }
-
-            if (_currImage < imageCount - 1)
-            {
-                Button_Next->Enable();
-            }
-            else
-            {
-                Button_Next->Disable();
-            }
-        }
-    }
-    else
-    {
-        Button_Next->Disable();
-        Button_Prior->Disable();
-    }
+    const auto* images = ShownImages();
+    const int imageCount = images == nullptr ? 0 : (int)images->size();
+    Button_Prior->Enable(imageCount > 0 && _currImage > 0);
+    Button_Next->Enable(_currImage < imageCount - 1);
 }
 
 void VendorModelDialog::PopulateVendorPanel(MVendor* vendor)
