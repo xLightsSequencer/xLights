@@ -482,6 +482,12 @@ bool ControllerCaps::UniversesMustBeSequential() const {
     return DoesXmlNodeExist(_config, "UniversesMustBeSequential");
 }
 
+bool ControllerCaps::PixelPortsMustBeSequential() const {
+
+    // the ports are parts of one stream: none empty, and each starts where the one before it ends
+    return DoesXmlNodeExist(_config, "PixelPortsMustBeSequential");
+}
+
 bool ControllerCaps::NoWebUI() const
 {
     return DoesXmlNodeExist(_config, "NoWebUI");
@@ -680,6 +686,12 @@ int ControllerCaps::GetMaxSerialPortChannels() const {
 int ControllerCaps::GetMaxDDPChannels() const {
 
     return (int)strtol(GetXmlNodeContent(_config, "MaxDDPChannels", "0").c_str(), nullptr, 10);
+}
+
+int ControllerCaps::GetDDPChannelsPerPixel() const {
+
+    // 0 (or absent) = not checked
+    return (int)strtol(GetXmlNodeContent(_config, "DDPChannelsPerPixel", "0").c_str(), nullptr, 10);
 }
 
 int ControllerCaps::GetMaxInputUniverseChannels() const {

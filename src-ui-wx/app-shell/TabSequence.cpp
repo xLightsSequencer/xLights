@@ -2537,10 +2537,10 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     GaugeSizer->Layout();
     spdlog::info("Rendering on save.");
     _framesIncomplete = true;
-    RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+    const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
-    RenderGridToSeqData([this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
+    RenderGridToSeqData(clear, [this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
         
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
@@ -2830,11 +2830,14 @@ bool xLightsFrame::SaveSequence()
         GaugeSizer->Layout();
         spdlog::info("Rendering on save.");
         _framesIncomplete = true;
-        RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+        const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
-        RenderGridToSeqData([this, sw, xsqSaved, savedChangeCount] (bool aborted) {
-            
+        RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
+            // A stopped render holds a mix of new, old and dark frames, so the last complete
+            // fseq stays. One that left rows out is written: rendering again may leave them out too.
+            const bool stopped = aborted && _finishedRenderStopped;
+
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
             RenderIseqData(false, nullptr);  // render ISEQ layers above the Nutcracker layer
@@ -2845,29 +2848,32 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->Hide();
             GaugeSizer->Layout();
 
-            const bool keepFseq = aborted && _keepSavedRender;
-            if (keepFseq) {
-                spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
-            } else {
+            const bool keepFseq = stopped || (aborted && _keepSavedRender);
+            if (!keepFseq) {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
                 SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
                 WriteFalconPiFile(xlightsFilename);
                 _framesIncomplete = false;
                 spdlog::info("fseq file done.", true);
-                DisplayXlightsFilename(xlightsFilename);
             }
+            DisplayXlightsFilename(xlightsFilename);
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
             wxString displayBuff = wxString::Format(_("%s     Updated in %7.3f seconds"),xlightsFilename,elapsedTime);
             if (!keepFseq) {
                 spdlog::info("{}", displayBuff.utf8_string());
             }
-            if (keepFseq) {
+            if (stopped) {
+                spdlog::warn("The render was stopped; {} was not written.", xlightsFilename.utf8_string());
+                CallAfter(&xLightsFrame::SetStatusTextColor,
+                          wxString::Format(_("%s     Render stopped, the fseq was not updated. Save again to update it."), xlightsFilename), *wxRED);
+            } else if (keepFseq) {
+                spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, so the FSEQ file was not updated. Save again.")), *wxRED);
             } else if (aborted) {
-                spdlog::warn("The render did not complete; {} may be missing models.", xlightsFilename.utf8_string());
+                spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
                 CallAfter(&xLightsFrame::SetStatusTextColor,
-                          wxString::Format(_("%s     Render incomplete, some models may be dark. Render All and save again."), xlightsFilename), *wxRED);
+                          wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename), *wxRED);
             } else {
                 _keepSavedRender = false;
                 _fseqNotLoaded = false;
@@ -3134,10 +3140,10 @@ void xLightsFrame::RenderAll()
     spdlog::debug("Rendering all.");
     spdlog::debug("Model blending: {}", CurrentSeqXmlFile->supportsModelBlending() ? "On" : "Off");
     _framesIncomplete = true;
-    RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
+    const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
-    RenderGridToSeqData([this, sw] (bool aborted) {
+    RenderGridToSeqData(clear, [this, sw] (bool aborted) {
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
         RenderIseqData(false, nullptr); // render ISEQ layers above the Nutcracker layer
@@ -3145,8 +3151,8 @@ void xLightsFrame::RenderAll()
         ProgressBar->SetValue(100);
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
         if (aborted) {
-            spdlog::warn("Render all did not complete; some models may be dark.");
-            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark. Render All again.")), *wxRED);
+            spdlog::warn("Render all did not complete; some models may be dark or out of date.");
+            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")), *wxRED);
         } else {
             _keepSavedRender = false;
             _fseqNotLoaded = false;

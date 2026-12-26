@@ -267,14 +267,14 @@ private struct MusicVendorDetailView: View {
         downloadingItemId = item.id
         nonisolated(unsafe) let onDownloaded = self.onDownloaded
         nonisolated(unsafe) let onError = self.onError
-        let name = item.fileName
         catalog?.downloadItem(fromURL: item.download,
-                              fileName: name,
+                              fileName: item.fileName,
                               destFolder: showFolder) { localPath, errorMessage in
             MainActor.assumeIsolated {
                 downloadingItemId = nil
                 if let path = localPath {
-                    onDownloaded(path, name)
+                    // Not always the name asked for: a file of the user can have it already.
+                    onDownloaded(path, (path as NSString).lastPathComponent)
                 } else if let err = errorMessage {
                     onError(err)
                 }
