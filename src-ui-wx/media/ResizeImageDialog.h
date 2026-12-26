@@ -18,11 +18,11 @@ class wxCheckBox;
 class wxInitDialogEvent;
 class wxStaticText;
 
-// Set the two sizes to those of the picture before showing the dialog.
 class ResizeImageDialog: public wxDialog
 {
 public:
-    ResizeImageDialog(wxWindow* parent);
+    // original is the size of the picture, which can be larger than the dialog allows.
+    ResizeImageDialog(wxWindow* parent, const wxSize& original);
     virtual ~ResizeImageDialog();
 
     wxChoice* ResizeChoice = nullptr;
@@ -38,7 +38,7 @@ private:
 
     wxCheckBox* CheckBox_KeepProportions = nullptr;
     wxStaticText* StaticText_CurrentSize = nullptr;
-    wxSize _original;
+    const wxSize _original;
     wxSpinCtrl* _lastChanged = nullptr;
     int _lastValue = 0;
     bool _updating = false;

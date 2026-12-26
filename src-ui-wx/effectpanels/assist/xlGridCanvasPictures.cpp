@@ -287,9 +287,7 @@ void xlGridCanvasPictures::SaveAsImage()
 void xlGridCanvasPictures::ResizeImage()
 {
     if (img_mode == IMAGE_SINGLE_OVERSIZED || img_mode == IMAGE_SINGLE_FITS) {
-        ResizeImageDialog dlg(this);
-        dlg.HeightSpinCtrl->SetValue(image.GetHeight());
-        dlg.WidthSpinCtrl->SetValue(image.GetWidth());
+        ResizeImageDialog dlg(this, image.GetSize());
         if (dlg.ShowModal() == wxID_OK) {
             wxImageResizeQuality type = wxIMAGE_QUALITY_NEAREST;
 

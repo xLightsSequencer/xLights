@@ -313,7 +313,7 @@ void VendorMusicDialog::DownloadSelected()
     std::string filename;
     {
         wxBusyCursor busy;
-        filename = doc->Download(xLightsFrame::CurrentDir);
+        filename = doc->Download(_showFolder);
     }
     if (filename == "") {
         wxMessageBox(_("The file could not be downloaded. Try again later or choose another one."), GetTitle(), wxOK | wxICON_WARNING, this);

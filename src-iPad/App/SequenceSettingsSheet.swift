@@ -1081,8 +1081,8 @@ private struct RenderTab: View {
                     _ = viewModel.document.setRenderMode(new)
                 }
                 Text(renderMode == "Canvas"
-                     ? "Canvas mode preserves the previous frame so layered effects accumulate on top of each other."
-                     : "Erase mode clears the buffer each frame (the default).")
+                     ? "Canvas mode renders the effects over the frames already in the .fseq file."
+                     : "Erase mode clears every frame before it renders (the default).")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
