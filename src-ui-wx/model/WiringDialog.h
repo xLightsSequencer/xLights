@@ -128,6 +128,8 @@ class WiringDialog: public wxDialog
     void RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer, bool fixedSize);
     std::map<int, std::list<WiringPoint>> ExtractPoints(wxGrid* grid, bool reverse);
     void RotatePoints(int rotateBy);
+    // The area the points are in, which is turned with them.
+    wxSize ViewSize() const { return _rotation % 180 == 0 ? wxSize(_cols, _rows) : wxSize(_rows, _cols); }
     void RightClick(wxContextMenuEvent& event);
     void OnPopup(wxCommandEvent& event);
     void LeftDown(wxMouseEvent& event);

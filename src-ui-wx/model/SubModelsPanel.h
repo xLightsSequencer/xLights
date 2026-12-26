@@ -149,6 +149,8 @@ public:
 
     void Setup(Model* m);
     void Save();
+    // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.
+    void ApplyTyping();
     [[nodiscard]] bool HasChanges() const;
 
     void OnActivate();

@@ -245,6 +245,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     addRow(_("Zoom"), zoom);
     FilePickerCtrl1 = new ImageFilePickerCtrl(this, wxID_ANY, wxEmptyString, _("Select an image file"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, wxFilePickerCtrlNameStr);
     FilePickerCtrl1->SetToolTip(_("A picture to show behind the nodes. It is not saved."));
+    ModelEditorLayout::ConfirmOnEnter(FilePickerCtrl1);
     addRow(_("Image"), FilePickerCtrl1);
     SliderImgBrightness = new wxSlider(this, wxID_ANY, 0, 0, 100);
     addRow(_("Fade image"), SliderImgBrightness);
@@ -309,6 +310,10 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     Connect(wxEVT_SIZE, (wxObjectEventFunction)&NodeSelectGrid::OnResize);
 
     TextCtrl_Nodes->Bind(wxEVT_KILL_FOCUS, &NodeSelectGrid::OnTextCtrl_NodesLoseFocus, this);
+    ModelEditorLayout::ConfirmOnEnter(TextCtrl_Nodes, [this] {
+        ExpandTypedNodes();
+        TextCtrl_Nodes->SetInsertionPointEnd();
+    });
 
     GridNodes->Connect(wxEVT_TEXT_CUT, (wxObjectEventFunction)&NodeSelectGrid::OnCut, 0, this);
     GridNodes->Connect(wxEVT_TEXT_COPY, (wxObjectEventFunction)&NodeSelectGrid::OnCopy, 0, this);
@@ -744,6 +749,9 @@ void NodeSelectGrid::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 
     wxImage* const oldImage = bkg_image;
     bkg_image = nullptr;
+    if (background_image != "") {
+        ObtainAccessToURL(background_image);
+    }
     if (background_image != "" && FileExists(background_image)) {
         bkg_image = new wxImage(background_image);
         if (!bkg_image->IsOk()) {
@@ -1318,6 +1326,11 @@ void NodeSelectGrid::AddNode(int col, int row)
 }
 
 void NodeSelectGrid::OnTextCtrl_NodesLoseFocus(wxFocusEvent& event)
+{
+    ExpandTypedNodes();
+}
+
+void NodeSelectGrid::ExpandTypedNodes()
 {
     TextCtrl_Nodes->SetValue(NodeUtils::ExpandNodes(TextCtrl_Nodes->GetValue()));
     UpdateSelectedFromText();

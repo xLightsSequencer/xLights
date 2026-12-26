@@ -480,6 +480,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     ModelEditorLayout::ConfirmOnEnter(SpinCtrlNextChannel);
 
     FilePickerCtrl1 = new ImageFilePickerCtrl(_tools, ID_FILEPICKERCTRL1, wxEmptyString, wxEmptyString, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxFLP_FILE_MUST_EXIST|wxFLP_OPEN|wxFLP_USE_TEXTCTRL, wxDefaultValidator, _T("ID_FILEPICKERCTRL1"));
+    ModelEditorLayout::ConfirmOnEnter(FilePickerCtrl1);
     CheckBox_ShowImage = new wxCheckBox(_tools, wxID_ANY, _("Show image"));
     CheckBox_ShowImage->SetValue(bkgrd_active);
     SliderCustomLightness = new wxSlider(_tools, ID_SLIDER_CUSTOM_LIGHTNESS, 0, 0, 100, wxDefaultPosition, FromDIP(wxSize(110, -1)));
@@ -966,7 +967,6 @@ void CustomModelDialog::OnGridCustomCellSelected(wxGridEvent& event)
 void CustomModelDialog::OnBitmapButtonCustomCutClick(wxCommandEvent& event)
 {
     CutOrCopyToClipboard(true);
-    UpdatePreview();
 }
 
 void CustomModelDialog::OnBitmapButtonCustomCopyClick(wxCommandEvent& event)
@@ -1065,6 +1065,7 @@ void CustomModelDialog::CutOrCopyToClipboard(bool IsCut) {
         DisplayError(_("Error opening clipboard."), this);
     }
 
+    if (IsCut) UpdatePreview();
 }
 
 void CustomModelDialog::Paste()
@@ -1141,6 +1142,8 @@ void CustomModelDialog::Paste()
         i++;
     } while (copy_data.IsEmpty() == false);
 
+    UpdatePreview();
+
     if (errflag)
     {
         DisplayError(_("One or more of the values were not pasted because they did not contain a number") + errdetails, this); //-DJ
@@ -1152,7 +1155,6 @@ void CustomModelDialog::OnBitmapButtonCustomPasteClick(wxCommandEvent& event)
     UpdateHighlight(-1, -1);
     _changed = true;
     Paste();
-    UpdatePreview();
 }
 
 void CustomModelDialog::UpdateBackground()
@@ -1297,8 +1299,12 @@ void CustomModelDialog::ConfirmTyping()
 
 void CustomModelDialog::OnButtonCancelClick(wxCommandEvent& event)
 {
-    ConfirmTyping();
-    if (_changed) {
+    GetActiveGrid()->DisableCellEditControl();
+    // A size may be only half typed, and would cut the grid when the question takes the focus.
+    bool typed = ModelEditorLayout::DropTypedNumber(WidthSpin, GetActiveGrid()->GetNumberCols());
+    typed = ModelEditorLayout::DropTypedNumber(HeightSpin, GetActiveGrid()->GetNumberRows()) || typed;
+    typed = ModelEditorLayout::DropTypedNumber(SpinCtrl_Depth, (int)Notebook1->GetPageCount()) || typed;
+    if (_changed || typed) {
         wxMessageDialog prompt(this, _("Your changes to the custom model will be lost."),
                                _("Discard Your Changes?"), wxOK | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION);
         prompt.SetOKCancelLabels(_("Discard"), _("Keep Editing"));
@@ -2274,7 +2280,6 @@ void CustomModelDialog::OnPaste(wxCommandEvent& event)
     UpdateHighlight(-1,-1);
     _changed = true;
     Paste();
-    UpdatePreview();
 }
 
 void CustomModelDialog::OnGridKey(wxCommandEvent& event)
@@ -2831,7 +2836,6 @@ void CustomModelDialog::OnCut(wxCommandEvent& event)
 {
     UpdateHighlight(-1, -1);
     CutOrCopyToClipboard(true);
-    UpdatePreview();
 }
 
 void CustomModelDialog::OnCopy(wxCommandEvent& event)
@@ -3112,6 +3116,7 @@ void CustomModelDialog::PushPull(bool forward, bool stayOnLayer)
     }
 
     UpdateGridColours();
+    UpdatePreview();
 }
 
 void CustomModelDialog::OnGridKeyDown(wxKeyEvent& event)
@@ -3506,7 +3511,9 @@ void CustomModelDialog::OnButton_ImportFromControllerClick(wxCommandEvent& event
                 SpinCtrl_Depth->SetValue(1);
 
                 // clear existing model data
-                DeleteCells();
+                for (auto* grid : _grids) {
+                    grid->ClearGrid();
+                }
 
                 // now we need to work out a good size to hold the data
                 std::tuple<float, float, float> last = { 9999, 9999, 9999 };
@@ -3641,7 +3648,7 @@ void CustomModelDialog::DrawDupNodes()
             {
                 int const x{ pt.x - (numCols * layer) };
                 int const y{ (int)_model->GetCustomHeight() - (pt.y) - 1 };
-                if (x < 0 || x > numCols) {
+                if (x < 0 || x >= numCols) {
                     continue;
                 }
                 wxPoint npt{ x, y };
@@ -3739,6 +3746,7 @@ void CustomModelDialog::OnUndoGrid(wxCommandEvent& event) {
                 }
             }
         }
+        UpdatePreview();
     }
 }
 

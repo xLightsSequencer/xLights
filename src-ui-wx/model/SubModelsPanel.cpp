@@ -1539,6 +1539,22 @@ void SubModelsPanel::ApplySubmodelName()
     ValidateWindow();
 }
 
+void SubModelsPanel::ApplyTyping()
+{
+    if (NodesGrid->IsCellEditControlShown()) {
+        NodesGrid->SaveEditControlValue();
+        NodesGrid->HideCellEditControl();
+    }
+
+    const int index = GetSelectedIndex();
+    if (index < 0 || !TextCtrl_Name->IsEnabled()) return;
+
+    const auto* sm = (SubModelInfo*)ListCtrl_SubModels->GetItemData(index);
+    if (sm != nullptr && sm->name != TextCtrl_Name->GetValue()) {
+        ApplySubmodelName();
+    }
+}
+
 void SubModelsPanel::ShowNameProblem(const wxString& problem)
 {
     if (StaticText_NameProblem->GetLabel() == problem) return;
