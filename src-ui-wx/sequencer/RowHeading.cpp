@@ -261,6 +261,13 @@ static bool IsLaterModelLayer(const Row_Information_Struct* rowInfo)
     return rowInfo->layerIndex > 0 && rowInfo->element->GetType() != ElementType::ELEMENT_TYPE_TIMING;
 }
 
+// What follows the name of the element on such a row; a number in brackets there would be the number of layers.
+static wxString LaterLayerText(const Row_Information_Struct* rowInfo)
+{
+    const wxString text = wxString::Format(", layer %d", rowInfo->layerIndex + 1);
+    return rowInfo->layerName.empty() ? text : text + ": " + rowInfo->layerName;
+}
+
 RowHeading::~RowHeading()
 {
 }
@@ -273,7 +280,8 @@ void RowHeading::ProcessTooltip(wxMouseEvent& event)
         Element* e = rowInfo ? rowInfo->element : nullptr;
         if (e != nullptr) {
             const bool laterLayer = IsLaterModelLayer(rowInfo);
-            const wxString label = (laterLayer ? GetRowName(rowInfo) + " " : wxString()) + GetRowLabel(rowInfo);
+            wxString label = laterLayer ? GetRowName(rowInfo) + LaterLayerText(rowInfo) : GetRowLabel(rowInfo);
+            label.Trim(); // as in render()
 
             // wxClientDC is going to be deprecated and removed as it cannot draw onto the
             // screen from all ports (example: wayland).  However, it can be used
@@ -2933,8 +2941,10 @@ void RowHeading::render( wxPaintEvent& event )
         r.width = std::max(0, r.width - SpaceRightOfLabel(dc, rowInfo, m));
         if (i == mSequenceElements->GetNumberOfTimingRows() && IsLaterModelLayer(rowInfo)) {
             // The row with the name is scrolled away. A long name must not push out the layer number.
-            label = " " + label;
-            const int nameWidth = r.width - std::min(dc.GetTextExtent(label).x + FromDIP(2), r.width / 2);
+            label = LaterLayerText(rowInfo).Trim();
+            const int numberWidth = dc.GetTextExtent(label.BeforeFirst(':')).x + FromDIP(2);
+            const int layerWidth = std::max(numberWidth, std::min(dc.GetTextExtent(label).x + FromDIP(2), r.width / 2));
+            const int nameWidth = std::max(0, r.width - layerWidth);
             label = wxControl::Ellipsize(GetRowName(rowInfo), dc, wxELLIPSIZE_END, nameWidth, wxELLIPSIZE_FLAGS_NONE) + label;
         }
         if (dc.GetTextExtent(label).x > r.width) {
