@@ -25,7 +25,9 @@
 
 #include <log.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -486,6 +488,24 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 }
 
 // ---------------------------------------------------------------------------
+// Free disk space — very large sequences are rendered into temporary files
+// ---------------------------------------------------------------------------
+
+std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storage)
+{
+    // rounded so that the two never read the same
+    const double gb = 1000.0 * 1000.0 * 1000.0;
+    return fmt::format("Not enough free disk space to render. It needs {:.1f} GB and {:.1f} GB is free. Free up space, then Render All.",
+                       std::ceil(storage.needed / gb * 10.0) / 10.0, std::floor(storage.available / gb * 10.0) / 10.0);
+}
+
+std::string xLightsFrame::RenderStorageProblem(int startFrame, int endFrame) const
+{
+    const auto storage = _seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0));
+    return storage.Enough() ? std::string() : StorageProblemText(storage);
+}
+
+// ---------------------------------------------------------------------------
 // RenderTimeSlice — renders a time range with full UI state management
 // ---------------------------------------------------------------------------
 
@@ -512,6 +532,12 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     int endframe = endms / _seqData.FrameTime() + 1;
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
+
+    if (const std::string problem = RenderStorageProblem(startframe, endframe); !problem.empty()) {
+        spdlog::error("Time slice not rendered. {}", problem);
+        SetStatusTextColor(problem, *wxRED);
+        return;
+    }
 
     EnableSequenceControls(false);
     mRendering = true;

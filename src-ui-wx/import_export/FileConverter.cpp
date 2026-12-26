@@ -1406,6 +1406,19 @@ void FileConverter::ReadFalconFile(ConvertParameters& params)
         delete file;
         return;
     }
+    if (params.read_mode == ConvertParameters::READ_MODE_LOAD_MAIN ||
+        params.read_mode == ConvertParameters::READ_MODE_IMPORT) {
+        const auto storage = params.seq_data.StorageToWrite(0, std::max(falconPeriods - 1, 0));
+        if (!storage.Enough()) {
+            spdlog::error("FSEQ file {} was not loaded, not enough free disk space: {} MB needed, {} MB available.",
+                          (const char*)params.inp_filename.c_str(), storage.needed / (1024 * 1024), storage.available / (1024 * 1024));
+            params.seq_data.init(0, 0, seqStepTime);
+            params.storage_short = true;
+            params.PlayerError(wxString("Not enough free disk space to load the rendered data of this sequence:\n") + params.inp_filename);
+            delete file;
+            return;
+        }
+    }
 
     int channel_offset = 0;
     if (params.data_layer) {

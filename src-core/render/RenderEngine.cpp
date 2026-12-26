@@ -5215,6 +5215,19 @@ static void addModelsFrom(std::list<Model*> &models, const std::list<Model *> &t
     }
 }
 
+bool RenderEngine::HasStorageFor(const SequenceData& seqData, int startFrame, int endFrame) const {
+    const auto storage = seqData.StorageToWrite(std::max(startFrame, 0), std::max(endFrame, 0));
+    if (storage.Enough()) {
+        return true;
+    }
+    spdlog::error("Frames {} to {} were not rendered, not enough free storage: {} MB needed, {} MB available.",
+                  startFrame, endFrame, storage.needed / (1024 * 1024), storage.available / (1024 * 1024));
+    if (_onStorageShort) {
+        _onStorageShort(storage);
+    }
+    return false;
+}
+
 void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, SequenceData& _seqData,
                                      bool suspendRender, unsigned int modelsChangeCount) {
 
@@ -5274,7 +5287,7 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
     }
-    if (endframe < startframe) {
+    if (endframe < startframe || !HasStorageFor(_seqData, startframe, endframe)) {
         return;
     }
     Render(_sequenceElements, _seqData, models, restricts, startframe, endframe, nullptr, true, [] (bool) {});
@@ -5346,6 +5359,9 @@ void RenderEngine::RenderEffectForModel(const std::string &model, int startms, i
 
     if (endframe >= (int)_seqData.NumFrames()) {
         endframe = _seqData.NumFrames() - 1;
+    }
+    if (!HasStorageFor(_seqData, startframe, endframe)) {
+        return;
     }
     for (const auto& it : _renderTree.data) {
         if (it->model->GetName() == model) {

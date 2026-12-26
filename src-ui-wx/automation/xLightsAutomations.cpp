@@ -374,6 +374,10 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         why = "The sequence has no data to render into.";
         return false;
     }
+    why = RenderStorageProblem();
+    if (!why.empty()) {
+        return false;
+    }
     auto ld = _lowDefinitionRender;
     if (highDefinition && _lowDefinitionRender) {
         // override definition
@@ -667,7 +671,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
         // Cleared here too: a batch that ends before it starts doesn't clear it.
-        _batchRenderOpenFailures.clear();
+        _batchRenderFailures.clear();
         _batchRenderIncomplete.clear();
         OpenRenderAndSaveSequences(files, false);
 
@@ -689,14 +693,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         j["incomplete"] = incomplete;
         int code = 200;
         std::string msg = "Sequence batch rendered.";
-        if (!_batchRenderOpenFailures.empty()) {
+        if (!_batchRenderFailures.empty()) {
             std::string failed;
-            for (const auto& f : _batchRenderOpenFailures) {
+            for (const auto& f : _batchRenderFailures) {
                 failed += (failed.empty() ? "" : "; ") + f;
             }
             code = 503;
-            msg = std::to_string(_batchRenderOpenFailures.size()) + " of " + std::to_string(files.size()) +
-                  " sequences not rendered, they could not be opened: " + failed;
+            msg = std::to_string(_batchRenderFailures.size()) + " of " + std::to_string(files.size()) +
+                  " sequences not rendered: " + failed;
         }
         if (!_batchRenderIncomplete.empty()) {
             msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";

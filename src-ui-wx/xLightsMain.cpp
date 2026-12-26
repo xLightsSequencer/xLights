@@ -923,6 +923,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     _renderEngine->SetOnRenderStatusTimerStart([this]() { RenderStatusTimer.Start(100, false); });
+    _renderEngine->SetOnStorageShort([this](const SequenceData::Storage& storage) {
+        SetStatusTextColor(StorageProblemText(storage), *wxRED);
+    });
     _renderEngine->SetOnRenderJobComplete([this](const std::string& modelName) {
         CallAfter(&xLightsFrame::SetStatusText, wxString("Done Rendering \"" + modelName + "\""), 0);
     });

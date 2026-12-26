@@ -229,6 +229,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
         spdlog::error("HeadlessRenderContext: sequence has zero frames");
         return false;
     }
+    if (const auto storage = _seqData.StorageToWrite(0, numFrames - 1); !storage.Enough()) {
+        spdlog::error("HeadlessRenderContext: not enough free storage to render: {} MB needed, {} MB available",
+                      storage.needed / (1024 * 1024), storage.available / (1024 * 1024));
+        return false;
+    }
 
     EnsureRenderEngine();
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);

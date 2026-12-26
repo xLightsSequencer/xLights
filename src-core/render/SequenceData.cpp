@@ -162,15 +162,17 @@ static void ReleaseMappedFile(unsigned char* data) {
     }
 }
 
+static uint64_t UnwrittenBytes(const MappedFile& file) {
+    struct stat st;
+    const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
+    return written < file.size ? file.size - written : 0;
+}
+
 static uint64_t UnwrittenMappedFileBytes() {
     std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
     uint64_t unwritten = 0;
     for (const auto& [data, file] : MappedFiles()) {
-        struct stat st;
-        const uint64_t written = fstat(file.fd, &st) == 0 ? (uint64_t)st.st_blocks * 512 : 0;
-        if (written < file.size) {
-            unwritten += file.size - written;
-        }
+        unwritten += UnwrittenBytes(file);
     }
     return unwritten;
 }
@@ -372,8 +374,72 @@ void SequenceData::SetFreeStorageForTesting(int64_t bytes) {
     FREE_STORAGE_FOR_TESTING = bytes;
 }
 
+#ifdef USE_MMAP_BLOCKS
+// Room for what else a render writes: the render cache and the fseq, and on a Mac the
+// swap file, which grew by 3 GB in a 34 GB render with 16 GB of memory.
+static uint64_t RenderExtraBytes(uint64_t totalSize) {
+#if TARGET_OS_IOS
+    const uint64_t most = 1024 * 1024 * 1024;
+#else
+    const uint64_t most = 4ULL * 1024 * 1024 * 1024;
+#endif
+    return std::min<uint64_t>(totalSize / 4, most);
+}
+
+// Free storage where the temporary files are; false when it can't be read.
+static bool ReadFreeStorage(uint64_t& available) {
+    const int64_t injected = FREE_STORAGE_FOR_TESTING;
+    if (injected >= 0) {
+        available = (uint64_t)injected;
+        return true;
+    }
+    std::error_code ec;
+    const auto space = std::filesystem::space(TempFolder(), ec);
+    if (ec) {
+        spdlog::warn("Could not read the free storage: {}", ec.message());
+        return false;
+    }
+    available = space.available;
+    return true;
+}
+#endif
+
+SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsigned int endFrame) const {
+    Storage storage;
+    // init() has already made sure of it on iPad.
+#if defined(USE_MMAP_BLOCKS) && !TARGET_OS_IOS
+    if (startFrame > endFrame || startFrame >= _numFrames) {
+        return storage;
+    }
+    uint64_t own = 0;
+    {
+        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+        for (const auto& b : _dataBlocks) {
+            const auto it = b->type == BlockType::FILE_BACKED ? MappedFiles().find(b->data) : MappedFiles().end();
+            if (it != MappedFiles().end()) {
+                own += UnwrittenBytes(it->second);
+            }
+        }
+    }
+    const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
+    const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
+    uint64_t available = 0;
+    if (toWrite == 0 || !ReadFreeStorage(available)) {
+        return storage;
+    }
+    // Storage promised to other sequence data isn't free.
+    const uint64_t unwritten = UnwrittenMappedFileBytes();
+    const uint64_t others = unwritten > own ? unwritten - own : 0;
+    storage.available = available - std::min(available, others);
+    storage.needed = toWrite + RenderExtraBytes(toWrite);
+#endif
+    return storage;
+}
+
 // iPadOS panics, restarting the iPad, when dirty pages of a mapped file have no
-// storage to be written to.
+// storage to be written to. So does macOS, but there the frames are only looked at
+// once they are written (see StorageToWrite): a sequence too big to render can
+// still be opened and edited.
 bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_lock<std::mutex>& reserve) {
 #ifdef USE_MMAP_BLOCKS
 #if !TARGET_OS_IOS
@@ -381,24 +447,14 @@ bool SequenceData::StorageHasRoomFor(uint64_t totalSize, bool wait, std::unique_
         return true;
     }
 #endif
-    // Room for what else a render writes: the render cache and the fseq.
-    const uint64_t needed = totalSize + std::min<uint64_t>(totalSize / 4, 1024 * 1024 * 1024);
+    const uint64_t needed = totalSize + RenderExtraBytes(totalSize);
     uint64_t available = 0;
     // The space of files just unmapped can take a moment to come back.
     const int maxTries = wait ? 10 : 1;
     for (int tries = 1;; ++tries) {
         reserve = std::unique_lock<std::mutex>(STORAGE_RESERVE_LOCK);
-        const int64_t injected = FREE_STORAGE_FOR_TESTING;
-        if (injected >= 0) {
-            available = (uint64_t)injected;
-        } else {
-            std::error_code ec;
-            const auto space = std::filesystem::space(TempFolder(), ec);
-            if (ec) {
-                spdlog::warn("Could not read the free storage: {}", ec.message());
-                return true;
-            }
-            available = space.available;
+        if (!ReadFreeStorage(available)) {
+            return true;
         }
         available -= std::min(available, UnwrittenMappedFileBytes());
         if (available >= needed) {

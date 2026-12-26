@@ -660,6 +660,63 @@ TEST_CASE("RenderDirtyModels renders only the changed model and range", "[render
     }
 }
 
+#ifdef USE_MMAP_BLOCKS
+TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render2][engine][freestorage]") {
+    struct Reset {
+        ~Reset() {
+            SequenceData::SetFileBackedForTesting(false);
+            SequenceData::SetFreeStorageForTesting(-1);
+        }
+    } reset;
+    SequenceData::SetFileBackedForTesting(true);
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    ResetDirty(*show.ctx);
+    // New files, so that every frame needs storage again.
+    REQUIRE(sd.ZeroFileBackedBlocks());
+    std::vector<SequenceData::Storage> told;
+    eng->SetOnStorageShort([&](const SequenceData::Storage& s) { told.push_back(s); });
+    SequenceData::SetFreeStorageForTesting(0);
+
+    SECTION("an edit") {
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        CHECK(show.ctx->IsRenderDone());
+        REQUIRE(told.size() == 1);
+        CHECK(told[0].needed > 0);
+        CHECK(told[0].available == 0);
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        show.ctx->RenderEffectForModel("A", 0, 1000, false);
+        REQUIRE(WaitDone(*show.ctx));
+        CHECK(told.size() == 1);
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+    SECTION("the models an edit made dirty") {
+        FirstEffect(*show.ctx, "A")->SetPalette("C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1");
+        eng->RenderDirtyModels(show.ctx->_sequenceElements, sd, false, show.ctx->modelsChangeCount);
+        CHECK(show.ctx->IsRenderDone());
+        CHECK(told.size() == 1);
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+    }
+    SECTION("a headless render") {
+        CHECK_FALSE(show.ctx->RenderAndWait(60000));
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 0 });
+
+        SequenceData::SetFreeStorageForTesting(100000000);
+        CHECK(show.ctx->RenderAndWait(60000));
+        show.Capture();
+        CHECK(show.result.rgb(5, 0) == kRed);
+    }
+}
+#endif
+
 TEST_CASE("ExportModelData copies one model's channels", "[render2][engine]") {
     Show show(TwoModels());
     REQUIRE(show.result.rendered);

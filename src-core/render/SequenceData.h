@@ -151,6 +151,15 @@ public:
     static std::atomic<uint64_t> directWrites;
     // How many of those writes succeed before the rest fail; -1 = never fail.
     static void FailDirectWritesForTesting(int writesBeforeFailure);
+    // Free storage a render of some frames needs, and what there is.
+    struct Storage {
+        uint64_t needed = 0;
+        uint64_t available = 0;
+        [[nodiscard]] bool Enough() const { return available >= needed; }
+    };
+    // For writing every channel of frames startFrame to endFrame. Needs nothing when the
+    // frames are in memory, or when their temporary files already have the space.
+    [[nodiscard]] Storage StorageToWrite(unsigned int startFrame, unsigned int endFrame) const;
     // What the last init() needed and found when storage was too short; otherwise 0.
     [[nodiscard]] uint64_t StorageNeeded() const { return _storageNeeded; }
     [[nodiscard]] uint64_t StorageAvailable() const { return _storageAvailable; }

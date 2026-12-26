@@ -2426,7 +2426,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
 
     if (!_batchRenderStarted) {
         _batchRenderStarted = true;
-        _batchRenderOpenFailures.clear();
+        _batchRenderFailures.clear();
         _batchRenderIncomplete.clear();
         _batchRenderStopWatch.Start();
         _batchRenderStopRequested = false;
@@ -2487,7 +2487,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     // carry on with the batch.
     if (!opened || CurrentSeqXmlFile == nullptr) {
         spdlog::error("Batch render: {} could not be opened - skipping. {}", seq.ToStdString(), openFailure);
-        _batchRenderOpenFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + (openFailure.empty() ? std::string("could not be opened") : openFailure));
+        _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + (openFailure.empty() ? std::string("could not be opened") : openFailure));
         if (_batchRenderDialog != nullptr) {
             _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _("could not be opened"));
         }
@@ -2501,6 +2501,19 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     if (_batchRenderStopRequested) {
         spdlog::info("Batch render stopped by the user before {} was rendered.", seq.ToStdString());
         SkipStoppedBatchSequence(fileNames, exitOnDone);
+        return;
+    }
+
+    if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+        spdlog::error("Batch render: {} was not rendered - skipping. {}", seq.ToStdString(), problem);
+        _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
+        if (_batchRenderDialog != nullptr) {
+            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, _("not enough free disk space"));
+        }
+        // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
+        mSavedChangeCount = _sequenceElements.GetChangeCount();
+        mLastAutosaveCount = mSavedChangeCount;
+        AdvanceBatchRender(fileNames, exitOnDone);
         return;
     }
 
@@ -2794,6 +2807,21 @@ bool xLightsFrame::SaveSequence()
             }
         }
 
+        if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+            spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
+            EnableSequenceControls(true);
+            CallAfter(&xLightsFrame::SetStatusTextColor, wxString(problem), *wxRED);
+            if (xsqSaved) {
+                mSavedChangeCount = savedChangeCount;
+                mLastAutosaveCount = mSavedChangeCount;
+            }
+            if (_promptBatchRenderIssues) {
+                DisplayWarning((xsqSaved ? "The sequence was saved, but its FSEQ file was not updated.\n\n" : "The FSEQ file was not updated.\n\n") + problem, this);
+            }
+            return xsqSaved;
+        }
+        _savedRenderNotLoaded = false;
+
         ProgressBar->Show();
         GaugeSizer->Layout();
         spdlog::info("Rendering on save.");
@@ -2837,7 +2865,10 @@ bool xLightsFrame::SaveSequence()
         return xsqSaved;
     }
     wxString display_name;
-    if (mSaveFseqOnSave) {
+    if (mSaveFseqOnSave && _savedRenderNotLoaded) {
+        spdlog::warn("{} was not written: it could not be loaded, so there is no render to save.", xlightsFilename.utf8_string());
+        display_name = CurrentSeqXmlFile->GetFullPath();
+    } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
         WriteFalconPiFile(xlightsFilename, true);
@@ -3058,6 +3089,16 @@ void xLightsFrame::RenderAll()
         spdlog::warn("Aborting render all because sequence data has not been initialised.");
         return;
     }
+    // Before anything is cleared: the last render stays as it is.
+    if (const std::string problem = RenderStorageProblem(); !problem.empty()) {
+        spdlog::error("Render all not started. {}", problem);
+        SetStatusTextColor(problem, *wxRED);
+        if (_promptBatchRenderIssues && !_renderMode && !_checkSequenceMode) {
+            DisplayWarning(problem, this);
+        }
+        return;
+    }
+    _savedRenderNotLoaded = false;
 
     mRendering = true;
     EnableSequenceControls(false);

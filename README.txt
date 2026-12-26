@@ -145,6 +145,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  added without a message when no words were found
     -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
+    -bug (ryanbuzzanca)          macOS: rendering a very large sequence with too little free disk space could freeze and
+                                 restart the Mac. xLights now says how much space it needs, and does not render
 
 2026.24  December 24, 2026
 
