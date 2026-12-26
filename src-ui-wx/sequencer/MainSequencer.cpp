@@ -274,8 +274,13 @@ private:
         wxAutoBufferedPaintDC dc(this);
         const wxSize size = GetClientSize();
         auto* colors = ColorManager::instance();
-        const wxColour text = xlColorToWxColour(colors->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT));
-        wxColour back = xlColorToWxColour(colors->GetColor(ColorManager::COLOR_ROW_HEADER));
+        const xlColor header = colors->GetColor(ColorManager::COLOR_ROW_HEADER);
+        xlColor label = colors->GetColor(ColorManager::COLOR_ROW_HEADER_TEXT);
+        if (!label.HasSufficientContrast(header)) {
+            label = xlBLACK.HasSufficientContrast(header) ? xlBLACK : xlWHITE;
+        }
+        const wxColour text = xlColorToWxColour(label);
+        wxColour back = xlColorToWxColour(header);
         if (_hover) {
             back = back.ChangeLightness(back.GetLuminance() < 0.5 ? 115 : 92);
         }
