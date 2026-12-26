@@ -256,7 +256,7 @@ private:
 
     void DrawLines(xlGraphicsContext *ctx) const;
     void DrawSelectedCells(xlGraphicsContext *ctx);
-    int DrawEffectBackground(const Row_Information_Struct* ri, const Effect *effect,
+    int DrawEffectBackground(const Row_Information_Struct* ri, const Model* m, const Effect *effect,
                              int x1, int y1, int x2, int y2,
                              xlVertexColorAccumulator *backgrounds) const;
 
@@ -416,6 +416,8 @@ private:
     int mDropStartX;
     int mDropEndX;
     int mDropRow;
+    int mHeadingDropRow = -1; // the drop row that the row headings show
+    unsigned int mHeadingChangeCount = 0; // when the row headings were last compared
     int mDropStartTimeMS;
     int mRightClickStartTimeMS;
     int mDropEndTimeMS;

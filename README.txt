@@ -272,6 +272,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
     -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
                                  a row with rendering disabled was hard to read on light rows
+    -enh (ryanbuzzanca)          Sequencer: moving the mouse, zooming, scrolling and clicking in large sequences is faster,
+                                 as the ruler, waveform, row names and effects are only repainted when they change
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)

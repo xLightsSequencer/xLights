@@ -2483,7 +2483,7 @@ bool RowHeading::ExpandElementIfEffects(Element* e)
 
 // O(1) replacements for GetElement(name) and ModelInView() in the group effect
 // indicator: calling those per group member made scrolling a large show slow.
-// The keys point into the elements' names, so only use them within one paint.
+// The keys point into the elements' names, so only use them while the elements stay as they are.
 static void BuildGroupEffectLookups(const SequenceElements* sequenceElements,
                                     std::unordered_map<std::string_view, Element*>& masterByName,
                                     std::unordered_set<std::string_view>& visibleInView)
@@ -2780,6 +2780,54 @@ wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
     return name + layers + rowInfo->layerName;
 }
 
+std::vector<RowHeading::RowMarks> RowHeading::GetRowMarks() const
+{
+    // built on first use by a group row (see BuildGroupEffectLookups)
+    std::unordered_map<std::string_view, Element*> masterByName;
+    std::unordered_set<std::string_view> visibleInView;
+    bool groupLookupsBuilt = false;
+
+    std::vector<RowMarks> marks(mSequenceElements->GetVisibleRowInformationSize());
+    for (size_t i = 0; i < marks.size(); i++) {
+        const Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
+        marks[i].renderDisabled = rowInfo->element->IsRenderDisabled();
+        if (rowInfo->element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            continue;
+        }
+        const Model* m = xLightsApp::GetFrame()->AllModels[rowInfo->element->GetModelName()];
+        if (m == nullptr) {
+            continue;
+        }
+        bool hasEffects = rowInfo->element->HasEffects();
+        if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
+            if (!groupLookupsBuilt) {
+                BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
+                groupLookupsBuilt = true;
+            }
+            const ModelGroup* mg = dynamic_cast<const ModelGroup*>(m);
+            for (const auto& member : mg->ModelNames()) {
+                auto found = masterByName.find(member);
+                if (found == masterByName.end()) {
+                    continue;
+                }
+                ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
+                if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
+                    hasEffects = true;
+                    break;
+                }
+            }
+        }
+        marks[i].hasEffects = hasEffects;
+    }
+    return marks;
+}
+
+bool RowHeading::AreRowMarksDrawn() const
+{
+    return mDrawnMarks == GetRowMarks();
+}
+
 void RowHeading::render( wxPaintEvent& event )
 {
 #ifdef __LINUX__
@@ -2832,10 +2880,7 @@ void RowHeading::render( wxPaintEvent& event )
 
     const int indentPerLevel = FromDIP(8);
 
-    // built on first use by a group row (see BuildGroupEffectLookups)
-    std::unordered_map<std::string_view, Element*> masterByName;
-    std::unordered_set<std::string_view> visibleInView;
-    bool groupLookupsBuilt = false;
+    mDrawnMarks = GetRowMarks();
 
     for (int i = 0; i < (int)mSequenceElements->GetVisibleRowInformationSize(); i++) {
         Row_Information_Struct* rowInfo = mSequenceElements->GetVisibleRowInformation(i);
@@ -2893,7 +2938,7 @@ void RowHeading::render( wxPaintEvent& event )
         }
 
         // display model name in red if the model has rendering disabled
-        if (rowInfo->element->IsRenderDisabled()) {
+        if (mDrawnMarks[i].renderDisabled) {
             // dark red where black is readable, light red on all darker rows
             const xlColor disabledColor = xlBLACK.HasSufficientContrast(rowHeaderColor) ? xlColor(140, 0, 0) : xlColor(255, 128, 128);
             dc.SetTextForeground(xlColorToWxColour(disabledColor));
@@ -2984,28 +3029,7 @@ void RowHeading::render( wxPaintEvent& event )
                     }
                 }
 
-                bool hasEffects = rowInfo->element->HasEffects();
-                if (!hasEffects && groupEffectIndicator && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    // model groups are only marked if model group has direct effects or the model with effects is otherwise hidden in the view
-                    if (!groupLookupsBuilt) {
-                        BuildGroupEffectLookups(mSequenceElements, masterByName, visibleInView);
-                        groupLookupsBuilt = true;
-                    }
-                    ModelGroup* mg = dynamic_cast<ModelGroup*>(m);
-                    for (const auto& member : mg->ModelNames()) {
-                        auto found = masterByName.find(member);
-                        if (found == masterByName.end()) {
-                            continue;
-                        }
-                        ModelElement* mm = dynamic_cast<ModelElement*>(found->second);
-                        if (mm != nullptr && !visibleInView.contains(member) && mm->HasEffects()) {
-                            hasEffects = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (hasEffects) {
+                if (mDrawnMarks[i].hasEffects) {
                     dc.SetPen(effectNoticePen);
                     dc.SetBrush(effectNoticeBrush);
                     dc.DrawRectangle(getWidth() - effectNoticeWidth, startY, effectNoticeWidth, getHeight());
