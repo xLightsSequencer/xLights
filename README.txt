@@ -311,6 +311,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
                                  scroll or are filtered, so a paste no longer goes to another model
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
+    -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so

@@ -4548,6 +4548,16 @@ void EffectsGrid::ScrollBy(int by) {
     }
     mDropRow = mSequenceElements->ScrollVisibleRow(mDropRow, by);
     ((MainSequencer*)mParent)->PanelRowHeadings->ScrollBy(by);
+    if (mEffectMoveDragging) {
+        // Only the distance between these rows and the target counts, so off the top they just go on below 0
+        mEffectMoveAnchorRow -= by;
+        for (auto& snap : mEffectMoveSnapshots) {
+            snap.origVisibleRow -= by;
+        }
+        if (mEffectMoveDragThresholdExceeded) {
+            UpdateEffectMoveDragState(mLastDragX, mLastDragY, mLastDragSnap, mLastDragAlt, mLastDragShift);
+        }
+    }
 }
 
 void EffectsGrid::RebuildRows(const std::function<void()>& rebuild) {
@@ -9174,7 +9184,7 @@ void EffectsGrid::DrawEffectMoveDragOverlay(xlGraphicsContext* ctx) {
 
     for (auto& snap : mEffectMoveSnapshots) {
         // Dim originals during move; leave them bright during copy (they stay)
-        if (!mEffectMoveCopyMode) {
+        if (!mEffectMoveCopyMode && snap.origVisibleRow >= mSequenceElements->GetNumberOfTimingRows()) {
             int ox1 = mTimeline->GetPositionFromTimeMS(snap.origStartTimeMS);
             int ox2 = mTimeline->GetPositionFromTimeMS(snap.origEndTimeMS);
             float oy1 = snap.origVisibleRow * DEFAULT_ROW_HEADING_HEIGHT + 2;

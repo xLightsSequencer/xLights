@@ -431,7 +431,7 @@ private:
         EffectLayer* origLayer;
         int origStartTimeMS;
         int origEndTimeMS;
-        int origVisibleRow;
+        int origVisibleRow; // moves along when the models scroll
         bool hasCollision = false;
     };
     bool mEffectMoveDragging = false;
