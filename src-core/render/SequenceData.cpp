@@ -427,33 +427,28 @@ SequenceData::Storage SequenceData::StorageToWrite(unsigned int startFrame, unsi
     if (startFrame > endFrame || startFrame >= _numFrames) {
         return storage;
     }
-    uint64_t own = 0;
-    bool fileBacked = false;
-    {
-        std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
-        for (const auto& b : _dataBlocks) {
-            const auto it = b->type == BlockType::FILE_BACKED ? MappedFiles().find(b->data) : MappedFiles().end();
-            if (it != MappedFiles().end()) {
-                fileBacked = true;
-                own += UnwrittenBytes(it->second);
-            }
-        }
-    }
-    if (!fileBacked) {
-        return storage;
-    }
     const uint64_t frames = std::min(endFrame, _numFrames - 1) - startFrame + 1;
-    const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
-    storage.needed = toWrite + RenderExtraBytes(frames == _numFrames ? frames * _bytesPerFrame : toWrite);
     const int maxTries = wait ? 10 : 1;
     for (int tries = 1;; ++tries) {
+        // Both in one pass: a render's setup can swap the files of these frames for empty
+        // ones at any moment (ZeroFileBackedBlocks), which must not look like someone else's.
+        uint64_t own = 0;
+        uint64_t others = 0; // storage promised to other sequence data isn't free
+        bool fileBacked = false;
+        {
+            std::unique_lock<std::mutex> lock(MAPPED_FILES_LOCK);
+            for (const auto& [data, file] : MappedFiles()) {
+                const bool mine = std::any_of(_dataBlocks.begin(), _dataBlocks.end(), [data = data](const auto& b) { return b->data == data; });
+                (mine ? own : others) += UnwrittenBytes(file);
+                fileBacked = fileBacked || mine;
+            }
+        }
         uint64_t available = 0;
-        if (!ReadFreeStorage(available)) {
+        if (!fileBacked || !ReadFreeStorage(available)) {
             return Storage();
         }
-        // Storage promised to other sequence data isn't free.
-        const uint64_t unwritten = UnwrittenMappedFileBytes();
-        const uint64_t others = unwritten > own ? unwritten - own : 0;
+        const uint64_t toWrite = std::min<uint64_t>(own, frames * _bytesPerFrame);
+        storage.needed = toWrite + RenderExtraBytes(frames == _numFrames ? frames * _bytesPerFrame : toWrite);
         storage.available = available - std::min(available, others);
         if (storage.Enough() || tries >= maxTries) {
             break;
