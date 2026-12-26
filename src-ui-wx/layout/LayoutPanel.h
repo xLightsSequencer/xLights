@@ -745,6 +745,10 @@ class LayoutPanel: public wxPanel
         // new-API drag is in progress; legacy `MoveHandle3D` path
         // is bypassed in mouse-move/up when this is set.
         std::unique_ptr<handles::DragSession> m_dragSession;
+        // The object m_dragSession moves. Only compared by address: it may be freed.
+        BaseObject* m_dragSessionTarget = nullptr;
+        void StartDragSession(std::unique_ptr<handles::DragSession> session, BaseObject* target);
+        void DropStaleDragSession();
         // Snapping for the drag in progress, handle or body
         LayoutAlign::Snapper _snapper;
         bool _snapToModels = false;

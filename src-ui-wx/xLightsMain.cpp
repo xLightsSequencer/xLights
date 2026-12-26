@@ -6539,7 +6539,7 @@ int xLightsFrame::ExportNodes(wxFile& f, StrandElement* e, NodeLayer* nl, int n,
 
     int effects = 0;
     wxString type = "Node";
-    wxString name = wxString::Format("%s/%s", e->GetFullName(), m->GetNodeName(n, true));
+    wxString name = wxString::Format("%s/%s", e->GetFullName(), m != nullptr ? m->GetNodeName(n, true) : "Node " + std::to_string(n + 1));
 
     for (int k = 0; k < nl->GetEffectCount(); k++) {
         Effect* ef = nl->GetEffect(k);
@@ -6600,7 +6600,7 @@ int xLightsFrame::ExportElement(wxFile& f, Element* e, std::map<std::string, int
         wxString type = "Unknown";
         switch (e->GetType()) {
         case ElementType::ELEMENT_TYPE_MODEL:
-            if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (m != nullptr && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 type = "Model Group";
             } else {
                 type = "Model";
