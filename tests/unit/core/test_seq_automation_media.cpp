@@ -293,3 +293,72 @@ TEST_CASE("Media: names that leave the show folder need a local caller", "[autom
     }();
     CHECK(f.Run("putSequenceMedia", Put(f, "/abs/x.png", { { "session", token2 } })).code == 200);
 }
+
+TEST_CASE("Media: the list says which effects use each entry", "[automation][media]") {
+    AutoFixture f;
+    REQUIRE(f.Run("putSequenceMedia", Put(f, "a.png")).code == 200);
+    REQUIRE(f.Run("putSequenceMedia", Put(f, "b.png")).code == 200);
+    Effect* one = f.Seed("Grid", 0, "Pictures", 0, 1000, "E_TEXTCTRL_Pictures_Filename=a.png");
+    Effect* two = f.Seed("Line", 0, "Pictures", 0, 1000, "E_TEXTCTRL_Pictures_Filename=a.png");
+    // Named twice by one effect: listed once.
+    Effect* three = f.Seed("Line", 0, "Pictures", 1000, 2000, "E_TEXTCTRL_Pictures_Filename=b.png,E_TEXTCTRL_Other=b.png");
+    auto r = f.Run("listSequenceMedia");
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["media"].size() == 2);
+    CHECK(r.body["media"][0]["usedBy"] == json::array({ Uid(one), Uid(two) }));
+    CHECK(r.body["media"][1]["usedBy"] == json::array({ Uid(three) }));
+}
+
+TEST_CASE("Media: uses on every kind of row are counted, and follow a delete and its undo", "[automation][media]") {
+    AutoFixture f;
+    for (const char* name : { "a.png", "b.png", "unused.png" }) REQUIRE(f.Run("putSequenceMedia", Put(f, name)).code == 200);
+    const std::string settings = "E_TEXTCTRL_Pictures_Filename=a.png";
+    const std::string onModel = Uid(f.Seed("Grid", 1, "Pictures", 0, 1000, settings));
+    const std::string other = Uid(f.Seed("Line", 0, "Pictures", 0, 1000, "E_TEXTCTRL_Pictures_Filename=b.png"));
+    std::string onSub, onStrand, onNode;
+    {
+        SeqMutationGuard::Scope setup;
+        auto* grid = dynamic_cast<ModelElement*>(f.se.GetElement("Grid"));
+        REQUIRE(grid != nullptr);
+        auto add = [&](EffectLayer* layer) {
+            Effect* e = layer->AddEffect(0, "Pictures", settings, "", 0, 1000, 0, false);
+            REQUIRE(e != nullptr);
+            return Uid(e);
+        };
+        auto first = [](Element* row) { return row->GetEffectLayerCount() == 0 ? row->AddEffectLayer() : row->GetEffectLayer(0); };
+        onSub = add(first(grid->GetSubModel("Top", true)));
+        StrandElement* strand = grid->GetStrand(1, true);
+        onStrand = add(first(strand));
+        onNode = add(strand->GetNodeLayer(2, true));
+    }
+    using Uids = std::multiset<std::string>;
+    auto usedBy = [&](const std::string& name, const json& args = json::object()) {
+        auto r = f.Run("listSequenceMedia", args);
+        REQUIRE(r.code == 200);
+        for (const auto& m : r.body["media"]) {
+            if (m["name"] == name) return m["usedBy"].get<Uids>();
+        }
+        return Uids{ "not listed" };
+    };
+    CHECK(usedBy("a.png") == Uids{ onModel, onSub, onStrand, onNode });
+    CHECK(usedBy("a.png", { { "type", "image" } }) == Uids{ onModel, onSub, onStrand, onNode });
+    CHECK(usedBy("b.png") == Uids{ other });
+    CHECK(usedBy("unused.png").empty());
+
+    auto drop = [&](const json& uids) {
+        json ops = json::array();
+        for (const auto& u : uids) ops.push_back({ { "op", "delete" }, { "uid", u } });
+        auto r = f.Run("editEffects", { { "ops", ops } });
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+    };
+    drop(json::array({ onSub }));
+    CHECK(usedBy("a.png") == Uids{ onModel, onStrand, onNode });
+    CHECK(usedBy("b.png") == Uids{ other });
+    drop(json::array({ onModel, onStrand, onNode }));
+    CHECK(usedBy("a.png").empty());
+    REQUIRE(f.Run("undo").code == 200);
+    CHECK(usedBy("a.png") == Uids{ onModel, onStrand, onNode });
+    REQUIRE(f.Run("undo").code == 200);
+    CHECK(usedBy("a.png") == Uids{ onModel, onSub, onStrand, onNode });
+}

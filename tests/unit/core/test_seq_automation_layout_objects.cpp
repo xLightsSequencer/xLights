@@ -2,8 +2,11 @@
 
 #include <catch2/catch_approx.hpp>
 #include <fstream>
+#include <pugixml.hpp>
 #include <set>
 
+#include "models/ModelGroup.h"
+#include "models/ModelManager.h"
 #include "models/ViewObject.h"
 #include "models/GridlinesObject.h"
 #include "models/RulerObject.h"
@@ -314,4 +317,67 @@ TEST_CASE("addViewObject keeps one ruler, and building a record never disturbs t
     ObjFixture g;
     CHECK(g.Run("addViewObject", { { "objects", json::array({ { { "type", "Ruler" }, { "name", "A" } }, { { "type", "Ruler" }, { "name", "B" } } }) } }).code == 409);
     CHECK(g.ctx.AllObjects.size() == 0);
+}
+
+TEST_CASE("Editing a view object leaves the models as they are, and undo restores it", "[automation][layout][objects]") {
+    ObjFixture f;
+    REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" }, { "attributes", { { "GridLineSpacing", 24 } } } }).code == 200);
+    auto spacing = [&]() {
+        auto* g = dynamic_cast<GridlinesObject*>(f.ctx.AllObjects.GetViewObject("Ground"));
+        REQUIRE(g != nullptr);
+        return g->GetGridLineSpacing();
+    };
+    json ground = { { "name", "Ground" }, { "attributes", { { "GridLineSpacing", 30 } } } };
+    const std::string before = f.host.LayoutText();
+    const Model* grid = f.ctx.AllModels.GetModel("Grid");
+    auto* all = dynamic_cast<ModelGroup*>(f.ctx.AllModels.GetModel("All"));
+    REQUIRE(all != nullptr);
+    f.ctx.AllModels.RecalcStartChannels(); // the first one after loading can still change something
+    all->CheckForChanges();
+    const uint32_t rebuilds = all->GetRebuildCount();
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ ground }) } }).code == 200);
+    CHECK(spacing() == 30);
+    // Not made again: the rows and previews hold on to them.
+    CHECK(f.ctx.AllModels.GetModel("Grid") == grid);
+    CHECK(f.ctx.AllModels.GetModel("All") == all);
+    all->CheckForChanges();
+    CHECK(all->GetRebuildCount() == rebuilds);
+    CHECK(f.UndoMatches(before));
+    CHECK(spacing() == 24);
+
+    // An object and a model in one step.
+    const size_t steps = f.host.layoutUndo.size();
+    json line = { { "name", "Line" }, { "attributes", { { "NodesPerString", 7 } } } };
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ line, ground }) } }).code == 200);
+    CHECK(f.host.layoutUndo.size() == steps + 1);
+    CHECK(spacing() == 30);
+    CHECK(f.ctx.AllModels.GetModel("Line")->GetNodeCount() == 7);
+    CHECK(f.UndoMatches(before));
+    CHECK(spacing() == 24);
+    CHECK(f.ctx.AllModels.GetModel("Line")->GetNodeCount() == 4);
+}
+
+TEST_CASE("A view object with a model's name is read and changed by its kind", "[automation][layout][objects]") {
+    // Automation doesn't make one, but a show file can have it.
+    ObjFixture f;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<view_object name=\"Grid\" DisplayAs=\"Gridlines\" GridLineSpacing=\"24\"/>"));
+    ViewObject* obj = f.ctx.AllObjects.CreateObject(doc.document_element());
+    REQUIRE(obj != nullptr);
+    f.ctx.AllObjects.AddViewObject(obj);
+
+    auto r = f.Run("getLayoutRecord", { { "name", "Grid" } });
+    REQUIRE(r.code == 200);
+    CHECK(r.body["kind"] == "model");
+    CHECK(r.body["attributes"]["DisplayAs"] == "Matrix");
+    r = f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "object" } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(r.body["kind"] == "object");
+    CHECK(r.body["attributes"]["DisplayAs"] == "Gridlines");
+
+    const Model* grid = f.ctx.AllModels.GetModel("Grid");
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ { { "name", "Grid" }, { "kind", "object" }, { "attributes", { { "GridLineSpacing", 30 } } } } }) } }).code == 200);
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "object" } }).body["attributes"]["GridLineSpacing"] == "30");
+    CHECK(f.ctx.AllModels.GetModel("Grid") == grid);
 }

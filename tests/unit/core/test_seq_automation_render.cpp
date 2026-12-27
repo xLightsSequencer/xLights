@@ -717,3 +717,15 @@ TEST_CASE("Render: reply text survives names that aren't UTF-8", "[automation]")
     REQUIRE_NOTHROW(text = AutomationJsonText(j));
     CHECK(text.find("caf") != std::string::npos);
 }
+
+TEST_CASE("Render: a view object changes nothing about what is rendered", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    REQUIRE(f.Run("getRenderStatus").body["msg"] == "Everything is rendered.");
+    REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" } }).code == 200);
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ { { "name", "Ground" }, { "attributes", { { "GridLineSpacing", 30 } } } } }) } }).code == 200);
+    auto status = f.Run("getRenderStatus");
+    INFO(status.body.dump());
+    CHECK(status.body["idle"] == true);
+    CHECK(status.body["msg"] == "Everything is rendered.");
+}

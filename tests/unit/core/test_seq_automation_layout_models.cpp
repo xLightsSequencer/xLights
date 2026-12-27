@@ -1,7 +1,9 @@
 #include "test_seq_automation_common.h"
 #include <catch2/catch_approx.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "models/Model.h"
+#include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
 #include "render/Element.h"
@@ -618,4 +620,91 @@ TEST_CASE("describeModelType tells of default submodels", "[automation][layout][
     REQUIRE(r.body.contains("defaultSubModels"));
     CHECK(r.body["defaultSubModels"][0]["name"] == "Pumps");
     CHECK_FALSE(f.Run("describeModelType", { { "type", "Matrix" } }).body.contains("defaultSubModels"));
+}
+
+namespace {
+
+// The channels of a group's nodes, which must all belong to models that still exist.
+std::multiset<int> GroupChannels(ModelsFixture& f, const std::string& name) {
+    INFO(name);
+    auto* g = dynamic_cast<ModelGroup*>(f.ctx.AllModels.GetModel(name));
+    REQUIRE(g != nullptr);
+    g->CheckForChanges();
+    for (Model* m : g->Models()) CHECK(f.ctx.AllModels.IsModelValid(m));
+    std::multiset<int> out;
+    for (uint32_t i = 0; i < g->GetNodeCount(); ++i) {
+        CHECK(f.ctx.AllModels.IsModelValid(g->GetNode(i)->model));
+        out.insert((int)g->GetNode(i)->ActChan);
+    }
+    return out;
+}
+
+// The first channels of `n` RGB nodes from start channel `start`.
+std::multiset<int> Channels(int start, int n) {
+    std::multiset<int> out;
+    for (int i = 0; i < n; ++i) out.insert(start - 1 + i * 3);
+    return out;
+}
+
+std::multiset<int> Both(std::multiset<int> a, const std::multiset<int>& b) {
+    a.insert(b.begin(), b.end());
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("One edit of several models reaches every group they are in, and undo takes it back", "[automation][layout][models]") {
+    ModelsFixture f;
+    // "Above" sorts before the group inside it, so it can't rely on that one being done first.
+    for (const auto& [name, members] : { std::pair{ "Inner", json::array({ "Grid" }) }, std::pair{ "Above", json::array({ "Inner", "Line" }) },
+                                         std::pair{ "Parts", json::array({ "Grid/Top", "Line" }) } }) {
+        REQUIRE(f.Run("setGroup", { { "name", name }, { "create", true }, { "members", members } }).code == 200);
+    }
+    const size_t steps = f.host.layoutUndo.size();
+    const std::string before = f.host.LayoutText();
+    auto check = [&](int gridNodes, int lineNodes) {
+        INFO(gridNodes << " and " << lineNodes << " nodes");
+        const auto grid = Channels(1, gridNodes);
+        const auto line = Channels(100, lineNodes);
+        CHECK(GroupChannels(f, "Inner") == grid);
+        CHECK(GroupChannels(f, "Above") == Both(grid, line));
+        CHECK(GroupChannels(f, "All") == Both(grid, line));
+        CHECK(GroupChannels(f, "Parts") == Both(Channels(1, 2), line));
+    };
+    check(12, 4);
+
+    json grid = { { "name", "Grid" }, { "attributes", { { "NodesPerString", 5 } } } };
+    json line = { { "name", "Line" }, { "attributes", { { "NodesPerString", 7 } } } };
+    auto r = f.Run("setLayoutAttributes", { { "changes", json::array({ grid, line }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    check(15, 7);
+    f.UndoTo(steps);
+    check(12, 4);
+
+    // The groups replaced in the same step as the models in them.
+    json changes = json::array({ grid });
+    for (const char* g : { "Above", "Inner", "All" }) changes.push_back({ { "name", g }, { "attributes", { { "GridSize", 300 } } } });
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", changes } }).code == 200);
+    CHECK(f.host.layoutUndo.size() == steps + 1);
+    CHECK(f.Attr("Above", "GridSize") == "300");
+    check(15, 4);
+    f.UndoTo(steps);
+    check(12, 4);
+    CHECK(f.SameLayout(before));
+}
+
+TEST_CASE("A layout edit that goes through, and its undo, still queue their work in the app", "[automation][layout][models]") {
+    ModelsFixture f;
+    OutputModelManager& work = *f.ctx.GetOutputModelManager();
+    work.DisableASAPWork(false);
+    const bool refusedFirst = GENERATE(false, true);
+    if (refusedFirst) REQUIRE(f.SetAttr("Nope", "NodesPerString", "7").code == 404);
+    work.GetASAPWork();
+    REQUIRE(f.SetAttr("Line", "NodesPerString", "7").code == 200);
+    CHECK(work.PeekASAPWork() != 0);
+    CHECK_FALSE(work.IsASAPWorkDisabled());
+    work.GetASAPWork();
+    REQUIRE(f.host.UndoLayout());
+    CHECK(work.PeekASAPWork() != 0);
 }

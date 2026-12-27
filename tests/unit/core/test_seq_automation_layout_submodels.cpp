@@ -1,11 +1,15 @@
 #include "test_seq_automation_common.h"
 
 #include "models/Model.h"
+#include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
 #include "render/Element.h"
 
 #include <pugixml.hpp>
+#include <algorithm>
+#include <sstream>
+#include <vector>
 
 // Layout commands for submodels, faces and states: each is one layout undo
 // step through the shared layout edit path; node lists are checked against
@@ -600,4 +604,79 @@ TEST_CASE("submodel, face and state edits need a layout edit session from a remo
     CHECK(r.code >= 400);
     CHECK(f.Sub("X") == nullptr);
     CHECK(f.host.layoutApplies == 0);
+}
+
+TEST_CASE("A model read on its own is the same as in the whole layout", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } }).code == 200);
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(f.host.LayoutText().c_str()));
+    for (const auto& [name, node] : { std::pair{ "Grid", doc.document_element().child("models").find_child_by_attribute("model", "name", "Grid") },
+                                      std::pair{ "All", doc.document_element().child("modelGroups").find_child_by_attribute("modelGroup", "name", "All") } }) {
+        INFO(name);
+        auto r = f.Run("getLayoutRecord", { { "name", name } });
+        REQUIRE(r.code == 200);
+        json attrs = json::object();
+        for (pugi::xml_attribute a : node.attributes()) attrs[a.name()] = a.value();
+        CHECK(r.body["attributes"] == attrs);
+        json children = json::array();
+        for (pugi::xml_node c : node.children()) {
+            if (c.type() != pugi::node_element) continue;
+            std::ostringstream out;
+            c.print(out, "", pugi::format_raw);
+            children.push_back(out.str());
+        }
+        CHECK(r.body["children"] == children);
+    }
+}
+
+TEST_CASE("Reading submodels, faces and states says what is wrong with the name", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" } }).code == 200);
+    for (const char* cmd : { "getSubModels", "getFaces", "getStates" }) {
+        INFO(cmd);
+        CHECK(f.Run(cmd).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Nope" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", " Grid" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", "Grid/Top" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", "All" } }).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Ground" } }).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Grid" } }).code == 200);
+    }
+}
+
+TEST_CASE("A changed submodel changes the groups it is in, and undo takes it back", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setGroup", { { "name", "Parts" }, { "create", true }, { "members", json::array({ "Grid/Top", "Line" }) } }).code == 200);
+    REQUIRE(f.Run("setGroup", { { "name", "Above" }, { "create", true }, { "members", json::array({ "Parts" }) } }).code == 200);
+    const size_t steps = f.host.layoutUndo.size();
+    // The channels each group has, which must come from submodels and models that still exist.
+    auto channels = [&](const char* name) {
+        auto* g = dynamic_cast<ModelGroup*>(f.ctx.AllModels.GetModel(name));
+        REQUIRE(g != nullptr);
+        g->CheckForChanges();
+        std::vector<int> out;
+        for (uint32_t i = 0; i < g->GetNodeCount(); ++i) {
+            CHECK(f.ctx.AllModels.IsModelValid(g->GetNode(i)->model));
+            out.push_back((int)g->GetNode(i)->ActChan);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const std::vector<int> was{ 0, 3, 99, 102, 105, 108 };
+    CHECK(channels("Above") == was);
+    CHECK(channels("Parts") == was);
+
+    // As many nodes as before, but others.
+    auto r = f.Run("setSubModel", { { "model", "Grid" }, { "name", "Top" }, { "strands", json::array({ "3-4" }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    const std::vector<int> now{ 6, 9, 99, 102, 105, 108 };
+    CHECK(channels("Above") == now);
+    CHECK(channels("Parts") == now);
+    CHECK(channels("All").size() == 16);
+    f.UndoTo(steps);
+    CHECK(channels("Above") == was);
+    CHECK(channels("Parts") == was);
 }

@@ -262,3 +262,17 @@ TEST_CASE("LayoutRecords::SetAttribute refuses invalid names and escapes values"
     CHECK(std::string(back.child("model").attribute("Label").as_string()) == nasty);
     CHECK(std::string(back.child("model").attribute("name").as_string()).empty());
 }
+
+TEST_CASE("getLayoutRecord takes only the exact name of a record", "[automation][layout]") {
+    LayoutFixture f;
+    // GetModel finds a submodel by its path, and a model with spaces around its name; neither is a record's name.
+    for (const char* name : { "Grid/Top", " Grid", "Grid ", "grid", "Nope" }) {
+        INFO(name);
+        CHECK(f.Run("getLayoutRecord", { { "name", name } }).code == 404);
+        CHECK(f.Run("getLayoutRecord", { { "name", name }, { "kind", "model" } }).code == 404);
+    }
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "group" } }).code == 404);
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "object" } }).code == 404);
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "tree" } }).code == 400);
+    CHECK_FALSE(f.Run("getLayoutRecord", { { "name", "Grid" }, { "children", false } }).body.contains("children"));
+}
