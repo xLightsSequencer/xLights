@@ -195,6 +195,7 @@ TEST_CASE("An issue with an effect on a node names that node", "[diagnostics][ch
     std::vector<std::string> named;
     for (const auto& i : CheckerFixture::Issues(report, "timing")) {
         if (i.modelName != "M") continue;
+        CHECK(i.layerIndex == -1);
         const size_t from = i.message.find("Model: '") + 8;
         named.push_back(i.message.substr(from, i.message.find('\'', from) - from));
     }
