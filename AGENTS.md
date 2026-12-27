@@ -582,7 +582,8 @@ vcxproj lists them in the block's `<Outputs>`, while `ispc_compile` and `ispc.ma
 them into the one declared object with `ld -r`. The list is in four places: `IspcTargets`
 in the vcxproj, `ispc.mak`, `CMakeLists.txt` and `tests/unit/XLightsCoreLib.cmake`. macOS
 has no AVX-512 target: ispc's dispatcher does not check the OS for it there. ispc 1.31
-builds wrong AVX-512 code, so use the version `Makefile` pins.
+builds wrong AVX-512 code without an error, so `LayerBlendingFunctions.ispc` stops the
+build with anything older than 1.32.
 
 ### Metal kernels (`src-core/effects/metal/*.metal` + `Metal*Effect.mm`) — Apple only
 
