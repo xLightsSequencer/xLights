@@ -11,6 +11,8 @@
 #include "shared/utils/NodesGridCellEditor.h"
 #include <wx/tokenzr.h>
 
+#include <algorithm>
+
 wxGridCellEditor *NodesGridCellEditor::Clone() const
 {
     NodesGridCellEditor *editor = new NodesGridCellEditor;
@@ -79,7 +81,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     // the cells of a column share one editor, so show the value of this one
     m_value = grid->GetTable()->GetValue(row, col);
     Reset();
-    m_shown = GetValue();
+    ListBox()->GetSelections(m_shown);
     return;
 #endif
 
@@ -109,7 +111,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     m_value = grid->GetTable()->GetValue(row, col);
 
     Reset(); // this updates combo box to correspond to m_value
-    m_shown = GetValue();
+    ListBox()->GetSelections(m_shown);
     m_text->SetLabel(GetValue()); //show intermediate results
     m_text->Show();
 
@@ -131,11 +133,11 @@ bool NodesGridCellEditor::EndEdit(int notWXUNUSED(row),
     wxString *newval)
 {
     m_text->Hide();
+    // The cell can name something that isn't in the list. That stays unless the selection is changed.
+    wxArrayInt selected;
+    ListBox()->GetSelections(selected);
     const wxString value = GetValue();
-    // The cell can name something that isn't in the list. That stays unless something else, or the blank entry, is picked.
-    // The first entry of the list is blank, to clear the cell.
-    const bool blankPicked = !ListBox()->IsEmpty() && ListBox()->GetString(0).empty() && ListBox()->IsSelected(0);
-    if (value == m_value || (value == m_shown && !blankPicked))
+    if (value == m_value || std::equal(selected.begin(), selected.end(), m_shown.begin(), m_shown.end()))
         return false;
 
     m_value = value;
@@ -151,18 +153,15 @@ void NodesGridCellEditor::ApplyEdit(int row, int col, wxGrid* grid) {
 void NodesGridCellEditor::Reset()
 {
     ListBox()->SetSelection(wxNOT_FOUND);
-    if (m_value.empty()) return;
 
-    wxStringTokenizer wtkz(m_value, ",", wxTOKEN_RET_EMPTY_ALL);
+    wxStringTokenizer wtkz(m_value, ",");
     while (wtkz.HasMoreTokens()) //single iteration for model name, maybe multiple for node#s
     {
         wxString valstr = wtkz.GetNextToken();
-        // An empty name stands for all nodes without a name, so one entry is enough for it. The first entry of the list
-        // is blank as well, that one is only for the user to pick.
+        // The first entry is blank, to clear the cell. It stands for no node, also not for one without a name.
         for (size_t i = valstr.empty() ? 1 : 0; i < ListBox()->GetCount(); ++i) {
             if (ListBox()->GetString(i) == valstr) {
                 ListBox()->SetSelection(i);
-                if (valstr.empty()) break;
             }
         }
     }
@@ -172,17 +171,10 @@ void NodesGridCellEditor::Reset()
 wxString NodesGridCellEditor::GetValue() const
 {
     wxString retval;
-    bool unnamed = false; // a node without a name is picked
     for (size_t i = 0; i < ListBox()->GetCount(); ++i) {
         if (!ListBox()->IsSelected(i)) continue;
-        const wxString name = ListBox()->GetString(i);
-        if (name.empty()) {
-            if (i > 0) unnamed = true;
-            continue;
-        }
         if (!retval.empty()) retval += wxT(",");
-        retval += name;
+        retval += ListBox()->GetString(i);
     }
-    // The empty name goes first: at the end it would be lost when the value is split. On its own it is an empty cell.
-    return unnamed && !retval.empty() ? wxT(",") + retval : retval;
+    return retval;
 }
