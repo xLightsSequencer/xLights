@@ -120,6 +120,8 @@ TEST_CASE("getSequenceIssues filters", "[automation][check]") {
 TEST_CASE("getSequenceIssues doesn't say rendered after a layout edit", "[automation][check][layout]") {
     CheckFixture f;
     f.ctx.GetSeqData().init(512, 40, 25);
+    int changes = 0, start = 0, end = 0;
+    SeqAuto::FindRow(f.host, "Line")->GetAndResetDirtyRange(changes, start, end); // as if its effects were rendered
     CHECK(f.Issues()["rendered"] == true);
     REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
     CHECK(f.Issues()["rendered"] == false);

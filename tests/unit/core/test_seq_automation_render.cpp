@@ -754,8 +754,8 @@ TEST_CASE("Render: pictures and pixels don't say rendered after a layout edit", 
         REQUIRE(r.code == 200);
         return r.body["rendered"].get<bool>();
     };
-    const json frame = { { "time", 0 }, { "width", 64 }, { "renderer", "cpu" } };
-    const json clip = { { "start", 0 }, { "end", 1000 }, { "frames", 2 }, { "width", 64 }, { "renderer", "cpu" } };
+    const json frame = { { "time", 0 }, { "preview", "All Models" }, { "width", 64 }, { "renderer", "cpu" } };
+    const json clip = { { "start", 0 }, { "end", 1000 }, { "frames", 2 }, { "preview", "All Models" }, { "width", 64 }, { "renderer", "cpu" } };
     const json pixels = { { "model", "Line" }, { "time", 0 } };
     CHECK(rendered("exportFrame", frame));
     CHECK(rendered("exportClip", clip));
