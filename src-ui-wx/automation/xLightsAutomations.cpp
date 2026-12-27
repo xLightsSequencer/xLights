@@ -1039,33 +1039,34 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         }
 
         auto force = ReadBool(params["force"]);
-        if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
-            if (force) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
-            } else {
+        if (!force) {
+            if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
                 return sendResponse("Sequence has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedRgbEffectsChanges) {
-            if (force) {
-                UnsavedRgbEffectsChanges = false;
-            } else {
+            if (UnsavedRgbEffectsChanges) {
                 return sendResponse("Layout has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedNetworkChanges) {
-            if (force) {
-                UnsavedNetworkChanges = false;
-            } else {
+            if (UnsavedNetworkChanges) {
                 return sendResponse("Controller has unsaved changes.", "msg", 503, false);
+            }
+            if (UnsavedPresetChanges) {
+                return sendResponse("Effect presets have unsaved changes.", "msg", 503, false);
             }
         }
 
-        displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-        layoutPanel->ClearUndo();
-        if (!SetDir(shw, true)) {
+        // The steps that can be refused come first: the changes force drops
+        // stay marked as unsaved for as long as this show stays open.
+        bool canSwitch = ObtainAccessToURL(shw, true);
+        if (canSwitch) {
+            _discardChangesOnClose = force;
+            canSwitch = CloseSequence();
+        }
+        if (canSwitch && force) {
+            UnsavedRgbEffectsChanges = false;
+            UnsavedNetworkChanges = false;
+            UnsavedPresetChanges = false;
+        }
+        if (!canSwitch || !SetDir(shw, true)) {
             return sendResponse("Show folder not changed: the open sequence could not be closed, or xLights can't get at the folder.", "msg", 503, false);
         }
 

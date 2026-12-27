@@ -67,8 +67,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
     -bug (dkulp)                 DDP: adding channels to an auto sized controller while Output to Lights was on could crash
                                  xLights, sometimes much later
-    -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
-                                 emptied Display Elements and the Layout undo
+    -bug (dkulp)                 Show Folder: Cancel in the save prompt after choosing another show folder, or switching to the
+                                 base or the permanent folder, emptied Display Elements and the Layout undo
     -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
     -bug (dkulp)                 Media: the size shown for a video was the size of its preview
     -bug (dkulp)                 Download Sequences and Lyrics left an empty Downloads folder in the show folder
@@ -441,6 +441,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
     -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
                                  older commands that change the layout now answer 503 while a dialog is open
+    -bug (dkulp)                 Automation: when changeShowFolder with force could not change the show folder, xLights forgot
+                                 that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
 
 2026.24  December 24, 2026
 

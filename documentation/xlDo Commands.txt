@@ -290,6 +290,8 @@ Change Show Folder
 Response
     {"res":200, "msg": "Show folder changed to (show_folder_path)."}
     503 while a dialog is open in xLights, or when the show folder could not be changed.
+    Without force, also 503 when the sequence, layout, controllers or effect presets have unsaved
+    changes. With force those changes are dropped.
 
 Open Controller
     {"cmd":"openController", "ip":"ip address"}
