@@ -1,6 +1,8 @@
 // PixelBufferClass::SetColors loads a frame's channels into a layer (model
 // blending's data layer). These compare it, pixel for pixel and node for node,
-// with a node-by-node reference load built here from the public node API.
+// with a node-by-node reference load built here from the public node API. The
+// colours of plain RGB nodes are compared only where the blend may read them;
+// anywhere else only their pixels count.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -105,7 +107,12 @@ bool SamePixel(const xlColor& a, const xlColor& b) {
     return a.red == b.red && a.green == b.green && a.blue == b.blue && a.alpha == b.alpha;
 }
 
-void CheckSame(PixelBufferClass& got, PixelBufferClass& want, int layer) {
+bool IsPlain(const NodeBaseClass& n) {
+    return typeid(n) == typeid(NodeBaseClass);
+}
+
+// `plainNodes`: the blend may read the colours of plain RGB nodes too.
+void CheckSame(PixelBufferClass& got, PixelBufferClass& want, int layer, bool plainNodes = false) {
     RenderBuffer& g = got.BufferForLayer(layer, -1);
     RenderBuffer& w = want.BufferForLayer(layer, -1);
     REQUIRE(g.GetPixelCount() == w.GetPixelCount());
@@ -126,6 +133,9 @@ void CheckSame(PixelBufferClass& got, PixelBufferClass& want, int layer) {
     for (size_t i = 0; i < gn.size() && firstNode < 0; ++i) {
         REQUIRE(gn[i] != nullptr);
         REQUIRE(wn[i] != nullptr);
+        if (!plainNodes && IsPlain(*gn[i])) {
+            continue;
+        }
         xlColor gc, wc;
         gn[i]->GetColor(gc);
         wn[i]->GetColor(wc);
@@ -328,7 +338,7 @@ TEST_CASE("SetColors keeps model blending's channel nodes loaded", "[render2][se
     for (const auto& n : nodes) {
         if (dynamic_cast<const DmxChannelNode*>(n.get()) != nullptr) {
             ++channelNodes;
-        } else if (typeid(*n) == typeid(NodeBaseClass)) {
+        } else if (IsPlain(*n)) {
             ++plainNodes;
         }
     }
@@ -339,6 +349,114 @@ TEST_CASE("SetColors keeps model blending's channel nodes loaded", "[render2][se
         got.SetColors(1, data.data(), total);
         ReferenceSetColors(want, 1, data.data(), total);
         CheckSame(got, want, 1);
+    }
+}
+
+TEST_CASE("SetColors loads plain nodes for a layer of raw channel values", "[render2][setcolors]") {
+    // With such a layer the blend can make a channel of any node and then
+    // reads what the data layer's node was loaded with.
+    Show show(MixedShow());
+    REQUIRE(show.result.rendered);
+    Model* m = show.ctx->GetModel("Mix");
+    REQUIRE(m != nullptr);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    SettingsMap raw;
+    raw["CHOICE_BufferStyle"] = Model::SFX_CHANNELS_BUFFER_STYLE;
+    auto buffer = [&](PixelBufferClass& pb) {
+        pb.InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+        Seed(pb, 2);
+    };
+    // whichever layer it is
+    for (int rawLayer : { 0, 1 }) {
+        INFO("raw layer " << rawLayer);
+        PixelBufferClass got(show.ctx.get());
+        PixelBufferClass want(show.ctx.get());
+        buffer(got);
+        buffer(want);
+        got.SetLayerSettings(rawLayer, raw, true);
+        const std::vector<uint8_t> data = Frame(total, 1);
+        got.SetColors(2, data.data(), total);
+        ReferenceSetColors(want, 2, data.data(), total);
+        CheckSame(got, want, 2, true);
+    }
+    // and when the layer turns raw after a zero load
+    PixelBufferClass got(show.ctx.get());
+    PixelBufferClass want(show.ctx.get());
+    buffer(got);
+    buffer(want);
+    const std::vector<uint8_t> zero(total, 0);
+    got.SetColors(2, zero.data(), total);
+    got.SetColors(2, zero.data(), total);
+    got.SetLayerSettings(1, raw, true);
+    got.SetColors(2, zero.data(), total);
+    ReferenceSetColors(want, 2, zero.data(), total);
+    CheckSame(got, want, 2, true);
+}
+
+TEST_CASE("Model blending writes the output a node-by-node load gives", "[render2][setcolors]") {
+    // The blend of a layer over the loaded one and the channels that come of
+    // it, against a buffer whose data layer has every pixel and node loaded.
+    Show show(MixedShow());
+    REQUIRE(show.result.rendered);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    auto output = [&](PixelBufferClass& pb, int effectLayer) {
+        std::vector<bool> valid(3, false);
+        valid[effectLayer] = true;
+        valid[2] = true;
+        pb.CalcOutput(0, valid);
+        const ChannelRestriction everywhere;
+        std::vector<uint8_t> out(total, 0x5A);
+        pb.GetColors(out.data(), everywhere, total);
+        return out;
+    };
+    struct Case {
+        const char* model;
+        std::string style;
+    };
+    for (const auto& [model, style] : std::vector<Case>{ { "M", "Default" }, { "GBR", "Default" }, { "W", "Default" }, { "Curve", "Default" },
+                                                         { "LB", "Default" }, { "Mix", "Default" }, { "Nested", "Default" }, { "Curved", "Default" },
+                                                         { "Mix", Model::SFX_CHANNELS_BUFFER_STYLE }, { "Nested", Model::SFX_CHANNELS_BUFFER_STYLE } }) {
+        Model* m = show.ctx->GetModel(model);
+        REQUIRE(m != nullptr);
+        SettingsMap settings;
+        settings["CHOICE_BufferStyle"] = style;
+        settings["CHOICE_LayerMethod"] = "Additive"; // so that the data shows in every channel
+        for (int effectLayer : { 0, 1 }) {
+            INFO(model << ", " << style << " on layer " << effectLayer);
+            PixelBufferClass got(show.ctx.get());
+            PixelBufferClass want(show.ctx.get());
+            for (PixelBufferClass* pb : { &got, &want }) {
+                pb->InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+                pb->SetLayerSettings(effectLayer, settings, true);
+                Seed(*pb, 2);
+                RenderBuffer& rb = pb->BufferForLayer(effectLayer, -1);
+                REQUIRE(rb.GetNodes().size() == pb->BufferForLayer(2, -1).GetNodes().size());
+                for (size_t i = 0; i < rb.GetPixelCount(); ++i) {
+                    rb.GetPixels()[i] = xlColor((uint8_t)(i * 5 & 0x1F), (uint8_t)(i * 3 & 0x1F), (uint8_t)(i * 7 & 0x1F), 255);
+                }
+            }
+            const std::vector<uint8_t> zero(total, 0);
+            std::vector<uint8_t> previous;
+            for (const std::vector<uint8_t>& data : { Frame(total, 0), Frame(total, 1), zero, zero, Frame(total, 2) }) {
+                got.SetColors(2, data.data(), total);
+                want.SetColors(2, data.data(), total);
+                ReferenceSetColors(want, 2, data.data(), total);
+                const std::vector<uint8_t> a = output(got, effectLayer);
+                const std::vector<uint8_t> b = output(want, effectLayer);
+                int first = -1;
+                for (unsigned c = 0; c < total && first < 0; ++c) {
+                    if (a[c] != b[c]) {
+                        first = (int)c;
+                    }
+                }
+                INFO("first channel that differs: " << first);
+                CHECK(first == -1);
+                if (data != zero) {
+                    CHECK((b != previous)); // the data does reach the output
+                }
+                previous = b;
+            }
+        }
     }
 }
 
