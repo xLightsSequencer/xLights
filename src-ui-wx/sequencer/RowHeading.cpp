@@ -2785,7 +2785,7 @@ wxString RowHeading::GetRowLabel(const Row_Information_Struct* rowInfo) const
     }
 
     if (rowInfo->nodeIndex >= 0) {
-        return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : rowInfo->displayName + layers;
+        return rowInfo->displayName.empty() ? wxString::Format("Node %d", rowInfo->nodeIndex + 1) : wxString(rowInfo->displayName);
     }
     return GetRowName(rowInfo) + layers + rowInfo->layerName;
 }

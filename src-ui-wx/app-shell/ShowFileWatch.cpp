@@ -456,8 +456,8 @@ void xLightsFrame::RefreshAfterIncomingShowChanges(const ShowFileLiveMerge::Appl
         const auto& changes = applied.layout;
         if (changes.viewsReloaded) {
             displayElementsPanel->SetSequenceElementsModelsViews(&_seqData, &_sequenceElements, &_sequenceViewManager);
-        }
-        if (changes.viewsReloaded || !changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
+            displayElementsPanel->Initialize();
+        } else if (!changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
             displayElementsPanel->UpdateModelsForSelectedView();
         }
         if (changes.Any()) {

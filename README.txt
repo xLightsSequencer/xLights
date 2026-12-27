@@ -343,6 +343,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  model, are much faster in sequences with many models
     -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
                                  the next row change
+    -bug (dkulp)                 Sequencer: expanding a group could crash when a timing track had the name of a model in it
+    -bug (dkulp)                 Sequencer: rows of named nodes no longer show the number of layers of their strand
+    -bug (dkulp)                 Display Elements: another person's changes to the selected view are no longer undone when
+                                 they are merged into your show
+    -bug (dkulp)                 Display Elements: a cloned view gets the timing tracks of the view it was cloned from
+    -bug (dkulp)                 Display Elements: Undo also takes back timing tracks added to a view and the removal of
+                                 its only row
+    -bug (dkulp)                 Display Elements: the Master View is checked again after deleting a view
     -enh (ryanbuzzanca)          Sequencer: the top row keeps its name when only later layers are in view, and row names
                                  that are too long end in "..." instead of in the middle of a letter
     -bug (ryanbuzzanca)          Sequencer: the lines of a timing track with many marks no longer tint the whole grid when

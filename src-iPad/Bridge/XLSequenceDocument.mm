@@ -3812,16 +3812,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     // to the source view follow (desktop `OnButtonCloneClick` copies
     // the source view's timing memberships onto the clone).
     se.AddView(n);
-    std::vector<std::string> timings;
-    for (int i = 0; i < (int)se.GetElementCount(idx); i++) {
-        Element* elem = se.GetElement(i, idx);
-        if (elem && elem->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-            timings.push_back(elem->GetName());
-        }
-    }
-    if (!timings.empty()) {
-        se.AddViewToTimings(timings, n);
-    }
+    se.AddViewToTimings(se.GetTimingsInView(idx), n);
 
     se.IncrementChangeCount(nullptr);
     [self persistViews];

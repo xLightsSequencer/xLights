@@ -432,6 +432,21 @@ TEST_CASE("A group lists a new submodel of a model below it at once", "[seq2][ro
     CHECK(std::vector<std::string>(n.end() - 3, n.end()) == std::vector<std::string>{ "Above", "Prop/New", "Prop" });
 }
 
+TEST_CASE("A group ignores a timing track with the name of a member that is not in the sequence", "[seq2][rows]") {
+    RowFixture f;
+    f.Add("<model name=\"Prop\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StringType=\"RGB Nodes\" StartChannel=\"200\">"
+          "<subModel name=\"Sub\" layout=\"horizontal\" type=\"ranges\" bufferstyle=\"Default\" line0=\"1-4\"/></model>");
+    f.Add("<modelGroup name=\"Props\" models=\"Prop,Prop/Sub\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    f.se.AddElement("Prop", "timing", true, false, false, false, false)->AddEffectLayer();
+    auto* props = dynamic_cast<ModelElement*>(f.se.AddElement("Props", "model", true, false, true, false, false));
+    REQUIRE(props != nullptr);
+    if (props->GetEffectLayerCount() == 0) props->AddEffectLayer();
+    props->ShowStrands(true);
+    f.se.PopulateRowInformation();
+    CHECK(f.Names().back() == "Props");
+}
+
 TEST_CASE("Visible rows scroll the model rows under the timing rows", "[seq2][rows]") {
     RowFixture f;
     f.mat->ShowStrands(true);

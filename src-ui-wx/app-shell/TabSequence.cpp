@@ -1262,8 +1262,8 @@ void xLightsFrame::ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSav
             ReloadMergedLayoutSections(result.document_element(), changes.otherSections);
             if (changes.viewsReloaded) {
                 displayElementsPanel->SetSequenceElementsModelsViews(&_seqData, &_sequenceElements, &_sequenceViewManager);
-            }
-            if (changes.viewsReloaded || !changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
+                displayElementsPanel->Initialize();
+            } else if (!changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
                 displayElementsPanel->UpdateModelsForSelectedView();
             }
             auto describe = changes.Describe();

@@ -339,8 +339,11 @@ LayoutChanges ApplyLayout(xLightsShowContext& ctx, const pugi::xml_document& min
     }
     if (!SectionEqual(rm.child("views"), rr.child("views"))) {
         const int selected = ctx._sequenceViewManager.GetSelectedViewIndex();
+        const SequenceView* selectedView = ctx._sequenceViewManager.GetSelectedView();
+        const std::string selectedName = selectedView == nullptr ? "" : selectedView->GetName();
         ctx._sequenceViewManager.Reset();
         ctx._sequenceViewManager.Load(rr.child("views"), selected);
+        ctx.GetSequenceElements().ViewsReloaded(selectedName);
         changes.viewsReloaded = true;
     }
 

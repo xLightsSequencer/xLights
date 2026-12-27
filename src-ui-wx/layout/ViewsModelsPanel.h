@@ -25,6 +25,7 @@
 #include "render/SequenceData.h"
 #include <list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +35,7 @@ class wxSearchCtrl;
 class SequenceElements;
 class xLightsFrame;
 class Element;
+class ModelElement;
 class wxChoice;
 class SequenceViewManager;
 
@@ -71,6 +73,8 @@ class ViewsModelsPanel : public wxPanel
     bool _dragRowModel = false;
     bool _dragRowNonModel = false;
     std::list<std::string> _undo;
+    // The rows of the Available list for models that are not in the sequence; the list holds pointers to them
+    std::vector<std::unique_ptr<ModelElement>> _notInSequence;
 
     // What PopulateModels fills the two model lists from
     struct ListSource {

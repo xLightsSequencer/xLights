@@ -210,9 +210,12 @@ public:
     bool ElementExists(const std::string &elementName, int view = MASTER_VIEW);
     void RenameTimingTrack(std::string oldname, std::string newname);
     bool TimingIsPartOfView(TimingElement* timing, int view) const;
+    std::vector<std::string> GetTimingsInView(int view) const;
     std::string GetViewName(int view) const;
 
     void SetViewsManager(SequenceViewManager* viewsManager);
+    // The view definitions were loaded again: selects the view with this name, with the models it has now.
+    void ViewsReloaded(const std::string& selectedView);
     SequenceViewManager* GetViewsManager() const { return _viewsManager; }
     std::string GetViewModels(const std::string &viewName) const;
 
