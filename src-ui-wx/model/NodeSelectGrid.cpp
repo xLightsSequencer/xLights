@@ -27,6 +27,7 @@
 #include "models/Model.h"
 #include "models/CustomModel.h"
 #include "utils/NodeUtils.h"
+#include "utils/ModelEditorHelpers.h"
 #include "shared/utils/wxUtilities.h"
 #include "settings/XLightsConfigAdapter.h"
 #include "utils/ExternalHooks.h"
@@ -768,40 +769,17 @@ void NodeSelectGrid::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 
 std::vector<wxString> NodeSelectGrid::GetRowData()
 {
-    std::vector<wxString> returnValue;
-    int startx = INT32_MAX;
-    int starty = INT32_MAX;
-    int endx = 0;
-    int endy = 0;
-
+    std::vector<ModelEditors::NodeCell> cells;
     for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
         for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
             const wxString value = GridNodes->GetCellValue(y, x);
             if (!value.IsNull() && !value.IsEmpty()) {
-                if (GridNodes->GetCellTextColour(y, x) == selectColor) {
-                    startx = std::min(startx, x);
-                    starty = std::min(starty, y);
-                    endx = std::max(endx, x);
-                    endy = std::max(endy, y);
-                }
+                cells.push_back({ y, x, wxAtoi(value), GridNodes->GetCellTextColour(y, x) == selectColor });
             }
         }
     }
-
-    for (auto y = starty; y <= endy; ++y) {
-        wxString row;
-        for (auto x = startx; x <= endx; ++x) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsEmpty() && GridNodes->GetCellTextColour(y, x) == selectColor) {
-                row = row + value + ",";
-            } else {
-                row = row + ",";
-            }
-        }
-        row.erase(row.length() - 1, 1);
-        returnValue.insert(returnValue.begin(), row);
-    }
-    return returnValue;
+    const auto rows = ModelEditors::SelectedRows(cells);
+    return { rows.begin(), rows.end() };
 }
 
 wxString NodeSelectGrid::GetNodeList(const bool sort)
@@ -809,18 +787,16 @@ wxString NodeSelectGrid::GetNodeList(const bool sort)
     if (CheckBox_OrderedSelection->IsChecked())
         return NodeUtils::CompressNodes(TextCtrl_Nodes->GetValue());
 
-    // encode with dashes
-    std::vector<wxString> nodeList;
+    std::vector<int> nodeList;
     for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
         for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
             const wxString value = GridNodes->GetCellValue(y, x);
             if (!value.IsNull() && !value.IsEmpty() && GridNodes->GetCellTextColour(y, x) == selectColor) {
-                nodeList.push_back(value);
+                nodeList.push_back(wxAtoi(value));
             }
         }
     }
-    // encode with dashes
-    return EncodeNodeLine(nodeList, sort);
+    return ModelEditors::EncodeNodes(nodeList, sort);
 }
 
 std::vector<int> NodeSelectGrid::DecodeNodeList(const std::vector<wxString>& rows) const
@@ -858,47 +834,6 @@ std::vector<int> NodeSelectGrid::DecodeNodeList(const std::vector<wxString>& row
         }
     }
     return nodeList;
-}
-
-//encode node list with dashes
-wxString NodeSelectGrid::EncodeNodeLine(const std::vector<wxString>& nodes, const bool sort) const
-{
-    wxString rowValue;
-    std::vector<int> iNodes;
-    std::transform(nodes.begin(), nodes.end(), std::back_inserter(iNodes),
-                   [](const std::string& str) { return (int)std::strtol(str.c_str(), nullptr, 10); });
-
-    if (sort)
-        std::sort(iNodes.begin(), iNodes.end());
-    iNodes.erase(std::unique(iNodes.begin(), iNodes.end()), iNodes.end());
-
-    int firstValue = -1;
-    int prevValue = -1;
-    for (auto& item : iNodes) {
-        if (&item == &iNodes.front()) {
-            firstValue = prevValue = item;
-            continue;
-        }
-
-        if (item != prevValue + 1 && item != prevValue - 1) {
-            if (firstValue != prevValue)
-                rowValue += wxString::Format(wxT("%i-%i,"), firstValue, prevValue);
-            else
-                rowValue += wxString::Format(wxT("%i,"), prevValue);
-            firstValue = item;
-        }
-
-        if (&item == &iNodes.back()) {
-            if (item == prevValue + 1 || item == prevValue - 1)
-                rowValue += wxString::Format(wxT("%i-%i"), firstValue, item);
-            else
-                rowValue += wxString::Format(wxT("%i"), item);
-        }
-        prevValue = item;
-    }
-    if (rowValue == "" && nodes.size() > 0)
-        rowValue = nodes.front();
-    return rowValue;
 }
 
 //Import Model Shape From xModel File

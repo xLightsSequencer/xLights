@@ -10,6 +10,8 @@
  **************************************************************/
 
 #include <map>
+#include <string>
+#include <unordered_set>
 #include <vector>
 #include <functional>
 #include <pugixml.hpp>
@@ -300,8 +302,8 @@ private:
 
     void MoveSelectedModelsTo(int indexTo);
     void RemoveSubModelFromList(wxString name);
-    wxString GenerateSubModelName(wxString basename);
-    bool IsUniqueName(wxString const& newname) const;
+    std::unordered_set<std::string> GetNamesInUse() const;
+    wxString GenerateSubModelName(const wxString& basename) const;
     void ImportCustomModel(std::string filename);
     void CreateSubmodel(const std::string& name, const std::list<std::string>& nodes);
     void FixNodes(pugi::xml_node n, const std::string& attribute, std::map<int, int>& nodeMap);

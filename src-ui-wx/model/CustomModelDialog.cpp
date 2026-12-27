@@ -47,6 +47,7 @@
 #include "UtilClasses.h"
 #include "shared/utils/wxUtilities.h"
 #include "NodeUtils.h"
+#include "utils/ModelEditorHelpers.h"
 #include "utils/ExternalHooks.h"
 #include "layout/ModelPreview.h"
 #include "outputs/TwinklyOutput.h"
@@ -1745,8 +1746,7 @@ bool CustomModelDialog::AdjustNodeBy(int node, int adjust)
 
 void CustomModelDialog::Compress()
 {
-    //Find the max value returned
-    auto max = 0;
+    std::set<long> used;
     for (auto grid : _grids)
     {
         for (auto c = 0; c < grid->GetNumberCols(); c++)
@@ -1755,25 +1755,19 @@ void CustomModelDialog::Compress()
             {
                 wxString s = grid->GetCellValue(r, c);
 
-                if (s.IsEmpty() == false)
+                long val;
+                if (s.ToCLong(&val) && val > 0)
                 {
-                    long val;
-                    if (s.ToCLong(&val) == true)
-                    {
-                        if (val > max)max = val;
-                    }
+                    used.insert(val);
                 }
             }
         }
     }
 
-    int adjust = 0;
-    for (int current = 1; current <= max; current++)
+    // in ascending order, so a new number is never taken for a node that is still to come
+    for (const auto& [node, number] : ModelEditors::CloseGaps(used))
     {
-        if (!AdjustNodeBy(current, adjust))
-        {
-            adjust--;
-        }
+        AdjustNodeBy(node, number - node);
     }
     UpdatePreview();
 }

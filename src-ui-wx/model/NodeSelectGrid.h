@@ -123,7 +123,6 @@ class NodeSelectGrid: public wxDialog
         void LoadGrid(const std::vector<wxString>& rows);
         void ValidateWindow() const;
         std::vector<int> DecodeNodeList(const std::vector<wxString> &rows) const;
-        wxString EncodeNodeLine(const std::vector<wxString> &nodes, const bool sort) const;
         void ImportModel(const std::string &filename);
         void ImportModelXML(pugi::xml_node xmlData);
 		void UpdateSelectedFromText();

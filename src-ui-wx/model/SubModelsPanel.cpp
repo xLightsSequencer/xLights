@@ -66,6 +66,7 @@
 #include "XmlSerializer/XmlSerializeFunctions.h"
 
 #include "utils/NodeUtils.h"
+#include "utils/ModelEditorHelpers.h"
 #include "models/SubModelSymmetrize.h"
 
 #include <log.h>
@@ -776,32 +777,18 @@ void SubModelsPanel::OnNameChoiceSelect(wxCommandEvent& event)
     Select(event.GetString());
 }
 
-wxString SubModelsPanel::GenerateSubModelName(wxString basename)
+std::unordered_set<std::string> SubModelsPanel::GetNamesInUse() const
 {
-    if (IsUniqueName(basename))
-        return basename;
-
-    wxRegEx re("(\\d+)", wxRE_ADVANCED | wxRE_NEWLINE);
-    if (re.Matches(basename)) {
-        wxString match = re.GetMatch(basename, 1);
-        int index = wxAtoi(match.ToStdString());
-        basename.Replace(match, wxString::Format("%d",++index), false);
-        return GenerateSubModelName(basename);
+    std::unordered_set<std::string> names;
+    for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++) {
+        names.insert(ListCtrl_SubModels->GetItemText(i).utf8_string());
     }
-
-    return GenerateSubModelName(wxString::Format("%s-1", basename));
+    return names;
 }
 
-bool SubModelsPanel::IsUniqueName(wxString const& newname) const
+wxString SubModelsPanel::GenerateSubModelName(const wxString& basename) const
 {
-    for (int j = 0; j < ListCtrl_SubModels->GetItemCount(); j++) {
-        wxString const& name = ListCtrl_SubModels->GetItemText(j);
-
-        if (name.IsSameAs(newname)) {
-            return false;
-        }
-    }
-    return true;
+    return wxString::FromUTF8(ModelEditors::UniqueName(basename.utf8_string(), GetNamesInUse()));
 }
 
 void SubModelsPanel::OnAddButtonClick(wxCommandEvent& event)

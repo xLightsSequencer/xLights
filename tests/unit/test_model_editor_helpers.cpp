@@ -1,10 +1,21 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include "utils/ModelEditorHelpers.h"
+#include <map>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
+#include "utils/ModelEditorHelpers.h"
+#include "utils/NodeUtils.h"
+
+using ModelEditors::CloseGaps;
 using ModelEditors::Definitions;
+using ModelEditors::EncodeNodes;
+using ModelEditors::NodeCell;
 using ModelEditors::RotateInArea;
 using ModelEditors::SameDefinitions;
+using ModelEditors::SelectedRows;
+using ModelEditors::UniqueName;
 
 using Point = std::pair<float, float>;
 
@@ -72,4 +83,77 @@ TEST_CASE("Definitions that were added, renamed or taken out count as changed", 
     // the names swapped, with the same settings in the file
     const Definitions two{ { "A", { { "Mouth-AI", "1" } } }, { "B", { { "Mouth-AI", "2" } } } };
     CHECK_FALSE(SameDefinitions(two, { { "A", two.at("B") }, { "B", two.at("A") } }));
+}
+
+TEST_CASE("A free name is kept", "[model_editors]") {
+    CHECK(UniqueName("Arm 1", {}) == "Arm 1");
+    CHECK(UniqueName("Arm 1", { "arm 1", "Arm 2" }) == "Arm 1");
+}
+
+TEST_CASE("The first number of a taken name counts up", "[model_editors]") {
+    CHECK(UniqueName("Arm 1", { "Arm 1" }) == "Arm 2");
+    CHECK(UniqueName("Arm 1", { "Arm 1", "Arm 2", "Arm 3" }) == "Arm 4");
+    CHECK(UniqueName("Ring 9 Arm 2", { "Ring 9 Arm 2" }) == "Ring 10 Arm 2");
+    CHECK(UniqueName("Arm 09", { "Arm 09" }) == "Arm 10");
+    CHECK(UniqueName("7", { "7" }) == "8");
+}
+
+TEST_CASE("A taken name without a number gets one", "[model_editors]") {
+    CHECK(UniqueName("Slice", { "Slice" }) == "Slice-1");
+    CHECK(UniqueName("Slice", { "Slice", "Slice-1" }) == "Slice-2");
+}
+
+TEST_CASE("Several new names from one base stay different", "[model_editors]") {
+    std::unordered_set<std::string> taken{ "Slice-2" };
+    std::vector<std::string> names;
+    for (int i = 0; i < 4; ++i) {
+        names.push_back(UniqueName("Slice", taken));
+        taken.insert(names.back());
+    }
+    CHECK(names == std::vector<std::string>{ "Slice", "Slice-1", "Slice-3", "Slice-4" });
+}
+
+TEST_CASE("Node numbers close up in their order", "[model_editors]") {
+    CHECK(CloseGaps({}).empty());
+    CHECK(CloseGaps({ 1, 2, 3 }) == std::map<long, long>{ { 1, 1 }, { 2, 2 }, { 3, 3 } });
+    CHECK(CloseGaps({ 3, 10, 11 }) == std::map<long, long>{ { 3, 1 }, { 10, 2 }, { 11, 3 } });
+}
+
+TEST_CASE("Selected nodes become text with dashes", "[model_editors]") {
+    CHECK(EncodeNodes({}, false) == "");
+    CHECK(EncodeNodes({ 5 }, false) == "5");
+    CHECK(EncodeNodes({ 4, 5 }, false) == "4-5");
+    CHECK(EncodeNodes({ 1, 3 }, false) == "1,3");
+    CHECK(EncodeNodes({ 5, 6, 8, 10, 11, 12 }, false) == "5-6,8,10-12");
+    // a run may go down, and next to it one may go up
+    CHECK(EncodeNodes({ 3, 2, 1, 8 }, false) == "3-1,8");
+    CHECK(EncodeNodes({ 1, 2, 4, 3 }, false) == "1-2,4-3");
+    // a node that is in the selection twice is written once
+    CHECK(EncodeNodes({ 7, 2, 1, 2, 7 }, true) == "1-2,7");
+}
+
+TEST_CASE("The text of selected nodes has the same nodes in the same order", "[model_editors]") {
+    const std::vector<std::vector<int>> selections{ { 1, 2, 3, 7, 6, 5, 20 }, { 12, 1, 11, 2, 10, 3 }, { 9, 8, 7, 1, 2, 3 }, { 2, 4, 3, 5 } };
+    for (const auto& selection : selections) {
+        std::string all;
+        for (int node : selection) {
+            all += (all.empty() ? "" : ",") + std::to_string(node);
+        }
+        INFO(all);
+        CHECK(NodeUtils::ExpandNodes(EncodeNodes(selection, false)) == all);
+    }
+}
+
+TEST_CASE("Selected cells become the lines of a submodel from the bottom up", "[model_editors]") {
+    // column by column, as the grid is read; the nodes that are not selected leave gaps or are cut off
+    const std::vector<NodeCell> cells{ { 0, 0, 1, false }, { 1, 2, 5, true }, { 3, 2, 9, true }, { 1, 3, 6, true }, { 2, 3, 7, false }, { 4, 6, 12, false } };
+    CHECK(SelectedRows(cells) == std::vector<std::string>{ "9,", ",", "5,6" });
+    // one column with a gap
+    CHECK(SelectedRows({ { 2, 4, 30, true }, { 4, 4, 10, true } }) == std::vector<std::string>{ "10", "", "30" });
+    CHECK(SelectedRows({ { 0, 0, 3, true } }) == std::vector<std::string>{ "3" });
+}
+
+TEST_CASE("Nothing selected gives no lines", "[model_editors]") {
+    CHECK(SelectedRows({}).empty());
+    CHECK(SelectedRows({ { 0, 0, 1, false }, { 5, 5, 2, false } }).empty());
 }
