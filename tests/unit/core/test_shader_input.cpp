@@ -41,6 +41,14 @@ bool DrewShader(const Rendered& r, unsigned int frame = 0) {
     return !(r.rgb(frame, 0) == r.rgb(frame, kSide * kSide - 1));
 }
 
+const std::string kFloat = R"({ "NAME": "level", "TYPE": "float", "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0 })";
+
+bool Reads(const std::string& inputs, const std::string& body) {
+    std::unique_ptr<ShaderConfig> config(ShaderEffect::ParseShaderFromSource("test.fs", Isf(inputs, body), nullptr));
+    REQUIRE(config != nullptr);
+    return config->ReadsInput();
+}
+
 } // namespace
 
 TEST_CASE("GPU shader that ignores its input draws the same with and without Canvas", "[gpu][canvas][shader]") {
@@ -100,4 +108,57 @@ TEST_CASE("GPU shader that reads its input sees the layers below on a Canvas lay
             CHECK(notGreen == 0);
         }
     }
+}
+
+TEST_CASE("A shader that names no sampler does not read its input", "[shader]") {
+    CHECK_FALSE(Reads("", "void main() { gl_FragColor = vec4(isf_FragNormCoord, fract(TIME), 1.0); }\n"));
+    CHECK_FALSE(Reads(kFloat, "void main() { gl_FragColor = vec4(level); }\n"));
+    // declared but never used
+    CHECK_FALSE(Reads(kImage, "void main() { gl_FragColor = vec4(1.0); }\n"));
+}
+
+TEST_CASE("A shader that may sample its input counts as reading it", "[shader]") {
+    CHECK(Reads(kImage, "void main() { gl_FragColor = IMG_NORM_PIXEL(inputImage, isf_FragNormCoord); }\n"));
+    CHECK(Reads(kImage, "void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }\n"));
+    CHECK(Reads("", "void main() { gl_FragColor = texture(texSampler, isf_FragNormCoord); }\n"));
+    // its own sampler, through a function argument, and through macros
+    CHECK(Reads("", "uniform sampler2D other;\nvoid main() { gl_FragColor = texture2D(other, isf_FragNormCoord); }\n"));
+    CHECK(Reads("", "#define INPUT texSampler\nvoid main() { gl_FragColor = IMG_THIS_PIXEL(INPUT); }\n"));
+    CHECK(Reads("", "#define J(a, b) a##b\nvoid main() { gl_FragColor = IMG_THIS_PIXEL(J(texSam, pler)); }\n"));
+    CHECK(Reads("", "void main() { gl_FragColor = IMG_THIS_PIXEL(texSam\\\npler); }\n"));
+    CHECK(Reads("", "void main() { gl_FragColor = IMG_THIS_PIXEL(texSam\\\r\npler); }\n"));
+}
+
+TEST_CASE("GPU canvas pre-load is left out for a shader that does not read it", "[gpu][canvas][shader]") {
+    XL_REQUIRE_GPU();
+    TempDir dir;
+    const std::string plain = dir.Write("plain.fs", kPlainShader);
+    const std::string reading = dir.Write("reading.fs", kReadingShader);
+    const Rendered probe = Render(MatrixShow({ ShaderOn(plain, 0, 500, "") }));
+    REQUIRE(probe.rendered);
+    if (!DrewShader(probe)) SKIP("this machine cannot draw shaders");
+    // Layer 1 is only lit in the last frame, so the pre-loads of the others
+    // have nothing to blend.
+    auto blends = [](const std::string& file, const std::string& settings, bool split = false) {
+        ShowSpec s = MatrixShow({ ShaderOn(file, 0, split ? 250 : 500, settings), Eff("M", 1, "On", 450, 500, Pal("#00FF00")) });
+        if (split) {
+            s.effects.push_back(ShaderOn(file, 250, 500, settings));
+        }
+        const uint64_t before = GPURenderUtils::stats.blend.load();
+        const Rendered r = Render(s);
+        REQUIRE(r.rendered);
+        REQUIRE(r.frames == 10);
+        REQUIRE(DrewShader(r));
+        return GPURenderUtils::stats.blend.load() - before;
+    };
+    const uint64_t normal = blends(plain, "");
+    const uint64_t read = blends(reading, kCanvas);
+    const uint64_t one = blends(plain, kCanvas);
+    const uint64_t two = blends(plain, kCanvas, true);
+    CHECK(read == normal + 10);
+    // The first frame's pre-load is kept: the shader is only parsed as it draws
+    // that frame. So is the last one's, which has a layer to blend.
+    CHECK(one == normal + 2);
+    // A second effect keeps its first pre-load too, though it has the same file.
+    CHECK(two == normal + 3);
 }

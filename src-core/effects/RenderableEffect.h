@@ -172,6 +172,11 @@ public:
     // Must return non-null whenever GetFrameParallelism == Snapshottable.
     virtual std::unique_ptr<EffectFrameState> AdvanceState(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) { return nullptr; }
 
+    // True when the next Render() of these settings into this buffer is sure to
+    // write every pixel, on its failure paths too, and to read none of them. The
+    // engine then leaves out a canvas pre-load that would only fill them.
+    virtual bool OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const { return false; }
+
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) = 0;
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {}
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache);

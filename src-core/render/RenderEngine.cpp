@@ -1529,6 +1529,7 @@ public:
                                    buffer->BufferForLayer(layer, -1).captureSnapshot == nullptr;
             // Mix canvas pre-loads the buffer with data from underlying layers
             const bool canvasPreload = !freeze && buffer->IsCanvasMix(layer) && layer < effectiveNumLayers - 1 && !buffer->IsRenderingDisabled(layer);
+            bool cleared = false;
             if ((!persist && !freeze) || info.currentEffects[layer] == nullptr || info.currentEffects[layer]->GetEffectIndex() == -1) {
                 if (canvasPreload && buffer->CanvasPreloadWritesWholeLayer(layer)) {
                     // Nothing reads the layer before the pre-load below
@@ -1540,6 +1541,7 @@ public:
                         buffer->Clear(layer);
                     }
                     buffer->SetLayerKnownClear(layer, idleLayer);
+                    cleared = true;
                 }
             } else {
                 buffer->SetLayerKnownClear(layer, false);
@@ -1610,16 +1612,29 @@ public:
                         }
                     }
 
-                    // preload the buffer with the output from the lower layers
                     RenderBuffer& rb = buffer->BufferForLayer(layer, -1);
-
-                    // We have to calc the output here to apply blend, rotozoom and transitions
-                    { StageTimer st(profRender ? &profile.blendNs : nullptr);
-                      buffer->CalcOutput(frame, vl, layer, true); }
-                    StageTimer fillTimer(profRender ? &profile.canvasFillNs : nullptr);
-                    // now fill in any spaces in the buffer that don't have nodes mapped to them
-                    buffer->FillCanvasGaps(layer, vl, frame);
-                    buffer->UnMergeBuffersForLayer(layer);
+                    // An effect that covers the layer without reading it makes the
+                    // pre-load dead work. A suppressed effect draws elsewhere, and a
+                    // starting one (b) may yet load other files than it now holds.
+                    const RenderableEffect* reff = (ef != nullptr && !suppress && !b && buffer->CanvasPreloadFillsOnlyLayer(layer, vl))
+                                                       ? _ctx->GetEffectManager().GetEffect(ef->GetEffectIndex())
+                                                       : nullptr;
+                    if (reff != nullptr && reff->OverwritesBufferUnread(info.settingsMaps[layer], rb)) {
+                        if (!cleared) {
+                            // so that a frame the GPU loses shows no older picture
+                            StageTimer st(profRender ? &profile.clearNs : nullptr);
+                            buffer->Clear(layer);
+                        }
+                    } else {
+                        // preload the buffer with the output from the lower layers
+                        // We have to calc the output here to apply blend, rotozoom and transitions
+                        { StageTimer st(profRender ? &profile.blendNs : nullptr);
+                          buffer->CalcOutput(frame, vl, layer, true); }
+                        StageTimer fillTimer(profRender ? &profile.canvasFillNs : nullptr);
+                        // now fill in any spaces in the buffer that don't have nodes mapped to them
+                        buffer->FillCanvasGaps(layer, vl, frame);
+                        buffer->UnMergeBuffersForLayer(layer);
+                    }
 
                     if (xldbgEffSumMatch(el->GetFullName())) {
                         fprintf(stderr, "SUM C f=%d m=%s s=%d l=%d h=%016llx\n", frame, el->GetFullName().c_str(), strand, layer,

@@ -664,6 +664,26 @@ TEST_CASE("A canvas pre-load does not write out deferred node colours it leaves 
     CHECK(written == 0);
 }
 
+TEST_CASE("Only a canvas pre-load with no layer to blend touches nothing but its layer", "[render2][canvas][canvasfill]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    Layered l = Make(show, "M", Settings({ { "CHECKBOX_Canvas", "1" } }));
+    CHECK(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+    CHECK_FALSE(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, true, false }));
+    CHECK_FALSE(l.pb->CanvasPreloadFillsOnlyLayer(1, { false, false, false, true }));
+
+    auto* group = dynamic_cast<ModelGroup*>(show.ctx->GetModel("G"));
+    REQUIRE(group != nullptr);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*group, 3, show.ctx->_seqData.FrameTime());
+    CHECK(pb.CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+    // Per Model buffers get a copy of the layer's pixels too.
+    pb.InitPerModelBuffers(*group, 1, show.ctx->_seqData.FrameTime());
+    pb.SetLayerSettings(1, Settings({ { "CHECKBOX_Canvas", "1" }, { "CHOICE_BufferStyle", "Per Model Default" } }), true);
+    REQUIRE(pb.BufferCountForLayer(1) == 2);
+    CHECK_FALSE(pb.CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+}
+
 TEST_CASE("GPU canvas pre-load keeps the last frame's node colours", "[gpu][canvas]") {
     if (!GPURenderUtils::IsEnabled()) SKIP("no GPU compute: " << GPURenderUtils::Status());
     ShowSpec s;

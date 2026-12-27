@@ -70,6 +70,7 @@ public:
     virtual ~SPIRVShaderEffect() {}
 
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override;
+    virtual bool OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const override;
 
     using UniformValues = std::unordered_map<std::string, std::array<float, 4>>;
 
@@ -106,6 +107,9 @@ public:
         void reset();
         virtual void platformReset() = 0;
     };
+
+private:
+    int CacheSlot() const;
 
 protected:
     // ---- backend hooks ----------------------------------------------------

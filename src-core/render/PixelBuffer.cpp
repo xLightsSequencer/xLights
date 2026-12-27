@@ -1660,6 +1660,13 @@ bool PixelBufferClass::CanvasPreloadWritesWholeLayer(int layer) const {
     return !layers[layer]->buffer.dmx_buffer && layers[layer]->modelBuffers == nullptr;
 }
 
+bool PixelBufferClass::CanvasPreloadFillsOnlyLayer(int layer, const std::vector<bool>& validLayers) const {
+    // Per Model buffers also get a copy. The node count sizes the backends'
+    // accumulators, so a layer that differs in it from layer 0 is left alone.
+    return layers[layer]->modelBuffers == nullptr && layers[layer]->buffer.Nodes.size() == layers[0]->buffer.Nodes.size() &&
+           std::find(validLayers.begin(), validLayers.end(), true) == validLayers.end();
+}
+
 void PixelBufferClass::GetMixedColor(int lx, int ly, xlColor& c, const std::vector<bool>& validLayers, int EffectPeriod) {
     
 
