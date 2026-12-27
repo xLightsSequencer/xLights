@@ -993,10 +993,9 @@ void ESPixelStick::UpdatePixelPortConfig(UDControllerPort * port, EspsV4Protocol
         if (!EspsV4ColorOrders.contains(colorOrder))
         {
             // unsupported color order
-            CurrentEspsPort.Disable();
-            std::string const msg = "ESPixelStick Outputs Upload: Color Order '" + colorOrder + "' not supported by ESPS V4";
+            std::string const msg = "ESPixelStick Outputs Upload: Color Order '" + colorOrder + "' not supported by ESPS V4. Using the default for this pixel Type";
             ui->ShowMessage(msg, "Error");
-            break;
+            colorOrder = UnKownColorOrder;
         }
 
         Protocol.PutSetting("color_order", EspsV4ColorOrders[colorOrder], "rgb");
