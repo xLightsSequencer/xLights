@@ -215,6 +215,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          ESPixelStick: an incomplete, damaged or very large answer from the controller could make
                                  xLights hang or crash
     -bug (ryanbuzzanca)          ESPixelStick: a failed upload of the inputs was reported as complete
+    -bug (dkulp)                 ESPixelStick: xLights hung when a controller with v3 firmware stopped answering, and reported
+                                 a failed upload to it as complete
+    -bug (dkulp)                 macOS and Linux: xLights could close when a controller dropped its connection during an upload
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)

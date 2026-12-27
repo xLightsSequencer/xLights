@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -27,20 +28,25 @@
 #undef class
 #undef private
 
+#include "support/ExposeVendors.h"
+#include "controllers/ESPixelStick.h"
+#include "support/UnexposeVendors.h"
+#include "support/VendorShow.h"
+
 namespace {
 
 // A listening loopback TCP socket that hands out one accepted connection.
 struct Listener {
     int fd = -1;
     uint16_t port = 0;
-    explicit Listener(uint16_t want = 0) {
+    Listener() {
         fd = ::socket(AF_INET, SOCK_STREAM, 0);
         int one = 1;
         ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
         sockaddr_in a{};
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        a.sin_port = htons(want);
+        a.sin_port = 0;
         if (::bind(fd, (sockaddr*)&a, sizeof(a)) != 0 || ::listen(fd, 4) != 0) {
             ::close(fd);
             fd = -1;
@@ -95,6 +101,12 @@ std::vector<uint8_t> Frame(const std::string& payload, bool fin = true, bool mas
     const uint8_t key[4] = { 0xA1, 0x02, 0x33, 0x4C };
     if (mask) f.insert(f.end(), key, key + 4);
     for (size_t i = 0; i < payload.size(); ++i) f.push_back((uint8_t)payload[i] ^ (mask ? key[i & 3] : 0));
+    return f;
+}
+
+std::vector<uint8_t> ControlFrame(uint8_t opcode, const std::string& payload) {
+    auto f = Frame(payload);
+    f[0] = 0x80 | opcode;
     return f;
 }
 
@@ -312,10 +324,126 @@ TEST_CASE("WebSocket3 Connect fails when nothing listens", "[vendors3][websocket
     CHECK_FALSE(ws.IsConnected());
 }
 
-TEST_CASE("WebSocket3 Connect upgrades on port 80 and rejects other answers", "[vendors3][websocket3]") {
-    // the client always uses port 80; skip when the loopback port can not be taken
-    Listener l(80);
-    if (l.fd < 0) SKIP("loopback port 80 is not available");
+TEST_CASE("WebSocket3 Receive answers a ping and keeps it out of the message", "[vendors3][websocket3]") {
+    WsPair p;
+    auto f = ControlFrame(0x9, "alive");
+    const auto answer = Frame("answer");
+    f.insert(f.end(), answer.begin(), answer.end());
+    WriteAll(p.peer, f);
+    CHECK(p.ws.Receive().empty());
+    CHECK(p.ws.Receive() == "answer");
+    auto pong = ReadN(p.peer, 7);
+    CHECK((pong == ControlFrame(0xA, "alive")));
+
+    f = Frame("frag", false);
+    for (const auto& part : { ControlFrame(0x9, "again"), ControlFrame(0xA, "pong"), Frame("ment") }) {
+        f.insert(f.end(), part.begin(), part.end());
+    }
+    WriteAll(p.peer, f);
+    CHECK(p.ws.Receive() == "fragment");
+    pong = ReadN(p.peer, 7);
+    CHECK((pong == ControlFrame(0xA, "again")));
+}
+
+TEST_CASE("WebSocket3 Receive drops the connection when the controller closes it", "[vendors3][websocket3]") {
+    WsPair p;
+    WriteAll(p.peer, ControlFrame(0x8, "\x03\xe8 bye"));
+    CHECK(p.ws.Receive().empty());
+    CHECK_FALSE(p.ws.IsConnected());
+}
+
+TEST_CASE("WebSocket3 Send fails once the peer is gone", "[vendors3][websocket3]") {
+    WsPair p;
+    ::close(p.peer);
+    p.peer = -1;
+    // the first writes can still succeed; a SIGPIPE from a later one would end the test program
+    bool sent = true;
+    for (int i = 0; i < 100 && sent; ++i) {
+        sent = p.ws.Send("hello");
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK_FALSE(sent);
+}
+
+TEST_CASE("WebSocket3 a controller that never answers does not block", "[vendors3][websocket3]") {
+    for (bool upgrades : { false, true }) {
+        INFO("upgrades " << upgrades);
+        Listener l;
+        REQUIRE(l.fd >= 0);
+        std::atomic<bool> done{ false };
+        std::thread server([&] {
+            int c = l.Accept();
+            if (upgrades) {
+                const std::string reply = "HTTP/1.1 101 Switching Protocols\r\n\r\n";
+                WriteAll(c, std::vector<uint8_t>(reply.begin(), reply.end()));
+            }
+            // closing ends a client that waits without a limit, so that the test fails instead of hanging
+            for (int i = 0; i < 600 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            ::close(c);
+        });
+        WebSocketClient ws;
+        ws._port = l.port;
+        ws._messageTimeoutMs = 100;
+        const auto start = std::chrono::steady_clock::now();
+        const bool connected = ws.Connect("127.0.0.1", "/ws");
+        const std::string answer = ws.Receive();
+        const auto took = std::chrono::steady_clock::now() - start;
+        done = true;
+        server.join();
+        CHECK(connected == upgrades);
+        CHECK(answer.empty());
+        CHECK(took < std::chrono::seconds(5));
+    }
+}
+
+TEST_CASE("WebSocket3 ESPixelStick v3 upload succeeds only when the configuration was read and sent", "[vendors3][websocket3]") {
+    VendorsTestInit();
+    struct Case {
+        std::string answer;
+        bool pixels;
+        bool ok;
+    };
+    for (const auto& c : { Case{ "G1{\"device\":{},\"mqtt\":{},\"e131\":{},\"pixel\":{}}", true, true },
+                           Case{ "G1{\"device\":", true, false },
+                           Case{ "G", true, false },
+                           Case{ "", false, false } }) {
+        INFO("answer '" << c.answer << "' pixels " << c.pixels);
+        Listener l;
+        REQUIRE(l.fd >= 0);
+        ESPixelStick e("127.0.0.1:1", ""); // nothing answers there
+        REQUIRE(e._wsClient._socket.Connect("127.0.0.1", l.port, "", false));
+        e._wsClient._connected = true;
+        e._wsClient._socket.SetReadTimeoutMs(2000);
+        const int peer = l.Accept();
+        REQUIRE(peer >= 0);
+
+        std::string uploaded;
+        std::thread server([&] {
+            if (!c.pixels) return;
+            ReadN(peer, 4); // G1
+            WriteAll(peer, Frame(c.answer));
+            if (!c.ok) return;
+            const auto header = ReadN(peer, 4);
+            if (header.size() < 4) return;
+            const auto text = ReadN(peer, (header[2] << 8) | header[3]);
+            uploaded.assign(text.begin(), text.end());
+            WriteAll(peer, Frame("S2"));
+        });
+        VendorShow s("Falcon", "F16V3", "No Expansion Boards", 1);
+        if (c.pixels) s.Pixels("Arch", 1, 50, 1);
+        const bool ok = e.SetOutputsV3(&s.mm, &s.om, s.ctl, &s.ui);
+        server.join();
+        ::close(peer);
+        INFO("ui: " << s.ui.All());
+        CHECK(ok == c.ok);
+        CHECK((ok || !s.ui.All().empty()));
+        CHECK((uploaded.rfind("S2{", 0) == 0) == c.ok);
+    }
+}
+
+TEST_CASE("WebSocket3 Connect upgrades the connection and rejects other answers", "[vendors3][websocket3]") {
+    Listener l;
+    REQUIRE(l.fd >= 0);
     for (bool accept : { true, false }) {
         INFO("accept " << accept);
         std::string request;
@@ -329,6 +457,7 @@ TEST_CASE("WebSocket3 Connect upgrades on port 80 and rejects other answers", "[
             ::close(c);
         });
         WebSocketClient ws;
+        ws._port = l.port;
         bool ok = ws.Connect("127.0.0.1", "");
         server.join();
         CHECK(ok == accept);

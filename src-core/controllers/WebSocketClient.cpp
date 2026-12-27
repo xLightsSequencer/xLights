@@ -27,10 +27,12 @@ bool WebSocketClient::Connect(std::string ip, std::string url)
 {
     spdlog::debug("Connecting to websocket {} {}.", ip, url);
 
-    if (!_socket.Connect(ip, 80, "", false)) {
+    if (!_socket.Connect(ip, _port, "", false)) {
         spdlog::error("    Failed to connect.");
         return false;
     }
+    // Without this a controller that never answers blocks the reads below, and Receive(), forever.
+    _socket.SetReadTimeoutMs(_messageTimeoutMs);
 
     _connected = true;
 
@@ -112,8 +114,7 @@ bool WebSocketClient::Send(std::string message)
     for (size_t i = 0; i < message.size(); i++) {
         header.push_back(message[i]);
     }
-    _socket.Write(&header[0], header.size());
-    return true;
+    return _socket.Write(&header[0], header.size());
 }
 
 bool WebSocketClient::ReadExactly(uint8_t* data, size_t length, std::chrono::steady_clock::time_point deadline)
@@ -164,14 +165,15 @@ std::string WebSocketClient::Receive()
 
     std::string res;
     uint64_t received = 0;
-    bool fin = false;
-    while (!fin) {
+    bool started = false;
+    bool complete = false;
+    while (!complete) {
         uint8_t header[2];
         if (!ReadExactly(header, sizeof(header), deadline)) {
             return DropConnection("incomplete frame header");
         }
-        fin = (header[0] & 0x80) == 0x80;
-        //uint8_t opcode = (header[0] & 0x0f);
+        const bool fin = (header[0] & 0x80) == 0x80;
+        const uint8_t opcode = header[0] & 0x0f;
         const bool mask = (header[1] & 0x80) == 0x80;
 
         uint64_t N = header[1] & 0x7f;
@@ -209,6 +211,24 @@ std::string WebSocketClient::Receive()
             }
         }
 
+        // Control frames can come between the frames of a message and are no part of it.
+        if (opcode >= 0x8) {
+            if (opcode == 0x8) {
+                return DropConnection("closed by the controller");
+            }
+            if (opcode == 0x9 && payload.size() < 126) {
+                std::string pong{ static_cast<char>(0x8A), static_cast<char>(payload.size()) };
+                pong += payload;
+                _socket.Write(reinterpret_cast<const uint8_t*>(pong.data()), pong.size());
+            }
+            if (!started) {
+                return "";
+            }
+            continue;
+        }
+
+        started = true;
+        complete = fin;
         // the text of a frame ends at its first zero byte, if it has one
         res += payload.c_str();
     }

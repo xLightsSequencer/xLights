@@ -84,6 +84,12 @@ public:
             return false;
         }
 
+#ifdef SO_NOSIGPIPE
+        // Writing to a connection the other end closed is an error, not a signal that ends the process.
+        const int noSigPipe = 1;
+        setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, sizeof(noSigPipe));
+#endif
+
         if (!localIp.empty()) {
             sockaddr_in localAddr{};
             localAddr.sin_family = AF_INET;
@@ -167,12 +173,17 @@ public:
             return false;
         }
 
+#if defined(MSG_NOSIGNAL) && !defined(SO_NOSIGPIPE)
+        constexpr int flags = MSG_NOSIGNAL;
+#else
+        constexpr int flags = 0;
+#endif
         size_t totalSent = 0;
         while (totalSent < length) {
 #ifdef _WIN32
-            const int sent = send(_socket, reinterpret_cast<const char*>(data + totalSent), static_cast<int>(length - totalSent), 0);
+            const int sent = send(_socket, reinterpret_cast<const char*>(data + totalSent), static_cast<int>(length - totalSent), flags);
 #else
-            const ssize_t sent = send(_socket, data + totalSent, length - totalSent, 0);
+            const ssize_t sent = send(_socket, data + totalSent, length - totalSent, flags);
 #endif
             if (sent <= 0) {
 #ifdef _WIN32

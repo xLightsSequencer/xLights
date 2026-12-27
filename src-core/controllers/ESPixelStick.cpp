@@ -1012,7 +1012,7 @@ bool ESPixelStick::SetOutputsV3(ModelManager* allmodels, OutputManager* outputMa
 
             _wsClient.Send("G1");
             std::string config = GetWSResponse();
-            if (config.empty()) {
+            if (config.size() < 2) {
                 ui->ShowMessage("Failed to get Data from ESPixelStick", "Error");
                 return false;
             }
@@ -1071,16 +1071,22 @@ bool ESPixelStick::SetOutputsV3(ModelManager* allmodels, OutputManager* outputMa
             std::string message = newJson.dump(3, ' ', false, nlohmann::json::error_handler_t::replace);
             message = "S2" + message;
 
-            if (_wsClient.Send(message)) {
-                success = true;
+            success = _wsClient.Send(message);
+            if (success) {
                 spdlog::debug("ESPixelStick Outputs Upload: Success!!!");
+                GetWSResponse();
+            } else {
+                spdlog::error("ESPixelStick Outputs Upload: Failure!!!");
+                ui->ShowMessage("ESPixelStick: could not upload the output configuration to " + _ip + ".", "Error");
             }
-            GetWSResponse();
         } else {
+            success = false;
             ui->ShowMessage("Not uploaded due to errors.\n" + check, "Error");
         }
     } catch (const nlohmann::json::exception& ex) {
+        success = false;
         spdlog::error(std::string("SetOutputsV3: ERROR: Could not parse json: ") + ex.what());
+        ui->ShowMessage("ESPixelStick: could not read the configuration from " + _ip + ".", "Error");
     }
 
     return success;

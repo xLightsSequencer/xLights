@@ -22,6 +22,7 @@ class WebSocketClient
 {
     sockets::TCPSocket _socket;
     bool _connected;
+    uint16_t _port = 80; // only the unit tests use another one
     int _messageTimeoutMs = 10000;
 
     bool ReadExactly(uint8_t* data, size_t length, std::chrono::steady_clock::time_point deadline);
