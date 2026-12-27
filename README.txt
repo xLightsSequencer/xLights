@@ -393,6 +393,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
+    -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web address
 
 2026.24  December 24, 2026
 

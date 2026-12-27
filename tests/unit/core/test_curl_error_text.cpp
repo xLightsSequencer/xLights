@@ -14,12 +14,15 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "support/FakeHttpServer.h"
+#include "support/TempDir.h"
 #include "utils/CurlManager.h"
 
 #include <spdlog/sinks/null_sink.h>
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <sstream>
 #include <thread>
 
 namespace {
@@ -42,6 +45,34 @@ int ClosedPort() {
     REQUIRE(::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) == 0);
     ::close(fd);
     return ntohs(a.sin_port);
+}
+
+// Everything the "curl" logger writes while this is alive, at every level.
+class CurlLogCapture {
+public:
+    CurlLogCapture() {
+        EnsureCurlLogger();
+        _logger = spdlog::get("curl");
+        _level = _logger->level();
+        _sinks = _logger->sinks();
+        _logger->sinks() = { std::make_shared<spdlog::sinks::ostream_sink_mt>(_out) };
+        _logger->set_level(spdlog::level::trace);
+    }
+    ~CurlLogCapture() {
+        _logger->sinks() = _sinks;
+        _logger->set_level(_level);
+    }
+    std::string Text() const { return _out.str(); }
+
+private:
+    std::ostringstream _out;
+    std::shared_ptr<spdlog::logger> _logger;
+    std::vector<spdlog::sink_ptr> _sinks;
+    spdlog::level::level_enum _level;
+};
+
+bool Has(const std::string& text, const std::string& part) {
+    return text.find(part) != std::string::npos;
 }
 }
 
@@ -121,6 +152,112 @@ TEST_CASE("CurlManager tells a server that is slow to answer from one that is no
     body = CurlManager::INSTANCE.doRequest("http://" + quick.Address() + "/getVersion", options);
     CHECK(body == "{\"version\":\"x\"}");
     CHECK(connected);
+}
+
+TEST_CASE("CurlManager keeps the query of a quiet request out of the log", "[curl]") {
+    const std::string host = "127.0.0.1:" + std::to_string(ClosedPort());
+    CurlLogCapture log;
+
+    std::string error;
+    CurlManager::HTTPSGet("http://" + host + "/rest.php?api_username=me&api_password=SECRET&method=getSMS", "", "", 5, {}, nullptr, true, &error);
+    CAPTURE(log.Text(), error);
+    CHECK_FALSE(Has(log.Text(), "SECRET"));
+    CHECK_FALSE(error.empty());
+    CHECK_FALSE(Has(error, "SECRET"));
+    // the failure itself is still logged, with the address it was for
+    CHECK(Has(log.Text(), "Curl request failed"));
+    CHECK(Has(log.Text(), host + "/rest.php"));
+}
+
+TEST_CASE("CurlManager keeps the query of a quiet request that is answered out of the log", "[curl]") {
+    std::string path;
+    FakeHttpServer srv([&path](const FakeRequest& r) {
+        path = r.path;
+        return FakeResponse{};
+    });
+    REQUIRE(srv.ok());
+    CurlLogCapture log;
+
+    CurlManager::HTTPSGet("http://" + srv.Address() + "/rest.php?api_password=SECRET", "", "", 5, {}, nullptr, true);
+    CAPTURE(log.Text());
+    CHECK_FALSE(Has(log.Text(), "SECRET"));
+    CHECK(path == "/rest.php?api_password=SECRET");
+}
+
+TEST_CASE("CurlManager logs the whole URL of a request that is not quiet", "[curl]") {
+    const std::string url = "http://127.0.0.1:" + std::to_string(ClosedPort()) + "/api/search?q=jingle@bells";
+    CurlLogCapture log;
+
+    CurlManager::HTTPSGet(url, "", "", 5);
+    CAPTURE(log.Text());
+    CHECK(Has(log.Text(), "Adding Synchronous CURL - URL: " + url + " "));
+    CHECK(Has(log.Text(), "URL: " + url + "\n"));
+}
+
+TEST_CASE("CurlManager keeps a user name and password in the URL out of the log", "[curl]") {
+    const std::string host = "127.0.0.1:" + std::to_string(ClosedPort());
+    const std::string url = "http://me:SECRET@" + host + "/file?x=1";
+    CurlManager& curl = CurlManager::INSTANCE;
+    TempDir dir;
+    CurlLogCapture log;
+
+    int rc = -1;
+    std::string error;
+    SECTION("request") {
+        CurlManager::HTTPSGet(url, "", "", 5, {}, nullptr, false, &error);
+        CHECK_FALSE(error.empty());
+    }
+    SECTION("quiet request") {
+        CurlManager::HTTPSGet(url, "", "", 5, {}, nullptr, true, &error);
+        CHECK_FALSE(error.empty());
+    }
+    SECTION("get") {
+        error = curl.doGet(url, rc);
+        CHECK(rc == 0);
+    }
+    SECTION("post") {
+        error = curl.doPost(url, "text/plain", std::string("body"), rc);
+        CHECK(rc == 0);
+    }
+    SECTION("put") {
+        error = curl.doPut(url, "text/plain", std::string("body"), rc);
+        CHECK(rc == 0);
+    }
+    SECTION("asynchronous get") {
+        bool done = false;
+        curl.addGet(url, [&done](int, const std::string&) { done = true; });
+        while (!done && curl.processCurls(CurlManager::PUMP_WAIT_MS)) {
+        }
+        CHECK(done);
+    }
+    SECTION("download") {
+        CHECK_FALSE(CurlManager::HTTPSGetFile(url, dir.File("out.bin"), "", "", 5));
+    }
+    SECTION("upload") {
+        CHECK_FALSE(CurlManager::HTTPUploadFile(url, dir.Write("in.bin", "data"), "in.bin"));
+    }
+
+    CAPTURE(log.Text(), error);
+    CHECK_FALSE(Has(log.Text(), "SECRET"));
+    CHECK_FALSE(Has(error, "SECRET"));
+    CHECK(Has(log.Text(), host + "/file"));
+}
+
+TEST_CASE("CurlManager keeps a password in the URL out of the log when a download is refused", "[curl]") {
+    FakeHttpServer srv([](const FakeRequest&) {
+        FakeResponse r;
+        r.status = 404;
+        return r;
+    });
+    REQUIRE(srv.ok());
+    TempDir dir;
+    CurlLogCapture log;
+
+    CHECK_FALSE(CurlManager::HTTPSGetFile("http://me:SECRET@" + srv.Address() + "/file", dir.File("out.bin"), "", "", 5));
+    CAPTURE(log.Text());
+    CHECK_FALSE(Has(log.Text(), "SECRET"));
+    CHECK(Has(log.Text(), srv.Address() + "/file"));
+    CHECK(Has(log.Text(), "404"));
 }
 
 #endif
