@@ -1832,8 +1832,7 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
                                 NodeLayer* nl = se->GetNodeLayer(k);
                                 for (int l = 0; l < nl->GetEffectCount(); l++) {
                                     Effect* ef = nl->GetEffect(l);
-                                    std::string nodeName = fmt::format("{} Strand {}/Node {}",
-                                                                        se->GetFullName(), j + 1, l + 1);
+                                    std::string nodeName = fmt::format("{}/Node {}", se->GetFullName(), k + 1);
                                     CheckEffect(ef, report, nodeName, e->GetName(),
                                                 k, true, videoCacheWarning, disabledEffects,
                                                 faces, states, viewPoints, allfiles);

@@ -128,6 +128,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Check Sequence gave the wrong node number for an effect on a node, and its strand twice
     -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
                                  controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
