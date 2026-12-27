@@ -24,6 +24,7 @@
 #include "models/ViewObject.h"
 #include "utils/FileUtils.h"
 #include "utils/LayoutObjectId.h"
+#include "utils/UtilFunctions.h"
 
 #include <spdlog/spdlog.h>
 
@@ -332,6 +333,7 @@ bool xLightsShowContext::IsRenderDone() {
         rpi->CleanupJobs();
         // The batch's own flag: the engine's job count covers every batch, misses
         // an abort that landed before this one had jobs, and any Render() resets it.
+        _lastBatchStopped = rpi->IsStopped();
         if (rpi->callback) rpi->callback(rpi->IsIncomplete());
         delete rpi;
         std::lock_guard<std::mutex> lock(_renderProgressDrainLock);
@@ -387,7 +389,7 @@ void xLightsShowContext::EnsureSequenceDataSized(bool waitForStorage) {
     const unsigned int frameTime = (unsigned int)_sequenceFile->GetFrameMS();
 
     if (_seqData.IsValidData()
-        && _seqData.NumChannels() == numChannels
+        && _seqData.NumChannels() == (unsigned int)roundTo4(numChannels) // as init rounds it
         && _seqData.NumFrames() == numFrames
         && _seqData.FrameTime() == frameTime) {
         return;

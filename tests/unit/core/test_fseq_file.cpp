@@ -169,7 +169,62 @@ void CheckAllFrames(const std::string& path, const WriteSpec& s, const Ranges& e
         REQUIRE(got.size() == want.size());
         CHECK(got == want);
     }
+    CHECK_FALSE(f->readFailed());
 }
+}
+
+TEST_CASE("FSEQ frames that can't be read are blank and reported", "[fseq]") {
+    using CT = FSEQFile::CompressionType;
+    struct Case {
+        const char* name;
+        int version;
+        CT ct;
+        bool cut; // short file, instead of damaged data
+    };
+    for (const Case& c : { Case{ "v1", 1, CT::none, true }, Case{ "uncompressed", 2, CT::none, true },
+                           Case{ "zlib", 2, CT::zlib, false }, Case{ "zstd", 2, CT::zstd, false } }) {
+        for (auto pattern : { FSEQFile::ReadPattern::Streaming, FSEQFile::ReadPattern::Bulk }) {
+            INFO(c.name << (pattern == FSEQFile::ReadPattern::Bulk ? ", bulk" : ", streaming"));
+            TempDir td;
+            WriteSpec s;
+            s.version = c.version;
+            s.ct = c.ct;
+            s.channels = 4096;
+            s.frames = 200;
+            const auto p = td.File("a.fseq");
+            REQUIRE(WriteFile(p, s));
+            auto read = [&](FSEQFile& f) {
+                f.setReadPattern(pattern);
+                f.prepareRead({ { 0, s.channels } });
+                std::vector<uint8_t> got;
+                for (uint32_t i = 0; i < s.frames; ++i) {
+                    REQUIRE(ReadFrameInto(f, i, got));
+                }
+                return got;
+            };
+            {
+                std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+                REQUIRE(f != nullptr);
+                read(*f);
+                CHECK_FALSE(f->readFailed());
+            }
+            {
+                // The header and the block table are at the front, and stay as they are.
+                auto d = Slurp(p);
+                if (c.cut) {
+                    d.resize(d.size() / 2);
+                } else {
+                    std::fill(d.begin() + d.size() / 3, d.end(), (uint8_t)0xA5);
+                }
+                Spit(p, d);
+                std::unique_ptr<FSEQFile> f(FSEQFile::openFSEQFile(p));
+                REQUIRE(f != nullptr);
+                const auto last = read(*f);
+                CHECK(f->readFailed());
+                CHECK(std::all_of(last.begin(), last.end(), [](uint8_t b) { return b == 0; }));
+            }
+        }
+    }
 }
 
 TEST_CASE("FSEQ v2 uncompressed round trip", "[fseq]") {
@@ -236,6 +291,9 @@ TEST_CASE("FSEQ create fails when the file cannot be opened", "[fseq]") {
     TempDir td;
     CHECK(FSEQFile::createFSEQFile(td.File("nodir/x.fseq"), 2) == nullptr);
     CHECK(FSEQFile::createFSEQFile(td.File("nodir/x.fseq"), 1) == nullptr);
+    V2FSEQFile notCreated(td.File("nodir/x.fseq"), FSEQFile::CompressionType::zstd, -99);
+    CHECK(notCreated.writeFailed());
+    CHECK_FALSE(notCreated.close());
 }
 
 TEST_CASE("FSEQ header fields round trip", "[fseq]") {
