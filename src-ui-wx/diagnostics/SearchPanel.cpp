@@ -24,6 +24,8 @@
 
 #include <wx/regex.h>
 
+#include <set>
+
 //(*IdInit(SearchPanel)
 const long SearchPanel::ID_STATICTEXT1 = wxNewId();
 const long SearchPanel::ID_COMBOBOX_SEARCH_MODEL = wxNewId();
@@ -213,6 +215,7 @@ void SearchPanel::FindSettings()
         models.push_back(selmodel);
     }
 
+    std::set<Effect*> listed;
     for (auto const& model : models) {
         auto* el = mSequenceElements->GetElement(model);
         if (el == nullptr || el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
@@ -228,7 +231,7 @@ void SearchPanel::FindSettings()
             auto* elay = el->GetEffectLayer(i);
             auto effs = elay->GetEffects();
             for (auto* eff : effs) {
-                if (ContainsSetting(eff, search, regex, value)) {
+                if (ContainsSetting(eff, search, regex, value) && listed.insert(eff).second) {
                     auto id = ListCtrl_Results->InsertItem(ListCtrl_Results->GetItemCount(), wxString::Format("%s [%s,%s] %s %s", value, FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), eff->GetEffectName(), tmpname));
                     ListCtrl_Results->SetItemPtrData(id, (wxUIntPtr)eff);
                 }
@@ -241,11 +244,14 @@ void SearchPanel::FindSettings()
                 for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
                     auto* sme = mel->GetSubModel(x);
                     if (sme != nullptr) {
+                        if (models.size() > 1) {
+                            tmpname = sme->GetFullName();
+                        }
                         for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
                             auto* elay = sme->GetEffectLayer(j);
                             auto effs = elay->GetEffects();
                             for (auto* eff : effs) {
-                                if (ContainsSetting(eff, search, regex, value)) {
+                                if (ContainsSetting(eff, search, regex, value) && listed.insert(eff).second) {
                                     auto id = ListCtrl_Results->InsertItem(ListCtrl_Results->GetItemCount() , wxString::Format("%s [%s,%s] %s %s", value, FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), eff->GetEffectName(), tmpname));
                                     ListCtrl_Results->SetItemPtrData(id, (wxUIntPtr)eff);
                                 }
