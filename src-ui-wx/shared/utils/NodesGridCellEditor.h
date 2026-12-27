@@ -52,6 +52,7 @@ protected:
 
     wxString        m_value;
     wxString        m_shown; // what the list could show of m_value
+    bool            m_touched = false; // something was picked or unpicked in the list
 
     wxDECLARE_NO_COPY_CLASS(NodesGridCellEditor);
 };

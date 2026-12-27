@@ -180,6 +180,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Faces, States and SubModels: a change on another tab than the one the window opened on did not
                                  always reach the lists, the sequencer rows and the effects
     -bug (ryanbuzzanca)          SubModels: a submodel that was renamed lost its aliases
+    -bug (ryanbuzzanca)          iPad - Changing a submodel removed the aliases of all submodels of the model
     -bug (ryanbuzzanca)          Export Faces and Export States to other models did not mark the layout as changed
     -enh (ryanbuzzanca)          SubModels: Search goes on from the top, and keeps the selection when nothing matches
     -bug (ryanbuzzanca)          SubModels: looking through submodels of both types asked about changes that were never made

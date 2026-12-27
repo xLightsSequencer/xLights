@@ -712,7 +712,6 @@ bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
 
     // The render threads and the selected effect may be using the submodels that are deleted here
     if (!StopRender()) {
-        DisplayError("A render is still running. Try again in a moment.", this);
         return false;
     }
     xlights->UnselectEffect();
@@ -2317,6 +2316,7 @@ void SubModelsPanel::Aliases()
     const SubModelInfo* selected = GetSubModelInfo(submodelname);
     if (selected == nullptr || !selected->inModel || selected->name != selected->oldName) {
         if (!SaveSubModelInfoIntoThisModel(model)) {
+            DisplayError("A render is still running. Try again in a moment.", this);
             return;
         }
         // OK has to save from now on, also when the edits are taken back: they are in the model.
@@ -4113,6 +4113,7 @@ void SubModelsPanel::ExportSubmodelToOtherModels()
         for (auto const& name : dlg.GetSelectedItems()) {
             Model* m = xlights->GetModel(name);
             if (!SaveSubModelInfoIntoThisModel(m)) {
+                DisplayError("A render is still running. Try again in a moment.", this);
                 break;
             }
             for (auto& it : m->GetSubModels()) {

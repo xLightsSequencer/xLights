@@ -6931,10 +6931,11 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
     if (!parent) return NO;
     _context->AbortRender(5000);
     // An entry with the name of an existing submodel is that record, so it
-    // keeps its layout id; any other entry gets a fresh one from AddSubmodel.
-    std::map<std::string, std::string> submodelIds;
+    // keeps its aliases and its layout id; any other entry gets a fresh id
+    // from AddSubmodel.
+    std::map<std::string, std::pair<std::list<std::string>, std::string>> current;
     for (Model* existing : parent->GetSubModels()) {
-        submodelIds[existing->GetName()] = existing->GetObjectId();
+        current[existing->GetName()] = { existing->GetAliases(), existing->GetObjectId() };
     }
     parent->RemoveAllSubModels();
     for (NSDictionary* d in entries) {
@@ -6948,9 +6949,12 @@ static void repointSequenceFaceReferences(iPadRenderContext* ctx,
         std::string bs   = [bsObj isKindOfClass:[NSString class]]
                             ? std::string(bsObj.UTF8String) : "Default";
         auto* sm = new SubModel(parent, name, isVertical, isRanges, bs);
-        if (auto idIt = submodelIds.find(name); idIt != submodelIds.end()) {
-            sm->SetObjectId(idIt->second);
-            submodelIds.erase(idIt);
+        if (auto it = current.find(name); it != current.end()) {
+            for (const auto& alias : it->second.first) {
+                sm->AddAlias(alias);
+            }
+            sm->SetObjectId(it->second.second);
+            current.erase(it);
         }
         parent->AddSubmodel(sm);
         if (isRanges) {

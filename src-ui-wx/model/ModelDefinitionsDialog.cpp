@@ -287,15 +287,16 @@ bool ModelDefinitionsDialog::CommitAllChanges()
     // A render may be reading what is replaced here, and the effect settings show the old names.
     if (!SubModelsPanel::StopRender()) return false;
     xLightsApp::GetFrame()->UnselectEffect();
-    _contentChanged = true;
 
+    // This deletes and recreates all submodels. It is first as it is the one that can still fail.
+    if (subModels) {
+        const bool namesChanged = _subModelsPanel->HaveNamesChanged();
+        if (!_subModelsPanel->Save()) return false;
+        _subModelListChanged = namesChanged;
+    }
+    _contentChanged = true;
     if (faces) _model->SetFaceInfo(_facesPanel->GetFaceInfo());
     if (states) _model->SetStateInfo(_statesPanel->GetStateInfo());
-    // This deletes and recreates all submodels.
-    if (subModels) {
-        _subModelListChanged = _subModelsPanel->HaveNamesChanged();
-        if (!_subModelsPanel->Save()) return false;
-    }
     return true;
 }
 
