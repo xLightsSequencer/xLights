@@ -8,6 +8,8 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
+
 #include "sequencer/PerspectivesPanel.h"
 #include "xLightsMain.h"
 #include <wx/wx.h>
@@ -166,13 +168,19 @@ void PerspectivesPanel::OnButtonDeletePerspectiveClick(wxCommandEvent& event)
         xLightsFrame::Perspective* p = (xLightsFrame::Perspective*)(ListBoxPerspectives->GetClientData(selection_index));
         if (p != nullptr)
         {
-            if (wxMessageBox(wxString::Format(_("Delete the perspective \"%s\"?"), p->name), _("Delete Perspective"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
+            const std::string name = p->name;
+            if (wxMessageBox(wxString::Format(_("Delete the perspective \"%s\"?"), name), _("Delete Perspective"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
             {
                 return;
             }
-            _frame->_perspectives.remove_if([&](const xLightsFrame::Perspective& ep) { return &ep == p; });
+            // Changes someone else saved to the show can replace the list while the question is shown.
+            auto& all = _frame->_perspectives;
+            if (auto it = std::find_if(all.begin(), all.end(), [&](const xLightsFrame::Perspective& ep) { return ep.name == name; }); it != all.end())
+            {
+                all.erase(it);
+            }
             _frame->RepointCurrentPerspective();
-            ListBoxPerspectives->Delete(selection_index);
+            SetPerspectives(_frame);
         }
         wxCommandEvent eventPerspectives(EVT_PERSPECTIVES_CHANGED);
         wxPostEvent(GetParent(), eventPerspectives);

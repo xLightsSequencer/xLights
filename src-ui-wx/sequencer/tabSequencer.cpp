@@ -4298,6 +4298,7 @@ void xLightsFrame::OnMenuItemViewSaveAsPerspectiveSelected(wxCommandEvent& event
         _perspectives.push_back(pv);
         mCurrentPerpective = &_perspectives.back();
         SaveCurrentPerspective();
+        perspectivePanel->SetPerspectives(this);
         LoadPerspectivesMenu();
         DoLoadPerspective(mCurrentPerpective);
     }

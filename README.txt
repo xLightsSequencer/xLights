@@ -245,6 +245,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  replaces its Sequencer layout
     -enh (getjboards)            Perspectives: Delete asks first, Rename starts with the current name, and a name already
                                  in use shows a message
+    -bug (dkulp)                 Perspectives: one saved with Save As New was missing from the Perspectives window until the
+                                 show was opened again
     -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
                                  Chan in sight beside long names
     -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded

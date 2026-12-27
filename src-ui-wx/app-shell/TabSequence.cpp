@@ -798,6 +798,9 @@ void xLightsFrame::LoadPerspectivesMenu()
         current_menuitem = first < menuCount ? MenuItemPerspectives->FindItemByPosition(first) : nullptr;
     }
 
+    for (auto& entry : perspectives) {
+        entry = PerspectiveId(); // its menu item was just deleted
+    }
     int pCount = 0;
     for (auto& p : _perspectives) {
         if (!p.name.empty()) {
