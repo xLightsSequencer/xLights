@@ -2605,8 +2605,7 @@ bool LayoutPanel::CollectModelRows(wxTreeListCtrl* tree, wxTreeListItem parent, 
 
 // Most changes to a model leave the lists as they are but for some channel
 // numbers. That is quick to show, and keeps the selection, the expanded rows and
-// the scroll position. Returns false, with the lists untouched, if they need
-// rebuilding.
+// the scroll position. Returns false if the lists need rebuilding.
 bool LayoutPanel::UpdateModelRows(const std::string& select) {
     if (!editing_models || (selectedBaseObject != nullptr && !IsSelectedBaseObjectValid())) {
         return false;
@@ -2614,9 +2613,12 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
     if ((!selectedTreeGroups.empty() || !selectedTreeSubModels.empty()) && _treeModelsGeneration != xlights->AllModels.GetModelGeneration()) {
         return false; // submodels made anew are not marked as selected
     }
+    wxTreeListItems selected;
+    ActiveModelTree()->GetSelections(selected);
+    if (selected.size() != selectedTreeModels.size() + selectedTreeGroups.size() + selectedTreeSubModels.size()) {
+        return false; // UnSelectAllModels() was called, which leaves the rows selected
+    }
     if (!select.empty() && (selectedBaseObject == nullptr || selectedBaseObject->GetName() != select)) {
-        wxTreeListItems selected;
-        ActiveModelTree()->GetSelections(selected);
         const bool isSelected = std::any_of(selected.begin(), selected.end(), [&](const wxTreeListItem& item) {
             const Model* model = GetModelFromTreeItem(item);
             return model != nullptr && model->GetName() == select;
@@ -2634,6 +2636,7 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
     std::vector<std::pair<wxTreeListItem, Model*>> rows[2];
     wxTreeListCtrl* const trees[2] = { TreeListViewModels, TreeListViewGroups };
     bool changed[2] = {};
+    bool moved[2] = {}; // channels, which the text does not always show
     for (int t = 0; t < 2; t++) {
         wxTreeListCtrl* tree = trees[t];
         const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
@@ -2648,9 +2651,15 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
             const ModelRowText& text = it->second;
             changed[t] = changed[t] || tree->GetItemText(item, cols.startChan) != text.start || tree->GetItemText(item, cols.endChan) != text.end ||
                          tree->GetItemText(item, cols.contConn) != text.connection;
+
+            auto* data = static_cast<ModelTreeData*>(tree->GetItemData(item));
+            const int start = data->startingChannel;
+            const int end = data->endingChannel;
+            data->SetChannels(model); // for sorting later
+            moved[t] = moved[t] || data->startingChannel != start || data->endingChannel != end;
         }
         TreeSortState sort;
-        if (tree->GetSortColumn(&sort.col, &sort.ascending) && sort.col != 0 && (changed[t] || (int)sort.col == cols.contConn)) {
+        if (tree->GetSortColumn(&sort.col, &sort.ascending) && sort.col != 0 && (changed[t] || moved[t] || (int)sort.col == cols.contConn)) {
             return false; // the rows may have to change places
         }
     }
@@ -2661,7 +2670,6 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
         }
         trees[t]->Freeze();
         for (auto& [item, model] : rows[t]) {
-            static_cast<ModelTreeData*>(trees[t]->GetItemData(item))->SetChannels(model);
             SetModelRowText(trees[t], item, texts[model]);
         }
         trees[t]->Thaw();
@@ -2674,6 +2682,9 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
     }
     if (!selectedTreeModels.empty() || !selectedTreeGroups.empty() || !selectedTreeSubModels.empty()) {
         SetToolTipForTreeList(ActiveModelTree(), GetSelectionToolTip());
+    }
+    if (selectedTreeGroups.size() == 1) {
+        model_grp_panel->ValidateWindow(); // the group may be from the base show folder now
     }
     objects_panel->UpdateObjectList(true, currentLayoutGroup);
     uint32_t work = OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW;
@@ -14963,7 +14974,13 @@ void LayoutPanel::ModelGroupUpdated(ModelGroup *grp) {
     // but the ModelGroupPanel reselect is still required either way).
     wxTreeListItems selected;
     ActiveModelTree()->GetSelections(selected);
-    if (std::any_of(selected.begin(), selected.end(), [&](const wxTreeListItem& item) { return GetModelFromTreeItem(item) != grp; })) {
+    if (selected.size() == 1 && GetModelFromTreeItem(selected[0]) == grp) {
+        // This may be its row inside another group: selecting its own row as
+        // well would make it two items, and close the group panel.
+        PlatformHandleSelectionChanged();
+        return;
+    }
+    if (!selected.empty()) {
         // some platforms keep the selection by row, and rows have come or gone
         _ignoreTreeSelection = true;
         ActiveModelTree()->UnselectAll();

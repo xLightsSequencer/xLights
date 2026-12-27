@@ -1317,7 +1317,9 @@ bool ModelGroupPanel::MayChangePreview(const Model* member)
     if (member->GetDisplayAs() == DisplayAsType::SubModel) {
         member = static_cast<const SubModel*>(member)->GetParent();
     }
-    return member->GetLayoutGroup() != g->GetLayoutGroup() && member->GetLayoutGroup() != "All Previews";
+    // "All Previews" does not include Unassigned
+    return member->GetLayoutGroup() != g->GetLayoutGroup() &&
+           (member->GetLayoutGroup() != "All Previews" || g->GetLayoutGroup() == "Unassigned");
 }
 
 void ModelGroupPanel::AddSelectedModels(int index)

@@ -2171,6 +2171,7 @@ void xLightsFrame::UpdateModelsList(bool updateLayoutLists)
     if (updateLayoutLists) {
         layoutPanel->UpdateModelList(true);
     } else {
+        layoutPanel->UnSelectAllModels(false); // while the preview still has the models that are leaving it
         std::vector<Model*> models;
         layoutPanel->UpdatePreviewModels(models);
     }

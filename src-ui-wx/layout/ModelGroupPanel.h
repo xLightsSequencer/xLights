@@ -65,6 +65,7 @@ public:
 	virtual ~ModelGroupPanel();
 
 	void UpdatePanel(const std::string& group);
+	void ValidateWindow();
 	void AddPreviewChoice(const std::string& name);
 	void RemovePreviewChoice(const std::string& name);
 	void RenamePreviewChoice(const std::string& oldName, const std::string& newName);
@@ -198,7 +199,6 @@ private:
 
 	void OnDrop(wxCommandEvent& event);
 	bool IsItemSelected(wxListCtrl* ctrl, int item);
-	void ValidateWindow();
 	int GetSelectedModelCount();
 	void OnPopup(wxCommandEvent& event);
 
