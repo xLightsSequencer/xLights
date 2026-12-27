@@ -168,7 +168,7 @@ void ControllerCaps::LoadControllers() {
             }
         }
     } else {
-        spdlog::error("Controllers folder not found " + d);
+        spdlog::error("Controllers folder not found " + d + (ec ? ": " + ec.message() : std::string()));
         // After an error the folder may be there at the next lookup.
         if (lookedUp && !ec) __noControllersIn = FileUtils::GetResourcesDir();
     }
