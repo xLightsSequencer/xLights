@@ -358,12 +358,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
-    -enh (ryanbuzzanca)          Automation: layout edits are much faster on a large layout, and setSubModel, setFace, setState
-                                 and setGroup can take several in one undo step
-    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give just some items or only
-                                 names, and reading one model, the model types or the media list is much faster
-    -bug (ryanbuzzanca)          Automation: getRenderStatus said everything is rendered after a layout edit, and listModelTypes
-                                 marked the layout as changed
+    -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
+    -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
+    -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
+    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
+    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
+    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
 
 2026.24  December 24, 2026

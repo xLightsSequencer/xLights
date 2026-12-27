@@ -486,6 +486,7 @@ SeqAutomationResult CmdAddModel(ISeqAutomationHost& host, const nlohmann::json& 
     const bool many = args.contains("models");
     if (many) {
         if (!args["models"].is_array() || args["models"].empty()) return BadArgs("'models' must be a non-empty array of {type, name?, layoutGroup?, attributes?, center?}.");
+        if (auto bad = CheckBesideArray(args, "models"); bad.code != 0) return bad;
         for (const auto& s : args["models"]) specs.push_back(s);
     } else {
         specs.push_back(args);
@@ -700,6 +701,7 @@ SeqAutomationResult PrepareGroup(ISeqAutomationHost& host, const nlohmann::json&
     if (setMembers && (!add.empty() || !remove.empty())) return BadArgs("Use 'members' (the whole list) or 'addMembers' / 'removeMembers', not both.");
     if (args.contains("attributes") && !args["attributes"].is_null() && !args["attributes"].is_object()) return BadArgs("'attributes' must be an object of key -> value.");
 
+    out.name = name;
     out.label = (create ? "Add group " : "Edit group ") + name;
     out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         LayoutKind kind = LayoutKind::Group;
@@ -843,7 +845,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                                 "Create or edit a model group as one layout undo step. 'members' replaces the member list; "
                                 "'addMembers' / 'removeMembers' change it. Members are models, groups or \"Model/SubModel\" and "
                                 "must exist; a group can't contain itself, directly or through another group. A new group needs "
-                                "create:true. 'groups' sets several at once. Needs an edit session asked for with \"layout\": true.",
+                                "create:true. Needs name, or 'groups' to set several at once. Needs an edit session asked for with \"layout\": true.",
                                 nlohmann::json::parse(R"({"type":"object","properties":{
                         "name":{"type":"string","description":"The group."},
                         "create":{"type":"boolean","description":"Make a new group (409 when it exists). Without it the group must exist."},
@@ -852,7 +854,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "removeMembers":{"type":"array","items":{"type":"string"}},
                         "layoutGroup":{"type":"string","description":"The layout preview group."},
                         "attributes":{"type":"object","description":"Other group attributes (describeModelType with type \"ModelGroup\" explains them); null removes one."},
-                        "groups":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. A later one may have an earlier new one as a member.","items":{"type":"object"}},
+                        "groups":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, which may not be given beside the array, and a group only once. A later one may have an earlier new one as a member.","items":{"type":"object"}},
                         "label":{"type":"string"}}})"),
                                 &CmdSetGroup, true, false, false };
     group.layout = true;

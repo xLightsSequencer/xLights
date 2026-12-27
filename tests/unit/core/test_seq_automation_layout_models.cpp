@@ -753,3 +753,24 @@ TEST_CASE("A layout edit says which undo takes it back", "[automation][layout][m
     CHECK(r.body["undo"] == "Edit group All");
     CHECK(r.body["undoHow"].get<std::string>().find("layout editor") != std::string::npos);
 }
+
+TEST_CASE("setGroup and addModel refuse fields beside their array and a name given twice", "[automation][layout][models]") {
+    ModelsFixture f;
+    auto refused = [&](const char* cmd, const json& args, const char* word) {
+        auto r = f.Run(cmd, args);
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().find(word) != std::string::npos);
+    };
+    const json line = { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } };
+    refused("setGroup", { { "name", "All" }, { "addMembers", json::array({ "Line" }) }, { "groups", json::array({ line }) } }, "'addMembers'");
+    refused("setGroup", { { "create", true }, { "groups", json::array({ line }) } }, "'create'");
+    refused("setGroup", { { "groups", json::array({ line, { { "name", "All" }, { "addMembers", json::array({ "Line" }) } } }) } }, "twice");
+    refused("addModel", { { "type", "Arches" }, { "models", json::array({ { { "type", "Star" } } }) } }, "'type'");
+    CHECK(f.host.layoutUndo.empty());
+
+    auto r = f.Run("setGroup", { { "label", "Smaller" }, { "name", nullptr }, { "groups", json::array({ line }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.layoutUndo.back().label == "Smaller");
+}

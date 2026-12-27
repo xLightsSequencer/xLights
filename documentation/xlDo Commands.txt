@@ -902,12 +902,15 @@ Seeing the show (these need no edit session)
         -> {"idle":true|false,"pendingRows":[...],"incomplete":true|false,"skippedRows":[...]}. Poll after
         editing until idle, then look. incomplete and skippedRows come once idle: true means the last
         render was stopped or left the models in skippedRows out, so run renderAll again.
-        "layoutChanged":true comes when the layout was edited with these commands after the last full
-        render: that doesn't render by itself, so run renderAll when it changed how models light up.
+        "layoutChanged":true comes when the layout was edited with these commands, or such an edit was
+        undone, after the last full render that ran to its end: that doesn't render by itself, so run
+        renderAll. What only the previews show (descriptions, pixel sizes, backgrounds) doesn't count.
+        "rendered" in the replies below is true when idle is, and the layout has not changed since that
+        render either.
     {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
         Check Sequence for the open sequence as it is now; changes nothing. All arguments are optional:
         severity is the least serious to list ("error", "warning" (default) or "info"), sections any of
-        controllers, models, sequence and os.
+        controllers, models, sequence and os. Some checks read the rendered frames ("rendered").
         -> {"errors","warnings","infos","truncated","rendered","issues":[{"severity","section","category",
             "message","model","effect","start","uid","row","layer"}]}, errors first; the last six only
         where they apply. uid, row and layer (from 0) are the effect's, for getEffect / editEffects. checksOff lists checks turned off in preferences.
@@ -916,7 +919,7 @@ Seeing the show (these need no edit session)
         A PNG of the show at one moment as the house preview draws it (front view), coloured from
         the rendered sequence; unlit lights dim ("showOff":false hides them).
         -> {"image":"<base64 png>","mimeType":"image/png","width","height","frame","time",
-            "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
+            "rendered":<as under getRenderStatus>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
         "All Models" for every model; "All Previews" models are always included; inactive models
@@ -955,7 +958,7 @@ Seeing the show (these need no edit session)
         written to "file". Same model and view options as exportFrame.
     {"cmd":"getModelPixels","model":"Arch 1","time":12000}
         -> {"pixels":["#ff0000",...],"nodes","lit","truncated","rendered"} in node order
-        ("maxNodes", default 5000).
+        ("maxNodes", default 5000); "rendered" as under getRenderStatus.
     {"cmd":"getModelInfo","model":"Arch 1"}  (or "models":[...])
         type, light count, centre, rotation, extent in the layout (world units, y up), strings,
         channels per node, first channel, controller, render buffer size, submodels, groups
@@ -1100,6 +1103,8 @@ in a session limited to some rows)
     Layout. These commands read and change the layout (models, groups and view objects) live, so an
     assistant can help place props in 3D. Each change is one step on the layout Undo (the Layout tab's
     Undo on the desktop, the layout editor's Undo on the iPad), not Edit > Undo, and is all-or-nothing.
+    The reply has "changed" (the records it touched), "undo" (the step's label) and "undoHow", a sentence
+    saying that the user takes it back in the layout editor and the undo command does not.
     Changes stay in memory until saved: saveLayout saves them the way the app's Save Layout does (it needs no session from
     programs on this computer, only from web pages and other computers). A
     command that changes the layout needs an edit session asked for with "layout": true
@@ -1154,7 +1159,8 @@ in a session limited to some rows)
     listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
     (Edit > Undo) and then the layout change (layout Undo). setGroup {name, create, members,
     addMembers, removeMembers, layoutGroup, attributes} (or {groups:[...]} for several in one step)
-    creates or edits a group; members must exist and a group can't contain itself.
+    creates or edits a group; members must exist and a group can't contain itself. Fields of one item
+    beside models, groups or objects are refused (400): they go in the items.
 
     listViewObjectTypes lists the view object types (Mesh, Image, Gridlines, Ruler, Terrain).
     addViewObject {type, name, layoutGroup, file, center, attributes} (or {objects:[...]}) adds one,
@@ -1169,8 +1175,9 @@ in a session limited to some rows)
     fine). Each set, rename and delete is one layout undo step. To set several in one step, which is
     also much quicker than one call each, give setSubModel {model, subModels:[{name, ...}, ...]},
     setFace {model, faces:[...]} or setState {model, definitions:[...]}; an entry can name its own model.
-    It is all or nothing, and the reply has the same list. Each get takes names ["A", "B"] for only
-    those (notFound lists any the model doesn't have) and namesOnly true for just "names".
+    It is all or nothing, and the reply has the same list. Other fields beside the list, or the same
+    one twice in it, are refused (400). Each get takes names ["A", "B"] for only those (notFound lists
+    any the model doesn't have; an empty list gives all) and namesOnly true for just "names".
     getSubModels {model} lists [{name, type, layout, bufferStyle, strands | subBuffer, aliases}].
     setSubModel {model, name, type, layout, bufferStyle, strands, subBuffer} creates or replaces one:
     type "ranges" (default) lists node lists row by row in strands (empty entries leave gaps), layout

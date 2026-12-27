@@ -33,10 +33,9 @@
 #include "EffectLayer.h"
 #include "Element.h"
 #include "SequenceElements.h"
-#include "XmlSerializer/XmlSerializer.h"
+#include "collab/CollabLayout.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
-#include "models/ViewObjectManager.h"
 #include "utils/LayoutObjectId.h"
 #include "utils/LayoutRecords.h"
 #include "xLightsShowContext.h"
@@ -171,19 +170,17 @@ SeqAutomationResult FindModel(ISeqAutomationHost& host, pugi::xml_node root, con
     return Ok();
 }
 
-// A model's record alone, without writing out the whole layout.
 SeqAutomationResult ReadModel(ISeqAutomationHost& host, const std::string& name, pugi::xml_document& doc, pugi::xml_node& rec, Model*& model) {
     if (name.empty()) return BadArgs("'model' is required.");
-    model = host.Show().AllModels.GetModel(name);
-    if (model == nullptr || model->GetName() != name) {
-        if (host.Show().AllObjects.GetViewObject(name) != nullptr) return BadArgs("'" + name + "' is a " + LayoutKindName(LayoutKind::Object) + "; only models have submodels, faces and states.");
-        return NotFound("No model named '" + name + "'.");
+    if (host.SerializeModelRecord(name, doc)) {
+        rec = doc.document_element().child("model");
+        model = host.Show().AllModels.GetModel(name);
+        if (rec && model != nullptr) return Ok();
     }
-    if (model->GetDisplayAs() == DisplayAsType::ModelGroup) return BadArgs("'" + name + "' is a group; only models have submodels, faces and states.");
-    doc = XmlSerializer().SerializeModel(model);
-    rec = doc.document_element().child("model");
-    if (!rec) return Error(500, "The model '" + name + "' could not be read.");
-    return Ok();
+    Collab::LayoutFiles files;
+    if (!host.SerializeLayout(files)) return Error(503, "This app can't read its layout from automation right now.");
+    if (!doc.load_string(files.rgbEffects.c_str())) return Error(500, "The layout in memory could not be read.");
+    return FindModel(host, doc.document_element(), name, rec, model);
 }
 
 // The reply of getSubModels, getFaces and getStates: the children `tag` of the
@@ -201,11 +198,11 @@ SeqAutomationResult ReadDefinitions(ISeqAutomationHost& host, const nlohmann::js
     if (auto r = ReadModel(host, name, doc, rec, model); r.code >= 400) return r;
     nlohmann::json out = nlohmann::json::array();
     std::set<std::string> missing;
-    if (only) missing.insert(only->begin(), only->end());
+    if (only) missing.insert(only->begin(), only->end()); // an empty list is all of them, as in getLayout
     const std::set<std::string> want = missing;
     for (pugi::xml_node n : rec.children(tag)) {
         const std::string is = n.attribute(nameAttr).as_string();
-        if (only && want.count(is) == 0) continue;
+        if (!want.empty() && want.count(is) == 0) continue;
         missing.erase(is);
         out.push_back(namesOnly ? nlohmann::json(is) : toJson(n));
     }
@@ -422,7 +419,8 @@ SeqAutomationResult PrepareSubModel(ISeqAutomationHost& host, const nlohmann::js
         if (!CheckSubBuffer(subBuffer, why)) return BadArgs(why + ".");
     }
 
-    out.label = "Set submodel " + modelName + "/" + name;
+    out.name = modelName + "/" + name;
+    out.label = "Set submodel " + out.name;
     out.checkModel = modelName;
     out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         pugi::xml_node rec;
@@ -730,7 +728,8 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
         if (!ScalarToString(v)) return BadArgs("'extra." + k + "' must be a string, number or boolean.");
     }
 
-    out.label = "Set face " + modelName + "/" + name;
+    out.name = modelName + "/" + name;
+    out.label = "Set face " + out.name;
     out.checkModel = modelName;
     out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         pugi::xml_node rec;
@@ -910,7 +909,8 @@ SeqAutomationResult PrepareState(ISeqAutomationHost& host, const nlohmann::json&
         used.insert(next);
     }
 
-    out.label = "Set state " + modelName + "/" + name;
+    out.name = modelName + "/" + name;
+    out.label = "Set state " + out.name;
     out.checkModel = modelName;
     out.edit = [=, &host](pugi::xml_node root) mutable -> SeqAutomationResult {
         pugi::xml_node rec;
@@ -1055,7 +1055,7 @@ SeqAutomationResult CmdRenameState(ISeqAutomationHost& host, const nlohmann::jso
 
 const char* const kGetDefinitionsSchema = R"({"type":"object","properties":{
                         "model":{"type":"string"},
-                        "names":{"description":"Only these (a name or an array of names); any the model doesn't have come back in 'notFound'.","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                        "names":{"description":"Only these (a name or an array of names); any the model doesn't have come back in 'notFound'. Left out or empty: all.","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
                         "namesOnly":{"type":"boolean","description":"Reply with 'names', an array of the names, instead of the whole definitions."}},
                         "required":["model"]})";
 
@@ -1078,8 +1078,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                      "Create or replace one submodel of a model, as one layout undo step. A \"ranges\" submodel lists its nodes "
                      "row by row in 'strands' (\"1-10,15\", ranges may run backwards, empty entries leave gaps); a \"subbuffer\" "
                      "submodel is a rectangle of the model's buffer, 'subBuffer' = \"x1xy1xx2xy2\" in percent. Nodes outside "
-                     "the model are refused. Replacing keeps the submodel's aliases and its place. 'subModels' sets several at once. "
-                     "Needs an edit session asked "
+                     "the model are refused. Replacing keeps the submodel's aliases and its place. Needs model, name and strands (or "
+                     "type \"subbuffer\" and subBuffer), or 'subModels' to set several at once. Needs an edit session asked "
                      "for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
@@ -1089,7 +1089,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "bufferStyle":{"type":"string","enum":["Default","Keep XY","Stacked Strands"]},
                         "strands":{"type":"array","items":{"type":"string"},"description":"Node lists, one per row (ranges)."},
                         "subBuffer":{"type":"string","description":"\"x1xy1xx2xy2\", e.g. \"0x0x50x100\" (subbuffer)."},
-                        "subModels":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "subModels":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, a submodel only once. Of the fields above only 'model' may be given beside the array.","items":{"type":"object"}},
                         "label":{"type":"string"}}})",
                      &CmdSetSubModel);
     AddLayoutCommand(out, "renameSubModel",
@@ -1118,7 +1118,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                      "Eyes-Closed; NodeRange also FaceOutline2, Mouth-<phoneme>2, Eyes-Open2/3 and Eyes-Closed2/3. 'colors' gives "
                      "parts their own color (turns customColors on). Matrix faces show a picture per phoneme: 'images' keys are "
                      "Mouth-<phoneme>-EyesOpen / -EyesClosed. Picture files must be in the show or media folders unless the caller "
-                     "is a program on this computer. 'faces' sets several at once. Needs an edit session asked for with \"layout\": true.",
+                     "is a program on this computer. Needs model, name and type, or 'faces' to set several at once. Needs an edit session "
+                     "asked for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
                         "name":{"type":"string"},
@@ -1129,7 +1130,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "images":{"type":"object","description":"Matrix: Mouth-<phoneme>-EyesOpen|EyesClosed -> picture file."},
                         "imagePlacement":{"type":"string","enum":["Centered","Scaled","Scale Keep Aspect Ratio","Scale Keep Aspect Ratio Crop"]},
                         "extra":{"type":"object","description":"Other attributes to keep (as getFaces reports them)."},
-                        "faces":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "faces":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, a face only once. Of the fields above only 'model' may be given beside the array.","items":{"type":"object"}},
                         "label":{"type":"string"}}})",
                      &CmdSetFace);
     AddLayoutCommand(out, "renameFace",
@@ -1152,7 +1153,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                      "Create or replace one state definition (used by the State effect) as one layout undo step. Each state has a "
                      "name (kept in lower case), nodes (NodeRange: \"1-10,15\"; SingleNode: node names) and an optional color "
                      "(turns customColors on). 'index' keeps a state's slot (1-999); without it states fill the free slots in order. "
-                     "'definitions' sets several at once. "
+                     "Needs model, name, type and states, or 'definitions' to set several at once. "
                      "Needs an edit session asked for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
@@ -1161,7 +1162,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "customColors":{"type":"boolean"},
                         "states":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"nodes":{"type":"string"},"color":{"type":"string"},"index":{"type":"integer"}}}},
                         "extra":{"type":"object"},
-                        "definitions":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "definitions":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, a state only once. Of the fields above only 'model' may be given beside the array.","items":{"type":"object"}},
                         "label":{"type":"string"}}})",
                      &CmdSetState);
     AddLayoutCommand(out, "renameState",

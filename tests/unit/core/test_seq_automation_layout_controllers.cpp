@@ -569,3 +569,24 @@ TEST_CASE("The fixed channel value says what 0 does", "[automation][layout][mode
     ControllerFixture f;
     CHECK(f.Run("describeModelType", { { "type", "DmxGeneral" } }).body.dump().find("0 leaves the channel alone") != std::string::npos);
 }
+
+TEST_CASE("Wiring, controller and preview size edits and their undo make the frames older than the layout", "[automation][layout][controllers]") {
+    ControllerFixture f;
+    SequenceData& sd = f.ctx.GetSeqData();
+    sd.init(512, 40, 25);
+    auto older = [&](const SeqAutomationResult& r) {
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+        CHECK(sd.LayoutIsNewer());
+        sd.SetLayoutIsNewer(false);
+        REQUIRE(f.host.UndoLayout());
+        CHECK(sd.LayoutIsNewer());
+        sd.SetLayoutIsNewer(false);
+    };
+    older(f.Wire(json::array({ { { "model", "Line" }, { "controller", "Ctl" }, { "protocol", "ws2811" }, { "port", 1 } } })));
+    older(f.Set("Ctl", { { "channels", 3000 } }));
+    older(f.Run("setLayoutSettings", { { "width", 1920 }, { "height", 1080 } }));
+
+    REQUIRE(f.Run("setLayoutSettings", { { "backgroundBrightness", 60 } }).code == 200);
+    CHECK_FALSE(sd.LayoutIsNewer());
+}

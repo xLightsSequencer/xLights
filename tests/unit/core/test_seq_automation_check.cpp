@@ -116,3 +116,11 @@ TEST_CASE("getSequenceIssues filters", "[automation][check]") {
     f.host.open = false;
     CHECK(f.Run("getSequenceIssues").code == 503);
 }
+
+TEST_CASE("getSequenceIssues doesn't say rendered after a layout edit", "[automation][check][layout]") {
+    CheckFixture f;
+    f.ctx.GetSeqData().init(512, 40, 25);
+    CHECK(f.Issues()["rendered"] == true);
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    CHECK(f.Issues()["rendered"] == false);
+}

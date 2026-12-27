@@ -314,7 +314,7 @@ SeqAutomationResult CmdExportFrame(ISeqAutomationHost& host, const nlohmann::jso
     nlohmann::json body = nlohmann::json::object();
     body["time"] = frame * FrameMS(host);
     body["frame"] = frame;
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
     body["models"] = ModelBoxes(r.models, false, true);
     AddRendererInfo(body, raster);
     if (auto bad = DeliverImage(host, args, r.image, body)) return *bad;
@@ -366,7 +366,7 @@ SeqAutomationResult CmdExportClip(ISeqAutomationHost& host, const nlohmann::json
     if (auto bad = ReadRasterArgs(host, args, o, format == "sheet" || isGif ? 320 : 640)) return *bad;
     const int frameMS = std::max(1, FrameMS(host));
     nlohmann::json body = nlohmann::json::object();
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
 
     if (format == "sheet") {
         if (frames < 1 || frames > 64) return BadArgs("'frames' must be 1 to 64.");
@@ -550,7 +550,7 @@ SeqAutomationResult CmdGetModelPixels(ISeqAutomationHost& host, const nlohmann::
     body["lit"] = lit;
     body["pixels"] = pixels;
     body["truncated"] = (int)colours.size() > maxNodes;
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
     return Ok(body);
 }
 
@@ -770,6 +770,10 @@ bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty) {
     const bool remoteWaiting = host.Show().GetRemoteRenderScheduler().HasDeferred();
     if (dirty != nullptr) *dirty = rows;
     return jobsDone && rows.empty() && !remoteWaiting;
+}
+
+bool FramesAreCurrent(ISeqAutomationHost& host) {
+    return RenderIdle(host) && !host.Show().GetSeqData().LayoutIsNewer();
 }
 
 bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body) {

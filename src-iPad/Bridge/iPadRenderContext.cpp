@@ -3069,12 +3069,16 @@ bool iPadRenderContext::RenderAll() {
 
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
+    const uint32_t layoutEdits = _seqData.LayoutEdits();
 
     _renderEngine->Render(_sequenceElements, _seqData,
                            models, empty,
                            0, (int)numFrames - 1,
                            nullptr, !_sequenceFile->IsCanvasMode(),
-                           [this](bool aborted) { _fullRenderIncomplete = aborted; });
+                           [this, layoutEdits](bool aborted) {
+                               _fullRenderIncomplete = aborted;
+                               if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
+                           });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",
                  numFrames, numChannels);

@@ -2567,21 +2567,23 @@ void ModelManager::Replacements::Replace(const std::string& name, Model* nm)
     if (_models.empty()) {
         _mm.DrainParkedModels();
     }
-    _models.emplace_back(nullptr, nm);
+    // Room for the pair first, and the pair only once the map has the new
+    // model: were anything to throw before that, Finish would free an old
+    // model that is still in use.
+    _models.reserve(_models.size() + 1);
     std::lock_guard<std::recursive_mutex> _lock(_mm._modelMutex);
     auto it = _mm.models.find(name);
-    if (it != _mm.models.end()) {
-        _models.back().first = it->second;
-    }
-    _mm.AssignObjectIds(nm, _models.back().first);
+    Model* oldm = it != _mm.models.end() ? it->second : nullptr;
+    _mm.AssignObjectIds(nm, oldm);
+    _mm.models[nm->name] = nm;
     if (it != _mm.models.end() && nm->name != name) {
         // Renamed. The old key has to go or it keeps handing out the model
         // Finish frees - to the groups it resets and to every later lookup of
         // the old name.
         _mm.models.erase(it);
     }
-    _mm.models[nm->name] = nm;
     _mm._modelGeneration++;
+    _models.emplace_back(oldm, nm);
 }
 
 void ModelManager::Replacements::Finish()

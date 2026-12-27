@@ -172,6 +172,8 @@ std::string LabelOr(const nlohmann::json& args, const std::string& def);
 
 // Nothing is rendering or waiting to; `dirty` gets the rows still waiting.
 bool RenderIdle(ISeqAutomationHost& host, std::vector<std::string>* dirty = nullptr);
+// What "rendered" says in a reply: idle, and the frames are of the layout as it is.
+bool FramesAreCurrent(ISeqAutomationHost& host);
 // Adds "incomplete" and "skippedRows" to a reply about a finished render and
 // returns whether it is incomplete. SeqAutomationRender.cpp.
 bool AddRenderCompleteness(ISeqAutomationHost& host, nlohmann::json& body);
@@ -293,6 +295,7 @@ SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& lab
 // One thing a layout command sets (a submodel, a face, a group...): its
 // arguments checked, and the edit they ask for.
 struct LayoutItemEdit {
+    std::string name;       // of what it sets, which only one item of a call may set
     std::string label;      // of the undo step when it is the only one
     std::string checkModel; // the model that must still build afterwards, "" for none
     std::function<SeqAutomationResult(pugi::xml_node root)> edit;
@@ -301,6 +304,9 @@ struct LayoutItemEdit {
 // array `key`, whose items take the same arguments ('model' may be given once,
 // beside the array). All of them are one undo step, or none is made. The
 // reply for several has the replies of the items under `key`.
+// Refuses arguments beside the array `key` that belong in its items, where
+// they would do nothing; code 0 when there are none.
+SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key);
 SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel,
                                    const std::function<SeqAutomationResult(const nlohmann::json& item, LayoutItemEdit& out)>& prepare);
 // Applies one setModelLocation change ({center, rotation, ...}, the same

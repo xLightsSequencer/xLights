@@ -6,6 +6,7 @@
 #include "models/SubModel.h"
 #include "render/Element.h"
 
+#include <catch2/generators/catch_generators.hpp>
 #include <pugixml.hpp>
 #include <algorithm>
 #include <sstream>
@@ -610,6 +611,7 @@ TEST_CASE("A model read on its own is the same as in the whole layout", "[automa
     SubFixture f;
     REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
     REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } }).code == 200);
+    f.host.recordsAlone = GENERATE(true, false);
     pugi::xml_document doc;
     REQUIRE(doc.load_string(f.host.LayoutText().c_str()));
     for (const auto& [name, node] : { std::pair{ "Grid", doc.document_element().child("models").find_child_by_attribute("model", "name", "Grid") },
@@ -634,6 +636,7 @@ TEST_CASE("A model read on its own is the same as in the whole layout", "[automa
 TEST_CASE("Reading submodels, faces and states says what is wrong with the name", "[automation][layout][submodels]") {
     SubFixture f;
     REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" } }).code == 200);
+    f.host.recordsAlone = GENERATE(true, false);
     for (const char* cmd : { "getSubModels", "getFaces", "getStates" }) {
         INFO(cmd);
         CHECK(f.Run(cmd).code == 400);
@@ -752,4 +755,94 @@ TEST_CASE("getSubModels, getFaces and getStates can give some definitions or jus
     CHECK(f.Run("getFaces", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "F" }));
     CHECK(f.Run("getStates", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "S" }));
     CHECK_FALSE(f.Run("getStates", { { "model", "Grid" } }).body.contains("notFound"));
+
+    // An empty list is all of them, as in getLayout.
+    CHECK(f.Run("getSubModels", { { "model", "Grid" }, { "names", json::array() } }).body["subModels"].size() == 2);
+    CHECK(f.Run("getFaces", { { "model", "Grid" }, { "names", json::array() } }).body["faces"].size() == 1);
+    CHECK(f.Run("getStates", { { "model", "Grid" }, { "names", json::array() }, { "namesOnly", true } }).body["names"] == json::array({ "S" }));
+}
+
+TEST_CASE("Reading a model while the app can't give its layout says to try again", "[automation][layout][submodels]") {
+    SubFixture f;
+    f.host.layoutEditable = false;
+    for (const char* cmd : { "getSubModels", "getFaces", "getStates" }) {
+        INFO(cmd);
+        CHECK(f.Run(cmd, { { "model", "Grid" } }).code == 503);
+    }
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" } }).code == 503);
+}
+
+TEST_CASE("Records are read from the app's stored layout when it keeps one", "[automation][layout][submodels]") {
+    struct StoredHost : TestHost {
+        using TestHost::TestHost;
+        bool SerializeLayout(Collab::LayoutFiles& out) override {
+            if (!TestHost::SerializeLayout(out)) return false;
+            pugi::xml_document doc;
+            if (!doc.load_string(out.rgbEffects.c_str())) return false;
+            pugi::xml_node grid = doc.document_element().child("models").find_child_by_attribute("model", "name", "Grid");
+            grid.append_attribute("FromLater") = "kept";
+            pugi::xml_node face = grid.append_child("faceInfo");
+            face.append_attribute("Name") = "Stored";
+            face.append_attribute("Type") = "NodeRange";
+            std::ostringstream os;
+            doc.save(os);
+            out.rgbEffects = os.str();
+            return true;
+        }
+    };
+    SubFixture f;
+    StoredHost host(f.ctx);
+    host.recordsAlone = false;
+    auto r = RunSeqAutomation(host, "getLayoutRecord", { { "name", "Grid" } });
+    REQUIRE(r.has_value());
+    REQUIRE(r->code == 200);
+    CHECK(r->body["attributes"].value("FromLater", "") == "kept");
+    r = RunSeqAutomation(host, "getFaces", { { "model", "Grid" }, { "namesOnly", true } });
+    REQUIRE(r.has_value());
+    CHECK(r->body["names"] == json::array({ "Stored" }));
+}
+
+TEST_CASE("setSubModel, setFace and setState refuse fields beside their array and a name given twice", "[automation][layout][submodels]") {
+    SubFixture f;
+    const std::string before = f.host.LayoutText();
+    const json sub = { { "name", "L" }, { "strands", json::array({ "1-4" }) } };
+    const json face = { { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } };
+    const json state = { { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } };
+    for (const auto& [cmd, key, item] : { std::tuple{ "setSubModel", "subModels", sub }, std::tuple{ "setFace", "faces", face }, std::tuple{ "setState", "definitions", state } }) {
+        // A whole one beside the array would be left out without a word.
+        json args = item;
+        args["model"] = "Grid";
+        args[key] = json::array({ item });
+        auto r = f.Run(cmd, args);
+        INFO(cmd << " " << r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().find("beside '" + std::string(key) + "'") != std::string::npos);
+
+        r = f.Run(cmd, { { "model", "Grid" }, { key, json::array({ item, item }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().rfind(std::string(key) + "[1]: ", 0) == 0);
+
+        // The same name on another model is another one.
+        json other = item;
+        other["model"] = "Line";
+        r = f.Run(cmd, { { "model", "Grid" }, { "label", "Two" }, { key, json::array({ item, other }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 200);
+    }
+    CHECK(f.host.layoutUndo.size() == 3);
+    f.UndoTo(0);
+    CHECK(f.SameLayout(before));
+}
+
+TEST_CASE("Commands that take one or several say which fields they need", "[automation][layout][submodels]") {
+    for (const char* name : { "setSubModel", "setFace", "setState", "setGroup" }) {
+        INFO(name);
+        const SeqAutomationCommand* found = nullptr;
+        for (const auto& c : SeqAutomationCommands()) {
+            if (c.name == name) found = &c;
+        }
+        REQUIRE(found != nullptr);
+        CHECK(found->description.find("Needs ") != std::string::npos);
+    }
 }

@@ -1416,12 +1416,11 @@ void Model::NoteGroupsHaveCopied()
 bool Model::LooksToGroupsLike(const Model& other, bool& wholeNodes) const
 {
     wholeNodes = true;
-    if (GetGroupHeadCount() > 0) {
-        return false; // a group gets nodes this model makes for it from its settings, not these
+    if (GetGroupHeadCount() > 0 || other.GetGroupHeadCount() > 0) {
+        return false; // a group gets nodes such a model makes for it from its settings, not these
     }
     if (DisplayAs != other.DisplayAs || IsActive() != other.IsActive() || BufferWi != other.BufferWi || BufferHt != other.BufferHt ||
-        GetGroupHeadCount() != other.GetGroupHeadCount() || Nodes.size() != other.Nodes.size() ||
-        GetModelScreenLocation().Hash2DPlacement() != other.GetModelScreenLocation().Hash2DPlacement()) {
+        Nodes.size() != other.Nodes.size() || GetModelScreenLocation().Hash2DPlacement() != other.GetModelScreenLocation().Hash2DPlacement()) {
         return false;
     }
     for (size_t i = 0; i < Nodes.size(); ++i) {

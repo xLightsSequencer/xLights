@@ -381,3 +381,12 @@ TEST_CASE("A view object with a model's name is read and changed by its kind", "
     CHECK(f.Run("getLayoutRecord", { { "name", "Grid" }, { "kind", "object" } }).body["attributes"]["GridLineSpacing"] == "30");
     CHECK(f.ctx.AllModels.GetModel("Grid") == grid);
 }
+
+TEST_CASE("addViewObject refuses fields beside 'objects'", "[automation][layout][objects]") {
+    ObjFixture f;
+    auto r = f.Run("addViewObject", { { "name", "Ground" }, { "objects", json::array({ { { "type", "Gridlines" } } }) } });
+    INFO(r.body.dump());
+    CHECK(r.code == 400);
+    CHECK(r.body["msg"].get<std::string>().find("'name'") != std::string::npos);
+    CHECK(f.host.layoutUndo.empty());
+}

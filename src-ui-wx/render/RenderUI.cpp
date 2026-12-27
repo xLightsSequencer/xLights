@@ -425,11 +425,11 @@ void xLightsFrame::LogRenderStatus()
 
 void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
-    std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
+    std::function<void(bool)> callback = [this, layoutEdits = _seqData.LayoutEdits(), done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
+        if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
         done(aborted);
     };
-    _seqData.SetLayoutIsNewer(false); // also when there is nothing to render
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
         if (clear) {

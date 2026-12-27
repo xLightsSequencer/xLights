@@ -127,7 +127,58 @@ void RenameSubModelRows(xLightsShowContext& ctx, const std::string& model, const
     }
 }
 
-void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const std::vector<Rec>& result, LayoutChanges& changes) {
+// Whether the open sequence has effects that can show a face or state of
+// `model`: on its rows, or on a group's, which use its first member's. The
+// definition's name doesn't decide it: an effect whose own is missing shows
+// another one.
+bool ShowsFacesOrStates(xLightsShowContext& ctx, const std::string& model) {
+    bool shows = false;
+    ctx.GetSequenceElements().ForEachModelEffectLayer([&](EffectLayer* layer, const std::string& row) {
+        if (shows || layer == nullptr) return;
+        if (row != model) {
+            const Model* m = ctx.AllModels.GetModel(row);
+            if (m == nullptr || m->GetDisplayAs() != DisplayAsType::ModelGroup) return;
+        }
+        for (int i = 0; !shows && i < layer->GetEffectCount(); ++i) {
+            const std::string& effect = layer->GetEffect(i)->GetEffectName();
+            shows = effect == "Faces" || effect == "CoroFaces" || effect == "State";
+        }
+    });
+    return shows;
+}
+
+// Whether frames rendered with the model or group record `was` can differ
+// from those `now` gives.
+bool ChangesFrames(xLightsShowContext& ctx, pugi::xml_node was, pugi::xml_node now) {
+    pugi::xml_document docs[2];
+    pugi::xml_node recs[2] = { docs[0].append_copy(was), docs[1].append_copy(now) };
+    auto differ = [&recs] { return !ShowFileMerge::RecordsEqual(FileKind::RgbEffects, recs[0], recs[1]); };
+    for (pugi::xml_node& n : recs) {
+        // Notes, and how the previews draw the lights.
+        for (const char* a : { "Description", "TagColour", "Locked", "PixelSize", "Antialias", "Transparency", "BlackTransparency" }) n.remove_attribute(a);
+    }
+    if (!differ()) return false;
+    for (pugi::xml_node& n : recs) {
+        for (const char* tag : { "faceInfo", "stateInfo" }) {
+            while (n.remove_child(tag)) {
+            }
+        }
+    }
+    return differ() || ShowsFacesOrStates(ctx, LayoutRecords::NameOf(now));
+}
+
+std::string PreviewSize(pugi::xml_node root) {
+    pugi::xml_node s = root.child("settings");
+    return std::string(s.child("previewWidth").attribute("value").as_string("1280")) + "x" + s.child("previewHeight").attribute("value").as_string("720");
+}
+
+void FramesAreOlder(xLightsShowContext& ctx) {
+    if (ctx.GetSeqData().IsValidData()) ctx.GetSeqData().SetLayoutIsNewer(true);
+}
+
+// Whether the frames rendered before can be out of date now.
+bool ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const std::vector<Rec>& result, LayoutChanges& changes) {
+    bool framesChange = false;
     ModelManager& mm = ctx.AllModels;
     const int w = mm.GetPreviewWidth();
     const int h = mm.GetPreviewHeight();
@@ -188,6 +239,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                 }
                 replacements.Replace(m.name, nm);
                 changes.modelsChanged.push_back(r.name);
+                framesChange = framesChange || ChangesFrames(ctx, m.node, r.node);
                 if (!groups) RenameSubModelRows(ctx, r.name, SubModelRenames(m.node, r.node), changes);
                 it = pending.erase(it);
                 progress = true;
@@ -207,6 +259,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                 if (nm != nullptr) {
                     replacements.Replace(result[j].name, nm);
                     changes.modelsChanged.push_back(result[j].name);
+                    framesChange = true;
                 }
                 continue;
             }
@@ -216,6 +269,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
         }
         replacements.Finish();
     }
+    return framesChange || !changes.modelsAdded.empty() || !changes.modelsRemoved.empty();
 }
 
 void ApplyObjects(xLightsShowContext& ctx, const std::vector<Rec>& mine, const std::vector<Rec>& result, LayoutChanges& changes) {
@@ -274,7 +328,8 @@ LayoutChanges ApplyLayout(xLightsShowContext& ctx, const pugi::xml_document& min
     std::vector<Rec> resultRecs = Records(rr, "models", "model", false);
     auto resultGroups = Records(rr, "modelGroups", "modelGroup", true);
     resultRecs.insert(resultRecs.end(), resultGroups.begin(), resultGroups.end());
-    ApplyModels(ctx, mineRecs, resultRecs, changes);
+    // The preview's size decides the buffer of a group rendered through a 3D camera.
+    if (ApplyModels(ctx, mineRecs, resultRecs, changes) || PreviewSize(rm) != PreviewSize(rr)) FramesAreOlder(ctx);
 
     ApplyObjects(ctx, Records(rm, "view_objects", "view_object", false), Records(rr, "view_objects", "view_object", false), changes);
 
@@ -455,6 +510,7 @@ bool Reload(xLightsShowContext& ctx, const std::string* text, bool keepRenameLog
     // Re-recording queues them as unsaved hints again; they were kept above.
     (void)om.GetRenameLog().TakeUnpersisted();
     ctx.AllModels.RecalcStartChannels();
+    FramesAreOlder(ctx);
     if (wasOutputting) om.StartOutput();
     if (!ok) spdlog::error("ShowMergeApply: reloading the controllers from {} failed", ctx.showDirectory);
     return ok;

@@ -194,6 +194,12 @@ public:
         _f.SerializeLayoutFiles(nullptr, &out);
         return true;
     }
+    bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        return SerializeModelInMemory(_f.AllModels, name, out);
+    }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         return _f.ApplyAutomationLayout(current, target, why);
     }

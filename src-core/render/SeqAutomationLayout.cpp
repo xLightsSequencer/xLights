@@ -283,19 +283,6 @@ std::string FindGroupCycle(const std::string& rgbEffects) {
     return FindGroupCycle(doc.document_element());
 }
 
-// Whether a layout delta has models, groups or controllers in it.
-bool TouchesModels(const nlohmann::json& delta) {
-    if (delta.contains("net")) return true;
-    const auto rgb = delta.find("rgb");
-    if (rgb == delta.end()) return false;
-    if (rgb->contains("file")) return true;
-    const auto sections = rgb->find("s");
-    if (sections == rgb->end()) return false;
-    return std::any_of(sections->begin(), sections->end(), [](const nlohmann::json& s) {
-        const std::string tag = s.value("s", std::string());
-        return tag == "models" || tag == "modelGroups";
-    });
-}
 } // namespace
 
 NoAppWork::NoAppWork(ISeqAutomationHost& host) :
@@ -372,7 +359,6 @@ SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& lab
             }
         }
     }
-    if (SequenceData& frames = host.Show().GetSeqData(); frames.IsValidData() && TouchesModels(delta)) frames.SetLayoutIsNewer(true);
     host.PushLayoutUndo(label, before, after);
     r.body["undo"] = label;
     r.body["undoHow"] = "The user takes this back with Undo in the layout editor. The undo command only knows the sequence: it would take back a sequence edit instead.";
@@ -380,21 +366,35 @@ SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& lab
     return r;
 }
 
+SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key) {
+    static const std::set<std::string> forAll = { "model", "label", "session", "cmd" };
+    for (auto& [k, v] : args.items()) {
+        if (k == key || v.is_null() || forAll.count(k) > 0) continue;
+        return BadArgs("'" + k + "' does nothing beside '" + key + "': give it in each item, or leave '" + key + "' out. Nothing was changed.");
+    }
+    return SeqAutomationResult{ 0, {} };
+}
+
 SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel,
                                    const std::function<SeqAutomationResult(const nlohmann::json& item, LayoutItemEdit& out)>& prepare) {
     const bool many = args.contains(key) && !args[key].is_null();
     if (many && (!args[key].is_array() || args[key].empty())) return BadArgs(std::string("'") + key + "' must be a non-empty array of objects.");
+    if (many) {
+        if (auto bad = CheckBesideArray(args, key); bad.code != 0) return bad;
+    }
     const size_t count = many ? args[key].size() : 1;
     auto failed = [&](SeqAutomationResult r, size_t i) {
         if (many) r.body["msg"] = std::string(key) + "[" + std::to_string(i) + "]: " + r.body.value("msg", std::string());
         return r;
     };
     std::vector<LayoutItemEdit> items(count);
+    std::set<std::string> names;
     for (size_t i = 0; i < count; ++i) {
         nlohmann::json item = many ? args[key][i] : args;
         if (!item.is_object()) return failed(BadArgs("must be an object."), i);
         if (many && args.contains("model") && !item.contains("model")) item["model"] = args["model"];
         if (auto r = prepare(item, items[i]); r.code >= 400) return failed(std::move(r), i);
+        if (!names.insert(items[i].name).second) return failed(BadArgs("'" + items[i].name + "' is in the array twice. Nothing was changed."), i);
     }
     return RunLayoutEdit(host, LabelOr(args, many ? manyLabel : items[0].label), [&](pugi::xml_node root) -> SeqAutomationResult {
         nlohmann::json done = nlohmann::json::array();
@@ -455,13 +455,13 @@ SeqAutomationResult CmdGetLayoutRecord(ISeqAutomationHost& host, const nlohmann:
     pugi::xml_document doc;
     LayoutKind found = LayoutKind::Model;
     pugi::xml_node n;
-    // A model or group on its own, without writing out the whole layout.
-    if (Model* m = host.Show().AllModels.GetModel(name); m != nullptr && m->GetDisplayAs() != DisplayAsType::SubModel && m->GetName() == name) {
-        found = m->GetDisplayAs() == DisplayAsType::ModelGroup ? LayoutKind::Group : LayoutKind::Model;
-        if (!kind || *kind == found) {
-            doc = XmlSerializer().SerializeModel(m);
-            n = doc.document_element().child(found == LayoutKind::Group ? "modelGroup" : "model");
+    if (host.SerializeModelRecord(name, doc)) {
+        n = doc.document_element().child("model");
+        if (!n) {
+            found = LayoutKind::Group;
+            n = doc.document_element().child("modelGroup");
         }
+        if (kind && *kind != found) n = {};
     }
     if (!n) {
         Collab::LayoutFiles files;
@@ -640,6 +640,13 @@ bool ISeqAutomationHost::SerializeNetworks(std::string& out) {
     Collab::LayoutFiles files;
     if (!SerializeLayout(files)) return false;
     out = std::move(files.networks);
+    return true;
+}
+
+bool SerializeModelInMemory(const ModelManager& models, const std::string& name, pugi::xml_document& out) {
+    const Model* m = models.GetModel(name);
+    if (m == nullptr || m->GetDisplayAs() == DisplayAsType::SubModel || m->GetName() != name) return false;
+    out = XmlSerializer().SerializeModel(m);
     return true;
 }
 
