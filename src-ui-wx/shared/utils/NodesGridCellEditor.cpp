@@ -156,8 +156,8 @@ void NodesGridCellEditor::Reset()
     while (wtkz.HasMoreTokens()) //single iteration for model name, maybe multiple for node#s
     {
         wxString valstr = wtkz.GetNextToken();
-        if (valstr.empty()) continue; // a node without a name; the blank entry is only for the user to pick
-        for (size_t i = 0; i < ListBox()->GetCount(); ++i) {
+        // An empty name is a node without a name. The first entry is blank as well, that one is only for the user to pick.
+        for (size_t i = valstr.empty() ? 1 : 0; i < ListBox()->GetCount(); ++i) {
             if (ListBox()->GetString(i) == valstr) {
                 ListBox()->SetSelection(i);
             }
