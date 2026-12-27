@@ -52,8 +52,6 @@ protected:
 
     wxString        m_value;
     wxString        m_shown; // what the list could show of m_value
-    bool            m_blankShown = false; // the blank entry was selected for that, as m_value has an empty name in it
-    bool IsBlankSelected() const;
 
     wxDECLARE_NO_COPY_CLASS(NodesGridCellEditor);
 };
