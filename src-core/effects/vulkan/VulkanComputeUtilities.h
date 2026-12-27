@@ -69,7 +69,8 @@ public:
     // read-modify-write pass over a host-visible buffer crosses PCIe.  Each blend
     // command buffer ends with one copy of it into blendReadback, the host-visible
     // array the CPU reads (node SetColor loop, DeferNodeColors); that array stays
-    // valid until the next blend on this pixel buffer, as the accumulator did.
+    // valid until the next blend that ends with that copy.  Deferred node colours
+    // rely on it across a canvas pre-load of a layer above 0, which makes no copy.
     VulkanBuffer tmpBufferBlend;
     VulkanBuffer blendReadback;
     // A blend with no valid input layers publishes the accumulator unwritten, so a

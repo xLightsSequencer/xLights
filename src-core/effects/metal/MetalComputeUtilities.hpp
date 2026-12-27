@@ -32,7 +32,8 @@ public:
     // each blend ends with a blit of it into blendReadback, the shared array
     // the CPU reads (node SetColor loop, DeferNodeColors); otherwise the CPU
     // reads it directly and blendReadback stays nil.  Either stays valid until
-    // the next blend on this pixel buffer.
+    // the next blend that writes it: a canvas pre-load of a layer above 0 leaves
+    // blendReadback alone.
     id<MTLBuffer> tmpBufferBlend;
     id<MTLBuffer> blendReadback;
     // A blend with no valid input layers publishes the accumulator unwritten,

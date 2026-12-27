@@ -674,7 +674,8 @@ public:
     // GetColors writes seqData from it through a precomputed channel map, in
     // node order (so a channel two nodes share still gets the later one).  The
     // nodes are brought up to date on demand (FlushDeferredNodeColors) by any
-    // accessor that reads them.  `colors` must stay valid until GetColors.
+    // accessor that reads them.  `colors` must stay valid until then, so a
+    // blend that writes that array flushes first.
     bool DeferNodeColors(const xlColor* colors, size_t count);
     void FlushDeferredNodeColors() const;
     // For debug readers between the blend and GetColors (XL_EFFSUM,

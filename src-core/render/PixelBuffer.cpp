@@ -4516,16 +4516,19 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     } else {
         layers[saveLayer]->markNodesWritten();
     }
-    if (saveLayer == 0 && !saveToPixels) {
+    if (saveLayer == 0) {
         // This blend rewrites every layer-0 node (or defers again), so the
         // previous frame's deferred colours are superseded, not needed.
         deferredState = 0;
         deferredColors = nullptr;
-    } else {
+    } else if (!saveToPixels) {
         // Deferred layer-0 colours point into the backend's blend scratch,
         // which this blend overwrites: settle them into the nodes first.
         FlushDeferredNodeColors();
     }
+    // A canvas pre-load of another layer often leaves that memory alone, and
+    // the flush costs a pass over every node: a blend that does write it
+    // flushes first.
 
     // layer calculation and map to output
     int countValid = 0;
@@ -4658,6 +4661,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
             }
             GPURenderUtils::waitForRenderCompletion(&layers[ii]->buffer);
         }
+        FlushDeferredNodeColors(); // they may point into blendDataBuffer
         ISPCComputeUtilities::INSTANCE.blendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels);
     }
     channelBlendLayer = -1;

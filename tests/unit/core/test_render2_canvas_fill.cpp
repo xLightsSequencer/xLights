@@ -649,6 +649,21 @@ TEST_CASE("A canvas pre-load blended by a backend keeps the last frame's node co
     CHECK(WrongNodeColors(*l.pb, Pattern) == 0);
 }
 
+TEST_CASE("A canvas pre-load does not write out deferred node colours it leaves alone", "[render2][canvas][canvasfill][gpu-fake]") {
+    Show show(ModelsOnly());
+    REQUIRE(show.result.loaded);
+    UsePreloadOnlyGPU backend;
+    Layered l = BlendThenPreload(show, "M", 1);
+    REQUIRE(backend.gpu->preloads == 1);
+    size_t written = 0;
+    for (const auto& n : l.pb->BufferForLayer(0, -1).GetNodes()) {
+        xlColor c;
+        n->GetColor(c);
+        written += !(Rgb{ c.red, c.green, c.blue } == Rgb{ 0, 0, 0 });
+    }
+    CHECK(written == 0);
+}
+
 TEST_CASE("GPU canvas pre-load keeps the last frame's node colours", "[gpu][canvas]") {
     if (!GPURenderUtils::IsEnabled()) SKIP("no GPU compute: " << GPURenderUtils::Status());
     ShowSpec s;
