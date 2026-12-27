@@ -3037,6 +3037,27 @@ TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media
     CHECK(length("unknown.mkv", unknown) >= 0);
 }
 
+TEST_CASE("A video reader opened for its length and size alone gives the same ones", "[effects][media]") {
+    const bool hardware = GENERATE(false, true);
+    // The second and third have an edit list, for which a hardware reader reads a frame.
+    const char* data = GENERATE(kTenGreysMp4, kBFramesMp4, kDelayedMp4);
+    INFO("hardware " << hardware);
+    TempDir d;
+    const std::string file = d.File("clip.mp4");
+    WriteBytes(file, Mp4(data));
+    HardwareVideoScope scope(hardware);
+    const auto info = [&](bool infoOnly) {
+        std::tuple<int, int, int> found;
+        OnWorker([&] {
+            VideoReader r(file, 100, 100, false, true, true, false, false, infoOnly);
+            found = { r.GetLengthMS(), r.GetWidth(), r.GetHeight() };
+        });
+        return found;
+    };
+    CHECK(std::get<0>(info(true)) > 0);
+    CHECK(info(true) == info(false));
+}
+
 TEST_CASE("The compatibility of a video is looked at again when the file changes", "[effects][media][compat]") {
     TempDir d;
     const std::string file = d.File("clip.mp4");

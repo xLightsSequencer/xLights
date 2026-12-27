@@ -429,6 +429,16 @@ public:
     // 0, 0 when the file can't be opened.
     std::pair<int, int> GetNativeSize();
 
+    // What the reader a render uses says about the file: length in milliseconds
+    // (0 when the file can't be read) and native size. Opening that reader is
+    // slow, so the answer is kept until the file changes on disk.
+    struct ReaderInfo {
+        int lengthMS = 0;
+        int width = 0;
+        int height = 0;
+    };
+    ReaderInfo GetReaderInfo();
+
     void Load() override;
     bool LoadFromXml(const pugi::xml_node& node) override;
     void SaveToXml(pugi::xml_node& parent) const override;
@@ -439,6 +449,10 @@ private:
     // -1 sentinel: not yet probed. 0: probed and failed. >0: duration.
     std::atomic<int> _durationMS{-1};
     std::optional<std::pair<int, int>> _nativeSize;
+    // The file's modification time and size when _readerInfo was read.
+    std::filesystem::file_time_type _readerInfoTime{};
+    std::uintmax_t _readerInfoSize = 0;
+    ReaderInfo _readerInfo;
 };
 
 /**

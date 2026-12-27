@@ -90,12 +90,13 @@ std::string TidyMessage(const std::string& s) {
 
 // The effect an issue is about. The checks name only its model, not the
 // submodel or strand row, and count layers from 1. Empty unless one fits.
-EffectRef EffectOf(ISeqAutomationHost& host, const std::vector<Element*>& rows, const Issue& issue) {
+EffectRef EffectOf(const std::vector<std::pair<std::string, Element*>>& rows, const Issue& issue) {
     EffectRef found;
     if (issue.modelName.empty() || issue.effectName.empty() || issue.startTimeMS < 0 || issue.layerIndex < 1) return found;
-    for (Element* row : rows) {
-        const std::string name = row->GetFullName();
-        if (name != issue.modelName && name.rfind(issue.modelName + "/", 0) != 0) continue;
+    for (const auto& [name, row] : rows) {
+        // The row itself, or one below it: "model/...".
+        const size_t len = issue.modelName.size();
+        if (name.compare(0, len, issue.modelName) != 0 || (name.size() != len && name[len] != '/')) continue;
         if (issue.layerIndex > (int)row->GetEffectLayerCount()) continue;
         EffectLayer* layer = row->GetEffectLayer(issue.layerIndex - 1);
         for (Effect* e : layer->GetEffects()) {
@@ -169,7 +170,9 @@ SeqAutomationResult CmdGetSequenceIssues(ISeqAutomationHost& host, const nlohman
     // Errors first, so a cut-off list keeps what matters.
     std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return SeverityRank(a.issue->type) > SeverityRank(b.issue->type); });
 
-    const std::vector<Element*> rows = AllRows(host, true, false);
+    // With their full names, which each issue is compared with.
+    std::vector<std::pair<std::string, Element*>> rows;
+    for (Element* row : AllRows(host, true, false)) rows.emplace_back(row->GetFullName(), row);
     nlohmann::json issues = nlohmann::json::array();
     for (const auto& [section, issue] : found) {
         if ((long long)issues.size() >= maxIssues) break;
@@ -181,7 +184,7 @@ SeqAutomationResult CmdGetSequenceIssues(ISeqAutomationHost& host, const nlohman
         if (!issue->modelName.empty()) j["model"] = issue->modelName;
         if (!issue->effectName.empty()) j["effect"] = issue->effectName;
         if (issue->startTimeMS >= 0) j["start"] = issue->startTimeMS;
-        if (const EffectRef ref = EffectOf(host, rows, *issue)) {
+        if (const EffectRef ref = EffectOf(rows, *issue)) {
             j["uid"] = UidString(ref.effect->GetUid());
             j["row"] = RowNameOf(ref);
             j["layer"] = ref.layerIndex;

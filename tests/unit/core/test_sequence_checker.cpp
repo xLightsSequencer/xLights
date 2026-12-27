@@ -482,8 +482,9 @@ struct WrittenVideos {
         std::string GetFilename() const override { return file; }
         int GetPixelChannels() const override { return 4; }
     };
+    int opened = 0;
     WrittenVideos() {
-        VideoReader::SetImplFactoryForTests([](const std::string& file, int, int) { return new Reader(file); });
+        VideoReader::SetImplFactoryForTests([this](const std::string& file, int, int) { ++opened; return new Reader(file); });
     }
     ~WrittenVideos() { VideoReader::SetImplFactoryForTests(nullptr); }
 };
@@ -599,6 +600,18 @@ TEST_CASE("Sequence checks list the problems of every video effect, whatever fil
     report = f.Check();
     CHECK(Messages(report, "sequence") == problems);
     CHECK(Messages(report, "os") == std::vector<std::string>{ VideoShow::NotFound(gone), repeated, VideoShow::NotFound(gone) });
+}
+
+TEST_CASE("Sequence checks open a video once for all the effects that use it", "[diagnostics][checksequence]") {
+    VideoShow f;
+    const std::string video = f.dir.Write("video.mp4", "100 40 30");
+    for (int i = 0; i < 3; ++i) f.AddVideo(video);
+    const std::vector<std::string> problems{ VideoShow::Short(0, video, "0:00.100"), VideoShow::Short(1, video, "0:00.100"),
+                                             VideoShow::Short(2, video, "0:00.100"), kVideosNotCached };
+    CHECK(Messages(f.Check(), "sequence") == problems);
+    CHECK(f.videos.opened == 1);
+    CHECK(Messages(f.Check(), "sequence") == problems); // nor for the next check
+    CHECK(f.videos.opened == 1);
 }
 
 TEST_CASE("Sequence checks see that a video changed since the last check", "[diagnostics][checksequence]") {

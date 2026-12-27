@@ -115,6 +115,17 @@ TEST_CASE("ControllerCaps finds vendors after a resources folder without control
     }
 }
 
+TEST_CASE("ControllerCaps searches a resources folder without controllers once", "[controllers]") {
+    CapsFixture f;
+    TempDir empty;
+    ControllerCaps::UnloadControllers();
+    FileUtils::SetResourcesDir(empty.path.string());
+    CHECK(ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") == nullptr);
+    std::filesystem::create_directories(empty.path / "controllers");
+    empty.Write("controllers/acme.xcontroller", kFixture);
+    CHECK(ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") == nullptr); // not searched again
+}
+
 TEST_CASE("ControllerCaps lookup by vendor model and variant", "[controllers]") {
     CapsFixture f;
     auto* c = ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard");

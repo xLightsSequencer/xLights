@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 #include <spdlog/spdlog.h>
@@ -62,11 +63,16 @@ void LogMsg(const std::string& msg) {
     spdlog::debug("CheckSequence: " + msg);
 }
 
-// Helper used only inside SequenceChecker file walks to sort models by start channel.
-bool CompareModelStartChannel(const Model* first, const Model* second) {
-    int firstStart = first->GetNumberFromChannelString(first->ModelStartChannel);
-    int secondStart = second->GetNumberFromChannelString(second->ModelStartChannel);
-    return firstStart < secondStart;
+// Sorts models by start channel. Each start channel is worked out once: it can
+// name another model, which has to be found and walked.
+void SortByStartChannel(std::list<Model*>& models) {
+    std::map<const Model*, int> starts;
+    for (const Model* m : models) {
+        starts[m] = m->GetNumberFromChannelString(m->ModelStartChannel);
+    }
+    models.sort([&starts](const Model* first, const Model* second) {
+        return starts.at(first) < starts.at(second);
+    });
 }
 
 // Two models that follow each other on a pixel port with unused channels in between.
@@ -97,7 +103,7 @@ std::vector<PortGap> FindPortGaps(const ModelManager& models, const OutputManage
     }
     std::vector<PortGap> gaps;
     for (auto& it : modelsByPort) {
-        it.second.sort(CompareModelStartChannel);
+        SortByStartChannel(it.second);
         Model* previous = nullptr;
         for (Model* m : it.second) {
             if (previous != nullptr) {
@@ -720,6 +726,17 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
     }
 
     // Overlapping model channels
+    struct ChannelRange {
+        uint32_t start;
+        uint32_t end;
+    };
+    // Worked out once: finding a model's first and last channel walks its nodes.
+    std::map<const Model*, ChannelRange> ranges;
+    for (const auto& it : _models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            ranges[it.second] = { it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1 };
+        }
+    }
     for (auto it = std::begin(_models); it != std::end(_models); ++it) {
         if (it->second->GetDisplayAs() != DisplayAsType::ModelGroup) {
             if (StartsWith(it->second->GetModelStartChannel(), "@") &&
@@ -730,16 +747,14 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 continue;
             }
 
-            auto m1start = it->second->GetFirstChannel() + 1;
-            auto m1end = it->second->GetLastChannel() + 1;
+            const auto [m1start, m1end] = ranges.at(it->second);
 
             for (auto it2 = std::next(it); it2 != std::end(_models); ++it2) {
-                if (it2->second->GetDisplayAs() != DisplayAsType::ModelGroup &&
-                    it2->second->GetShadowModelFor() != it->first &&
-                    it->second->GetShadowModelFor() != it2->first) {
-                    auto m2start = it2->second->GetFirstChannel() + 1;
-                    auto m2end = it2->second->GetLastChannel() + 1;
-                    if (m2start <= m1end && m2end >= m1start) {
+                if (it2->second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+                    const auto [m2start, m2end] = ranges.at(it2->second);
+                    if (m2start <= m1end && m2end >= m1start &&
+                        it2->second->GetShadowModelFor() != it->first &&
+                        it->second->GetShadowModelFor() != it2->first) {
                         std::string msg = fmt::format("    WARN: Probable model overlap '{}' ({}-{}) and '{}' ({}-{}).",
                                                       it->first, m1start, m1end, it2->first, m2start, m2end);
                         RecordIssue(report, "models",
@@ -908,32 +923,53 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
 
     // Model Groups containing duplicate nodes
     if (!(_callbacks && _callbacks->IsCheckOptionDisabled("DupNodeMG"))) {
+        // The channel of every node of a model, in node order. Kept between
+        // groups, as a model is often in many of them and getting its nodes
+        // copies them all.
+        std::unordered_map<const Model*, std::vector<uint32_t>> nodeChannels;
+        // Who used a channel first, in the last group that has it.
+        struct FirstUse {
+            const ModelGroup* group = nullptr;
+            const Model* model = nullptr;
+        };
+        std::unordered_map<uint32_t, FirstUse> usedch;
         for (const auto& it : _models) {
             ModelGroup* mg = dynamic_cast<ModelGroup*>(it.second);
             if (mg != nullptr) {
-                std::map<long, Model*> usedch;
-                std::map<std::string, bool> warned;
+                std::set<std::string> warned;
                 for (const auto& m : mg->Models()) {
-                    std::vector<NodeBaseClassPtr> nodes;
-                    int bufwi;
-                    int bufhi;
-                    m->InitRenderBufferNodes("Default", "2D", "None", nodes, bufwi, bufhi, 0);
-                    for (const auto& n : nodes) {
-                        auto e = usedch.find(n->ActChan);
-                        if (e != end(usedch)) {
-                            if (m->GetFullName() != e->second->GetFullName()) {
-                                std::string warn = mg->Name() + m->Name() + e->second->Name();
-                                if (warned.find(warn) == end(warned)) {
-                                    warned[warn] = true;
-                                    std::string msg = fmt::format("    WARN: Model group '{}' contains model '{}' and model '{}' which contain at least one overlapping node (ch {}). This may not render as expected.",
-                                                                  mg->Name(), m->GetFullName(), e->second->GetFullName(), n->ActChan);
-                                    RecordIssue(report, "models",
-                                                CheckSequenceReport::ReportIssue::ForModel(
-                                                    CheckSequenceReport::ReportIssue::WARNING, msg, "groupoverlap", mg->Name()));
-                                }
-                            }
-                        } else {
-                            usedch[n->ActChan] = m;
+                    auto [channels, added] = nodeChannels.try_emplace(m);
+                    if (added) {
+                        std::vector<NodeBaseClassPtr> nodes;
+                        int bufwi;
+                        int bufhi;
+                        m->InitRenderBufferNodes("Default", "2D", "None", nodes, bufwi, bufhi, 0);
+                        channels->second.reserve(nodes.size());
+                        for (const auto& n : nodes) {
+                            channels->second.push_back(n->ActChan);
+                        }
+                    }
+                    // Models already compared with m, which need no second look
+                    // at their next shared node.
+                    std::set<const Model*> compared{ m };
+                    const Model* lastCompared = m;
+                    for (uint32_t ch : channels->second) {
+                        FirstUse& use = usedch[ch];
+                        if (use.group != mg) {
+                            use = { mg, m };
+                        }
+                        const Model* other = use.model;
+                        if (other == lastCompared) {
+                            continue;
+                        }
+                        lastCompared = other;
+                        if (compared.insert(other).second && m->GetFullName() != other->GetFullName() &&
+                            warned.insert(mg->Name() + m->Name() + other->Name()).second) {
+                            std::string msg = fmt::format("    WARN: Model group '{}' contains model '{}' and model '{}' which contain at least one overlapping node (ch {}). This may not render as expected.",
+                                                          mg->Name(), m->GetFullName(), other->GetFullName(), ch);
+                            RecordIssue(report, "models",
+                                        CheckSequenceReport::ReportIssue::ForModel(
+                                            CheckSequenceReport::ReportIssue::WARNING, msg, "groupoverlap", mg->Name()));
                         }
                     }
                 }
@@ -1107,7 +1143,9 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                         "checkdisabled"));
     }
 
-    // Missing matrix face images
+    // Missing matrix face images. Models often share the same images, and the
+    // disk may be a slow network drive.
+    std::map<std::string, bool> imageExists;
     for (const auto& it : _models) {
         auto facefiles = it.second->GetFaceFiles(std::list<std::string>(), true, true);
         for (const auto& fit : facefiles) {
@@ -1120,7 +1158,11 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                                 CheckSequenceReport::ReportIssue::CRITICAL, msg, "faces", it.first));
                 continue;
             }
-            if (!FileExists(ff[1])) {
+            auto [exists, added] = imageExists.try_emplace(ff[1]);
+            if (added) {
+                exists->second = FileExists(ff[1]);
+            }
+            if (!exists->second) {
                 std::string msg = fmt::format("    ERR: Model '{}' face '{}' image missing {}.",
                                               it.second->GetFullName(), ff[0], ff[1]);
                 RecordIssue(report, "models",
@@ -1138,7 +1180,7 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 modelssorted.push_back(it.second);
             }
         }
-        modelssorted.sort(CompareModelStartChannel);
+        SortByStartChannel(modelssorted);
 
         int32_t last = 0;
         Model* lastm = nullptr;
@@ -2063,6 +2105,8 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
             showdir = sd3;
     }
 
+    // Effects often share a file, and the show folder may be a slow network drive.
+    std::map<std::string, bool> fileExists;
     for (const auto& it : allfiles) {
         // Test the reference as stored, before resolving: media embedded in the
         // .xsq is keyed under that stored path and has no file to find, so
@@ -2076,7 +2120,11 @@ int SequenceChecker::RunFileReferenceChecks(CheckSequenceReport& report) {
             continue;
         }
         if (StartsWith(ff, _showFolder)) {
-            if (FileExists(ff)) {
+            auto [exists, added] = fileExists.try_emplace(ff);
+            if (added) {
+                exists->second = FileExists(ff);
+            }
+            if (exists->second) {
                 std::string rel = ff.substr(_showFolder.size());
                 auto folders = SplitByAny(rel, "\\/");
                 for (const auto& it2 : folders) {
