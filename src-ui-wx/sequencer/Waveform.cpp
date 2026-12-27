@@ -53,6 +53,8 @@
 #include <thread>
 #endif
 
+#include <algorithm>
+
 #include <log.h>
 
 wxDEFINE_EVENT(EVT_WAVE_FORM_MOVED, wxCommandEvent);
@@ -596,15 +598,10 @@ void Waveform::OnGridPopup(wxCommandEvent& event)
 
     wxSetCursor(wxCURSOR_WAIT);
 
-    mCurrentWaveView = FindWaveView();
     if (_media) {
         _media->SwitchTo(_type, _lowNote, _highNote);
     }
-    if (mCurrentWaveView == NO_WAVE_VIEW_SELECTED) {
-        float samplesPerLine = GetSamplesPerLineFromZoomLevel();
-        views.emplace_back(mZoomLevel, samplesPerLine, _media, _type, _lowNote, _highNote);
-        mCurrentWaveView = views.size() - 1;
-    }
+    SelectWaveView();
 
     wxSetCursor(wxCURSOR_ARROW);
 
@@ -624,6 +621,13 @@ void Waveform::ClearEffectDragOverride()
     mEffectDragOverrideStartMS = -1;
     mEffectDragOverrideEndMS = -1;
     Refresh(false);
+}
+
+bool Waveform::IsSelectedEffectDrawn() const
+{
+    const Effect* effect = xLightsApp::GetFrame()->GetMainSequencer()->GetSelectedEffect();
+    return mDrawnEffectStartMS == (effect != nullptr ? effect->GetStartTimeMS() : -1) &&
+           mDrawnEffectEndMS == (effect != nullptr ? effect->GetEndTimeMS() : -1);
 }
 
 void Waveform::SetSelectedInterval(int startMS, int endMS)
@@ -1275,13 +1279,11 @@ int Waveform::OpenfileMedia(AudioManager* media, wxString& error)
     views.clear();
     mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
     ResetAnalysisState();
+    Refresh(false);
     if (_media != nullptr) {
         // -1/-1 so the cached RAW entry (stored with notes 0/0) matches; SwitchTo's 0/127 defaults miss it
         _media->SwitchTo(_type, _lowNote, _highNote);
-        if (mTimeline) mLastEffectiveTick = mTimeline->TimePerMajorTickInMS();
-        float samplesPerLine = GetSamplesPerLineFromZoomLevel();
-        views.emplace_back(mZoomLevel, samplesPerLine, media, _type, _lowNote, _highNote);
-        mCurrentWaveView = 0;
+        SelectWaveView();
         return media->LengthMS();
     } else {
         mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
@@ -1450,7 +1452,8 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
         }
 
         int max = std::min(mWindowWidth, wv.MinMaxs.size());
-        if (mStartPixelOffset != wv.lastRenderStart || max != wv.lastRenderSize || _doubleHeight != wv._doubleHeight) {
+        if (mStartPixelOffset != wv.lastRenderStart || max != wv.lastRenderSize ||
+            (int)mWindowHeight != wv.lastRenderHeight || _doubleHeight != wv._doubleHeight) {
             float pixelOffset = translateOffset(mStartPixelOffset);
 
             if (wv.background.get() == nullptr) {
@@ -1499,6 +1502,7 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
             wv._doubleHeight = _doubleHeight;
             wv.lastRenderSize = max;
             wv.lastRenderStart = mStartPixelOffset;
+            wv.lastRenderHeight = mWindowHeight;
             wv.background->FlushRange(0, wv.background->getCount());
             wv.outline->FlushRange(0, wv.outline->getCount());
             wv.rmsFill->FlushRange(0, wv.rmsFill->getCount());
@@ -1688,6 +1692,8 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
         vac->AddVertex(end, (mWindowHeight - 1) / 8, 0, color);
     } else if (xLightsApp::GetFrame() != nullptr) {
         Effect* selectedEffect = xLightsApp::GetFrame()->GetMainSequencer()->GetSelectedEffect();
+        mDrawnEffectStartMS = selectedEffect != nullptr ? selectedEffect->GetStartTimeMS() : -1;
+        mDrawnEffectEndMS = selectedEffect != nullptr ? selectedEffect->GetEndTimeMS() : -1;
         if (selectedEffect != nullptr) {
             color = ColorManager::instance()->GetColor(ColorManager::COLOR_WAVEFORM_SELECTEDEFFECT);
             int start = translateOffset(mTimeline->GetPositionFromTimeMS(selectedEffect->GetStartTimeMS()));
@@ -1707,17 +1713,29 @@ void Waveform::DrawWaveView(xlGraphicsContext* ctx, const WaveView& wv)
     mWindowResized = false;
 }
 
-// The view already built for the current zoom level and filter, or NO_WAVE_VIEW_SELECTED.
-int Waveform::FindWaveView() const
+// Makes the view for the current scale and filter current, building it if it is not kept from before.
+// The views are in order of last use, so the current one is always the last.
+void Waveform::SelectWaveView()
 {
-    for (size_t i = 0; i < views.size(); i++) {
-        const WaveView& view = views[i];
-        if (view.GetZoomLevel() == mZoomLevel && view.GetType() == _type &&
-            (_type != AUDIOSAMPLETYPE::CUSTOM || (view.GetLowNote() == _lowNote && view.GetHighNote() == _highNote))) {
-            return (int)i;
+    const float samplesPerLine = GetSamplesPerLineFromZoomLevel();
+    auto it = std::find_if(views.begin(), views.end(), [&](const WaveView& view) {
+        return view.GetSamplesPerPixel() == samplesPerLine && view.GetType() == _type &&
+               (_type != AUDIOSAMPLETYPE::CUSTOM || (view.GetLowNote() == _lowNote && view.GetHighNote() == _highNote));
+    });
+    if (it != views.end()) {
+        std::rotate(it, it + 1, views.end());
+    } else {
+        views.emplace_back(samplesPerLine, _media, _type, _lowNote, _highNote);
+        size_t columns = 0;
+        for (const auto& view : views) {
+            columns += view.MinMaxs.size();
+        }
+        while (views.size() > 1 && (views.size() > MAX_WAVE_VIEWS || columns > MAX_WAVE_VIEW_COLUMNS)) {
+            columns -= views.front().MinMaxs.size();
+            views.erase(views.begin());
         }
     }
-    return NO_WAVE_VIEW_SELECTED;
+    mCurrentWaveView = (int)views.size() - 1;
 }
 
 void Waveform::SetZoomLevel(int level)
@@ -1726,18 +1744,7 @@ void Waveform::SetZoomLevel(int level)
 
     if (!mIsInitialized) return;
 
-    int effectiveTick = mTimeline ? mTimeline->TimePerMajorTickInMS() : 0;
-    if (effectiveTick > 0 && effectiveTick != mLastEffectiveTick) {
-        views.clear();
-        mLastEffectiveTick = effectiveTick;
-    }
-
-    mCurrentWaveView = FindWaveView();
-    if (mCurrentWaveView == NO_WAVE_VIEW_SELECTED) {
-        float samplesPerLine = GetSamplesPerLineFromZoomLevel();
-        views.emplace_back(mZoomLevel, samplesPerLine, _media, _type, _lowNote, _highNote);
-        mCurrentWaveView = views.size() - 1;
-    }
+    SelectWaveView();
 }
 
 int Waveform::GetZoomLevel() const
@@ -1807,12 +1814,6 @@ void Waveform::SetWaveFormSize(int h)
 
     // All of our existing views are invalid ... so erase them
     views.clear();
-
-    if (_media != nullptr) {
-        float samplesPerLine = GetSamplesPerLineFromZoomLevel();
-        views.emplace_back(0, samplesPerLine, _media, _type, _lowNote, _highNote);
-    }
-
     mCurrentWaveView = NO_WAVE_VIEW_SELECTED;
     SetZoomLevel(mZoomLevel);
 
@@ -1831,6 +1832,7 @@ void Waveform::WaveView::SetMinMaxSampleSet(float SamplesPerPixel, AudioManager*
 		float maximum=-1;
 		long trackSize = media->GetTrackSize();
 		int totalMinMaxs = (int)((float)trackSize/SamplesPerPixel)+1;
+		MinMaxs.reserve(std::max(0, totalMinMaxs));
 
 		for (int i = 0; i < totalMinMaxs; i++) {
 			// Use float calculation to minimize compounded rounding of position
