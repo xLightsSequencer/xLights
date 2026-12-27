@@ -773,6 +773,11 @@ Approval
     that change the sequence answer 503; retry shortly. If an edit fails and undoing its partial
     change also fails, the reply is a 500 saying the sequence may be partly changed.
 
+    While a dialog is open in xLights, the commands of this section that change the sequence or the
+    layout answer 503 ("A dialog is open in xLights; ..."), and so do changeShowFolder,
+    setModelProperty, deleteAllAliases, cleanupFileLocations and addEthernetController. Retry once
+    it is closed.
+
     CORS: replies are readable by a web page only once it is allowed (getVersion, requestEditSession
     and getEditSession always are, so a page can ask). With approval set to Never every reply carries
     access-control-allow-origin: *. OPTIONS preflights are answered and never run as a command.

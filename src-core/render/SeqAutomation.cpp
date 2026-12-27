@@ -785,6 +785,22 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name) {
     return nullptr;
 }
 
+bool AutomationNeedsDialogsClosed(const std::string& cmd, AutomationCaller::Kind caller) {
+    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
+        // A script run inside xLights: the handlers check for an open editor (LayoutBusyReason).
+        return (found->edits || found->layout) && caller != AutomationCaller::Kind::InProcess;
+    }
+    // Old-style commands that load another show or change models, whoever sends them.
+    static const std::set<std::string> layoutCommands = {
+        "changeShowFolder",
+        "setModelProperty",
+        "deleteAllAliases",
+        "cleanupFileLocations",
+        "addEthernetController",
+    };
+    return layoutCommands.count(cmd) != 0;
+}
+
 namespace {
 // Watches what an edit for a row-limited session writes. The executor's edit
 // methods aren't gated, so instead the commands are checked as they are

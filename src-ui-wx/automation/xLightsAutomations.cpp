@@ -435,10 +435,10 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
-    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
-            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
-        }
+    if (ModalDialogs().Depth() > 0 && AutomationNeedsDialogsClosed(cmd, caller.kind)) {
+        return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+    }
+    if (FindSeqAutomationCommand(cmd) != nullptr) {
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
         FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));

@@ -393,6 +393,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
+    -bug (ryanbuzzanca)          Automation: changing the show folder while a model window, such as Faces, States or SubModels,
+                                 was open could crash xLights. The older commands that change the show or its layout now answer
+                                 503 while a dialog is open, as the newer ones already did
 
 2026.24  December 24, 2026
 
