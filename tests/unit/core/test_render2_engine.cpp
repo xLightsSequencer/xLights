@@ -1828,7 +1828,9 @@ TEST_CASE("The output map writes what the node path writes for model groups", "[
 
 namespace {
 
-// A layer's pixels and every node's colour and channel state.
+// A layer's pixels and every node's colour and channel state. A load leaves
+// plain RGB nodes as they are (see test_render_setcolors.cpp), so theirs only
+// show that nothing else wrote them.
 struct LayerState {
     std::vector<uint32_t> pixels;
     std::vector<uint32_t> nodeColors;

@@ -460,6 +460,57 @@ TEST_CASE("Model blending writes the output a node-by-node load gives", "[render
     }
 }
 
+TEST_CASE("SetColors loads only the pixels of plain nodes", "[render2][setcolors]") {
+    // Writing the nodes too costs a pass over all of them for nobody.
+    Show show(MixedShow());
+    REQUIRE(show.result.rendered);
+    Model* m = show.ctx->GetModel("Rotated");
+    REQUIRE(m != nullptr);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    PixelBufferClass got(show.ctx.get());
+    PixelBufferClass want(show.ctx.get());
+    PixelBufferClass seeded(show.ctx.get());
+    for (PixelBufferClass* pb : { &got, &want, &seeded }) {
+        pb->InitBuffer(*m, 1, show.ctx->_seqData.FrameTime());
+        Seed(*pb, 1);
+    }
+    const std::vector<uint8_t> data = Frame(total, 1);
+    got.SetColors(1, data.data(), total);
+    ReferenceSetColors(want, 1, data.data(), total);
+    CheckSame(got, want, 1);
+    const auto& nodes = got.BufferForLayer(1, -1).GetNodes();
+    const auto& before = seeded.BufferForLayer(1, -1).GetNodes();
+    REQUIRE(nodes.size() == before.size());
+    size_t written = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        REQUIRE(IsPlain(*nodes[i]));
+        xlColor a, b;
+        nodes[i]->GetColor(a);
+        before[i]->GetColor(b);
+        written += SamePixel(a, b) ? 0 : 1;
+    }
+    CHECK(written == 0);
+}
+
+TEST_CASE("A zero load without the plain nodes does not stand in for one with them", "[render2][setcolors][zeroload]") {
+    Show show(MixedShow());
+    REQUIRE(show.result.rendered);
+    Model* m = show.ctx->GetModel("Mix");
+    REQUIRE(m != nullptr);
+    const unsigned total = show.ctx->_seqData.NumChannels();
+    const std::vector<uint8_t> zero(total, 0);
+    PixelBufferClass pb(show.ctx.get());
+    pb.InitBuffer(*m, 2, show.ctx->_seqData.FrameTime());
+    Seed(pb, 2);
+    CHECK_FALSE(pb.SetColors(2, zero.data(), total));
+    CHECK(pb.SetColors(2, zero.data(), total)); // skipped
+    SettingsMap raw;
+    raw["CHOICE_BufferStyle"] = Model::SFX_CHANNELS_BUFFER_STYLE;
+    pb.SetLayerSettings(1, raw, true);
+    CHECK_FALSE(pb.SetColors(2, zero.data(), total));
+    CHECK(pb.SetColors(2, zero.data(), total));
+}
+
 TEST_CASE("SetColors follows a layer rebuilt with the same size", "[render2][setcolors]") {
     // Flipping a Single Line layer moves every node to another pixel without
     // changing the node count or the buffer size, so only the rebuild itself

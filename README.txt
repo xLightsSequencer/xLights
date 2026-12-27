@@ -518,7 +518,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
-    -enh (ryanbuzzanca)          Rows with Canvas layers render a little faster on Windows with GPU rendering on
+    -enh (ryanbuzzanca)          Rows with Canvas layers and rows with model blending render a little faster
 
 2026.24  December 24, 2026
 

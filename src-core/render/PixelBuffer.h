@@ -351,8 +351,9 @@ private:
         //             the render loop after it clears a layer that then gets no
         //             effect; lets an idle layer skip its per-frame clear.
         //  ZeroLoad - the last SetColors read all-zero channel data over
-        //             zeroLoadRanges, and the pixels and nodes still hold what
-        //             it left; lets SetColors skip reloading the same zeros.
+        //             zeroLoadRanges, and the pixels and the nodes it wrote still
+        //             hold what it left; lets SetColors skip reloading the
+        //             same zeros.
         // Only the render loop sets Clear and only SetColors sets ZeroLoad.
         // Every PixelBufferClass method that writes the layer's pixels calls
         // markWritten(); one that writes only its nodes calls
@@ -381,6 +382,8 @@ private:
         // sets ZeroLoad, never carried over from an older node set.
         std::vector<std::pair<uint32_t, uint32_t>> zeroLoadRanges;
         unsigned int zeroLoadNumChannels = 0;
+        // Whether that load wrote the plain RGB nodes too, not only their pixels.
+        bool zeroLoadPlainNodes = false;
         // On a buffer with dimming curves: each distinct (model, colour the
         // zero channels gave) of that load and what the model's curve turned it
         // into. A skip re-runs the curves on these colours and needs the same
@@ -539,6 +542,7 @@ private:
     void InvalidateOutputMap();
     void ApplyNodeDimmingCurve(NodeBaseClass& n) const;
     static void BuildInputMap(RenderBuffer& rb);
+    bool BlendMayReadPlainNodes(int layer) const;
     void WriteDrivenNodes(unsigned char* fdata, const std::vector<bool>& restrictRange, unsigned int numChannels);
     void WriteDeferredColors(unsigned char* fdata, const ChannelRestriction& restriction, unsigned int numChannels);
 

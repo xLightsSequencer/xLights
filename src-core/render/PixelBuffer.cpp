@@ -3807,10 +3807,27 @@ void PixelBufferClass::BuildInputMap(RenderBuffer& rb) {
     rb.inputMapPixels = pixCnt;
 }
 
+// Whether the blend after a load of this layer may read the loaded colour of a
+// plain RGB node. It only reads those of channel nodes (ToChannelValues), and
+// it picks them by the other layers: a layer of raw channel values makes a
+// channel of any node, and so could a layer 0 whose nodes are in another order.
+bool PixelBufferClass::BlendMayReadPlainNodes(int layer) const {
+    if (layers[0]->buffer.channelNodeIndices != layers[layer]->buffer.channelNodeIndices) {
+        return true;
+    }
+    for (const LayerInfo* l : layers) {
+        if (l->bufferType == Model::SFX_CHANNELS_BUFFER_STYLE) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Serial for the same reason as GetColors above.
 //
 // A load is a pure overwrite: each node in the frame takes its channel bytes
-// and writes the colour they give to its own pixels, in node order. Loading
+// and writes the colour they give to its own pixels, in node order (a run of
+// plain nodes writes only the pixels, see RenderBuffer::Nodes). Loading
 // the same bytes into a layer that still holds the previous load (nothing has
 // written it since; see LayerInfo::Content) writes identical values, so when
 // the last load and this one both read all zeros (or the caller says this one
@@ -3824,7 +3841,9 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
     channelDataLayer = layer;
     BuildLayer(layer);
     LayerInfo* inf = layers[layer];
+    const bool plainNodesRead = BlendMayReadPlainNodes(layer);
     if (inf->content == LayerInfo::Content::ZeroLoad && inf->zeroLoadNumChannels == numChannels &&
+        (inf->zeroLoadPlainNodes || !plainNodesRead) &&
         (inputIsZero || ChannelRangesAllZero(fdata, inf->zeroLoadRanges)) && ZeroLoadCurvesUnchanged(inf->zeroLoadCurves)) {
         setColorsZeroSkips.fetch_add(1, std::memory_order_relaxed);
         return true;
@@ -3951,8 +3970,6 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
                     continue;
                 }
                 if ((size_t)r.chan + 3 * (size_t)r.count <= numChannels) {
-                    // The nodes still get the colour the node path leaves in
-                    // them; only the pixel gets it through the model's curve.
                     const unsigned char* s = fdata + r.chan;
                     xlColor* p = px + r.pixel;
                     const NodeBaseClassPtr* np = nodes.data() + r.node;
@@ -3970,26 +3987,25 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
                         for (uint32_t k = 0; k < r.count; ++k, s += 3) {
                             const xlColor c(s[o0], s[o1], s[o2]);
                             p[k] = xlColor(lr[c.red], lg[c.green], lb[c.blue]);
-                            if (np[k] != nullptr) {
-                                np[k]->NodeBaseClass::SetColor(c);
-                            }
                         }
                     } else if (curve != nullptr) {
                         for (uint32_t k = 0; k < r.count; ++k, s += 3) {
-                            const xlColor c(s[o0], s[o1], s[o2]);
-                            xlColor color = c;
+                            xlColor color(s[o0], s[o1], s[o2]);
                             curve->reverse(color);
                             p[k] = color;
-                            if (np[k] != nullptr) {
-                                np[k]->NodeBaseClass::SetColor(c);
-                            }
                         }
                     } else {
                         for (uint32_t k = 0; k < r.count; ++k, s += 3) {
-                            const xlColor c(s[o0], s[o1], s[o2]);
-                            p[k] = c;
+                            p[k] = xlColor(s[o0], s[o1], s[o2]);
+                        }
+                    }
+                    if (plainNodesRead) {
+                        // As the node path does: the node gets the colour of
+                        // its channels, only the pixel gets it through the curve.
+                        s = fdata + r.chan;
+                        for (uint32_t k = 0; k < r.count; ++k, s += 3) {
                             if (np[k] != nullptr) {
-                                np[k]->NodeBaseClass::SetColor(c);
+                                np[k]->NodeBaseClass::SetColor(xlColor(s[o0], s[o1], s[o2]));
                             }
                         }
                     }
@@ -4041,6 +4057,7 @@ bool PixelBufferClass::SetColors(int layer, const unsigned char* fdata, unsigned
         SortAndMergeRanges(ranges);
     }
     inf->zeroLoadNumChannels = numChannels;
+    inf->zeroLoadPlainNodes = plainNodesRead || !mapped;
     inf->content = LayerInfo::Content::ZeroLoad;
     return false;
 }
