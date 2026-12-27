@@ -427,7 +427,7 @@ cmake --build build-tests && ctest --test-dir build-tests --output-on-failure
 `xlights_core` (`tests/unit/XLightsCoreLib.cmake`) from the same source list the root
 build uses (`cmake/XLightsCoreSources.cmake` — edit that file, not a copy, when a core
 `.cpp` is added or excluded). It needs the distro dev packages listed in
-`XLightsCoreLib.cmake` and **ISPC 1.31** (`Makefile` pins `ISPC_VERSION`; the distro
+`XLightsCoreLib.cmake` and **ISPC 1.32** (`Makefile` pins `ISPC_VERSION`; the distro
 `ispc` is too old — pass `-DCMAKE_ISPC_COMPILER=<path>`). Without the option, a lean
 build of a few leaf files (`core_sources.cmake`) needs no third-party libraries but
 skips `core/` tests; `-G Xcode`/Visual Studio generators work too.
@@ -574,11 +574,15 @@ Generate the committed header with the same flags the build's header step uses:
 then `sed -i '' '/.ispc.h/d' Foo.ispc.h`.
 
 **x86 multi-target must be ONE comma-separated `--target=` list**
-(`--target=avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8`). ispc silently keeps only
-the last of repeated `--target=` flags, which builds SSE2 only with no dispatch. The
-comma form writes a dispatcher object plus `_avx2`/`_avx`/`_sse4`/`_sse2` objects, and
-all five must be linked: the vcxproj lists them in the block's `<Outputs>`, while
-`ispc_compile` and `ispc.mak` merge them into the one declared object with `ld -r`.
+(`--target=avx512icl-x8,avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8`). ispc silently
+keeps only the last of repeated `--target=` flags, which builds SSE2 only with no
+dispatch. The comma form writes a dispatcher object plus
+`_avx512icl`/`_avx2`/`_avx`/`_sse4`/`_sse2` objects, and all six must be linked: the
+vcxproj lists them in the block's `<Outputs>`, while `ispc_compile` and `ispc.mak` merge
+them into the one declared object with `ld -r`. The list is in four places: `IspcTargets`
+in the vcxproj, `ispc.mak`, `CMakeLists.txt` and `tests/unit/XLightsCoreLib.cmake`. macOS
+has no AVX-512 target: ispc's dispatcher does not check the OS for it there. ispc 1.31
+builds wrong AVX-512 code, so use the version `Makefile` pins.
 
 ### Metal kernels (`src-core/effects/metal/*.metal` + `Metal*Effect.mm`) — Apple only
 

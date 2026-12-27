@@ -58,7 +58,8 @@ Here are the steps to compile xLights for Windows using the Visual Studio compil
   d) Download, install and setup ISPC
   
     ISPC is a compiler for a variant of the C programming language, with extensions for "single program, multiple data" (SPMD) programming. 
-    It is used in xLights for the generation of AVX1, AVX2, SEE2 and SSE4 optimized code.
+    It is used in xLights for the generation of AVX-512, AVX2, AVX1, SSE4 and SSE2 optimized code.
+    Use 1.32.0 or newer: 1.31 builds wrong AVX-512 code.
 
     1) Download ISPC from
         https://github.com/ispc/ispc/releases/download/v1.32.0/ispc-v1.32.0-windows.zip
