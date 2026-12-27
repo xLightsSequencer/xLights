@@ -300,14 +300,15 @@ struct LayoutItemEdit {
     std::string checkModel; // the model that must still build afterwards, "" for none
     std::function<SeqAutomationResult(pugi::xml_node root)> edit;
 };
-// Runs a command that sets one thing from its arguments, or several from the
-// array `key`, whose items take the same arguments ('model' may be given once,
-// beside the array). All of them are one undo step, or none is made. The
-// reply for several has the replies of the items under `key`.
 // Refuses arguments beside the array `key` that belong in its items, where
-// they would do nothing; code 0 when there are none.
-SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key);
-SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel,
+// they would do nothing; code 0 when there are none. `modelBeside`: 'model' may
+// be given once for all items.
+SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key, bool modelBeside);
+// Runs a command that sets one thing from its arguments, or several from the
+// array `key`, whose items take the same arguments. All of them are one undo
+// step, or none is made. The reply for several has the replies of the items
+// under `key`.
+SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel, bool modelBeside,
                                    const std::function<SeqAutomationResult(const nlohmann::json& item, LayoutItemEdit& out)>& prepare);
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else

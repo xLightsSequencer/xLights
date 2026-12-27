@@ -743,6 +743,11 @@ TEST_CASE("Render: status doesn't say all is rendered after a layout edit", "[au
     CHECK(status.body["idle"] == true);
     CHECK(status.body["layoutChanged"] == true);
     CHECK(status.body["msg"] != "Everything is rendered.");
+
+    f.host.lastRenderIncomplete = true;
+    status = f.Run("getRenderStatus");
+    CHECK(status.body["incomplete"] == true);
+    CHECK(status.body["layoutChanged"] == true);
 }
 
 TEST_CASE("Render: pictures and pixels don't say rendered after a layout edit", "[automation][render][layout]") {
@@ -812,6 +817,16 @@ TEST_CASE("Render: a face used through a group counts", "[automation][render][la
     f.InitData();
     f.AddModelRow("All");
     f.Seed("All", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=F");
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    CHECK(f.ctx.GetSeqData().LayoutIsNewer());
+}
+
+TEST_CASE("Render: a face shown by a Duplicate counts", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    // Line's Faces effect drawn on Grid, with Grid's faces.
+    f.Seed("Line", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=F");
+    f.Seed("Grid", 0, "Duplicate", 0, 1000, "E_CHOICE_Duplicate_Model=Line,E_SPINCTRL_Duplicate_Layer=1");
     REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
     CHECK(f.ctx.GetSeqData().LayoutIsNewer());
 }

@@ -765,6 +765,7 @@ TEST_CASE("setGroup and addModel refuse fields beside their array and a name giv
     const json line = { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } };
     refused("setGroup", { { "name", "All" }, { "addMembers", json::array({ "Line" }) }, { "groups", json::array({ line }) } }, "'addMembers'");
     refused("setGroup", { { "create", true }, { "groups", json::array({ line }) } }, "'create'");
+    refused("setGroup", { { "model", "Line" }, { "groups", json::array({ line }) } }, "'model'");
     refused("setGroup", { { "groups", json::array({ line, { { "name", "All" }, { "addMembers", json::array({ "Line" }) } } }) } }, "twice");
     refused("addModel", { { "type", "Arches" }, { "models", json::array({ { { "type", "Star" } } }) } }, "'type'");
     CHECK(f.host.layoutUndo.empty());

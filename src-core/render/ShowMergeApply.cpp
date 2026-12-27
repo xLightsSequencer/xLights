@@ -130,7 +130,7 @@ void RenameSubModelRows(xLightsShowContext& ctx, const std::string& model, const
 // Whether the open sequence has effects that can show a face or state of
 // `model`: on its rows, or on a group's, which use its first member's. The
 // definition's name doesn't decide it: an effect whose own is missing shows
-// another one.
+// another one. A Duplicate can draw another row's effect with the model's own.
 bool ShowsFacesOrStates(xLightsShowContext& ctx, const std::string& model) {
     bool shows = false;
     ctx.GetSequenceElements().ForEachModelEffectLayer([&](EffectLayer* layer, const std::string& row) {
@@ -141,7 +141,7 @@ bool ShowsFacesOrStates(xLightsShowContext& ctx, const std::string& model) {
         }
         for (int i = 0; !shows && i < layer->GetEffectCount(); ++i) {
             const std::string& effect = layer->GetEffect(i)->GetEffectName();
-            shows = effect == "Faces" || effect == "CoroFaces" || effect == "State";
+            shows = effect == "Faces" || effect == "CoroFaces" || effect == "State" || effect == "Duplicate";
         }
     });
     return shows;

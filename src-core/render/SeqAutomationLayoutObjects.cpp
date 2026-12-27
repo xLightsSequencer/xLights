@@ -220,7 +220,7 @@ SeqAutomationResult CmdAddViewObject(ISeqAutomationHost& host, const nlohmann::j
     std::string prefix;
     if (args.contains("objects")) {
         if (!args["objects"].is_array() || args["objects"].empty()) return BadArgs("'objects' must be a non-empty array of {type, ...}.");
-        if (auto bad = CheckBesideArray(args, "objects"); bad.code != 0) return bad;
+        if (auto bad = CheckBesideArray(args, "objects", false); bad.code != 0) return bad;
         for (const auto& o : args["objects"]) items.push_back(o);
     } else {
         items.push_back(args);

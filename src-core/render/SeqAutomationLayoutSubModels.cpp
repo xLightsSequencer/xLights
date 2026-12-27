@@ -465,7 +465,7 @@ SeqAutomationResult PrepareSubModel(ISeqAutomationHost& host, const nlohmann::js
 }
 
 SeqAutomationResult CmdSetSubModel(ISeqAutomationHost& host, const nlohmann::json& args) {
-    return RunLayoutItems(host, args, "subModels", "Set submodels", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareSubModel(host, item, out); });
+    return RunLayoutItems(host, args, "subModels", "Set submodels", true, [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareSubModel(host, item, out); });
 }
 
 SeqAutomationResult CmdRenameSubModel(ISeqAutomationHost& host, const nlohmann::json& args) {
@@ -781,7 +781,7 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
 }
 
 SeqAutomationResult CmdSetFace(ISeqAutomationHost& host, const nlohmann::json& args) {
-    return RunLayoutItems(host, args, "faces", "Set faces", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareFace(host, item, out); });
+    return RunLayoutItems(host, args, "faces", "Set faces", true, [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareFace(host, item, out); });
 }
 
 // ---- states ------------------------------------------------------------------
@@ -957,7 +957,7 @@ SeqAutomationResult PrepareState(ISeqAutomationHost& host, const nlohmann::json&
 }
 
 SeqAutomationResult CmdSetState(ISeqAutomationHost& host, const nlohmann::json& args) {
-    return RunLayoutItems(host, args, "definitions", "Set states", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareState(host, item, out); });
+    return RunLayoutItems(host, args, "definitions", "Set states", true, [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareState(host, item, out); });
 }
 
 // ---- deleting and renaming faces and states ------------------------------------

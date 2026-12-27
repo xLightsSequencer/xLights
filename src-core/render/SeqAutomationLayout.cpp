@@ -366,21 +366,21 @@ SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& lab
     return r;
 }
 
-SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key) {
-    static const std::set<std::string> forAll = { "model", "label", "session", "cmd" };
+SeqAutomationResult CheckBesideArray(const nlohmann::json& args, const char* key, bool modelBeside) {
+    static const std::set<std::string> forAll = { "label", "session", "cmd" };
     for (auto& [k, v] : args.items()) {
-        if (k == key || v.is_null() || forAll.count(k) > 0) continue;
+        if (k == key || v.is_null() || forAll.count(k) > 0 || (modelBeside && k == "model")) continue;
         return BadArgs("'" + k + "' does nothing beside '" + key + "': give it in each item, or leave '" + key + "' out. Nothing was changed.");
     }
     return SeqAutomationResult{ 0, {} };
 }
 
-SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel,
+SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel, bool modelBeside,
                                    const std::function<SeqAutomationResult(const nlohmann::json& item, LayoutItemEdit& out)>& prepare) {
     const bool many = args.contains(key) && !args[key].is_null();
     if (many && (!args[key].is_array() || args[key].empty())) return BadArgs(std::string("'") + key + "' must be a non-empty array of objects.");
     if (many) {
-        if (auto bad = CheckBesideArray(args, key); bad.code != 0) return bad;
+        if (auto bad = CheckBesideArray(args, key, modelBeside); bad.code != 0) return bad;
     }
     const size_t count = many ? args[key].size() : 1;
     auto failed = [&](SeqAutomationResult r, size_t i) {

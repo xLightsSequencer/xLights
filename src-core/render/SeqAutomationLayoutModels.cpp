@@ -486,7 +486,7 @@ SeqAutomationResult CmdAddModel(ISeqAutomationHost& host, const nlohmann::json& 
     const bool many = args.contains("models");
     if (many) {
         if (!args["models"].is_array() || args["models"].empty()) return BadArgs("'models' must be a non-empty array of {type, name?, layoutGroup?, attributes?, center?}.");
-        if (auto bad = CheckBesideArray(args, "models"); bad.code != 0) return bad;
+        if (auto bad = CheckBesideArray(args, "models", false); bad.code != 0) return bad;
         for (const auto& s : args["models"]) specs.push_back(s);
     } else {
         specs.push_back(args);
@@ -768,7 +768,7 @@ SeqAutomationResult PrepareGroup(ISeqAutomationHost& host, const nlohmann::json&
 }
 
 SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
-    return RunLayoutItems(host, args, "groups", "Set groups", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareGroup(host, item, out); });
+    return RunLayoutItems(host, args, "groups", "Set groups", false, [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareGroup(host, item, out); });
 }
 
 } // namespace

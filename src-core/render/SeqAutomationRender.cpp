@@ -275,10 +275,13 @@ SeqAutomationResult CmdGetRenderStatus(ISeqAutomationHost& host, const nlohmann:
     body["pendingRows"] = dirty;
     if (!body["idle"].get<bool>()) {
         body["msg"] = "Rendering; poll again in a second or so.";
-    } else if (AddRenderCompleteness(host, body)) {
+        return Ok(body);
+    }
+    const bool layoutChanged = host.Show().GetSeqData().LayoutIsNewer();
+    if (layoutChanged) body["layoutChanged"] = true;
+    if (AddRenderCompleteness(host, body)) {
         body["msg"] = "The render finished incomplete: some models may be dark or out of date (skippedRows, when known). Run renderAll again.";
-    } else if (host.Show().GetSeqData().LayoutIsNewer()) {
-        body["layoutChanged"] = true;
+    } else if (layoutChanged) {
         body["msg"] = "Nothing is rendering, but the layout was edited after the last full render: models whose size, wiring or group changed can be out "
                       "of date. Run renderAll before you trust a picture of them.";
     } else {

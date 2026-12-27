@@ -904,7 +904,8 @@ Seeing the show (these need no edit session)
         render was stopped or left the models in skippedRows out, so run renderAll again.
         "layoutChanged":true comes when the layout was edited with these commands, or such an edit was
         undone, after the last full render that ran to its end: that doesn't render by itself, so run
-        renderAll. What only the previews show (descriptions, pixel sizes, backgrounds) doesn't count.
+        renderAll. What only the previews show (descriptions, pixel sizes, backgrounds) doesn't count,
+        nor do edits made before the sequence was opened.
         "rendered" in the replies below is true when idle is, and the layout has not changed since that
         render either.
     {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
