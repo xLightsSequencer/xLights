@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <set>
 #include <vector>
 
@@ -646,6 +647,38 @@ bool ModelGroup::MemberWouldCreateLoop(const std::string& name)
         return false;
     }
     return m == this || static_cast<ModelGroup*>(m)->ContainsModelGroup(this);
+}
+
+std::vector<Model*> ModelGroup::GetAddableModels(const AddableModels& which)
+{
+    std::vector<Model*> addable;
+    std::list<std::string> modelsInGroup;
+    modelsInGroup.push_back(GetName());
+    for (const auto& it : modelNames) {
+        modelsInGroup.push_back(it);
+    }
+
+    // dont allow any group that contains this group to be added as that would create a loop
+    for (const auto& it : modelManager) {
+        if (which.inactive || it.second->IsActive()) {
+            if (which.layoutGroup.empty() || it.second->GetLayoutGroup() == which.layoutGroup) {
+                if (std::find(modelsInGroup.begin(), modelsInGroup.end(), it.first) != modelsInGroup.end() ||
+                    (it.second->GetDisplayAs() == DisplayAsType::ModelGroup && (!which.groups || it.first == GetName() || dynamic_cast<ModelGroup*>(it.second)->ContainsModelGroup(this)))) {
+                    // dont add this group
+                } else {
+                    addable.push_back(it.second);
+                }
+                if (which.subModels) {
+                    for (Model* sm : it.second->GetSubModels()) {
+                        if (std::find(modelNames.begin(), modelNames.end(), sm->GetFullName()) == modelNames.end()) {
+                            addable.push_back(sm);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return addable;
 }
 
 void ModelGroup::SetModels(const std::vector<std::string>& models)

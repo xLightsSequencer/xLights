@@ -545,8 +545,6 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
     ModelGroup* g = group.empty() ? nullptr : dynamic_cast<ModelGroup*>(mModels[group]);
     if (g != nullptr)
     {
-        std::list<std::string> modelsInGroup;
-        modelsInGroup.push_back(g->GetName());
         for (const auto& it : g->ModelNames()) {
             long item = ListBoxModelsInGroup->InsertItem(ListBoxModelsInGroup->GetItemCount(), it);
             if (mModels[it] != nullptr) {
@@ -557,62 +555,37 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
                     ListBoxModelsInGroup->SetItemTextColour(item, subModelColour);
                 }
             }
-            modelsInGroup.push_back(it);
         }
 
         auto filter = TextCtrl_Filter->GetValue().Lower();
-        auto& layoutGroup = layoutPanel->GetCurrentLayoutGroup();
+        const auto matchesFilter = [&](const std::string& name) {
+            if (filter == "") {
+                return true;
+            }
+            const std::string modelName = ::Lower(name);
+            try {
+                std::regex regexFilter(WildcardToRegex(filter.ToStdString()), std::regex::icase);
+                return std::regex_match(modelName, regexFilter);
+            } catch (const std::regex_error&) {
+                return Contains(modelName, filter);
+            }
+        };
 
-        // dont allow any group that contains this group to be added as that would create a loop
-        for (const auto& it : mModels) {
-            if (CheckBox_ShowInactiveModels->GetValue() || it.second->IsActive()) {
-                if (!CheckBox_ShowOnlyModelsInCurrentView->GetValue() || layoutGroup == "All Models" || it.second->GetLayoutGroup() == layoutGroup) {
-                    if (std::find(modelsInGroup.begin(), modelsInGroup.end(), it.first) != modelsInGroup.end() ||
-                        (it.second->GetDisplayAs() == DisplayAsType::ModelGroup && (!CheckBox_ShowModelGroups->GetValue() || it.first == group || dynamic_cast<ModelGroup*>(it.second)->ContainsModelGroup(g)))) {
-                        // dont add this group
-                        // spdlog::debug("Model not eligible to be added to group or already in group " + group + " : " + it.first);
-                    }
-                    else {
-                        std::string modelName = ::Lower(it.first);
-                        bool matches = filter == "";
-                        if (!matches) {
-                            try {
-                                std::string pattern = WildcardToRegex(filter.ToStdString());
-                                std::regex regexFilter(pattern, std::regex::icase);
-                                matches = std::regex_match(modelName, regexFilter);
-                            } catch (const std::regex_error& ) {
-                                matches = Contains(modelName, filter);
-                            }
-                        }
-                        if (matches) {
-                            long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), it.first);
-                            if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                                ListBoxAddToModelGroup->SetItemTextColour(item, GroupNameColour());
-                            }
-                        }
-                    }
-                    if (CheckBox_ShowSubmodels->GetValue()) {
-                        for (auto& smit : it.second->GetSubModels()) {
-                            Model* sm = smit;
-
-                            if (std::find(g->ModelNames().begin(), g->ModelNames().end(), sm->GetFullName()) == g->ModelNames().end()) {
-                                std::string subModelName = ::Lower(sm->GetFullName());
-                                bool matches = filter == "";
-                                if (!matches) {
-                                    try {
-                                        std::regex regexFilter(WildcardToRegex(filter.ToStdString()), std::regex::icase);
-                                        matches = std::regex_match(subModelName, regexFilter);
-                                    } catch (const std::regex_error&) {
-                                        matches = Contains(subModelName, filter);
-                                    }
-                                }
-                                if (matches) {
-                                    long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), sm->GetFullName());
-                                    ListBoxAddToModelGroup->SetItemTextColour(item, subModelColour);
-                                }
-                            }
-                        }
-                    }
+        ModelGroup::AddableModels which;
+        which.groups = CheckBox_ShowModelGroups->GetValue();
+        which.subModels = CheckBox_ShowSubmodels->GetValue();
+        which.inactive = CheckBox_ShowInactiveModels->GetValue();
+        if (CheckBox_ShowOnlyModelsInCurrentView->GetValue() && layoutPanel->GetCurrentLayoutGroup() != "All Models") {
+            which.layoutGroup = layoutPanel->GetCurrentLayoutGroup();
+        }
+        for (const Model* m : g->GetAddableModels(which)) {
+            const std::string name = m->GetFullName();
+            if (matchesFilter(name)) {
+                long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), name);
+                if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                    ListBoxAddToModelGroup->SetItemTextColour(item, GroupNameColour());
+                } else if (m->GetDisplayAs() == DisplayAsType::SubModel) {
+                    ListBoxAddToModelGroup->SetItemTextColour(item, subModelColour);
                 }
             }
         }

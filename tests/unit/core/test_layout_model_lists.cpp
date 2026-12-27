@@ -95,6 +95,14 @@ struct GroupBuffer {
     bool operator==(const GroupBuffer&) const = default;
 };
 
+Names AddableNames(ModelGroup* g, const ModelGroup::AddableModels& which = {}) {
+    Names names;
+    for (const Model* m : g->GetAddableModels(which)) {
+        names.push_back(m->GetFullName());
+    }
+    return names;
+}
+
 } // namespace
 
 TEST_CASE("Submodels stay in the order of the layout", "[models][lists][submodel]") {
@@ -287,4 +295,87 @@ TEST_CASE("Every model that starts from another one moves with it", "[models][li
     CHECK(chained->GetStartChannelInDisplayFormat(&f.om) == ">A:1 (230)");
     // The text of this one says nothing about it, so a list can't tell from the text that nothing moved.
     CHECK(strings->GetStartChannelInDisplayFormat(&f.om) == text);
+}
+
+TEST_CASE("The models to add to a group are by name with their submodels below them", "[models][lists][group][submodel]") {
+    ShowFixture f;
+    f.Tree("T");
+    f.Line("Z");
+    f.Line("B");
+    ModelGroup* g = f.Group("G", "");
+    f.Group("C", "Z");
+    CHECK(AddableNames(g) == Names{ "B", "C", "T", "T/top", "T/base", "T/middle", "Z" });
+}
+
+TEST_CASE("The models to add to a group leave out just its members", "[models][lists][group][submodel]") {
+    ShowFixture f;
+    f.Tree("T");
+    f.Tree("T 2");
+    f.Tree("U");
+    f.Line("Tall");
+    f.Group("Lines", "Tall");
+    ModelGroup* g = f.Group("G", "T,U/base,Lines,Missing");
+    // A member model leaves its submodels in the list, and a member submodel its model and the other ones.
+    CHECK(AddableNames(g) == Names{ "T/top", "T/base", "T/middle", "T 2", "T 2/top", "T 2/base", "T 2/middle", "Tall", "U", "U/top", "U/middle" });
+
+    // What is taken out of the group is back in the list, and what is added is gone.
+    g->SetModels({ "Tall", "T 2/top", "U/base" });
+    CHECK(AddableNames(g) == Names{ "Lines", "T", "T/top", "T/base", "T/middle", "T 2", "T 2/base", "T 2/middle", "U", "U/top", "U/middle" });
+}
+
+TEST_CASE("The models to add to a group include no group that would make a loop", "[models][lists][group]") {
+    ShowFixture f;
+    f.Line("A");
+    ModelGroup* inner = f.Group("Inner", "A");
+    ModelGroup* middle = f.Group("Middle", "Inner");
+    ModelGroup* outer = f.Group("Outer", "Middle");
+    ModelGroup* other = f.Group("Other", "Inner");
+    CHECK(AddableNames(inner) == Names{});
+    CHECK(AddableNames(middle) == Names{ "A", "Other" });
+    CHECK(AddableNames(outer) == Names{ "A", "Inner", "Other" });
+    CHECK(AddableNames(other) == Names{ "A", "Middle", "Outer" });
+
+    // Each one listed can really be added, and is then in the group.
+    for (ModelGroup* g : { inner, middle, outer, other }) {
+        const Names before = g->ModelNames();
+        for (const std::string& name : AddableNames(g)) {
+            INFO(g->GetName() << " + " << name);
+            Names members = before;
+            members.push_back(name);
+            g->SetModels(members);
+            CHECK(g->ModelNames() == members);
+            g->SetModels(before);
+        }
+    }
+
+    // Once nothing contains it any more, they can be added to it.
+    outer->SetModels({});
+    CHECK(AddableNames(middle) == Names{ "A", "Other", "Outer" });
+}
+
+TEST_CASE("The models to add to a group follow the check boxes", "[models][lists][group][submodel]") {
+    ShowFixture f;
+    f.Line("A", "1", "LayoutGroup=\"Yard\"");
+    f.Line("Off", "1", "Active=\"0\"");
+    f.Tree("T", "LayoutGroup=\"Yard\"");
+    f.Tree("Toff", "Active=\"0\"");
+    f.Group("Lines", "A", "LayoutGroup=\"Yard\"");
+    f.Group("Rest", "Off");
+    ModelGroup* g = f.Group("G", "");
+
+    ModelGroup::AddableModels which;
+    which.groups = false;
+    CHECK(AddableNames(g, which) == Names{ "A", "Off", "T", "T/top", "T/base", "T/middle", "Toff", "Toff/top", "Toff/base", "Toff/middle" });
+
+    which = {};
+    which.subModels = false;
+    CHECK(AddableNames(g, which) == Names{ "A", "Lines", "Off", "Rest", "T", "Toff" });
+
+    which = {};
+    which.inactive = false; // and none of the submodels of a model that is off
+    CHECK(AddableNames(g, which) == Names{ "A", "Lines", "Rest", "T", "T/top", "T/base", "T/middle" });
+
+    which = {};
+    which.layoutGroup = "Yard"; // the submodels are in the preview of their model
+    CHECK(AddableNames(g, which) == Names{ "A", "Lines", "T", "T/top", "T/base", "T/middle" });
 }
