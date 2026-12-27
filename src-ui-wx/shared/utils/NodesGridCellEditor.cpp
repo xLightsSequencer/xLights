@@ -183,6 +183,6 @@ wxString NodesGridCellEditor::GetValue() const
         if (!retval.empty()) retval += wxT(",");
         retval += name;
     }
-    // The empty name goes first: at the end it would be lost when the value is split.
-    return unnamed ? wxT(",") + retval : retval;
+    // The empty name goes first: at the end it would be lost when the value is split. On its own it is an empty cell.
+    return unnamed && !retval.empty() ? wxT(",") + retval : retval;
 }
