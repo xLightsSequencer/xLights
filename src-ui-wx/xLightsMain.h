@@ -1343,23 +1343,56 @@ public:
     bool _saveLowDefinitionRender = false; // saves the value of the low definition render during batch render when it may be temporarily overridden
     bool _batchRenderStarted = false;
     std::vector<std::string> _batchRenderFailures; // "file: reason" for each sequence the running batch could not open or render
-    std::vector<std::pair<std::string, std::vector<std::string>>> _batchRenderIncomplete; // sequence saved with models missing, and the rows left out
+    struct IncompleteBatchFile {
+        std::string sequence;
+        std::vector<std::string> skippedRows;
+        std::string problem;
+    };
+    std::vector<IncompleteBatchFile> _batchRenderIncomplete; // saved with models, frames or a data layer missing
     bool _lastFullRenderIncomplete = false;
-    // The fseq could not be loaded, or the disk was too full to render frames that were not
-    // complete. A save must not replace the fseq with them until a render completes.
-    bool _keepSavedRender = false;
-    std::string _fseqLoadProblem;     // why, in the first of these two cases
-    bool _fseqLoadNeedsSpace = false; // and whether that was the disk
+    // The frames were made anew, a whole render of them was stopped, or their fseq could not
+    // be loaded, and since then none was rendered to the end or loaded.
+    bool _framesIncomplete = false;
+    void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    wxRecursionGuardFlag _inUpdateRenderStatus = 0;
+    std::string _fseqLoadProblem; // why the fseq could not be loaded; empty once a render has replaced its frames
     // The fseq that holds this sequence's saved render: under the old name after a Save As.
     wxString _savedRenderFile;
+    bool _savedRenderHasOldName = false;
+    bool _savedRenderIncomplete = false; // it was written from incomplete frames, so it is not worth keeping
+    bool _savedRenderLacksLayer = false; // it was written without a data layer: another one without it may replace it
+    // A whole render finished and is only in the frames: starting from the saved one again,
+    // as canvas mode does, loses it.
+    bool _wholeRenderUnsaved = false;
+    unsigned int _wholeRenders = 0; // started so far
+    bool _wholeRenderPending = false; // the last of them has yet to finish and run its callback
+    // Why a data layer below or above the effects is missing from the frames; empty once a render has loaded them all.
+    std::string _bottomLayerProblem;
+    std::string _topLayerProblem;
+    std::string DataLayerProblem() const { return _bottomLayerProblem.empty() ? _topLayerProblem : _bottomLayerProblem; }
+    void NoteSavedRender();
+    // Incomplete frames must not replace the saved render, in canvas mode the only copy of what is drawn on.
+    // Nor frames without one of their data layers, unless the saved render lacks one too.
+    bool KeepSavedRender() const;
     // For a save that leaves the fseq as it was: gives a sequence saved under a new name a copy
     // of its saved render. Returns what to add to the message when that can't be done.
     std::string CarryOverSavedRender();
-    void NoteSavedRender();
-    // The frames were made anew, or a whole render of them began, and since then no render
-    // completed and no fseq was loaded or written.
-    bool _framesIncomplete = false;
-    void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
+    // Sets _fseqProblem when nothing was written or the frames it wrote are incomplete. Shows a
+    // message only when the write itself failed.
+    bool WriteSavedRender();
+    // Waits for the edits that are being rendered: their frames are blank until they are done.
+    // Not to be called while _wholeRenderPending: that can take minutes, and its frames count as
+    // incomplete until its callback has run, which this doesn't do.
+    bool WaitForRenderedEdits(int maxTimeMS);
+    // What render threads need done on the main thread. Runs from the event loop, or from
+    // RunMainThreadCalls() where the main thread waits for renders without one.
+    std::mutex _mainThreadCallsLock;
+    std::vector<std::function<void()>> _mainThreadCalls;
+    void RunMainThreadCalls();
+    // For a canvas mode sequence with incomplete frames: loads what its effects draw on from
+    // its saved render again. Returns why that failed and what to do, or nothing.
+    std::string ReloadCanvas();
+    void ShowProblem(const std::string& problem);
     // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
     std::string _fseqProblem;
 #ifdef __APPLE__
@@ -1370,9 +1403,7 @@ public:
     void* _memoryPressureSource = nullptr; // a dispatch_source_t
 #endif
     int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
-    bool IsCanvasMode() const;
-    // Whether the batch whose callback is running was stopped, rather than leaving rows out.
-    bool _finishedRenderStopped = false;
+    bool IsCanvasMode() const; // a whole render draws on the frames instead of clearing them
     SequenceFile* _openingSequence = nullptr;          // the sequence the latest OpenSequence created, for CloseHalfOpenedSequence
     wxStopWatch _batchRenderStopWatch;
     BatchRenderProgressDialog* _batchRenderDialog = nullptr;
@@ -1911,8 +1942,8 @@ public:
     void WriteLcbFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int ver, int cpn);  //      LOR *.lcb
     void WriteLSPFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame, SeqDataType *dataBuf, int cpn);  //      LSP UserPatterns.xml
     void ReadXlightsFile(const wxString& FileName, wxString *mediaFilename = nullptr);
-    void ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg);
-    void WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
+    bool ReadFalconFile(const wxString& FileName, ConvertDialog* convertdlg); // false, after saying why, when not all of it was read
+    bool WriteFalconPiFile(const wxString& filename, bool allowSparse = true); //  Falcon Pi Player *.fseq
     void WriteGIFForPreset(const std::string& preset);
     void WriteGIFForPreset(const std::string& preset, EffectPresetManager& manager, const std::string& presetDir);
 
@@ -1943,10 +1974,30 @@ private:
         SeqDataType *dataBuf, int startAddr, int modelSize, Model* model); //.bin file
     bool WriteGIFModelFile(const wxString& filename, long numChans, unsigned int startFrame, unsigned int endFrame,
         SeqDataType* dataBuf, int startAddr, int modelSize, Model* model, unsigned int frameTime) const;
-    // While set (an automation export), ConversionError stores its first message here instead of showing it.
+    // While set, ConversionError stores its first message here instead of showing it.
     std::string* _conversionErrorSink = nullptr;
     bool _conversionFailed = false;
 
+public:
+    // The converters report through ConversionError. While one of these exists, the messages go to
+    // `sink` (null shows them), and whether one failed is asked of that conversion alone.
+    struct ConversionScope {
+        xLightsFrame* frame;
+        std::string* prevSink;
+        bool prevFailed;
+        ConversionScope(xLightsFrame* f, std::string* sink) : frame(f), prevSink(f->_conversionErrorSink), prevFailed(f->_conversionFailed) {
+            frame->_conversionErrorSink = sink;
+            frame->_conversionFailed = false;
+        }
+        ~ConversionScope() {
+            frame->_conversionErrorSink = prevSink;
+            frame->_conversionFailed = prevFailed;
+        }
+        ConversionScope(const ConversionScope&) = delete;
+        ConversionScope& operator=(const ConversionScope&) = delete;
+    };
+
+private:
     // sequence
     void LoadEffectsFile();
     void CreateDefaultEffectsXml(pugi::xml_document& doc);
@@ -1975,12 +2026,16 @@ public:
     void RenderEffectForModel(const std::string &model, int startms, int endms, bool clear = false) override;
     void RequestRenderForModel(const std::string &model, int startms, int endms) override;
     void RenderTimeSlice(int startms, int endms);
-    // Why the sequence can't be rendered now: the disk is too full, or it was too full to load
-    // the saved render a canvas mode sequence draws on. Otherwise empty. Sets _keepSavedRender
-    // when that leaves incomplete frames.
+    // Call right before a whole render. Why it can't start: the disk is too full, the last render
+    // is still stopping, or the saved render a canvas mode sequence draws on can't be loaded. Also
+    // once when that would lose a complete render that was never saved; the next call goes on.
+    // Otherwise empty, and a canvas mode sequence with incomplete frames has its render stopped
+    // and those frames loaded again or cleared.
     std::string RenderProblem();
     // Why the frames in memory can't be exported as they are; otherwise empty.
     std::string FramesProblem() const;
+    // The same, or else why a data layer is missing from them.
+    std::string FramesOrLayerProblem() const;
     static std::string StorageProblemText(const SequenceData::Storage& storage);
 
     void RenderRange(RenderCommandEvent &cmd);
@@ -1988,6 +2043,7 @@ public:
     bool IsDrawRamps();
 
     void EnableSequenceControls(bool enable);
+    void EnableControlsAfterRender();
     void EnableEffectsToolbar();
 
     // Song Structure Region export
@@ -2114,6 +2170,9 @@ public:
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
     bool SaveSequence(); // false when the xsq was not written
+    // Takes saveLock, or says that a save is still running. Never waits for that one: it can be
+    // further up on this same thread, in a dialog or a wxYield.
+    std::unique_lock<std::mutex> LockForSave();
     void SetSequenceTiming(int timingMS);
     bool CloseSequence();
     // Set by an automation command with force=true: the next CloseSequence drops

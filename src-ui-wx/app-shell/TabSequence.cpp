@@ -1601,7 +1601,7 @@ bool xLightsFrame::SaveEffectsFile(bool backup)
     // so the layout merge follows the controller renames they saved. Only
     // when there are no controller edits here: serializing the controllers
     // marks them saved. Asked before taking saveLock: the dialogs run an
-    // event loop, and SaveSequence() waits on that lock rather than trying it.
+    // event loop, and SaveSequence() refuses to save while that lock is taken.
     std::vector<ShowSaveMerge::FileToSave> files;
     files.push_back({ ShowSaveMerge::FileKind::RgbEffects, realPath, BuildEffectsXml(), true });
     const std::string networksPath = _outputManager.GetNetworksFilePath();
@@ -2527,7 +2527,7 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         SetStatusTextWarning(seq + ": " + problem);
         _batchRenderFailures.push_back(wxFileName(seq).GetFullName().ToStdString() + ": " + problem);
         if (_batchRenderDialog != nullptr) {
-            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, !_fseqLoadProblem.empty() && IsCanvasMode() ? _("its saved FSEQ could not be loaded") : _("not enough free disk space"));
+            _batchRenderDialog->SetResult(seq, BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(problem));
         }
         // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
         mSavedChangeCount = _sequenceElements.GetChangeCount();
@@ -2554,12 +2554,13 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
     ProgressBar->Show();
     GaugeSizer->Layout();
     spdlog::info("Rendering on save.");
-    _framesIncomplete = true;
     const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
     RenderGridToSeqData(clear, [this, sw, fileNames, exitOnDone, alreadyRetried] (bool aborted) {
-        
+        const bool retry = aborted && !alreadyRetried;
+        const bool editsRendered = retry || (aborted && _lastBatchStopped) || _wholeRenderPending || WaitForRenderedEdits(60000);
+
         spdlog::info("   Effects done.");
         ProgressBar->SetValue(90);
         RenderIseqData(false, nullptr);  // render ISEQ layers above the Nutcracker layer
@@ -2579,18 +2580,40 @@ void xLightsFrame::OpenRenderAndSaveSequences(const wxArrayString &origFilenames
         }
 
         if (!aborted || alreadyRetried) {
-            spdlog::info("Saving fseq file.");
-            LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
-            SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-            WriteFalconPiFile(xlightsFilename);
-            NoteSavedRender();
+            _fseqProblem.clear();
+            bool written = false;
+            if (_wholeRenderPending || KeepSavedRender()) {
+                _fseqProblem = _framesIncomplete ? "The render did not finish, so the FSEQ file was not written."
+                                                 : "The FSEQ file was not written. " + DataLayerProblem();
+            } else if (!editsRendered) {
+                _fseqProblem = "The FSEQ file was not written, because the last edits are still rendering.";
+            } else {
+                spdlog::info("Saving fseq file.");
+                LogMemoryUsage("batch-render fseq save: " + xlightsFilename.ToStdString());
+                SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
+                written = WriteSavedRender();
+            }
+            if (!written) {
+                spdlog::error("Batch render: {}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+                SetStatusTextWarning(fileNames[0] + ": " + _fseqProblem);
+                _batchRenderFailures.push_back(wxFileName(fileNames[0]).GetFullName().ToStdString() + ": " + _fseqProblem);
+                if (_batchRenderDialog != nullptr) {
+                    _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Failed, wxString::FromUTF8(_fseqProblem));
+                }
+                // As in SkipStoppedBatchSequence: don't let CloseSequence offer to save it.
+                mSavedChangeCount = _sequenceElements.GetChangeCount();
+                mLastAutosaveCount = mSavedChangeCount;
+                AdvanceBatchRender(fileNames, exitOnDone);
+                return;
+            }
             spdlog::info("fseq file done.");
-            if (aborted) {
-                _batchRenderIncomplete.emplace_back(wxFileName(fileNames[0]).GetFullName().ToStdString(), RowsLeftOutOfRender());
+            if (aborted || !_fseqProblem.empty()) {
+                _batchRenderIncomplete.push_back({ wxFileName(fileNames[0]).GetFullName().ToStdString(), RowsLeftOutOfRender(),
+                                                   _fseqProblem.empty() ? "Some models may be dark or out of date. Render the sequence again." : _fseqProblem });
             }
             if (_batchRenderDialog != nullptr) {
                 _batchRenderDialog->SetResult(fileNames[0], BatchRenderProgressDialog::Result::Rendered,
-                                              aborted ? _("aborted twice, may be incomplete") : wxString());
+                                              aborted ? _("aborted twice, may be incomplete") : wxString::FromUTF8(_fseqProblem));
             }
             DisplayXlightsFilename(xlightsFilename);
             float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
@@ -2636,8 +2659,24 @@ void xLightsFrame::FinishBatchRenderDialog(bool stopped)
     }
 }
 
+std::unique_lock<std::mutex> xLightsFrame::LockForSave()
+{
+    std::unique_lock<std::mutex> lock(saveLock, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        spdlog::warn("Not saving: another save is still running.");
+        SetStatusTextWarning(_("Not saved, because another save is still running. Try again when it is done."));
+    }
+    return lock;
+}
+
 bool xLightsFrame::SaveSequence()
 {
+    std::unique_lock<std::mutex> lock = LockForSave();
+    if (!lock) {
+        return false;
+    }
+    // This save can handle events, in its dialogs and while a render stops: nothing may close the sequence then.
+    SequenceBusyScope busy(this, "Save Sequence");
     // A collaboration client's copy of the session sequence lives in a
     // temporary folder; saving it means saving a copy somewhere chosen.
     if (_collab && _collab->IsClientDocument()) {
@@ -2646,6 +2685,7 @@ bool xLightsFrame::SaveSequence()
             spdlog::error("Not saving: {}", SequenceSaveRefusal(CurrentSeqXmlFile != nullptr ? wxString::FromUTF8(CurrentSeqXmlFile->GetFullPath()) : wxString()));
             return false;
         }
+        lock.unlock();
         return SaveAsSequence();
     }
     LogMemoryUsage("SaveSequence start: " + xlightsFilename.ToStdString());
@@ -2677,6 +2717,7 @@ bool xLightsFrame::SaveSequence()
             dlg.SetYesNoCancelLabels("Overwrite", "Save As...", "Cancel");
             const int choice = dlg.ShowModal();
             if (choice == wxID_NO) {
+                lock.unlock();
                 return SaveAsSequence();
             }
             if (choice != wxID_YES) {
@@ -2690,7 +2731,6 @@ bool xLightsFrame::SaveSequence()
     wxCommandEvent playEvent(EVT_STOP_SEQUENCE);
     wxPostEvent(this, playEvent);
 
-    std::unique_lock<std::mutex> lock(saveLock);
     _fseqProblem.clear();
 
     if (xlightsFilename.IsEmpty()) {
@@ -2738,6 +2778,7 @@ bool xLightsFrame::SaveSequence()
         _renderCache.SetSequence(renderCacheDirectory, xmlFileName.GetName());
         xmlFileName.SetExt("xsq");
         CurrentSeqXmlFile->SetFullPath(ToStdString(xmlFileName.GetFullPath()));
+        _savedRenderHasOldName = true; // an fseq that is already there is not from this sequence
 
         AddToMRU(xmlFileName.GetFullPath());
         UpdateRecentFilesList(false);
@@ -2832,9 +2873,9 @@ bool xLightsFrame::SaveSequence()
         if (const std::string problem = RenderProblem(); !problem.empty()) {
             spdlog::error("Render on Save: the sequence was saved but not rendered, {} was not written. {}", xlightsFilename.utf8_string(), problem);
             _fseqProblem = "The FSEQ file was not updated. " + problem + CarryOverSavedRender();
-            EnableSequenceControls(true);
+            EnableControlsAfterRender();
             CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
-            if (xsqSaved) {
+            if (xsqSaved && CurrentSeqXmlFile != nullptr) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
             }
@@ -2848,17 +2889,19 @@ bool xLightsFrame::SaveSequence()
         ProgressBar->Show();
         GaugeSizer->Layout();
         spdlog::info("Rendering on save.");
-        _framesIncomplete = true;
         ++_savesRendering;
         const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
         spdlog::info("   iseq below effects done.");
         ProgressBar->SetValue(10);
+        EnableSequenceControls(false); // the callback of a render stopped above enables them
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             --_savesRendering;
             _fseqProblem.clear();
             // A stopped render holds a mix of new, old and dark frames, so the last complete
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
-            const bool stopped = aborted && _finishedRenderStopped;
+            const bool stopped = aborted && _lastBatchStopped;
+            // An edit made meanwhile blanks its frames until it is rendered.
+            const bool editsRendered = stopped || _wholeRenderPending || WaitForRenderedEdits(60000);
 
             spdlog::info("   Effects done.");
             ProgressBar->SetValue(90);
@@ -2867,18 +2910,28 @@ bool xLightsFrame::SaveSequence()
             ProgressBar->SetValue(100);
             _appProgress->SetValue(0);
             _appProgress->Reset();
-            ProgressBar->Hide();
-            GaugeSizer->Layout();
+            if (!_wholeRenderPending) {
+                ProgressBar->Hide();
+                GaugeSizer->Layout();
+            }
 
-            const bool keepFseq = stopped || (aborted && _keepSavedRender);
-            if (!keepFseq) {
+            // A whole render that started since then is still running or was stopped, or a data layer is missing.
+            const bool notComplete = !stopped && (_wholeRenderPending || KeepSavedRender());
+            bool keepFseq = stopped || !editsRendered || notComplete;
+            if (keepFseq) {
+                _fseqProblem = (stopped ? "The render was stopped, so the FSEQ file was not updated. Save again to update it."
+                                : notComplete ? "The FSEQ file was not updated. " + FramesOrLayerProblem()
+                                        : "The last edits are still rendering, so the FSEQ file was not updated. Save again when they are done.") +
+                               CarryOverSavedRender();
+                spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
+            } else {
                 spdlog::info("Saving fseq file.");
                 LogMemoryUsage("SaveSequence fseq save: " + xlightsFilename.ToStdString());
                 SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-                WriteFalconPiFile(xlightsFilename);
-                NoteSavedRender();
-                _framesIncomplete = false;
-                spdlog::info("fseq file done.", true);
+                keepFseq = !WriteSavedRender();
+                if (!keepFseq) {
+                    spdlog::info("fseq file done.");
+                }
             }
             DisplayXlightsFilename(xlightsFilename);
             float elapsedTime = sw.Time()/1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
@@ -2886,15 +2939,7 @@ bool xLightsFrame::SaveSequence()
             if (!keepFseq) {
                 spdlog::info("{}", displayBuff.utf8_string());
             }
-            if (stopped) {
-                spdlog::warn("The render was stopped; {} was not written.", xlightsFilename.utf8_string());
-                const std::string carryProblem = CarryOverSavedRender();
-                _fseqProblem = "The render was stopped, so the FSEQ file was not updated. Save again to update it." + carryProblem;
-                CallAfter(&xLightsFrame::SetStatusTextWarning,
-                          wxString::Format(_("%s     Render stopped, the fseq was not updated. Save again to update it."), xlightsFilename) + wxString::FromUTF8(carryProblem));
-            } else if (keepFseq) {
-                spdlog::warn("The render did not complete, so {} was left as it was.", xlightsFilename.utf8_string());
-                _fseqProblem = "Render incomplete, so the FSEQ file was not updated. Save again." + CarryOverSavedRender();
+            if (!_fseqProblem.empty()) {
                 CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
             } else if (aborted) {
                 spdlog::warn("The render did not complete; {} may have models missing or out of date.", xlightsFilename.utf8_string());
@@ -2902,11 +2947,9 @@ bool xLightsFrame::SaveSequence()
                 CallAfter(&xLightsFrame::SetStatusTextWarning,
                           wxString::Format(_("%s     Render incomplete, some models may be dark or out of date. Render All and save again."), xlightsFilename));
             } else {
-                _keepSavedRender = false;
-                _fseqLoadProblem.clear();
                 CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
             }
-            EnableSequenceControls(true);
+            EnableControlsAfterRender();
             if (xsqSaved) {
                 mSavedChangeCount = savedChangeCount;
                 mLastAutosaveCount = mSavedChangeCount;
@@ -2914,30 +2957,37 @@ bool xLightsFrame::SaveSequence()
         } );
         return xsqSaved;
     }
+    if (_wholeRenderPending) {
+        UpdateRenderStatus(); // it may be done since the timer last looked
+        _fseqProblem.clear();
+    }
     wxString display_name;
-    if (mSaveFseqOnSave && _keepSavedRender) {
-        _fseqProblem = "The FSEQ file was not updated. " + FramesProblem() + CarryOverSavedRender();
+    if (mSaveFseqOnSave && (_wholeRenderPending || KeepSavedRender())) {
+        _fseqProblem = "The FSEQ file was not updated. " + FramesOrLayerProblem() + CarryOverSavedRender();
+        spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
+        display_name = CurrentSeqXmlFile->GetFullPath();
+    } else if (mSaveFseqOnSave && !WaitForRenderedEdits(60000)) {
+        _fseqProblem = "The last edits are still rendering, so the FSEQ file was not updated. Save again when they are done." + CarryOverSavedRender();
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
         display_name = CurrentSeqXmlFile->GetFullPath();
     } else if (mSaveFseqOnSave) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
-        WriteFalconPiFile(xlightsFilename, true);
-        NoteSavedRender();
-        _framesIncomplete = false;
-        if (const auto rows = RowsLeftOutOfRender(); !rows.empty()) {
-            constexpr size_t MAX_NAMED = 3;
-            std::string names;
-            for (size_t i = 0; i < std::min(rows.size(), MAX_NAMED); ++i) {
-                names += (i == 0 ? "" : ", ") + rows[i];
+        if (WriteSavedRender()) {
+            if (const auto rows = RowsLeftOutOfRender(); _fseqProblem.empty() && !rows.empty()) {
+                constexpr size_t MAX_NAMED = 3;
+                std::string names;
+                for (size_t i = 0; i < std::min(rows.size(), MAX_NAMED); ++i) {
+                    names += (i == 0 ? "" : ", ") + rows[i];
+                }
+                if (rows.size() > MAX_NAMED) {
+                    names += " and " + std::to_string(rows.size() - MAX_NAMED) + " more";
+                }
+                _fseqProblem = "The FSEQ file lacks changes that could not be rendered, on " + names + ". Render All, then save again.";
+                spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
             }
-            if (rows.size() > MAX_NAMED) {
-                names += " and " + std::to_string(rows.size() - MAX_NAMED) + " more";
-            }
-            _fseqProblem = "The FSEQ file lacks changes that could not be rendered, on " + names + ". Render All, then save again.";
-            spdlog::warn("{}: {}", xlightsFilename.utf8_string(), _fseqProblem);
+            spdlog::info("fseq file done.");
         }
-        spdlog::info("fseq file done.");
         DisplayXlightsFilename(xlightsFilename);
         display_name = xlightsFilename;
     } else {
@@ -2951,7 +3001,7 @@ bool xLightsFrame::SaveSequence()
     } else {
         CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(_fseqProblem));
     }
-    EnableSequenceControls(true);
+    EnableControlsAfterRender();
     if (xsqSaved) {
         mSavedChangeCount = _sequenceElements.GetChangeCount();
         mLastAutosaveCount = mSavedChangeCount;
@@ -3048,6 +3098,9 @@ std::string xLightsFrame::SequenceSaveRefusal(const wxString& path) const
 
 bool xLightsFrame::SaveAsSequence()
 {
+    if (!LockForSave()) {
+        return false;
+    }
     if (readOnlyMode) {
 		DisplayError("Sequences cannot be saved in read only mode!", this);
 		return false;
@@ -3123,6 +3176,9 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
 {
     // Refuse before the open sequence is switched to the new name: SaveSequence()
     // refuses the same cases, but only after the rename below.
+    if (!LockForSave()) {
+        return false;
+    }
     if (std::string refusal = SequenceSaveRefusal(wxString(filename)); !refusal.empty()) {
         DisplayError(refusal, this);
         return false;
@@ -3135,6 +3191,11 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
     SetPanelSequencerLabel(ToStdString(oName.GetName()));
 
     oName.SetExt("xsq");
+    wxFileName oldName(CurrentSeqXmlFile->GetFullPath());
+    oldName.SetExt("xsq"); // it can be an .xml or a backup
+    if (oldName != oName) {
+        _savedRenderHasOldName = true;
+    }
     CurrentSeqXmlFile->SetFullPath(ToStdString(oName.GetFullPath()));
     _renderCache.SetSequence(renderCacheDirectory, oName.GetName());
     const bool saved = SaveSequence();
@@ -3147,14 +3208,19 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
 void xLightsFrame::NoteSavedRender()
 {
     _savedRenderFile = xlightsFilename;
+    _savedRenderHasOldName = false;
+    _savedRenderIncomplete = false;
+    _savedRenderLacksLayer = false;
+    _wholeRenderUnsaved = false;
 }
 
 std::string xLightsFrame::CarryOverSavedRender()
 {
-    if (_savedRenderFile == xlightsFilename) {
+    // Not after a Save As, the FSEQ folder was changed, and what is there belongs to this sequence.
+    if (_savedRenderFile == xlightsFilename || (!_savedRenderHasOldName && FileUtils::FileExistsNoDownload(xlightsFilename.utf8_string()))) {
         return "";
     }
-    if (!_savedRenderFile.IsEmpty() && FileExists(_savedRenderFile)) {
+    if (!_savedRenderFile.IsEmpty() && FileExists(_savedRenderFile)) { // the copy needs it downloaded
         // Beside it first, so a copy that fails leaves nothing half written.
         const wxString copy = xlightsFilename + ".tmp";
         wxLogNull noDialogs;
@@ -3168,14 +3234,15 @@ std::string xLightsFrame::CarryOverSavedRender()
 #endif
         if (copied && wxRenameFile(copy, xlightsFilename, true)) {
             spdlog::info("{} is a copy of {}, the saved render of this sequence.", xlightsFilename.utf8_string(), _savedRenderFile.utf8_string());
-            NoteSavedRender();
+            _savedRenderFile = xlightsFilename;
+            _savedRenderHasOldName = false;
             return "";
         }
         wxRemoveFile(copy);
         spdlog::error("Could not copy {} to {}.", _savedRenderFile.utf8_string(), xlightsFilename.utf8_string());
     }
     const std::string name = wxFileName(xlightsFilename).GetFullName().utf8_string();
-    return FileExists(xlightsFilename) ? " " + name + " does not belong to this sequence." : " There is no " + name + " yet.";
+    return FileUtils::FileExistsNoDownload(xlightsFilename.utf8_string()) ? " " + name + " does not belong to this sequence." : " There is no " + name + " yet.";
 }
 
 bool xLightsFrame::RenderAll(std::string* why)
@@ -3195,7 +3262,7 @@ bool xLightsFrame::RenderAll(std::string* why)
         }
         return false;
     }
-    // Before anything is cleared.
+    // Before the controls are disabled.
     if (const std::string problem = RenderProblem(); !problem.empty()) {
         spdlog::error("Render all not started. {}", problem);
         SetStatusTextWarning(problem);
@@ -3218,7 +3285,6 @@ bool xLightsFrame::RenderAll(std::string* why)
     SuspendAutoSave(true); // no need to auto save during render all
     spdlog::debug("Rendering all.");
     spdlog::debug("Model blending: {}", CurrentSeqXmlFile->supportsModelBlending() ? "On" : "Off");
-    _framesIncomplete = true;
     const bool clear = RenderIseqData(true, nullptr); // render ISEQ layers below the Nutcracker layer
     spdlog::info("   iseq below effects done.");
     ProgressBar->SetValue(10);
@@ -3229,20 +3295,23 @@ bool xLightsFrame::RenderAll(std::string* why)
         spdlog::info("   iseq above effects done. Render all complete.");
         ProgressBar->SetValue(100);
         float elapsedTime = sw.Time() / 1000.0; // now stop stopwatch timer and get elapsed time. change into seconds from ms
-        if (aborted) {
+        if (_wholeRenderPending) {
+            spdlog::info("Another render has taken over from this render all.");
+        } else if (aborted) {
             spdlog::warn("Render all did not complete; some models may be dark or out of date.");
             CallAfter(&xLightsFrame::SetStatusTextWarning, wxString(_("Render incomplete, some models may be dark or out of date. Render All again.")));
+        } else if (const std::string problem = DataLayerProblem(); !problem.empty()) {
+            CallAfter(&xLightsFrame::SetStatusTextWarning, wxString::FromUTF8(problem));
         } else {
-            _keepSavedRender = false;
-            _fseqLoadProblem.clear();
-            _framesIncomplete = false;
             wxString displayBuff = wxString::Format(_("Rendered in %7.3f seconds"), elapsedTime);
             CallAfter(&xLightsFrame::SetStatusText, displayBuff, 0);
         }
         mRendering = false;
         SuspendAutoSave(false);
-        EnableSequenceControls(true);
-        ProgressBar->Hide();
+        EnableControlsAfterRender();
+        if (!_wholeRenderPending) {
+            ProgressBar->Hide();
+        }
         _appProgress->SetValue(0);
         _appProgress->Reset();
         GaugeSizer->Layout();
@@ -3307,6 +3376,12 @@ static void enableAllMenubarControls(wxMenuBar* parent, bool enable)
 void xLightsFrame::EnableEffectsToolbar()
 {
     enableAllToolbarControls(EffectsToolBar, _sequenceControlsEnabled && _seqData.NumFrames() > 0 && !IsACActive());
+}
+
+void xLightsFrame::EnableControlsAfterRender()
+{
+    // Another render that is starting or running enables them in its own callback.
+    EnableSequenceControls(!_wholeRenderPending && !mRendering);
 }
 
 void xLightsFrame::EnableSequenceControls(bool enable)
