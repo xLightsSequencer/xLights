@@ -126,6 +126,22 @@ TEST_CASE("ControllerCaps searches a resources folder without controllers once",
     CHECK(ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") == nullptr); // not searched again
 }
 
+TEST_CASE("ControllerCaps searches again after a lookup that failed", "[controllers]") {
+    CapsFixture f;
+    TempDir broken;
+    const auto folder = broken.path / "controllers";
+    std::error_code ec;
+    std::filesystem::create_directory_symlink("controllers", folder, ec); // to itself, so looking it up is an error
+    if (ec) SKIP("no symbolic links here: " << ec.message());
+    ControllerCaps::UnloadControllers();
+    FileUtils::SetResourcesDir(broken.path.string());
+    CHECK(ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") == nullptr);
+    std::filesystem::remove(folder);
+    std::filesystem::create_directories(folder);
+    broken.Write("controllers/acme.xcontroller", kFixture);
+    CHECK(ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") != nullptr);
+}
+
 TEST_CASE("ControllerCaps lookup by vendor model and variant", "[controllers]") {
     CapsFixture f;
     auto* c = ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard");

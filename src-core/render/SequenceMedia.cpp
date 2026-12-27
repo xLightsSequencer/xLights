@@ -1966,35 +1966,6 @@ std::pair<int, int> VideoMediaCacheEntry::GetNativeSize() {
     return size;
 }
 
-VideoMediaCacheEntry::ReaderInfo VideoMediaCacheEntry::GetReaderInfo() {
-    std::string path;
-    {
-        std::scoped_lock lock(_cacheMutex);
-        path = _resolvedPath;
-    }
-    std::error_code timeError, sizeError;
-    const std::filesystem::path file(FileUtils::ToValidUTF8(path)); // other bytes throw on Windows
-    const auto modified = std::filesystem::last_write_time(file, timeError);
-    const auto size = std::filesystem::file_size(file, sizeError);
-    const bool known = !timeError && !sizeError;
-    if (known) {
-        std::scoped_lock lock(_cacheMutex);
-        if (_readerInfoTime == modified && _readerInfoSize == size && _readerInfo.lengthMS != 0) return _readerInfo;
-    }
-
-    VideoReader reader(path, 100, 100, false, true, true, false, false, true);
-    ReaderInfo info{ reader.GetLengthMS(), reader.GetWidth(), reader.GetHeight() };
-    // A file that could not be read is tried again next time: it may have been
-    // locked, or not downloaded yet.
-    if (known) {
-        std::scoped_lock lock(_cacheMutex);
-        _readerInfoTime = modified;
-        _readerInfoSize = size;
-        _readerInfo = info;
-    }
-    return info;
-}
-
 bool VideoMediaCacheEntry::LoadFromXml(const pugi::xml_node& node) {
     if (!node || strcmp(node.name(), "Video") != 0) return false;
     _filePath = node.attribute("path").as_string("");
@@ -2206,6 +2177,33 @@ std::shared_ptr<VideoMediaCacheEntry> SequenceMedia::GetVideo(const std::string&
     lock.unlock();
     np->Load();
     return np;
+}
+
+SequenceMedia::VideoReaderInfo SequenceMedia::GetVideoReaderInfo(const std::string& resolvedPath) {
+    {
+        std::scoped_lock lock(_cacheMutex);
+        if (_videoReaderInfo) {
+            auto it = _videoReaderInfo->find(resolvedPath);
+            if (it != _videoReaderInfo->end()) return it->second;
+        }
+    }
+    VideoReader reader(resolvedPath, 100, 100, false, true, true, false, false, true);
+    const VideoReaderInfo info{ reader.GetLengthMS(), reader.GetWidth(), reader.GetHeight() };
+    std::scoped_lock lock(_cacheMutex);
+    if (_videoReaderInfo) _videoReaderInfo->emplace(resolvedPath, info);
+    return info;
+}
+
+SequenceMedia::KeepVideoReaderInfo::KeepVideoReaderInfo(SequenceMedia& media) : _media(media) {
+    std::scoped_lock lock(_media._cacheMutex);
+    _outermost = !_media._videoReaderInfo;
+    if (_outermost) _media._videoReaderInfo.emplace();
+}
+
+SequenceMedia::KeepVideoReaderInfo::~KeepVideoReaderInfo() {
+    if (!_outermost) return;
+    std::scoped_lock lock(_media._cacheMutex);
+    _media._videoReaderInfo.reset();
 }
 
 std::shared_ptr<AudioMediaCacheEntry> SequenceMedia::GetAudio(const std::string& filepath) {

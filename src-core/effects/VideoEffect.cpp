@@ -208,7 +208,7 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 }
             }
 
-            const auto video = videoEntry->GetReaderInfo();
+            const auto video = mm.GetVideoReaderInfo(videoEntry->GetResolvedPath());
             if (video.lengthMS == 0) {
                 res.push_back(fmt::format("    ERR: Video effect video file '{}' could not be understood. Format may not be supported. Model '{}', Start {}", filename, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
             } else {

@@ -93,6 +93,7 @@ void ControllerCaps::LoadControllers() {
 #endif
     }
 
+    const bool lookedUp = !ec;
     if (std::filesystem::exists(d, ec)) {
         std::vector<std::string> files;
         for (const auto& entry : std::filesystem::directory_iterator(d, ec)) {
@@ -168,7 +169,8 @@ void ControllerCaps::LoadControllers() {
         }
     } else {
         spdlog::error("Controllers folder not found " + d);
-        __noControllersIn = FileUtils::GetResourcesDir();
+        // After an error the folder may be there at the next lookup.
+        if (lookedUp && !ec) __noControllersIn = FileUtils::GetResourcesDir();
     }
 }
 

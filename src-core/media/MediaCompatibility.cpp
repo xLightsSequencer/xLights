@@ -10,14 +10,6 @@
 
 #include "MediaCompatibility.h"
 #include "media/FFmpegCompat.h"
-#include "utils/FileUtils.h"
-
-#include <cstdint>
-#include <filesystem>
-#include <map>
-#include <mutex>
-#include <system_error>
-#include <utility>
 
 #ifdef __APPLE__
 #include "media/MediaCompatibilityBridge.h"
@@ -34,7 +26,7 @@ extern "C" {
 #include <set>
 #endif
 
-static std::string ProbeVideoFile(const std::string& filePath)
+std::string MediaCompatibility::CheckVideoFile(const std::string& filePath)
 {
 #ifdef __APPLE__
     return AppleMediaCompatibility::CheckVideoFile(filePath);
@@ -95,31 +87,6 @@ static std::string ProbeVideoFile(const std::string& filePath)
     }
     return "";
 #endif
-}
-
-std::string MediaCompatibility::CheckVideoFile(const std::string& filePath)
-{
-    // Files found compatible, with the time and size they had. Opening a file
-    // is slow, and every check of a sequence asks about the same ones. The
-    // others are looked at again: a file may only have been locked.
-    static std::mutex mutex;
-    static std::map<std::string, std::pair<std::filesystem::file_time_type, std::uintmax_t>> compatible;
-
-    std::error_code timeError, sizeError;
-    const std::filesystem::path path(FileUtils::ToValidUTF8(filePath)); // other bytes throw on Windows
-    const std::pair version(std::filesystem::last_write_time(path, timeError), std::filesystem::file_size(path, sizeError));
-    const bool known = !timeError && !sizeError;
-    if (known) {
-        std::scoped_lock lock(mutex);
-        auto it = compatible.find(filePath);
-        if (it != compatible.end() && it->second == version) return "";
-    }
-    std::string reason = ProbeVideoFile(filePath);
-    if (known && reason.empty()) {
-        std::scoped_lock lock(mutex);
-        compatible[filePath] = version;
-    }
-    return reason;
 }
 
 std::string MediaCompatibility::CheckAudioFile(const std::string& filePath)

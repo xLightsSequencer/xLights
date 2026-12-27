@@ -483,14 +483,20 @@ struct WrittenVideos {
         int GetPixelChannels() const override { return 4; }
     };
     int opened = 0;
+    bool readable = true; // false: as with a decoder that can't read them
     WrittenVideos() {
-        VideoReader::SetImplFactoryForTests([this](const std::string& file, int, int) { ++opened; return new Reader(file); });
+        VideoReader::SetImplFactoryForTests([this](const std::string& file, int, int) {
+            ++opened;
+            return new Reader(readable ? file : std::string());
+        });
     }
     ~WrittenVideos() { VideoReader::SetImplFactoryForTests(nullptr); }
 };
 
 struct NoRenderCacheCallbacks : public SequenceCheckerCallbacks {
+    std::vector<std::string> probed;
     std::string GetRenderCacheMode() const override { return "Disabled"; } // so the size of a video is looked at
+    std::string CheckVideoCompatibility(const std::string& path) override { probed.push_back(path); return ""; }
 };
 
 // Video effects of a second each, one after the other, on a matrix of 5 x 4.
@@ -500,6 +506,7 @@ struct VideoShow {
     HeadlessRenderContext ctx;
     SequenceFile seqFile{ "check.xsq" }; // 30 s
     WrittenVideos videos;
+    NoRenderCacheCallbacks callbacks;
     EffectLayer* layer = nullptr;
 
     VideoShow() {
@@ -523,7 +530,6 @@ struct VideoShow {
     }
     CheckSequenceReport Check() {
         CheckSequenceReport report = EmptyReport();
-        NoRenderCacheCallbacks callbacks;
         SequenceChecker checker(ctx._sequenceElements, ctx.AllModels, *ctx.GetOutputManager(), &seqFile, dir.path.string(), &callbacks);
         checker.RunSequenceChecks(report);
         checker.RunFileReferenceChecks(report);
@@ -602,16 +608,52 @@ TEST_CASE("Sequence checks list the problems of every video effect, whatever fil
     CHECK(Messages(report, "os") == std::vector<std::string>{ VideoShow::NotFound(gone), repeated, VideoShow::NotFound(gone) });
 }
 
-TEST_CASE("Sequence checks open a video once for all the effects that use it", "[diagnostics][checksequence]") {
+TEST_CASE("Sequence checks open a video once per check for all the effects that use it", "[diagnostics][checksequence]") {
     VideoShow f;
-    const std::string video = f.dir.Write("video.mp4", "100 40 30");
+    std::string video;
+    std::vector<std::string> problems;
+    SECTION("one that can be read") {
+        video = f.dir.Write("video.mp4", "100 40 30");
+        for (int i = 0; i < 3; ++i) problems.push_back(VideoShow::Short(i, video, "0:00.100"));
+    }
+    SECTION("one that can't") {
+        video = f.dir.Write("video.mp4", "not a video");
+        for (int i = 0; i < 3; ++i) problems.push_back(VideoShow::Unreadable(i, video));
+    }
+    SECTION("one that is not there") {
+        video = f.dir.File("video.mp4");
+        for (int i = 0; i < 3; ++i) problems.push_back(VideoShow::Unreadable(i, video));
+    }
+    problems.push_back(kVideosNotCached);
     for (int i = 0; i < 3; ++i) f.AddVideo(video);
-    const std::vector<std::string> problems{ VideoShow::Short(0, video, "0:00.100"), VideoShow::Short(1, video, "0:00.100"),
-                                             VideoShow::Short(2, video, "0:00.100"), kVideosNotCached };
+
     CHECK(Messages(f.Check(), "sequence") == problems);
     CHECK(f.videos.opened == 1);
-    CHECK(Messages(f.Check(), "sequence") == problems); // nor for the next check
-    CHECK(f.videos.opened == 1);
+    CHECK(Messages(f.Check(), "sequence") == problems);
+    CHECK(f.videos.opened == 2);
+}
+
+TEST_CASE("Sequence checks ask about a video again in the next check, though the file did not change", "[diagnostics][checksequence]") {
+    VideoShow f;
+    const std::string video = f.dir.Write("video.mp4", "5000 40 30");
+    f.AddVideo(video);
+    const std::vector<std::string> fine{ kVideosNotCached };
+    const std::vector<std::string> unreadable{ VideoShow::Unreadable(0, video), kVideosNotCached };
+    CHECK(Messages(f.Check(), "sequence") == fine);
+    f.videos.readable = false;
+    CHECK(Messages(f.Check(), "sequence") == unreadable);
+    f.videos.readable = true;
+    CHECK(Messages(f.Check(), "sequence") == fine);
+}
+
+TEST_CASE("Sequence checks probe the compatibility of a video once per check", "[diagnostics][checksequence][mediacompat]") {
+    VideoShow f;
+    const std::string video = f.dir.Write("video.mp4", "5000 40 30");
+    for (int i = 0; i < 3; ++i) f.AddVideo(video);
+    f.Check();
+    CHECK(f.callbacks.probed == std::vector<std::string>{ video });
+    f.Check();
+    CHECK(f.callbacks.probed == std::vector<std::string>{ video, video });
 }
 
 TEST_CASE("Sequence checks see that a video changed since the last check", "[diagnostics][checksequence]") {

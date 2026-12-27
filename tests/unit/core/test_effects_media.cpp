@@ -3068,6 +3068,12 @@ TEST_CASE("The compatibility of a video is looked at again when the file changes
     CHECK_FALSE(MediaCompatibility::CheckVideoFile(file).empty());
     WriteBytes(file, Mp4(kTenGreysMp4));
     CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+
+    // with the time and size it had
+    const auto time = std::filesystem::last_write_time(file);
+    WriteBytes(file, std::string(Mp4(kTenGreysMp4).size(), 'z'));
+    std::filesystem::last_write_time(file, time);
+    CHECK_FALSE(MediaCompatibility::CheckVideoFile(file).empty());
 }
 
 TEST_CASE("Video check settings takes the start time off the clip's length", "[effects][media]") {

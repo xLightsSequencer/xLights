@@ -749,34 +749,34 @@ TEST_CASE("The native size of a video does not depend on its preview", "[seq2][m
     CHECK(m.GetVideo(d.File("absent.mp4"))->GetNativeSize() == std::pair<int, int>(0, 0));
 }
 
-TEST_CASE("What a video reader says about a file is read once until the file changes", "[seq2][media]") {
+TEST_CASE("What a video reader says about a file is kept only while asked to", "[seq2][media]") {
     TempDir d;
     FixFileGuard g(d.path.string());
     SequenceMedia m;
     const std::string file = d.Write("clip.mp4", "video");
     SizedReaderScope reader;
 
-    auto info = m.GetVideo(file)->GetReaderInfo();
+    const auto info = m.GetVideoReaderInfo(file);
     CHECK(info.lengthMS == 100);
     CHECK(info.width == 100);
     CHECK(info.height == 100);
-    CHECK(m.GetVideo(file)->GetReaderInfo().lengthMS == 100);
-    CHECK(reader.opened == 1);
-
-    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10));
-    CHECK(m.GetVideo(file)->GetReaderInfo().lengthMS == 100);
+    CHECK(m.GetVideoReaderInfo(file).lengthMS == 100);
     CHECK(reader.opened == 2);
-
-    // another file with the same time, as from an archive that stores none
-    const auto time = fs::last_write_time(file);
-    d.Write("clip.mp4", "a longer video");
-    fs::last_write_time(file, time);
-    CHECK(m.GetVideo(file)->GetReaderInfo().lengthMS == 100);
-    CHECK(reader.opened == 3);
-
-    // not there: asked again each time
-    m.GetVideo(d.File("absent.mp4"))->GetReaderInfo();
-    m.GetVideo(d.File("absent.mp4"))->GetReaderInfo();
+    {
+        SequenceMedia::KeepVideoReaderInfo keep(m);
+        m.GetVideoReaderInfo(file);
+        CHECK(m.GetVideoReaderInfo(file).lengthMS == 100);
+        CHECK(reader.opened == 3);
+        {
+            SequenceMedia::KeepVideoReaderInfo inner(m);
+            m.GetVideoReaderInfo(file);
+        }
+        m.GetVideoReaderInfo(file);
+        CHECK(reader.opened == 3);
+        m.GetVideoReaderInfo(d.Write("other.mp4", "video"));
+        CHECK(reader.opened == 4);
+    }
+    m.GetVideoReaderInfo(file);
     CHECK(reader.opened == 5);
 }
 

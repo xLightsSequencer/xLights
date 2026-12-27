@@ -923,9 +923,8 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
 
     // Model Groups containing duplicate nodes
     if (!(_callbacks && _callbacks->IsCheckOptionDisabled("DupNodeMG"))) {
-        // The channel of every node of a model, in node order. Kept between
-        // groups, as a model is often in many of them and getting its nodes
-        // copies them all.
+        // Kept between groups: a model is often in many of them, and getting
+        // its nodes copies them all.
         std::unordered_map<const Model*, std::vector<uint32_t>> nodeChannels;
         // Who used a channel first, in the last group that has it.
         struct FirstUse {
@@ -1848,6 +1847,7 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
         std::list<std::string> viewPoints;
         bool usesShader = false;
         std::list<std::string> allfiles;
+        SequenceMedia::KeepVideoReaderInfo keepVideoInfo(_elements.GetSequenceMedia());
 
         for (const auto& it : _models) {
             allfiles.splice(allfiles.end(), it.second->GetFileReferences());

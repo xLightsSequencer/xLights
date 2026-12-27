@@ -1045,6 +1045,18 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/controllers"
             "$<TARGET_FILE_DIR:xLights>/controllers"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/colorcurves"
+            "$<TARGET_FILE_DIR:xLights>/colorcurves"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/valuecurves"
+            "$<TARGET_FILE_DIR:xLights>/valuecurves"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/mhpresets"
+            "$<TARGET_FILE_DIR:xLights>/mhpresets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/palettes"
+            "$<TARGET_FILE_DIR:xLights>/palettes"
         COMMENT "Copying DLLs and resources to output directory"
     )
 endif()

@@ -170,7 +170,6 @@ SeqAutomationResult CmdGetSequenceIssues(ISeqAutomationHost& host, const nlohman
     // Errors first, so a cut-off list keeps what matters.
     std::stable_sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return SeverityRank(a.issue->type) > SeverityRank(b.issue->type); });
 
-    // With their full names, which each issue is compared with.
     std::vector<std::pair<std::string, Element*>> rows;
     for (Element* row : AllRows(host, true, false)) rows.emplace_back(row->GetFullName(), row);
     nlohmann::json issues = nlohmann::json::array();
