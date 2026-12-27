@@ -3678,7 +3678,16 @@ void iPadRenderContext::SetCanvasFramesFile(const std::string& fseqPath) {
 }
 
 bool iPadRenderContext::KeepsCanvasFseq(const std::string& path) const {
-    return _canvasFramesLost && IsSequenceLoaded() && _sequenceFile->IsCanvasMode() && FileUtils::FileExistsNoDownload(path);
+    if (!_canvasFramesLost || !IsSequenceLoaded() || !_sequenceFile->IsCanvasMode()) return false;
+    if (FileUtils::FileExistsNoDownload(path)) return true;
+    // After a Save As the frames are still in the fseq under the old name.
+    const std::string source = CanvasFramesFile();
+    return !source.empty() && FileUtils::FileExistsNoDownload(source);
+}
+
+std::string iPadRenderContext::CanvasFramesFile() const {
+    std::lock_guard<std::mutex> lock(_canvasFramesFileLock);
+    return _canvasFramesFile;
 }
 
 bool iPadRenderContext::LoadCanvasFrames(const std::string& fseqPath) {
@@ -3699,11 +3708,7 @@ void iPadRenderContext::ReloadLostCanvasFrames() {
     // RenderAll does this too, but would then blank what is loaded here.
     xLightsShowContext::EnsureSequenceDataSized(true);
     if (!_canvasFramesLost || !_fullRenderStopped) return;
-    std::string fseqPath;
-    {
-        std::lock_guard<std::mutex> lock(_canvasFramesFileLock);
-        fseqPath = _canvasFramesFile;
-    }
+    const std::string fseqPath = CanvasFramesFile();
     if (FileUtils::IsCloudPlaceholder(fseqPath)) {
         // The download would hold the gate. The frames stay lost, so WriteFseq leaves the file alone.
         spdlog::warn("iPadRenderContext: canvas mode, {} is not on this device, so it was not loaded before the render", fseqPath);

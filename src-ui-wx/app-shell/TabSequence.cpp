@@ -2732,6 +2732,7 @@ bool xLightsFrame::SaveSequence()
     wxPostEvent(this, playEvent);
 
     _fseqProblem.clear();
+    _fseqProblemShown = false;
 
     if (xlightsFilename.IsEmpty()) {
         wxString NewFilename;
@@ -2880,6 +2881,7 @@ bool xLightsFrame::SaveSequence()
                 mLastAutosaveCount = mSavedChangeCount;
             }
             if (!IsNonInteractiveSave()) {
+                _fseqProblemShown = true;
                 lock.unlock(); // the dialog runs an event loop
                 DisplayWarning((xsqSaved ? "The sequence was saved. " : "") + _fseqProblem, this);
             }
@@ -2897,6 +2899,7 @@ bool xLightsFrame::SaveSequence()
         RenderGridToSeqData(clear, [this, sw, xsqSaved, savedChangeCount] (bool aborted) {
             --_savesRendering;
             _fseqProblem.clear();
+            _fseqProblemShown = false;
             // A stopped render holds a mix of new, old and dark frames, so the last complete
             // fseq stays. One that left rows out is written: rendering again may leave them out too.
             const bool stopped = aborted && _lastBatchStopped;

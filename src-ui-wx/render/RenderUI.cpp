@@ -556,6 +556,7 @@ bool xLightsFrame::WriteSavedRender()
     if (!WriteFalconPiFile(xlightsFilename)) {
         _fseqProblem = error.empty() ? "The FSEQ file could not be written." : error;
         if (!IsNonInteractiveSave()) {
+            _fseqProblemShown = true;
             CallAfter(&xLightsFrame::ShowProblem, _fseqProblem);
         }
         return false;

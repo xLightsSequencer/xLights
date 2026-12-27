@@ -1142,8 +1142,8 @@ bool xLightsFrame::CloseSequence()
                     wxYield();
                 }
             };
-            if (_wholeRenderPending && mSaveFseqOnSave && !mRenderOnSave) {
-                // The save would skip the FSEQ, and the frames go with the sequence.
+            if (mSaveFseqOnSave && !mRenderOnSave) {
+                // The save would skip the FSEQ (or stop waiting for a slow edit), and the frames go with the sequence.
                 SequenceBusyScope busy(this, "Close Sequence");
                 waitForRender();
             }
@@ -1153,14 +1153,18 @@ bool xLightsFrame::CloseSequence()
             if (!SaveSequence()) {
                 return false;
             }
-            if (mRenderOnSave && _savesRendering == 0 && !_fseqProblem.empty()) {
-                // The FSEQ was not written, and the message said what can be done first. The
-                // changes are saved, so closing again goes ahead.
+            // must wait for the rendering to complete; Render on Save writes the FSEQ at the end of it
+            waitForRender();
+            if (!_fseqProblem.empty()) {
+                // The FSEQ was not written or lacks something, and closing would drop the frames.
+                // The changes are saved, so closing again goes ahead.
                 spdlog::info("Not closed: {}", _fseqProblem);
+                if (!_fseqProblemShown && !IsNonInteractiveSave()) {
+                    _fseqProblemShown = true;
+                    DisplayWarning("The sequence was saved, but it is still open. " + _fseqProblem + "\n\nClose it again to go on without that.", this);
+                }
                 return false;
             }
-            // must wait for the rendering to complete
-            waitForRender();
         } else {
             DiscardSequenceChanges(autosaveToKeep);
         }

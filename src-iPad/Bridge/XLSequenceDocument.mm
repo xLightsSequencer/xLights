@@ -2572,6 +2572,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     return _context->KeepsCanvasFseq([path UTF8String]) ? YES : NO;
 }
 
+- (NSString*)canvasFramesPath {
+    if (!_context) return @"";
+    return [NSString stringWithUTF8String:_context->CanvasFramesFile().c_str()] ?: @"";
+}
+
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);

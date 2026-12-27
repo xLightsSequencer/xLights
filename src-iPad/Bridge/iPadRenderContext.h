@@ -153,9 +153,11 @@ public:
     // but left as they are when the file is not on this device. Does nothing after a finished
     // render, as the next one draws on that.
     void ReloadLostCanvasFrames();
-    // True when WriteFseq(path) refuses, because the file there holds the only copy of what
-    // a canvas mode sequence draws on.
+    // True when WriteFseq(path) refuses, because the file there, or after a Save As the one
+    // under the old name, holds the only copy of what a canvas mode sequence draws on.
     bool KeepsCanvasFseq(const std::string& path) const;
+    // The fseq the sequence was opened with or last written to.
+    std::string CanvasFramesFile() const;
 
     // RenderContext implementation. IsInShow*Folder, MakeRelativePath,
     // IsSequenceLoaded, GetCurrentMediaManager, AbortRender and CloseSequence
@@ -1013,7 +1015,7 @@ private:
     std::atomic<bool> _canvasFramesLost{ false };
     // The fseq ReloadLostCanvasFrames loads. Locked, as saves set it on the main thread.
     std::string _canvasFramesFile;
-    std::mutex _canvasFramesFileLock;
+    mutable std::mutex _canvasFramesFileLock;
     void SetCanvasFramesFile(const std::string& fseqPath);
     // Edit renders that lost the _modelMutationGate try_lock. Dropping one lost
     // the edit's render outright: nothing marks the element dirty on that path,

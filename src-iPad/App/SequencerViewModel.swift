@@ -2278,7 +2278,7 @@ class SequencerViewModel {
                                                         enforceWritable: true)
                     if !document.writeFseq(toPath: fseqPath) {
                         print("saveSequence: fseq write to \(fseqPath) failed; .xsq save still succeeded.")
-                        warningBannerMessage = document.keepsCanvasFseq(atPath: fseqPath) ? Self.fseqCanvasMessage : Self.fseqWriteFailedMessage
+                        warningBannerMessage = fseqNotWrittenMessage(fseqPath)
                     } else {
                         // Success path — clear any stale banner from
                         // a prior aborted save.
@@ -4049,6 +4049,15 @@ class SequencerViewModel {
         warningBannerMessage = message
     }
 
+    private func fseqNotWrittenMessage(_ fseqPath: String) -> String {
+        guard document.keepsCanvasFseq(atPath: fseqPath) else { return Self.fseqWriteFailedMessage }
+        let source = document.canvasFramesPath()
+        if source.isEmpty || source == fseqPath { return Self.fseqCanvasMessage }
+        // Saved under a new name: opening it again would not find the frames.
+        let name = (source as NSString).lastPathComponent
+        return "The sequence is saved, but no FSEQ was written for it. This canvas mode sequence draws on the frames in \(name), which aren't loaded or no longer fit. Restore that file, open the original sequence and use Save As again, or delete the file to start from black."
+    }
+
     /// Write the fseq a save had to skip, now that the render is complete.
     private func writePendingFseq() {
         guard let fseqPath = pendingFseqPath else { return }
@@ -4077,7 +4086,7 @@ class SequencerViewModel {
         _ = XLSequenceDocument.obtainAccess(toPath: fseqPath, enforceWritable: true)
         if !document.writeFseq(toPath: fseqPath) {
             print("writePendingFseq: fseq write to \(fseqPath) failed")
-            warningBannerMessage = document.keepsCanvasFseq(atPath: fseqPath) ? Self.fseqCanvasMessage : Self.fseqWriteFailedMessage
+            warningBannerMessage = fseqNotWrittenMessage(fseqPath)
         } else {
             KeepAwake.set(.rendered, false)
         }

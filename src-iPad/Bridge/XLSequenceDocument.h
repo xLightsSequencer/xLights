@@ -833,6 +833,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // the frames it draws on are not loaded from its fseq (that failed, or a
 // stopped render replaced or drew on them) or no longer fit.
 - (BOOL)keepsCanvasFseqAtPath:(NSString*)path NS_SWIFT_NAME(keepsCanvasFseq(atPath:));
+/// The fseq with those frames: under the old name after a Save As, until one is written.
+- (NSString*)canvasFramesPath;
 
 // Timing track rename / delete. `renameTiming…` wires through
 // `SequenceElements::RenameTimingTrack` so effect references to

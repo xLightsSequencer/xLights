@@ -1395,6 +1395,7 @@ public:
     void ShowProblem(const std::string& problem);
     // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
     std::string _fseqProblem;
+    bool _fseqProblemShown = false; // in a dialog, not only in the status bar
 #ifdef __APPLE__
     // A render gives memory back when macOS runs short of it.
     void StartMemoryPressureMonitor();
