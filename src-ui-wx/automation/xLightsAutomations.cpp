@@ -436,7 +436,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
     if (ModalDialogs().Depth() > 0 && AutomationNeedsDialogsClosed(cmd, caller.kind)) {
-        return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+        const std::string why = "A dialog is open in xLights; close it, or try again when it has closed.";
+        if (FindSeqAutomationCommand(cmd) != nullptr) {
+            return sendResponse("{\"worked\":false,\"msg\":\"" + why + "\"}", "", 503, true);
+        }
+        return sendResponse(why, "msg", 503, false); // like the old-style commands' other refusals
     }
     if (FindSeqAutomationCommand(cmd) != nullptr) {
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;

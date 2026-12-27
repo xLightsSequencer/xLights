@@ -11,7 +11,7 @@ if deleteem == "Yes" then
 			Log("Following Groups/Models/SubModels had aliases that were removed:")
 			Log(result['models'])
 		else
-			msg = ShowMessage('No aliases found.')
+			msg = ShowMessage(result['msg'])
 			Log(result['msg'])
 		end
 	else

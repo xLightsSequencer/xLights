@@ -787,7 +787,8 @@ const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name) {
 
 bool AutomationNeedsDialogsClosed(const std::string& cmd, AutomationCaller::Kind caller) {
     if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        // A script run inside xLights: the handlers check for an open editor (LayoutBusyReason).
+        // For a script run inside xLights, RunSeqAutomation refuses the layout
+        // commands (LayoutBusyReason); its sequence edits still run.
         return (found->edits || found->layout) && caller != AutomationCaller::Kind::InProcess;
     }
     // Old-style commands that load another show or change models, whoever sends them.

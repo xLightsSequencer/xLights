@@ -68,29 +68,32 @@ for i, seq in ipairs(seqs) do
         local result = RunCommand('changeShowFolder', {folder=destFolder, force='true'})
         Log('  changeShowFolder: ' .. (result['msg'] or ''))
 
-        -- newSequence expects durationSecs (seconds) and frameMS (ms per frame)
-        local durationSecs = math.floor(info['duration'] / 1000)
-        local frameMS      = math.floor(1000 / info['frameRate'])
-        result = RunCommand('newSequence', {
-            mediaFile    = info['mediaFile'],
-            durationSecs = tostring(durationSecs),
-            frameMS      = tostring(frameMS)
-        })
-        Log('  newSequence: ' .. (result['msg'] or ''))
-        if result['res'] ~= 200 then
-            -- Refused when the audio isn't on this computer: import without it
+        if result['res'] == 200 then
+            -- newSequence expects durationSecs (seconds) and frameMS (ms per frame)
+            local durationSecs = math.floor(info['duration'] / 1000)
+            local frameMS      = math.floor(1000 / info['frameRate'])
             result = RunCommand('newSequence', {
+                mediaFile    = info['mediaFile'],
                 durationSecs = tostring(durationSecs),
                 frameMS      = tostring(frameMS)
             })
-            Log('  newSequence without audio: ' .. (result['msg'] or ''))
-            if result['res'] == 200 and (info['mediaFile'] or '') ~= '' then
-                Log('  Imported without its audio, add it later: ' .. info['mediaFile'])
+            Log('  newSequence: ' .. (result['msg'] or ''))
+            if result['res'] ~= 200 then
+                -- Refused when the audio isn't on this computer: import without it
+                result = RunCommand('newSequence', {
+                    durationSecs = tostring(durationSecs),
+                    frameMS      = tostring(frameMS)
+                })
+                Log('  newSequence without audio: ' .. (result['msg'] or ''))
+                if result['res'] == 200 and (info['mediaFile'] or '') ~= '' then
+                    Log('  Imported without its audio, add it later: ' .. info['mediaFile'])
+                end
             end
         end
 
         if result['res'] ~= 200 then
-            -- Going on would import into, and save, whatever sequence is open
+            -- Going on would import into another show's models, or into, and save,
+            -- whatever sequence is open
             Log('ERROR: Not imported: ' .. seq['path'])
             failCount = failCount + 1
         else
