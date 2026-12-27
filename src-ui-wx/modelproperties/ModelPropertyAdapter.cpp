@@ -295,6 +295,21 @@ wxString FormatStatesLabel(const Model& m) {
 wxString FormatSubModelsLabel(const Model& m) {
     return wxString::Format("SubModels (%d)", m.GetNumSubModels());
 }
+// The three are edited in one window, whichever of them it was opened from.
+void RefreshDefinitionLabels(wxPropertyGridInterface* grid, const Model& m) {
+    if (auto* pp = grid->GetPropertyByName("ModelFaces")) {
+        pp->SetLabel(FormatFacesLabel(m));
+        grid->RefreshProperty(pp);
+    }
+    if (auto* pp = grid->GetPropertyByName("ModelStates")) {
+        pp->SetLabel(FormatStatesLabel(m));
+        grid->RefreshProperty(pp);
+    }
+    if (auto* pp = grid->GetPropertyByName("SubModels")) {
+        pp->SetLabel(FormatSubModelsLabel(m));
+        grid->RefreshProperty(pp);
+    }
+}
 wxString FormatAliasesLabel(const Model& m) {
     return wxString::Format("Aliases (%zu)", m.GetAliases().size());
 }
@@ -645,18 +660,7 @@ void ModelPropertyAdapter::UpdateProperties(wxPropertyGridInterface* grid, Outpu
         pp->SetLabel(FormatStrandNodeNamesLabel(_model));
         grid->RefreshProperty(pp);
     }
-    if (auto* pp = grid->GetPropertyByName("ModelFaces")) {
-        pp->SetLabel(FormatFacesLabel(_model));
-        grid->RefreshProperty(pp);
-    }
-    if (auto* pp = grid->GetPropertyByName("ModelStates")) {
-        pp->SetLabel(FormatStatesLabel(_model));
-        grid->RefreshProperty(pp);
-    }
-    if (auto* pp = grid->GetPropertyByName("SubModels")) {
-        pp->SetLabel(FormatSubModelsLabel(_model));
-        grid->RefreshProperty(pp);
-    }
+    RefreshDefinitionLabels(grid, _model);
     if (auto* pp = grid->GetPropertyByName("Aliases")) {
         pp->SetLabel(FormatAliasesLabel(_model));
         grid->RefreshProperty(pp);
@@ -1761,10 +1765,7 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
         _model.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
                     OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                     OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "Model::OnPropertyGridChange::SubModels");
-        if (auto* pp = grid->GetPropertyByName("SubModels")) {
-            pp->SetLabel(FormatSubModelsLabel(_model));
-            grid->RefreshProperty(pp);
-        }
+        RefreshDefinitionLabels(grid, _model);
         return GRIDCHANGE_SUPPRESS_HOLDSIZE; // the window has saved everything, no need to set the model up again
     } else if (event.GetPropertyName() == "Description") {
         _model.description = event.GetValue().GetString();
@@ -1775,18 +1776,12 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
     } else if (event.GetPropertyName() == "ModelFaces") {
         _model.IncrementChangeCount();
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::ModelFaces");
-        if (auto* pp = grid->GetPropertyByName("ModelFaces")) {
-            pp->SetLabel(FormatFacesLabel(_model));
-            grid->RefreshProperty(pp);
-        }
+        RefreshDefinitionLabels(grid, _model);
         return GRIDCHANGE_SUPPRESS_HOLDSIZE;
     } else if (event.GetPropertyName() == "ModelStates") {
         _model.IncrementChangeCount();
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::ModelStates");
-        if (auto* pp = grid->GetPropertyByName("ModelStates")) {
-            pp->SetLabel(FormatStatesLabel(_model));
-            grid->RefreshProperty(pp);
-        }
+        RefreshDefinitionLabels(grid, _model);
         return GRIDCHANGE_SUPPRESS_HOLDSIZE;
     } else if (event.GetPropertyName() == "Aliases") {
         _model.IncrementChangeCount();

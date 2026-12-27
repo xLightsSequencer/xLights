@@ -1292,6 +1292,7 @@ void CustomModelDialog::OnCheckBox_RearViewClick(wxCommandEvent& event)
     }
 
     UpdateBackground();
+    UpdatePreview();
 
     ValidateWindow();
 }

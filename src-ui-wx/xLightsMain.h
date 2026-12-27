@@ -2346,7 +2346,9 @@ public:
     void LoadModels(pugi::xml_node modelsNode,
                     pugi::xml_node modelGroupsNode,
                     pugi::xml_node viewObjectsNode);
-    void UpdateModelsList(bool updateLayoutLists = true);
+    void UpdateModelsList();
+    // After submodels were replaced and no model was added: cheaper than UpdateModelsList
+    void DropDeletedPreviewModels();
     void RowHeadingsChanged( wxCommandEvent& event);
     void DoForceSequencerRefresh();
     void AddPreviewOption(LayoutGroup* grp);

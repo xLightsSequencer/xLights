@@ -750,6 +750,8 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
         } else {
             sm->AddSubbuffer((*a)->subBuffer);
         }
+        // Takes the string type over from the model and finds the duplicate nodes
+        sm->Setup();
 
         // transfer aliases
         for (const auto& entry : submodelAliases) {
@@ -776,6 +778,7 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
     // the freed ones - the render path walks that cache straight into a
     // RenderBuffer per member.
     xlights->AllModels.ResetModelGroups();
+    xlights->DropDeletedPreviewModels();
 
     xlights->EnsureSequenceElementsAreOrderedCorrectly(m->GetName(), submodelOrder);
 }

@@ -29,6 +29,7 @@
 
 #include <set>
 #include <thread>
+#include <unordered_set>
 
 #ifdef __APPLE__
 #include <copyfile.h>
@@ -2184,6 +2185,23 @@ void xLightsFrame::UpdateModelsList(bool updateLayoutLists)
     displayElementsPanel->UpdateModelsForSelectedView();
 
     UpdateLayoutSave();
+}
+
+void xLightsFrame::DropDeletedPreviewModels()
+{
+    std::unordered_set<const Model*> live;
+    for (const auto& it : AllModels) {
+        live.insert(it.second);
+        for (const auto* sm : it.second->GetSubModels()) {
+            live.insert(sm);
+        }
+    }
+    auto deleted = [&live](const Model* m) { return !live.contains(m); };
+    std::erase_if(PreviewModels, deleted);
+    for (const auto& [name, group] : LayoutGroups) {
+        std::erase_if(group->GetModels(), deleted);
+    }
+    PreviewModelsGeneration = AllModels.GetModelGeneration();
 }
 
 static const std::string FSEQ_ONLY_REASON = "Only FSEQ data was found, there is no sequence to check.";
