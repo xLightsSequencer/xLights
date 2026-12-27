@@ -82,19 +82,6 @@ protected:
     Model* m_model;
 };
 
-// After the names or the order of the submodels changed, everything that lists them is filled again.
-// They can be edited whichever page the window was opened on.
-static void ReloadSubModelLists(const ModelDefinitionsDialog& dlg, Model* model)
-{
-    if (dlg.GetReloadLayout()) {
-        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
-        wxPostEvent(xLightsApp::GetFrame(), eventForceRefresh);
-        model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
-                           OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
-                           OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::SubModelsDialog::SubModels");
-    }
-}
-
 class FacesDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     FacesDialogAdapter(Model* model, OutputManager* om) : wxPGEditorDialogAdapter(), m_model(model), _outputManager(om) {}
@@ -105,13 +92,8 @@ public:
         }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_FACES);
         bool const ok = dlg.ShowModal() == wxID_OK;
-        ReloadSubModelLists(dlg, m_model);
+        dlg.UpdateShow();
         if (ok && dlg.HasContentChanged()) {
-            if (xLightsApp::GetFrame() != nullptr) {
-                for (const auto& [oldName, newName] : dlg.GetRenamedFaces()) {
-                    xLightsApp::GetFrame()->GetSequenceElements().RenameModelFaceReferences(m_model->GetName(), oldName, newName);
-                }
-            }
             wxVariant v(CLICK_TO_EDIT);
             SetValue(v);
             return true;
@@ -153,7 +135,7 @@ public:
         }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_STATES);
         bool const ok = dlg.ShowModal() == wxID_OK;
-        ReloadSubModelLists(dlg, m_model);
+        dlg.UpdateShow();
         if (ok && dlg.HasContentChanged()) {
             wxVariant v(CLICK_TO_EDIT);
             SetValue(v);
@@ -208,7 +190,7 @@ public:
         bool const ok = dlg.ShowModal() == wxID_OK;
         // Export SubModels To Other Models mutates other models immediately, so this
         // must fire regardless of OK/Cancel - not gated inside the OK branch.
-        ReloadSubModelLists(dlg, m_model);
+        dlg.UpdateShow();
         if (ok && dlg.HasContentChanged()) {
             wxVariant v(CLICK_TO_EDIT);
             SetValue(v);

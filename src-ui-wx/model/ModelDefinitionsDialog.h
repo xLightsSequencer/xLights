@@ -39,10 +39,10 @@ public:
 
     bool IsDirty() const { return _isDirty; }
     [[nodiscard]] bool HasContentChanged() const { return _contentChanged; }
-    // The names or the order of the submodels were changed and saved, or other models were
-    // changed (e.g. Export SubModels To Other Models), which happens regardless of OK/Cancel.
-    [[nodiscard]] bool GetReloadLayout() const;
-    [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& GetRenamedFaces() const;
+    // Call this after ShowModal(), also after Cancel. Renamed faces are followed in the sequence, and
+    // everything that lists submodels is filled again when their names or order changed. All three
+    // tabs can be edited, whichever of them the window was opened on.
+    void UpdateShow() const;
 
 private:
     void OnInit(wxInitDialogEvent& event);
@@ -52,7 +52,10 @@ private:
     void OnClose(wxCloseEvent&);
     void ConfirmClose();
     void NotifyDirty();
-    void CommitAllChanges();
+    bool CommitAllChanges(); // false if a render could not be stopped, then nothing is saved
+    // The names or the order of the submodels were changed and saved, or submodels were saved before
+    // OK (e.g. Export SubModels To Other Models), which stays also after Cancel.
+    bool GetReloadLayout() const;
     bool HasUnsavedChanges() const;
     bool FacesChanged() const;
     bool StatesChanged() const;

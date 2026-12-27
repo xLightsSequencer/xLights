@@ -454,7 +454,6 @@ void ModelStatesPanel::SetStateInfo(Model* cls, std::map<std::string, std::map<s
     model = cls;
     if (_modelPreview) _modelPreview->SetModel(cls);
 
-    bool normalized = false;
     for (auto [name, info] : finfo) {
         NameChoice->Append(name);
 
@@ -466,12 +465,10 @@ void ModelStatesPanel::SetStateInfo(Model* cls, std::map<std::string, std::map<s
             } else if (name == "NodeRange") {
                 info["Type"] = "NodeRange";
             }
-            normalized = true;
         }
 
         stateData[name] = info;
     }
-    if (normalized && _changeCallback) _changeCallback();
 
     if (NameChoice->GetCount() > 0) {
         DeleteButton->Enable();
@@ -2795,6 +2792,7 @@ void ModelStatesPanel::ExportStatesToOtherModels()
             Model* targetModel = xlights->GetModel(name);
             targetModel->SetStateInfo(sourceStates);
             targetModel->IncrementChangeCount();
+            targetModel->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ModelStatesPanel::ExportStatesToOtherModels");
         }
     }
 }

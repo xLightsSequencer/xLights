@@ -155,6 +155,8 @@ public:
 
     void Setup(Model* m);
     void Save();
+    // Before submodels, faces or states are replaced. False if the render did not stop.
+    static bool StopRender();
     // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.
     void ApplyTyping();
     [[nodiscard]] bool HasChanges() const;
@@ -298,7 +300,7 @@ private:
     static const long ID_SLIDER_ANIM_TRAIL;
     static const long ID_ANIM_TIMER;
 
-    void SaveSubModelInfoIntoThisModel(Model* m);
+    bool SaveSubModelInfoIntoThisModel(Model* m); // false if a render could not be stopped
     wxString GetSelectedName() const;
     int GetSelectedIndex() const;
     wxString GetSelectedNames();

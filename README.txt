@@ -175,11 +175,16 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 macOS: a typed background image path in Select Nodes and Generate 2D Path could fail to load
     -enh (ryanbuzzanca)          Faces, States and SubModels: opens faster, OK saves only what was changed and does nothing when
                                  nothing was, and picking a submodel draws it once
-    -enh (ryanbuzzanca)          Faces, States and SubModels: no Warnings box each time a large custom model is opened. Check
-                                 Sequence still reports the same
+    -enh (ryanbuzzanca)          Faces, States and SubModels: no Warnings box about the settings of the model each time. Check
+                                 Sequence reports the same
+    -bug (ryanbuzzanca)          Faces, States and SubModels: a change on another tab than the one the window opened on did not
+                                 always reach the lists, the sequencer rows and the effects
+    -bug (ryanbuzzanca)          SubModels: a submodel that was renamed lost its aliases
+    -bug (ryanbuzzanca)          Export Faces and Export States to other models did not mark the layout as changed
     -enh (ryanbuzzanca)          SubModels: Search goes on from the top, and keeps the selection when nothing matches
     -bug (ryanbuzzanca)          SubModels: looking through submodels of both types asked about changes that were never made
-    -enh (ryanbuzzanca)          Select Nodes and Custom Model: much faster with a large grid
+    -enh (ryanbuzzanca)          Select Nodes and Custom Model: much faster with a large grid. Rear View updates the preview
+                                 right away
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long

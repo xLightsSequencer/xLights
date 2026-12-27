@@ -240,10 +240,21 @@ void ModelDefinitionsDialog::NotifyDirty()
     _isDirty = true;
 }
 
-const std::vector<std::pair<std::string, std::string>>& ModelDefinitionsDialog::GetRenamedFaces() const
+void ModelDefinitionsDialog::UpdateShow() const
 {
-    static const std::vector<std::pair<std::string, std::string>> none;
-    return _facesPanel != nullptr ? _facesPanel->GetRenamedFaces() : none;
+    xLightsFrame* frame = xLightsApp::GetFrame();
+    if (_contentChanged && _facesPanel != nullptr) {
+        for (const auto& [oldName, newName] : _facesPanel->GetRenamedFaces()) {
+            frame->GetSequenceElements().RenameModelFaceReferences(_model->GetName(), oldName, newName);
+        }
+    }
+    if (GetReloadLayout()) {
+        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
+        wxPostEvent(frame, eventForceRefresh);
+        _model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
+                            OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                            OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ModelDefinitionsDialog::UpdateShow");
+    }
 }
 
 bool ModelDefinitionsDialog::GetReloadLayout() const
@@ -266,17 +277,17 @@ bool ModelDefinitionsDialog::SubModelsChanged() const
     return _subModelsPanel != nullptr && _subModelsPanel->HasChanges();
 }
 
-void ModelDefinitionsDialog::CommitAllChanges()
+bool ModelDefinitionsDialog::CommitAllChanges()
 {
     const bool faces = FacesChanged();
     const bool states = StatesChanged();
     const bool subModels = SubModelsChanged();
-    _contentChanged = faces || states || subModels;
-    if (!_contentChanged) return;
+    if (!faces && !states && !subModels) return true;
 
     // A render may be reading what is replaced here, and the effect settings show the old names.
-    xLightsApp::GetFrame()->AbortRender();
+    if (!SubModelsPanel::StopRender()) return false;
     xLightsApp::GetFrame()->UnselectEffect();
+    _contentChanged = true;
 
     if (faces) _model->SetFaceInfo(_facesPanel->GetFaceInfo());
     if (states) _model->SetStateInfo(_statesPanel->GetStateInfo());
@@ -285,6 +296,7 @@ void ModelDefinitionsDialog::CommitAllChanges()
         _subModelListChanged = _subModelsPanel->HaveNamesChanged();
         _subModelsPanel->Save();
     }
+    return true;
 }
 
 void ModelDefinitionsDialog::OnNotebookPageChanged(wxBookCtrlEvent& event)
@@ -320,7 +332,10 @@ void ModelDefinitionsDialog::OnOK(wxCommandEvent&)
         _notebook->SetSelection(TAB_STATES);
         return;
     }
-    CommitAllChanges();
+    if (!CommitAllChanges()) {
+        DisplayError("A render is still running. Try again in a moment.", this);
+        return;
+    }
     EndModal(wxID_OK);
 }
 

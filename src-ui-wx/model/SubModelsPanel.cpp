@@ -41,6 +41,7 @@
 
 #include "models/SubModelOps.h"
 #include <wx/progdlg.h>
+#include <wx/utils.h>
 #include "models/Model.h"
 #include "models/CustomModel.h"
 #include "sequencer/SubBufferPanel.h"
@@ -696,14 +697,24 @@ std::string SubModelsPanel::GetSubModelRanges(const std::string& name) const
     return {};
 }
 
+bool SubModelsPanel::StopRender()
+{
+    // The wait lets input through, and nothing may be edited or closed until the save is done.
+    wxWindowDisabler noInput;
+    return xLightsApp::GetFrame()->AbortRender();
+}
+
 // The dialog save all SubModel changes into a SubModelInfo structure so that the original Model's submodels are
 // not altered until the user decides to Save.  This function is also used to copy these submodels into other models.
-void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
+bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
 {
     xLightsFrame* xlights = xLightsApp::GetFrame();
 
     // The render threads and the selected effect may be using the submodels that are deleted here
-    xlights->AbortRender();
+    if (!StopRender()) {
+        DisplayError("A render is still running. Try again in a moment.", this);
+        return false;
+    }
     xlights->UnselectEffect();
 
     // Create a list of all current aliases in the target model
@@ -753,12 +764,12 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
         // Takes the string type over from the model and finds the duplicate nodes
         sm->Setup();
 
-        // transfer aliases
-        for (const auto& entry : submodelAliases) {
-            if (entry.first == (*a)->name) {
-                sm->AddAlias(entry.second.Lower());
-            }
-        }
+        // transfer aliases, also those of a submodel that gets a new name
+        std::erase_if(submodelAliases, [&](const auto& entry) {
+            if (entry.first != (*a)->oldName) return false;
+            sm->AddAlias(entry.second.Lower());
+            return true;
+        });
 
         // If the submodel name has changed ... we need to rename the model
         if ((*a)->oldName != (*a)->name)
@@ -781,6 +792,7 @@ void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
     xlights->DropDeletedPreviewModels();
 
     xlights->EnsureSequenceElementsAreOrderedCorrectly(m->GetName(), submodelOrder);
+    return true;
 }
 
 #pragma region actions
@@ -2306,12 +2318,18 @@ void SubModelsPanel::Aliases()
         return;
     }
 
-    // Newly created submodels only exist in SubModelInfo until the dialog is saved.
+    // New submodels and new names only exist in SubModelInfo until the dialog is saved.
     // Flush the current state to the live model so the alias dialog can find the submodel.
     if (model->GetSubModel(submodelname) == nullptr) {
-        SaveSubModelInfoIntoThisModel(model);
+        if (!SaveSubModelInfoIntoThisModel(model)) {
+            return;
+        }
         // OK has to save from now on, also when the edits are taken back: they are in the model.
         _savedToModel = true;
+        ReloadLayout = true;
+        for (auto* info : _subModels) {
+            info->oldName = info->name; // renamed in the model already
+        }
     }
 
     Model* sm = model->GetSubModel(submodelname);
@@ -4097,7 +4115,9 @@ void SubModelsPanel::ExportSubmodelToOtherModels()
     if (dlg.ShowModal() == wxID_OK) {
         for (auto const& name : dlg.GetSelectedItems()) {
             Model* m = xlights->GetModel(name);
-            SaveSubModelInfoIntoThisModel(m);
+            if (!SaveSubModelInfoIntoThisModel(m)) {
+                break;
+            }
             for (auto& it : m->GetSubModels()) {
                 it->IncrementChangeCount();
             }

@@ -954,7 +954,7 @@ void NodeSelectGrid::Find()
 
         for (const auto& cell : _cells) {
             if (cell.node == find) {
-                // make this sell active
+                // make this cell active
                 GridNodes->SetGridCursor(cell.row, cell.col);
                 GridNodes->MakeCellVisible(cell.row, cell.col);
                 return;

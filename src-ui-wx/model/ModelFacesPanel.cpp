@@ -594,7 +594,6 @@ void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std
     model = cls;
     if (_modelPreview) _modelPreview->SetModel(cls);
 
-    bool normalized = false;
     for (auto [name, info] : finfo) {
 
         NameChoice->Append(name);
@@ -609,7 +608,6 @@ void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std
             } else {
                 info["Type"] = "Matrix";
             }
-            normalized = true;
         }
 
         // Only call FileUtils::FixFile for Matrix faces - NodeRange and SingleNode faces
@@ -619,18 +617,13 @@ void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std
             {
                 if (it2->first.substr(0, 5) == "Mouth" || it2->first.substr(0, 4) == "Eyes")
                 {
-                    std::string fixed = FileUtils::FixFile("", it2->second);
-                    if (fixed != it2->second) {
-                        it2->second = fixed;
-                        normalized = true;
-                    }
+                    it2->second = FileUtils::FixFile("", it2->second);
                 }
             }
         }
 
         faceData[name] = info;
     }
-    if (normalized && _changeCallback) _changeCallback();
 
     if (NameChoice->GetCount() > 0) {
         FaceTypeChoice->Enable();
@@ -2602,6 +2595,7 @@ void ModelFacesPanel::ExportFacesToOtherModels()
             }
             targetModel->SetFaceInfo(faces);
             targetModel->IncrementChangeCount();
+            targetModel->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ModelFacesPanel::ExportFacesToOtherModels");
         }
     }
 }

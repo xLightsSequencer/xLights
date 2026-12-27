@@ -9734,73 +9734,41 @@ void LayoutPanel::PreviewModelAlignWithGround()
     ReselectTreeModels(selectedModelPaths);
 }
 
-void LayoutPanel::EditSubmodels()
+void LayoutPanel::EditDefinitions(int tab, const char* what)
 {
     Model* md = dynamic_cast<Model*>(selectedBaseObject);
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
         return;
 
-    CollabLayoutEditLock collabLock(md, "submodels", this);
+    CollabLayoutEditLock collabLock(md, what, this);
     if (!collabLock.Granted()) {
         return;
     }
-    ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_SUBMODELS);
+    ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, tab);
     if (dlg.ShowModal() == wxID_OK) {
         if (dlg.HasContentChanged()) {
             md->IncrementChangeCount();
-            md->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "LayoutPanel::EditSubmodels");
+            md->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                            OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::EditDefinitions");
         }
         updatePropertyGrid();
     }
-    if (dlg.GetReloadLayout()) {
-        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
-        wxPostEvent(xLightsApp::GetFrame(), eventForceRefresh);
-        md->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
-                        OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "LayoutPanel::EditSubmodels");
-    }
+    dlg.UpdateShow();
+}
+
+void LayoutPanel::EditSubmodels()
+{
+    EditDefinitions(TAB_SUBMODELS, "submodels");
 }
 
 void LayoutPanel::EditFaces()
 {
-    Model* md = dynamic_cast<Model*>(selectedBaseObject);
-    if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
-        return;
-
-    CollabLayoutEditLock collabLock(md, "faces", this);
-    if (!collabLock.Granted()) {
-        return;
-    }
-    ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_FACES);
-    if (dlg.ShowModal() == wxID_OK) {
-        if (dlg.HasContentChanged()) {
-            for (const auto& [oldName, newName] : dlg.GetRenamedFaces()) {
-                xlights->GetSequenceElements().RenameModelFaceReferences(md->GetName(), oldName, newName);
-            }
-            md->IncrementChangeCount();
-            md->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "LayoutPanel::EditFaces");
-        }
-        updatePropertyGrid();
-    }
+    EditDefinitions(TAB_FACES, "faces");
 }
 
 void LayoutPanel::EditStates()
 {
-    Model* md = dynamic_cast<Model*>(selectedBaseObject);
-    if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel)
-        return;
-
-    CollabLayoutEditLock collabLock(md, "states", this);
-    if (!collabLock.Granted()) {
-        return;
-    }
-    ModelDefinitionsDialog dlg(this, &xlights->_outputManager, md, TAB_STATES);
-    if (dlg.ShowModal() == wxID_OK) {
-        if (dlg.HasContentChanged()) {
-            md->IncrementChangeCount();
-            md->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "LayoutPanel::EditStates");
-        }
-        updatePropertyGrid();
-    }
+    EditDefinitions(TAB_STATES, "states");
 }
 
 void LayoutPanel::EditModelData()

@@ -76,6 +76,9 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
 
 #ifdef __linux__
     // wxGridCellEditorEvtHandler is undefined on Linux, need a workaround
+    // the cells of a column share one editor, so show the value of this one
+    m_value = grid->GetTable()->GetValue(row, col);
+    Reset();
     return;
 #endif
 
