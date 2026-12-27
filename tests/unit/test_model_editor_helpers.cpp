@@ -58,3 +58,18 @@ TEST_CASE("Edited definitions count as changed", "[model_editors]") {
     CHECK_FALSE(SameDefinitions(original, edited));
     CHECK_FALSE(SameDefinitions(original, {}));
 }
+
+TEST_CASE("Definitions that were added, renamed or taken out count as changed", "[model_editors]") {
+    const Definitions original{ { "Face", { { "Type", "NodeRange" }, { "Mouth-AI", "1-5" } } } };
+    // a new one has no settings yet
+    Definitions edited = original;
+    edited["New"] = {};
+    CHECK_FALSE(SameDefinitions(original, edited));
+    edited["New"]["Type"] = "";
+    CHECK_FALSE(SameDefinitions(original, edited));
+    CHECK_FALSE(SameDefinitions(edited, original));
+    CHECK_FALSE(SameDefinitions(original, { { "Renamed", original.at("Face") } }));
+    // the names swapped, with the same settings in the file
+    const Definitions two{ { "A", { { "Mouth-AI", "1" } } }, { "B", { { "Mouth-AI", "2" } } } };
+    CHECK_FALSE(SameDefinitions(two, { { "A", two.at("B") }, { "B", two.at("A") } }));
+}
