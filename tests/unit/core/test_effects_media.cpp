@@ -37,6 +37,7 @@
 #include "effects/ServoEffect.h"
 #include "effects/VideoEffect.h"
 #include "media/FFmpegVideoReader.h"
+#include "media/MediaCompatibility.h"
 #include "media/VideoDecodeSizeRegistry.h"
 #include "media/VideoReader.h"
 #include "media/VideoReaderImpl.h"
@@ -3034,6 +3035,18 @@ TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media
     REQUIRE(duration != std::string::npos);
     unknown.replace(duration, 2, "\xEC\x89");
     CHECK(length("unknown.mkv", unknown) >= 0);
+}
+
+TEST_CASE("The compatibility of a video is looked at again when the file changes", "[effects][media][compat]") {
+    TempDir d;
+    const std::string file = d.File("clip.mp4");
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+    WriteBytes(file, std::string(4096, 'z'));
+    CHECK_FALSE(MediaCompatibility::CheckVideoFile(file).empty());
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
 }
 
 TEST_CASE("Video check settings takes the start time off the clip's length", "[effects][media]") {

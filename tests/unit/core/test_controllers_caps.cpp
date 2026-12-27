@@ -93,6 +93,28 @@ bool Has(const std::list<std::string>& l, const std::string& v) {
 
 } // namespace
 
+TEST_CASE("ControllerCaps finds vendors after a resources folder without controllers", "[controllers]") {
+    CapsFixture f;
+    TempDir other;
+    auto found = [] { return ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard") != nullptr; };
+    REQUIRE(found());
+    ControllerCaps::UnloadControllers();
+    FileUtils::SetResourcesDir(other.path.string());
+    CHECK_FALSE(found());
+    CHECK_FALSE(found());
+
+    SECTION("in another resources folder") {
+        FileUtils::SetResourcesDir(f.dir.path.string());
+        CHECK(found());
+    }
+    SECTION("in the same one after they were unloaded") {
+        std::filesystem::create_directories(other.path / "controllers");
+        other.Write("controllers/acme.xcontroller", kFixture);
+        ControllerCaps::UnloadControllers();
+        CHECK(found());
+    }
+}
+
 TEST_CASE("ControllerCaps lookup by vendor model and variant", "[controllers]") {
     CapsFixture f;
     auto* c = ControllerCaps::GetControllerConfig("AcmeLights", "Pix4", "Standard");
