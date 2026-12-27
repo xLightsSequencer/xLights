@@ -318,6 +318,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
+    -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
+                                 selecting all models
+    -bug (dkulp)                 Search Effects and Select Effects find effects on nodes, name the submodel or strand an
+                                 effect is on, and expand the rows of the effects picked, so Delete reaches them
+    -bug (dkulp)                 Sequencer: an effect on a collapsed row stayed selected after another was picked, so a later
+                                 Delete could remove both
+    -bug (dkulp)                 Search Effects searches all models until one is picked, keeps the model picked when the
+                                 list is opened, and reports a bad regular expression once
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
@@ -356,8 +364,29 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
                                  through an FPP proxy
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
+    -bug (ryanbuzzanca)          Saving could replace a good FSEQ file with black or unfinished frames. The file is now left
+                                 alone until the sequence is rendered again
+    -bug (ryanbuzzanca)          An FSEQ file that could not be written to the end, on a full drive say, was left cut off in place
+                                 of the old one. The old file now stays until the new one is complete
+    -bug (ryanbuzzanca)          FPP Connect and the HinksPix export converted a damaged FSEQ file with black frames in it and
+                                 called it done
+    -bug (ryanbuzzanca)          Exporting a model or a video reported success after a render was stopped, with frames missing
+    -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was about to be sent
+    -bug (ryanbuzzanca)          A save replaced a good FSEQ file with one that lacked a data layer whose file could not be loaded.
+                                 The FSEQ file now stays as it is until that file is restored or the layer is removed
+    -bug (ryanbuzzanca)          Convert: an FSEQ file that could not be read was converted with black frames
+    -bug (ryanbuzzanca)          Exporting part of a sequence as an uncompressed .eseq file wrote all of it, and a write that
+                                 failed was not reported
+    -bug (ryanbuzzanca)          Automation: uploadSequence reported success when the upload to a Falcon V4/V5 failed, and for a
+                                 Genius or PowerDMX, which it can't send to
+    -bug (ryanbuzzanca)          iPad - A damaged FSEQ file was opened with black frames in it. The sequence is now rendered
+                                 instead
+    -bug (ryanbuzzanca)          iPad - A canvas mode sequence whose FSEQ could not be loaded in full was rendered over black and
+                                 saved over it, in batch renders and packages too. The file is now left alone
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
+                                 the change affects are rebuilt
     -enh (ryanbuzzanca)          Layout tab: the Models and Groups lists and Model Group Properties are much faster in large
                                  shows, and keep their selection, open rows and scroll position when only the channels or
                                  controllers in them change

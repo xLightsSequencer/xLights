@@ -289,6 +289,27 @@ bool ModelGroup::ContainsModel(const Model* m, std::list<const Model*>& visited)
     return found;
 }
 
+bool ModelGroup::ContainsAnyModel(const std::unordered_set<const Model*>& wanted) const
+{
+    std::unordered_set<const Model*> visited{ this };
+    std::vector<const ModelGroup*> toSearch{ this };
+    while (!toSearch.empty()) {
+        const ModelGroup* group = toSearch.back();
+        toSearch.pop_back();
+        group->EnsureModelsCurrent();
+        for (const Model* it : group->models) {
+            if (it->GetDisplayAs() != DisplayAsType::ModelGroup) {
+                if (wanted.count(it) != 0) {
+                    return true;
+                }
+            } else if (visited.insert(it).second) {
+                toSearch.push_back(dynamic_cast<const ModelGroup*>(it));
+            }
+        }
+    }
+    return false;
+}
+
 bool ModelGroup::ContainsModelOrSubmodel(const Model* m, std::list<const Model*>& visited) const
 {
     EnsureModelsCurrent();

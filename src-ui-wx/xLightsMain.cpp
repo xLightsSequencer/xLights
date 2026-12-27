@@ -889,14 +889,16 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
             std::mutex mtx;
             std::condition_variable cv;
             bool done = false;
-            CallAfter([&]() {
-                fn();
-                {
+            {
+                std::lock_guard<std::mutex> lk(_mainThreadCallsLock);
+                _mainThreadCalls.push_back([&]() {
+                    fn();
                     std::lock_guard<std::mutex> lk(mtx);
                     done = true;
-                }
-                cv.notify_all();
-            });
+                    cv.notify_all(); // while locked: the waiting thread owns cv
+                });
+            }
+            CallAfter(&xLightsFrame::RunMainThreadCalls);
             std::unique_lock<std::mutex> lk(mtx);
             cv.wait(lk, [&] { return done; });
         };
@@ -927,9 +929,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     _renderEngine->SetOnRenderStatusTimerStart([this]() { RenderStatusTimer.Start(100, false); });
     _renderEngine->SetOnStorageShort([this](const SequenceData::Storage& storage) {
-        if (_framesIncomplete) {
-            _keepSavedRender = true;
-        }
         SetStatusTextWarning(StorageProblemText(storage));
     });
     _renderEngine->SetOnRenderJobComplete([this](const std::string& modelName) {
@@ -5532,10 +5531,10 @@ bool xLightsFrame::SaveWorking()
     if (_renderMode || _checkSequenceMode)
         return true;
 
-    // dont save if currently saving
+    // dont save if currently saving; false, as that save can still be cancelled
     std::unique_lock<std::mutex> lock(saveLock, std::try_to_lock);
     if (!lock.owns_lock())
-        return true;
+        return false;
 
     std::string origPath = CurrentSeqXmlFile->GetFullPath();
     std::string tmp = ShowAutosave::SequenceAutosavePath(origPath);
