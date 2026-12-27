@@ -367,7 +367,7 @@ void BatchRenderDialog::OnInit(wxInitDialogEvent& event)
         SetPosition(loc);
         SetSize(sz);
     }
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
     Layout();
 }
 

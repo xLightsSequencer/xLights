@@ -950,7 +950,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     Button_AIMap->Enable(ai != nullptr);
     Button_AIMap->Show(ai != nullptr);
 
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 void xLightsImportChannelMapDialog::RightClickTimingTracks(wxContextMenuEvent& event)
