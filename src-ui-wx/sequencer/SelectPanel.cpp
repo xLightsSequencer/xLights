@@ -189,41 +189,23 @@ void SelectPanel::populateModelsList()
     auto const type = GetEffectTypeFilter();
     auto const [starttime, endtime] = GetStartAndEndTime();
 
-    auto layerMatches = [&](EffectLayer* elay) {
-        return !GetMatchingEffects(elay, type, starttime, endtime).empty();
-    };
-
     for (int i = 0; i < (int)mSequenceElements->GetElementCount(); i++) {
         Element* el = mSequenceElements->GetElement(i);
         if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
             continue;
         }
 
-        for (int j = 0; j < (int)el->GetEffectLayerCount(); ++j) {
-            if (layerMatches(el->GetEffectLayer(j))) {
-                models.push_back(el->GetFullName());
-                break;
+        // one entry per element, however many of its layers match
+        Element* added = nullptr;
+        el->ForEachEffectLayer([&](Element* owner, EffectLayer* elay) {
+            if (owner != added && !GetMatchingEffects(elay, type, starttime, endtime).empty()) {
+                models.push_back(owner->GetFullName());
+                added = owner;
             }
-        }
-
-        if (el->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-            ModelElement* mel = dynamic_cast<ModelElement*>(el);
-            if (mel != nullptr) {
-                for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
-                    SubModelElement* sme = mel->GetSubModel(x);
-                    if (sme != nullptr) {
-                        for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
-                            if (layerMatches(sme->GetEffectLayer(j))) {
-                                models.push_back(sme->GetFullName());
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        });
     }
     std::sort(models.begin(), models.end());
+    models.erase(std::unique(models.begin(), models.end()), models.end());
 
     ListBox_Select_Models->Set(models);
 
@@ -275,52 +257,26 @@ void SelectPanel::populateEffectsList()
 
     if (modelsSelected.size() != 0) {
         auto const[starttime, endtime] = GetStartAndEndTime();
-        std::set<Effect*> listed;
+        std::set<EffectLayer*> listed;
         for (auto value : modelsSelected) {
             auto const& modelname = ListBox_Select_Models->GetString(value);
-            Element* el = mSequenceElements->GetElement(modelname);
-            if (el == nullptr || el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-                continue;
-            }
-
-            wxString tmpname;
-            if (modelsSelected.size() > 1) {
-                tmpname = modelname;
-            }
-
-            for (int i = 0; i < (int)el->GetEffectLayerCount(); ++i) {
-                EffectLayer* elay = el->GetEffectLayer(i);
-                for (Effect* eff : GetMatchingEffects(elay, type, starttime, endtime)) {
-                    if (!listed.insert(eff).second) {
-                        continue;
-                    }
-                    auto id = ListCtrl_Select_Effects->InsertItem(ListCtrl_Select_Effects->GetItemCount(), wxString::Format("[%s,%s] %s", FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), tmpname));
-                    ListCtrl_Select_Effects->SetItemPtrData(id, (wxUIntPtr)eff);
+            for (Element* el : mSequenceElements->GetElementsByFullName(modelname.ToStdString())) {
+                if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+                    continue;
                 }
-            }
-
-            if (el->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-                ModelElement* mel = dynamic_cast<ModelElement*>(el);
-                if (mel != nullptr) {
-                    for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
-                        SubModelElement* sme = mel->GetSubModel(x);
-                        if (sme != nullptr) {
-                            if (modelsSelected.size() > 1) {
-                                tmpname = sme->GetFullName();
-                            }
-                            for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
-                                EffectLayer* elay = sme->GetEffectLayer(j);
-                                for (Effect* eff : GetMatchingEffects(elay, type, starttime, endtime)) {
-                                    if (!listed.insert(eff).second) {
-                                        continue;
-                                    }
-                                    auto id = ListCtrl_Select_Effects->InsertItem(ListCtrl_Select_Effects->GetItemCount(), wxString::Format("[%s,%s] %s", FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), tmpname));
-                                    ListCtrl_Select_Effects->SetItemPtrData(id, (wxUIntPtr)eff);
-                                }
-                            }
-                        }
+                el->ForEachEffectLayer([&](Element* owner, EffectLayer* elay) {
+                    if (!listed.insert(elay).second) {
+                        return;
                     }
-                }
+                    wxString name;
+                    if (modelsSelected.size() > 1 || owner != el) {
+                        name = owner->GetFullName();
+                    }
+                    for (Effect* eff : GetMatchingEffects(elay, type, starttime, endtime)) {
+                        auto id = ListCtrl_Select_Effects->InsertItem(ListCtrl_Select_Effects->GetItemCount(), wxString::Format("[%s,%s] %s", FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), name));
+                        ListCtrl_Select_Effects->SetItemPtrData(id, (wxUIntPtr)eff);
+                    }
+                });
             }
         }
 
@@ -343,7 +299,7 @@ void SelectPanel::SelectEffects()
     }
 
     if (effectsSelected.size() != 0) {
-        bool first = true;
+        std::vector<Effect*> selected;
         mSequenceElements->UnSelectAllEffects();
 
         for (auto value : effectsSelected) {
@@ -352,12 +308,12 @@ void SelectPanel::SelectEffects()
             // or a grid edit since then can have deleted the effect out from under it
             if (eff != nullptr && mSequenceElements->IsValidEffect(eff)) {
                 eff->SetSelected(EFFECT_SELECTED);
-                if (first) {
-                    mainSequencer->PanelEffectGrid->RaiseSelectedEffectChanged(eff, false);
-                    mainSequencer->EnsureEffectVisible(eff);
-                    first = false;
-                }
+                selected.push_back(eff);
             }
+        }
+        if (!selected.empty()) {
+            mainSequencer->PanelEffectGrid->RaiseSelectedEffectChanged(selected.front(), false);
+            mainSequencer->EnsureEffectsVisible(selected);
         }
         mainSequencer->PanelEffectGrid->Refresh();
     }
