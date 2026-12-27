@@ -28,7 +28,7 @@ Build configurations referenced throughout:
 | Area | macOS | Windows | Linux | Impact |
 |---|---|---|---|---|
 | Preview canvas | Metal (always) | OpenGL default, Vulkan opt-in | OpenGL default, Vulkan opt-in | Preview antialiasing and screenshot/export fidelity differ; only Win/Linux expose a backend choice. |
-| GPU effect compute | Metal, always on when a GPU exists | Vulkan, declined on software devices | Vulkan, declined on software devices | Same 22 effects are GPU-accelerated everywhere, but Win/Linux silently drop to CPU on llvmpipe/WARP. |
+| GPU effect compute | Metal, always on when a GPU exists | Vulkan, declined on software devices | Vulkan, declined on software devices | Same 21 effects are GPU-accelerated everywhere, but Win/Linux silently drop to CPU on llvmpipe/WARP. |
 | Shader effect | Metal (MSL via glslang) | Vulkan SPIR-V (Release x64 only) | Vulkan SPIR-V | Windows Debug and Windows ARM have no native shader path; Windows GL fallback is single-threaded by default. |
 | Text rendering | wx → CoreText | Direct2D/DirectWrite | FreeType + HarfBuzz | Text effect typeface fallback, emoji colour and RTL support all differ by OS. |
 | Render byte-parity | `-O3 -ffast-math` + ThinLTO | `/O2 /fp:precise`, no fast-math | `-O2 -ffast-math`, no LTO | Same sequence is **not** guaranteed to render byte-identical FSEQ across the three OSes. |
@@ -65,8 +65,8 @@ Build configurations referenced throughout:
 | 10 | OpenGL | FBO capability assumed vs probed; a partial `wglGetProcAddress`/`glXGetProcAddress` load makes shader init bail | assumed present (`return true`) | probed, null-guard active | probed, null-guard active | `src-ui-wx/graphics/opengl/xlGLCanvas.cpp:21-45`, `:46-70`; `graphics/opengl/xlOGL3GraphicsContext.cpp:98-102`, `:222-237` |
 | 11 | OpenGL | Pre-GL3.3 driver: modal "OpenGL 1.x/2.x no longer supported" plus degraded screenshot path (no scale-to-size FBO) | unreachable (Metal) | reachable | reachable | `xlGLCanvas.cpp:538-566`, `:591-602`, `:414-417` |
 | 12 | OpenGL | Canvas renders into a not-yet-shown window | requires `IsShownOnScreen()` | requires `IsShownOnScreen()` | only requires a realized X window | `xlGLCanvas.cpp:499-509`, `:527-535` |
-| 13 | GPU effects | 22 effects have a GPU compute path (Bars, ColorWash, Shockwave, Fan, Spirals, Galaxy, Circles, Plasma, Butterfly, Pinwheel, Kaleidoscope, Warp, Tree, Shimmer, Candle, Wave, Garlands, Fill, Meteors, Twinkle, Life, Fire) | Metal | Vulkan | Vulkan | dispatch `src-core/effects/EffectManager.cpp:81-95`; `src-core/effects/metal/MetalEffectManager.mm:186-233`; `src-core/effects/vulkan/VulkanEffectManager.cpp:211-266` |
-| 14 | GPU effects | GPU compute declined on a software/CPU Vulkan device — those 22 effects drop to the ISPC CPU path while Shader stays on GPU | never (Metal enables whenever present) | yes, on lavapipe/CPU devices | yes, on lavapipe/CPU devices | `src-core/effects/vulkan/VulkanComputeUtilities.cpp:382-386`, `.h:243-246` vs `src-core/effects/metal/MetalComputeUtilities.hpp:126-128` |
+| 13 | GPU effects | 21 effects have a GPU compute path (Bars, ColorWash, Shockwave, Fan, Spirals, Galaxy, Circles, Plasma, Butterfly, Pinwheel, Kaleidoscope, Warp, Tree, Shimmer, Wave, Garlands, Fill, Meteors, Twinkle, Life, Fire) | Metal | Vulkan | Vulkan | dispatch `src-core/effects/EffectManager.cpp:81-95`; `src-core/effects/metal/MetalEffectManager.mm:186-233`; `src-core/effects/vulkan/VulkanEffectManager.cpp:211-266` |
+| 14 | GPU effects | GPU compute declined on a software/CPU Vulkan device — those 21 effects drop to the ISPC CPU path while Shader stays on GPU | never (Metal enables whenever present) | yes, on lavapipe/CPU devices | yes, on lavapipe/CPU devices | `src-core/effects/vulkan/VulkanComputeUtilities.cpp:382-386`, `.h:243-246` vs `src-core/effects/metal/MetalComputeUtilities.hpp:126-128` |
 | 15 | GPU effects | Blend layers, transitions, tent blur, box blur, roto-zoom on GPU | yes (Metal) | yes (Vulkan) | yes (Vulkan) | `MetalEffectManager.mm:87-141`; `VulkanEffectManager.cpp:106-156`; shim `src-core/render/GPURenderUtils.h:72-141`, null-instance CPU fallback `GPURenderUtils.cpp:6` |
 | 16 | Render concurrency | Thread-pool size uses a real GPU core count vs a 4-bucket guess (16 discrete / 8 integrated / 4 unknown / 2 CPU) | IORegistry `gpu-core-count` | heuristic | heuristic | `src-core/render/RenderEngine.cpp:4539-4545`; `MetalComputeUtilities.mm:1217-1242`; `VulkanComputeUtilities.cpp:596-618` |
 | 17 | Preferences | "GPU Rendering" checkbox hidden when no usable GPU compute device exists | never hidden | hidden on machines with no usable Vulkan device | same as Windows | `src-ui-wx/preferences/OtherSettingsPanel.cpp:106`, `:177-181` |
@@ -194,7 +194,7 @@ Build configurations referenced throughout:
 
 - **The GPU story is much closer to parity than the file layout suggests.**
   `src-core/effects/vulkan/` mirrors `src-core/effects/metal/` effect-for-effect
-  (22 + Shader), and both register the same blend/blur/roto/transition overrides.
+  (21 + Shader), and both register the same blend/blur/roto/transition overrides.
   The real per-OS gap is not *which* effects are accelerated but *when the
   acceleration is declined*: Vulkan refuses compute on a software device
   (`VulkanComputeUtilities.cpp:382-386`) where Metal has no equivalent check.

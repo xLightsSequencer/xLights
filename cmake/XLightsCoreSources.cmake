@@ -131,7 +131,6 @@ set(SRC_VULKAN
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanWarpEffect.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanTreeEffect.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanShimmerEffect.cpp
-    ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanCandleEffect.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanWaveEffect.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanGarlandsEffect.cpp
     ${XL_SRC_ROOT}/src-core/effects/vulkan/VulkanFillEffect.cpp

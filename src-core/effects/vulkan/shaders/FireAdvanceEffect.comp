@@ -37,8 +37,8 @@ layout(std430, set = 0, binding = 5) readonly buffer Params {
 
 // A 64-bit value as a (lo, hi) uint32 pair, emulating RenderBuffer::rngMix64
 // without a native 64-bit GLSL integer type (not guaranteed available on every
-// Vulkan implementation).  Identical helpers to ShimmerEffect.comp /
-// CandleEffect.comp -- local copy, per this codebase's per-effect-kernel
+// Vulkan implementation).  Identical helpers to ShimmerEffect.comp
+// -- local copy, per this codebase's per-effect-kernel
 // convention.
 struct u64 { uint lo; uint hi; };
 

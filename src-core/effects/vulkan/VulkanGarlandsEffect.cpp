@@ -33,8 +33,7 @@ static uint32_t toU32(const xlColor& c) {
 // newBufferWithBytes calls). Because they are recreated per frame rather
 // than being a persistent per-RenderBuffer resource, they cannot be freed
 // until the GPU has actually consumed them, so this dispatch is committed
-// and waited on immediately (synchronous, same tradeoff CandleEffect makes
-// for its per-frame CandleState upload) rather than deferred like the
+// and waited on immediately (synchronous) rather than deferred like the
 // other Vulkan effects -- there is no result read-back, only a safe point
 // at which to destroy the two upload buffers.
 static bool renderGarlandsGPU(VulkanGarlandsData& gdata, const std::vector<uint32_t>& colors,

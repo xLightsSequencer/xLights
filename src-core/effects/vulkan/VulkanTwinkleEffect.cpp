@@ -30,9 +30,8 @@
 // MetalTwinkleEffectData::Render in MetalTwinkleEffect.mm.
 //
 // StrobeClass (TwinkleEffect.h) is six packed int32 fields (24 bytes) with
-// natural 4-byte alignment throughout, so -- unlike CandleState's uint8
-// fields -- the state buffer uploads/downloads as a straight memcpy, no
-// per-field widening loop needed. The LUT is an xlColorVector (RGBA bytes in
+// natural 4-byte alignment throughout, so the state buffer uploads/downloads
+// as a straight memcpy. The LUT is an xlColorVector (RGBA bytes in
 // r,g,b,a memory order), which already matches packPx's r=low-byte packed-
 // uint layout byte-for-byte, so it too uploads with a straight memcpy.
 static bool renderTwinkleGPU(VulkanTwinkleData& td, std::vector<StrobeClass>& states, const xlColorVector& lut, RenderBuffer& buffer, bool live) {

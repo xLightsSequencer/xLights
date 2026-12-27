@@ -84,7 +84,7 @@ static bool renderFillGPU(VulkanFillData& fdata, const xlColorVector& lut, const
     if (ok) {
         // The aux buffers are referenced by the command buffer, so they must
         // outlive its GPU execution; destroyBuffer is immediate (no deferred
-        // trash list), so commit+wait here before freeing (mirrors Candle).
+        // trash list), so commit+wait here before freeing.
         rbcd->commit();
         rbcd->waitForCompletion();
     }

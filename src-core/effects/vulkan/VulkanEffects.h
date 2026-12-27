@@ -29,7 +29,6 @@
 #include "../WarpEffect.h"
 #include "../TreeEffect.h"
 #include "../ShimmerEffect.h"
-#include "../CandleEffect.h"
 #include "../WaveEffect.h"
 #include "../GarlandsEffect.h"
 #include "../FillEffect.h"
@@ -148,14 +147,6 @@ class VulkanShimmerEffect : public ShimmerEffect {
 public:
     VulkanShimmerEffect(int i);
     virtual ~VulkanShimmerEffect();
-
-    virtual void Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer) override;
-};
-
-class VulkanCandleEffect : public CandleEffect {
-public:
-    VulkanCandleEffect(int i);
-    virtual ~VulkanCandleEffect();
 
     virtual void Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer) override;
 };

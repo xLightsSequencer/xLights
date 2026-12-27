@@ -519,40 +519,6 @@ struct VulkanShimmerData {
 static_assert(offsetof(VulkanShimmerData, lut) == 24, "VulkanShimmerData lut offset drifted from std430");
 static_assert(sizeof(VulkanShimmerData) == 4120, "VulkanShimmerData size drifted from the GLSL std430 block");
 
-// Mirrors MetalCandleData.  Stateful perNode flame sim: the wrapper uploads the
-// CPU state cache, dispatches (read/write state + write result), commits, waits,
-// and reads the state back — synchronously inside Render.
-struct VulkanCandleData {
-    uint32_t width;
-    uint32_t height;
-    uint32_t maxWid;      // stride of the state array rows
-    uint32_t numStates;
-    uint32_t frameSeedLo;
-    uint32_t frameSeedHi;
-    int32_t  windVariability;
-    int32_t  flameAgility;
-    int32_t  windCalmness;
-    int32_t  windBaseline;
-    int32_t  usePalette;
-    xlvk::uchar4 c1;
-    xlvk::uchar4 c2;
-};
-static_assert(offsetof(VulkanCandleData, c1) == 44, "VulkanCandleData c1 offset drifted from std430");
-static_assert(offsetof(VulkanCandleData, c2) == 48, "VulkanCandleData c2 offset drifted from std430");
-static_assert(sizeof(VulkanCandleData) == 52, "VulkanCandleData size drifted from the GLSL std430 block");
-
-// GPU round-trip layout for CandleEffect.h's CandleState (5 packed uint8_t).
-// Each field is widened to a full uint32 (no 8-bit GLSL storage; avoids
-// cross-thread partial-word writes).  VulkanCandleEffect.cpp packs/unpacks.
-struct VulkanCandleState {
-    uint32_t flameprimer;
-    uint32_t flamer;
-    uint32_t wind;
-    uint32_t flameprimeg;
-    uint32_t flameg;
-};
-static_assert(sizeof(VulkanCandleState) == 20, "VulkanCandleState size drifted from the flat state-buffer layout in CandleEffect.comp");
-
 // Mirrors MetalWaveData.  None-fill (constant-color) case only; the per-column
 // band [y1,y2] is uploaded separately as the Cols SSBO (binding 1).
 struct VulkanWaveData {

@@ -28,7 +28,6 @@ const std::vector<GpuEffect>& GpuEffects() {
     static const std::vector<GpuEffect> v = {
         { "Bars", "E_CHOICE_Bars_Direction=up", false },
         { "Butterfly", "", false },
-        { "Candle", "E_CHECKBOX_PerNode=1", false },
         { "Circles", "", false },
         { "Color Wash", "", false },
         { "Fan", "", false },

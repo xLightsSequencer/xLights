@@ -44,7 +44,7 @@ float partVal(int n) { return uintBitsToFloat(partsRaw[n * 8 + 6]); }
 
 // A 64-bit value as a (lo, hi) uint32 pair. Local copy, per this codebase's
 // per-effect-kernel convention -- identical helpers live in MeteorsEffect.comp /
-// ShimmerEffect.comp / CandleEffect.comp.
+// ShimmerEffect.comp.
 struct u64 { uint lo; uint hi; };
 
 u64 u64Xor(u64 a, u64 b) { return u64(a.lo ^ b.lo, a.hi ^ b.hi); }

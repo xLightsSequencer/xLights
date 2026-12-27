@@ -615,7 +615,6 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\effects\vulkan\VulkanShaderEffect.cpp" />
     <ClCompile Include="..\src-core\effects\vulkan\VulkanBarsEffect.cpp" />
     <ClCompile Include="..\src-core\effects\vulkan\VulkanButterflyEffect.cpp" />
-    <ClCompile Include="..\src-core\effects\vulkan\VulkanCandleEffect.cpp" />
     <ClCompile Include="..\src-core\effects\vulkan\VulkanCirclesEffect.cpp" />
     <ClCompile Include="..\src-core\effects\vulkan\VulkanColorWashEffect.cpp" />
     <ClCompile Include="..\src-core\effects\vulkan\VulkanFanEffect.cpp" />

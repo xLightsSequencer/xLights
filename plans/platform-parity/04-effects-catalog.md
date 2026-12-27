@@ -39,7 +39,7 @@ falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:48
 | 3 | Adjust | ✅ `AdjustEffect.cpp` | ✅ `Adjust.json` (6 props); dynamic label via `dynamicLabelOverride` (`EffectSettingsView.swift:774`) | `RegisterJsonSubclass<AdjustPanel>` (`:106`) — `ValidateWindow` only (`AdjustPanel.h:18`) | — | Action-dependent labels ("Adjust by:" / "Minimum:") work on both. |
 | 4 | Bars | ✅ `BarsEffect.cpp` | ✅ `Bars.json` (9 props) | `RegisterJson` (`:107`) | ISPC `ispc/BarsFunctions.ispc` (all); Metal `MetalBarsEffect` (`MetalEffectManager.mm:234`) macOS+iPad; Vulkan (`VulkanEffectManager.cpp`) Win/Linux | ISPC path skipped for Custom Horz/Vert (needs spatial data) and Custom angle (`Bars_Angle`, scalar `RenderCustomAngle`); the Angle slider is JSON-driven, so it appears on iPad automatically. |
 | 5 | Butterfly | ✅ | ✅ `Butterfly.json` (6) | `RegisterJson` (`:108`) | ISPC + Metal (`:196`) + Vulkan | |
-| 6 | Candle | ✅ | ✅ `Candle.json` (6) | `RegisterJson` (`:109`) | ISPC + Metal (`:218`) + Vulkan | |
+| 6 | Candle | ✅ | ✅ `Candle.json` (6) | `RegisterJson` (`:109`) | ISPC (per node) | |
 | 7 | Circles | ✅ | ✅ `Circles.json` (11) | `RegisterJson` (`:110`) | ISPC + Metal (`:236`) + Vulkan | |
 | 8 | Color Wash | ✅ | ✅ `ColorWash.json` (6) | `RegisterJson` (`:111`) | ISPC + Metal (`:230`) + Vulkan | |
 | 9 | Curtain | ✅ | ✅ `Curtain.json` (5) | `RegisterJson` (`:112`) | — | Open/Close off-by-one fix (#7447) is core-only, shared |
@@ -92,13 +92,13 @@ falls through to the read-only `customPlaceholder` (`EffectPropertyView.swift:48
 | 56 | Wave | ✅ | ✅ `Wave.json` (9) | `RegisterJsonSubclass<WavePanel>` (`:161`) — `ValidateWindow` only | ISPC + Metal (`:224`) + Vulkan | |
 | 57 | SFX | ✅ `SFXEffect.cpp`; no platform gate. Pattern engine `SfxPattern.cpp`; the heads come from the models (`Model::GetSfxHeadCount` / `GetSfxHeadInfo` / `WriteSfxHead`: `DmxEmitter.cpp`, servos and cylinders in `ServoMotion.cpp`, light bar cells in `DmxLightBar.cpp`, and a skull as one head in `DmxSkull.cpp`) | ✅ `SFX.json` (39 props; `dynamicOptions: timingTracks`; the Shape curve is an ordinary value-curve slider) | `RegisterJson` (`:162`) | — | Listed last so the rows above keep their numbers (enum order puts it after Servo). Runs on fountain / flame / cold spark / CO2 / smoke / snow / bubble models and groups of them; the render engine gives it a raw-channel buffer on both platforms (`RenderEngine.cpp` `initialize`, `Model::SFX_CHANNELS_BUFFER_STYLE`), so nothing is forced at drop time and there is no desktop-only step. The grid bar (first head's level in its light colour, `SFXEffect::DrawEffectBackground`) is drawn from the shared display list on both platforms. The Notes and Strongest Note audio drives count only the notes where the spectrum peaks (`sfx::SpectrumPeaks` `SfxPattern.cpp`), so a tone between analysis bins lights the same head at the 48 kHz Apple and 44.1 kHz Windows/Linux analysis rates; shared core, auto-applied on both. Level Heads Together (`sfx::OrderPlaces` `SfxPattern.cpp`) gives heads that line up across the Order one shared turn; a metadata checkbox, so it shows on both. Turns By (`TurnUnits` `SFXEffect.cpp`) gives each model, or each member of the group, one turn instead of each head; a metadata choice, so it shows on both. |
 
-**Acceleration summary.** 23 effects have a GPU compute variant, and the Metal and
-Vulkan factories cover an **identical** effect set (Bars, Butterfly, Candle, Circles,
+**Acceleration summary.** 22 effects have a GPU compute variant, and the Metal and
+Vulkan factories cover an **identical** effect set (Bars, Butterfly, Circles,
 Color Wash, Fan, Fill, Fire, Galaxy, Garlands, Kaleidoscope, Life, Meteors, Pinwheel,
 Plasma, Shader, Shimmer, Shockwave, Spirals, Tree, Twinkle, Warp, Wave) —
 `MetalEffectManager.mm:196-241` vs `VulkanEffectManager.cpp:211+`. 24 effects have an
-ISPC SIMD kernel: the same 22 non-Shader GPU effects plus **Liquid** and **Video**,
-which are ISPC-only. Shader is the only GPU-only entry. Every Metal effect subclasses
+ISPC SIMD kernel: the same 21 non-Shader GPU effects plus **Candle**, **Liquid**
+and **Video**, which are ISPC-only. Shader is the only GPU-only entry. Every Metal effect subclasses
 its CPU counterpart and falls back to the base `Render` when Metal isn't viable, so
 the ISPC/scalar path is always the floor.
 
@@ -162,7 +162,7 @@ is no iPad allow-list or per-effect suppression anywhere in the palette path.
 
 | Behavior | macOS | Windows | Linux | Evidence |
 |---|---|---|---|---|
-| GPU compute backend for effects | Metal — `CreateGPUEffect` → `CreateMetalEffect`, 23 effects | Vulkan when `HAVE_VULKAN`, else no GPU acceleration | Vulkan when `HAVE_VULKAN`, else none | `EffectManager.cpp:81-95` (`#ifdef __APPLE__` / `#elif defined(HAVE_VULKAN)` / `#else return nullptr`); `MetalEffectManager.mm:193-247`; `VulkanEffectManager.cpp:211`; `CMakeLists.txt:600-601` |
+| GPU compute backend for effects | Metal — `CreateGPUEffect` → `CreateMetalEffect`, 22 effects | Vulkan when `HAVE_VULKAN`, else no GPU acceleration | Vulkan when `HAVE_VULKAN`, else none | `EffectManager.cpp:81-95` (`#ifdef __APPLE__` / `#elif defined(HAVE_VULKAN)` / `#else return nullptr`); `MetalEffectManager.mm:193-247`; `VulkanEffectManager.cpp:211`; `CMakeLists.txt:600-601` |
 | Native Shader effect (ISF GLSL) | OpenGL on desktop; Metal via `MetalShaderEffect` + `MetalShaderTranslator` | Vulkan **compute-only** unless the vcpkg glslang path is taken — `HAVE_VULKAN_SHADER` is conditional | Vulkan graphics pipeline + glslang GLSL→SPIR-V (the reference implementation) | `ShaderEffect.cpp:125-624`; `CMakeLists.txt:608-615` ("Windows Vulkan is compute-only until the glslang packaging/link is sorted there") |
 | ISPC SIMD targets | `neon-i32x8`/aarch64 on Apple Silicon; `avx2,avx1,sse4.2,sse2`/x86_64 on Intel — chosen per `CURRENT_ARCH` | `avx2,avx1,sse4.2,sse2` x86_64 only (no ARM64 rule) | `neon-i32x8`/aarch64 or the four x86_64 targets, selected in the makefile | `macOS/scripts/ispc_compile:24-31`; `xLights/xLights.vcxproj:1890-1907`; `build_scripts/linux/ispc.mak:5-7` |
 | Video decode | AVFoundation — shared per-file decoder, pts-indexed frame cache, position-independent seeking, memory-budgeted scaled-output cache (`XL_VIDEO_SCALED_CACHE_MB`, default 128MB/file) so a clip reused by several effects at one output size decodes once. Shared with iPad — the bridge compiles for iOS, so the same saving applies there | FFmpeg — forward-decoding reader | FFmpeg — forward-decoding reader | `VideoEffect.cpp:70-78`; `VideoReader.h:45`; `macOS/src-apple-core/media/AVFoundationVideoBridge.mm` (`insertScaled`) |
@@ -290,6 +290,13 @@ theme):
   iPad has no FFmpeg or Media Foundation. Check Sequence takes a Video effect's start time in seconds
   off the clip's length (`src-core/effects/VideoEffect.cpp`), which is shared. No row status changes.
 
+- **2026-12-27, shared/auto-applied (`src-core/effects/TwinkleEffect.cpp`,
+  `CandleEffect.cpp`).** Both advance their state once per frame, in `AdvanceState`, and
+  draw from a snapshot of only what the frame shows. Candle's snapshot is the finished
+  picture, so its Metal and Vulkan kernels had nothing left to do and are gone. Output is
+  byte-identical. The iPad links the same code and holds less memory per frame, so no
+  iPad-side work; no row status changes.
+
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
   `resources/effectmetadata/*.json`, adding an effect setting on desktop lands on iPad
@@ -339,11 +346,11 @@ theme):
   vocabulary. This is the right tool for a genuinely platform-shaped control, and it
   keeps the divergence visible in a data file rather than buried in a subclass.
 
-- **Metal and Vulkan cover an identical 23-effect set.** That symmetry is worth
+- **Metal and Vulkan cover an identical 22-effect set.** That symmetry is worth
   preserving deliberately: a new GPU kernel added to only one backend creates a
   performance cliff that is invisible in correctness testing, since both fall back to
-  the same ISPC/scalar `Render`. Liquid and Video are ISPC-only on every platform, and
-  Shader is GPU-only — those three are the standing exceptions.
+  the same ISPC/scalar `Render`. Candle, Liquid and Video are ISPC-only on every platform, and
+  Shader is GPU-only — those four are the standing exceptions.
 
 - **Two audio-adjacent effects have a production-vs-consumption split.** Piano
   (note timing tracks) and VU Meter (alt/stem audio tracks) render and choose those tracks

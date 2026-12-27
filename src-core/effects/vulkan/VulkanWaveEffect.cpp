@@ -32,9 +32,8 @@ static xlvk::uchar4 toUchar4(const xlColor& c) {
 // must be freed once the GPU has actually consumed it. Standard effects (Bars,
 // Fill, ...) defer their command buffer's commit to the blend pass, which
 // runs long after this function returns, so nothing else pins this buffer's
-// lifetime until then. Mirroring VulkanGarlandsEffect.cpp's renderGarlandsGPU
-// (and MetalCandleEffectData's synchronous-readback tradeoff), the dispatch
-// is committed and waited on immediately here rather than deferred, purely so
+// lifetime until then. Mirroring VulkanGarlandsEffect.cpp's renderGarlandsGPU,
+// the dispatch is committed and waited on immediately here rather than deferred, purely so
 // there is a safe point at which to destroy the upload buffer.
 static bool renderWaveGPU(VulkanWaveData& wd, const std::vector<int32_t>& cols, RenderBuffer& buffer) {
     VulkanComputeUtilities& u = VulkanComputeUtilities::INSTANCE;

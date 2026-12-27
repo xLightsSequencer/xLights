@@ -430,22 +430,6 @@ struct MetalShimmerData {
     uint64_t frameSeed;
 };
 
-// Mirrors ispc::CandleISPCData - the Candle perNode flame simulation.
-struct MetalCandleData {
-    uint32_t width;
-    uint32_t height;
-    uint32_t maxWid;      // stride of the state array rows
-    uint32_t numStates;
-    uint64_t frameSeed;   // RenderBuffer::hashRandomFrameSeed() for this frame
-    int32_t  windVariability;
-    int32_t  flameAgility;
-    int32_t  windCalmness;
-    int32_t  windBaseline;
-    int32_t  usePalette;
-    simd::uchar4 c1;
-    simd::uchar4 c2;
-};
-
 // Mirrors ispc::LifeISPCData - Conway's Game of Life. The previous generation is
 // passed as a read-only pixel buffer (buffer 1); the palette (buffer 3) drives the
 // in-kernel GetMultiColorBlend(hashRand01(index)) birth colour.

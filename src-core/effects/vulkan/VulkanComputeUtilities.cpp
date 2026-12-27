@@ -107,7 +107,6 @@
 #include "shaders/compiled/WarpEffect.spv.h"
 #include "shaders/compiled/TreeEffect.spv.h"
 #include "shaders/compiled/ShimmerEffect.spv.h"
-#include "shaders/compiled/CandleEffect.spv.h"
 #include "shaders/compiled/WaveEffect.spv.h"
 #include "shaders/compiled/GarlandsEffect.spv.h"
 #include "shaders/compiled/FillEffect.spv.h"
@@ -590,7 +589,7 @@ void VulkanComputeUtilities::doInit() {
                                        &u.butterflyEffectFunction, &u.pinwheelEffectFunction,
                                        &u.kaleidoscopeEffectFunction, &u.warpEffectFunction,
                                        &u.treeEffectFunction, &u.shimmerEffectFunction,
-                                       &u.candleEffectFunction, &u.waveEffectFunction,
+                                       &u.waveEffectFunction,
                                        &u.garlandsEffectFunction, &u.fillEffectFunction, &u.meteorsEffectFunction,
                                        &u.meteorsRadialScatterFunction, &u.meteorsRadialResolveFunction,
                                        &u.twinkleEffectFunction, &u.lifeEffectFunction,
@@ -912,7 +911,6 @@ bool VulkanComputeUtilities::buildPipelines() {
     XLVK_PIPELINE(warpEffectFunction, WarpEffect)
     XLVK_PIPELINE(treeEffectFunction, TreeEffect)
     XLVK_PIPELINE(shimmerEffectFunction, ShimmerEffect)
-    XLVK_PIPELINE(candleEffectFunction, CandleEffect)
     XLVK_PIPELINE(waveEffectFunction, WaveEffect)
     XLVK_PIPELINE(garlandsEffectFunction, GarlandsEffect)
     XLVK_PIPELINE(fillEffectFunction, FillEffect)

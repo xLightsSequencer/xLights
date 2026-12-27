@@ -518,7 +518,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
-    -enh (ryanbuzzanca)          Twinkle renders faster and needs less memory on large models and groups
+    -enh (ryanbuzzanca)          Twinkle and Candle with Per Node render faster and need less memory on large models and
+                                 groups
 
 2026.24  December 24, 2026
 

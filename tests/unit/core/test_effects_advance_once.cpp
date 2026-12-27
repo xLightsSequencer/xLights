@@ -548,6 +548,11 @@ TEST_CASE("Candle shares flames between rows in order when the buffer outgrows t
     CheckCandleSharedFlames(8);
 }
 
+TEST_CASE("Candle shares flames between rows in order in a large buffer too", "[effects][advanceonce]") {
+    // 212 rows of 220 pixels: from 20000 pixels on, rows that do not share flames run in parallel.
+    CheckCandleSharedFlames(70);
+}
+
 TEST_CASE("Candle follows value curves the same directly, from a snapshot and in a parallel window", "[effects][advanceonce]") {
     bool curveShows = false;
     for (const char* perNode : { "1", "0" }) {
@@ -574,6 +579,14 @@ TEST_CASE("Candle draws a DMX fixture through its colour channels", "[effects][a
         Scene s(kMovingHead, "Candle", p.Settings(), kThreeColors);
         REQUIRE(s.NewLayer()->BufferForLayer(0, -1).IsDmxBuffer());
         CheckCandlePaths(s, p, 12);
+    }
+}
+
+TEST_CASE("Candle draws only from the snapshot and leaves the live flames alone", "[effects][advanceonce]") {
+    for (const CandleParams& p : CandleSettings()) {
+        INFO(p.Settings());
+        Scene s(Matrix("M", 1, 150, 150), "Candle", p.Settings(), kThreeColors);
+        CheckSnapshotIsReadOnly(s, CandleReference(s, p, 10));
     }
 }
 
