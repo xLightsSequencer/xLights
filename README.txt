@@ -320,6 +320,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Nodes and in Custom Model
     -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
                                  selecting all models
+    -bug (dkulp)                 Search Effects and Select Effects find effects on nodes, name the submodel or strand an
+                                 effect is on, and expand the rows of the effects picked, so Delete reaches them
+    -bug (dkulp)                 Sequencer: an effect on a collapsed row stayed selected after another was picked, so a later
+                                 Delete could remove both
+    -bug (dkulp)                 Search Effects searches all models until one is picked, keeps the model picked when the
+                                 list is opened, and reports a bad regular expression once
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
@@ -379,6 +385,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  saved over it, in batch renders and packages too. The file is now left alone
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
+                                 the change affects are rebuilt
     -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
     -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
     -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step

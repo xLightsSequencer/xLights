@@ -22,9 +22,12 @@
 #include <wx/string.h>
 //*)
 
+#include <wx/log.h>
 #include <wx/regex.h>
 
-#include <set>
+#include <algorithm>
+
+static const wxString ALL_MODELS("<<ALL>>");
 
 //(*IdInit(SearchPanel)
 const long SearchPanel::ID_STATICTEXT1 = wxNewId();
@@ -98,6 +101,8 @@ SearchPanel::SearchPanel(SequenceElements* elements, MainSequencer* sequencer, w
     mainSequencer = sequencer;
 
     ListCtrl_Results->AppendColumn("", wxLIST_FORMAT_LEFT, 1000);
+    ComboBox_Search_Model->Append(ALL_MODELS);
+    ComboBox_Search_Model->SetSelection(0);
     SetMinSize(wxSize(50, 50));
 
     ScrolledWindow1->SetScrollRate(10, 10);
@@ -112,10 +117,10 @@ SearchPanel::~SearchPanel()
 
 void SearchPanel::ClearData()
 {
-    ComboBox_Search_Model->Clear();
+    ComboBox_Search_Model->Set(std::vector<wxString>{ ALL_MODELS });
+    ComboBox_Search_Model->SetSelection(0);
     TextCtrlSearch->Clear();
-    ListCtrl_Results->ClearAll();
-    ListCtrl_Results->AppendColumn("", wxLIST_FORMAT_LEFT, 1000);
+    ClearResults();
 }
 
 void SearchPanel::OnButton_Search_FindClick(wxCommandEvent& event)
@@ -151,41 +156,39 @@ std::vector<wxString> SearchPanel::GetModelList() const
             continue;
         }
 
-        for (int i = 0; i < (int)el->GetEffectLayerCount(); ++i) {
-            auto* elay = el->GetEffectLayer(i);
-            if (elay->HasEffects()) {
-                models.emplace_back(el->GetFullName());
-                break;
+        // one entry per element, however many of its layers have effects
+        Element* added = nullptr;
+        el->ForEachEffectLayer([&](Element* owner, EffectLayer* elay) {
+            if (owner != added && elay->HasEffects()) {
+                models.emplace_back(owner->GetFullName());
+                added = owner;
             }
-        }
-
-        if (el->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-            auto* mel = dynamic_cast<ModelElement*>(el);
-            if (mel != nullptr) {
-                for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
-                    auto* sme = mel->GetSubModel(x);
-                    if (sme != nullptr) {
-                        for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
-                            auto* elay = sme->GetEffectLayer(j);
-                            if (elay->HasEffects()) {
-                                models.emplace_back(sme->GetFullName());
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        });
     }
     std::sort(models.begin(), models.end());
+    models.erase(std::unique(models.begin(), models.end()), models.end());
     return models;
 }
 
 void SearchPanel::PopulateModelsList()
 {
+    auto const previous = ComboBox_Search_Model->GetValue();
     auto models = GetModelList();
-    models.insert(models.begin(), "<<ALL>>");
+    models.insert(models.begin(), ALL_MODELS);
     ComboBox_Search_Model->Set(models);
+
+    int sel = ComboBox_Search_Model->FindString(previous, true);
+    if (sel == wxNOT_FOUND) {
+        sel = ComboBox_Search_Model->FindString(ALL_MODELS, true);
+    }
+    ComboBox_Search_Model->SetSelection(sel);
+}
+
+void SearchPanel::ClearResults()
+{
+    ListCtrl_Results->ClearAll();
+    ListCtrl_Results->AppendColumn("", wxLIST_FORMAT_LEFT, 1000);
+    StaticText_Count->SetLabel(wxEmptyString);
 }
 
 unsigned int SearchPanel::SequenceChangeCount() const
@@ -196,8 +199,7 @@ unsigned int SearchPanel::SequenceChangeCount() const
 
 void SearchPanel::FindSettings()
 {
-    ListCtrl_Results->ClearAll();
-    ListCtrl_Results->AppendColumn("", wxLIST_FORMAT_LEFT, 1000);
+    ClearResults();
     mResultsChangeCount = SequenceChangeCount();
 
     auto const& search = TextCtrlSearch->GetValue();
@@ -205,62 +207,46 @@ void SearchPanel::FindSettings()
     if (search.IsEmpty()) {
         return;
     }
-    auto regex = CheckBox_Search_Regex->IsChecked();
-    std::vector<wxString> models;
 
+    wxRegEx regex;
+    if (CheckBox_Search_Regex->IsChecked()) {
+        wxLogNull noLog; // the label below reports it
+        if (!regex.Compile(search, wxRE_ADVANCED | wxRE_NEWLINE)) {
+            StaticText_Count->SetLabel(_("Invalid regular expression"));
+            return;
+        }
+    }
+    const std::string searchLower = ::Lower(search.ToStdString());
+
+    std::vector<Element*> elements;
     auto const& selmodel = ComboBox_Search_Model->GetValue();
-    if (selmodel == "<<ALL>>") {
-        models = GetModelList();
+    const bool all = selmodel == ALL_MODELS;
+    if (all) {
+        for (size_t i = 0; i < mSequenceElements->GetElementCount(); ++i) {
+            elements.push_back(mSequenceElements->GetElement(i));
+        }
+        std::sort(elements.begin(), elements.end(), [](Element* a, Element* b) { return a->GetFullName() < b->GetFullName(); });
     } else {
-        models.push_back(selmodel);
+        elements = mSequenceElements->GetElementsByFullName(selmodel.ToStdString());
     }
 
-    std::set<Effect*> listed;
-    for (auto const& model : models) {
-        auto* el = mSequenceElements->GetElement(model);
-        if (el == nullptr || el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+    std::string value;
+    for (auto* el : elements) {
+        if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
             continue;
         }
-
-        wxString tmpname;
-        if (models.size() > 1) {
-            tmpname = model;
-        }
-        std::string value;
-        for (int i = 0; i < (int)el->GetEffectLayerCount(); ++i) {
-            auto* elay = el->GetEffectLayer(i);
-            auto effs = elay->GetEffects();
-            for (auto* eff : effs) {
-                if (ContainsSetting(eff, search, regex, value) && listed.insert(eff).second) {
-                    auto id = ListCtrl_Results->InsertItem(ListCtrl_Results->GetItemCount(), wxString::Format("%s [%s,%s] %s %s", value, FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), eff->GetEffectName(), tmpname));
+        el->ForEachEffectLayer([&](Element* owner, EffectLayer* elay) {
+            wxString name;
+            if (all || owner != el) {
+                name = owner->GetFullName();
+            }
+            for (auto* eff : elay->GetEffects()) {
+                if (ContainsSetting(eff, searchLower, regex, value)) {
+                    auto id = ListCtrl_Results->InsertItem(ListCtrl_Results->GetItemCount(), wxString::Format("%s [%s,%s] %s %s", value, FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), eff->GetEffectName(), name));
                     ListCtrl_Results->SetItemPtrData(id, (wxUIntPtr)eff);
                 }
             }
-        }
-
-        if (el->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
-            auto* mel = dynamic_cast<ModelElement*>(el);
-            if (mel != nullptr) {
-                for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
-                    auto* sme = mel->GetSubModel(x);
-                    if (sme != nullptr) {
-                        if (models.size() > 1) {
-                            tmpname = sme->GetFullName();
-                        }
-                        for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
-                            auto* elay = sme->GetEffectLayer(j);
-                            auto effs = elay->GetEffects();
-                            for (auto* eff : effs) {
-                                if (ContainsSetting(eff, search, regex, value) && listed.insert(eff).second) {
-                                    auto id = ListCtrl_Results->InsertItem(ListCtrl_Results->GetItemCount() , wxString::Format("%s [%s,%s] %s %s", value, FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), eff->GetEffectName(), tmpname));
-                                    ListCtrl_Results->SetItemPtrData(id, (wxUIntPtr)eff);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        });
     }
     StaticText_Count->SetLabel(wxString::Format("%d Effects Found", ListCtrl_Results->GetItemCount()));
     if (ListCtrl_Results->GetItemCount() == 1) {
@@ -269,16 +255,16 @@ void SearchPanel::FindSettings()
     }
 }
 
-bool SearchPanel::ContainsSetting(Effect* eff, std::string const& search, bool regex, std::string &value) const
+// Matches the regex if one is compiled, the lower case search text if not.
+bool SearchPanel::ContainsSetting(Effect* eff, std::string const& searchLower, wxRegEx const& regex, std::string& value) const
 {
     value.clear();
 
     auto compare = [&](std::string const& val) {
-        if (regex) {
-            wxRegEx re(search, wxRE_ADVANCED | wxRE_NEWLINE);
-            return re.Matches(val);
+        if (regex.IsValid()) {
+            return regex.Matches(val);
         }
-        return ::Contains(::Lower(val), ::Lower(search));
+        return ::Contains(::Lower(val), searchLower);
     };
 
     for (auto [key, setting] : eff->GetSettings()) {
@@ -321,7 +307,7 @@ void SearchPanel::SelectEffects()
     }
 
     if (!effectsSelected.empty()) {
-        bool first = true;
+        std::vector<Effect*> selected;
         mSequenceElements->UnSelectAllEffects();
         // The results hold raw Effect pointers; any edit since the search may have
         // deleted some, so check them (by pointer only) before touching them.
@@ -334,11 +320,12 @@ void SearchPanel::SelectEffects()
             }
             if (eff != nullptr) {
                 eff->SetSelected(EFFECT_SELECTED);
-                if (first) {
-                    mainSequencer->PanelEffectGrid->RaiseSelectedEffectChanged(eff, false);
-                    first = false;
-                }
+                selected.push_back(eff);
             }
+        }
+        if (!selected.empty()) {
+            mainSequencer->PanelEffectGrid->RaiseSelectedEffectChanged(selected.front(), false);
+            mainSequencer->EnsureEffectsVisible(selected);
         }
         mainSequencer->PanelEffectGrid->Refresh();
     }

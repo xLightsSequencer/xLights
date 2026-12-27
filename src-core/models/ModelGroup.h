@@ -17,6 +17,7 @@
 #include <shared_mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <unordered_map>
 
 #include "Model.h"
@@ -77,6 +78,8 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         bool DirectlyContainsModel(std::string const& m) const;
         bool ContainsModel(const Model* m) const;
         bool ContainsModel(const Model* m, std::list<const Model*>& visited) const;
+        // As ContainsModel for any of several models, in one walk.
+        bool ContainsAnyModel(const std::unordered_set<const Model*>& wanted) const;
         bool ContainsModelOrSubmodel(const Model* m) const;
         bool ContainsModelOrSubmodel(const Model* m, std::list<const Model*>& visited) const;
         bool OnlyContainsModel(const std::string& name) const;

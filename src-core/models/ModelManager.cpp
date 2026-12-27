@@ -2680,6 +2680,9 @@ std::vector<std::string> ModelManager::GetGroupsContainingModel(const Model* mod
         return res;
     }
 
+    std::unordered_set<const Model*> wanted{ model };
+    wanted.insert(model->GetSubModels().begin(), model->GetSubModels().end());
+
     for (const auto& it : *this) {
         if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
             auto mg = dynamic_cast<ModelGroup*>(it.second);
@@ -2689,15 +2692,8 @@ std::vector<std::string> ModelManager::GetGroupsContainingModel(const Model* mod
                     it.first.c_str());
                 continue;
             }
-            if (mg->ContainsModel(model)) {
+            if (mg->ContainsAnyModel(wanted)) {
                 res.push_back(it.first);
-            } else {
-                for (const auto& sm : model->GetSubModels()) {
-                    if (mg->ContainsModel(sm)) {
-                        res.push_back(it.first);
-                        break;
-                    }
-                }
             }
         }
     }
