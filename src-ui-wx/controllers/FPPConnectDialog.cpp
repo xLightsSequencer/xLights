@@ -1851,6 +1851,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                         }
                         row++;
                     }
+                    bool damaged = false;
                     if (prepareCount) {
                         prgs->setActionLabel(ToUTF8(wxString::Format(_("Preparing FSEQ file for %s"), wxFileName(ToWXString(fseq)).GetFullName())));
                         for (const auto& inst : generating) {
@@ -1884,9 +1885,11 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                                 FSEQFile::FrameData *f = seq->getFrame(frame);
                                 if (f != nullptr) {
                                     if (!f->readFrame(&frames[lastBuffered][0], frames[lastBuffered].size())) {
-                                        spdlog::error("FPPConnect FSEQ file corrupt.");
+                                        damaged = true;
                                     }
                                     delete f;
+                                } else {
+                                    damaged = true;
                                 }
                                 lastBuffered++;
                                 frame++;
@@ -1899,6 +1902,11 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                                     }
                                 }
                             });
+                        }
+                    }
+                    if (damaged || seq->readFailed()) {
+                        for (const auto& inst : uploading) {
+                            inst->FailUploadSequence(FPP::DAMAGED_SEQUENCE);
                         }
                     }
                     row = 0;
@@ -1914,7 +1922,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
                             cancelled |= inst->FinalizeUploadSequence();
 
                             if (inst->faileduploads.size() > failuresBeforeFinalize) {
-                                // The sequence file couldn't be written, so there is nothing to send.
+                                // The sequence file couldn't be read or written, so there is nothing to send.
                                 inst->ClearTempFile();
                             } else if (inst->fppType == FPP_TYPE::FALCONV4V5) {
                                 // a falcon

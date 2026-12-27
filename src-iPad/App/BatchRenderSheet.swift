@@ -307,7 +307,7 @@ struct BatchRenderSheet: View {
                     .font(.title2.weight(.semibold))
                 Text("\(rendered) rendered" + (failed > 0 ? "  •  \(failed) failed" : ""))
                     .foregroundStyle(.secondary)
-                if let problem = runner?.storageProblem {
+                if let problem = runner?.problem {
                     Text(problem)
                         .font(.callout)
                         .multilineTextAlignment(.center)
