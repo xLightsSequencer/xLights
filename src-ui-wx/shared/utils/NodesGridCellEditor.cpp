@@ -80,6 +80,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     m_value = grid->GetTable()->GetValue(row, col);
     Reset();
     m_shown = GetValue();
+    m_blankShown = IsBlankSelected();
     return;
 #endif
 
@@ -110,6 +111,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
 
     Reset(); // this updates combo box to correspond to m_value
     m_shown = GetValue();
+    m_blankShown = IsBlankSelected();
     m_text->SetLabel(GetValue()); //show intermediate results
     m_text->Show();
 
@@ -133,7 +135,7 @@ bool NodesGridCellEditor::EndEdit(int notWXUNUSED(row),
     m_text->Hide();
     const wxString value = GetValue();
     // The cell can name something that isn't in the list. That stays unless something else, or the blank entry, is picked.
-    const bool blankPicked = !ListBox()->IsEmpty() && ListBox()->GetString(0).empty() && ListBox()->IsSelected(0);
+    const bool blankPicked = IsBlankSelected() && !m_blankShown;
     if (value == m_value || (value == m_shown && !blankPicked))
         return false;
 
@@ -161,6 +163,12 @@ void NodesGridCellEditor::Reset()
             }
         }
     }
+}
+
+// The first entry of the list is blank, to clear the cell.
+bool NodesGridCellEditor::IsBlankSelected() const
+{
+    return !ListBox()->IsEmpty() && ListBox()->GetString(0).empty() && ListBox()->IsSelected(0);
 }
 
 // return the value in the text control
