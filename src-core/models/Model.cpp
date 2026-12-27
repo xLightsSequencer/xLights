@@ -79,7 +79,7 @@ static const char* CONTROLLER_COLORORDER_VALUES[] = {
     "WRGB", "WRBG", "WGBR", "WGRB", "WBRG", "WBGR",
     "WWRGB", "WWRBG", "WWGBR", "WWGRB", "WWBRG", "WWBGR"
 };
-std::vector<std::string> Model::CONTROLLER_COLORORDER(CONTROLLER_COLORORDER_VALUES, CONTROLLER_COLORORDER_VALUES + 18);
+std::vector<std::string> Model::CONTROLLER_COLORORDER(std::begin(CONTROLLER_COLORORDER_VALUES), std::end(CONTROLLER_COLORORDER_VALUES));
 
 static const std::string DEFAULT("Default");
 static const std::string PER_PREVIEW("Per Preview");
@@ -2884,6 +2884,12 @@ void Model::SetNodeCount(size_t NumStrings, size_t NodesPerString, const std::st
         size_t numnodes = NumStrings * NodesPerString;
         for (n = 0; n < numnodes; ++n) {
             Nodes.push_back(NodeBaseClassPtr(new NodeClassCustom(n / NodesPerString, 1, customColor, GetNextName())));
+            Nodes.back()->model = this;
+        }
+    } else if (5 == GetNodeChannelCount(StringType)) {
+        size_t numnodes = NumStrings * NodesPerString;
+        for (n = 0; n < numnodes; ++n) {
+            Nodes.push_back(NodeBaseClassPtr(new NodeClassRGBWW(n / NodesPerString, 1, rgbOrder, rgbwHandlingType, GetNextName())));
             Nodes.back()->model = this;
         }
     } else if (StringType == "RGBWW Nodes") {
