@@ -557,8 +557,8 @@ class LayoutPanel: public wxPanel
         void UpdatePreviewModels(std::vector<Model*>& models);
         void refreshModelList();
         void refreshObjectList();
-        // With nothing selected it shows the background properties, unless told not to.
-        void resetPropertyGrid(bool showBackground = true);
+        // With nothing or several selected it shows the background properties.
+        void resetPropertyGrid();
         void updatePropertyGrid();
         void ClearSelectedModelGroup();
 

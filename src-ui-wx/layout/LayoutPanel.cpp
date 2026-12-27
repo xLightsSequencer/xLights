@@ -1994,7 +1994,7 @@ void LayoutPanel::ClearSelectedModelGroup()
     if (model_grp_panel != nullptr) model_grp_panel->UpdatePanel("");
 }
 
-void LayoutPanel::resetPropertyGrid(bool showBackground) {
+void LayoutPanel::resetPropertyGrid() {
     spdlog::debug("        resetPropertyGrid.");
 
     // On the Controllers page the equivalent refresh is the controller pane -
@@ -2006,7 +2006,9 @@ void LayoutPanel::resetPropertyGrid(bool showBackground) {
         return;
     }
 
-    if (selectedBaseObject == nullptr && showBackground) {
+    // as HandleSelectionChanged does with several selected
+    const bool several = editing_models && selectedTreeModels.size() + selectedTreeGroups.size() + selectedTreeSubModels.size() > 1;
+    if (selectedBaseObject == nullptr || several) {
         showBackgroundProperties();
         return;
     }
@@ -2406,12 +2408,12 @@ void LayoutPanel::AddSubModelRows(wxTreeListCtrl* tree, wxTreeListItem item) {
     if (data == nullptr || !xlights->AllModels.IsModelValid(data->HeldModel())) {
         return;
     }
-    tree->DeleteItem(placeholder);
     std::list<wxTreeListItem> dummyExpand;
     Model* model = data->HeldModel();
     for (int x = 0; x < model->GetNumSubModels(); x++) {
         AddModelToTree(tree, model->GetSubModel(x), item, false, dummyExpand, x);
     }
+    tree->DeleteItem(placeholder); // last, as macOS may be asking whether the row can open
 }
 
 wxTreeListItem LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, Model *model, wxTreeListItem parent, bool expanded,
@@ -2507,7 +2509,8 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
             }
         }
 
-        // Freezing the list properly costs macOS all the expanded rows and the scroll position.
+        // Freezing the list properly costs macOS all the expanded rows and the scroll position,
+        // so only do it for more rows than fit on a screen.
         const bool many = changes > 40;
         std::list<wxTreeListItem> toExpand;
         std::vector<wxString> rowsInView;
@@ -2526,6 +2529,9 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
 
         for (size_t i = 0; i < after; i++) {
             rowData[rows.size() - 1 - i]->nativeOrder = (int)(members.size() - 1 - i);
+        }
+        if (removed > 0) {
+            lastFoundItem = nullptr;
         }
         for (size_t i = before; i < before + removed; i++) {
             tree->DeleteItem(rows[i]);
@@ -2676,10 +2682,12 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
         MeasureTreeColumns(trees[t]);
     }
     _treeModelsGeneration = xlights->AllModels.GetModelGeneration();
+    xlights->PreviewModels = models;
 
     if (selectedTreeModels.size() == 1 && selectedTreeGroups.empty() && selectedTreeSubModels.empty() && CheckBoxOverlap->GetValue()) {
         CheckModelForOverlaps(GetModelFromTreeItem(selectedTreeModels[0]));
     }
+    RefreshCollabBadges(); // also takes the tooltips away
     if (!selectedTreeModels.empty() || !selectedTreeGroups.empty() || !selectedTreeSubModels.empty()) {
         SetToolTipForTreeList(ActiveModelTree(), GetSelectionToolTip());
     }
@@ -2692,7 +2700,6 @@ bool LayoutPanel::UpdateModelRows(const std::string& select) {
         work |= OutputModelManager::WORK_RELOAD_PROPERTYGRID; // the selection stays, so nothing else shows the new values
     }
     xlights->GetOutputModelManager()->AddASAPWork(work, "LayoutPanel::UpdateModelRows");
-    RefreshCollabBadges();
     QueueStartHintsUpdate();
 
     if (sw.Time() > 500)
@@ -2720,7 +2727,6 @@ void LayoutPanel::UpdatePreviewModels(std::vector<Model*>& models) {
     }
 
     //spdlog::debug("Layout tab preview models updated.");
-    xlights->PreviewModels = models;
 }
 
 void LayoutPanel::UpdateModelList(bool full_refresh) {
@@ -2767,6 +2773,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
     }
 
     UpdatePreviewModels(models);
+    xlights->PreviewModels = models;
 
     if (full_refresh) {
         UnSelectAllModels();
@@ -2780,6 +2787,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         // left both the original and the clone highlighted).
         TreeListViewModels->UnselectAll();
         TreeListViewGroups->UnselectAll();
+        lastFoundItem = nullptr;
         TreeListViewModels->DeleteAllItems();
         TreeListViewGroups->DeleteAllItems();
 
@@ -5007,7 +5015,7 @@ void LayoutPanel::UpdateStartHints()
 
 void LayoutPanel::showBackgroundProperties()
 {
-    // With nothing selected, the bottom pane shows the global layout/background
+    // With nothing or several selected, the bottom pane shows the global layout/background
     // properties for whichever page is active (Models, Groups, 3D Objects).
     // The Controllers page manages its own pane entirely.
     const ObjectsPage page = CurrentObjectsPage();
@@ -5015,8 +5023,8 @@ void LayoutPanel::showBackgroundProperties()
         return;
     }
 
-    // Ensure ModelSettings is visible. Nothing is selected on any of these
-    // pages, so the pane always shows the global background/layout
+    // Ensure ModelSettings is visible. There is no single selection on any of
+    // these pages, so the pane always shows the global background/layout
     // properties — caption it accordingly rather than per-page.
     if (layout_mgr != nullptr) {
         wxString caption = "Background Properties";
@@ -5581,8 +5589,12 @@ int LayoutPanel::ModelListComparator::SortElementsFunction(wxTreeListCtrl* treel
     ModelTreeData* data1 = dynamic_cast<ModelTreeData*>(treelist->GetItemData(item1));
     ModelTreeData* data2 = dynamic_cast<ModelTreeData*>(treelist->GetItemData(item2));
 
-    Model* a = data1 != nullptr ? data1->GetModel() : nullptr;
-    Model* b = data2 != nullptr ? data2->GetModel() : nullptr;
+    if (data1 == nullptr || data2 == nullptr) {
+        return (data1 != nullptr) - (data2 != nullptr); // the empty row that makes a model expandable
+    }
+
+    Model* a = data1->GetModel();
+    Model* b = data2->GetModel();
 
     if (a == nullptr || b == nullptr) {
         return 0;
@@ -14800,7 +14812,7 @@ void LayoutPanel::HandleSelectionChanged() {
 
     UnSelectAllModels(false);
     if (CurrentObjectsPage() == ObjectsPage::Controllers) {
-        resetPropertyGrid(false);
+        resetPropertyGrid();
     } else {
         propertyEditor->Freeze();
         clearPropGrid(); // filled for the new selection below
@@ -15475,6 +15487,7 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
     TreeSortState sortState;
     FreezeTreeListView(tree, internalModel, sortState);
     tree->UnselectAll();
+    lastFoundItem = nullptr;
     tree->DeleteAllItems();
     std::list<wxTreeListItem> toExpand;
     if (isGroups) {
