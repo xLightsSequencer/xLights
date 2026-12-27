@@ -177,7 +177,6 @@ TEST_CASE("An issue with an effect on a node names that node", "[diagnostics][ch
     auto* m = dynamic_cast<ModelElement*>(f.ctx._sequenceElements.AddElement("M", "model", true, false, true, false, false));
     REQUIRE(m != nullptr);
     REQUIRE(m->GetStrandCount() == 2);
-    // two effects on the third node of each strand, all past the sequence end
     f.seqFile.SetSequenceDurationMS(1000);
     for (int s = 0; s < 2; ++s) {
         NodeLayer* node = m->GetStrand(s)->GetNodeLayer(2);

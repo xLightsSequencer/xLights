@@ -1834,7 +1834,7 @@ int SequenceChecker::RunSequenceChecks(CheckSequenceReport& report) {
                                     Effect* ef = nl->GetEffect(l);
                                     std::string nodeName = fmt::format("{}/Node {}", se->GetFullName(), k + 1);
                                     CheckEffect(ef, report, nodeName, e->GetName(),
-                                                k, true, videoCacheWarning, disabledEffects,
+                                                -1, true, videoCacheWarning, disabledEffects,
                                                 faces, states, viewPoints, allfiles);
                                     EffectManager& em = _elements.GetEffectManager();
                                     RenderableEffect* eff = em.GetEffect(ef->GetEffectIndex());
