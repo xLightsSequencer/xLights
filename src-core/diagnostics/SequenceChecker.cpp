@@ -69,6 +69,53 @@ bool CompareModelStartChannel(const Model* first, const Model* second) {
     return firstStart < secondStart;
 }
 
+// Two models that follow each other on a pixel port with unused channels in between.
+struct PortGap {
+    Model* first;
+    Model* second;
+    std::string ip;
+    int32_t end;   // the last channel of the first model
+    int32_t start; // the first channel of the second model
+};
+
+std::vector<PortGap> FindPortGaps(const ModelManager& models, const OutputManager& outputs) {
+    std::map<std::string, std::list<Model*>> modelsByPort;
+    for (const auto& it : models) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup &&
+            it.second->IsControllerConnectionValid() && it.second->IsPixelProtocol()) {
+            int32_t start = it.second->GetFirstChannel() + 1;
+            int32_t sc;
+            Output* o = outputs.GetOutput(start, sc);
+            if (o != nullptr && o->IsIpOutput() && o->GetIP() != "MULTICAST") {
+                std::string key = fmt::format("{}:{}:{}:{}", o->GetIP(),
+                                              it.second->GetControllerProtocol(),
+                                              it.second->GetControllerPort(),
+                                              it.second->GetSmartRemote());
+                modelsByPort[key].push_back(it.second);
+            }
+        }
+    }
+    std::vector<PortGap> gaps;
+    for (auto& it : modelsByPort) {
+        it.second.sort(CompareModelStartChannel);
+        Model* previous = nullptr;
+        for (Model* m : it.second) {
+            if (previous != nullptr) {
+                int32_t start = previous->GetNumberFromChannelString(previous->ModelStartChannel);
+                int32_t end = start + previous->GetChanCount() - 1;
+                int32_t next = m->GetNumberFromChannelString(m->ModelStartChannel);
+                if (next > end + 1) {
+                    int32_t sc;
+                    Output* o = outputs.GetOutput(start, sc);
+                    gaps.push_back({ previous, m, o ? o->GetIP() : std::string(), end, next });
+                }
+            }
+            previous = m;
+        }
+    }
+    return gaps;
+}
+
 // Split a string by any of the provided delimiter characters. Mirrors the
 // xLights desktop helper used in the show-folder repeated-name path check.
 std::vector<std::string> SplitByAny(const std::string& in, const std::string& delims) {
@@ -326,6 +373,24 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
         }
 
         // Vendor-specific UDController validation
+        bool const skipGaps = _callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort");
+        // RunModelChecks lists these with the names of the models
+        const std::vector<PortGap> modelGaps = FindPortGaps(_models, _outputs);
+        UDControllerPort::ChannelRanges usedChannels;
+        auto const listedUnderModels = [&](const std::string& line, bool virtualStrings) {
+            int32_t end = 0, start = 0;
+            auto const pos = line.rfind(" channel ");
+            if (pos == std::string::npos || sscanf(line.c_str() + pos, " channel %d to %d.", &end, &start) != 2) return false;
+            return std::any_of(modelGaps.begin(), modelGaps.end(), [&](const PortGap& gap) {
+                if (end == gap.end && start == gap.start) return true;
+                // Between models with several strings, the gap on a port also spans strings on other ports. Without
+                // virtual strings those matter on their own.
+                if (!virtualStrings || end > gap.end || start < gap.start) return false;
+                if (usedChannels.empty()) usedChannels = UDControllerPort::GetUsedChannels(_models);
+                return UDControllerPort::AllChannelsUsed(usedChannels, end + 1, gap.end) &&
+                       UDControllerPort::AllChannelsUsed(usedChannels, gap.start, start - 1);
+            });
+        };
         for (const auto& it : _outputs.GetControllers()) {
             std::string controllerId = fmt::format("{}:{}", it->GetName(), it->GetIP());
             std::string infoMsg = fmt::format("Applying controller rules for {}:{}:{}", it->GetName(), it->GetIP(), it->GetDescription());
@@ -337,21 +402,25 @@ int SequenceChecker::RunControllerChecks(CheckSequenceReport& report) {
             std::string check;
             auto fcr = ControllerCaps::GetControllerConfig(it->GetVendor(), it->GetModel(), it->GetVariant());
             if (fcr != nullptr) {
-                if (!edc.Check(fcr, check)) {
-                    std::istringstream stream(check);
-                    std::string line;
-                    while (std::getline(stream, line)) {
-                        if (line.find("ERR:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::CRITICAL,
-                                            line, "vendor:" + controllerId));
-                        } else if (line.find("WARN:") != std::string::npos) {
-                            RecordIssue(report, "controllers",
-                                        CheckSequenceReport::ReportIssue(
-                                            CheckSequenceReport::ReportIssue::WARNING,
-                                            line, "vendor:" + controllerId));
+                // Check only returns false for errors, so read the messages either way to include the warnings
+                edc.Check(fcr, check);
+                std::istringstream stream(check);
+                std::string line;
+                while (std::getline(stream, line)) {
+                    if (line.find("ERR:") != std::string::npos) {
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::CRITICAL,
+                                        line, "vendor:" + controllerId));
+                    } else if (line.find("WARN:") != std::string::npos) {
+                        if (line.find("WARN: Gap in models") != std::string::npos &&
+                            (skipGaps || listedUnderModels(line, fcr->SupportsVirtualStrings()))) {
+                            continue;
                         }
+                        RecordIssue(report, "controllers",
+                                    CheckSequenceReport::ReportIssue(
+                                        CheckSequenceReport::ReportIssue::WARNING,
+                                        line, "vendor:" + controllerId));
                     }
                 }
             } else {
@@ -684,68 +753,16 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
 
     // Non contiguous channels on controller ports
     if (!(_callbacks && _callbacks->IsCheckOptionDisabled("NonContigChOnPort"))) {
-        std::map<std::string, std::list<Model*>*> modelsByPort;
-        for (const auto& it : _models) {
-            if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                std::string cc;
-                if (it.second->IsControllerConnectionValid()) {
-                    cc = fmt::format("{}:{}:{}:{}",
-                                     it.second->IsPixelProtocol() ? "pixel" : "serial",
-                                     it.second->GetControllerProtocol(),
-                                     it.second->GetControllerPort(),
-                                     it.second->GetSmartRemote());
-                }
-                if (!cc.empty()) {
-                    int32_t start = it.second->GetFirstChannel() + 1;
-                    int32_t sc;
-                    Output* o = _outputs.GetOutput(start, sc);
-                    if (o != nullptr && o->IsIpOutput() && o->GetIP() != "MULTICAST") {
-                        std::string key = o->GetIP() + cc;
-                        if (modelsByPort.find(key) == modelsByPort.end()) {
-                            modelsByPort[key] = new std::list<Model*>();
-                        }
-                        modelsByPort[key]->push_back(it.second);
-                    }
-                }
-            }
-        }
-        for (auto& it : modelsByPort) {
-            if (it.second->size() > 1 && !Contains(it.first, "serial")) {
-                it.second->sort(CompareModelStartChannel);
-                auto it2 = it.second->begin();
-                auto it3 = it2;
-                ++it3;
-                while (it3 != it.second->end()) {
-                    int32_t m1start = (*it2)->GetNumberFromChannelString((*it2)->ModelStartChannel);
-                    int32_t m1end = m1start + (*it2)->GetChanCount() - 1;
-                    int32_t m2start = (*it3)->GetNumberFromChannelString((*it3)->ModelStartChannel);
-
-                    if (m1end + 1 != m2start && m2start - m1end - 1 > 0) {
-                        int32_t sc;
-                        Output* o = _outputs.GetOutput(m1start, sc);
-                        std::string ip = o ? o->GetIP() : std::string();
-                        std::string msg;
-                        if (m2start - m1end - 1 <= 30) {
-                            msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a small gap of {} channels between them. Maybe these are NULL Pixels?",
-                                              (*it2)->GetName(), (*it3)->GetName(), ip,
-                                              (*it2)->GetControllerConnectionString(),
-                                              m2start - m1end - 1);
-                        } else {
-                            msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a gap of {} channels between them.",
-                                              (*it2)->GetName(), (*it3)->GetName(), ip,
-                                              (*it2)->GetControllerConnectionString(),
-                                              m2start - m1end - 1);
-                        }
-                        RecordIssue(report, "models",
-                                    CheckSequenceReport::ReportIssue::ForModel(
-                                        CheckSequenceReport::ReportIssue::WARNING, msg, "overlapgap", (*it2)->GetName()));
-                    }
-                    ++it2;
-                    ++it3;
-                }
-            }
-            delete it.second;
-            it.second = nullptr;
+        for (const auto& gap : FindPortGaps(_models, _outputs)) {
+            int32_t const channels = gap.start - gap.end - 1;
+            std::string msg = fmt::format("    WARN: Model '{}' and Model '{}' are on controller IP '{}' Output Connection '{}' but there is a {}gap of {} channels between them.{}",
+                                          gap.first->GetName(), gap.second->GetName(), gap.ip,
+                                          gap.first->GetControllerConnectionString(),
+                                          channels <= 30 ? "small " : "", channels,
+                                          channels <= 30 ? " Maybe these are NULL Pixels?" : "");
+            RecordIssue(report, "models",
+                        CheckSequenceReport::ReportIssue::ForModel(
+                            CheckSequenceReport::ReportIssue::WARNING, msg, "overlapgap", gap.first->GetName()));
         }
     } else {
         RecordIssue(report, "models",

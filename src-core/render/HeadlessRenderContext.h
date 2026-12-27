@@ -46,6 +46,9 @@ public:
     // Kick off a full render and block until it finishes (or timeoutMs, 0 =
     // wait indefinitely). Returns true when every row rendered.
     bool RenderAndWait(int timeoutMs = 0);
+    // Why the last RenderAndWait rendered nothing for lack of storage; otherwise empty. The
+    // frames are blank then, so don't write them over a good fseq.
+    const std::string& StorageProblem() const { return _storageProblem; }
 
     // Write the rendered buffer to a sparse v2/zstd .fseq (matching the desktop
     // channel scope). Returns false if nothing is loaded/rendered or on I/O error.
@@ -72,4 +75,5 @@ private:
 
     int _previewWidth = 1280;
     int _previewHeight = 720;
+    std::string _storageProblem;
 };

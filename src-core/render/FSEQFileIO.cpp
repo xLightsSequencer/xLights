@@ -340,4 +340,49 @@ bool WriteModel(const std::string& path,
     return Write(path, seqData, nullptr, nullptr, options);
 }
 
+bool ReadFrames(const std::string& path, SequenceData& seqData) {
+    auto zero = [&seqData]() {
+        if (!seqData.ZeroFileBackedBlocks()) {
+            for (unsigned int f = 0; f < seqData.NumFrames(); ++f) {
+                seqData[f].Zero();
+            }
+        }
+        seqData.MarkChanged();
+    };
+    zero();
+    if (path.empty()) {
+        return false;
+    }
+    ObtainAccessToURL(path);
+    if (!::FileExists(path)) {
+        return false;
+    }
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    if (!file) {
+        spdlog::error("FSEQFileIO::ReadFrames: could not open {}", path);
+        return false;
+    }
+    if (file->getNumFrames() != seqData.NumFrames() || file->getStepTime() != (int)seqData.FrameTime()) {
+        spdlog::warn("FSEQFileIO::ReadFrames: {} has {} frames of {} ms, the sequence {} of {} ms", path,
+                     file->getNumFrames(), file->getStepTime(), seqData.NumFrames(), seqData.FrameTime());
+        return false;
+    }
+    if (const auto storage = seqData.StorageToWrite(0, seqData.NumFrames() - 1, true); !storage.Enough()) {
+        spdlog::error("FSEQFileIO::ReadFrames: {} was not loaded, not enough free disk space. {}", path, storage.Text());
+        return false;
+    }
+    file->setReadPattern(FSEQFile::ReadPattern::Bulk);
+    file->prepareRead({ { 0, seqData.NumChannels() } }, 0);
+    for (unsigned int f = 0; f < seqData.NumFrames(); ++f) {
+        std::unique_ptr<FSEQFile::FrameData> frame(file->getFrame(f));
+        if (!frame || !frame->readFrame(&seqData[f][0], seqData.NumChannels())) {
+            spdlog::error("FSEQFileIO::ReadFrames: could not read frame {} of {}", f, path);
+            zero();
+            return false;
+        }
+    }
+    seqData.MarkChanged();
+    return true;
+}
+
 } // namespace FSEQFileIO

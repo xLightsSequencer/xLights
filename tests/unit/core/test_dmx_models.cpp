@@ -421,6 +421,29 @@ TEST_CASE("Preset settings round trip", "[models2][dmx]") {
     CHECK(Serialize(m2) == s1);
 }
 
+TEST_CASE("Valid node names clean and number the preset descriptions", "[models2][dmx]") {
+    ShowFixture f;
+    auto* mh = As<DmxMovingHeadAdv>(f.Add(Dmx("MH", "DmxMovingHeadAdv", "DmxChannelCount=\"20\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\" "
+        "DmxPresetChannel0=\"14\" DmxPresetValue0=\"0\" DmxPresetDesc0=\"Red, slow\" DmxPresetChannel1=\"15\" DmxPresetValue1=\"0\" DmxPresetDesc1=\"Prism\" DmxPresetChannel2=\"16\" DmxPresetValue2=\"0\" DmxPresetDesc2=\" Prism \" "
+        "DmxPresetChannel3=\"17\" DmxPresetValue3=\"0\" DmxPresetDesc3=\"Prism /\" DmxPresetChannel4=\"18\" DmxPresetValue4=\"0\" DmxPresetDesc4=\",\" DmxPresetChannel5=\"19\" DmxPresetValue5=\"0\" DmxPresetDesc5=\"Red\"")));
+
+    const auto names = mh->GenerateValidNodeNames();
+    REQUIRE(names.size() == 20);
+    CHECK(names[4] == "Red");
+    CHECK(names[13] == "Red slow");
+    CHECK(names[14] == "Prism");
+    CHECK(names[15] == "Prism 2");
+    CHECK(names[16] == "Prism 3");
+    CHECK(names[17].empty());
+    CHECK(names[18] == "Red 2");
+    CHECK(names[19].empty());
+
+    const auto others = mh->GenerateValidNodeNames({ "Prism", "Prism 2", "Blue" });
+    CHECK(others[6] == "Blue 2");
+    CHECK(others[14] == "Prism 3");
+    CHECK(others[15] == "Prism 4");
+}
+
 TEST_CASE("Moving head advanced names its channels", "[models2][dmx]") {
     ShowFixture f;
     auto* mh = As<DmxMovingHeadAdv>(f.Add(Dmx("MH", "DmxMovingHeadAdv", "DmxChannelCount=\"20\" DmxShutterChannel=\"11\" DmxShutterOnValue=\"255\" DmxRedChannel=\"5\" DmxGreenChannel=\"6\" DmxBlueChannel=\"7\"",
@@ -590,6 +613,28 @@ TEST_CASE("Skull defaults when flags are absent", "[models2][dmx]") {
     CHECK(sk->GetPanOrient() == sk->GetDefaultOrient(DmxSkull::PAN));
     CHECK(sk->GetEyeLROrient() == sk->GetDefaultOrient(DmxSkull::EYE_LR));
     CHECK(sk->GetEyeBrightnessChannel() == 15);
+}
+
+TEST_CASE("Skull bit depth change reaches the servos it already has", "[models2][dmx]") {
+    ShowFixture f;
+    auto* sk = As<DmxSkull>(f.Add(Dmx("S", "DmxSkull", "DmxChannelCount=\"26\" Bits16=\"1\"",
+        "<JawServo Channel=\"7\" MinLimit=\"100\" MaxLimit=\"900\"/>")));
+    REQUIRE(sk->GetJawServo()->Is16Bit());
+    REQUIRE(sk->GetPanServo()->Is16Bit());
+    sk->SetIs16Bit(false);
+    for (const Servo* s : sk->GetServoList()) {
+        REQUIRE(s != nullptr);
+        CHECK_FALSE(s->Is16Bit());
+        CHECK(s->GetMinLimit() < s->GetMaxLimit());
+        CHECK(s->GetMaxLimit() <= 255);
+    }
+    CHECK(sk->GetJawChannel() == 7);
+    CHECK(sk->GetJawMinLimit() == 100);
+    CHECK(sk->GetJawMaxLimit() == 255);
+    sk->SetIs16Bit(true);
+    for (const Servo* s : sk->GetServoList()) {
+        CHECK(s->Is16Bit());
+    }
 }
 
 TEST_CASE("Skull default servo channels are two apart for 16 bit", "[models2][dmx]") {

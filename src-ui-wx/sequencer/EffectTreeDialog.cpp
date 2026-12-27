@@ -14,6 +14,7 @@
 //*)
 
 #include <wx/busyinfo.h>
+#include <wx/dcmemory.h>
 #include <wx/utils.h>
 #include <wx/artprov.h>
 
@@ -98,15 +99,20 @@ EffectTreeDialog::EffectTreeDialog(wxWindow* parent,wxWindowID id,const wxPoint&
 	FlexGridSizer2->AddGrowableRow(0);
 	TreeCtrl1 = new wxTreeCtrl(ScrolledWindow1, ID_TREECTRL1, wxDefaultPosition, wxDefaultSize, wxTR_DEFAULT_STYLE, wxDefaultValidator, _T("ID_TREECTRL1"));
 	TreeCtrl1->SetMinSize(wxDLG_UNIT(this,wxSize(80,-1)));
+	TreeCtrl1->SetToolTip(_("The numbers after a preset are its layers and its length."));
 	FlexGridSizer2->Add(TreeCtrl1, 1, wxALL|wxEXPAND, 5);
 	BoxSizer3 = new wxBoxSizer(wxVERTICAL);
 	Button_Top = new wxButton(ScrolledWindow1, ID_BUTTON11, _T("^^"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(15,-1)), 0, wxDefaultValidator, _T("ID_BUTTON11"));
+	Button_Top->SetToolTip(_("Move to the top of its group"));
 	BoxSizer3->Add(Button_Top, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	Button_MoveUp = new wxButton(ScrolledWindow1, ID_BUTTON9, _T("^"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(15,-1)), 0, wxDefaultValidator, _T("ID_BUTTON9"));
+	Button_MoveUp->SetToolTip(_("Move up"));
 	BoxSizer3->Add(Button_MoveUp, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	Button_MoveDown = new wxButton(ScrolledWindow1, ID_BUTTON10, _("v"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(15,-1)), 0, wxDefaultValidator, _T("ID_BUTTON10"));
+	Button_MoveDown->SetToolTip(_("Move down"));
 	BoxSizer3->Add(Button_MoveDown, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	Button_Bottom = new wxButton(ScrolledWindow1, ID_BUTTON12, _("vv"), wxDefaultPosition, wxDLG_UNIT(this,wxSize(15,-1)), 0, wxDefaultValidator, _T("ID_BUTTON12"));
+	Button_Bottom->SetToolTip(_("Move to the bottom of its group"));
 	BoxSizer3->Add(Button_Bottom, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 5);
 	FlexGridSizer2->Add(BoxSizer3, 0, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 0);
 	FlexGridSizer3 = new wxFlexGridSizer(5, 1, 0, 0);
@@ -136,7 +142,7 @@ EffectTreeDialog::EffectTreeDialog(wxWindow* parent,wxWindowID id,const wxPoint&
 	btUpdate->SetToolTip(_("Update the selected effect preset to reflect current effect settings."));
 	BoxSizer1->Add(btUpdate, 0, wxALL|wxEXPAND, 5);
 	btDelete = new wxButton(ScrolledWindow1, ID_BUTTON4, _("&Delete"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON4"));
-	btDelete->SetToolTip(_("Delete curently selected effect preset."));
+	btDelete->SetToolTip(_("Delete currently selected effect preset."));
 	BoxSizer1->Add(btDelete, 0, wxALL|wxEXPAND, 5);
 	btNewPreset = new wxButton(ScrolledWindow1, ID_BUTTON1, _("&New Preset"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
 	btNewPreset->SetToolTip(_("Create New Effect Preset from current settings."));
@@ -151,7 +157,7 @@ EffectTreeDialog::EffectTreeDialog(wxWindow* parent,wxWindowID id,const wxPoint&
 	BoxSizer1->Add(btExport, 0, wxALL|wxEXPAND, 5);
 	FlexGridSizer3->Add(BoxSizer1, 1, wxALL|wxEXPAND, 5);
 	BoxSizer2 = new wxBoxSizer(wxHORIZONTAL);
-	TextCtrl1 = new wxTextCtrl(ScrolledWindow1, ID_TEXTCTRL_SEARCH, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL_SEARCH"));
+	TextCtrl1 = new wxTextCtrl(ScrolledWindow1, ID_TEXTCTRL_SEARCH, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER, wxDefaultValidator, _T("ID_TEXTCTRL_SEARCH"));
 	BoxSizer2->Add(TextCtrl1, 1, wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 3);
 	ETButton1 = new wxButton(ScrolledWindow1, ID_BUTTON_SEARCH, _("Search"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT, wxDefaultValidator, _T("ID_BUTTON_SEARCH"));
 	BoxSizer2->Add(ETButton1, 0, wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE, 0);
@@ -200,14 +206,14 @@ EffectTreeDialog::EffectTreeDialog(wxWindow* parent,wxWindowID id,const wxPoint&
     // Set size for bitmap widget and blank image to optimal size so the dialog
     // doesn't jump around when first preset is loaded
     StaticBitmapGif->SetSize(wxSize(previewSize, previewSize));
-    _blankGIFImage = std::make_unique<wxBitmap>(previewSize, previewSize, true);
+    _blankGIFImage = BlankPreview(previewSize);
     StaticBitmapGif->SetBitmap(*_blankGIFImage.get());
 
     StaticBitmapGif->SetMinSize(wxSize(previewSize, previewSize));
-    StaticBitmapGif->SetMaxSize(wxSize(MAX_PREVIEW_SIZE, MAX_PREVIEW_SIZE));
+    StaticBitmapGif->SetMaxSize(FromDIP(wxSize(MAX_PREVIEW_SIZE, MAX_PREVIEW_SIZE)));
 
-    ScrolledWindow1->SetMinSize(wxSize(50, 50));
-    ScrolledWindow1->SetScrollRate(10, 10);
+    ScrolledWindow1->SetMinSize(FromDIP(wxSize(50, 50)));
+    ScrolledWindow1->SetScrollRate(FromDIP(10), FromDIP(10));
     ScrolledWindow1->FitInside();
 
     Layout();
@@ -255,7 +261,7 @@ void EffectTreeDialog::InitItems(EffectPresetManager& manager)
     _effectsFixed = _presetManager->FixRgbEffects();
 
     if (_effectsFixed) {
-        wxMessageBox("Preset and Group names have been auto corrected to avoid naming collissions and illegal characters in the group/preset name. You will need to Save on the Layout Tab to persist these changes.", "Presets and Groups Updated", wxICON_INFORMATION);
+        wxMessageBox("Preset and Group names have been auto corrected to avoid naming collisions and illegal characters in the group/preset name. You will need to Save on the Layout Tab to persist these changes.", "Presets and Groups Updated", wxICON_INFORMATION);
         EffectsFileDirty();
     }
 
@@ -314,6 +320,16 @@ void EffectTreeDialog::AddTreeElementsRecursive(EffectPresetGroup& group, wxTree
     }
 }
 
+// Not HasChildren(): the tree can drop that flag from a group that is empty.
+bool EffectTreeDialog::IsGroupItem(const wxTreeItemId& id) const
+{
+    if (!id.IsOk()) {
+        return false;
+    }
+    auto* data = static_cast<MyTreeItemData*>(TreeCtrl1->GetItemData(id));
+    return id == treeRootID || (data != nullptr && data->IsGroup());
+}
+
 bool EffectTreeDialog::IsInBaseSection(wxTreeItemId id) const
 {
     if (!_baseRootID.IsOk() || !id.IsOk())
@@ -352,7 +368,7 @@ void EffectTreeDialog::ApplyEffect(bool dblClick)
     {
          DisplayError(_("No effect selected."), this);
     }
-    else if (TreeCtrl1->HasChildren(itemID))
+    else if (IsGroupItem(itemID))
     {
         if (dblClick)
         {
@@ -387,8 +403,7 @@ void EffectTreeDialog::OnbtApplyClick(wxCommandEvent& event)
 bool EffectTreeDialog::PromptForName(wxWindow* parent, wxString& name, bool isNew, bool isGroup)
 {
     std::string promptType = isGroup ? "Group" : "Effect Preset";
-    std::string promptNew = isNew ? " New " : "";
-    wxString prompt = wxString::Format("Enter %s%s Name", promptNew, promptType);
+    wxString prompt = wxString::Format(isNew ? "Enter New %s Name" : "Enter %s Name", promptType);
 
     wxTextEntryDialog dialog(/*this*/ parent,prompt,_("Name"));
     int DlgResult;
@@ -720,12 +735,15 @@ wxString EffectTreeDialog::ParseDuration(wxString name, wxString settings)
 void EffectTreeDialog::OnbtUpdateClick(wxCommandEvent& event)
 {
     wxTreeItemId itemID = TreeCtrl1->GetSelection();
-    wxString name(TreeCtrl1->GetItemText(itemID));
 
-    if ( TreeCtrl1->HasChildren(itemID))
+    if (!itemID.IsOk() || IsGroupItem(itemID))
     {
-        wxMessageBox(_("You cannot store an effect on the selected item."), _("ERROR"));
+        wxMessageBox(_("You cannot store an effect on the selected item."), _("Effect Presets"));
         ValidateWindow();
+        return;
+    }
+    const wxString name(TreeCtrl1->GetItemText(itemID));
+    if (wxMessageBox(wxString::Format(_("Replace the preset \"%s\" with the selected effects?"), StripLayers(name)), _("Update Preset"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
         return;
     }
     MyTreeItemData *selData = (MyTreeItemData *)TreeCtrl1->GetItemData(itemID);
@@ -749,7 +767,7 @@ void EffectTreeDialog::OnbtRenameClick(wxCommandEvent& event)
     wxTreeItemId itemID = TreeCtrl1->GetSelection();
     if (!itemID.IsOk())
     {
-        DisplayError(_("You Cannot rename this item"), this);
+        DisplayError(_("You cannot rename this item"), this);
         ValidateWindow();
         return;
     }
@@ -780,18 +798,29 @@ void EffectTreeDialog::OnbtRenameClick(wxCommandEvent& event)
 
 void EffectTreeDialog::DeleteSelectedItem()
 {
+    wxTreeItemId selected = TreeCtrl1->GetSelection();
+    if (selected.IsOk() && selected != treeRootID && selected != _baseRootID) {
+        MyTreeItemData* data = (MyTreeItemData*)TreeCtrl1->GetItemData(selected);
+        const wxString name = data->GetItem()->GetName();
+        const wxString question = data->IsGroup() ? wxString::Format(_("Delete the group \"%s\" and everything in it?"), name)
+                                                                       : wxString::Format(_("Delete the preset \"%s\"?"), name);
+        if (wxMessageBox(question, _("Delete"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES) {
+            return;
+        }
+    }
+
     std::lock_guard<std::mutex> lock(preset_mutex);
 
     wxTreeItemId itemID = TreeCtrl1->GetSelection();
     wxTreeItemId parentID;
 
-    if (!itemID.IsOk() || itemID == treeRootID) {
+    if (!itemID.IsOk() || itemID == treeRootID || itemID == _baseRootID) {
         DisplayError(_("You cannot delete this item"), this);
         ValidateWindow();
         return;
     }
 
-    if (TreeCtrl1->ItemHasChildren(itemID)) {
+    if (IsGroupItem(itemID)) {
         DeleteGifsRecursive(itemID);
     } else {
         DeleteGifImage(itemID);
@@ -956,7 +985,7 @@ void EffectTreeDialog::OnbtImportClick(wxCommandEvent& event)
         wxTreeItemId id = TreeCtrl1->GetSelection();
         wxTreeItemId insertPoint = treeRootID;
 
-        if ((id.IsOk() && id == treeRootID) || TreeCtrl1->HasChildren(id))
+        if (IsGroupItem(id))
         {
             insertPoint = id;
         }
@@ -1103,7 +1132,7 @@ void EffectTreeDialog::ValidateWindow()
     {
         // nothing selected
     }
-    else if (TreeCtrl1->HasChildren(id))
+    else if (IsGroupItem(id))
     {
         effectgroupselected = true;
     }
@@ -1116,9 +1145,9 @@ void EffectTreeDialog::ValidateWindow()
     {
         btApply->Disable();
         btExport->Enable();
-        btDelete->Enable();
+        btDelete->Enable(id != _baseRootID);
         btUpdate->Disable();
-        btRename->Enable();
+        btRename->Enable(id != _baseRootID);
         btPosition->Disable();
         btLayers->Disable();
     }
@@ -1149,6 +1178,16 @@ void EffectTreeDialog::ValidateWindow()
         btPosition->Disable();
         btLayers->Disable();
     }
+
+    const bool canMove = id.IsOk() && id != treeRootID && id != _baseRootID;
+    const wxTreeItemId previous = canMove ? TreeCtrl1->GetPrevSibling(id) : wxTreeItemId();
+    // The presets of the base show folder stay at the top.
+    const bool canMoveUp = previous.IsOk() && previous != _baseRootID;
+    const bool canMoveDown = canMove && TreeCtrl1->GetNextSibling(id).IsOk();
+    Button_Top->Enable(canMoveUp);
+    Button_MoveUp->Enable(canMoveUp);
+    Button_MoveDown->Enable(canMoveDown);
+    Button_Bottom->Enable(canMoveDown);
 }
 
 
@@ -1160,7 +1199,7 @@ void EffectTreeDialog::OnTreeCtrl1SelectionChanged(wxTreeEvent& event)
     ValidateWindow();
 
     wxTreeItemId sel = TreeCtrl1->GetSelection();
-    if (sel.IsOk() && !TreeCtrl1->HasChildren(sel))
+    if (sel.IsOk() && !IsGroupItem(sel))
     {
         MyTreeItemData* item = (MyTreeItemData*)TreeCtrl1->GetItemData(sel);
         EffectPreset* preset = item ? item->AsPreset() : nullptr;
@@ -1392,11 +1431,20 @@ void EffectTreeDialog::OnTreeCtrl1KeyDown(wxTreeEvent& event)
     }
 }
 
+std::unique_ptr<wxBitmap> EffectTreeDialog::BlankPreview(int size) const
+{
+    auto blank = std::make_unique<wxBitmap>(size, size);
+    wxMemoryDC dc(*blank);
+    dc.SetBackground(wxBrush(GetBackgroundColour()));
+    dc.Clear();
+    return blank;
+}
+
 void EffectTreeDialog::StopGifImage()
 {
     // reset blank image to current optimal size so dialog doesn't jump around
     int previewSize = GetOptimalPreviewSize();
-    _blankGIFImage.reset(new wxBitmap(previewSize, previewSize, true));
+    _blankGIFImage = BlankPreview(previewSize);
 
     StaticBitmapGif->SetBitmap(*_blankGIFImage.get());
     TimerGif.Stop();
@@ -1426,12 +1474,12 @@ int EffectTreeDialog::GetOptimalPreviewSize() {
     int currDialogWidth = GetSize().GetWidth();
     int size = std::floor(currDialogWidth * PREVIEW_PROPORTION);
 
-    if (size >= MAX_PREVIEW_SIZE) {
+    if (size >= FromDIP(MAX_PREVIEW_SIZE)) {
         // Don't scale up above max
-        return MAX_PREVIEW_SIZE;
-    } else if (size <= MIN_PREVIEW_SIZE) {
+        return FromDIP(MAX_PREVIEW_SIZE);
+    } else if (size <= FromDIP(MIN_PREVIEW_SIZE)) {
         // Don't scale down below min
-        return MIN_PREVIEW_SIZE;
+        return FromDIP(MIN_PREVIEW_SIZE);
     } else {
         // scale with new size
         return size;
@@ -1617,7 +1665,7 @@ void EffectTreeDialog::OnDropEffect(wxCommandEvent& event) {
                 wxTreeItemId srcItemId = TreeCtrl1->GetSelection();
                 wxString srcName = TreeCtrl1->GetItemText(srcItemId);
 
-                if (TreeCtrl1->HasChildren(srcItemId)) {
+                if (IsGroupItem(srcItemId)) {
                     srcIsGroup = true;
                     srcIsExpanded = TreeCtrl1->IsExpanded(srcItemId);
                 }
@@ -1750,7 +1798,7 @@ wxDragResult EffectTreeDialogTextDropTarget::OnDragOver(wxCoord x, wxCoord y, wx
 
             wxTreeItemId parent = targetItem;
 
-            if (!_tree->ItemHasChildren(targetItem)) {
+            if (!_owner->IsGroupItem(targetItem)) {
                 parent = _tree->GetItemParent(targetItem);
             }
 
@@ -1818,7 +1866,7 @@ void EffectTreeDialog::OnButton_TopClick(wxCommandEvent& event)
         return;
     }
     wxTreeItemId prevSiblingId = TreeCtrl1->GetPrevSibling(movedItem);
-    if (!prevSiblingId.IsOk()) {
+    if (!prevSiblingId.IsOk() || prevSiblingId == _baseRootID) {
         return;
     }
     wxTreeItemId parentItem = TreeCtrl1->GetItemParent(movedItem);
@@ -1827,6 +1875,9 @@ void EffectTreeDialog::OnButton_TopClick(wxCommandEvent& event)
     }
     wxTreeItemIdValue cookie;
     wxTreeItemId firstChild = TreeCtrl1->GetFirstChild(parentItem, cookie);
+    if (firstChild.IsOk() && firstChild == _baseRootID) {
+        firstChild = TreeCtrl1->GetNextSibling(firstChild);
+    }
     if (!firstChild.IsOk()) {
         return;
     }
@@ -1846,7 +1897,7 @@ void EffectTreeDialog::OnButton_MoveUpClick(wxCommandEvent& event)
     }
 
     wxTreeItemId prevSiblingId = TreeCtrl1->GetPrevSibling(movedItem);
-    if (!prevSiblingId.IsOk()) { 
+    if (!prevSiblingId.IsOk() || prevSiblingId == _baseRootID) {
         return;
     }
     MoveNode(prevSiblingId, movedItem, false);
@@ -1913,7 +1964,7 @@ void EffectTreeDialog::MoveNode(wxTreeItemId& srcItemId, wxTreeItemId& dstItemId
     TreeCtrl1->SetItemDropHighlight(dstItemId, false);
 
     wxString srcName = TreeCtrl1->GetItemText(srcItemId);
-    if (TreeCtrl1->HasChildren(srcItemId)) {
+    if (IsGroupItem(srcItemId)) {
         srcIsGroup = true;
         srcIsExpanded = TreeCtrl1->IsExpanded(srcItemId);
     }
@@ -1936,6 +1987,7 @@ void EffectTreeDialog::MoveNode(wxTreeItemId& srcItemId, wxTreeItemId& dstItemId
 
     if (srcIsGroup) {
         AddTreeElementsRecursive(static_cast<EffectPresetGroup&>(*srcItem), newId);
+        TreeCtrl1->SetItemHasChildren(newId);
         if (srcIsExpanded) {
             TreeCtrl1->Expand(newId);
         }
@@ -1970,6 +2022,11 @@ void EffectTreeDialog::OnGridPopup(wxCommandEvent& event)
     if (!parentId.IsOk()) {
         return;
     }
+    // An empty name sorts first: the presets of the base show folder stay at the top.
+    const wxString baseName = _baseRootID.IsOk() ? TreeCtrl1->GetItemText(_baseRootID) : wxString();
+    if (_baseRootID.IsOk()) {
+        TreeCtrl1->SetItemText(_baseRootID, wxEmptyString);
+    }
     if (id == ID_GRID_MNU_SORT_ASC) {
         if (TreeCtrl1->HasChildren(parentId)) {
             TreeCtrl1->SortChildren(parentId);
@@ -1979,6 +2036,10 @@ void EffectTreeDialog::OnGridPopup(wxCommandEvent& event)
             SortTreeCtrl(TreeCtrl1, parentId);
         }
     }
+    if (_baseRootID.IsOk()) {
+        TreeCtrl1->SetItemText(_baseRootID, baseName);
+    }
+    ValidateWindow();
 }
 
 void EffectTreeDialog::OnTreeCtrl1ItemRightClick(wxTreeEvent& event)

@@ -149,6 +149,8 @@ public:
             state->started = true;
         }
         state->queue.push_back(std::move(task));
+        // moving a std::function can copy it (libc++, small captures); the worker must have the last one
+        task = nullptr;
         state->wake.notify_one();
         return true;
     }

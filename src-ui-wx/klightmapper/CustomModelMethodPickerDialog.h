@@ -11,6 +11,8 @@
 #include <wx/radiobut.h>
 #include <wx/textctrl.h>
 #include <wx/button.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
 
 #include <string>
 #include <vector>
@@ -48,6 +50,7 @@ private:
     void OnRadioChanged(wxCommandEvent& event);
     void OnDiscover(wxCommandEvent& event);
     void OnOK(wxCommandEvent& event);
+    void ShowFields();
 
     std::vector<klbridge::CameraInfo> cameras_;
     wxRadioButton* classicRadio_ = nullptr;
@@ -61,10 +64,16 @@ private:
 #endif
     wxChoice*      netCameraChoice_ = nullptr;   // discovered ONVIF cameras
     wxButton*      discoverButton_  = nullptr;
+    wxStaticText*  rtspURLLabel_ = nullptr;
     wxTextCtrl*    rtspURLCtrl_  = nullptr;
     wxTextCtrl*    rtspUserCtrl_ = nullptr;
     wxTextCtrl*    rtspPassCtrl_ = nullptr;
     std::vector<klbridge::NetworkCamera> networkCameras_;
+    wxFlexGridSizer* cameraFields_  = nullptr;
+    wxFlexGridSizer* networkFields_ = nullptr;
+#ifdef XLIGHTS_HAVE_LIVE_CAMERA
+    wxFlexGridSizer* webcamFields_  = nullptr;
+#endif
 
     Choice      choice_           = Choice::Classic;
     std::string selectedCameraID_;

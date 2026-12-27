@@ -35,7 +35,7 @@ class RenderProgressInfo {
 public:
     explicit RenderProgressInfo(std::function<void(bool)>&& cb)
         : callback(std::move(cb)),
-          numRows(0), startFrame(0), endFrame(0),
+          numRows(0), startFrame(0), endFrame(0), firstWritten(0), lastWritten(-1),
           jobs(nullptr), aggregators(nullptr), progressSink(nullptr),
           jobsRemaining(0), completed(false)
     {}
@@ -53,6 +53,10 @@ public:
     std::atomic<int> numRows;
     int startFrame;
     int endFrame;
+    // startFrame to endFrame, widened by what was dirty on the rows (ComputeRenderRange).
+    // Only set for frames kept in files, for HasStorageFor.
+    int firstWritten;
+    int lastWritten;
     IRenderJobStatus** jobs;     // owned array; each entry deleted by UpdateRenderStatus
     AggregatorRenderer** aggregators; // owned array
     IRenderProgressSink* progressSink; // owned; deleted when render group completes

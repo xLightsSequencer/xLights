@@ -37,6 +37,7 @@
 #include "render/ShowFileLiveMerge.h"
 #include "render/ShowMergeApply.h"
 #include "sequencer/MainSequencer.h"
+#include "shared/utils/wxUtilities.h"
 #include "utils/LayoutObjectId.h"
 #include "utils/LayoutRecords.h"
 #include "utils/ShowFileGuard.h"
@@ -126,17 +127,17 @@ void xLightsFrame::CreateShowFileBanner()
     _showFileBanner = new wxPanel(AUIStatusBar, wxID_ANY);
     auto* sizer = new wxBoxSizer(wxHORIZONTAL);
     _showFileBannerText = new wxStaticText(_showFileBanner, wxID_ANY, wxEmptyString);
-    _showFileBannerText->SetForegroundColour(wxColour(0x20, 0x70, 0xD0));
-    sizer->Add(_showFileBannerText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+    _showFileBannerText->SetForegroundColour(NoticeBlue());
+    sizer->Add(_showFileBannerText, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     _showFileBannerReview = new wxButton(_showFileBanner, wxID_ANY, "Review...", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     _showFileBannerReview->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ReviewIncomingShowChanges(); });
-    sizer->Add(_showFileBannerReview, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    sizer->Add(_showFileBannerReview, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
     auto* dismiss = new wxButton(_showFileBanner, wxID_ANY, "Dismiss", wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
     dismiss->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { HideShowFileBanner(); });
     sizer->Add(dismiss, 0, wxALIGN_CENTER_VERTICAL);
     _showFileBanner->SetSizer(sizer);
     _showFileBanner->Hide();
-    StatusBarSizer->Add(_showFileBanner, wxGBPosition(0, 5), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    StatusBarSizer->Add(_showFileBanner, wxGBPosition(0, 5), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
 }
 
 void xLightsFrame::ShowShowFileBanner(const wxString& text, bool review)

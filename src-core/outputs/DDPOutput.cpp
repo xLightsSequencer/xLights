@@ -464,7 +464,7 @@ void DDPOutput::EndFrame(int suppressFrames) {
         _fppProxyOutput->EndFrame(suppressFrames);
         return;
     }
-    if (_datagram == nullptr) return;
+    if (_datagram == nullptr || _fulldata == nullptr) return;
 
     if (_changed || NeedToOutput(suppressFrames)) {
         int32_t index = 0;
@@ -544,6 +544,23 @@ void DDPOutput::SendDirectSync(std::set<std::string>& sentTo) {
 #pragma endregion
 
 #pragma region Data Setting
+// _fulldata must always hold _channels bytes, and the count can change while the output is open.
+void DDPOutput::SetChannels(int32_t channels) {
+
+    if (channels == _channels) return;
+    IPOutput::SetChannels(channels);
+
+    if (_fulldata != nullptr) {
+        free(_fulldata);
+        _fulldata = (uint8_t*)calloc(std::max(_channels, (int32_t)1), 1);
+        if (_fulldata == nullptr) {
+            spdlog::error("Problem allocating {} memory for DDP output '{}'.", _channels, GetIP());
+            _ok = false;
+        }
+        _changed = true;
+    }
+}
+
 void DDPOutput::SetOneChannel(int32_t channel, unsigned char data) {
 
     if (!_enabled) return;

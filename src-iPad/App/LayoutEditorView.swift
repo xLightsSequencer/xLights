@@ -2606,6 +2606,8 @@ struct LayoutEditorView: View {
         let model    = (row["model"]    as? String) ?? ""
         let active   = (row["active"]   as? String) ?? ""
         let osf      = ((row["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
+        let canUpload = ((row["caps.supportsUpload"] as? NSNumber)?.boolValue ?? false)
+            || ((row["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue ?? false)
         let isFromBase = (row["isFromBase"] as? NSNumber)?.boolValue ?? false
 
         // Prefer the wire protocol (DDP, E1.31, ArtNet, DMX…) over
@@ -2641,7 +2643,7 @@ struct LayoutEditorView: View {
                     Image(systemName: "checkmark.shield")
                         .font(.caption2)
                         .foregroundStyle(.green)
-                        .help("Open-source firmware — Upload + Visualize supported")
+                        .help(canUpload ? "Open-source firmware — Upload + Visualize supported" : "Open-source firmware — Visualize supported")
                 }
                 Spacer(minLength: 0)
                 pingDot(for: name, ip: ip)
@@ -2683,6 +2685,8 @@ struct LayoutEditorView: View {
         let ip = (row["ip"] as? String) ?? ""
         let active = (row["active"] as? String) ?? ""
         let isFromBase = (row["isFromBase"] as? NSNumber)?.boolValue ?? false
+        let supportsUpload = (row["caps.supportsUpload"] as? NSNumber)?.boolValue ?? false
+        let supportsInput = (row["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue ?? false
 
         if !ip.isEmpty {
             Button {
@@ -2694,10 +2698,12 @@ struct LayoutEditorView: View {
             }
         }
         if osf {
-            Button {
-                pendingUploadConfirmName = name
-            } label: {
-                Label("Upload", systemImage: "icloud.and.arrow.up")
+            if supportsUpload || supportsInput {
+                Button {
+                    pendingUploadConfirmName = name
+                } label: {
+                    Label("Upload", systemImage: "icloud.and.arrow.up")
+                }
             }
             Button {
                 visualizeControllerPayload = ControllerVisualizePayload(controllerName: name)
@@ -3042,6 +3048,8 @@ struct LayoutEditorView: View {
             if let name = viewModel.layoutEditorSelectedController,
                let detail = viewModel.document.controllerDetail(forName: name) as [String: Any]? {
                 let osf = ((detail["caps.openSourceFirmware"] as? NSNumber)?.boolValue) ?? false
+                let supportsUpload = ((detail["caps.supportsUpload"] as? NSNumber)?.boolValue) ?? false
+                let supportsInput = ((detail["caps.supportsInputOnlyUpload"] as? NSNumber)?.boolValue) ?? false
                 let ip = (detail["ip"] as? String) ?? ""
                 let web = (detail["url"] as? String) ?? ""
                 let httpURL: URL? = ip.isEmpty || web.isEmpty ? nil : URL(string: web)
@@ -3061,6 +3069,7 @@ struct LayoutEditorView: View {
                     token: summaryToken,
                     models: (viewModel.document.modelNames(forController: name) as [String]),
                     openSourceFirmware: osf,
+                    canUpload: supportsUpload || supportsInput,
                     editingAllowed: networkChangesAllowed,
                     httpURL: httpURL,
                     proxyURL: proxyURL,
@@ -8699,7 +8708,7 @@ private struct GenerateSubmodelsSheet: View {
 }
 
 /// J-30 — Aliases editor for a single submodel. Mirrors
-/// desktop's EditSubmodelAliasesDialog: list + add / delete /
+/// desktop's EditAliasesDialog: list + add / delete /
 /// move up / move down. Persists on Save.
 private struct SubModelAliasesSheet: View {
     let parentModel: String
@@ -9279,6 +9288,11 @@ private struct StartChannelEditorSheet: View {
         if let v = Int(s) {
             mode = .noneFmt
             channel = v
+        } else if let i = s.lastIndex(of: ":") {
+            // Old form of "from the end of a model": no prefix, or "<".
+            mode = .fromModel
+            pickedModel = String(s[..<i].drop(while: { $0 == "<" }))
+            channel     = Int(s[s.index(after: i)...]) ?? 1
         }
     }
 }
@@ -13666,6 +13680,7 @@ private struct LayoutEditorControllerDetailView: View {
     let token: Int
     let models: [String]
     let openSourceFirmware: Bool
+    let canUpload: Bool
     let editingAllowed: Bool
     let httpURL: URL?
     let proxyURL: URL?
@@ -13730,14 +13745,16 @@ private struct LayoutEditorControllerDetailView: View {
                     .controlSize(.small)
                 }
                 if openSourceFirmware {
-                    Button {
-                        onUpload()
-                    } label: {
-                        Label("Upload", systemImage: "icloud.and.arrow.up")
+                    if canUpload {
+                        Button {
+                            onUpload()
+                        } label: {
+                            Label("Upload", systemImage: "icloud.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!editingAllowed)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(!editingAllowed)
                     Button {
                         onVisualize()
                     } label: {

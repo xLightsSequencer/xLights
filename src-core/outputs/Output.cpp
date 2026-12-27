@@ -38,6 +38,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
+#include <sstream>
 #include <log.h>
 
 #pragma region Private Functions
@@ -106,6 +108,21 @@ pugi::xml_node Output::Save(pugi::xml_node parent) {
     pugi::xml_node node = parent.append_child("network");
     SaveAttr(node);
     return node;
+}
+
+bool Output::HasSameSettings(Output& other) {
+    auto settings = [](Output& output) {
+        std::unique_ptr<Output> copy(output.Copy()); // Save() clears the dirty flags
+        pugi::xml_document doc;
+        pugi::xml_node node = copy->Save(doc);
+        for (auto device : node.child("controllers")) {
+            device.remove_attribute("Expanded"); // only how the setup tab shows a LOR device
+        }
+        std::ostringstream res;
+        node.print(res);
+        return res.str();
+    };
+    return settings(*this) == settings(other);
 }
 #pragma endregion
 
@@ -252,11 +269,7 @@ bool Output::Open() {
 
     // We only proxy IP outputs
     if (IsIpOutput()) {
-        std::string proxy = _fppProxy;
-        if (proxy == "") {
-            proxy = _globalFPPProxy;
-        }
-
+        const std::string proxy = GetFPPProxyIPToUse();
         if (proxy != "") {
             _fppProxyOutput = new DDPOutput();
             _fppProxyOutput->_ip = proxy;

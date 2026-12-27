@@ -78,6 +78,10 @@ public:
     static void RemapSingleFixtureSettings(SettingsMap& settings, const Model* model);
     static void MigrateSliderKeys(SettingsMap& settings);
 
+    // Splits one "<type>: <value>" command of a "TEXTCTRL_MHx_Settings" string. The value is
+    // empty when it is missing, so damaged presets and sequences don't throw.
+    static void SplitCommand(const std::string& cmd, std::string& type, std::string& value);
+
     // Panel-time snapshot helper (NOT used by Render/RenderMovingHead): computes where a
     // single head (loc, 1-based fixture slot matching "Heads:" command indices) would sit
     // at the very start of an effect (eff_pos is always 0 there, regardless of Cycles) given

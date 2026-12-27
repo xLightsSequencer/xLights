@@ -122,7 +122,7 @@ SketchAssistPanel::SketchAssistPanel(wxWindow* parent, wxWindowID id /*wxID_ANY*
 
     hotkeysSizer->Add(new wxStaticText(this, wxID_ANY, "Canvas Hotkeys"), 0, wxBOTTOM, 2);
     auto hotkeysText = new wxStaticText(this, wxID_ANY, HotkeysText);
-    hotkeysText->Wrap(260);
+    hotkeysText->Wrap(FromDIP(260));
     hotkeysSizer->Add(hotkeysText, 0, wxEXPAND);
 
     controlsSizer->Add(primaryActionSizer, 0, wxLEFT | wxRIGHT | wxTOP | wxEXPAND, 5);

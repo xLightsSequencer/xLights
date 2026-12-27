@@ -438,7 +438,15 @@ DDPOutputPropertyAdapter::DDPOutputPropertyAdapter(Output& output)
     : OutputPropertyAdapter(output), _ddp(static_cast<DDPOutput&>(output)) {}
 
 void DDPOutputPropertyAdapter::UpdateProperties(wxPropertyGrid* propertyGrid, Controller* c, ModelManager* modelManager, std::list<wxPGProperty*>& expandProperties) {
-    auto p = propertyGrid->GetProperty("Channels");
+    auto p = propertyGrid->GetProperty("ChannelsPerPacket");
+    if (p) {
+        p->SetValue(_ddp.GetChannelsPerPacket());
+    }
+    p = propertyGrid->GetProperty("KeepChannelNumbers");
+    if (p) {
+        p->SetValue(_ddp.IsKeepChannelNumbers());
+    }
+    p = propertyGrid->GetProperty("Channels");
     if (p) {
         p->SetValue(_ddp.GetChannels());
         if (c->IsAutoSize()) {

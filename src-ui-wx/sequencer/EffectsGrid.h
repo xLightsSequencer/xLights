@@ -378,6 +378,7 @@ private:
     xlVertexTextureAccumulator *texts = nullptr;
     xlTexture *fontTexture = nullptr;
     int curFontSize = 0;
+    int curTextOffset = 0; // moves the timing labels down in rows lower than their font
 
     std::array<float[2], EffectManager::eff_LASTEFFECT> effectIconLocations;
     xlTexture *effectIconTexture;

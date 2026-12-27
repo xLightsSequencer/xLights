@@ -1844,6 +1844,11 @@ class SequencerViewModel {
             if opened, !forceRender, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
                 fseqLoaded = document.tryLoadFseq(fseqPath: fseqPath, xsqPath: path)
             }
+            // Canvas mode renders over the frames in the fseq, so it needs them
+            // even when a render is coming.
+            if opened, !fseqLoaded, let fseqPath = FolderConfig.fseqPath(forXsq: path) {
+                _ = document.loadCanvasFrames(fseqPath: fseqPath)
+            }
             await self?.applyOpenResult(opened: opened, path: path, readOnly: readOnly, fseqLoaded: fseqLoaded)
         }
     }

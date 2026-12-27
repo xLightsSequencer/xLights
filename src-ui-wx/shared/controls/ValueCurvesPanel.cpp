@@ -65,7 +65,7 @@ int ValueCurvesPanel::ProcessPresetDir(wxDir& directory, bool subdirs)
             vc.LoadXVC(fn.GetFullPath().ToStdString());
             if (vc.IsOk()) {
                 wxString iid = wxString::Format("ID_BITMAPBUTTON_%d", (int)GridSizer1->GetItemCount());
-                DragValueCurveBitmapButton* bmb = new DragValueCurveBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxSize(30, 30),
+                DragValueCurveBitmapButton* bmb = new DragValueCurveBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(30, 30)),
                     wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, iid);
                 bmb->SetLabel(fn.GetFullPath());
                 bmb->SetToolTip(fn.GetFullPath());
@@ -126,7 +126,7 @@ void ValueCurvesPanel::UpdateValueCurveButtons(bool reload) {
 
     if (!found)
     {
-        DragValueCurveBitmapButton* bmb = new DragValueCurveBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxSize(30, 30),
+        DragValueCurveBitmapButton* bmb = new DragValueCurveBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(30, 30)),
             wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_0"));
         bmb->SetLabel("VALUECURVE_CLEAR");
         bmb->UnsetToolTip();
@@ -238,12 +238,13 @@ void ValueCurvesPanel::OnResize(wxSizeEvent& event) {
     Panel_Sizer->SetMaxSize(wsz);
     Panel_Sizer->Refresh();
 
-    int itemsize = 33;
-    int cols = (wsz.GetWidth()-20) / itemsize;
+    const int itemsize = 33;
+    const int margin = FromDIP(20);
+    int cols = (wsz.GetWidth() - margin) / FromDIP(itemsize);
     if (cols == 0) cols = 1;
     GridSizer1->SetCols(cols);
     int rows = cnt / cols + 1;
-    GridSizer1->SetDimension(0, 0, wsz.GetWidth() - 20, (itemsize + 5) * rows);
+    GridSizer1->SetDimension(0, 0, wsz.GetWidth() - margin, FromDIP(itemsize + 5) * rows);
     GridSizer1->Layout();
 
     ScrolledWindow1->SetSize(wsz);

@@ -1465,7 +1465,6 @@
       <Filter>Models\DMX</Filter>
     </ClCompile>
     <ClCompile Include="..\src-core\utils\SpecialOptions.cpp" />
-    <ClCompile Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\effectpanels\MovingHeadPanels\MovingHeadDimmerPanel.cpp">
       <Filter>effectpanels\MovingHeadPanels</Filter>
     </ClCompile>
@@ -2003,6 +2002,9 @@
     <ClInclude Include="..\src-ui-wx\klightmapper\KLightMapperBridge.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\Images_png.h" />
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
+    <ClInclude Include="..\src-core\utils\AuiPerspectiveScale.h" />
+    <ClInclude Include="..\src-core\utils\ModelEditorHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
     <ClInclude Include="..\src-core\utils\LayoutRecords.h" />
@@ -2152,6 +2154,7 @@
     <ClInclude Include="..\src-core\models\ViewObjectManager.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />
     <ClInclude Include="..\src-ui-wx\model\NodeSelectGrid.h" />
+    <ClInclude Include="..\src-ui-wx\model\ModelEditorLayout.h" />
     <ClInclude Include="..\src-ui-wx\setup\MultiControllerUploadDialog.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\wxModelGridCellRenderer.h" />
     <ClInclude Include="..\src-core\render\FSEQFile.h">
@@ -3329,7 +3332,6 @@
     <ClInclude Include="..\src-core\utils\xlImage.h" />
     <ClInclude Include="..\src-core\utils\Base64.h" />
     <ClInclude Include="..\src-core\utils\XsqFileScanner.h" />
-    <ClInclude Include="..\src-ui-wx\model\EditSubmodelAliasesDialog.h" />
     <ClInclude Include="..\src-core\models\DMX\DmxDimmerAbility.h">
       <Filter>Models\DMX</Filter>
     </ClInclude>

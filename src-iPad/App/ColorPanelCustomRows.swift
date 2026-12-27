@@ -17,7 +17,7 @@ import SwiftUI
 /// PixelBuffer::PrepareAllLayers at `PixelBuffer.cpp:2111-2115`):
 ///   `C_CHECKBOX_Chroma`
 ///   `C_SLIDER_ChromaSensitivity`  (1..255, default 1 — matches
-///     `ColorPanel.cpp:374` and the raw distance threshold the
+///     `ColorPanel.cpp:389` and the raw distance threshold the
 ///     `PixelBuffer.cpp:1138` check compares against: larger values
 ///     trigger on a wider neighbourhood around the chroma colour)
 ///   `C_COLOURPICKERCTRL_ChromaColour`  (#RRGGBB)

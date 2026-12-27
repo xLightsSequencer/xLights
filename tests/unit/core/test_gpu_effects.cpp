@@ -106,6 +106,7 @@ TEST_CASE("GPU pipeline stages match their CPU render", "[gpu][stages]") {
     // kernel still fails.
     std::vector<Stage> stages = {
         { "blur", &st.blur, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"), bars + ",B_SLIDER_Blur=8") }, { 0.25, 16 } },
+        { "box blur", &st.boxBlur, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"), bars + ",B_SLIDER_Blur=2") } },
         { "blend", &st.blend, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"), bars + ",T_CHOICE_LayerMethod=Additive"),
                                 Eff("M", 1, "Fill", 0, 500, Pal("#00FF00")) } },
         { "transition", &st.transition, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"),

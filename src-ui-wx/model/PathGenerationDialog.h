@@ -10,16 +10,20 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(PathGenerationDialog)
 #include <wx/button.h>
 #include <wx/dialog.h>
 #include <wx/filepicker.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
-//*)
+#include <wx/stattext.h>
 
+#include <list>
 #include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 class PathGenerationDialog: public wxDialog
 {
@@ -28,25 +32,30 @@ class PathGenerationDialog: public wxDialog
     bool unsaved = false;
     int _selected = -1;
     std::pair<float, float> _movefrom = {-1, -1};
+    wxPoint _grabOffset; // from the selected point to the mouse that holds it
     std::list<std::pair<float, float>> _points;
     std::list<std::tuple<int, std::string, std::pair<float,float>>> _undo;
 
+    int Border() const { return Panel1->FromDIP(5); }
     void RegenerateImage();
+    void FlipX();
+    void FlipY();
+    void SwapXY();
     std::list<std::pair<float, float>>::iterator GetPoint(int index);
     wxPoint CreatePoint(const std::pair<float, float>& pt) const;
     float TotalLength() const;
     static float GetDistance(const std::pair<float, float>& pt1, const std::pair<float, float>& pt2);
     std::pair<float, float> ConvertMousePosition(const wxPoint& pt) const;
-    int GetMouseOverPoint(const std::pair<float, float>& pt, int start) const;
+    static constexpr int SAME_PLACE = 3;
+    int GetMouseOverPoint(const std::pair<float, float>& pt, int start, int reach = 8) const;
     int GetMouseOverLine(const std::pair<float, float>& pt) const;
-    static float PointDistanceFromLineThrough(const std::pair<float, float>& pt, const std::pair<float, float>& lpt1, const std::pair<float, float>& lpt2);
+    static double DistanceFromLine(const wxPoint& pt, const wxPoint& from, const wxPoint& to);
 
 	public:
 
 		PathGenerationDialog(wxWindow* parent, const std::string& showFolder, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~PathGenerationDialog();
 
-		//(*Declarations(PathGenerationDialog)
 		wxButton* Button_Close;
 		wxButton* Button_FlipX;
 		wxButton* Button_FlipY;
@@ -56,25 +65,9 @@ class PathGenerationDialog: public wxDialog
 		wxFilePickerCtrl* FilePickerCtrl1;
 		wxPanel* Panel1;
 		wxSlider* Slider_Brightness;
-		//*)
-
-	protected:
-
-		//(*Identifiers(PathGenerationDialog)
-		static const long ID_PANEL1;
-		static const long ID_FILEPICKERCTRL1;
-		static const long ID_SLIDER1;
-		static const long ID_BUTTON4;
-		static const long ID_BUTTON5;
-		static const long ID_BUTTON6;
-		static const long ID_BUTTON3;
-		static const long ID_BUTTON1;
-		static const long ID_BUTTON2;
-		//*)
 
 	private:
 
-		//(*Handlers(PathGenerationDialog)
 		void OnButton_LoadClick(wxCommandEvent& event);
 		void OnButton_GenerateClick(wxCommandEvent& event);
 		void OnButton_CloseClick(wxCommandEvent& event);
@@ -87,13 +80,9 @@ class PathGenerationDialog: public wxDialog
 		void OnPanel1Resize(wxSizeEvent& event);
 		void OnPanel1LeftUp1(wxMouseEvent& event);
 		void OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event);
-		void OnSlider_BrightnessCmdScrollChanged(wxScrollEvent& event);
-		void OnSlider_BrightnessCmdSliderUpdated(wxScrollEvent& event);
+		void OnSlider_BrightnessChanged(wxCommandEvent& event);
 		void OnButton_FlipXClick(wxCommandEvent& event);
 		void OnButton_FlipYClick(wxCommandEvent& event);
 		void OnButton_RotateClick(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
 };
 

@@ -76,6 +76,7 @@ class GenerateCustomModelDialog: public wxDialog
     wxProgressDialog* _pd = nullptr;
     std::list<std::pair<wxPoint, uint32_t>>* _cachedPoints = nullptr;
     uint32_t _MIVideoTime = 0;
+    bool _saved = false; // the model on the last page is in a file
 
 	void CreateDetectedImage(ProcessedImage* pi = nullptr, bool drawLines = false, std::list<std::pair<wxPoint, uint32_t>>* points = nullptr);
 	void UpdateProgressCallback(float progress);
@@ -127,6 +128,8 @@ class GenerateCustomModelDialog: public wxDialog
 #pragma endregion Generate Tab
 
     void ValidateWindow();
+    void OnButton_CloseClick(wxCommandEvent& event);
+    void ShowSaveText(const wxString& text);
 
     public:
 		GenerateCustomModelDialog(xLightsFrame* parent, OutputManager* outputManager, wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);

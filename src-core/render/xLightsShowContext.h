@@ -331,7 +331,7 @@ public:
 
     // RenderEngine::HandleMemoryWarning, safe while another thread drains the
     // render. True when it stopped the render.
-    bool HandleRenderMemoryWarning();
+    bool HandleRenderMemoryWarning(bool mayAbort = true);
 
     // ---- Edits from other participants in a shared session ----
     // Re-render rows another participant changed (SequenceChange::rows /

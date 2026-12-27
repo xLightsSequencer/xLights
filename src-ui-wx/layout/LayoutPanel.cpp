@@ -62,7 +62,7 @@
 #include "model/ChannelLayoutDialog.h"
 #include "setup/ControllerConnectionDialog.h"
 #include "layout/ModelGroupPanel.h"
-#include "model/EditSubmodelAliasesDialog.h"
+#include "model/EditAliasesDialog.h"
 #include "layout/ViewObjectPanel.h"
 #include "layout/LayoutGroup.h"
 #include "layout/LayoutPrintPreviewDialog.h"
@@ -151,14 +151,16 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 }
 
 #include <set>
+#include <unordered_set>
 
-// Layout sizing constants
+// Layout sizing constants (DIP)
 static constexpr int kPaneMinHeight        = 50;  // absolute floor: prevents panes from being fully hidden
 static constexpr int kListPaneMinHeight    = kPaneMinHeight + 50;
 static constexpr int kFloatingFrameMinHeight = 200; // minimum height for floating panel windows
-static constexpr int kListHeightFallback   = 200; // fallback half-height used when container is hidden
-static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag (px)
-static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash (DIP)
+static constexpr int kListHeightFallback   = 200; // list height on a first launch and after a reset, and the least after docking
+static constexpr int kMinPaneWidth         = 150; // absolute floor for left-panel sash drag
+static constexpr int kDefaultLeftPanelWidth = 400; // left panel until the user moves the sash
+static constexpr const char* kListPaneCaption = "Models and Controllers";
 // Vertical sash minimum is enforced dynamically in LayoutAuiManager::OnMotion as 10% of
 // container height (floor kPaneMinHeight), so it scales with screen resolution.
 
@@ -222,7 +224,15 @@ public:
             wxFRAME_NO_TASKBAR | wxFRAME_FLOAT_ON_PARENT |
             wxCLIP_CHILDREN | wxCLOSE_BOX);
         // Prevent floating panels from being resized smaller than a usable area.
-        frame->SetMinClientSize(wxSize(300, kFloatingFrameMinHeight));
+        frame->SetMinClientSize(frame->FromDIP(wxSize(300, kFloatingFrameMinHeight)));
+        // The size the pane remembers can be from a larger screen. The base class applies
+        // it to the frame right after this: the client size if the user resized the pane.
+        // By rectangle, as GTK does not know the display of a frame that was never shown.
+        const int display = wxDisplay::GetFromRect(frame->GetRect());
+        const wxSize screen = (display == wxNOT_FOUND ? wxDisplay(parent) : wxDisplay(display)).GetClientArea().GetSize();
+        wxAuiPaneInfo& pane = GetPane(p.window);
+        pane.floating_size.DecTo(screen);
+        pane.floating_client_size.DecTo(frame->WindowToClientSize(screen));
         return frame;
     }
 
@@ -338,8 +348,8 @@ public:
                     // new_size = (event.m_y - m_horizResizeActionOffsetY) - m_horizResizeDockY
                     // Enforce new_size >= 10% of containerH and (containerH - new_size) >= 10%.
                     int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-                    int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-                    int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+                    int paneMin = std::max(containerH * 10 / 100, GetManagedWindow()->FromDIP(kPaneMinHeight));
+                    int minY = paneMin + GetManagedWindow()->FromDIP(kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
                     if (maxY < minY) maxY = minY; // degenerate: window too small for both minimums
                     event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -364,8 +374,8 @@ public:
         // per-drag state, before it gets reset below.
         if (m_action == actionResize && m_horizResizeDockY >= 0 && m_horizResizeBothVisible) {
             int containerH = GetManagedWindow()->GetClientSize().GetHeight();
-            int paneMin = std::max(containerH * 10 / 100, kPaneMinHeight);
-            int minY = paneMin + (kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
+            int paneMin = std::max(containerH * 10 / 100, GetManagedWindow()->FromDIP(kPaneMinHeight));
+            int minY = paneMin + GetManagedWindow()->FromDIP(kListPaneMinHeight - kPaneMinHeight) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             int maxY = (containerH - paneMin) + m_horizResizeActionOffsetY + m_horizResizeDockY;
             if (maxY < minY) maxY = minY;
             event.m_y = std::clamp(event.m_y, minY, maxY);
@@ -603,6 +613,33 @@ private:
     std::string subModel;
 };
 
+// A model button's picture, drawn from the original in exactly the size a display scaling needs.
+class ModelButtonBundleImpl : public wxBitmapBundleImpl {
+public:
+    ModelButtonBundleImpl(const wxImage& image, int size) :
+        _image(image), _size(size, size) {}
+
+    wxSize GetDefaultSize() const override { return _size; }
+    wxSize GetPreferredBitmapSizeAtScale(double scale) const override { return _size * scale; }
+
+    wxBitmap GetBitmap(const wxSize& size) override {
+        if (!_bitmap.IsOk() || _bitmap.GetSize() != size) {
+#ifdef __WXMSW__
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
+#else
+            const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
+#endif
+            _bitmap = wxBitmap(_image.Scale(size.x, size.y, quality));
+        }
+        return _bitmap;
+    }
+
+private:
+    const wxImage _image;
+    const wxSize _size;
+    wxBitmap _bitmap;
+};
+
 class NewModelBitmapButton : public wxBitmapButton
 {
 public:
@@ -631,23 +668,11 @@ public:
         return wxBitmapBundle::FromBitmaps(originalImage.Scale(24, 24, wxIMAGE_QUALITY_HIGH), originalImage.Scale(48, 48, wxIMAGE_QUALITY_HIGH));
     }
 
+    // iconSize is in DIP: the button picks the size for its screen itself, also after a move.
     void UpdateIconSize(int iconSize) {
-#ifdef __WXMSW__
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_BICUBIC;
-#else
-        const wxImageResizeQuality quality = wxIMAGE_QUALITY_HIGH;
-#endif
-        double sf = GetContentScaleFactor();
-        wxImage imgScaled = originalImage.Scale(iconSize, iconSize, quality);
-        wxImage disScaled = originalDisabled.Scale(iconSize, iconSize, quality);
-        wxImage presScaled = originalPressed.Scale(iconSize, iconSize, quality);
-        wxImage imgScaledSF = originalImage.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage disScaledSF = originalDisabled.Scale(iconSize * sf, iconSize * sf, quality);
-        wxImage presScaledSF = originalPressed.Scale(iconSize * sf, iconSize * sf, quality);
-
-        bitmap = wxBitmapBundle::FromBitmaps(imgScaled, wxBitmap(imgScaledSF, sf));
-        bitmapDisabled = wxBitmapBundle::FromBitmaps(disScaled, wxBitmap(disScaledSF, sf));
-        pressedBitmap = wxBitmapBundle::FromBitmaps(presScaled, wxBitmap(presScaledSF, sf));
+        bitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalImage, iconSize));
+        bitmapDisabled = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalDisabled, iconSize));
+        pressedBitmap = wxBitmapBundle::FromImpl(new ModelButtonBundleImpl(originalPressed, iconSize));
 
         SetState(state);
         InvalidateBestSize();
@@ -685,6 +710,8 @@ private:
     wxBitmapBundle bitmapDisabled;
     wxBitmapBundle pressedBitmap;
 };
+
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images);
 
 static wxString NoModelsText()
 {
@@ -792,6 +819,8 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 	Connect(ID_CHOICE_PREVIEWS, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&LayoutPanel::OnChoiceLayoutGroupsSelect);
 	Connect(ID_SPLITTERWINDOW2, wxEVT_COMMAND_SPLITTER_SASH_POS_CHANGED, (wxObjectEventFunction)&LayoutPanel::OnSplitterWindowSashPosChanged);
 	//*)
+
+    TopBarSizer->GetItem(StaticText1)->SetBorder(FromDIP(40));
 
     PanelGroups = new wxPanel(Notebook_Objects, wxNewId(), wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL_GROUPS"));
     Notebook_Objects->InsertPage(1, PanelGroups, _("Groups"), false);
@@ -939,7 +968,12 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
 
     auto* config = GetXLightsConfig();
     int msp = config->Read("LayoutModelSplitterSash", -1);
-    int sp = config->Read("LayoutMainSplitterSash", -1);
+    int sp = config->Read("LayoutMainSplitterSashDIP", -1);
+    if (sp != -1) {
+        sp = FromDIP(sp);
+    } else {
+        sp = config->Read("LayoutMainSplitterSash", -1); // older versions stored pixels
+    }
     is_3d = config->ReadBool("LayoutMode3D", false);
     CheckBox_3D->SetValue(is_3d);
     static_cast<ModelPreview*>(xlights->GetHousePreview())->Set3D(is_3d);
@@ -1012,7 +1046,7 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     sw->SetSizer(sizer);
     model_grp_panel = new ModelGroupPanel(sw, xlights->AllModels, this);
     sizer->Add( model_grp_panel, 1, wxEXPAND | wxALL, 1 );
-    sw->SetScrollRate(5,5);
+    sw->SetScrollRate(FromDIP(5), FromDIP(5));
     sw->Hide();
 
     spdlog::debug("LayoutPanel model group panel created");
@@ -1117,11 +1151,11 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     layout_mgr = new_layout_mgr;
     new_layout_mgr->Bind(wxEVT_AUI_PANE_CLOSE, &LayoutPanel::OnLayoutPaneClose, this);
 
-    FirstPanel->SetMinSize(wxSize(0, kListPaneMinHeight));
+    FirstPanel->SetMinSize(FromDIP(wxSize(0, kListPaneMinHeight)));
     int listHeight = (msp > 0) ? msp : FromDIP(kListHeightFallback);
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
-        .Caption("")
+        .Caption(kListPaneCaption)
         .CaptionVisible(true)
         .GripperTop(true)
         .CloseButton(false)
@@ -1133,10 +1167,10 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
         .BestSize(-1, listHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(300, kListPaneMinHeight))));
 
-    SettingsPaneContainer->SetMinSize(wxSize(0, kPaneMinHeight));
+    SettingsPaneContainer->SetMinSize(FromDIP(wxSize(0, kPaneMinHeight)));
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
         .Caption("Background Properties")
@@ -1148,18 +1182,18 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(0, kPaneMinHeight))));
 
     wxString auiPerspective;
     config->Read("LayoutAUIPerspective2", &auiPerspective, wxEmptyString);
     if (!auiPerspective.empty()) {
-        layout_mgr->LoadPerspective(auiPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(auiPerspective, this));
     }
     // Always reapply settings that LoadPerspective overwrites via SafeSet()
-    layout_mgr->GetPane("ModelList").MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+    layout_mgr->GetPane("ModelList").MinSize(FromDIP(wxSize(300, kListPaneMinHeight))).CaptionVisible(true).Caption(kListPaneCaption).GripperTop(true)
         .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
-    layout_mgr->GetPane("ModelSettings").MinSize(0, kPaneMinHeight).CaptionVisible(true).Caption("Background Properties")
+    layout_mgr->GetPane("ModelSettings").MinSize(FromDIP(wxSize(0, kPaneMinHeight))).CaptionVisible(true).Caption("Background Properties")
         .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     // Always start with the two main panels docked and visible regardless of
     // what was saved.  If the saved perspective had them floating or hidden
@@ -1180,25 +1214,49 @@ LayoutPanel::LayoutPanel(wxWindow* parent, xLightsFrame *xl, wxPanel* sequencer)
     ButtonSavePreview->Reparent(layoutControlsBar);
 
     LabelDirectoriesFooter = new wxStaticText(layoutControlsBar, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, 0);
+    LabelDirectoriesFooter->Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            UpdateDirectoriesFooter();
+            LabelDirectoriesFooter->Refresh();
+        });
+    });
+    // The padlock of the collaboration is drawn for light or dark mode
+    Bind(wxEVT_SYS_COLOUR_CHANGED, [this](wxSysColourChangedEvent& event) {
+        event.Skip();
+        CallAfter([this]() {
+            m_imageList[_collabLockIcon] = wxArtProvider::GetBitmapBundle("xlART_PADLOCK_CLOSED", wxART_LIST);
+            for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
+                SetTreeImages(tree, m_imageList);
+                tree->GetView()->Refresh();
+            }
+        });
+    });
     ButtonOpenShowFolder = new wxBitmapButton(layoutControlsBar, wxID_ANY, wxArtProvider::GetBitmapBundle("wxART_FOLDER_OPEN", wxART_BUTTON));
     ButtonOpenShowFolder->SetToolTip("Select Show Folder");
     ButtonOpenShowFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) { xlights->OpenShowDirectoriesDialog(); });
     {
         wxBoxSizer* lcbSizer = new wxBoxSizer(wxHORIZONTAL);
-        lcbSizer->Add(ButtonOpenShowFolder, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(LabelDirectoriesFooter, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
+        lcbSizer->Add(ButtonOpenShowFolder, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(LabelDirectoriesFooter, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
         lcbSizer->AddStretchSpacer(1);
-        lcbSizer->Add(ButtonSavePreview, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(CheckBox_3D, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
-        lcbSizer->Add(CheckBoxOverlap, 0, wxALL|wxALIGN_CENTER_VERTICAL, 8);
+        lcbSizer->Add(ButtonSavePreview, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(CheckBox_3D, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
+        lcbSizer->Add(CheckBoxOverlap, 0, wxALL|wxALIGN_CENTER_VERTICAL, FromDIP(8));
         lcbSizer->AddStretchSpacer(1);
         layoutControlsBar->SetSizer(lcbSizer);
-        layoutControlsBar->SetMinSize(wxSize(-1, 68));
+        layoutControlsBar->SetMinSize(FromDIP(wxSize(-1, 68)));
     }
     PreviewGLPanel->GetSizer()->Add(layoutControlsBar, 0, wxEXPAND | wxALIGN_BOTTOM, 3);
     PreviewGLPanel->Layout();
 
     UpdateDirectoriesFooter();
+}
+
+static void SetTreeImages(wxTreeListCtrl* tree, const wxVector<wxBitmapBundle>& images) {
+    // The bundles are what is drawn. SetItemImage() does nothing without an image list as well.
+    tree->SetImages(images);
+    tree->AssignImageList(wxBitmapBundle::CreateImageList(tree, images));
 }
 
 wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long id, const wxString& windowName, const std::string& colOrderKey, const wxString& nameColTitle, TreeChanColumns& cols)
@@ -1207,7 +1265,7 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
         tree = new wxTreeListCtrl(panel, id,
                                   wxDefaultPosition, wxDefaultSize,
                                   style, windowName);
-    tree->SetImages(m_imageList);
+    SetTreeImages(tree, m_imageList);
 
     tree->AppendColumn(nameColTitle,
                        wxCOL_WIDTH_AUTOSIZE,
@@ -1361,8 +1419,7 @@ std::string LayoutPanel::GetCurrentPreview() const
 NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const char *data[]) {
 
     wxImage image(data);
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
-    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, iconSize, type);
+    NewModelBitmapButton *button = new NewModelBitmapButton(PreviewGLPanel, image, xlights->ToolIconSize(), type);
     ToolSizer->Add(button, 1, wxALL, 0);
     buttons.push_back(button);
     Connect(button->GetId(), wxEVT_BUTTON, (wxObjectEventFunction)&LayoutPanel::OnNewModelTypeButtonClicked);
@@ -1370,9 +1427,8 @@ NewModelBitmapButton* LayoutPanel::AddModelButton(const std::string &type, const
 }
 
 void LayoutPanel::UpdateModelButtonSizes() {
-    int iconSize = PreviewGLPanel->FromDIP(xlights->ToolIconSize());
     for (auto *btn : buttons) {
-        btn->UpdateIconSize(iconSize);
+        btn->UpdateIconSize(xlights->ToolIconSize());
     }
     ToolSizer->Layout();
     TopBarSizer->Layout();
@@ -1433,7 +1489,7 @@ void LayoutPanel::SaveLayoutPerspective()
     // their info so we can inspect and dock them below.  Pass false to skip
     // the UI update — the frame may be tearing down and rendering could fail.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective, false);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this), false);
         _savedFloatingPerspective.clear();
     }
     // Dock any floating panels before saving so the perspective always
@@ -1452,7 +1508,7 @@ void LayoutPanel::SaveLayoutPerspective()
         }
     }
     auto* config = GetXLightsConfig();
-    auto perspective = layout_mgr->SavePerspective();
+    auto perspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     config->Write("LayoutAUIPerspective2", perspective);
 }
 
@@ -1486,12 +1542,12 @@ void LayoutPanel::UpdateDirectoriesFooter()
 
     bool permanent = (xlights->_permanentShowFolder.empty() || xlights->_permanentShowFolder == xlights->CurrentDir.ToStdString());
     if (permanent) {
-        LabelDirectoriesFooter->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+        LabelDirectoriesFooter->SetForegroundColour(wxNullColour);
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_NORMAL);
         LabelDirectoriesFooter->SetFont(font);
     } else {
-        LabelDirectoriesFooter->SetForegroundColour(wxColor(255, 200, 0));
+        LabelDirectoriesFooter->SetForegroundColour(IsDarkMode() ? wxColor(255, 200, 0) : OrangeOrDarkOrange());
         wxFont font = LabelDirectoriesFooter->GetFont();
         font.SetWeight(wxFONTWEIGHT_BOLD);
         LabelDirectoriesFooter->SetFont(font);
@@ -2382,6 +2438,7 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
     std::list<wxTreeListItem> toExpand;
     if (wasExpanded) toExpand.push_back(groupItem);
     ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
+    UpdateCollabBadges(TreeListViewGroups);
 
     return true;
 }
@@ -3546,24 +3603,31 @@ public:
         _nameAvailable(std::move(nameAvailable))
     {
         auto* sizer = new wxBoxSizer(wxVERTICAL);
+        const int margin = FromDIP(12);
+        const int gap = FromDIP(8);
         auto* nameSizer = new wxBoxSizer(wxHORIZONTAL);
-        nameSizer->Add(new wxStaticText(this, wxID_ANY, _("Name:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
+        nameSizer->Add(new wxStaticText(this, wxID_ANY, _("Name:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
         _name = new wxTextCtrl(this, wxID_ANY, setName);
         nameSizer->Add(_name, 1, wxEXPAND);
-        sizer->Add(nameSizer, 0, wxEXPAND | wxALL, 8);
+        sizer->Add(nameSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
         sizer->Add(new wxStaticText(this, wxID_ANY,
                                     _("Checked models are members of this Set.\nCheck to add, uncheck to remove.")),
-                   0, wxLEFT | wxRIGHT | wxBOTTOM, 8);
+                   0, wxLEFT | wxRIGHT | wxTOP, margin);
+        sizer->AddSpacer(gap);
         _filter = new wxSearchCtrl(this, wxID_ANY);
         _filter->ShowCancelButton(true);
         _filter->SetDescriptiveText(_("Filter models"));
         _filter->SetToolTip(wxFilterQuery::Hint());
-        sizer->Add(_filter, 0, wxEXPAND | wxLEFT | wxRIGHT, 8);
+        sizer->Add(_filter, 0, wxEXPAND | wxLEFT | wxRIGHT, margin);
+        sizer->AddSpacer(gap);
         _list = new wxCheckListBox(this, wxID_ANY);
-        sizer->Add(_list, 1, wxEXPAND | wxALL, 8);
-        sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, 8);
-        SetSizer(sizer);
-        SetSize(FromDIP(wxSize(450, 600)));
+        _list->SetMinSize(FromDIP(wxSize(300, 160)));
+        sizer->Add(_list, 1, wxEXPAND | wxLEFT | wxRIGHT, margin);
+        sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
+        SetSizerAndFit(sizer);
+        wxSize size = FromDIP(wxSize(450, 600));
+        size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(size);
 
         _filter->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { Rebuild(); });
         _filter->Bind(wxEVT_SEARCHCTRL_CANCEL_BTN, [this](wxCommandEvent&) { _filter->Clear(); });
@@ -4427,7 +4491,6 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
 {
     if (_loadingOverlay == nullptr) {
         _loadingOverlay = new wxPanel(this, wxID_ANY);
-        _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
         _loadingOverlayLabel = new wxStaticText(_loadingOverlay, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE_HORIZONTAL);
         wxFont f = _loadingOverlayLabel->GetFont();
         f.MakeBold();
@@ -4439,6 +4502,7 @@ void LayoutPanel::ShowLoadingOverlay(const wxString& message)
         vs->AddStretchSpacer(1);
         _loadingOverlay->SetSizer(vs);
     }
+    _loadingOverlay->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW));
     _loadingOverlayLabel->SetLabel(message);
     _loadingOverlay->SetSize(GetClientSize());
     _loadingOverlay->Layout();
@@ -5835,7 +5899,7 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
                                         // readers reflect the dragged sub-handle.
                                         sloc2.SetActiveHandle(std::optional<handles::Id>(hit->id));
                                     }
-                                    m_dragSession = std::move(session);
+                                    StartDragSession(std::move(session), selectedBaseObject);
                                     m_moving_handle = true;
                                     m_mouse_down = true;
                                     last_centerpos   = selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition();
@@ -5996,7 +6060,7 @@ void LayoutPanel::ProcessLeftMouseClick3D(wxMouseEvent& event)
             auto createSession = selectedBaseObject->GetBaseObjectScreenLocation().BeginCreate(
                 _newModel->GetName(), clickRay, handles::ViewMode::ThreeD);
             if (createSession) {
-                m_dragSession = std::move(createSession);
+                StartDragSession(std::move(createSession), _newModel);
                 m_mouse_down = true;
                 // Setup() before the first redraw so Nodes reflect
                 // the click point. Without this, the initial render
@@ -6209,7 +6273,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
                 is_3d ? handles::ViewMode::ThreeD : handles::ViewMode::TwoD,
                 nextVertexIdx);
             if (polySession) {
-                m_dragSession = std::move(polySession);
+                StartDragSession(std::move(polySession), _newModel);
             }
         }
         return;
@@ -6281,7 +6345,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
                                         CreateUndoPoint(model != nullptr ? "SingleModel" : "SingleObject",
                                                         selectedBaseObject->name, "");
                                     }
-                                    m_dragSession = std::move(session);
+                                    StartDragSession(std::move(session), selectedBaseObject);
                                     m_moving_handle = true;
                                     m_mouse_down = true;
                                     last_centerpos   = selectedBaseObject->GetBaseObjectScreenLocation().GetCenterPosition();
@@ -6384,7 +6448,7 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
             auto createSession2d = _newModel->GetBaseObjectScreenLocation().BeginCreate(
                 _newModel->GetName(), clickRay2d, handles::ViewMode::TwoD);
             if (createSession2d) {
-                m_dragSession = std::move(createSession2d);
+                StartDragSession(std::move(createSession2d), _newModel);
                 // See 3D path comment: rebuild Nodes immediately so
                 // the first redraw after click reflects the click-
                 // point position.
@@ -6474,6 +6538,7 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
         return;
     }
 
+    DropStaleDragSession();
     if (m_mouse_down && m_dragSession) {
         auto commit = m_dragSession->Commit();
         const bool dirty = commit.dirty != handles::DirtyField::None;
@@ -7577,6 +7642,7 @@ void LayoutPanel::OnPreviewMouseMove3D(wxMouseEvent& event)
     }
 
     xlights->AddTraceMessage("LayoutPanel::OnPreviewMouseMove3D");
+    DropStaleDragSession();
 
     if (!m_creating_bound_rect && !event.ShiftDown()) {
         m_3d_lasso_shift_continuous = false;
@@ -8025,6 +8091,7 @@ void LayoutPanel::OnPreviewMouseMove(wxMouseEvent& event)
         OnPreviewMouseMove3D(event);
         return;
     }
+    DropStaleDragSession();
 
     /*/ FIXME:  Delete when not needed for debugging
     /////////////////////////////////////
@@ -8642,6 +8709,34 @@ void LayoutPanel::EndSnap()
     _snapper.End();
     modelPreview->SetAlignGuides({});
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::EndSnap");
+}
+
+void LayoutPanel::StartDragSession(std::unique_ptr<handles::DragSession> session, BaseObject* target)
+{
+    m_dragSession = std::move(session);
+    m_dragSessionTarget = target;
+}
+
+// A session writes straight into its object's screen location. The mouse up that
+// should end it can be lost to a dialog or menu, and the object deleted there.
+void LayoutPanel::DropStaleDragSession()
+{
+    if (!m_dragSession) {
+        return;
+    }
+    const bool live = _newModel != nullptr ? m_dragSessionTarget == _newModel
+                                           : m_dragSessionTarget == selectedBaseObject && IsSelectedBaseObjectValid();
+    if (live) {
+        return;
+    }
+    spdlog::warn("LayoutPanel: dropping a drag whose object is gone or no longer selected.");
+    m_dragSession.reset();
+    m_dragSessionTarget = nullptr;
+    EndSnap();
+    m_moving_handle = false;
+    m_dragging = false;
+    m_mouse_down = false;
+    SetMouseStateForModels(false);
 }
 
 handles::UpdateResult LayoutPanel::UpdateDragSession(const wxMouseEvent& event)
@@ -9452,6 +9547,7 @@ void LayoutPanel::ShowNodeLayout()
     if (md == nullptr || md->GetDisplayAs() == DisplayAsType::ModelGroup || md->GetDisplayAs() == DisplayAsType::SubModel) return;
     wxString html = md->ChannelLayoutHtml(xlights->GetOutputManager(), IsDarkMode());
     ChannelLayoutDialog dialog(this);
+    dialog.SetTitle(wxString::Format(_("Node Layout - %s"), md->GetName()));
     dialog.SetHtmlSource(html);
     dialog.ShowModal();
 }
@@ -10528,12 +10624,18 @@ void LayoutPanel::CheckModelForOverlaps(Model* model) {
     int mStart = model->GetNumberFromChannelString(model->ModelStartChannel);
     int mEnd = model->GetLastChannel();
 
+    // The tree holds freed models until a queued reload of it runs.
+    std::unordered_set<const Model*> live;
+    for (const auto& it : xlights->AllModels) {
+        live.insert(it.second);
+    }
+
     for ( wxTreeListItem item = ActiveModelTree()->GetFirstItem();
           item.IsOk();
           item = ActiveModelTree()->GetNextSibling(item) ) {
         if (ActiveModelTree()->GetItemData(item) != nullptr) {
             ModelTreeData *data = dynamic_cast<ModelTreeData*>(ActiveModelTree()->GetItemData(item));
-            Model *mm = data != nullptr ? data->GetModel() : nullptr;
+            Model *mm = data != nullptr && live.count(data->HeldModel()) != 0 ? data->GetModel() : nullptr;
             if (mm != nullptr && mm != selectedBaseObject) {
                 // this is the channel range of the model we are checking
                 int startChan = mm->GetNumberFromChannelString(mm->ModelStartChannel);
@@ -10673,7 +10775,7 @@ void LayoutPanel::OnSplitterWindowSashPosChanged(wxSplitterEvent& event)
         return;
     }
     auto* config = GetXLightsConfig();
-    config->Write("LayoutMainSplitterSash", event.GetSashPosition());
+    config->Write("LayoutMainSplitterSashDIP", ToDIP(event.GetSashPosition()));
 }
 
 void LayoutPanel::OnNewModelTypeButtonClicked(wxCommandEvent& event) {
@@ -11547,11 +11649,10 @@ void LayoutPanel::DeleteSelectedGroups()
 
 void LayoutPanel::EditSubModelAlias() {
     Model* subModel = GetModelFromTreeItem(selectedTreeSubModels[0]);
-    Model* parent_info = dynamic_cast<SubModel*>(subModel)->GetParent();
-    if (subModel == nullptr || parent_info == nullptr)
+    if (subModel == nullptr)
         return;
 
-    EditSubmodelAliasesDialog dlg(this, parent_info, subModel->GetName());
+    EditAliasesDialog dlg(this, subModel);
 
     if (dlg.ShowModal() == wxID_OK) {
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ReplaceModel");
@@ -13584,9 +13685,9 @@ void LayoutPanel::DockAndRefresh(bool setModelListHeight) {
     // force the sash to the target width — that would leave no room to drag left.
     CallAfter([this]() {
         if (SplitterWindow2->IsSplit()) {
-            if (SplitterWindow2->GetSashPosition() < kMinPaneWidth)
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
-            SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+            if (SplitterWindow2->GetSashPosition() < FromDIP(kMinPaneWidth))
+                SplitterWindow2->SetSashPosition(FromDIP(kMinPaneWidth));
+            SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
         }
     });
 }
@@ -13625,7 +13726,7 @@ void LayoutPanel::ResetToDefaults() {
     // restore them first so the AUI manager sees them in their actual floating state
     // before we force-dock them below.
     if (!_savedFloatingPerspective.empty()) {
-        layout_mgr->LoadPerspective(_savedFloatingPerspective);
+        layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
         _savedFloatingPerspective.clear();
     }
 
@@ -13635,8 +13736,6 @@ void LayoutPanel::ResetToDefaults() {
     // recompute that cached size, so a pane previously dragged to ~0 height would
     // stay collapsed even after this "reset". Re-adding them from scratch mirrors
     // the initial construction in the constructor and guarantees a fresh layout.
-    int halfHeight = ModelPanelContainer->GetSize().GetHeight() / 2;
-    if (halfHeight < FromDIP(kListHeightFallback)) halfHeight = FromDIP(kListHeightFallback);
 
     // wxAuiManager keys its dock geometry (dock_size) by (direction, layer, row),
     // not by pane identity — re-adding a pane to the SAME dock cell it was just
@@ -13650,7 +13749,7 @@ void LayoutPanel::ResetToDefaults() {
 
     layout_mgr->AddPane(FirstPanel, wxAuiPaneInfo()
         .Name("ModelList")
-        .Caption("")
+        .Caption(kListPaneCaption)
         .CaptionVisible(true)
         .GripperTop(true)
         .CloseButton(false)
@@ -13661,9 +13760,9 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Top().Layer(0).Row(0)
-        .BestSize(-1, halfHeight)
-        .FloatingSize(600, 1000)
-        .MinSize(300, kListPaneMinHeight));
+        .BestSize(-1, FromDIP(kListHeightFallback))
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(300, kListPaneMinHeight))));
 
     layout_mgr->AddPane(SettingsPaneContainer, wxAuiPaneInfo()
         .Name("ModelSettings")
@@ -13676,8 +13775,8 @@ void LayoutPanel::ResetToDefaults() {
         .LeftDockable(false)
         .RightDockable(false)
         .Center()
-        .FloatingSize(600, 1000)
-        .MinSize(0, kPaneMinHeight));
+        .FloatingSize(FloatingPaneSize())
+        .MinSize(FromDIP(wxSize(0, kPaneMinHeight))));
 
     // Ensure the left panel is visible in the splitter, then commit the AUI layout.
     // Also discard any saved sash position so the default width is used on the
@@ -13689,7 +13788,7 @@ void LayoutPanel::ResetToDefaults() {
     // The same width as on a first launch with no saved config.
     _defaultSash = true;
     SplitterWindow2->SetSashPosition(LeftPanelDefaultWidth());
-    SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+    SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
     for (wxTreeListCtrl* tree : { TreeListViewModels, TreeListViewGroups }) {
         TreeWidths(tree) = {};
         MeasureTreeColumns(tree);
@@ -13698,6 +13797,7 @@ void LayoutPanel::ResetToDefaults() {
     // Clear saved state so the defaults persist across restarts.
     auto* config = GetXLightsConfig();
     config->DeleteEntry("LayoutAUIPerspective2");
+    config->DeleteEntry("LayoutMainSplitterSashDIP");
     config->DeleteEntry("LayoutMainSplitterSash");
     config->DeleteEntry("LayoutModelSplitterSash");
 
@@ -13747,7 +13847,7 @@ void LayoutPanel::HideFloatingPanes() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    _savedFloatingPerspective = layout_mgr->SavePerspective();
+    _savedFloatingPerspective = WithDisplayScale(layout_mgr->SavePerspective(), this);
     for (size_t i = 0; i < panes.GetCount(); i++) {
         if (panes[i].IsFloating() && panes[i].IsShown()) {
             panes[i].Hide();
@@ -13758,7 +13858,7 @@ void LayoutPanel::HideFloatingPanes() {
 
 void LayoutPanel::RestoreFloatingPanes() {
     if (layout_mgr == nullptr || _savedFloatingPerspective.empty()) return;
-    layout_mgr->LoadPerspective(_savedFloatingPerspective);
+    layout_mgr->LoadPerspective(ToDisplayScale(_savedFloatingPerspective, this));
     // Reapply pane configuration that LoadPerspective may overwrite via SafeSet(),
     // but preserve the visibility restored from the saved perspective.
     ReapplyPaneAttributes();
@@ -13770,7 +13870,7 @@ void LayoutPanel::RestoreFloatingPanes() {
 void LayoutPanel::ReapplyPaneAttributes() {
     wxAuiPaneInfo& modelListPane = layout_mgr->GetPane("ModelList");
     if (modelListPane.IsOk()) {
-        modelListPane.MinSize(300, kListPaneMinHeight).CaptionVisible(true).Caption("").GripperTop(true)
+        modelListPane.MinSize(FromDIP(wxSize(300, kListPaneMinHeight))).CaptionVisible(true).Caption(kListPaneCaption).GripperTop(true)
             .Floatable(true).CloseButton(false).TopDockable(true).BottomDockable(true).LeftDockable(false).RightDockable(false);
     }
     wxAuiPaneInfo& modelSettingsPane = layout_mgr->GetPane("ModelSettings");
@@ -13779,7 +13879,7 @@ void LayoutPanel::ReapplyPaneAttributes() {
         if (modelSettingsCaption.IsEmpty()) {
             modelSettingsCaption = "Model Settings";
         }
-        modelSettingsPane.MinSize(0, kPaneMinHeight).CaptionVisible(true)
+        modelSettingsPane.MinSize(FromDIP(wxSize(0, kPaneMinHeight))).CaptionVisible(true)
             .Caption(modelSettingsCaption)
             .Floatable(true).CloseButton(false).TopDockable(false).BottomDockable(false).LeftDockable(false).RightDockable(false);
     }
@@ -13800,7 +13900,7 @@ wxString LayoutPanel::GetLayoutPerspective() {
             panes[i].floating_size = panes[i].frame->GetSize();
         }
     }
-    return layout_mgr->SavePerspective();
+    return WithDisplayScale(layout_mgr->SavePerspective(), this);
 }
 
 void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
@@ -13809,7 +13909,7 @@ void LayoutPanel::ApplyLayoutPerspective(const wxString& perspective) {
     // The title names what the pane shows now, not what it showed when the
     // perspective was saved.
     const wxString settingsCaption = layout_mgr->GetPane("ModelSettings").caption;
-    if (!layout_mgr->LoadPerspective(perspective, false)) {
+    if (!layout_mgr->LoadPerspective(ToDisplayScale(perspective, this), false)) {
         return;
     }
     layout_mgr->GetPane("ModelSettings").Caption(settingsCaption);
@@ -13864,10 +13964,16 @@ void LayoutPanel::DockPanesOnMissingDisplays() {
     }
 }
 
+wxSize LayoutPanel::FloatingPaneSize() const {
+    // Many scaled screens are lower than 1000 DIP. Not all of the height: a pane floats where
+    // it was dropped, and its lower edge should still be on the screen.
+    return wxSize(FromDIP(600), std::min(FromDIP(1000), wxDisplay(this).GetClientArea().GetHeight() * 3 / 4));
+}
+
 int LayoutPanel::LeftPanelDefaultWidth() const
 {
     int totalW = SplitterWindow2->GetClientSize().GetWidth();
-    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), kMinPaneWidth);
+    return std::max(std::min(FromDIP(kDefaultLeftPanelWidth), totalW / 3), FromDIP(kMinPaneWidth));
 }
 
 void LayoutPanel::UpdateLayoutSplitter() {
@@ -13887,7 +13993,7 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // All panes are floating or hidden — collapse the left panel so the
         // preview canvas expands to fill the full available width.
         if (SplitterWindow2->IsSplit()) {
-            _savedSashPos = SplitterWindow2->GetSashPosition();
+            _savedSashPos = ToDIP(SplitterWindow2->GetSashPosition());
             SplitterWindow2->SetMinimumPaneSize(0);
             SplitterWindow2->Unsplit(LeftPanel);
             // The GL canvas got a new (larger) size from the sizer but the GL
@@ -13900,17 +14006,17 @@ void LayoutPanel::UpdateLayoutSplitter() {
         // left panel is placed when (re-)docking.  The hard minimum below is
         // intentionally smaller so the user can drag the sash further left.
         // If the user had previously adjusted the sash, restore their position.
-        int targetW = (_savedSashPos >= kMinPaneWidth) ? _savedSashPos : LeftPanelDefaultWidth();
+        int targetW = (_savedSashPos >= kMinPaneWidth) ? FromDIP(_savedSashPos) : LeftPanelDefaultWidth();
 
         if (!SplitterWindow2->IsSplit()) {
             SplitterWindow2->SplitVertically(LeftPanel, PreviewGLPanel, targetW);
         } else {
             int sash = SplitterWindow2->GetSashPosition();
-            if (sash < kMinPaneWidth) {
-                SplitterWindow2->SetSashPosition(kMinPaneWidth);
+            if (sash < FromDIP(kMinPaneWidth)) {
+                SplitterWindow2->SetSashPosition(FromDIP(kMinPaneWidth));
             }
         }
-        SplitterWindow2->SetMinimumPaneSize(kMinPaneWidth);
+        SplitterWindow2->SetMinimumPaneSize(FromDIP(kMinPaneWidth));
     }
 }
 
@@ -15271,15 +15377,21 @@ void LayoutPanel::ReselectLayoutObject(const std::string& key)
     if (key.empty()) {
         return;
     }
+    // By name, through the queued work: the trees still hold the replaced objects
+    // until its reload, which would also clear a selection made here.
+    auto reselect = [this](const BaseObject* o) {
+        xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::ReselectLayoutObject",
+                                                      nullptr, nullptr, o->GetName());
+    };
     for (const auto& it : xlights->AllModels) {
         if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
-            SelectBaseObject(it.second, true);
+            reselect(it.second);
             return;
         }
     }
     for (const auto& it : xlights->AllObjects) {
         if (it.second != nullptr && CollabLayoutOverlay::KeyOf(it.second) == key) {
-            SelectBaseObject(it.second, true);
+            reselect(it.second);
             return;
         }
     }

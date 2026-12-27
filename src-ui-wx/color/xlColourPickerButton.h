@@ -40,7 +40,7 @@ private:
     wxBitmapButton* m_button = nullptr;
     wxColour m_colour;
 
-    static wxBitmap MakeColorBitmap(const wxColour& c, const wxSize& sz);
+    wxBitmap MakeColorBitmap(const wxColour& c, const wxSize& sz) const;
     void OnClick(wxCommandEvent& event);
 
     DECLARE_EVENT_TABLE()

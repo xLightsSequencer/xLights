@@ -74,6 +74,10 @@ TEST_CASE("App commands: saveSequence", "[automation][app]") {
     REQUIRE(f.Run("saveSequence", { { "seq", "Copy.xsq" } }).code == 200);
     CHECK(f.host.sequenceSaves.back() == (std::filesystem::path(f.host.ctx.GetShowDirectory()) / "Copy.xsq").string());
 
+    CHECK(f.Run("saveSequence").body["msg"] == "Sequence Saved.");
+    f.host.saveLeftOut = "The FSEQ file was not updated.";
+    CHECK(f.Run("saveSequence").body["msg"] == "Sequence Saved. The FSEQ file was not updated.");
+
     f.host.saveRefusal = "The file is read-only.";
     auto refused = f.Run("saveSequence");
     CHECK(refused.code == 503);

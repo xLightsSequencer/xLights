@@ -1,7 +1,7 @@
 /* XPM */
 static char * guitar_48_xpm[] = {
 "48 48 367 2",
-"  	c None",
+"  	c #FFFFFF",
 ". 	c #333333",
 "+ 	c #323233",
 "@ 	c #323333",

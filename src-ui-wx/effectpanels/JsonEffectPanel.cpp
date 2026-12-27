@@ -226,7 +226,7 @@ void JsonEffectPanel::BuildFromJson(const nlohmann::json& metadata) {
 
     if (!descText.empty()) {
         auto* descLabel = new wxStaticText(contentParent_, wxID_ANY, wxString(descText));
-        descLabel->Wrap(300);
+        descLabel->Wrap(FromDIP(300));
         outerSizer->Add(descLabel, 0, wxALL | wxEXPAND, 5);
     }
 

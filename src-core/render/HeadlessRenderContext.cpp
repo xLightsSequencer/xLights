@@ -183,6 +183,12 @@ bool HeadlessRenderContext::OpenSequence(const std::string& path) {
     const auto elementsEnd = std::chrono::steady_clock::now();
 
     EnsureSequenceDataSized();
+    if (_sequenceFile->IsCanvasMode()) {
+        const std::string fseq = (std::filesystem::path(fseqDirectory) / std::filesystem::path(path).stem()).string() + ".fseq";
+        if (!FSEQFileIO::ReadFrames(fseq, _seqData)) {
+            spdlog::warn("HeadlessRenderContext: {} is in canvas mode but no frames could be loaded from {}; rendering over black", path, fseq);
+        }
+    }
     const auto sequenceDataEnd = std::chrono::steady_clock::now();
 
     auto openMS = std::chrono::duration_cast<std::chrono::milliseconds>(sequenceDataEnd - openStart).count();
@@ -219,6 +225,7 @@ void HeadlessRenderContext::EnsureRenderEngine() {
 }
 
 bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
+    _storageProblem.clear();
     if (!IsSequenceLoaded()) {
         spdlog::error("HeadlessRenderContext: RenderAndWait with no sequence loaded");
         return false;
@@ -227,6 +234,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     const unsigned int numFrames = _seqData.NumFrames();
     if (numFrames == 0) {
         spdlog::error("HeadlessRenderContext: sequence has zero frames");
+        return false;
+    }
+    if (const auto storage = _seqData.StorageToWrite(0, numFrames - 1, true); !storage.Enough()) {
+        _storageProblem = "Not enough free disk space to render. " + storage.Text();
+        spdlog::error("HeadlessRenderContext: {}", _storageProblem);
         return false;
     }
 
@@ -238,7 +250,7 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     // Shared: after a timeout the batch can still finish, and call this, later.
     auto incomplete = std::make_shared<std::atomic<bool>>(false);
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
-                          0, (int)numFrames - 1, nullptr, true,
+                          0, (int)numFrames - 1, nullptr, !_sequenceFile->IsCanvasMode(),
                           [incomplete](bool aborted) { *incomplete = aborted; });
 
     spdlog::info("HeadlessRenderContext: rendering {} frames x {} channels...",

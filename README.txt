@@ -11,8 +11,12 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
+    -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
+                                 shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
+                                 again, which helps Macs with 8 GB
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
                                  have clear titles and wording, fit small screens and follow the display scaling
     -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
@@ -32,6 +36,47 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
+                                 scaling, and Resize Image can keep the proportions
+    -change (ryanbuzzanca)       Embed All and Extract All are no longer in the media chooser of an effect, only in Sequence
+                                 Settings, Media
+    -enh (ryanbuzzanca)          Shape effect, Choose a Character: jump to emoji, arrows or symbols, and see the chosen one large
+    -bug (ryanbuzzanca)          Resize Image showed 100 as the size of larger pictures and could not go above it, and
+                                 Crop/Border in the AI image window scaled the picture instead
+    -bug (ryanbuzzanca)          A failed download of a shader, matrix face, model, sequence or lyrics gave no message or was
+                                 treated as if it had worked
+    -bug (ryanbuzzanca)          Download a Shader: a failed download deleted the copy in the show folder, and a new one
+                                 replaced it without asking
+    -bug (ryanbuzzanca)          Download Sequences and Lyrics: a file in the show folder with the name of the download was
+                                 renamed and taken for the download
+    -bug (ryanbuzzanca)          iPad - Download Sequences / Lyrics: a file in the show folder with the name of the download was
+                                 taken for the download
+    -bug (ryanbuzzanca)          Zipped models and matrix faces: a file that was only partly extracted before was used again, and
+                                 a zip file could write outside its folder
+    -bug (dkulp)                 Zipped models and matrix faces: one with the same file names as an earlier one, such as a
+                                 corrected version, got the earlier files. Each now has its own folder
+    -bug (dkulp)                 Zipped models and matrix faces: a zip file made on a Mac could fail to import, and a damaged
+                                 download was used again for days
+    -bug (dkulp)                 Download Models: the picture arrows followed another model after using the search button
+    -bug (dkulp)                 Use Vendor Certified Model could insert another model when the download failed
+    -bug (dkulp)                 Layout: a change from automation or a collaboration session to the selected model could crash
+                                 or leave it deselected
+    -bug (dkulp)                 Layout: moving the mouse after deleting a model could crash if a drag of it had not ended
+    -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
+    -bug (dkulp)                 DDP: adding channels to an auto sized controller while Output to Lights was on could crash
+                                 xLights, sometimes much later
+    -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
+                                 emptied Display Elements and the Layout undo
+    -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
+    -bug (dkulp)                 Media: the size shown for a video was the size of its preview
+    -bug (dkulp)                 Download Sequences and Lyrics left an empty Downloads folder in the show folder
+    -bug (ryanbuzzanca)          Search for Show Folders: the window closed when the switch failed
+    -bug (ryanbuzzanca)          Download Models: not downloading one vendor could hide another with a similar name
+    -bug (ryanbuzzanca)          Matrix faces could not be opened when no face fits the size of the matrix
+    -bug (ryanbuzzanca)          Import options: Cancel did not undo Restore Defaults
+    -bug (ryanbuzzanca)          The picture of a media file was drawn too large and cut off on Windows at a display scale of 200%
+    -bug (ryanbuzzanca)          macOS dark mode: the selected row of a list or tree was black on dark grey while another
+                                 control had the focus
     -enh (ryanbuzzanca)          Color Curve, Value Curve, Color Picker, Replace Color and the AI image and color palette
                                  windows are clearer: they say how to use them, show only the settings that apply, and fit
                                  small and high resolution screens
@@ -45,6 +90,38 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
     -bug (ryanbuzzanca)          Generate Image: Close added the image anyway, and a crop up to the right or bottom edge
                                  failed
+    -enh (ryanbuzzanca)          Model dialogs (start channel, dimming curve, aliases, submodel generator, names and more)
+                                 are simpler, say what is wrong when OK is off, and fit small and scaled screens
+    -bug (ryanbuzzanca)          DMX 3D servos - the 16-bit option in the setup dialog did nothing
+    -bug (ryanbuzzanca)          DMX servos - with more servos than channels, the channels were added but the models after it
+                                 kept their old start channels
+    -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
+                                 channels changed, and 16-bit servos shared channels until they were renumbered by hand
+    -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
+                                 new sizes of the controllers
+    -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
+                                 model or controller, was replaced by the first one in the list without a word
+    -bug (ryanbuzzanca)          Start channel dialog - channels above 999999 could not be entered
+    -bug (dkulp)                 Start channel dialog - an old start channel without a prefix (model:channel, output:channel)
+                                 became a plain channel number when the model was gone or it named an output
+    -bug (dkulp)                 iPad - Start channel - an old start channel without a prefix opened as channel 1
+    -bug (dkulp)                 Start channel and model chain dialogs could choose the wrong model when two names differ only
+                                 in upper and lower case
+    -bug (dkulp)                 DMX skull - changing the 16-bit option did not reach its servos until the show was reloaded
+    -bug (dkulp)                 DMX skull - an 8-bit skull with the default limits had servos with no range to move in
+    -bug (dkulp)                 Import models and groups - Select Siblings skipped groups inside a group
+    -bug (dkulp)                 Position zones - export and import could not tell zones with the same label and channel apart
+    -bug (ryanbuzzanca)          Generate Node Names - a comma in the description of a DMX preset moved all later names to
+                                 the next node, and repeated names were not numbered
+    -bug (ryanbuzzanca)          iPad - Generate Node Names - repeated names were not numbered, and characters a name cannot
+                                 hold were kept
+    -bug (ryanbuzzanca)          Aliases - spaces before or after an alias were saved, so it never matched
+    -bug (ryanbuzzanca)          Dimming curve dialog - the curve of a missing file was drawn at twice the brightness, and
+                                 choosing another type kept showing the curves of the previous one
+    -bug (ryanbuzzanca)          Generate SubModels - grids were limited by the size of the slice type chosen before
+    -bug (ryanbuzzanca)          Import models and groups - deselecting everything kept a ticked Viewpoints row that the
+                                 filter was hiding
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing
@@ -52,6 +129,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
+    -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
+                                 controller entry with the same IP address sends
+    -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
+    -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not again for each of its strings
+    -bug (ryanbuzzanca)          Controllers list and Visualiser: channels on PWM ports were shown one too low
+    -bug (ryanbuzzanca)          iPad - Visualize: PWM, LED Panel and Virtual Matrix ports no longer show Invalid protocol
     -enh (ryanbuzzanca)          Import, export and convert dialogs: plain words, the same Import and Cancel buttons, a message
                                  that says what is missing, and layouts that fit small screens and high display scaling
     -bug (ryanbuzzanca)          Convert: removed the Glediator output, which never wrote a file
@@ -60,6 +144,31 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
+    -enh (ryanbuzzanca)          Model editors (custom model, wiring, faces, states, submodels, 2D path, print layout):
+                                 clearer layouts that fit small screens and high scaling, and work in dark mode
+    -bug (ryanbuzzanca)          Custom Model: importing from a Twinkly controller or fading the background image and then
+                                 pressing Cancel lost the change without asking
+    -bug (ryanbuzzanca)          Custom Model: Cancel also lost Ctrl+X, moving nodes between layers and undo without asking
+    -bug (ryanbuzzanca)          Custom Model: Cancel right after typing a size or a node number could still change the model
+    -bug (ryanbuzzanca)          Custom Model: clearing the background image left the old picture on the grid
+    -bug (ryanbuzzanca)          Windows: Custom Model cut the grid to one column, row or layer when a size box was emptied
+    -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
+    -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
+    -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
+    -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
+    -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
+                                 were never made
+    -bug (dkulp)                 Faces, States and SubModels: Cancel lost nodes, colors, images and types that were picked
+                                 in a window or list without asking
+    -bug (dkulp)                 macOS: a submodel name that was just typed was lost when OK was clicked
+    -bug (dkulp)                 Wiring View: Rotate moved a wide or tall model out of the window
+    -bug (dkulp)                 Custom Model: importing from a Twinkly controller kept old nodes and mixed up the numbers
+    -bug (dkulp)                 Custom Model: the preview did not follow cut, paste, undo and moving nodes between layers
+    -bug (dkulp)                 Custom Model: Show Duplicates could mark a cell outside the layer
+    -bug (dkulp)                 Generate 2D Path: opening a file replaced a path that was not saved without asking, and undo
+                                 could move a point that was not moved
+    -bug (dkulp)                 Map a Model With a Camera: choosing another model dropped the mapped positions without asking
+    -bug (dkulp)                 macOS: a typed background image path in Select Nodes and Generate 2D Path could fail to load
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long
@@ -73,8 +182,49 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
+    -enh (ryanbuzzanca)          The sequencer's small windows (Batch Render, Sub-Buffer, Canvas Layers, Bulk Edit, Jukebox links
+                                 and others) are easier to read, say what is missing when OK is off, and scale on every display
+    -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
+    -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
+    -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
+                                 and changed typed times that fall between two frames to the next frame of the old time
+    -bug (ryanbuzzanca)          Windows: Effect Timing changed an emptied box to its lowest time
+    -bug (ryanbuzzanca)          Effect Presets could move the first preset above the presets of the base show folder, which
+                                 mixed the two up
+    -bug (ryanbuzzanca)          A sub-buffer preset in the show folder itself didn't change when it was saved again
+    -bug (ryanbuzzanca)          Decimals typed next to an effect slider or in Bulk Edit could end up one step low, e.g. 0.28
+                                 instead of 0.29
+    -bug (ryanbuzzanca)          Jukebox: OK with nothing chosen removed an existing link
+    -bug (ryanbuzzanca)          Canvas Layers: OK stayed on after Deselect All, and stayed off when layers were selected again
+    -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
+    -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
+    -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
+    -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
+    -bug (dkulp)                 Effect Timing moved and shortened an effect more than 50000 frames into a sequence
+    -bug (dkulp)                 Canvas Layers: the first layer was ticked by mistake when Model Blending had been turned off
+    -bug (dkulp)                 macOS: Duplicate could remember the previous Copies or Gap instead of the typed one
+    -bug (dkulp)                 FPP Connect: Select Batch Render picked sequences that were ticked when Batch Render was canceled
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
+                                 of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
+    -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
+                                 using both get new start channels: render again and update the controller
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Channels Per Packet, and
+                                 a base show update could miss the DDP settings that came with a new one
+    -bug (ryanbuzzanca)          Changing the model or variant of a controller on DDP reset Keep Channel Numbers
+    -bug (ryanbuzzanca)          A base show update missed some output settings or crashed with a serial port on an FPP
+    -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
+    -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows, off its port
+    -change (dkulp)              K8-Pi w/Expansion: the ports no longer share a pixel limit (needs FPP 10)
+    -bug (dkulp)                 Update From Base: a global FPP Proxy or Force Local IP it brought in could be lost on closing
+    -bug (dkulp)                 Generic Serial lost its prefix and postfix after a base show update or a protocol change
+    -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
+    -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
+                                 fail to start when the FPP is set by host name
+    -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
+                                 nodes for them
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -118,8 +268,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  brighter than the enabled ones
     -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
                                  are readable in light mode
-    -enh (ryanbuzzanca)          Windows: on a new installation the Sequencer grid starts with larger
-                                 rows and names when the screen scaling is 150% or more
+    -bug (ryanbuzzanca)          Windows: Sequencer rows, names, time display and grab areas follow the screen scaling
+    -bug (ryanbuzzanca)          Dark mode: the click line on the ruler and the click and play lines on the waveform
+                                 could hardly be seen
+    -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
+    -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
+                                 a row with rendering disabled was hard to read on light rows
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)
@@ -131,6 +285,39 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
     -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
+    -bug (ryanbuzzanca)          Windows: icons and small buttons in the Sequencer's settings panels are no longer cut off
+                                 or left at the old size when the screen scaling is above 100% or changes
+    -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
+                                 Block and Sphere model icons, are readable and have no white box
+    -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
+    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
+    -bug (ryanbuzzanca)          macOS: narrow Layer Blending and Layer Settings panels no longer cut off buttons or
+                                 need a horizontal scroll bar
+    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller columns follow the screen
+                                 scaling, also after moving xLights to another screen
+    -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
+                                 off at the right
+    -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
+    -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
+                                 folder and the Save button are readable in light and dark mode
+    -enh (ryanbuzzanca)          The Guitar effect icon has a white background, like the icons beside it
+    -bug (dkulp)                 Moving Head: a preset or effect setting with a missing value could crash
+    -bug (dkulp)                 macOS and Linux: changing Color Palette Size left the old pictures in the palette buttons
+    -bug (dkulp)                 Windows: the buttons in the Colours and Value Curves panels and the color button of Bulk
+                                 Edit Colour follow the screen scaling
+    -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
+                                 with another scaling, or when a saved layout or perspective is from one
+    -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
+    -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
+    -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
+    -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
+    -bug (dkulp)                 Display Elements no longer opens taller than a small screen
+    -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
+    -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
+                                 of the person the row is assigned to
+    -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
+                                 Nodes and in Custom Model
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
@@ -145,6 +332,32 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  added without a message when no words were found
     -bug (dkulp)                 Generic OpenAI Client: a local server that needs no API key can be used without one
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
+    -enh (ryanbuzzanca)          Render All, Render on Save and batch render start sooner on large sequences, most of all
+                                 on a Mac when the sequence is over half of its memory
+    -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
+                                 overwriting it with a partial one
+    -bug (dkulp)                 Canvas mode keeps the frames in the fseq when the sequence also has data layers, and in
+                                 --headless renders
+    -bug (dkulp)                 iPad - Canvas render mode keeps the frames in the fseq instead of rendering over black
+    -bug (dkulp)                 Render All right after an edit could leave gaps in a data layer under the effects
+    -bug (dkulp)                 The preview could keep showing old lingering effects after a data layer was reloaded
+    -bug (ryanbuzzanca)          macOS: rendering or opening a very large sequence with too little free disk space could freeze
+                                 and restart the Mac. xLights now says how much space it needs instead
+    -bug (dkulp)                 macOS: an FSEQ file bigger than the memory was reported as corrupt and not loaded
+    -bug (dkulp)                 A save no longer replaces an FSEQ file that could not be loaded with a black one
+    -bug (dkulp)                 Command line batch render (-r) ends with exit code 1 when a sequence could not be opened
+                                 or rendered
+    -change (dkulp)              Automation: saveSequence with Render on Save on answers once the FSEQ file is written, and
+                                 says so when it wasn't
+    -bug (cybercop23)            macOS, Linux: Discover never offered a controller that answers on more than one
+                                 IP address, such as an FPP also reachable over Tailscale
+    -enh (cybercop23)            Discover handles a controller that answers on several IP addresses once, using its
+                                 device id, and prefers the address on the local network over a VPN address
+    -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
+                                 through an FPP proxy
+    -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
+    -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
+                                 behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
 
 2026.24  December 24, 2026
 

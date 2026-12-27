@@ -377,6 +377,7 @@ void xLightsFrame::UpdateRenderStatus()
             RenderDone();
             // The batch's own flag: the engine's count covers every batch and
             // any Render() resets it (see xLightsShowContext::IsRenderDone).
+            _finishedRenderStopped = rpi->abortRequested.load();
             rpi->callback(rpi->IsIncomplete());
             delete rpi;
             rpi = nullptr;
@@ -422,7 +423,7 @@ void xLightsFrame::LogRenderStatus()
 // RenderGridToSeqData — full re-render (creates WxRenderProgressSink)
 // ---------------------------------------------------------------------------
 
-void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
+void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
     std::function<void(bool)> callback = [this, done = std::move(done)](bool aborted) {
         _lastFullRenderIncomplete = aborted;
@@ -430,6 +431,9 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
     };
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -438,6 +442,9 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 
     const int numRows = _sequenceElements.GetElementCount();
     if (numRows == 0) {
+        if (clear) {
+            ClearSequenceData();
+        }
         callback(false);
         return;
     }
@@ -459,7 +466,7 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
 #ifdef DOTIMING
     auto sw = std::chrono::steady_clock::now();
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false,
+           std::make_unique<WxRenderProgressSink>(this), clear,
            [this, models, restricts, sw, callback](bool) {
                printf("%s  Render 1:  %lld ms\n", xlightsFilename.c_str(),
                       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sw).count());
@@ -481,8 +488,47 @@ void xLightsFrame::RenderGridToSeqData(std::function<void(bool)>&& done)
            });
 #else
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, 0, _seqData.NumFrames() - 1,
-           std::make_unique<WxRenderProgressSink>(this), false, std::move(callback));
+           std::make_unique<WxRenderProgressSink>(this), clear, std::move(callback));
 #endif
+}
+
+// ---------------------------------------------------------------------------
+// Free disk space — very large sequences are rendered into temporary files
+// ---------------------------------------------------------------------------
+
+std::string xLightsFrame::StorageProblemText(const SequenceData::Storage& storage)
+{
+    return "Not enough free disk space to render. " + storage.Text() + " Free up space, then render again.";
+}
+
+bool xLightsFrame::IsCanvasMode() const
+{
+    return CurrentSeqXmlFile != nullptr && CurrentSeqXmlFile->IsCanvasMode();
+}
+
+std::string xLightsFrame::RenderProblem()
+{
+    const auto storage = _seqData.StorageToWrite(0, INT_MAX, true);
+    if (!storage.Enough() && _framesIncomplete) {
+        _keepSavedRender = true;
+    }
+    if (!_fseqLoadProblem.empty() && IsCanvasMode()) {
+        // Effects over black would be saved over the only copy of what is under them.
+        return std::string("This canvas mode sequence draws on its saved FSEQ file, which could not be loaded. ") +
+               (_fseqLoadNeedsSpace ? "Free up disk space" : "Restore that file, or delete it to render without it") +
+               ", then open the sequence again.";
+    }
+    return storage.Enough() ? std::string() : StorageProblemText(storage);
+}
+
+std::string xLightsFrame::FramesProblem() const
+{
+    if (!_keepSavedRender) {
+        return "";
+    }
+    return std::string("The frames are not complete, because ") +
+           (_fseqLoadProblem.empty() ? "there was not enough free disk space to render them." : "the saved FSEQ file could not be loaded.") +
+           (IsCanvasMode() && !_fseqLoadProblem.empty() ? "" : " Render All first.");
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +559,10 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     if (endframe >= (int)_seqData.NumFrames()) endframe = _seqData.NumFrames() - 1;
     if (endframe < startframe) return;
 
+    if (!_renderEngine->HasStorageFor(_sequenceElements, _seqData, models, nullptr, startframe, endframe)) {
+        return;
+    }
+
     EnableSequenceControls(false);
     mRendering = true;
     ProgressBar->Show();
@@ -523,7 +573,7 @@ void xLightsFrame::RenderTimeSlice(int startms, int endms)
     _appProgress->Reset();
 
     auto sw = std::chrono::steady_clock::now();
-    // Never clear: like Render All, the effects render over the data layers
+    // Never clear: the effects render over the data layers
     // RenderIseqData loaded, and rows without effects aren't re-rendered, so a
     // clear would leave the data-layer channels in this slice black.
     _renderEngine->Render(_sequenceElements, _seqData, models, restricts, startframe, endframe,
@@ -577,6 +627,12 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
         return false;
     };
 
+    if (!doRender) {
+        if (const std::string problem = FramesProblem(); !problem.empty()) {
+            return fail("Not exported. " + problem);
+        }
+    }
+
     if (endFrame == 0)
         endFrame = _seqData.NumFrames();
 
@@ -611,7 +667,10 @@ bool xLightsFrame::DoExportModel(unsigned int startFrame, unsigned int endFrame,
     wxYield();
 
     if (doRender) {
-        RenderAll();
+        std::string problem;
+        if (!RenderAll(&problem)) {
+            return fail("Not exported. " + problem);
+        }
         while (mRendering) {
             wxYield();
         }

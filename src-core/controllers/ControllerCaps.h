@@ -82,6 +82,7 @@ public:
     bool AllInputUniversesMustBe510() const;
     bool UniversesMustBeInNumericalOrder() const;
     bool UniversesMustBeSequential() const;
+    bool PixelPortsMustBeSequential() const;
     bool NoWebUI() const;
     bool SupportsPixelPortBrightness() const;
     bool SupportsPixelPortGamma() const;
@@ -112,6 +113,7 @@ public:
     int GetMaxPixelPortChannels() const;
     int GetMaxSerialPortChannels() const;
     int GetMaxDDPChannels() const;
+    int GetDDPChannelsPerPixel() const;
     int GetMaxInputUniverseChannels() const;
     int GetMinInputUniverseChannels() const;
     int GetMaxPacing() const;

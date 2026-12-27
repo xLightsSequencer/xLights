@@ -108,6 +108,7 @@ public:
     virtual ~Output();
     virtual pugi::xml_node Save(pugi::xml_node parent);
     virtual Output* Copy() = 0;
+    bool HasSameSettings(Output& other); // compares what is saved, except how the setup tab shows it
     #pragma endregion 
 
     #pragma region Static Functions
@@ -141,6 +142,7 @@ public:
 
     const std::string GetFPPProxyIP() const { return _fppProxy; }
     void SetFPPProxyIP(const std::string& ip) { _fppProxy = ip; }
+    const std::string& GetFPPProxyIPToUse() const { return _fppProxy != "" ? _fppProxy : _globalFPPProxy; }
     bool IsUsingFPPProxy() const { return _fppProxy != ""; }
     void SetGlobalFPPProxyIP(const std::string& ip) { _globalFPPProxy = ip; }
 

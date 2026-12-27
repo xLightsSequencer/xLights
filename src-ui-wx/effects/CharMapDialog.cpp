@@ -10,246 +10,285 @@
 
 #include "CharMapDialog.h"
 
-//(*InternalHeaders(CharMapDialog)
+#include <algorithm>
+#include <functional>
+
+#include <wx/choice.h>
+#include <wx/dcbuffer.h>
+#include <wx/display.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
-
-#include <wx/valnum.h>
 #include <wx/settings.h>
-#include <wx/numformatter.h>
+#include <wx/sizer.h>
+#include <wx/spinctrl.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/window.h>
 
-#include <log.h>
+namespace {
+    constexpr int COLS = 16;
+    constexpr int ROWS = 8;
+    constexpr int PAGE_SIZE = COLS * ROWS;
+    constexpr int LAST_CODE = 0x10FFFF;
+    constexpr int LAST_PAGE = LAST_CODE / PAGE_SIZE + 1;
 
-//(*IdInit(CharMapDialog)
-const long CharMapDialog::ID_STATICTEXT1 = wxNewId();
-const long CharMapDialog::ID_BUTTON1 = wxNewId();
-const long CharMapDialog::ID_TEXTCTRL1 = wxNewId();
-const long CharMapDialog::ID_BUTTON2 = wxNewId();
-//*)
+    struct Block {
+        const char* name;
+        int first;
+        int last;
+    };
+    const Block BLOCKS[] = {
+        { "Letters and numbers", 0x20, 0x24F },
+        { "Arrows", 0x2190, 0x21FF },
+        { "Math symbols", 0x2200, 0x22FF },
+        { "Shapes", 0x2580, 0x25FF },
+        { "Symbols", 0x2600, 0x26FF },
+        { "Dingbats", 0x2700, 0x27BF },
+        { "Emoji: pictures", 0x1F300, 0x1F5FF },
+        { "Emoji: faces", 0x1F600, 0x1F64F },
+        { "Emoji: transport", 0x1F680, 0x1F6FF },
+        { "Emoji: people and animals", 0x1F900, 0x1F9FF },
+        { "Emoji: more", 0x1FA70, 0x1FAFF },
+    };
 
-BEGIN_EVENT_TABLE(CharMapDialog,wxDialog)
-	//(*EventTable(CharMapDialog)
-	//*)
-END_EVENT_TABLE()
+    bool IsValidUnicode(int c) {
+        return c >= 32 && c <= LAST_CODE && (c < 0xD800 || c > 0xDFFF);
+    }
+}
 
-class KeyActivatedTextCtrl :public wxTextCtrl
+class CharMapGrid : public wxWindow
 {
 public:
+    std::function<void()> onSelect;
+    std::function<void()> onAccept;
 
-    void OnKeyDown(wxKeyEvent& event)
+    CharMapGrid(wxWindow* parent, const wxFont& font) :
+        wxWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_THEME | wxFULL_REPAINT_ON_RESIZE),
+        _font(font.IsOk() ? font : parent->GetFont())
     {
-        wxCommandEvent e;
-        if (event.GetKeyCode() == WXK_UP) {
-            int v = wxAtoi(GetValue());
-            v++;
-            SetValue(wxString::Format("%d", v));
-        } else if (event.GetKeyCode() == WXK_PAGEUP) {
-            int v = wxAtoi(GetValue());
-            v+=10;
-            SetValue(wxString::Format("%d", v));
-        } else if (event.GetKeyCode() == WXK_DOWN) {
-            int v = wxAtoi(GetValue());
-            v--;
-            SetValue(wxString::Format("%d", v));
-        } else if (event.GetKeyCode() == WXK_PAGEDOWN) {
-            int v = wxAtoi(GetValue());
-            v-=10;
-            SetValue(wxString::Format("%d", v));
-        } else {
-            event.Skip();
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        SetMinClientSize(FromDIP(wxSize(COLS * 28, ROWS * 28)));
+        Bind(wxEVT_PAINT, &CharMapGrid::OnPaint, this);
+        Bind(wxEVT_CHAR_HOOK, &CharMapGrid::OnKey, this);
+        Bind(wxEVT_LEFT_DOWN, [this](wxMouseEvent& event) {
+            SetFocus();
+            Select(CodeAt(event.GetPosition()));
+        });
+        Bind(wxEVT_LEFT_DCLICK, [this](wxMouseEvent& event) {
+            if (IsValidUnicode(CodeAt(event.GetPosition()))) {
+                onAccept();
+            }
+        });
+        auto redraw = [this](wxFocusEvent& event) { Refresh(); event.Skip(); };
+        Bind(wxEVT_SET_FOCUS, redraw);
+        Bind(wxEVT_KILL_FOCUS, redraw);
+    }
+
+    int GetSelected() const { return _selected; }
+    int GetPage() const { return _selected / PAGE_SIZE; }
+
+    void Select(int code)
+    {
+        if (!IsValidUnicode(code)) {
+            return;
+        }
+        _selected = code;
+        Refresh();
+        onSelect();
+    }
+
+private:
+    wxRect CellRect(int cell) const
+    {
+        const wxSize size = GetClientSize();
+        const int col = cell % COLS;
+        const int row = cell / COLS;
+        const int left = size.x * col / COLS;
+        const int top = size.y * row / ROWS;
+        return wxRect(left, top, size.x * (col + 1) / COLS - left, size.y * (row + 1) / ROWS - top);
+    }
+
+    int CodeAt(const wxPoint& pos) const
+    {
+        for (int i = 0; i < PAGE_SIZE; ++i) {
+            if (CellRect(i).Contains(pos)) {
+                return GetPage() * PAGE_SIZE + i;
+            }
+        }
+        return -1;
+    }
+
+    void OnPaint(wxPaintEvent&)
+    {
+        wxAutoBufferedPaintDC dc(this);
+        const wxColour bg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+        const wxColour fg = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+        dc.SetBackground(wxBrush(bg));
+        dc.Clear();
+
+        const wxSize cell = CellRect(0).GetSize();
+        wxFont font = _font;
+        font.SetPixelSize(wxSize(0, std::max(1, std::min(cell.x, cell.y) * 6 / 10)));
+        dc.SetFont(font);
+        dc.SetPen(*wxTRANSPARENT_PEN);
+        for (int i = 0; i < PAGE_SIZE; ++i) {
+            const int code = GetPage() * PAGE_SIZE + i;
+            if (!IsValidUnicode(code)) {
+                continue;
+            }
+            const wxRect rect = CellRect(i);
+            if (code == _selected) {
+                dc.SetBrush(wxBrush(wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHT)));
+                dc.DrawRectangle(rect);
+            }
+            dc.SetTextForeground(code == _selected ? wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT) : fg);
+            dc.DrawLabel(wxString(wxUniChar(code)), rect, wxALIGN_CENTER);
         }
     }
 
-    KeyActivatedTextCtrl(wxWindow* parent, wxWindowID id, wxString value = "", 
-        const wxPoint& pos = wxDefaultPosition, const wxSize& size = wxDefaultSize, 
-        long style = 0, const wxValidator& val = wxDefaultValidator, const wxString& name = "textCtrl") :
-        wxTextCtrl(parent, id, value, pos, size, style, val, name)
+    void OnKey(wxKeyEvent& event)
     {
-        Connect(wxEVT_KEY_DOWN, (wxObjectEventFunction)& KeyActivatedTextCtrl::OnKeyDown, 0, this);
+        int code = _selected;
+        switch (event.GetKeyCode()) {
+        case WXK_LEFT:
+            --code;
+            break;
+        case WXK_RIGHT:
+            ++code;
+            break;
+        case WXK_UP:
+            code -= COLS;
+            break;
+        case WXK_DOWN:
+            code += COLS;
+            break;
+        case WXK_PAGEUP:
+            code -= PAGE_SIZE;
+            break;
+        case WXK_PAGEDOWN:
+            code += PAGE_SIZE;
+            break;
+        case WXK_HOME:
+            code = std::max(32, GetPage() * PAGE_SIZE);
+            break;
+        case WXK_END:
+            code = GetPage() * PAGE_SIZE + PAGE_SIZE - 1;
+            break;
+        default:
+            event.Skip();
+            return;
+        }
+        if (code >= 0xD800 && code <= 0xDFFF) {
+            code = code > _selected ? 0xE000 : 0xD7FF;
+        }
+        Select(code);
     }
-    virtual ~KeyActivatedTextCtrl() {}
+
+    wxFont _font;
+    int _selected = 32;
 };
 
-CharMapDialog::CharMapDialog(wxWindow* parent, wxFont font, int charCode, wxWindowID id,const wxPoint& pos,const wxSize& size)
+CharMapDialog::CharMapDialog(wxWindow* parent, wxFont font, int charCode) :
+    wxDialog(parent, wxID_ANY, _("Choose a Character"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX),
+    _charCode(charCode)
 {
-    _charCode = charCode;
-    _originalCode = charCode;
-    _page = _charCode / (CHARMAP_ROWS * CHARMAP_COLS) + 1;
+    const int gap = FromDIP(10);
+    const int halfGap = FromDIP(5);
 
-    wxIntegerValidator<uint32_t> val(&_page, wxNUM_VAL_THOUSANDS_SEPARATOR);
-    val.SetMin(1);
-    val.SetMax(65536);
-
-	//(*Initialize(CharMapDialog)
-	wxFlexGridSizer* FlexGridSizer1;
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer3;
-
-	Create(parent, id, _("Character Map"), wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	SetMinSize(wxSize(500,500));
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer1->AddGrowableCol(0);
-	FlexGridSizer1->AddGrowableRow(1);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 4, 0, 0);
-	StaticText1 = new wxStaticText(this, ID_STATICTEXT1, _("Page:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-	FlexGridSizer2->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Down = new wxButton(this, ID_BUTTON1, _("<"), wxDefaultPosition, wxSize(20,-1), 0, wxDefaultValidator, _T("ID_BUTTON1"));
-	FlexGridSizer2->Add(Button_Down, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	TextCtrl_Page = new KeyActivatedTextCtrl(this, ID_TEXTCTRL1, _("1"), wxDefaultPosition, wxDefaultSize, 0, val, _T("ID_TEXTCTRL1"));
-	FlexGridSizer2->Add(TextCtrl_Page, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	Button_Up = new wxButton(this, ID_BUTTON2, _(">"), wxDefaultPosition, wxSize(20,-1), 0, wxDefaultValidator, _T("ID_BUTTON2"));
-	FlexGridSizer2->Add(Button_Up, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	FlexGridSizer3 = new wxFlexGridSizer(1, 1, 0, 0);
-	FlexGridSizer3->AddGrowableCol(0);
-	FlexGridSizer3->AddGrowableRow(0);
-	GridSizer1 = new wxGridSizer(16, 32, 0, 0);
-	FlexGridSizer3->Add(GridSizer1, 0, wxEXPAND, 2);
-	FlexGridSizer1->Add(FlexGridSizer3, 1, wxALL|wxEXPAND, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-
-	Connect(ID_BUTTON1,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&CharMapDialog::OnButton_DownClick);
-	Connect(ID_TEXTCTRL1,wxEVT_COMMAND_TEXT_UPDATED,(wxObjectEventFunction)&CharMapDialog::OnTextCtrl_PageText);
-	Connect(ID_BUTTON2,wxEVT_COMMAND_BUTTON_CLICKED,(wxObjectEventFunction)&CharMapDialog::OnButton_UpClick);
-	Connect(wxEVT_MOTION,(wxObjectEventFunction)&CharMapDialog::OnMouseMove);
-	//*)
-
-    GridSizer1->SetRows(CHARMAP_ROWS);
-    GridSizer1->SetCols(CHARMAP_COLS);
-
-    SetSize(CHARMAP_COLS * CHARMAP_SIZE * 2, CHARMAP_ROWS * CHARMAP_SIZE * 2);
-
-    Freeze();
-    for (int i = 0; i < CHARMAP_ROWS * CHARMAP_COLS; i++) {
-        int c = (_page-1) * CHARMAP_ROWS * CHARMAP_COLS + i;
-        wxString s = wxString(wxUniChar(c));
-        auto id = wxNewId();
-        auto label = new ClickableStaticText(this, id, s, wxDefaultPosition, wxDefaultSize, wxALIGN_CENTRE, wxString::Format("ID_STATICTEXT%d",i));
-        _map[i] = c;
-        font.SetPixelSize(wxSize(CHARMAP_SIZE, CHARMAP_SIZE));
-        label->SetFont(font);
-        Connect(id, wxEVT_COMMAND_LEFT_DCLICK, (wxObjectEventFunction)& CharMapDialog::OnDClick, 0, this);
-        Connect(id, wxEVT_MOTION, (wxObjectEventFunction)& CharMapDialog::OnMouseMove, 0, this);
-        if (c == _originalCode) {
-            label->SetBackgroundColour(*wxLIGHT_GREY);
-        }
-        GridSizer1->Add(label, 1, wxALL | wxEXPAND, 0);
+    auto* top = new wxBoxSizer(wxHORIZONTAL);
+    top->Add(new wxStaticText(this, wxID_ANY, _("Go to")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
+    Choice_Block = new wxChoice(this, wxID_ANY);
+    for (const auto& block : BLOCKS) {
+        Choice_Block->Append(wxGetTranslation(block.name));
     }
-    TextCtrl_Page->SetValue(wxString::Format("%d", _page));
-    Thaw();
-    Layout();
+    top->Add(Choice_Block, 0, wxALIGN_CENTER_VERTICAL);
+    top->AddStretchSpacer();
+    top->Add(new wxStaticText(this, wxID_ANY, _("Page")), 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, halfGap);
+    SpinCtrl_Page = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS | wxTE_PROCESS_ENTER, 1, LAST_PAGE, 1);
+    top->Add(SpinCtrl_Page, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
+    top->Add(new wxStaticText(this, wxID_ANY, wxString::Format(_("of %d"), LAST_PAGE)), 0, wxALIGN_CENTER_VERTICAL);
+
+    _grid = new CharMapGrid(this, font);
+
+    auto* bottom = new wxBoxSizer(wxHORIZONTAL);
+    StaticText_Character = new wxStaticText(this, wxID_ANY, "W", wxDefaultPosition, wxDefaultSize, wxST_NO_AUTORESIZE | wxALIGN_CENTRE_HORIZONTAL);
+    wxFont large = font.IsOk() ? font : GetFont();
+    large.SetPixelSize(wxSize(0, FromDIP(32)));
+    StaticText_Character->SetFont(large);
+    StaticText_Character->SetMinSize(FromDIP(wxSize(56, 48)));
+    bottom->Add(StaticText_Character, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, halfGap);
+    StaticText_Code = new wxStaticText(this, wxID_ANY, "U+10FFFF (1114111)");
+    StaticText_Code->SetMinSize(StaticText_Code->GetBestSize());
+    bottom->Add(StaticText_Code, 0, wxALIGN_CENTER_VERTICAL);
+    bottom->AddStretchSpacer();
+    bottom->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxALIGN_CENTER_VERTICAL);
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(top, 0, wxEXPAND | wxALL, gap);
+    sizer->Add(_grid, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
+    sizer->Add(bottom, 0, wxEXPAND | wxALL, gap);
+
+    _grid->onSelect = [this]() { UpdateSelection(); };
+    _grid->onAccept = [this]() {
+        _charCode = _grid->GetSelected();
+        EndModal(wxID_OK);
+    };
+    Choice_Block->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) { _grid->Select(BLOCKS[event.GetSelection()].first); });
+    auto changePage = [this]() {
+        const int page = SpinCtrl_Page->GetValue() - 1;
+        if (page != _grid->GetPage()) {
+            ShowPage(page);
+        }
+    };
+    SpinCtrl_Page->Bind(wxEVT_SPINCTRL, [changePage](wxSpinEvent&) { changePage(); });
+    // Enter goes to the typed page and does not close the dialog.
+    SpinCtrl_Page->Bind(wxEVT_TEXT_ENTER, [changePage](wxCommandEvent&) { changePage(); });
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent& event) {
+        _charCode = _grid->GetSelected();
+        event.Skip();
+    }, wxID_OK);
+
+    _grid->Select(IsValidUnicode(charCode) ? charCode : 32);
+
+    SetSizerAndFit(sizer);
+    wxSize size = FromDIP(wxSize(700, 480));
+    size.IncTo(GetSize());
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    CenterOnParent();
+    _grid->SetFocus();
 }
 
 CharMapDialog::~CharMapDialog()
 {
-	//(*Destroy(CharMapDialog)
-	//*)
 }
 
-void CharMapDialog::OnDClick(wxCommandEvent& event)
+void CharMapDialog::ShowPage(int page)
 {
-    for (int i = 0; i < CHARMAP_ROWS * CHARMAP_COLS; i++) {
-        if (GridSizer1->GetItem(i)->GetWindow() == event.GetEventObject()) {
-            if (!IsValidUnicode(_map[i])) return;
-            _charCode = _map[i];
-            break;
+    // The same place on the new page, or the nearest character that can be used.
+    int code = page * PAGE_SIZE + _grid->GetSelected() % PAGE_SIZE;
+    if (code < 32) {
+        code += 32;
+    }
+    if (code >= 0xD800 && code <= 0xDFFF) {
+        code = page > _grid->GetPage() ? 0xE000 : 0xD7FF;
+    }
+    _grid->Select(code);
+}
+
+void CharMapDialog::UpdateSelection()
+{
+    const int code = _grid->GetSelected();
+    const int page = _grid->GetPage();
+    if (SpinCtrl_Page->GetValue() != page + 1) {
+        SpinCtrl_Page->SetValue(page + 1);
+    }
+    int selected = wxNOT_FOUND;
+    for (size_t i = 0; i < WXSIZEOF(BLOCKS); ++i) {
+        if (code >= BLOCKS[i].first && code <= BLOCKS[i].last) {
+            selected = (int)i;
         }
     }
-    EndDialog(wxID_OK);
-}
-
-void CharMapDialog::PageChange()
-{
-    Freeze();
-
-    long base;
-    wxNumberFormatter::FromString(TextCtrl_Page->GetValue(), &base);
-    for (int i = 0; i < CHARMAP_ROWS * CHARMAP_COLS; i++) {
-        int c = (base - 1) * CHARMAP_ROWS * CHARMAP_COLS + i;
-        wxString s = wxString(wxUniChar(c));
-        auto label = GridSizer1->GetItem(i)->GetWindow();
-        label->SetLabel(s);
-        _map[i] = c;
-        if (!IsValidUnicode(c)) {
-            label->SetBackgroundColour(*wxRED);
-        } else if (c == _originalCode) {
-            label->SetBackgroundColour(*wxLIGHT_GREY);
-        } else {
-            label->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
-        }
-    }
-    Thaw();
-    Refresh();
-}
-
-void CharMapDialog::OnMouseMove(wxMouseEvent& event)
-{
-    int newHighlighted = -1;
-
-    for (int i = 0; i < CHARMAP_ROWS * CHARMAP_COLS; i++) {
-        auto label = GridSizer1->GetItem(i)->GetWindow();
-        int c = _map[i];
-        if (!IsValidUnicode(c)) {
-            label->SetBackgroundColour(*wxRED);
-            label->Refresh();
-        } else if (label == event.GetEventObject()) {
-            if (c != _highlighted) {
-                label->SetBackgroundColour(*wxYELLOW);
-                label->Refresh();
-            }
-            newHighlighted = c;
-        } else if (c == _highlighted) {
-            if (c == _originalCode) {
-                label->SetBackgroundColour(*wxLIGHT_GREY);
-            } else {
-                label->SetBackgroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNFACE));
-            }
-            label->Refresh();
-        }
-    }
-    _highlighted = newHighlighted;
-}
-
-void CharMapDialog::OnButton_DownClick(wxCommandEvent& event)
-{
-    long newPage = 1;
-    wxNumberFormatter::FromString(TextCtrl_Page->GetValue(), &newPage);
-    newPage--;
-    if (newPage < 1) newPage = 1;
-    TextCtrl_Page->SetValue(wxNumberFormatter::ToString(newPage));
-    PageChange();
-}
-
-bool CharMapDialog::IsValidUnicode(int c)
-{
-    if (c < 32) return false; // while technically valid i dont want the user using them
-    if (c > 0x10FFFF) return false;
-    if (c >= 0xD800 && c <= 0xDFFF) return false;
-    return true;
-}
-
-void CharMapDialog::OnButton_UpClick(wxCommandEvent& event)
-{
-    long newPage = 1;
-    wxNumberFormatter::FromString(TextCtrl_Page->GetValue(), &newPage);
-    newPage++;
-    if (newPage > GetMaxPage()) newPage = GetMaxPage();
-    TextCtrl_Page->SetValue(wxNumberFormatter::ToString(newPage));
-    PageChange();
-}
-
-void CharMapDialog::OnTextCtrl_PageText(wxCommandEvent& event)
-{
-    long newPage = 1;
-    wxNumberFormatter::FromString(TextCtrl_Page->GetValue(), &newPage);
-    if (newPage < 1) TextCtrl_Page->SetValue("1");
-    if (newPage > GetMaxPage()) {
-        TextCtrl_Page->SetValue(wxNumberFormatter::ToString((long)GetMaxPage()));
-    }
-    PageChange();
+    Choice_Block->SetSelection(selected);
+    StaticText_Character->SetLabelText(wxString(wxUniChar(code)));
+    StaticText_Code->SetLabelText(wxString::Format("U+%04X (%d)", code, code));
 }

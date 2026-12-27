@@ -13,6 +13,8 @@
 #include <wx/settings.h>
 #include <wx/wx.h>
 #include <wx/button.h>
+#include <wx/hyperlink.h>
+#include <wx/listctrl.h>
 #include <wx/image.h>
 #include <wx/dir.h>
 #include <wx/file.h>
@@ -26,6 +28,7 @@
 #include <wx/sstream.h>
 #include <wx/stdpaths.h>
 #include <wx/wfstream.h>
+#include "utils/AuiPerspectiveScale.h"
 #include "utils/ExternalHooks.h"
 #include "xLightsVersion.h"
 #include "settings/XLightsConfigAdapter.h"
@@ -459,6 +462,15 @@ void EnsureWindowHeaderIsOnScreen(wxWindow* win) {
     }
 }
 
+// Not GetDPIScaleFactor(): that is 2 on a Retina Mac, where sizes are not scaled.
+wxString WithDisplayScale(const wxString& perspective, const wxWindow* window) {
+    return ToWXString(AuiPerspective::WithScale(ToStdString(perspective), window->FromDIP(100)));
+}
+
+wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars) {
+    return ToWXString(AuiPerspective::ToScale(ToStdString(perspective), window->FromDIP(100), toolbars));
+}
+
 void OptimiseDialogPosition(wxDialog* dlg) {
     wxPoint pos = wxGetMousePosition();
     wxSize sz = dlg->GetSize();
@@ -541,6 +553,15 @@ bool IsValidLocalIP(const wxIPV4address& ip) {
     return ip_utils::IsValidLocalIP(ip.IPAddress().ToStdString());
 }
 
+wxColor NoticeRed() {
+    return IsDarkMode() ? wxColour(0xFF, 0x6B, 0x6B) : wxColour(0xC0, 0x00, 0x00);
+}
+wxColor NoticeOrange() {
+    return IsDarkMode() ? wxColour(0xE0, 0x8A, 0x20) : wxColour(0xA8, 0x55, 0x00);
+}
+wxColor NoticeBlue() {
+    return IsDarkMode() ? wxColour(0x6A, 0xA9, 0xFF) : wxColour(0x1A, 0x5F, 0xB4);
+}
 wxColor CyanOrBlue() {
     if (IsDarkMode()) {
         // In Dark Mode blue is hard to read, use cyan for some things
@@ -577,6 +598,56 @@ wxColor RedOrLightRed() {
         return *wxRED;
     }
 }
+wxColor OrangeOrDarkOrange() {
+    if (IsDarkMode()) {
+        return xlColorToWxColour(xlORANGE);
+    } else {
+        // Bright orange is hard to read on white
+        static const wxColor darkOrange(160, 80, 0);
+        return darkOrange;
+    }
+}
+
+void SetLinkColours(wxHyperlinkCtrl* link) {
+    link->SetNormalColour(CyanOrBlue());
+    link->SetVisitedColour(CyanOrBlue());
+}
+
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url) {
+    if (!url.empty()) {
+        link->SetURL(url);
+        link->SetToolTip(url);
+        // The Windows control goes back to its own dark blue when the address or the label changes.
+        SetLinkColours(link);
+    }
+    link->Show(!url.empty());
+}
+
+void FillListColumn(wxListCtrl* list, int column) {
+    // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
+    // sends another size event, and that can go on forever.
+    int width = list->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, list) - list->FromDIP(6);
+    for (int i = 0; i < list->GetColumnCount(); ++i) {
+        if (i != column) {
+            width -= list->GetColumnWidth(i);
+        }
+    }
+    for (int row = 0; row < list->GetItemCount(); ++row) {
+        width = std::max(width, list->GetTextExtent(list->GetItemText(row, column)).x + list->FromDIP(16));
+    }
+    list->SetColumnWidth(column, width);
+}
+
+wxString ShowInFileManagerLabel() {
+#if defined(__WXMSW__)
+    return _("Show in Explorer");
+#elif defined(__WXOSX__)
+    return _("Show in Finder");
+#else
+    return _("Show in File Manager");
+#endif
+}
+
 void CleanupIpAddress(wxString& IpAddr) {
     static wxRegEx leadingzero1("(^0+)(?:[1-9]|0\\.)", wxRE_ADVANCED);
     if (leadingzero1.Matches(IpAddr)) {
@@ -609,11 +680,15 @@ void SetSuppressDarkMode(bool suppress) {
 #endif
 
 bool IsDarkMode() {
-    return wxSystemSettings::GetAppearance().IsDark()
+    // Not the suppress dark mode preference: it only takes effect at the next start, and a dark
+    // Windows contrast theme keeps the background dark in spite of it.
+    return wxSystemSettings::GetAppearance().IsDark();
+}
+
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window) {
 #ifdef __WXMSW__
-           && !IsSuppressDarkMode()
+    bitmap.SetScaleFactor(window->GetDPIScaleFactor());
 #endif
-        ;
 }
 
 // ExternalHooks wx-dependent fallback implementations (non-macOS)

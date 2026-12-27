@@ -158,6 +158,7 @@ public:
             return false;
         }
         ModelDimmingCurveDialog dlg(propGrid);
+        dlg.SetTitle(wxString::Format(_("Dimming Curve - %s"), m_model->GetName()));
         auto di = m_model->GetDimmingInfo();
         if (di.empty()) {
             di["all"]["gamma"] = "1.0";

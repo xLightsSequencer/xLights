@@ -10,14 +10,13 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(WiringDialog)
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/dialog.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/statbmp.h>
 #include <wx/stattext.h>
-//*)
 
 #include <wx/grid.h>
 #include <wx/bitmap.h>
@@ -124,11 +123,13 @@ class WiringDialog: public wxDialog
     std::map<int, std::map<int, std::list<WiringPoint>>> _points;
     std::map<int, std::map<int, std::list<WiringPoint>>> _originalPoints;
     std::map<int, std::map<int, std::list<WiringPoint>>> Apply3DRotation(const std::map<int, std::map<int, std::list<WiringPoint>>>& points) const;
-    void RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer = false);
+    void RenderMultiLight(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer, bool fixedSize);
     wxBitmap Render(int w, int h);
-    void RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer = false);
+    void RenderNodes(wxBitmap& bitmap, std::map<int, std::map<int, std::list<WiringPoint>>>& points, int width, int height, bool printer, bool fixedSize);
     std::map<int, std::list<WiringPoint>> ExtractPoints(wxGrid* grid, bool reverse);
     void RotatePoints(int rotateBy);
+    // The area the points are in, which is turned with them.
+    wxSize ViewSize() const { return _rotation % 180 == 0 ? wxSize(_cols, _rows) : wxSize(_rows, _cols); }
     void RightClick(wxContextMenuEvent& event);
     void OnPopup(wxCommandEvent& event);
     void LeftDown(wxMouseEvent& event);
@@ -155,6 +156,8 @@ class WiringDialog: public wxDialog
     static const long ID_MNU_FONTLARGER;
     static const long ID_MNU_ROTATE;
     void Render();
+    void ShowSettings();
+    void ChooseTheme(COLORTHEMETYPE themeType);
 
     public:
 
@@ -163,31 +166,17 @@ class WiringDialog: public wxDialog
         void SetColorTheme(COLORTHEMETYPE themeType);
         void SetData(wxGrid* grid, bool reverse);
         void SetData(Model* model);
-        void DrawBitmap(wxBitmap& bitmap, bool printer = false);
+        void DrawBitmap(wxBitmap& bitmap, bool printer = false, bool fixedSize = false);
 
-		//(*Declarations(WiringDialog)
 		WiringStaticBitmap* StaticBitmap_Wiring;
-		wxStaticText* StaticText_FontSize;
 		wxSlider* Slider_FontSize;
 		wxCheckBox* CheckBox_3D;
-		//*)
-
-	protected:
-
-		//(*Identifiers(WiringDialog)
-		static const long ID_STATICBITMAP1;
-		static const long ID_STATICTEXT_FONTSIZE;
-		static const long ID_SLIDER_FONTSIZE;
-		static const long ID_CHECKBOX_3D;
-		//*)
+		wxChoice* Choice_View;
+		wxChoice* Choice_Theme;
 
 	private:
 
-		//(*Handlers(WiringDialog)
 		void OnResize(wxSizeEvent& event);
 		void OnFontSizeSliderChanged(wxCommandEvent& event);
 		void On3DCheckBoxChanged(wxCommandEvent& event);
-		//*)
-
-		DECLARE_EVENT_TABLE()
 };

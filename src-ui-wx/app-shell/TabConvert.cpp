@@ -71,18 +71,20 @@ void xLightsFrame::SetStatusText(const wxString& msg, int filename)
         } else {
             StatusText->SetLabel(msg);
             StatusText->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT));
+            _statusTextIsWarning = false;
         }
         StatusText->Refresh(); // Draw now so even when we are in CPU bound loops status updates
     }
 }
 
-void xLightsFrame::SetStatusTextColor(const wxString& msg, const wxColor& color)
+void xLightsFrame::SetStatusTextWarning(const wxString& msg)
 {
     if (_renderMode || _checkSequenceMode) {
         printf("%s\n", (const char*)msg.c_str());
     } else {
         StatusText->SetLabel(msg);
-        StatusText->SetForegroundColour(color);
+        StatusText->SetForegroundColour(NoticeRed());
+        _statusTextIsWarning = true;
     }
 }
 
@@ -1021,6 +1023,9 @@ void xLightsFrame::ReadFalconFile(const wxString& FileName, ConvertDialog* conve
                                   &mediaFilename); // media filename
 
     FileConverter::ReadFalconFile(read_params);
+    if (!read_params.load_problem.empty()) {
+        read_params.PlayerError(wxString::FromUTF8(read_params.load_problem));
+    }
 }
 
 wxString FromAscii(const char* val)

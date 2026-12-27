@@ -21,6 +21,7 @@
 #include <wx/debugrpt.h>
 #include <wx/dir.h>
 #include <wx/grid.h>
+#include <wx/hyperlink.h>
 #include <wx/mimetype.h>
 #include <wx/msgdlg.h>
 #include <wx/numdlg.h>
@@ -52,6 +53,9 @@
 #include <chrono>
 #include <thread>
 #include <string>
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#endif
 
 #include "app-shell/AboutDialog.h"
 #include "sequencer/BatchRenderDialog.h"
@@ -595,9 +599,8 @@ public:
     wxAuiToolBarArt* Clone() override { return new xlAuiToolBarArt(); }
 
     void DrawButton(wxDC& dc, wxWindow* wnd, const wxAuiToolBarItem& item, const wxRect& rect) override {
-        // Not IsDarkMode(): it follows the suppress dark mode preference at once, the toolbars only after a restart.
         if ((item.GetState() & wxAUI_BUTTON_STATE_DISABLED) && item.GetBitmapBundle().IsOk() &&
-            !item.GetDisabledBitmapBundle().IsOk() && wxSystemSettings::GetAppearance().IsDark()) {
+            !item.GetDisabledBitmapBundle().IsOk() && IsDarkMode()) {
             wxAuiToolBarItem faded(item);
             faded.SetDisabledBitmap(wxBitmapBundle::FromImpl(new DarkDisabledBundleImpl(item.GetBitmapBundle())));
             wxAuiDefaultToolBarArt::DrawButton(dc, wnd, faded, rect);
@@ -923,6 +926,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     _renderEngine->SetOnRenderStatusTimerStart([this]() { RenderStatusTimer.Start(100, false); });
+    _renderEngine->SetOnStorageShort([this](const SequenceData::Storage& storage) {
+        if (_framesIncomplete) {
+            _keepSavedRender = true;
+        }
+        SetStatusTextWarning(StorageProblemText(storage));
+    });
     _renderEngine->SetOnRenderJobComplete([this](const std::string& modelName) {
         CallAfter(&xLightsFrame::SetStatusText, wxString("Done Rendering \"" + modelName + "\""), 0);
     });
@@ -959,6 +968,26 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Bind(EVT_SELECTED_EFFECT_CHANGED, &xLightsFrame::SelectedEffectChanged, this);
     Bind(EVT_RENDER_RANGE, &xLightsFrame::RenderRange, this);
     wxHTTP::Initialize();
+
+    // Moving between monitors with different scaling: keep the frame's pixel size (see
+    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
+    // This handler ends the event, so it has to be bound before the AUI manager binds its
+    // own: the last one bound runs first, and that one scales the panes.
+    MainAuiManager = nullptr;
+    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
+        if (event.GetEventObject() != this || MainAuiManager == nullptr) {
+            event.Skip();
+            return;
+        }
+        Layout();
+        FitToolbarPanes();
+        // The text can need a little more than the scaled height
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
+            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+        }
+        MainAuiManager->Update();
+    });
 
     //(*Initialize(xLightsFrame)
     wxFlexGridSizer* FlexGridSizerPreview;
@@ -1616,17 +1645,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     wxTheApp->Bind(wxEVT_ACTIVATE_APP, &xLightsFrame::OnActivateApp, this);
 
-    // Moving between monitors with different scaling: keep the frame's pixel size (see
-    // MSWWindowProc) instead of letting wx resize it, and just relayout the contents.
-    Bind(wxEVT_DPI_CHANGED, [this](wxDPIChangedEvent& event) {
-        if (event.GetEventObject() != this) {
-            event.Skip();
-            return;
-        }
-        Layout();
-        MainAuiManager->Update();
-    });
-
     auto* config = GetXLightsConfig();
     if (config == nullptr) {
         spdlog::error("Null config ... this wont end well.");
@@ -1661,6 +1679,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     Notebook1->Connect(wxEVT_HELP, (wxObjectEventFunction)&xLightsFrame::OnHelp, 0, this);
 
     spdlog::debug("xLightsFrame constructor UI code done.");
+
+    StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
+    StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
+    StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
 
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
@@ -1774,9 +1796,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     // Who else is editing the layout or controllers in a shared show folder.
     _presenceHint = new wxStaticText(AUIStatusBar, wxID_ANY, wxEmptyString);
-    _presenceHint->SetForegroundColour(wxColour(0xD0, 0x70, 0x00));
+    _presenceHint->SetForegroundColour(NoticeOrange());
     _presenceHint->Hide();
-    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+    StatusBarSizer->Add(_presenceHint, wxGBPosition(0, 4), wxDefaultSpan, wxALL | wxALIGN_CENTER_VERTICAL, FromDIP(2));
     CreateShowFileBanner();
     _collab = std::make_unique<DesktopCollab>(this);
     _collab->CreateUI(MenuFile, MenuItem_File_Close_Sequence);
@@ -1871,6 +1893,11 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("xLightsDisableKeyAccelerations", &_disableKeyAcceleration, false);
     spdlog::debug("Disable Key Accelerations: {}.", _disableKeyAcceleration ? "Y": "N");
 
+    int playheadMode = 0;
+    config->Read("xLightsPlayheadMode", &playheadMode, 0);
+    SetPlayheadMode(playheadMode);
+    spdlog::debug("Playhead Mode: {}.", _playheadMode);
+
     config->Read("xLightsTimelineZooming", &_timelineZooming, 0);
     config->Read("xLightsPlayVolume", &playVolume, 100);
     MenuItem_LoudVol->Check(playVolume == 100);
@@ -1938,7 +1965,17 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("IconBundle creation done.");
 
     SetName("xLights");
-    wxPersistenceManager::Get().RegisterAndRestore(this);
+    if (!wxPersistenceManager::Get().RegisterAndRestore(this)) {
+        // First start: the size set above is in pixels and may not fit the screen.
+        const wxRect screen = wxDisplay(this).GetClientArea();
+        wxSize size = FromDIP(GetSize());
+        const bool fillsScreen = size.x >= screen.width && size.y >= screen.height;
+        size.DecTo(screen.GetSize());
+        SetSize(wxRect(size).CentreIn(screen));
+        if (fillsScreen) {
+            Maximize();
+        }
+    }
     spdlog::debug("Window Location Restored.");
 
     effGridPrevX = 0;
@@ -1996,8 +2033,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     wxString tbData = wxString(config->Read("ToolbarLocations"));
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
         const int size = AUIStatusBar->GetSize().GetHeight();
-        MainAuiManager->LoadPerspective(tbData.Right(tbData.size() - 5));
-        MainAuiManager->GetPane("Status Bar").MinSize(wxSize(-1, size));
+        MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
+        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
         MainAuiManager->Update();
     }
     UpdateToolbarsMenu();
@@ -2190,14 +2228,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
-    if (!config->Read("xLightsGridSpacing", &mGridSpacing, 16)) {
-        // Rows are measured in pixels, so on a new installation start with a step that suits the screen scaling.
-        // FromDIP() leaves the size alone where the system scales, as on macOS.
-        for (int step : { 24, 32, 48 }) {
-            if (step <= FromDIP(16)) {
-                mGridSpacing = step;
-            }
-        }
+    if (!config->Read("xLightsGridSpacingDIP", &mGridSpacing)) {
+        // 2026.24 and older kept the size in pixels of the screen.
+        int pixels = 0;
+        mGridSpacing = config->Read("xLightsGridSpacing", &pixels) ? GridSpacingFromPixels(pixels) : 16;
     }
     mGridSpacingPreference = mGridSpacing;
     SetGridSpacing(mGridSpacing);
@@ -2384,6 +2418,10 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
 
     UpdateACToolbar();
+    // Saved sizes can be from another scaling or from the other of light and dark mode.
+    // Only now, because UpdateACToolbar() moves toolbars by the change of a saved size.
+    FitToolbarPanes();
+    MainAuiManager->Update();
 
     DoBackupPurge();
 
@@ -2412,6 +2450,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // wait on overlapping models (plans/render-scheduler.md), so the pool only
     // needs cpu + gpu + slack threads (see RenderEngine::RecommendedPoolSize).
     jobPool.Start(RenderEngine::RecommendedPoolSize());
+#ifdef __APPLE__
+    StartMemoryPressureMonitor();
+#endif
 
     // -cs opens each sequence itself once startup is done.
     if (!xLightsApp::sequenceFiles.IsEmpty() && !_checkSequenceMode) {
@@ -2528,6 +2569,9 @@ xLightsFrame::~xLightsFrame()
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
     // render thread is completely stuck
+#ifdef __APPLE__
+    StopMemoryPressureMonitor();
+#endif
     AbortRender(2000);
 
     _collab.reset();
@@ -2569,11 +2613,11 @@ xLightsFrame::~xLightsFrame()
     if (mResetToolbars) {
         config->DeleteEntry("ToolbarLocations");
     } else {
-        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + MainAuiManager->SavePerspective());
+        config->Write("ToolbarLocations", TOOLBAR_SAVE_VERSION + WithDisplayScale(MainAuiManager->SavePerspective(), this));
     }
     config->Write("xLightsIconSize", mIconSizePreference);
     SaveToolbarLayout(config, "EffectsToolbarLayout", _effectsToolbarLayout);
-    config->Write("xLightsGridSpacing", mGridSpacingPreference);
+    config->Write("xLightsGridSpacingDIP", mGridSpacingPreference);
     config->Write("xLightsGridIconBackgrounds", mGridIconBackgrounds);
     config->Write("xLightsShowAlternateTimingFormat", mShowAlternateTimingFormat);
     config->Write("xLightsGroupEffectIndicator", mShowGroupEffectIndicator);
@@ -2609,6 +2653,7 @@ xLightsFrame::~xLightsFrame()
     config->Write("xLightsModelBlendDefaultOff", _modelBlendDefaultOff);
     config->Write("xLightsLowDefinitionRender", _lowDefinitionRender);
     config->Write("xLightsTimelineZooming", _timelineZooming);
+    config->Write("xLightsPlayheadMode", _playheadMode);
     config->Write("xLightsSnapToTimingMarks", _snapToTimingMarks);
     config->Write("xLightsFSEQVersion", _fseqVersion);
     config->Write("xLightsVersion", xlights_version_string);
@@ -4241,6 +4286,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     if (startFrame < 0 || startFrame >= numFrames) {
         return fail("The first frame to export is outside the sequence.");
     }
+    if (const std::string problem = FramesProblem(); !problem.empty()) {
+        return fail(problem);
+    }
     if (frameCount <= 0 || frameCount > numFrames - startFrame) {
         frameCount = numFrames - startFrame;
     }
@@ -4431,8 +4479,20 @@ void AUIToolbarButtonWrapper::Enable(bool b)
 void xLightsFrame::SetGridSpacing(int size)
 {
     mGridSpacing = size;
-    DEFAULT_ROW_HEADING_HEIGHT = size + 6;
+    DEFAULT_ROW_HEADING_HEIGHT = FromDIP(size + 6);
     ResizeMainSequencer();
+}
+
+int xLightsFrame::GridSpacingFromPixels(int pixels) const
+{
+    const int size = ToDIP(pixels);
+    int nearest = 12;
+    for (int step : { 16, 24, 32, 48 }) {
+        if (std::abs(step - size) < std::abs(nearest - size)) {
+            nearest = step;
+        }
+    }
+    return nearest;
 }
 
 void xLightsFrame::ResetToolbarLocations(wxCommandEvent& event)
@@ -6493,7 +6553,7 @@ int xLightsFrame::ExportNodes(wxFile& f, StrandElement* e, NodeLayer* nl, int n,
 
     int effects = 0;
     wxString type = "Node";
-    wxString name = wxString::Format("%s/%s", e->GetFullName(), m->GetNodeName(n, true));
+    wxString name = wxString::Format("%s/%s", e->GetFullName(), m != nullptr ? m->GetNodeName(n, true) : "Node " + std::to_string(n + 1));
 
     for (int k = 0; k < nl->GetEffectCount(); k++) {
         Effect* ef = nl->GetEffect(k);
@@ -6554,7 +6614,7 @@ int xLightsFrame::ExportElement(wxFile& f, Element* e, std::map<std::string, int
         wxString type = "Unknown";
         switch (e->GetType()) {
         case ElementType::ELEMENT_TYPE_MODEL:
-            if (m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (m != nullptr && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 type = "Model Group";
             } else {
                 type = "Model";
@@ -7350,6 +7410,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     }
     MainAuiManager->Update();
     UpdateToolbarsMenu();
+}
+
+void xLightsFrame::FitToolbarPanes()
+{
+    wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
+    for (size_t i = 0; i < panes.size(); ++i) {
+        const wxAuiToolBar* toolbar = wxDynamicCast(panes[i].window, wxAuiToolBar);
+        if (toolbar != nullptr && panes[i].IsDocked()) {
+            panes[i].BestSize(toolbar->GetHintSize(panes[i].dock_direction));
+        }
+    }
 }
 
 void xLightsFrame::UpdateToolbarsMenu()
@@ -8843,14 +8914,8 @@ void xLightsFrame::OnMenuItem_DownloadSequencesSelected(wxCommandEvent& event)
         return;
     }
 
-    wxString downloadDir = CurrentDir + wxFileName::GetPathSeparator() + "Downloads";
-
-    if (!wxDirExists(downloadDir)) {
-        wxMkdir(downloadDir);
-    }
-
     VendorMusicDialog dlg(this);
-    if (dlg.DlgInit("", downloadDir)) {
+    if (dlg.DlgInit("", ToStdString(CurrentDir))) {
         dlg.ShowModal();
     } else {
         DisplayError("Unable to access online repositories.", this);
@@ -8942,6 +9007,55 @@ void xLightsFrame::OnMenuItemUserDictSelected(wxCommandEvent& event)
     dlg.ShowModal();
     SetCursor(wxCURSOR_ARROW);
 }
+
+#ifdef __APPLE__
+void xLightsFrame::StartMemoryPressureMonitor()
+{
+    if (_memoryPressureSource != nullptr) {
+        return;
+    }
+    // On the main queue, so a cancel on the main thread is the last of it.
+    dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                                                      DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+                                                      dispatch_get_main_queue());
+    if (source == nullptr) {
+        spdlog::warn("Could not watch for low memory.");
+        return;
+    }
+    _memoryPressureSource = source;
+    dispatch_set_context(source, this);
+    dispatch_source_set_event_handler_f(source, [](void* context) {
+        auto* frame = static_cast<xLightsFrame*>(context);
+        frame->OnMemoryPressure(dispatch_source_get_data(static_cast<dispatch_source_t>(frame->_memoryPressureSource)));
+    });
+    dispatch_resume(source);
+}
+
+void xLightsFrame::StopMemoryPressureMonitor()
+{
+    if (_memoryPressureSource != nullptr) {
+        auto source = static_cast<dispatch_source_t>(_memoryPressureSource);
+        _memoryPressureSource = nullptr;
+        dispatch_source_cancel(source);
+        dispatch_release(source);
+    }
+}
+
+void xLightsFrame::OnMemoryPressure(unsigned long level)
+{
+    if ((level & (DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL)) == 0) {
+        spdlog::info("Memory is no longer low.");
+        RenderEngine::EndMemoryWarning();
+        return;
+    }
+    spdlog::warn("macOS is low on memory ({}); xLights uses {} MB. Renders use less for a while.",
+                 (level & DISPATCH_MEMORYPRESSURE_CRITICAL) ? "critical" : "warning", GetProcessMemoryUsageMB());
+    // Not the render cache, as the iPad does: what no effect is using is mostly mapped
+    // from its files, which macOS can drop itself, and it is only read when a sequence opens.
+    _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
+    HandleRenderMemoryWarning(false); // macOS swaps, so a big render still finishes
+}
+#endif
 
 void xLightsFrame::OnMenuItem_PurgeRenderCacheSelected(wxCommandEvent& event)
 {
@@ -9841,6 +9955,16 @@ void xLightsFrame::OnSysColourChanged(wxSysColourChangedEvent& event)
 {
     event.Skip();
     color_mgr.SysColorChanged();
+
+    if (_presenceHint == nullptr || _showFileBannerText == nullptr) {
+        return; // still starting
+    }
+    const wxColour text = wxSystemSettings::GetColour(wxSYS_COLOUR_BTNTEXT);
+    FileNameText->SetForegroundColour(text);
+    StatusText->SetForegroundColour(_statusTextIsWarning ? NoticeRed() : text);
+    _presenceHint->SetForegroundColour(NoticeOrange());
+    _showFileBannerText->SetForegroundColour(NoticeBlue());
+    AUIStatusBar->Refresh();
 }
 
 void xLightsFrame::SetHardwareVideoAccelerated(bool b)

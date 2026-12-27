@@ -94,6 +94,7 @@ public:
     wxGrid* NodeRangeGrid = nullptr;
     wxGrid* SingleNodeGrid = nullptr;
     wxPanel* Matrix = nullptr;
+    wxStaticText* StaticText_MissingImages = nullptr;
     wxPanel* Panel_Matrix = nullptr;
     wxPanel* Panel_NodeRanges = nullptr;
     wxPanel* Panel_SingleNode = nullptr;
@@ -171,7 +172,7 @@ private:
     void OnTimer1Trigger(wxTimerEvent& event);
 
     void NotifyChange();
-    void PaintFace(wxDC& dc, int x, int y, const char* xpm[]);
+    void PaintFace(wxDC& dc, int x, int y, int rowHeight, const char* xpm[]);
     void TryToSetAllMatrixModels(std::string name, std::string key, std::string new_filename, int row, int col);
     void TryToFindPath(wxString& filename) const;
     void ValidateMatrixGrid(int r, int c) const;

@@ -41,6 +41,7 @@ public:
 
     #pragma region Getters and Setters
     virtual void SetIP(const std::string& ip, bool isActive, bool resolve = true) override;
+    void RefreshResolvedIP(); // looks a host name up again, or an address that never was
 
     virtual bool IsIpOutput() const override { return true; }
     virtual bool IsSerialOutput() const override { return false; }

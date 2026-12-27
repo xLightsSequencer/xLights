@@ -463,6 +463,20 @@ std::vector<std::string> DmxModel::GenerateNodeNames() const
     return names;
 }
 
+std::vector<std::string> DmxModel::GenerateValidNodeNames(std::set<std::string> taken) const
+{
+    std::vector<std::string> names = GenerateNodeNames();
+    for (auto& name : names) {
+        // The description of a preset is free text.
+        const std::string base = Trim(SafeModelName(name));
+        name = base;
+        for (int n = 2; !name.empty() && !taken.insert(name).second; ++n) {
+            name = base + " " + std::to_string(n);
+        }
+    }
+    return names;
+}
+
 void DmxModel::EnableFixedChannels(xlColorVector& pixelVector) const
 {
     if (nullptr != preset_ability) {

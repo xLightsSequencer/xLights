@@ -10,54 +10,25 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(ChannelLayoutDialog)
-#include <wx/sizer.h>
-#include <wx/button.h>
 #include <wx/dialog.h>
-#include <wx/slider.h>
-#include <wx/stattext.h>
-//*)
 
 class wxHtmlEasyPrinting;
 class wxHtmlWindow;
+class wxSlider;
+class wxStaticText;
 
 class ChannelLayoutDialog: public wxDialog
 {
 public:
 
-    ChannelLayoutDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
+    ChannelLayoutDialog(wxWindow* parent);
     virtual ~ChannelLayoutDialog();
 
-    wxHtmlEasyPrinting* HtmlEasyPrint;
     void SetHtmlSource(wxString& html);
 
-    //(*Declarations(ChannelLayoutDialog)
-    wxButton* ButtonFit;
-    wxButton* ButtonOpenInBrower;
-    wxHtmlWindow* HtmlWindow1;
-    wxSlider* SliderZoom;
-    wxStaticText* StaticTextZoom;
-    //*)
-
-protected:
-
-    //(*Identifiers(ChannelLayoutDialog)
-    static const long ID_BUTTON1;
-    static const long ID_BUTTON_OPEN_IN_BROWSER;
-    static const long ID_BUTTON_FIT;
-    static const long ID_SLIDER_ZOOM;
-    static const long ID_STATICTEXT_ZOOM;
-    static const long ID_HTMLWINDOW1;
-    //*)
-
 private:
-
-    //(*Handlers(ChannelLayoutDialog)
     void OnButton_PrintClick(wxCommandEvent& event);
     void OnButtonOpenInBrowerClick(wxCommandEvent& event);
-    void OnButtonFitClick(wxCommandEvent& event);
-    void OnSliderZoomCmdScroll(wxCommandEvent& event);
-    //*)
     void OnHtmlMouseWheel(wxMouseEvent& event);
     void ApplyZoom(int zoomPercent);
     void ApplyFontSize(int fontSize);
@@ -66,10 +37,12 @@ private:
     void FitNodeLayoutToWindow();
     wxString GetDisplayHtml() const;
 
+    wxHtmlEasyPrinting* HtmlEasyPrint;
+    wxHtmlWindow* HtmlWindow1;
+    wxSlider* SliderZoom;
+    wxStaticText* StaticTextZoom;
     wxString HtmlSource;
     int _zoomPercent { 100 };
     int _fontSize { 0 };
     int _wheelRotation { 0 };
-
-    DECLARE_EVENT_TABLE()
 };

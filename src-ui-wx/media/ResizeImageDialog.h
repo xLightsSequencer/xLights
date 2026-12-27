@@ -10,46 +10,36 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
-//(*Headers(ResizeImageDialog)
 #include <wx/choice.h>
 #include <wx/dialog.h>
-#include <wx/sizer.h>
 #include <wx/spinctrl.h>
-#include <wx/stattext.h>
-//*)
+
+class wxCheckBox;
+class wxInitDialogEvent;
+class wxStaticText;
 
 class ResizeImageDialog: public wxDialog
 {
-	public:
+public:
+    // original is the size of the picture, which can be larger than the dialog allows.
+    ResizeImageDialog(wxWindow* parent, const wxSize& original);
+    virtual ~ResizeImageDialog();
 
-		ResizeImageDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
-		virtual ~ResizeImageDialog();
+    wxChoice* ResizeChoice = nullptr;
+    wxSpinCtrl* HeightSpinCtrl = nullptr;
+    wxSpinCtrl* WidthSpinCtrl = nullptr;
 
-		//(*Declarations(ResizeImageDialog)
-		wxChoice* ResizeChoice;
-		wxSpinCtrl* HeightSpinCtrl;
-		wxSpinCtrl* WidthSpinCtrl;
-		wxStaticText* StaticText1;
-		wxStaticText* StaticText2;
-		wxStaticText* StaticText3;
-		//*)
+private:
+    void OnInit(wxInitDialogEvent& event);
+    void OnSizeChanged(wxSpinCtrl* changed, int value);
+    void OnMethodChanged();
+    void UpdateLimits();
+    bool KeepsProportions() const;
 
-	protected:
-
-		//(*Identifiers(ResizeImageDialog)
-		static const wxWindowID ID_STATICTEXT1;
-		static const wxWindowID ID_SPINCTRL1;
-		static const wxWindowID ID_STATICTEXT2;
-		static const wxWindowID ID_SPINCTRL2;
-		static const wxWindowID ID_STATICTEXT3;
-		static const wxWindowID ID_CHOICE1;
-		//*)
-
-	private:
-
-		//(*Handlers(ResizeImageDialog)
-		//*)
-
-		DECLARE_EVENT_TABLE()
+    wxCheckBox* CheckBox_KeepProportions = nullptr;
+    wxStaticText* StaticText_CurrentSize = nullptr;
+    const wxSize _original;
+    wxSpinCtrl* _lastChanged = nullptr;
+    int _lastValue = 0;
+    bool _updating = false;
 };
-

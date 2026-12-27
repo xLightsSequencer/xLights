@@ -78,8 +78,8 @@ static_assert(sizeof(TentBlurData) == 12, "TentBlurData layout drifted from the 
 struct BoxBlurData {
     uint32_t width;
     uint32_t height;
-    int32_t d; // window is [x-d, x+u] x [y-d, y+u]
-    int32_t u;
+    int32_t d; // window is [x-d, x+d] x [y-d, y+d]
+    int32_t innerWeight;
 };
 static_assert(sizeof(BoxBlurData) == 16, "BoxBlurData layout drifted from the GLSL push-constant block");
 
