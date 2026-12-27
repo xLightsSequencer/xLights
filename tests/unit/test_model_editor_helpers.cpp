@@ -163,3 +163,29 @@ TEST_CASE("Nothing selected gives no lines", "[model_editors]") {
     CHECK(SelectedRows({}).empty());
     CHECK(SelectedRows({ { 0, 0, 1, false }, { 5, 5, 2, false } }).empty());
 }
+
+TEST_CASE("ModelEditors: which submodel keeps its aliases and layout id", "[model_editors]") {
+    using Entries = std::vector<ModelEditors::SubModelEntry>;
+    using Names = std::vector<std::string>;
+    const Names one = { "SubModel-1" };
+
+    SECTION("the model the window was opened for") {
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" }, { "Leg", "Leg" } }, { "Leg", "Arm" }, true) == Names{ "Arm", "Leg" });
+        // renamed, and a new one got the name that became free
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "SubModel-1" }, { "SubModel-1", "" } }, one, true) == Names{ "SubModel-1", "" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "SubModel-1", "" }, { "Ring", "SubModel-1" } }, one, true) == Names{ "", "SubModel-1" });
+        // deleted, and a new one added and renamed
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "" } }, one, true) == Names{ "" });
+        // imported over the one that was there
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "SubModel-1", "" } }, one, true) == one);
+        // two that swap their names
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "B", "A" }, { "A", "B" } }, { "A", "B" }, true) == Names{ "A", "B" });
+    }
+
+    SECTION("another model they are exported to") {
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arms" }, false) == Names{ "Arms" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arm", "Arms" }, false) == Names{ "Arms" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arm" }, false) == Names{ "Arm" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "" } }, one, false) == Names{ "" });
+    }
+}

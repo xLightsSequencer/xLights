@@ -51,6 +51,7 @@ protected:
     wxGrid* m_grid;
 
     wxString        m_value;
+    wxString        m_shown; // what the list could show of m_value
 
     wxDECLARE_NO_COPY_CLASS(NodesGridCellEditor);
 };

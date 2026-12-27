@@ -79,6 +79,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     // the cells of a column share one editor, so show the value of this one
     m_value = grid->GetTable()->GetValue(row, col);
     Reset();
+    m_shown = GetValue();
     return;
 #endif
 
@@ -108,6 +109,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     m_value = grid->GetTable()->GetValue(row, col);
 
     Reset(); // this updates combo box to correspond to m_value
+    m_shown = GetValue();
     m_text->SetLabel(GetValue()); //show intermediate results
     m_text->Show();
 
@@ -130,7 +132,7 @@ bool NodesGridCellEditor::EndEdit(int notWXUNUSED(row),
 {
     m_text->Hide();
     const wxString value = GetValue();
-    if (value == m_value)
+    if (value == m_shown) // the cell can name something that isn't in the list, which stays then
         return false;
 
     m_value = value;

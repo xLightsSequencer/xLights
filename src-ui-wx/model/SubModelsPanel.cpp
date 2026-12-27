@@ -653,9 +653,9 @@ int SubModelsPanel::GetSubModelInfoIndex(const wxString &name) {
 
 #pragma endregion helpers
 
-void SubModelsPanel::Save()
+bool SubModelsPanel::Save()
 {
-    SaveSubModelInfoIntoThisModel(model);
+    return SaveSubModelInfoIntoThisModel(model);
 }
 
 bool SubModelsPanel::HasChanges() const
@@ -717,33 +717,29 @@ bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
     }
     xlights->UnselectEffect();
 
-    // Create a list of all current aliases in the target model
-    std::vector<std::pair<wxString, wxString>> submodelAliases;
-    const std::vector<Model*>& subs = m->GetSubModels();
-    for (auto& sub : subs) {
-        const std::list<std::string> & aliases = sub->GetAliases();
-        for (auto& alias : aliases) {
-            submodelAliases.push_back(std::make_pair(sub->GetName(), alias));
-        }
+    // An entry that stands in for a submodel the target has keeps its aliases and its layout id. Anything else gets a
+    // fresh id from AddSubmodel.
+    std::map<std::string, std::pair<std::list<std::string>, std::string>> current;
+    std::vector<std::string> names;
+    for (const auto& sub : m->GetSubModels()) {
+        names.push_back(sub->GetName());
+        current[sub->GetName()] = { sub->GetAliases(), sub->GetObjectId() };
     }
-
-    // Layout ids of the target's current submodels: an entry standing in for one
-    // of them (matched by the name it had when the dialog opened) is the same
-    // record and keeps its id. Anything else gets a fresh one from AddSubmodel.
-    std::map<std::string, std::string> submodelIds;
-    for (auto& sub : subs) {
-        submodelIds[sub->GetName()] = sub->GetObjectId();
+    std::vector<ModelEditors::SubModelEntry> entries;
+    for (const auto* info : _subModels) {
+        entries.push_back({ info->name.ToStdString(), info->inModel ? info->oldName.ToStdString() : std::string() });
     }
+    const std::vector<std::string> matches = ModelEditors::MatchSubModels(entries, names, m == model);
 
     // Delete all current submodels from the target model
     m->RemoveAllSubModels();
 
     // Now create new submodels in the target model from the SubModelInfo
     for (auto a = _subModels.begin(); a != _subModels.end(); ++a) {
+        const std::string& match = matches[a - _subModels.begin()];
         SubModel *sm = new SubModel(m, (*a)->name, (*a)->vertical, (*a)->isRanges, (*a)->bufferStyle);
-        if (auto idIt = submodelIds.find((*a)->oldName.ToStdString()); idIt != submodelIds.end()) {
-            sm->SetObjectId(idIt->second);
-            submodelIds.erase(idIt);
+        if (!match.empty()) {
+            sm->SetObjectId(current[match].second);
         }
         m->AddSubmodel(sm);
 
@@ -761,20 +757,17 @@ bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
         } else {
             sm->AddSubbuffer((*a)->subBuffer);
         }
-        // Takes the string type over from the model and finds the duplicate nodes
+        // Works out the colour order and channels, and finds the duplicate nodes
         sm->Setup();
 
-        // transfer aliases, also those of a submodel that gets a new name
-        std::erase_if(submodelAliases, [&](const auto& entry) {
-            if (entry.first != (*a)->oldName) return false;
-            sm->AddAlias(entry.second.Lower());
-            return true;
-        });
-
-        // If the submodel name has changed ... we need to rename the model
-        if ((*a)->oldName != (*a)->name)
-        {
-            xlights->RenameModel(m->GetName() + std::string("/") + (*a)->oldName.ToStdString(), m->GetName() + std::string("/") + (*a)->name.ToStdString());
+        if (!match.empty()) {
+            for (const auto& alias : current[match].first) {
+                sm->AddAlias(wxString(alias).Lower());
+            }
+            // If the submodel name has changed ... we need to rename the model
+            if (match != (*a)->name.ToStdString()) {
+                xlights->RenameModel(m->GetName() + "/" + match, m->GetName() + "/" + (*a)->name.ToStdString());
+            }
         }
     }
 
@@ -851,6 +844,7 @@ void SubModelsPanel::OnButton_Sub_CopyClick(wxCommandEvent& event)
 
     sm->name = name;
     sm->oldName = name;
+    sm->inModel = false;
     _subModels.push_back(sm);
 
     long index = ListCtrl_SubModels->InsertItem(ListCtrl_SubModels->GetItemCount(), sm->name);
@@ -2320,7 +2314,8 @@ void SubModelsPanel::Aliases()
 
     // New submodels and new names only exist in SubModelInfo until the dialog is saved.
     // Flush the current state to the live model so the alias dialog can find the submodel.
-    if (model->GetSubModel(submodelname) == nullptr) {
+    const SubModelInfo* selected = GetSubModelInfo(submodelname);
+    if (selected == nullptr || !selected->inModel || selected->name != selected->oldName) {
         if (!SaveSubModelInfoIntoThisModel(model)) {
             return;
         }
@@ -2329,6 +2324,7 @@ void SubModelsPanel::Aliases()
         ReloadLayout = true;
         for (auto* info : _subModels) {
             info->oldName = info->name; // renamed in the model already
+            info->inModel = true;
         }
     }
 
@@ -3100,6 +3096,7 @@ void SubModelsPanel::RetrieveSubModelInfo(Model* model)
     for (const auto& m : submodels) {
         SubModel* sub = dynamic_cast<SubModel*>(m);
         SubModelInfo *sm = new SubModelInfo(sub->GetName());
+        sm->inModel = true;
         sm->isRanges = sub->IsRanges();
         sm->vertical = sub->IsVertical();
         sm->bufferStyle = sub->GetSubModelBufferStyle();

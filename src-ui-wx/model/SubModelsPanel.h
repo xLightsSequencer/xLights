@@ -75,7 +75,7 @@ class SubModelsPanel : public wxPanel {
     struct SubModelInfo {
         SubModelInfo() {}
         SubModelInfo(const wxString& n) : name(n), oldName(n) {}
-        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName),
+        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName), inModel(n.inModel),
             vertical(n.vertical), isRanges(n.isRanges), subBuffer(n.subBuffer),
             bufferStyle(n.bufferStyle), strands(n.strands) {}
 
@@ -90,6 +90,7 @@ class SubModelsPanel : public wxPanel {
 
         wxString name;
         wxString oldName;
+        bool inModel{ false }; // the model has it, as oldName
         bool vertical{ false };
         bool isRanges{ true };
         wxString subBuffer;
@@ -154,7 +155,7 @@ public:
     void SetChangeCallback(std::function<void()> cb) { _changeCallback = std::move(cb); }
 
     void Setup(Model* m);
-    void Save();
+    bool Save(); // false if a render could not be stopped
     // Before submodels, faces or states are replaced. False if the render did not stop.
     static bool StopRender();
     // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.

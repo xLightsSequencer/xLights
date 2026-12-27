@@ -68,6 +68,29 @@ namespace ModelEditors {
         return name;
     }
 
+    // A submodel in the window that edits them.
+    struct SubModelEntry {
+        std::string name;
+        std::string oldName; // its name in the model when the window opened, empty for one added since
+    };
+
+    // For each entry the submodel in `names` whose aliases and layout id it takes over, or "" for none, when the
+    // entries replace those submodels. `sameModel`: they are of the model the window was opened for, where the old name
+    // says which one it is. In another model it is the one with the same name, and only then the one with the old name.
+    inline std::vector<std::string> MatchSubModels(const std::vector<SubModelEntry>& entries, const std::vector<std::string>& names, bool sameModel) {
+        std::vector<std::string> matches(entries.size());
+        std::unordered_set<std::string> left(names.begin(), names.end());
+        for (const bool byName : { !sameModel, sameModel }) {
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const std::string& name = byName ? entries[i].name : entries[i].oldName;
+                if (matches[i].empty() && !name.empty() && left.erase(name) > 0) {
+                    matches[i] = name;
+                }
+            }
+        }
+        return matches;
+    }
+
     // The new number of each node when the unused numbers between the used ones are closed up.
     inline std::map<long, long> CloseGaps(const std::set<long>& used) {
         std::map<long, long> numbers;

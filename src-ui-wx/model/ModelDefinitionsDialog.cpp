@@ -294,7 +294,7 @@ bool ModelDefinitionsDialog::CommitAllChanges()
     // This deletes and recreates all submodels.
     if (subModels) {
         _subModelListChanged = _subModelsPanel->HaveNamesChanged();
-        _subModelsPanel->Save();
+        if (!_subModelsPanel->Save()) return false;
     }
     return true;
 }
