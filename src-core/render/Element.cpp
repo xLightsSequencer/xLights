@@ -42,6 +42,32 @@ Element::~Element() {
     listener = nullptr; // dont delete it ... as it was a passed in sequence elements pointer ... but explicitly forget it so someone doesnt delete it later
 }
 
+void Element::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    for (auto* layer : mEffectLayers) {
+        fn(this, layer);
+    }
+}
+
+void StrandElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* layer : mNodeLayers) {
+        fn(this, layer);
+    }
+}
+
+void ModelElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* sub : mSubModels) {
+        sub->ForEachEffectLayer(fn);
+    }
+    for (auto* strand : mStrands) {
+        strand->ForEachEffectLayer(fn);
+    }
+}
+
 std::string Element::GetTypeDescription() const
 {
     switch (GetType()) {

@@ -77,7 +77,8 @@ class MainSequencer: public wxPanel
         void SelectEffect(Effect* ef);
         bool HandleSequencerKeyBinding(wxKeyEvent& event);
         void ScrollToRow(int row);
-        void EnsureEffectVisible(Effect* eff);
+        // Expands the rows of all the effects and scrolls to the first one.
+        void EnsureEffectsVisible(const std::vector<Effect*>& effects);
         void UpdateEffectGridHorizontalScrollBar();
         void SetEffectDuration(const std::string& effectType, const uint32_t durationMS);
 

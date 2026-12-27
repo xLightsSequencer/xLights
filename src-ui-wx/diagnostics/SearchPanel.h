@@ -28,6 +28,7 @@ class MainSequencer;
 class SequenceElements;
 class Effect;
 class Element;
+class WXDLLIMPEXP_FWD_BASE wxRegEx;
 
 class SearchPanel: public wxPanel
 {
@@ -80,10 +81,11 @@ class SearchPanel: public wxPanel
 
 		std::vector<wxString> GetModelList() const;
         void PopulateModelsList();
+        void ClearResults();
         void FindSettings();
         void SelectEffects();
 
-		bool ContainsSetting(Effect* eff, std::string const& search, bool regex, std::string& value) const;
+		bool ContainsSetting(Effect* eff, std::string const& searchLower, wxRegEx const& regex, std::string& value) const;
 
 		//(*Handlers(SearchPanel)
 		void OnButton_Search_FindClick(wxCommandEvent& event);

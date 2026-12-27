@@ -408,6 +408,7 @@ FSEQFile::FSEQFile(const std::string& fn) :
         m_memoryBuffer.reserve(1024 * 1024);
     } else {
         m_seqFile = fopen((const char*)fn.c_str(), "wb");
+        m_writeFailed = m_seqFile == nullptr;
     }
 }
 
@@ -514,7 +515,11 @@ uint64_t FSEQFile::tell() {
 
 uint64_t FSEQFile::write(const void* ptr, uint64_t size) {
     if (m_seqFile) {
-        return fwrite(ptr, 1, size, m_seqFile);
+        const uint64_t written = fwrite(ptr, 1, size, m_seqFile);
+        if (written != size && !m_writeFailed.exchange(true)) {
+            LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
+        }
+        return written;
     }
     if ((m_memoryBufferPos + size) > m_memoryBuffer.size()) {
         m_memoryBuffer.resize(m_memoryBufferPos + size);
@@ -653,7 +658,18 @@ void FSEQFile::parseVariableHeaders(const std::vector<uint8_t>& header, int read
     }
 }
 void FSEQFile::finalize() {
-    fflush(m_seqFile);
+    if (m_seqFile && (fflush(m_seqFile) != 0 || ferror(m_seqFile)) && !m_writeFailed.exchange(true)) {
+        LogErr(VB_SEQUENCE, "Error writing %s, the drive may be full\n", m_filename.c_str());
+    }
+}
+bool FSEQFile::close() {
+    if (m_seqFile) {
+        if (fclose(m_seqFile) != 0 && !m_writeFailed.exchange(true)) {
+            LogErr(VB_SEQUENCE, "Error closing %s, the drive may be full\n", m_filename.c_str());
+        }
+        m_seqFile = nullptr;
+    }
+    return !m_writeFailed;
 }
 
 static const int V1FSEQ_HEADER_SIZE = 28;
@@ -866,6 +882,7 @@ FrameData* V1FSEQFile::getFrame(uint32_t frame) {
     }
     if (seek(offset, SEEK_SET)) {
         LogErr(VB_SEQUENCE, "Failed to seek to proper offset for channel data for frame %d! %" PRIu64 "\n", frame, offset);
+        noteReadFailed();
         return data;
     }
     uint32_t sz = 0;
@@ -880,6 +897,7 @@ FrameData* V1FSEQFile::getFrame(uint32_t frame) {
             if ((int)bread != toRead) {
                 LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %d but read %d\n",
                        frame, toRead, (int)bread);
+                noteReadFailed();
             }
             sz += toRead;
         }
@@ -939,6 +957,9 @@ public:
     void preload(uint64_t pos, uint64_t size) {
         m_file->preload(pos, size);
     }
+    void noteWriteFailed() {
+        m_file->m_writeFailed = true;
+    }
 
     virtual void prepareRead(uint32_t frame) {}
 
@@ -991,6 +1012,7 @@ public:
         offset += m_seqChanDataOffset;
         if (seek(offset, SEEK_SET)) {
             LogErr(VB_SEQUENCE, "Failed to seek to proper offset for channel data! %" PRIu64 "\n", offset);
+            m_file->noteReadFailed();
             return data;
         }
         if (m_file->m_sparseRanges.empty()) {
@@ -1005,6 +1027,7 @@ public:
                     size_t bread = read(&data->m_data[sz], toRead);
                     if ((int)bread != toRead) {
                         LogErr(VB_SEQUENCE, "Failed to read channel data!   Needed to read %d but read %d\n", toRead, (int)bread);
+                        m_file->noteReadFailed();
                     }
                     sz += toRead;
                 }
@@ -1013,6 +1036,7 @@ public:
             size_t bread = read(data->m_data, m_file->m_dataBlockSize);
             if (bread != m_file->m_dataBlockSize) {
                 LogErr(VB_SEQUENCE, "Failed to read channel data!   Needed to read %d but read %d\n", m_file->m_dataBlockSize, (int)bread);
+                m_file->noteReadFailed();
             }
         }
         return data;
@@ -1321,6 +1345,7 @@ public:
             }
             if (out.pos < outSize) {
                 // Leave no stale bytes from whatever block used this slot last.
+                m_file->noteReadFailed();
                 memset(&s.out[out.pos], 0, outSize - out.pos);
             }
 
@@ -1374,6 +1399,7 @@ public:
         uint64_t bread = read(s.comp.data(), len);
         if (bread != len) {
             LogErr(VB_SEQUENCE, "Failed to read block %d!  Needed %" PRIu64 " but read %" PRIu64 "\n", (int)block, len, bread);
+            m_file->noteReadFailed();
             s.comp.resize(bread);
         }
 
@@ -1450,11 +1476,13 @@ public:
         }
         if (b == nullptr) {
             LogErr(VB_SEQUENCE, "Failed to get block %d for frame %d\n", (int)block, (int)frame);
+            m_file->noteReadFailed();
             return data;
         }
         uint64_t fidx = (uint64_t)(frame - b->startFrame) * m_file->getChannelCount();
         if ((fidx + m_file->getChannelCount()) > b->outSize) {
             LogErr(VB_SEQUENCE, "Frame %d falls outside block %d\n", (int)frame, (int)block);
+            m_file->noteReadFailed();
             return data;
         }
         const uint8_t* fdata = b->out.data();
@@ -1509,6 +1537,7 @@ public:
                 int bread = read((void*)m_inBuffer.src, len);
                 if ((uint64_t)bread != len) {
                     LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %" PRIu64 " but read %d\n", frame, len, (int)bread);
+                    m_file->noteReadFailed();
                 }
                 m_inBuffer.size = (bread > 0 && (uint64_t)bread < len) ? (uint64_t)bread : (bread > 0 ? len : 0);
             }
@@ -1547,6 +1576,7 @@ public:
         if (m_outBuffer.dst == nullptr || frame < blockStart || frameEnd > m_outBufferCapacity) {
             LogErr(VB_SEQUENCE, "Frame %d is not within block %d (frames %d to %d).  Aborting frame load.\n",
                    (int)frame, (int)m_curBlock, (int)blockStart, (int)(blockStart + m_framesPerBlock));
+            m_file->noteReadFailed();
             return data;
         }
         uint32_t frameInBlock = frame - blockStart;
@@ -1561,6 +1591,9 @@ public:
             // than we'd have available in a latency critical step.
             m_outBuffer.size = frameEnd;
             size_t zr = ZSTD_decompressStream(m_dctx, &m_outBuffer, &m_inBuffer);
+            if (ZSTD_isError(zr) || (m_outBuffer.pos < frameEnd && m_inBuffer.pos >= m_inBuffer.size)) {
+                m_file->noteReadFailed();
+            }
             if (ZSTD_isError(zr)) {
                 // The stream is unusable after an error (zstd.h), so don't feed
                 // it again: blank the rest of the block and treat every frame in
@@ -1605,6 +1638,7 @@ public:
             size_t zr = ZSTD_compressStream2(m_cctx, &output, &input, ZSTD_e_continue);
             if (ZSTD_isError(zr)) {
                 LogErr(VB_SEQUENCE, "zstd could not compress sequence block %d: %s\n", (int)m_curBlock, ZSTD_getErrorName(zr));
+                noteWriteFailed();
                 return;
             }
         }
@@ -1620,6 +1654,7 @@ public:
         while ((zr = ZSTD_compressStream2(m_cctx, &m_outBuffer, &input, ZSTD_e_end)) > 0) {
             if (ZSTD_isError(zr)) {
                 LogErr(VB_SEQUENCE, "zstd could not finish sequence block %d: %s\n", (int)m_curBlock, ZSTD_getErrorName(zr));
+                noteWriteFailed();
                 break;
             }
             write(m_outBuffer.dst, m_outBuffer.pos);
@@ -1701,6 +1736,7 @@ public:
         m_rawPool.put(std::move(b->raw));
         if (ZSTD_isError(r)) {
             LogErr(VB_SEQUENCE, "ZSTD block compression failed: %s\n", ZSTD_getErrorName(r));
+            noteWriteFailed();
             b->comp.len = 0;
         } else {
             b->comp.len = r;
@@ -2076,6 +2112,7 @@ public:
                 uint64_t bread = read((void*)m_inBuffer, len);
                 if (bread != len) {
                     LogErr(VB_SEQUENCE, "Failed to read channel data for frame %d!   Needed to read %" PRIu64 " but read %" PRIu64 "\n", frame, len, bread);
+                    m_file->noteReadFailed();
                     len = bread;
                 }
             }
@@ -2104,9 +2141,12 @@ public:
             m_stream->avail_out = m_outBufferSize;
 
             if (m_outBuffer != nullptr) {
-                inflate(m_stream, Z_SYNC_FLUSH);
+                if (inflate(m_stream, Z_SYNC_FLUSH) == Z_DATA_ERROR) {
+                    m_file->noteReadFailed();
+                }
                 // corrupt data leaves the rest of the block unwritten; blank it, as the zstd path does
                 if (m_stream->total_out < m_outBufferSize) {
+                    m_file->noteReadFailed();
                     memset(m_outBuffer + m_stream->total_out, 0, m_outBufferSize - m_stream->total_out);
                 }
             }
@@ -2126,6 +2166,7 @@ public:
         if (m_outBuffer == nullptr || frame < blockStart || frameEnd > m_outBufferSize) {
             LogErr(VB_SEQUENCE, "Frame %d is not within block %d (starts at frame %d).  Aborting frame load.\n",
                    (int)frame, (int)m_curBlock, (int)blockStart);
+            m_file->noteReadFailed();
             return data;
         }
         uint64_t fidx = (uint64_t)(frame - blockStart) * m_file->getChannelCount();
@@ -2160,6 +2201,7 @@ public:
             int zr = deflate(m_stream, Z_NO_FLUSH);
             if (zr != Z_OK) {
                 LogErr(VB_SEQUENCE, "zlib could not compress sequence block %d: %d\n", (int)m_curBlock, zr);
+                noteWriteFailed();
                 break;
             }
         }
@@ -2212,6 +2254,7 @@ public:
             while ((zr = deflate(m_stream, Z_FINISH)) != Z_STREAM_END) {
                 if (zr != Z_OK) {
                     LogErr(VB_SEQUENCE, "zlib could not finish sequence block %d: %d\n", (int)m_curBlock, zr);
+                    noteWriteFailed();
                     break;
                 }
                 uint64_t sz = V2FSEQ_OUT_BUFFER_SIZE;
@@ -2236,6 +2279,7 @@ public:
             while ((zr = deflate(m_stream, Z_FINISH)) != Z_STREAM_END) {
                 if (zr != Z_OK) {
                     LogErr(VB_SEQUENCE, "zlib could not finish sequence block %d: %d\n", (int)m_curBlock, zr);
+                    noteWriteFailed();
                     break;
                 }
                 uint64_t sz = V2FSEQ_OUT_BUFFER_SIZE;
@@ -2869,6 +2913,13 @@ void V2FSEQFile::finalize() {
         }
     }
     FSEQFile::finalize();
+}
+
+bool V2FSEQFile::close() {
+    // After a failure its writer thread can still be writing to the file.
+    delete m_handler;
+    m_handler = nullptr;
+    return FSEQFile::close();
 }
 
 uint32_t V2FSEQFile::getMaxChannel() const {
