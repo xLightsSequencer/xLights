@@ -31,6 +31,7 @@ const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX5 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX8 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHECKBOX9 = wxNewId();
 const wxWindowID EffectsGridSettingsPanel::ID_CHOICE_PASTE_AS = wxNewId();
+const wxWindowID EffectsGridSettingsPanel::ID_CHOICE_PLAYHEAD_MODE = wxNewId();
 
 BEGIN_EVENT_TABLE(EffectsGridSettingsPanel,wxPanel)
 END_EVENT_TABLE()
@@ -73,6 +74,10 @@ EffectsGridSettingsPanel::EffectsGridSettingsPanel(wxWindow* parent, xLightsFram
 	PasteAsChoice->SetSelection( PasteAsChoice->Append(_("Relative")) );
 	PasteAsChoice->Append(_("Layers"));
 	PasteAsChoice->SetToolTip(_("Relative: paste effects at the selected position. As Layers: paste preserving layer structure from copied effects."));
+	PlayheadModeChoice = new wxChoice(this, ID_CHOICE_PLAYHEAD_MODE, wxDefaultPosition, wxDefaultSize, 0, 0, 0, wxDefaultValidator, _T("ID_CHOICE_PLAYHEAD_MODE"));
+	PlayheadModeChoice->SetSelection( PlayheadModeChoice->Append(_("Click Plays")) );
+	PlayheadModeChoice->Append(_("Click Moves Playhead"));
+	PlayheadModeChoice->SetToolTip(_("Click Plays: clicking the ruler plays from there, clicking the waveform only selects a start time, and Space just stops.\nClick Moves Playhead: clicking the ruler or waveform moves the playhead there and shows that frame, pausing playback. Stopping with Space returns the playhead to where playback started.\nDragging a range on the ruler plays it in both."));
 
     PreferencesLayout layout(this);
     layout.AddHeading(_("Appearance"));
@@ -85,6 +90,7 @@ EffectsGridSettingsPanel::EffectsGridSettingsPanel(wxWindow* parent, xLightsFram
     layout.AddCheckBox(ShowAlternateTimingFormatCheckBox);
     layout.AddHeading(_("Editing"));
     layout.AddRow(_("Double Click Mode"), DoubleClickChoice);
+    layout.AddRow(_("Playhead Mode"), PlayheadModeChoice);
     layout.AddRow(_("Paste As"), PasteAsChoice);
     layout.AddCheckBox(SnapToTimingCheckBox);
     layout.AddHeading(_("Alerts"));
@@ -104,6 +110,7 @@ EffectsGridSettingsPanel::EffectsGridSettingsPanel(wxWindow* parent, xLightsFram
 	Connect(ID_CHECKBOX8, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnShowAlternateTimingFormatCheckBoxClick);
 	Connect(ID_CHECKBOX9, wxEVT_COMMAND_CHECKBOX_CLICKED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnBellOnRenderCompletionClick);
 	Connect(ID_CHOICE_PASTE_AS, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnPasteAsChoiceSelect);
+	Connect(ID_CHOICE_PLAYHEAD_MODE, wxEVT_COMMAND_CHOICE_SELECTED, (wxObjectEventFunction)&EffectsGridSettingsPanel::OnPlayheadModeChoiceSelect);
 }
 
 EffectsGridSettingsPanel::~EffectsGridSettingsPanel()
@@ -123,6 +130,7 @@ bool EffectsGridSettingsPanel::TransferDataToWindow() {
     ShowAlternateTimingFormatCheckBox->SetValue(frame->ShowAlternateTimingFormat());
     BellOnRenderCompletion->SetValue(frame->IsRenderBell());
     PasteAsChoice->SetSelection(frame->IsPasteAsLayers() ? 1 : 0);
+    PlayheadModeChoice->SetSelection(frame->GetPlayheadMode());
     int gs = frame->GridSpacing();
     switch (gs) {
         case 48:
@@ -175,6 +183,7 @@ bool EffectsGridSettingsPanel::TransferDataFromWindow() {
     frame->SetShowAlternateTimingFormat(ShowAlternateTimingFormatCheckBox->IsChecked());
     frame->SetRenderBell(BellOnRenderCompletion->IsChecked());
     frame->SetPasteAsLayers(PasteAsChoice->GetSelection() == 1);
+    frame->SetPlayheadMode(PlayheadModeChoice->GetSelection());
     return true;
 }
 
@@ -201,6 +210,13 @@ void EffectsGridSettingsPanel::OnSnapToTimingCheckBoxClick(wxCommandEvent& event
 }
 
 void EffectsGridSettingsPanel::OnSmallWaveformCheckBoxClick(wxCommandEvent& event)
+{
+    if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
+        TransferDataFromWindow();
+    }
+}
+
+void EffectsGridSettingsPanel::OnPlayheadModeChoiceSelect(wxCommandEvent& event)
 {
     if (wxPreferencesEditor::ShouldApplyChangesImmediately()) {
         TransferDataFromWindow();

@@ -5351,6 +5351,11 @@ void RenderEngine::RenderDirtyModels(SequenceElements& _sequenceElements, Sequen
 }
 
 void RenderEngine::SignalAbort() {
+    // Batches that have finished but are not drained yet keep their result when there is
+    // nothing else to stop. Otherwise a stopped edit can have blanked some of their frames.
+    if (std::all_of(_renderProgressInfo.begin(), _renderProgressInfo.end(), [](const RenderProgressInfo* rpi) { return rpi->completed.load(); })) {
+        return;
+    }
     for (auto rpi : _renderProgressInfo) {
         // Reaches a batch whose setup has not run yet, which owns no jobs to
         // abort. Without this the setup would go on to build and run the render
@@ -5783,11 +5788,11 @@ void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
 }
 
-bool RenderEngine::HandleMemoryWarning() {
+bool RenderEngine::HandleMemoryWarning(bool mayAbort) {
     RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
     gov.NoteSystemPressure();
     ReleaseSetupMemory();
-    if (!gov.OverHardLimit()) {
+    if (!mayAbort || !gov.OverHardLimit()) {
         for (auto rpi : _renderProgressInfo) {
             for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
                 if (rpi->jobs[row]) {
@@ -5837,7 +5842,7 @@ void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
     RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
 }
 
-void RenderEngine::ClearMemoryWarningForTests() {
+void RenderEngine::EndMemoryWarning() {
     RenderMemoryGovernor::Get().ClearSystemPressure();
 }
 

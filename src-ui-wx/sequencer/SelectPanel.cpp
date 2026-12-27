@@ -275,6 +275,7 @@ void SelectPanel::populateEffectsList()
 
     if (modelsSelected.size() != 0) {
         auto const[starttime, endtime] = GetStartAndEndTime();
+        std::set<Effect*> listed;
         for (auto value : modelsSelected) {
             auto const& modelname = ListBox_Select_Models->GetString(value);
             Element* el = mSequenceElements->GetElement(modelname);
@@ -290,6 +291,9 @@ void SelectPanel::populateEffectsList()
             for (int i = 0; i < (int)el->GetEffectLayerCount(); ++i) {
                 EffectLayer* elay = el->GetEffectLayer(i);
                 for (Effect* eff : GetMatchingEffects(elay, type, starttime, endtime)) {
+                    if (!listed.insert(eff).second) {
+                        continue;
+                    }
                     auto id = ListCtrl_Select_Effects->InsertItem(ListCtrl_Select_Effects->GetItemCount(), wxString::Format("[%s,%s] %s", FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), tmpname));
                     ListCtrl_Select_Effects->SetItemPtrData(id, (wxUIntPtr)eff);
                 }
@@ -301,9 +305,15 @@ void SelectPanel::populateEffectsList()
                     for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
                         SubModelElement* sme = mel->GetSubModel(x);
                         if (sme != nullptr) {
+                            if (modelsSelected.size() > 1) {
+                                tmpname = sme->GetFullName();
+                            }
                             for (size_t j = 0; j < sme->GetEffectLayerCount(); j++) {
                                 EffectLayer* elay = sme->GetEffectLayer(j);
                                 for (Effect* eff : GetMatchingEffects(elay, type, starttime, endtime)) {
+                                    if (!listed.insert(eff).second) {
+                                        continue;
+                                    }
                                     auto id = ListCtrl_Select_Effects->InsertItem(ListCtrl_Select_Effects->GetItemCount(), wxString::Format("[%s,%s] %s", FORMATTIME(eff->GetStartTimeMS()), FORMATTIME(eff->GetEndTimeMS()), tmpname));
                                     ListCtrl_Select_Effects->SetItemPtrData(id, (wxUIntPtr)eff);
                                 }

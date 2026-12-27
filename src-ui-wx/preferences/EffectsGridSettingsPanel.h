@@ -34,6 +34,7 @@ class EffectsGridSettingsPanel: public wxPanel
 		wxChoice* DoubleClickChoice;
 		wxChoice* GridSpacingChoice;
 		wxChoice* PasteAsChoice;
+		wxChoice* PlayheadModeChoice;
 
         virtual bool TransferDataFromWindow() override;
         virtual bool TransferDataToWindow() override;
@@ -52,6 +53,7 @@ class EffectsGridSettingsPanel: public wxPanel
 		static const wxWindowID ID_CHECKBOX8;
 		static const wxWindowID ID_CHECKBOX9;
 		static const wxWindowID ID_CHOICE_PASTE_AS;
+		static const wxWindowID ID_CHOICE_PLAYHEAD_MODE;
 
 	private:
         xLightsFrame *frame;
@@ -71,6 +73,7 @@ class EffectsGridSettingsPanel: public wxPanel
 		void OnShowAlternateTimingFormatCheckBoxClick(wxCommandEvent& event);
 		void OnBellOnRenderCompletionClick(wxCommandEvent& event);
 		void OnPasteAsChoiceSelect(wxCommandEvent& event);
+		void OnPlayheadModeChoiceSelect(wxCommandEvent& event);
 
 		DECLARE_EVENT_TABLE()
 };
