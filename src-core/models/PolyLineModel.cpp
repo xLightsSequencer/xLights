@@ -498,7 +498,7 @@ void PolyLineModel::InitModel()
         stringStartNodes.resize(_strings);
         for (int i = 0; i < _strings; i++) {
             int startNode1based;
-            if (_hasIndivNodes) {
+            if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
                 startNode1based = _indivStartNodes[i];
             } else {
                 startNode1based = ComputeStringStartNode(i);
@@ -935,7 +935,7 @@ int PolyLineModel::NodesPerString(int string) const
         int startNode = _indivStartNodes[string];
         int endNode;
 
-        if (string == _strings - 1) {
+        if (string + 1 >= std::min(_strings, (int)_indivStartNodes.size())) {
             // Last string - goes to end of model
             // Calculate total nodes including drops
             int totalNodes = 0;

@@ -98,6 +98,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
                                  channels changed, and 16-bit servos shared channels until they were renumbered by hand
     -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (dkulp)                 iPad - Changing the number of strings or nodes of a model could leave it with extra nodes or
+                                 wrong channels, and the models after it kept their old start channels
+    -bug (dkulp)                 iPad - Poly Line - more strings could give the new ones wrong channels or crash
     -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
                                  new sizes of the controllers
     -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a

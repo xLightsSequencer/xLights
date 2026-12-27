@@ -332,6 +332,88 @@ TEST_CASE("Nodes made outside the recalculation are replaced by it", "[models][r
     CHECK(Dump(m) == before);
 }
 
+TEST_CASE("Reinitialize makes the nodes a recalculation makes", "[models][recalc]") {
+    ShowFixture f;
+    auto* matrix = dynamic_cast<MatrixModel*>(f.Add(kMatrix));
+    REQUIRE(matrix != nullptr);
+    auto* sm = new SubModel(matrix, "s", false, true, "Default");
+    matrix->AddSubmodel(sm);
+    sm->AddDefaultBuffer("1-8");
+    f.Settle();
+    REQUIRE(matrix->GetNodeCount() == 32);
+
+    for (int strings : { 6, 3 }) {
+        INFO(strings);
+        matrix->SetNumMatrixStrings(strings);
+        matrix->Reinitialize();
+        CHECK(matrix->GetNodeCount() == (uint32_t)strings * 8);
+        CHECK(matrix->GetChanCount() == (uint32_t)strings * 24);
+        const std::string dump = Dump(matrix);
+        matrix->IncrementChangeCount();
+        f.mm.RecalcStartChannels();
+        CHECK(Dump(matrix) == dump);
+    }
+}
+
+TEST_CASE("Reinitialize leaves the nodes of groups and submodels", "[models][recalc][group]") {
+    ShowFixture f;
+    Model* tree = f.Add(kTree);
+    ModelGroup* g = f.Group("G", "T");
+    REQUIRE(g != nullptr);
+    f.Settle();
+    const auto groupNodes = g->GetNodeCount();
+    REQUIRE(groupNodes > 0);
+    g->Reinitialize();
+    CHECK(g->GetNodeCount() == groupNodes);
+
+    Model* v = tree->GetSubModel("v");
+    const auto nodes = NodesOf(v);
+    REQUIRE_FALSE(nodes.empty());
+    v->Reinitialize();
+    CHECK(NodesOf(v) == nodes);
+}
+
+TEST_CASE("A light count that a poly line corrects is corrected each time it is set", "[models][recalc]") {
+    ShowFixture f;
+    auto* poly = dynamic_cast<PolyLineModel*>(f.Add(kPoly));
+    REQUIRE(poly != nullptr);
+    poly->SetDropPattern("2");
+    f.Settle();
+
+    for (int i = 0; i < 6; ++i) {
+        INFO(i);
+        poly->SetTotalLightCount(41);
+        f.mm.RecalcStartChannels();
+        CHECK(poly->GetTotalLightCount() == 42);
+        CHECK(poly->GetNodeCount() == 42);
+    }
+}
+
+TEST_CASE("A poly line with fewer start nodes than strings spreads the other strings evenly", "[models][recalc]") {
+    ShowFixture f;
+    auto* poly = dynamic_cast<PolyLineModel*>(f.Add(kPoly));
+    REQUIRE(poly != nullptr);
+    poly->SetTotalLightCount(40);
+    poly->SetNumStrings(2);
+    poly->SetHasIndivStartNodes(true);
+    poly->SetIndivStartNodesCount(2);
+    poly->SetIndivStartNode(0, 1);
+    poly->SetIndivStartNode(1, 11);
+    poly->Reinitialize();
+
+    poly->SetNumStrings(4);
+    poly->Reinitialize();
+    REQUIRE(poly->GetNodeCount() == 40);
+    CHECK(poly->GetIndivStartNodesCount() == 2);
+    // 40 nodes in 4 strings: the missing ones start at nodes 21 and 31
+    CHECK(poly->GetNode(0)->ActChan == 0);
+    CHECK(poly->GetNode(10)->ActChan == 30);
+    CHECK(poly->GetNode(20)->ActChan == (uint32_t)poly->GetStringStartChan(2));
+    CHECK(poly->GetNode(30)->ActChan == (uint32_t)poly->GetStringStartChan(3));
+    CHECK(poly->NodesPerString(0) == 10);
+    CHECK(poly->NodesPerString(1) == 30);
+}
+
 TEST_CASE("Groups containing a model are listed in order, once, through nesting, loops and submodels", "[models][recalc][group]") {
     ShowFixture f;
     Model* tree = f.Add(kTree);
