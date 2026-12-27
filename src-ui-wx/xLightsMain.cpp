@@ -53,6 +53,9 @@
 #include <chrono>
 #include <thread>
 #include <string>
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#endif
 
 #include "app-shell/AboutDialog.h"
 #include "sequencer/BatchRenderDialog.h"
@@ -2447,6 +2450,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     // wait on overlapping models (plans/render-scheduler.md), so the pool only
     // needs cpu + gpu + slack threads (see RenderEngine::RecommendedPoolSize).
     jobPool.Start(RenderEngine::RecommendedPoolSize());
+#ifdef __APPLE__
+    StartMemoryPressureMonitor();
+#endif
 
     // -cs opens each sequence itself once startup is done.
     if (!xLightsApp::sequenceFiles.IsEmpty() && !_checkSequenceMode) {
@@ -2563,6 +2569,9 @@ xLightsFrame::~xLightsFrame()
     // make sure we abort any render that is going on or we could crash as things get destroyed
     // however, only wait 2000ms to avoid complete hang on shutdown if a
     // render thread is completely stuck
+#ifdef __APPLE__
+    StopMemoryPressureMonitor();
+#endif
     AbortRender(2000);
 
     _collab.reset();
@@ -8998,6 +9007,55 @@ void xLightsFrame::OnMenuItemUserDictSelected(wxCommandEvent& event)
     dlg.ShowModal();
     SetCursor(wxCURSOR_ARROW);
 }
+
+#ifdef __APPLE__
+void xLightsFrame::StartMemoryPressureMonitor()
+{
+    if (_memoryPressureSource != nullptr) {
+        return;
+    }
+    // On the main queue, so a cancel on the main thread is the last of it.
+    dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+                                                      DISPATCH_MEMORYPRESSURE_NORMAL | DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+                                                      dispatch_get_main_queue());
+    if (source == nullptr) {
+        spdlog::warn("Could not watch for low memory.");
+        return;
+    }
+    _memoryPressureSource = source;
+    dispatch_set_context(source, this);
+    dispatch_source_set_event_handler_f(source, [](void* context) {
+        auto* frame = static_cast<xLightsFrame*>(context);
+        frame->OnMemoryPressure(dispatch_source_get_data(static_cast<dispatch_source_t>(frame->_memoryPressureSource)));
+    });
+    dispatch_resume(source);
+}
+
+void xLightsFrame::StopMemoryPressureMonitor()
+{
+    if (_memoryPressureSource != nullptr) {
+        auto source = static_cast<dispatch_source_t>(_memoryPressureSource);
+        _memoryPressureSource = nullptr;
+        dispatch_source_cancel(source);
+        dispatch_release(source);
+    }
+}
+
+void xLightsFrame::OnMemoryPressure(unsigned long level)
+{
+    if ((level & (DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL)) == 0) {
+        spdlog::info("Memory is no longer low.");
+        RenderEngine::EndMemoryWarning();
+        return;
+    }
+    spdlog::warn("macOS is low on memory ({}); xLights uses {} MB. Renders use less for a while.",
+                 (level & DISPATCH_MEMORYPRESSURE_CRITICAL) ? "critical" : "warning", GetProcessMemoryUsageMB());
+    // Not the render cache, as the iPad does: what no effect is using is mostly mapped
+    // from its files, which macOS can drop itself, and it is only read when a sequence opens.
+    _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
+    HandleRenderMemoryWarning(false); // macOS swaps, so a big render still finishes
+}
+#endif
 
 void xLightsFrame::OnMenuItem_PurgeRenderCacheSelected(wxCommandEvent& event)
 {

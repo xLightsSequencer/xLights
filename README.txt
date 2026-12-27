@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
+                                 again, which helps Macs with 8 GB
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
                                  have clear titles and wording, fit small screens and follow the display scaling
     -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence

@@ -5783,11 +5783,11 @@ void RenderEngine::RequeueJob(Job* job) {
     _jobPool.PushJob(job);
 }
 
-bool RenderEngine::HandleMemoryWarning() {
+bool RenderEngine::HandleMemoryWarning(bool mayAbort) {
     RenderMemoryGovernor& gov = RenderMemoryGovernor::Get();
     gov.NoteSystemPressure();
     ReleaseSetupMemory();
-    if (!gov.OverHardLimit()) {
+    if (!mayAbort || !gov.OverHardLimit()) {
         for (auto rpi : _renderProgressInfo) {
             for (size_t row = 0; row < (size_t)rpi->numRows; ++row) {
                 if (rpi->jobs[row]) {
@@ -5837,7 +5837,7 @@ void RenderEngine::SetMemoryLimitOverrideMB(long mb) {
     RenderMemoryGovernor::Get().SetLimitOverrideMB(mb);
 }
 
-void RenderEngine::ClearMemoryWarningForTests() {
+void RenderEngine::EndMemoryWarning() {
     RenderMemoryGovernor::Get().ClearSystemPressure();
 }
 

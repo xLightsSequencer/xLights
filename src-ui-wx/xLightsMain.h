@@ -1362,6 +1362,13 @@ public:
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
     // Why the last SaveSequence left the fseq as it was, or what the one it wrote lacks; otherwise empty.
     std::string _fseqProblem;
+#ifdef __APPLE__
+    // A render gives memory back when macOS runs short of it.
+    void StartMemoryPressureMonitor();
+    void StopMemoryPressureMonitor();
+    void OnMemoryPressure(unsigned long level);
+    void* _memoryPressureSource = nullptr; // a dispatch_source_t
+#endif
     int _savesRendering = 0; // Render on Save renders that have yet to finish and write the fseq
     bool IsCanvasMode() const;
     // Whether the batch whose callback is running was stopped, rather than leaving rows out.

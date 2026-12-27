@@ -59,8 +59,9 @@ public:
     // the variable or the RAM-based limit. The variable is read once per
     // process, so a test that sets it after an earlier render has no effect.
     static void SetMemoryLimitOverrideMB(long mb);
-    // Test hook: a memory warning wears off now instead of after a minute.
-    static void ClearMemoryWarningForTests();
+    // The system has enough memory again: a memory warning wears off now instead
+    // of after a minute.
+    static void EndMemoryWarning();
     // Bytes render setup keeps between renders for its per-channel row lists, at least.
     uint64_t ChannelMapBytes() const { return _channelMapBytes.load(std::memory_order_relaxed); }
     // Frees those lists, now or when the running setup finishes. The next edit
@@ -111,9 +112,11 @@ public:
     void SignalAbort();
     // The system warned that memory is low. Rows give back spare memory and
     // render one frame at a time for a while; the render is only aborted, and
-    // true returned, when this process is over its own limit. Walks the render
-    // jobs, so hosts go through xLightsShowContext::HandleRenderMemoryWarning.
-    bool HandleMemoryWarning();
+    // true returned, when this process is over its own limit and mayAbort is set.
+    // A host the system ends for using too much memory sets it; where it swaps
+    // instead, a render that needs that much could then never finish. Walks the
+    // render jobs, so hosts go through xLightsShowContext::HandleRenderMemoryWarning.
+    bool HandleMemoryWarning(bool mayAbort = true);
     // How many of `want` frames a row may render at once, for tests.
     static int AllowedFrameConcurrency(int want, uint64_t bytesPerFrame);
     bool IsRenderDone() const { return _renderProgressInfo.empty(); }

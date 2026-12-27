@@ -104,7 +104,7 @@ struct MemoryLimitOverride {
     explicit MemoryLimitOverride(long mb) { RenderEngine::SetMemoryLimitOverrideMB(mb); }
     ~MemoryLimitOverride() {
         RenderEngine::SetMemoryLimitOverrideMB(-1);
-        RenderEngine::ClearMemoryWarningForTests();
+        RenderEngine::EndMemoryWarning();
     }
     MemoryLimitOverride(const MemoryLimitOverride&) = delete;
     MemoryLimitOverride& operator=(const MemoryLimitOverride&) = delete;
@@ -2880,6 +2880,45 @@ TEST_CASE("A memory warning only stops a render that is over its own limit", "[r
     }
 }
 
+TEST_CASE("A host that can swap keeps its render when it is over the limit", "[render2][engine][memorywarning]") {
+    ShowSpec s;
+    s.models = SingleLine("M", 1, 2);
+    s.effects.push_back(Eff("M", 0, "On", 0, 100, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    auto& data = show.ctx->_seqData;
+    auto* eng = show.ctx->_renderEngine.get();
+    REQUIRE(eng != nullptr);
+    auto* m = dynamic_cast<ModelElement*>(show.ctx->_sequenceElements.GetElement("M"));
+    REQUIRE(m != nullptr);
+    MemoryLimitOverride memoryLimit(1); // always exceeded
+    const bool mayAbort = GENERATE(false, true);
+    INFO("mayAbort " << mayAbort);
+    FillAll(data, 0);
+    std::atomic<bool> aborted{ false };
+    {
+        std::unique_lock<std::recursive_timed_mutex> holdM(m->GetRenderLock());
+        eng->Render(show.ctx->_sequenceElements, data, eng->GetRenderTree().GetModels(), {}, 0, (int)data.NumFrames() - 1, nullptr, true,
+                    [&](bool a) { aborted = a; });
+        int rows = 0;
+        for (int i = 0; i < 2000 && rows == 0; ++i) {
+            show.ctx->ForEachRenderProgress([&](RenderProgressInfo* rpi) { rows = rpi->numRows.load(); });
+            if (rows == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE(rows == 1);
+        CHECK(show.ctx->HandleRenderMemoryWarning(mayAbort) == mayAbort);
+        CHECK(RenderEngine::AllowedFrameConcurrency(8, 1) == 1); // it still slows down
+    }
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(aborted == mayAbort);
+    if (!mayAbort) {
+        show.Capture();
+        CHECK(show.result.rgb(0, 0) == kRed);
+    }
+    RenderEngine::EndMemoryWarning();
+    CHECK(RenderEngine::AllowedFrameConcurrency(8, 1) == 8);
+}
+
 TEST_CASE("A memory warning has rows render one frame at a time", "[render2][engine][memorywarning]") {
     constexpr uint64_t perFrame = 10 * 1024 * 1024;
     ShowSpec s;
@@ -2962,7 +3001,7 @@ TEST_CASE("A running row follows a memory warning and recovers from it", "[rende
     gpu.WaitForFrames(60);
     CHECK(gpu.most == 1);
 
-    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    RenderEngine::EndMemoryWarning(); // the warning wears off
     gpu.WaitForFrames(60);
     gpu.most = 0;
     gpu.WaitForFrames(100);
@@ -3000,7 +3039,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
                 [&](bool a) { aborted = a; });
     gpu.WaitForFrames(20);
     CHECK(gpu.most >= 1);
-    RenderEngine::ClearMemoryWarningForTests(); // the warning wears off
+    RenderEngine::EndMemoryWarning(); // the warning wears off
     gpu.WaitForFrames(40);
     gpu.most = 0;
     gpu.WaitForFrames(60);
@@ -3012,7 +3051,7 @@ TEST_CASE("Frames come out the same when memory warnings come and go", "[render2
     gpu.most = 0;
     gpu.WaitForFrames(20);
     CHECK(gpu.most == 1);
-    RenderEngine::ClearMemoryWarningForTests();
+    RenderEngine::EndMemoryWarning();
     REQUIRE(WaitDone(*show.ctx));
     CHECK_FALSE(aborted);
     show.Capture();
