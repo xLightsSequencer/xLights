@@ -106,6 +106,7 @@ public:
     uint64_t _storageNeeded = 0;
     uint64_t _storageAvailable = 0;
     std::atomic<uint64_t> _version{ 0 };
+    std::atomic<bool> _layoutIsNewer{ false };
 
     void Cleanup();
     // On success `reserve` is left holding the lock that keeps another init() from
@@ -182,6 +183,10 @@ public:
     // anything else that fills in the frames. For what is worked out from many frames.
     [[nodiscard]] uint64_t Version() const { return _version.load(); }
     void MarkChanged();
+    // Whether the layout was edited (by automation) after the last full render started, so
+    // frames of the models it changed can be of the old ones.
+    [[nodiscard]] bool LayoutIsNewer() const { return _layoutIsNewer.load(); }
+    void SetLayoutIsNewer(bool newer) { _layoutIsNewer = newer; }
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

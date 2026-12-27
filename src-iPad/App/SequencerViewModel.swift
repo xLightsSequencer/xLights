@@ -3564,7 +3564,9 @@ class SequencerViewModel {
     // MARK: - #6268 Song Structure Regions
 
     /// Pull the active view's regions + the view list from the bridge.
-    func reloadSongStructure() {
+    /// `ifChanged` leaves the ruler alone when they are the same: each new
+    /// revision builds it again.
+    func reloadSongStructure(ifChanged: Bool = false) {
         let raw = document.songStructureRegions()
         var out: [SongRegion] = []
         out.reserveCapacity(raw.count)
@@ -3576,9 +3578,12 @@ class SequencerViewModel {
             let color = (d["colorARGB"] as? NSNumber)?.uint32Value ?? 0x40808080
             out.append(SongRegion(id: id, startMS: s, endMS: e, name: name, colorARGB: color))
         }
+        let names = document.songStructureViewNames()
+        let active = document.songStructureActiveViewIndex()
+        if ifChanged && out == songRegions && names == songViewNames && active == songActiveViewIndex { return }
         songRegions = out
-        songViewNames = document.songStructureViewNames()
-        songActiveViewIndex = document.songStructureActiveViewIndex()
+        songViewNames = names
+        songActiveViewIndex = active
         songStructureRevision &+= 1
     }
 

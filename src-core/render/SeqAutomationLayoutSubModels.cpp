@@ -33,9 +33,10 @@
 #include "EffectLayer.h"
 #include "Element.h"
 #include "SequenceElements.h"
-#include "collab/CollabLayout.h"
+#include "XmlSerializer/XmlSerializer.h"
 #include "models/Model.h"
 #include "models/ModelManager.h"
+#include "models/ViewObjectManager.h"
 #include "utils/LayoutObjectId.h"
 #include "utils/LayoutRecords.h"
 #include "xLightsShowContext.h"
@@ -170,9 +171,50 @@ SeqAutomationResult FindModel(ISeqAutomationHost& host, pugi::xml_node root, con
     return Ok();
 }
 
-bool ReadLayout(ISeqAutomationHost& host, pugi::xml_document& doc) {
-    Collab::LayoutFiles files;
-    return host.SerializeLayout(files) && doc.load_string(files.rgbEffects.c_str(), pugi::parse_default) && doc.document_element();
+// A model's record alone, without writing out the whole layout.
+SeqAutomationResult ReadModel(ISeqAutomationHost& host, const std::string& name, pugi::xml_document& doc, pugi::xml_node& rec, Model*& model) {
+    if (name.empty()) return BadArgs("'model' is required.");
+    model = host.Show().AllModels.GetModel(name);
+    if (model == nullptr || model->GetName() != name) {
+        if (host.Show().AllObjects.GetViewObject(name) != nullptr) return BadArgs("'" + name + "' is a " + LayoutKindName(LayoutKind::Object) + "; only models have submodels, faces and states.");
+        return NotFound("No model named '" + name + "'.");
+    }
+    if (model->GetDisplayAs() == DisplayAsType::ModelGroup) return BadArgs("'" + name + "' is a group; only models have submodels, faces and states.");
+    doc = XmlSerializer().SerializeModel(model);
+    rec = doc.document_element().child("model");
+    if (!rec) return Error(500, "The model '" + name + "' could not be read.");
+    return Ok();
+}
+
+// The reply of getSubModels, getFaces and getStates: the children `tag` of the
+// model's record under `list`, or with namesOnly just what they are called.
+SeqAutomationResult ReadDefinitions(ISeqAutomationHost& host, const nlohmann::json& args, const char* tag, const char* nameAttr, const char* list,
+                                    nlohmann::json (*toJson)(pugi::xml_node)) {
+    std::string err;
+    const std::string name = StringOr(args, "model", "", err);
+    const bool namesOnly = BoolOr(args, "namesOnly", false, err);
+    const auto only = GetStringList(args, "names", err);
+    if (!err.empty()) return BadArgs(err);
+    pugi::xml_document doc;
+    pugi::xml_node rec;
+    Model* model = nullptr;
+    if (auto r = ReadModel(host, name, doc, rec, model); r.code >= 400) return r;
+    nlohmann::json out = nlohmann::json::array();
+    std::set<std::string> missing;
+    if (only) missing.insert(only->begin(), only->end());
+    const std::set<std::string> want = missing;
+    for (pugi::xml_node n : rec.children(tag)) {
+        const std::string is = n.attribute(nameAttr).as_string();
+        if (only && want.count(is) == 0) continue;
+        missing.erase(is);
+        out.push_back(namesOnly ? nlohmann::json(is) : toJson(n));
+    }
+    nlohmann::json body;
+    body["model"] = name;
+    body["nodeCount"] = model->GetNodeCount();
+    body[namesOnly ? "names" : list] = out;
+    if (!missing.empty()) body["notFound"] = missing;
+    return Ok(body);
 }
 
 pugi::xml_node ChildNamed(pugi::xml_node rec, const char* tag, const char* nameAttr, const std::string& name) {
@@ -291,15 +333,6 @@ std::vector<Element*> RowsOf(const std::vector<Use>& uses) {
     return rows;
 }
 
-// Builds the edited record into a model to prove the app can (nullptr from
-// ScratchModel means it can't).
-SeqAutomationResult CheckBuilds(ISeqAutomationHost& host, pugi::xml_node rec, const std::string& model) {
-    Model* m = ScratchModel(host, rec);
-    if (m == nullptr) return BadArgs("With that change '" + model + "' isn't a valid model. Nothing was changed.");
-    delete m;
-    return Ok();
-}
-
 // ---- submodels ---------------------------------------------------------------
 
 nlohmann::json SubModelToJson(pugi::xml_node s) {
@@ -353,24 +386,10 @@ bool CheckSubBuffer(const std::string& v, std::string& why) {
 }
 
 SeqAutomationResult CmdGetSubModels(ISeqAutomationHost& host, const nlohmann::json& args) {
-    std::string err;
-    const std::string name = StringOr(args, "model", "", err);
-    if (!err.empty()) return BadArgs(err);
-    pugi::xml_document doc;
-    if (!ReadLayout(host, doc)) return Error(503, "This app can't read its layout from automation right now.");
-    pugi::xml_node rec;
-    Model* model = nullptr;
-    if (auto r = FindModel(host, doc.document_element(), name, rec, model); r.code >= 400) return r;
-    nlohmann::json subs = nlohmann::json::array();
-    for (pugi::xml_node s : rec.children("subModel")) subs.push_back(SubModelToJson(s));
-    nlohmann::json body;
-    body["model"] = name;
-    body["nodeCount"] = model->GetNodeCount();
-    body["subModels"] = subs;
-    return Ok(body);
+    return ReadDefinitions(host, args, "subModel", "name", "subModels", &SubModelToJson);
 }
 
-SeqAutomationResult CmdSetSubModel(ISeqAutomationHost& host, const nlohmann::json& args) {
+SeqAutomationResult PrepareSubModel(ISeqAutomationHost& host, const nlohmann::json& args, LayoutItemEdit& out) {
     std::string err;
     const std::string modelName = StringOr(args, "model", "", err);
     const std::string name = StringOr(args, "name", "", err);
@@ -403,7 +422,9 @@ SeqAutomationResult CmdSetSubModel(ISeqAutomationHost& host, const nlohmann::jso
         if (!CheckSubBuffer(subBuffer, why)) return BadArgs(why + ".");
     }
 
-    return RunLayoutEdit(host, LabelOr(args, "Set submodel " + modelName + "/" + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+    out.label = "Set submodel " + modelName + "/" + name;
+    out.checkModel = modelName;
+    out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         pugi::xml_node rec;
         Model* model = nullptr;
         if (auto r = FindModel(host, root, modelName, rec, model); r.code >= 400) return r;
@@ -436,13 +457,17 @@ SeqAutomationResult CmdSetSubModel(ISeqAutomationHost& host, const nlohmann::jso
         } else {
             LayoutRecords::SetAttribute(s, "subBuffer", subBuffer);
         }
-        if (auto r = CheckBuilds(host, rec, modelName); r.code >= 400) return r;
         nlohmann::json body;
         body["model"] = modelName;
         body["name"] = name;
         body["created"] = created;
         return Ok(body);
-    });
+    };
+    return Ok();
+}
+
+SeqAutomationResult CmdSetSubModel(ISeqAutomationHost& host, const nlohmann::json& args) {
+    return RunLayoutItems(host, args, "subModels", "Set submodels", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareSubModel(host, item, out); });
 }
 
 SeqAutomationResult CmdRenameSubModel(ISeqAutomationHost& host, const nlohmann::json& args) {
@@ -652,24 +677,10 @@ bool ExtraAllowed(const std::string& k, bool states, std::string& why) {
 }
 
 SeqAutomationResult CmdGetFaces(ISeqAutomationHost& host, const nlohmann::json& args) {
-    std::string err;
-    const std::string name = StringOr(args, "model", "", err);
-    if (!err.empty()) return BadArgs(err);
-    pugi::xml_document doc;
-    if (!ReadLayout(host, doc)) return Error(503, "This app can't read its layout from automation right now.");
-    pugi::xml_node rec;
-    Model* model = nullptr;
-    if (auto r = FindModel(host, doc.document_element(), name, rec, model); r.code >= 400) return r;
-    nlohmann::json faces = nlohmann::json::array();
-    for (pugi::xml_node f : rec.children("faceInfo")) faces.push_back(FaceToJson(f));
-    nlohmann::json body;
-    body["model"] = name;
-    body["nodeCount"] = model->GetNodeCount();
-    body["faces"] = faces;
-    return Ok(body);
+    return ReadDefinitions(host, args, "faceInfo", "Name", "faces", &FaceToJson);
 }
 
-SeqAutomationResult CmdSetFace(ISeqAutomationHost& host, const nlohmann::json& args) {
+SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& args, LayoutItemEdit& out) {
     std::string err;
     const std::string modelName = StringOr(args, "model", "", err);
     const std::string name = StringOr(args, "name", "", err);
@@ -719,7 +730,9 @@ SeqAutomationResult CmdSetFace(ISeqAutomationHost& host, const nlohmann::json& a
         if (!ScalarToString(v)) return BadArgs("'extra." + k + "' must be a string, number or boolean.");
     }
 
-    return RunLayoutEdit(host, LabelOr(args, "Set face " + modelName + "/" + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+    out.label = "Set face " + modelName + "/" + name;
+    out.checkModel = modelName;
+    out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         pugi::xml_node rec;
         Model* model = nullptr;
         if (auto r = FindModel(host, root, modelName, rec, model); r.code >= 400) return r;
@@ -759,13 +772,17 @@ SeqAutomationResult CmdSetFace(ISeqAutomationHost& host, const nlohmann::json& a
         }
         if (type == "Matrix") LayoutRecords::SetAttribute(f, "ImagePlacement", placement.empty() ? std::string("Centered") : placement);
         for (auto& [k, v] : extra.items()) LayoutRecords::SetAttribute(f, k.c_str(), *ScalarToString(v));
-        if (auto r = CheckBuilds(host, rec, modelName); r.code >= 400) return r;
         nlohmann::json body;
         body["model"] = modelName;
         body["name"] = name;
         body["created"] = created;
         return Ok(body);
-    });
+    };
+    return Ok();
+}
+
+SeqAutomationResult CmdSetFace(ISeqAutomationHost& host, const nlohmann::json& args) {
+    return RunLayoutItems(host, args, "faces", "Set faces", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareFace(host, item, out); });
 }
 
 // ---- states ------------------------------------------------------------------
@@ -827,24 +844,10 @@ nlohmann::json StateToJson(pugi::xml_node s) {
 }
 
 SeqAutomationResult CmdGetStates(ISeqAutomationHost& host, const nlohmann::json& args) {
-    std::string err;
-    const std::string name = StringOr(args, "model", "", err);
-    if (!err.empty()) return BadArgs(err);
-    pugi::xml_document doc;
-    if (!ReadLayout(host, doc)) return Error(503, "This app can't read its layout from automation right now.");
-    pugi::xml_node rec;
-    Model* model = nullptr;
-    if (auto r = FindModel(host, doc.document_element(), name, rec, model); r.code >= 400) return r;
-    nlohmann::json states = nlohmann::json::array();
-    for (pugi::xml_node s : rec.children("stateInfo")) states.push_back(StateToJson(s));
-    nlohmann::json body;
-    body["model"] = name;
-    body["nodeCount"] = model->GetNodeCount();
-    body["states"] = states;
-    return Ok(body);
+    return ReadDefinitions(host, args, "stateInfo", "Name", "states", &StateToJson);
 }
 
-SeqAutomationResult CmdSetState(ISeqAutomationHost& host, const nlohmann::json& args) {
+SeqAutomationResult PrepareState(ISeqAutomationHost& host, const nlohmann::json& args, LayoutItemEdit& out) {
     std::string err;
     const std::string modelName = StringOr(args, "model", "", err);
     const std::string name = StringOr(args, "name", "", err);
@@ -907,7 +910,9 @@ SeqAutomationResult CmdSetState(ISeqAutomationHost& host, const nlohmann::json& 
         used.insert(next);
     }
 
-    return RunLayoutEdit(host, LabelOr(args, "Set state " + modelName + "/" + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+    out.label = "Set state " + modelName + "/" + name;
+    out.checkModel = modelName;
+    out.edit = [=, &host](pugi::xml_node root) mutable -> SeqAutomationResult {
         pugi::xml_node rec;
         Model* model = nullptr;
         if (auto r = FindModel(host, root, modelName, rec, model); r.code >= 400) return r;
@@ -942,13 +947,17 @@ SeqAutomationResult CmdSetState(ISeqAutomationHost& host, const nlohmann::json& 
             if (!row.color.empty()) LayoutRecords::SetAttribute(s, (k + "-Color").c_str(), row.color);
         }
         for (auto& [k, v] : extra.items()) LayoutRecords::SetAttribute(s, k.c_str(), *ScalarToString(v));
-        if (auto r = CheckBuilds(host, rec, modelName); r.code >= 400) return r;
         nlohmann::json body;
         body["model"] = modelName;
         body["name"] = name;
         body["created"] = created;
         return Ok(body);
-    });
+    };
+    return Ok();
+}
+
+SeqAutomationResult CmdSetState(ISeqAutomationHost& host, const nlohmann::json& args) {
+    return RunLayoutItems(host, args, "definitions", "Set states", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareState(host, item, out); });
 }
 
 // ---- deleting and renaming faces and states ------------------------------------
@@ -1044,6 +1053,12 @@ SeqAutomationResult CmdRenameFace(ISeqAutomationHost& host, const nlohmann::json
 SeqAutomationResult CmdDeleteState(ISeqAutomationHost& host, const nlohmann::json& args) { return DeleteDefinition(host, args, kState); }
 SeqAutomationResult CmdRenameState(ISeqAutomationHost& host, const nlohmann::json& args) { return RenameDefinition(host, args, kState); }
 
+const char* const kGetDefinitionsSchema = R"({"type":"object","properties":{
+                        "model":{"type":"string"},
+                        "names":{"description":"Only these (a name or an array of names); any the model doesn't have come back in 'notFound'.","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
+                        "namesOnly":{"type":"boolean","description":"Reply with 'names', an array of the names, instead of the whole definitions."}},
+                        "required":["model"]})";
+
 void AddLayoutCommand(std::vector<SeqAutomationCommand>& out, const char* name, const char* description, const char* schema, SeqAutomationHandler handler) {
     SeqAutomationCommand c{ name, description, nlohmann::json::parse(schema), handler, true, false, false };
     c.layout = true;
@@ -1056,14 +1071,15 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getSubModels",
                     "List a model's submodels in the shape setSubModel takes: name, type (\"ranges\" or \"subbuffer\"), layout, "
                     "bufferStyle, and strands (one node list per row, nodes numbered from 1) or subBuffer. Also gives the "
-                    "model's nodeCount and each submodel's aliases.",
-                    nlohmann::json::parse(R"({"type":"object","properties":{"model":{"type":"string"}},"required":["model"]})"),
+                    "model's nodeCount and each submodel's aliases. names narrows the list; namesOnly gives just the names.",
+                    nlohmann::json::parse(kGetDefinitionsSchema),
                     &CmdGetSubModels, false, false, false });
     AddLayoutCommand(out, "setSubModel",
                      "Create or replace one submodel of a model, as one layout undo step. A \"ranges\" submodel lists its nodes "
                      "row by row in 'strands' (\"1-10,15\", ranges may run backwards, empty entries leave gaps); a \"subbuffer\" "
                      "submodel is a rectangle of the model's buffer, 'subBuffer' = \"x1xy1xx2xy2\" in percent. Nodes outside "
-                     "the model are refused. Replacing keeps the submodel's aliases and its place. Needs an edit session asked "
+                     "the model are refused. Replacing keeps the submodel's aliases and its place. 'subModels' sets several at once. "
+                     "Needs an edit session asked "
                      "for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
@@ -1073,7 +1089,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "bufferStyle":{"type":"string","enum":["Default","Keep XY","Stacked Strands"]},
                         "strands":{"type":"array","items":{"type":"string"},"description":"Node lists, one per row (ranges)."},
                         "subBuffer":{"type":"string","description":"\"x1xy1xx2xy2\", e.g. \"0x0x50x100\" (subbuffer)."},
-                        "label":{"type":"string"}},"required":["model","name"]})",
+                        "subModels":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "label":{"type":"string"}}})",
                      &CmdSetSubModel);
     AddLayoutCommand(out, "renameSubModel",
                      "Rename a submodel as one layout undo step. Group member lists naming \"Model/Old\" follow, and so does the "
@@ -1091,8 +1108,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getFaces",
                     "List a model's face definitions in the shape setFace takes: name, type (NodeRange, SingleNode or Matrix), "
                     "nodes (face part -> node list), colors and customColors, or for Matrix faces images and imagePlacement, "
-                    "plus any other stored attributes in 'extra'.",
-                    nlohmann::json::parse(R"({"type":"object","properties":{"model":{"type":"string"}},"required":["model"]})"),
+                    "plus any other stored attributes in 'extra'. names narrows the list; namesOnly gives just the names.",
+                    nlohmann::json::parse(kGetDefinitionsSchema),
                     &CmdGetFaces, false, false, false });
     AddLayoutCommand(out, "setFace",
                      "Create or replace one face definition (used by the Faces effect) as one layout undo step. NodeRange faces map "
@@ -1101,7 +1118,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                      "Eyes-Closed; NodeRange also FaceOutline2, Mouth-<phoneme>2, Eyes-Open2/3 and Eyes-Closed2/3. 'colors' gives "
                      "parts their own color (turns customColors on). Matrix faces show a picture per phoneme: 'images' keys are "
                      "Mouth-<phoneme>-EyesOpen / -EyesClosed. Picture files must be in the show or media folders unless the caller "
-                     "is a program on this computer. Needs an edit session asked for with \"layout\": true.",
+                     "is a program on this computer. 'faces' sets several at once. Needs an edit session asked for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
                         "name":{"type":"string"},
@@ -1112,7 +1129,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "images":{"type":"object","description":"Matrix: Mouth-<phoneme>-EyesOpen|EyesClosed -> picture file."},
                         "imagePlacement":{"type":"string","enum":["Centered","Scaled","Scale Keep Aspect Ratio","Scale Keep Aspect Ratio Crop"]},
                         "extra":{"type":"object","description":"Other attributes to keep (as getFaces reports them)."},
-                        "label":{"type":"string"}},"required":["model","name","type"]})",
+                        "faces":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "label":{"type":"string"}}})",
                      &CmdSetFace);
     AddLayoutCommand(out, "renameFace",
                      "Rename a face definition as one layout undo step. Faces effects on the model's rows that use it are pointed "
@@ -1127,13 +1145,14 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
 
     out.push_back({ "getStates",
                     "List a model's state definitions in the shape setState takes: name, type (NodeRange or SingleNode), "
-                    "customColors and states [{index, name, nodes, color}].",
-                    nlohmann::json::parse(R"({"type":"object","properties":{"model":{"type":"string"}},"required":["model"]})"),
+                    "customColors and states [{index, name, nodes, color}]. names narrows the list; namesOnly gives just the names.",
+                    nlohmann::json::parse(kGetDefinitionsSchema),
                     &CmdGetStates, false, false, false });
     AddLayoutCommand(out, "setState",
                      "Create or replace one state definition (used by the State effect) as one layout undo step. Each state has a "
                      "name (kept in lower case), nodes (NodeRange: \"1-10,15\"; SingleNode: node names) and an optional color "
                      "(turns customColors on). 'index' keeps a state's slot (1-999); without it states fill the free slots in order. "
+                     "'definitions' sets several at once. "
                      "Needs an edit session asked for with \"layout\": true.",
                      R"({"type":"object","properties":{
                         "model":{"type":"string"},
@@ -1142,7 +1161,8 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "customColors":{"type":"boolean"},
                         "states":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"nodes":{"type":"string"},"color":{"type":"string"},"index":{"type":"integer"}}}},
                         "extra":{"type":"object"},
-                        "label":{"type":"string"}},"required":["model","name","type","states"]})",
+                        "definitions":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. 'model' may be given once, beside the array.","items":{"type":"object"}},
+                        "label":{"type":"string"}}})",
                      &CmdSetState);
     AddLayoutCommand(out, "renameState",
                      "Rename a state definition as one layout undo step. State effects on the model's rows that use it are pointed "

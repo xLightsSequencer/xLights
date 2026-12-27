@@ -429,6 +429,7 @@ void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& d
         _lastFullRenderIncomplete = aborted;
         done(aborted);
     };
+    _seqData.SetLayoutIsNewer(false); // also when there is nothing to render
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
     if (_renderEngine->GetRenderTree().data.empty()) {
         if (clear) {

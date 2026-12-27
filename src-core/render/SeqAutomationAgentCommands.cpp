@@ -288,7 +288,7 @@ void RegisterAgentCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "undoAgentSteps",
                     "Undo your own most recent steps, newest first, even if the user has made other changes since (undo would take theirs "
                     "first). Stops, with changedSince, at a step whose effects someone else has changed since, so their work is never lost. "
-                    "Needs your edit session.",
+                    "Only sequence edits: a layout change is taken back with Undo in the layout editor. Needs your edit session.",
                     nlohmann::json::parse(R"({"type":"object","properties":{
                         "steps":{"type":"integer","description":"How many of your steps to undo (default 1)."},
                         "all":{"type":"boolean","description":"Undo all your steps not yet undone."}}})"),

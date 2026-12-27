@@ -475,3 +475,54 @@ TEST_CASE("A group follows a replaced model that makes its own nodes for groups"
     CHECK(g->GetDefaultBufferWi() == ring);
     CHECK(g->GetNode(0)->Coords[0].screenX == x);
 }
+
+TEST_CASE("Replacing models resets their groups once", "[modelcore][manager][groups]") {
+    GroupsOfReplaced f;
+    const auto before = f.Rebuilds();
+    {
+        ModelManager::Replacements r(f.mm);
+        r.Replace("A", f.Again("A", 7));
+        r.Replace("B", f.Again("B", 9));
+        r.Finish();
+    }
+    f.mm.RecalcStartChannels();
+    for (const char* g : { "Whole", "Parts", "Outer" }) CHECK_FALSE(f.Group(g)->CheckForChanges());
+    CHECK(f.Rebuilds() == std::vector<uint32_t>{ before[0] + 1, before[1] + 1, before[2] + 1 });
+    CHECK(f.Group("Whole")->GetBuiltNodeCount() == 16);
+    f.CheckGroups();
+}
+
+TEST_CASE("Groups take over a replaced model that gives them the same", "[modelcore][manager][groups]") {
+    GroupsOfReplaced f;
+    const bool loaded = GENERATE(false, true);
+    if (loaded) f.MakeNodes();
+    auto before = f.Rebuilds();
+    // A property no group looks at.
+    f.mm.ReplaceModel("A", f.Again("A", 5, "RGB Nodes", "1-2", "Description=\"new\""));
+    f.mm.RecalcStartChannels();
+    for (const char* g : { "Whole", "Parts", "Outer" }) CHECK_FALSE(f.Group(g)->CheckForChanges());
+    CHECK(f.Rebuilds() == before);
+    f.CheckGroups();
+
+    // Only the groups with the submodel in them see it change.
+    before = f.Rebuilds();
+    f.mm.ReplaceModel("A", f.Again("A", 5, "RGB Nodes", "1-4"));
+    f.mm.RecalcStartChannels();
+    for (const char* g : { "Whole", "Parts", "Outer" }) f.Group(g)->CheckForChanges();
+    CHECK(f.Rebuilds() == std::vector<uint32_t>{ before[0], before[1] + 1, before[2] });
+    CHECK(f.Group("Parts")->GetBuiltNodeCount() == 6);
+    f.CheckGroups();
+}
+
+TEST_CASE("A group holding copies of nodes that are more than plain RGB is rebuilt", "[modelcore][manager][groups]") {
+    // How white is worked out is in the copies, but not in what a start channel pass compares.
+    GroupsOfReplaced f("WRGB Nodes");
+    auto before = f.Rebuilds();
+    f.mm.ReplaceModel("A", f.Again("A", 5, "WRGB Nodes", "1-2", "RGBWHandling=\"White Only\""));
+    CHECK(f.Rebuilds() == before);
+    f.MakeNodes();
+    before = f.Rebuilds();
+    f.mm.ReplaceModel("A", f.Again("A", 5, "WRGB Nodes", "1-2", "RGBWHandling=\"RGB Only\""));
+    CHECK(f.Rebuilds() == std::vector<uint32_t>{ before[0] + 1, before[1] + 1, before[2] + 1 });
+    f.CheckGroups();
+}

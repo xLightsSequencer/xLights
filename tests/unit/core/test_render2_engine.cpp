@@ -660,6 +660,19 @@ TEST_CASE("RenderDirtyModels renders only the changed model and range", "[render
     }
 }
 
+TEST_CASE("Only a full render brings the frames up to a newer layout", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    CHECK_FALSE(sd.LayoutIsNewer());
+    sd.SetLayoutIsNewer(true);
+    show.ctx->RenderEffectForModel("A", 0, 1000000, true);
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(sd.LayoutIsNewer());
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
 #ifdef USE_MMAP_BLOCKS
 TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render2][engine][freestorage]") {
     struct Reset {

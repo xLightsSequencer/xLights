@@ -4601,6 +4601,9 @@ void RenderEngine::Render(SequenceElements& seqElements,
     pi->startFrame = startFrame;
     pi->endFrame = endFrame;
     pi->seqData = &seqData;
+    if (restrictToModels.empty() && startFrame == 0 && endFrame == (int)seqData.NumFrames() - 1) {
+        seqData.SetLayoutIsNewer(false);
+    }
     if (seqData.NeedsStorageToWrite()) {
         pi->firstWritten = startFrame;
         pi->lastWritten = endFrame;

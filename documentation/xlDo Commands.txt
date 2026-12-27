@@ -851,6 +851,7 @@ Batch effect edits
         Returns one result per op.
     {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
         undo / redo take the newest step in the one history shared with the user, whoever made it.
+        They know the sequence only: a layout change is taken back with Undo in the layout editor.
 
 Agents as participants (clients with an edit session; the app shows them like a collaborator)
     {"cmd":"getAgentActivity"}
@@ -901,6 +902,8 @@ Seeing the show (these need no edit session)
         -> {"idle":true|false,"pendingRows":[...],"incomplete":true|false,"skippedRows":[...]}. Poll after
         editing until idle, then look. incomplete and skippedRows come once idle: true means the last
         render was stopped or left the models in skippedRows out, so run renderAll again.
+        "layoutChanged":true comes when the layout was edited with these commands after the last full
+        render: that doesn't render by itself, so run renderAll when it changed how models light up.
     {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
         Check Sequence for the open sequence as it is now; changes nothing. All arguments are optional:
         severity is the least serious to list ("error", "warning" (default) or "info"), sections any of
@@ -1107,12 +1110,13 @@ in a session limited to some rows)
     live-layout collaboration session they reach the others like the user's own edits.
 
     Coordinates are world units: x to the right, y up, z toward the viewer; rotations are degrees.
-    getLayout {names, layoutGroup, bounds} lists the preview canvas size, the layout groups, and every
+    getLayout {names, kind, layoutGroup, bounds, namesOnly} lists the preview canvas size, the layout groups, and every
     model, group and view object with its layout group, locked flag and location: locationType
     ("boxed", "twoPoint", "threePoint", "polyPoint", "terrain"), center, and by type rotation, scale
     and size (boxed, terrain), start, end and length (two- and three-point; center is their midpoint),
     height, rotation.x, angle and shear (three-point, e.g. arches and candy canes), points (poly lines),
-    and the bounds of the lights. Groups list their members. setModelLocation {changes:[{name, center,
+    and the bounds of the lights. Groups list their members. kind "model", "group" or "object" lists one
+    kind; namesOnly true gives just each name and kind. setModelLocation {changes:[{name, center,
     rotation, scale, size, start, end, points, height, angle, shear}]} moves models and view objects;
     omitted fields and axes keep their value, so a getLayout location can be sent back as is (read-only
     fields are ignored). A field that doesn't apply to the location type, two ways of saying the same
@@ -1149,8 +1153,8 @@ in a session limited to some rows)
     of groups and model sets; when the open sequence has effects on their rows it is refused (409,
     listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
     (Edit > Undo) and then the layout change (layout Undo). setGroup {name, create, members,
-    addMembers, removeMembers, layoutGroup, attributes} creates or edits a group; members must exist
-    and a group can't contain itself.
+    addMembers, removeMembers, layoutGroup, attributes} (or {groups:[...]} for several in one step)
+    creates or edits a group; members must exist and a group can't contain itself.
 
     listViewObjectTypes lists the view object types (Mesh, Image, Gridlines, Ruler, Terrain).
     addViewObject {type, name, layoutGroup, file, center, attributes} (or {objects:[...]}) adds one,
@@ -1162,7 +1166,11 @@ in a session limited to some rows)
     be edited and written back. Node numbers start at 1; a list like "1-10,15,20-18" may run either way
     and every node must be in the model (nodeCount comes with each get), else the call is refused (400).
     Names can't start or end with a space or hold , ~ ! ; < > " ' & : | / \ (the editors' rule; @ is
-    fine). Each set, rename and delete is one layout undo step.
+    fine). Each set, rename and delete is one layout undo step. To set several in one step, which is
+    also much quicker than one call each, give setSubModel {model, subModels:[{name, ...}, ...]},
+    setFace {model, faces:[...]} or setState {model, definitions:[...]}; an entry can name its own model.
+    It is all or nothing, and the reply has the same list. Each get takes names ["A", "B"] for only
+    those (notFound lists any the model doesn't have) and namesOnly true for just "names".
     getSubModels {model} lists [{name, type, layout, bufferStyle, strands | subBuffer, aliases}].
     setSubModel {model, name, type, layout, bufferStyle, strands, subBuffer} creates or replaces one:
     type "ranges" (default) lists node lists row by row in strands (empty entries leave gaps), layout

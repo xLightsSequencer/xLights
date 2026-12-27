@@ -277,6 +277,10 @@ SeqAutomationResult CmdGetRenderStatus(ISeqAutomationHost& host, const nlohmann:
         body["msg"] = "Rendering; poll again in a second or so.";
     } else if (AddRenderCompleteness(host, body)) {
         body["msg"] = "The render finished incomplete: some models may be dark or out of date (skippedRows, when known). Run renderAll again.";
+    } else if (host.Show().GetSeqData().LayoutIsNewer()) {
+        body["layoutChanged"] = true;
+        body["msg"] = "Nothing is rendering, but the layout was edited after the last full render: models whose size, wiring or group changed can be out "
+                      "of date. Run renderAll before you trust a picture of them.";
     } else {
         body["msg"] = "Everything is rendered.";
     }
@@ -783,7 +787,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "getRenderStatus",
                     "Whether rendering is done (idle) or edits are still rendering (pendingRows). Once idle, incomplete: true means the "
                     "last render was stopped or had to leave models out (skippedRows), so they are dark or out of date: run renderAll "
-                    "again before you trust a picture or save. Poll after editing and before exportFrame / getModelPixels.",
+                    "again before you trust a picture or save. layoutChanged: true means the layout was edited after the last full render, "
+                    "which doesn't render again by itself: run renderAll when the edit changed how models light up. Poll after editing and before exportFrame / getModelPixels.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"), &CmdGetRenderStatus, false, false, true });
     out.push_back({ "exportFrame",
                     "A picture (PNG) of the show at one moment as the house preview draws it (front view unless a camera is "

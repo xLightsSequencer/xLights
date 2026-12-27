@@ -187,6 +187,13 @@ public:
         _f.SerializeLayoutFiles(&out.rgbEffects, &out.networks);
         return !out.rgbEffects.empty();
     }
+    bool SerializeNetworks(std::string& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        _f.SerializeLayoutFiles(nullptr, &out);
+        return true;
+    }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         return _f.ApplyAutomationLayout(current, target, why);
     }

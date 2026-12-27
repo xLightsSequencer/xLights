@@ -155,6 +155,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
         size_t result;
     };
     for (bool groups : { false, true }) {
+        ModelManager::Replacements replacements(mm);
         std::vector<Pending> pending;
         for (size_t i = 0; i < mine.size(); ++i) {
             int j = match[i];
@@ -185,7 +186,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                     ctx.GetSequenceElements().RenameModelInViews(m.name, r.name);
                     changes.modelsRenamed.emplace_back(m.name, r.name);
                 }
-                mm.ReplaceModel(m.name, nm);
+                replacements.Replace(m.name, nm);
                 changes.modelsChanged.push_back(r.name);
                 if (!groups) RenameSubModelRows(ctx, r.name, SubModelRenames(m.node, r.node), changes);
                 it = pending.erase(it);
@@ -204,7 +205,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
             if (mm.GetModel(result[j].name) != nullptr) {
                 Model* nm = mm.CreateModel(result[j].node, w, h);
                 if (nm != nullptr) {
-                    mm.ReplaceModel(result[j].name, nm);
+                    replacements.Replace(result[j].name, nm);
                     changes.modelsChanged.push_back(result[j].name);
                 }
                 continue;
@@ -213,6 +214,7 @@ void ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                 changes.modelsAdded.push_back(result[j].name);
             }
         }
+        replacements.Finish();
     }
 }
 

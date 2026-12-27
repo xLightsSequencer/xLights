@@ -680,3 +680,76 @@ TEST_CASE("A changed submodel changes the groups it is in, and undo takes it bac
     CHECK(channels("Above") == was);
     CHECK(channels("Parts") == was);
 }
+
+// ---- several at once, and shorter replies ----------------------------------------
+
+TEST_CASE("setSubModel, setFace and setState set several as one undo step, all or nothing", "[automation][layout][submodels]") {
+    SubFixture f;
+    const std::string before = f.host.LayoutText();
+    auto r = f.Run("setSubModel", { { "model", "Grid" },
+                                    { "subModels", json::array({ { { "name", "L" }, { "strands", json::array({ "1-4" }) } },
+                                                                 { { "name", "R" }, { "strands", json::array({ "5-8" }) } },
+                                                                 { { "model", "Line" }, { "name", "Half" }, { "strands", json::array({ "1" }) } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["subModels"].size() == 3);
+    CHECK(r.body["subModels"][1] == json({ { "model", "Grid" }, { "name", "R" }, { "created", true } }));
+    CHECK(r.body["changed"].size() == 2);
+    CHECK(f.host.layoutUndo.size() == 1);
+    CHECK(f.host.layoutUndo[0].label == "Set submodels");
+    REQUIRE(f.Sub("L") != nullptr);
+    REQUIRE(f.Sub("R") != nullptr);
+    CHECK(f.ctx.AllModels.GetModel("Line")->GetSubModel("Half") != nullptr);
+
+    r = f.Run("setFace", { { "model", "Grid" },
+                           { "label", "Two faces" },
+                           { "faces", json::array({ { { "name", "F1" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } },
+                                                    { { "name", "F2" }, { "type", "NodeRange" }, { "nodes", { { "Mouth-AI", "4" } } } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.layoutUndo.size() == 2);
+    CHECK(f.host.layoutUndo[1].label == "Two faces");
+    r = f.Run("setState", { { "definitions", json::array({ { { "model", "Grid" }, { "name", "S1" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } },
+                                                           { { "model", "Grid" }, { "name", "S2" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "off" }, { "nodes", "2" } } }) } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.layoutUndo.size() == 3);
+    CHECK(f.Grid()->GetFaceInfo().size() == 2);
+    CHECK(f.Grid()->GetStateInfo().size() == 2);
+
+    // One that is wrong, whether that shows before or during the edit, stops them all.
+    const std::string now = f.host.LayoutText();
+    for (const json& bad : { json{ { "name", "Y" }, { "strands", json::array({ "99" }) } }, json{ { "name", "a/b" }, { "strands", json::array({ "1" }) } }, json(5) }) {
+        r = f.Run("setSubModel", { { "model", "Grid" }, { "subModels", json::array({ { { "name", "X" }, { "strands", json::array({ "1" }) } }, bad }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().rfind("subModels[1]: ", 0) == 0);
+    }
+    CHECK(f.Run("setSubModel", { { "model", "Grid" }, { "subModels", json::array() } }).code == 400);
+    CHECK(f.Run("setSubModel", { { "subModels", json::array({ { { "name", "X" }, { "strands", json::array({ "1" }) } } }) } }).code == 400);
+    CHECK(f.host.LayoutText() == now);
+    CHECK(f.host.layoutUndo.size() == 3);
+
+    f.UndoTo(0);
+    CHECK(f.SameLayout(before));
+}
+
+TEST_CASE("getSubModels, getFaces and getStates can give some definitions or just the names", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setSubModel", { { "model", "Grid" }, { "name", "Left" }, { "strands", json::array({ "1-4" }) } }).code == 200);
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } }).code == 200);
+
+    auto r = f.Run("getSubModels", { { "model", "Grid" }, { "namesOnly", true } });
+    REQUIRE(r.code == 200);
+    CHECK(r.body["names"] == json::array({ "Top", "Left" }));
+    CHECK_FALSE(r.body.contains("subModels"));
+    r = f.Run("getSubModels", { { "model", "Grid" }, { "names", json::array({ "Left", "Gone" }) } });
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["subModels"].size() == 1);
+    CHECK(r.body["subModels"][0]["strands"] == json::array({ "1-4" }));
+    CHECK(r.body["notFound"] == json::array({ "Gone" }));
+    CHECK(f.Run("getFaces", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "F" }));
+    CHECK(f.Run("getStates", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "S" }));
+    CHECK_FALSE(f.Run("getStates", { { "model", "Grid" } }).body.contains("notFound"));
+}

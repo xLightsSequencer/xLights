@@ -240,6 +240,7 @@ bool ReadNames(const nlohmann::json& args, const char* key, std::vector<std::str
 
 SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::json& args) {
     (void)args;
+    const NoAppWork quiet(host);
     ModelManager& mm = host.Show().AllModels;
     nlohmann::json types = nlohmann::json::array();
     for (const auto& t : kModelTypes) {
@@ -335,6 +336,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     std::map<std::string, std::string> defaults;
     std::vector<std::string> styles;
     nlohmann::json subModels = nlohmann::json::array();
+    const NoAppWork quiet(host);
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
         pugi::xml_document doc = XmlSerializer().SerializeModel(m);
         for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
@@ -392,6 +394,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
 
 SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const nlohmann::json& spec, const std::string& at, nlohmann::json& made) {
     if (!spec.is_object()) return BadArgs(at + "must be an object.");
+    const NoAppWork quiet(host);
     std::string err;
     const std::string type = StringOr(spec, "type", "", err);
     const std::string wanted = StringOr(spec, "name", "", err);
@@ -684,7 +687,7 @@ bool GroupReaches(pugi::xml_node root, const std::string& from, const std::strin
     return false;
 }
 
-SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
+SeqAutomationResult PrepareGroup(ISeqAutomationHost& host, const nlohmann::json& args, LayoutItemEdit& out) {
     std::string err;
     const std::string name = StringOr(args, "name", "", err);
     const bool create = BoolOr(args, "create", false, err);
@@ -697,7 +700,8 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
     if (setMembers && (!add.empty() || !remove.empty())) return BadArgs("Use 'members' (the whole list) or 'addMembers' / 'removeMembers', not both.");
     if (args.contains("attributes") && !args["attributes"].is_null() && !args["attributes"].is_object()) return BadArgs("'attributes' must be an object of key -> value.");
 
-    return RunLayoutEdit(host, LabelOr(args, (create ? "Add group " : "Edit group ") + name), [&](pugi::xml_node root) -> SeqAutomationResult {
+    out.label = (create ? "Add group " : "Edit group ") + name;
+    out.edit = [=, &host](pugi::xml_node root) -> SeqAutomationResult {
         LayoutKind kind = LayoutKind::Group;
         pugi::xml_node rec = FindLayoutRecord(root, name, std::nullopt, kind);
         if (rec && kind != LayoutKind::Group) return Refused("'" + name + "' is a " + LayoutKindName(kind) + ", not a group.");
@@ -757,7 +761,12 @@ SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& 
         body["created"] = create;
         body["members"] = LayoutRecords::SplitMembers(rec.attribute("models").value());
         return Ok(body);
-    });
+    };
+    return Ok();
+}
+
+SeqAutomationResult CmdSetGroup(ISeqAutomationHost& host, const nlohmann::json& args) {
+    return RunLayoutItems(host, args, "groups", "Set groups", [&host](const nlohmann::json& item, LayoutItemEdit& out) { return PrepareGroup(host, item, out); });
 }
 
 } // namespace
@@ -834,7 +843,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                                 "Create or edit a model group as one layout undo step. 'members' replaces the member list; "
                                 "'addMembers' / 'removeMembers' change it. Members are models, groups or \"Model/SubModel\" and "
                                 "must exist; a group can't contain itself, directly or through another group. A new group needs "
-                                "create:true. Needs an edit session asked for with \"layout\": true.",
+                                "create:true. 'groups' sets several at once. Needs an edit session asked for with \"layout\": true.",
                                 nlohmann::json::parse(R"({"type":"object","properties":{
                         "name":{"type":"string","description":"The group."},
                         "create":{"type":"boolean","description":"Make a new group (409 when it exists). Without it the group must exist."},
@@ -843,7 +852,8 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "removeMembers":{"type":"array","items":{"type":"string"}},
                         "layoutGroup":{"type":"string","description":"The layout preview group."},
                         "attributes":{"type":"object","description":"Other group attributes (describeModelType with type \"ModelGroup\" explains them); null removes one."},
-                        "label":{"type":"string"}},"required":["name"]})"),
+                        "groups":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above. A later one may have an earlier new one as a member.","items":{"type":"object"}},
+                        "label":{"type":"string"}}})"),
                                 &CmdSetGroup, true, false, false };
     group.layout = true;
     out.push_back(std::move(group));

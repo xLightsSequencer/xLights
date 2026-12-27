@@ -708,3 +708,48 @@ TEST_CASE("A layout edit that goes through, and its undo, still queue their work
     REQUIRE(f.host.UndoLayout());
     CHECK(work.PeekASAPWork() != 0);
 }
+
+TEST_CASE("setGroup sets several groups as one undo step", "[automation][layout][models]") {
+    ModelsFixture f;
+    auto r = f.Run("setGroup", { { "groups", json::array({ { { "name", "Inner" }, { "create", true }, { "members", json::array({ "Grid" }) } },
+                                                           { { "name", "Outer" }, { "create", true }, { "members", json::array({ "Inner", "Line" }) } },
+                                                           { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["groups"].size() == 3);
+    CHECK(r.body["groups"][1]["members"] == json::array({ "Inner", "Line" }));
+    CHECK(f.Attr("Outer", "models") == "Inner,Line");
+    CHECK(f.Attr("All", "models") == "Grid");
+    CHECK(f.host.layoutUndo.size() == 1);
+    CHECK(f.host.layoutApplies == 1);
+
+    // A loop only the second one closes.
+    r = f.Run("setGroup", { { "groups", json::array({ { { "name", "New" }, { "create", true }, { "members", json::array({ "Outer" }) } },
+                                                      { { "name", "Inner" }, { "addMembers", json::array({ "New" }) } } }) } });
+    CHECK(r.code == 400);
+    CHECK(r.body["msg"].get<std::string>().rfind("groups[1]: ", 0) == 0);
+    CHECK_FALSE(f.Has("New"));
+    f.UndoTo(0);
+    CHECK_FALSE(f.Has("Outer"));
+    CHECK(f.Attr("All", "models") == "Grid,Line");
+}
+
+TEST_CASE("Describing model types and refused edits queue no work in the app", "[automation][layout][models]") {
+    ModelsFixture f;
+    OutputModelManager& work = *f.ctx.GetOutputModelManager();
+    work.DisableASAPWork(false);
+    work.GetASAPWork();
+    REQUIRE(f.Run("listModelTypes").code == 200);
+    REQUIRE(f.Run("describeModelType", { { "type", "Tree" } }).code == 200);
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ { { "name", "Grid" }, { "attributes", { { "parm1", 3 } } } }, { { "name", "Nope" }, { "attributes", { { "parm1", 3 } } } } }) } }).code == 404);
+    CHECK(work.PeekASAPWork() == 0);
+    CHECK_FALSE(work.IsASAPWorkDisabled());
+}
+
+TEST_CASE("A layout edit says which undo takes it back", "[automation][layout][models]") {
+    ModelsFixture f;
+    auto r = f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } });
+    REQUIRE(r.code == 200);
+    CHECK(r.body["undo"] == "Edit group All");
+    CHECK(r.body["undoHow"].get<std::string>().find("layout editor") != std::string::npos);
+}

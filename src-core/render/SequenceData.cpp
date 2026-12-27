@@ -817,6 +817,7 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
     }
     else {
         spdlog::debug("Sequence memory released.");
+        SetLayoutIsNewer(false);
     }
     _invalidFrame._data = (unsigned char*)calloc(1, _bytesPerFrame);
     _invalidFrame._numChannels = _numChannels;

@@ -226,6 +226,7 @@ SeqAutomationResult CmdAddViewObject(ISeqAutomationHost& host, const nlohmann::j
     }
     const bool many = args.contains("objects");
     return RunLayoutEdit(host, LabelOr(args, items.size() > 1 ? "Add view objects" : "Add view object"), [&](pugi::xml_node root) -> SeqAutomationResult {
+        const NoAppWork quiet(host);
         nlohmann::json names = nlohmann::json::array();
         for (size_t i = 0; i < items.size(); ++i) {
             std::string created;

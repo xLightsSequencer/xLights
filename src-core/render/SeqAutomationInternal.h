@@ -32,6 +32,7 @@ class NodeLayer;
 class SequenceElements;
 class CommandExecutor;
 class Model;
+class OutputModelManager;
 
 namespace SeqAuto {
 
@@ -233,6 +234,21 @@ bool ValidLayoutName(const std::string& name, std::string& why);
 // record doesn't make one). The caller deletes it.
 Model* ScratchModel(ISeqAutomationHost& host, pugi::xml_node record);
 
+// Making and changing a model queues work in the app (reload the lists, mark
+// the layout unsaved) even for one that never joins the layout. While this
+// exists none is queued.
+class NoAppWork {
+public:
+    explicit NoAppWork(ISeqAutomationHost& host);
+    ~NoAppWork();
+    NoAppWork(const NoAppWork&) = delete;
+    NoAppWork& operator=(const NoAppWork&) = delete;
+
+private:
+    OutputModelManager& _work;
+    bool _was;
+};
+
 // Writes the named submodels of `model`, as they are now, into its record:
 // those already there keep everything but their lines, others are added.
 void WriteSubModels(pugi::xml_node record, Model& model, const std::vector<std::string>& names);
@@ -254,7 +270,8 @@ SeqAutomationResult CheckLayoutRecordSize(pugi::xml_node rec);
 // rgbeffects document (its root element) and, when it succeeded and changed
 // any record, applies the result (ISeqAutomationHost::ApplyLayout) and pushes
 // one layout undo step labelled `label`. A failing body changes nothing. The
-// reply gets "undo" and "changed" (the records touched).
+// reply gets "undo" (with "undoHow": it is the layout's undo, not the undo
+// command's) and "changed" (the records touched).
 //
 // `settle`, when given, runs after the edit reached memory: it may bring
 // values that follow from the edit up to date in memory (start channels the
@@ -273,6 +290,19 @@ SeqAutomationResult RunLayoutEdit(ISeqAutomationHost& host, const std::string& l
 // networks file's text, which it may replace.
 SeqAutomationResult RunShowEdit(ISeqAutomationHost& host, const std::string& label,
                                 const std::function<SeqAutomationResult(pugi::xml_node root, std::string& networks)>& body, const LayoutSettle& settle = {});
+// One thing a layout command sets (a submodel, a face, a group...): its
+// arguments checked, and the edit they ask for.
+struct LayoutItemEdit {
+    std::string label;      // of the undo step when it is the only one
+    std::string checkModel; // the model that must still build afterwards, "" for none
+    std::function<SeqAutomationResult(pugi::xml_node root)> edit;
+};
+// Runs a command that sets one thing from its arguments, or several from the
+// array `key`, whose items take the same arguments ('model' may be given once,
+// beside the array). All of them are one undo step, or none is made. The
+// reply for several has the replies of the items under `key`.
+SeqAutomationResult RunLayoutItems(ISeqAutomationHost& host, const nlohmann::json& args, const char* key, const std::string& manyLabel,
+                                   const std::function<SeqAutomationResult(const nlohmann::json& item, LayoutItemEdit& out)>& prepare);
 // Applies one setModelLocation change ({center, rotation, ...}, the same
 // fields and meaning) to a model or view object record. "" on success, else
 // why not (the record may be partly written then; callers fail the edit).

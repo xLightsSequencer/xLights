@@ -100,6 +100,8 @@ public:
     // The layout files as memory holds them now (the text a save would
     // write). False: this app can't change its layout from automation.
     virtual bool SerializeLayout(Collab::LayoutFiles& out) { (void)out; return false; }
+    // Only its networks file.
+    virtual bool SerializeNetworks(std::string& out);
     // Brings memory from `current` (SerializeLayout now) to `target` like a
     // local layout edit: rebuilds only the records that differ, keeps the
     // open sequence (a renamed model's row is renamed), marks the layout

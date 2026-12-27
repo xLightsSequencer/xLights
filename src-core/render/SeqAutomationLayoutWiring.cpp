@@ -759,8 +759,7 @@ bool SettleControllerStarts(ISeqAutomationHost& host, const Collab::LayoutFiles&
     doc.save(out, "  ");
     settled.rgbEffects = out.str();
     // An auto-sized controller grows or shrinks to what its ports now hold.
-    Collab::LayoutFiles now;
-    settled.networks = host.SerializeLayout(now) ? now.networks : applied.networks;
+    if (!host.SerializeNetworks(settled.networks)) settled.networks = applied.networks;
     return true;
 }
 

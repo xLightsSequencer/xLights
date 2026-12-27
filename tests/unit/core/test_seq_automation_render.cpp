@@ -729,3 +729,18 @@ TEST_CASE("Render: a view object changes nothing about what is rendered", "[auto
     CHECK(status.body["idle"] == true);
     CHECK(status.body["msg"] == "Everything is rendered.");
 }
+
+TEST_CASE("Render: status doesn't say all is rendered after a layout edit", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    // How the lights look in the previews only, not a model.
+    REQUIRE(f.Run("setLayoutSettings", { { "backgroundBrightness", 60 } }).code == 200);
+    CHECK_FALSE(f.Run("getRenderStatus").body.contains("layoutChanged"));
+
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    auto status = f.Run("getRenderStatus");
+    INFO(status.body.dump());
+    CHECK(status.body["idle"] == true);
+    CHECK(status.body["layoutChanged"] == true);
+    CHECK(status.body["msg"] != "Everything is rendered.");
+}
