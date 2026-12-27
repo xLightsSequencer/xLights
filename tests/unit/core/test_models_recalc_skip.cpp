@@ -107,6 +107,61 @@ const char* const kMatrix = R"(<model name="M" DisplayAs="Matrix" NumStrings="4"
 
 } // namespace
 
+TEST_CASE("Models nothing changed for keep their nodes when start channels are recalculated", "[models][recalc]") {
+    ShowFixture f;
+    std::vector<Model*> models;
+    for (const char* xml : { kTree, kPoly, kCanes, kCube, kCustom, kMatrix }) {
+        models.push_back(f.Add(xml));
+    }
+    models.push_back(f.Line("A", "1000"));
+    models.push_back(f.Line("B", ">A:1"));
+    f.Settle();
+
+    for (Model* m : models) {
+        INFO(m->GetName());
+        const auto nodes = NodesOf(m);
+        const std::string dump = Dump(m);
+        const auto count = m->GetChangeCount();
+        REQUIRE_FALSE(nodes.empty());
+        std::vector<std::vector<NodeBaseClass*>> subs;
+        for (const Model* sm : m->GetSubModels()) {
+            subs.push_back(NodesOf(sm));
+        }
+
+        CHECK_FALSE(f.mm.RecalcStartChannels());
+
+        CHECK(NodesOf(m) == nodes);
+        for (size_t i = 0; i < subs.size(); ++i) {
+            CHECK(NodesOf(m->GetSubModel((int)i)) == subs[i]);
+        }
+        CHECK(Dump(m) == dump);
+        CHECK(m->GetChangeCount() == count);
+
+        // the nodes kept are the ones a rebuild makes
+        m->IncrementChangeCount();
+        f.mm.RecalcStartChannels();
+        CHECK(Dump(m) == dump);
+    }
+}
+
+TEST_CASE("Models that stay where they are keep their nodes when others move", "[models][recalc]") {
+    ShowFixture f;
+    auto* first = f.Controller("Ctl1", "10.0.0.5", 300);
+    f.Controller("Ctl2", "10.0.0.6", 300);
+    Model* a = f.Line("A", "!Ctl1:1");
+    Model* b = f.Line("B", "!Ctl2:1");
+    f.Settle();
+    const auto aNodes = NodesOf(a);
+    const auto bFirst = b->GetFirstChannel();
+
+    first->GetOutputs().front()->SetChannels(360);
+    f.om.SomethingChanged();
+    f.mm.RecalcStartChannels();
+
+    CHECK(b->GetFirstChannel() == bFirst + 60);
+    CHECK(NodesOf(a) == aNodes);
+}
+
 TEST_CASE("Models on a controller move when its start channel does", "[models][recalc]") {
     ShowFixture f;
     auto* first = f.Controller("Ctl1", "10.0.0.5", 300);

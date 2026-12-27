@@ -358,6 +358,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
+                                 the change affects are rebuilt
 
 2026.24  December 24, 2026
 

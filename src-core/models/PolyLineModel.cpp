@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <bit>
 #include <glm/glm.hpp>
 #include <glm/gtx/matrix_transform_2d.hpp>
 #include <glm/gtx/rotate_vector.hpp>
@@ -261,6 +262,21 @@ void PolyLineModel::SwapStartEnd() {
 void PolyLineModel::SetNumStrings(int strings)
 {
     _strings = std::max(1, strings);
+}
+
+uint64_t PolyLineModel::HashUnsavedInputs() const
+{
+    // The offsets are never saved, and the sizes only when the lights aren't spread automatically.
+    uint64_t h = _autoDistributeLights;
+    for (int size : _polyLineSizes) {
+        h = HashMix(h, size);
+    }
+    for (const auto* offsets : { &_polyLeadOffset, &_polyTrailOffset }) {
+        for (float offset : *offsets) {
+            h = HashMix(h, std::bit_cast<uint32_t>(offset));
+        }
+    }
+    return h;
 }
 
 void PolyLineModel::InitModel()
