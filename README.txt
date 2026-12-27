@@ -136,6 +136,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
     -bug (ryanbuzzanca)          Check Sequence gave the wrong node number for an effect on a node, and its strand twice
+    -bug (dkulp)                 iPad - Check Sequence, Find Effect Data, Find Possible Source Effects and Jukebox could select
+                                 the effect on another layer that starts at the same time
     -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
                                  controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors

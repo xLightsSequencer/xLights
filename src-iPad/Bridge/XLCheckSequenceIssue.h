@@ -35,7 +35,7 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly, copy, nullable) NSString* modelName;
 @property (nonatomic, readonly, copy, nullable) NSString* effectName;
 @property (nonatomic, readonly) NSInteger startTimeMS;        // -1 if not effect-specific
-@property (nonatomic, readonly) NSInteger layerIndex;         // -1 if not effect-specific, or for an effect on a node
+@property (nonatomic, readonly) NSInteger layerIndex;         // from 0; -1 if not effect-specific, or for an effect on a node
 
 - (instancetype)initWithSeverity:(XLCheckSequenceSeverity)severity
                          sectionID:(NSString*)sectionID
