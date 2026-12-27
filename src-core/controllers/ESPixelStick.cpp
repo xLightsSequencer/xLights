@@ -929,8 +929,16 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
                     CurrentEspsPort.CurrentProtocolId = SerialProtocol.Id();
                     CurrentEspsPort.CurrentProtocolName = SerialProtocol.Name();
 
-                    SerialProtocol.PutSetting("num_chan", numberOfChannels, 0);
-                    SerialProtocol.PutSetting("baudrate", SerialModel->GetModel()->GetControllerProtocolSpeed(), 57600);
+                    if ("grinch" == targetSerialProtocolName)
+                    {
+                        int NumberOfGrinchControllers = std::min(4, ((numberOfChannels % 64) + 1));
+                        SerialProtocol.PutSetting("count", NumberOfGrinchControllers, 1);
+                    }
+                    else
+                    {
+                        SerialProtocol.PutSetting("num_chan", numberOfChannels, 0);
+                        SerialProtocol.PutSetting("baudrate", SerialModel->GetModel()->GetControllerProtocolSpeed(), 57600);
+                    }
 
                     changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
 
