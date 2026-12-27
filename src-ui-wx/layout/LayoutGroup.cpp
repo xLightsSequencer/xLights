@@ -15,6 +15,8 @@
 #include "models/Model.h"
 #include "layout/PreviewPane.h"
 #include "model/ModelEditorLayout.h"
+#include "shared/utils/wxUtilities.h"
+#include <wx/display.h>
 #include "layout/ModelPreview.h"
 #include "utils/FileUtils.h"
 #include "utils/LayoutObjectId.h"
@@ -201,6 +203,9 @@ void LayoutGroup::ShowPreview(bool show)
             ModelEditorLayout::LimitToScreen(preview);
             mPaneWidth = preview->GetSize().GetWidth();
             mPaneHeight = preview->GetSize().GetHeight();
+        } else if (wxDisplay::GetFromRect(preview->GetRect()) == wxNOT_FOUND) {
+            // Saved on a screen that is gone. The saved position is kept for when it is back.
+            EnsureWindowIsOnScreen(preview);
         }
         xlights->PreviewWindows.push_back(new_preview);
         new_preview->InitializePreview(mBackgroundImage, mBackgroundBrightness, mBackgroundAlpha, xlights->GetDisplay2DCenter0());

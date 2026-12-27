@@ -359,7 +359,7 @@ void BatchRenderDialog::OnInit(wxInitDialogEvent& event)
     size.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(size);
     Center();
-    wxPoint loc;
+    wxPoint loc = wxDefaultPosition;
     wxSize sz;
     LoadWindowPosition("BatchRendererPos", sz, loc);
     if (loc.x != -1) {

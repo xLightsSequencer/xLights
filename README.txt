@@ -194,6 +194,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
     -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
     -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (dkulp)                 Batch Render opened small in the corner of the screen with Ctrl held, instead of centered
+    -bug (dkulp)                 A preview window saved on a monitor that is gone opened out of sight
     -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
     -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
                                  and changed typed times that fall between two frames to the next frame of the old time
