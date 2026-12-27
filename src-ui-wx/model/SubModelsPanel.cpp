@@ -659,7 +659,7 @@ void SubModelsPanel::Save()
 
 bool SubModelsPanel::HasChanges() const
 {
-    if (_aliasesChanged) return true;
+    if (_aliasesChanged || _savedToModel) return true;
     if (_originalSubModels.size() != _subModels.size()) return true;
     for (size_t i = 0; i < _subModels.size(); ++i) {
         if (_originalSubModels[i] != *_subModels[i]) return true;
@@ -2310,6 +2310,8 @@ void SubModelsPanel::Aliases()
     // Flush the current state to the live model so the alias dialog can find the submodel.
     if (model->GetSubModel(submodelname) == nullptr) {
         SaveSubModelInfoIntoThisModel(model);
+        // OK has to save from now on, also when the edits are taken back: they are in the model.
+        _savedToModel = true;
     }
 
     Model* sm = model->GetSubModel(submodelname);
