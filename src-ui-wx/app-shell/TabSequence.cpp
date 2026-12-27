@@ -2126,7 +2126,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
 }
 
 
-void xLightsFrame::UpdateModelsList()
+void xLightsFrame::UpdateModelsList(bool updateLayoutLists)
 {
     auto logger_work = spdlog::get("work");
     logger_work->debug("        UpdateModelsList.");
@@ -2168,7 +2168,12 @@ void xLightsFrame::UpdateModelsList()
     }
     PreviewModelsGeneration = AllModels.GetModelGeneration();
 
-    layoutPanel->UpdateModelList(true);
+    if (updateLayoutLists) {
+        layoutPanel->UpdateModelList(true);
+    } else {
+        std::vector<Model*> models;
+        layoutPanel->UpdatePreviewModels(models);
+    }
     displayElementsPanel->UpdateModelsForSelectedView();
 
     UpdateLayoutSave();

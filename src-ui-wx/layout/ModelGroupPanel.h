@@ -27,6 +27,13 @@
 #include <wx/textctrl.h>
 //*)
 
+#include <functional>
+#include <string>
+
+#include "shared/utils/wxFilterQuery.h"
+
+class Model;
+class ModelGroup;
 class ModelManager;
 class LayoutPanel;
 
@@ -195,14 +202,20 @@ private:
 	int GetSelectedModelCount();
 	void OnPopup(wxCommandEvent& event);
 
+	FilterDelay _filterDelay{ [this] { RefillAvailableModels(); } };
+	void FillAvailableModels(ModelGroup* g);
+	void RefillAvailableModels();
+	bool MayChangePreview(const Model* member);
+	void SaveGroupSetting(const std::function<void(ModelGroup*)>& change);
 	std::string WildcardToRegex(const std::string& wildcard);
-	void SaveGroupChanges(bool updateCentre = false);
+	bool SaveGroupChanges(); // false if nothing was saved
+	void SaveCentreOffset();
 	void AddSelectedModels(int index);
 	void RemoveSelectedModels();
 	void MoveSelectedModelsTo(int indexTo);
 	void ClearSelections(wxListCtrl* listCtrl, long stateMask);
 	int GetFirstSelectedModel(wxListCtrl* list);
-	void ResizeColumns();
+	void ResizeColumn(wxListCtrl* list);
 	void SortModelsByName();
     void SortModelsByLocation();
 	void CopyModelList();

@@ -13,8 +13,8 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
-#include <list>
 #include <set>
+#include <unordered_set>
 #include <vector>
 
 #include "ModelGroup.h"
@@ -651,29 +651,21 @@ bool ModelGroup::MemberWouldCreateLoop(const std::string& name)
 
 std::vector<Model*> ModelGroup::GetAddableModels(const AddableModels& which)
 {
+    const std::unordered_set<std::string> members(modelNames.begin(), modelNames.end());
     std::vector<Model*> addable;
-    std::list<std::string> modelsInGroup;
-    modelsInGroup.push_back(GetName());
-    for (const auto& it : modelNames) {
-        modelsInGroup.push_back(it);
-    }
+    for (const auto& [name, m] : modelManager) {
+        if (!which.inactive && !m->IsActive()) continue;
+        if (!which.layoutGroup.empty() && m->GetLayoutGroup() != which.layoutGroup) continue;
 
-    // dont allow any group that contains this group to be added as that would create a loop
-    for (const auto& it : modelManager) {
-        if (which.inactive || it.second->IsActive()) {
-            if (which.layoutGroup.empty() || it.second->GetLayoutGroup() == which.layoutGroup) {
-                if (std::find(modelsInGroup.begin(), modelsInGroup.end(), it.first) != modelsInGroup.end() ||
-                    (it.second->GetDisplayAs() == DisplayAsType::ModelGroup && (!which.groups || it.first == GetName() || dynamic_cast<ModelGroup*>(it.second)->ContainsModelGroup(this)))) {
-                    // dont add this group
-                } else {
-                    addable.push_back(it.second);
-                }
-                if (which.subModels) {
-                    for (Model* sm : it.second->GetSubModels()) {
-                        if (std::find(modelNames.begin(), modelNames.end(), sm->GetFullName()) == modelNames.end()) {
-                            addable.push_back(sm);
-                        }
-                    }
+        // dont allow any group that contains this group to be added as that would create a loop
+        const bool isGroup = m->GetDisplayAs() == DisplayAsType::ModelGroup;
+        if (m != this && members.count(name) == 0 && (!isGroup || (which.groups && !static_cast<ModelGroup*>(m)->ContainsModelGroup(this)))) {
+            addable.push_back(m);
+        }
+        if (which.subModels) {
+            for (Model* sm : m->GetSubModels()) {
+                if (members.count(sm->GetFullName()) == 0) {
+                    addable.push_back(sm);
                 }
             }
         }

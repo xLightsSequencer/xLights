@@ -2272,7 +2272,7 @@ public:
     void LoadModels(pugi::xml_node modelsNode,
                     pugi::xml_node modelGroupsNode,
                     pugi::xml_node viewObjectsNode);
-    void UpdateModelsList();
+    void UpdateModelsList(bool updateLayoutLists = true);
     void RowHeadingsChanged( wxCommandEvent& event);
     void DoForceSequencerRefresh();
     void AddPreviewOption(LayoutGroup* grp);
