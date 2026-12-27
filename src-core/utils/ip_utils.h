@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <functional>
+#include <utility>
 
 namespace ip_utils
 {
@@ -36,24 +37,25 @@ namespace ip_utils
 
         // Drops the callbacks wrapped so far but keeps guarding new ones.  Returns true if
         // a lookup was still pending, so the owner knows to queue it again.
+        // _state stays the same object: a ping can Wrap() on another thread meanwhile.
         bool Reset() {
-            bool pending = false;
-            {
-                std::lock_guard<std::mutex> lock(_state->mtx);
-                _state->alive = false;
-                pending = _state->pending > 0;
-            }
-            _state = std::make_shared<State>();
-            return pending;
+            std::lock_guard<std::mutex> lock(_state->mtx);
+            ++_state->generation;
+            return std::exchange(_state->pending, 0) > 0;
         }
 
         std::function<void(const std::string&)> Wrap(std::function<void(const std::string&)> func) const {
+            int generation = 0;
             {
                 std::lock_guard<std::mutex> lock(_state->mtx);
                 ++_state->pending;
+                generation = _state->generation;
             }
-            return [state = _state, func = std::move(func)](const std::string& r) {
+            return [state = _state, generation, func = std::move(func)](const std::string& r) {
                 std::lock_guard<std::mutex> lock(state->mtx);
+                if (generation != state->generation) {
+                    return;
+                }
                 --state->pending;
                 if (state->alive) {
                     func(r);
@@ -65,7 +67,8 @@ namespace ip_utils
         struct State {
             std::mutex mtx;
             bool alive = true;
-            int pending = 0;
+            int pending = 0;    // of this generation
+            int generation = 0; // goes up with each Reset()
         };
         std::shared_ptr<State> _state;
     };

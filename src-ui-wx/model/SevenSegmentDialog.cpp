@@ -10,98 +10,49 @@
 
 #include "SevenSegmentDialog.h"
 
-//(*InternalHeaders(SevenSegmentDialog)
-#include <wx/intl.h>
-#include <wx/button.h>
-#include <wx/string.h>
-//*)
-
+#include <wx/bmpbndl.h>
 #include <wx/image.h>
+#include <wx/intl.h>
+#include <wx/panel.h>
+#include <wx/sizer.h>
+#include <wx/statbmp.h>
+
+#include "preferences/PreferencesLayout.h"
 #include "sevensegment.xpm"
 
-//(*IdInit(SevenSegmentDialog)
-const long SevenSegmentDialog::ID_CHECKBOX1 = wxNewId();
-const long SevenSegmentDialog::ID_CHECKBOX2 = wxNewId();
-const long SevenSegmentDialog::ID_CHECKBOX4 = wxNewId();
-const long SevenSegmentDialog::ID_CHECKBOX3 = wxNewId();
-const long SevenSegmentDialog::ID_CHECKBOX5 = wxNewId();
-const long SevenSegmentDialog::ID_CHECKBOX6 = wxNewId();
-const long SevenSegmentDialog::ID_STATICBITMAP1 = wxNewId();
-//*)
+SevenSegmentDialog::SevenSegmentDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("7 Segment Display")) {
+    auto* page = new wxPanel(this);
+    wxImage image(sevensegment);
+    wxBitmapBundle bitmaps(image);
+    if (const wxSize size = FromDIP(image.GetSize()); size != image.GetSize()) {
+        // From one size, wxWidgets only makes whole multiples.
+        bitmaps = wxBitmapBundle::FromBitmaps(wxBitmap(image), wxBitmap(image.Scale(size.x, size.y, wxIMAGE_QUALITY_HIGH)));
+    }
+    auto* picture = new wxStaticBitmap(page, wxID_ANY, bitmaps);
+    CheckBox_Thousands = new wxCheckBox(page, wxID_ANY, _("Thousands: 0000 to 9000"));
+    CheckBox_Hundreds = new wxCheckBox(page, wxID_ANY, _("Hundreds: 000 to 900"));
+    CheckBox_Colon = new wxCheckBox(page, wxID_ANY, _("Colon"));
+    CheckBox_Tens = new wxCheckBox(page, wxID_ANY, _("Tens: 00 to 90"));
+    CheckBox_Decimal = new wxCheckBox(page, wxID_ANY, _("Decimal point"));
+    CheckBox_Ones = new wxCheckBox(page, wxID_ANY, _("Ones: 0 to 9"));
 
-BEGIN_EVENT_TABLE(SevenSegmentDialog,wxDialog)
-	//(*EventTable(SevenSegmentDialog)
-	//*)
-END_EVENT_TABLE()
+    PreferencesLayout layout(page);
+    layout.AddText(_("Add states for these parts of the display, from left to right:"));
+    layout.AddCheckBox(CheckBox_Thousands);
+    layout.AddCheckBox(CheckBox_Hundreds);
+    layout.AddCheckBox(CheckBox_Colon);
+    layout.AddCheckBox(CheckBox_Tens);
+    layout.AddCheckBox(CheckBox_Decimal);
+    layout.AddCheckBox(CheckBox_Ones);
+    auto* pictureSizer = new wxBoxSizer(wxHORIZONTAL);
+    pictureSizer->Add(picture, 0, wxTOP, FromDIP(5));
+    layout.AddWide(pictureSizer);
+    layout.Finish();
 
-SevenSegmentDialog::SevenSegmentDialog(wxWindow* parent,wxWindowID id,const wxPoint& pos,const wxSize& size)
-{
-	//(*Initialize(SevenSegmentDialog)
-	wxFlexGridSizer* FlexGridSizer2;
-	wxFlexGridSizer* FlexGridSizer1;
-	wxStdDialogButtonSizer* StdDialogButtonSizer1;
-
-	Create(parent, id, _("Select Labels to Include:"), wxDefaultPosition, wxDefaultSize, wxCAPTION, _T("id"));
-	SetClientSize(wxDefaultSize);
-	Move(wxDefaultPosition);
-	FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-	FlexGridSizer2 = new wxFlexGridSizer(0, 6, 0, 0);
-	CheckBox_Thousands = new wxCheckBox(this, ID_CHECKBOX1, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX1"));
-	CheckBox_Thousands->SetValue(false);
-	CheckBox_Thousands->SetToolTip(_("1000\'s"));
-	FlexGridSizer2->Add(CheckBox_Thousands, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Hundreds = new wxCheckBox(this, ID_CHECKBOX2, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX2"));
-	CheckBox_Hundreds->SetValue(false);
-	CheckBox_Hundreds->SetToolTip(_("100\'s"));
-	FlexGridSizer2->Add(CheckBox_Hundreds, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Colon = new wxCheckBox(this, ID_CHECKBOX4, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX4"));
-	CheckBox_Colon->SetValue(false);
-	CheckBox_Colon->SetToolTip(_("Colon"));
-	FlexGridSizer2->Add(CheckBox_Colon, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Tens = new wxCheckBox(this, ID_CHECKBOX3, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX3"));
-	CheckBox_Tens->SetValue(false);
-	CheckBox_Tens->SetToolTip(_("10\'s"));
-	FlexGridSizer2->Add(CheckBox_Tens, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Decimal = new wxCheckBox(this, ID_CHECKBOX5, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX5"));
-	CheckBox_Decimal->SetValue(false);
-	CheckBox_Decimal->SetToolTip(_("Decimal Point"));
-	FlexGridSizer2->Add(CheckBox_Decimal, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	CheckBox_Ones = new wxCheckBox(this, ID_CHECKBOX6, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_CHECKBOX6"));
-	CheckBox_Ones->SetValue(false);
-	CheckBox_Ones->SetToolTip(_("1\'s"));
-	FlexGridSizer2->Add(CheckBox_Ones, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	FlexGridSizer1->Add(FlexGridSizer2, 1, wxALL|wxEXPAND, 5);
-	StaticBitmap_7Segment = new wxStaticBitmap(this, ID_STATICBITMAP1, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxSIMPLE_BORDER, _T("ID_STATICBITMAP1"));
-	FlexGridSizer1->Add(StaticBitmap_7Segment, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	StdDialogButtonSizer1 = new wxStdDialogButtonSizer();
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_OK, wxEmptyString));
-	StdDialogButtonSizer1->AddButton(new wxButton(this, wxID_CANCEL, wxEmptyString));
-	StdDialogButtonSizer1->Realize();
-	FlexGridSizer1->Add(StdDialogButtonSizer1, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SetSizer(FlexGridSizer1);
-	FlexGridSizer1->Fit(this);
-	FlexGridSizer1->SetSizeHints(this);
-	//*)
-
-    wxImage i;
-    i.Create(sevensegment);
-    wxBitmap ss(i);
-    StaticBitmap_7Segment->SetBitmap(ss);
-
-    CheckBox_Thousands->SetLabel("      ");
-    CheckBox_Hundreds->SetLabel("   ");
-    CheckBox_Colon->SetLabel("");
-    CheckBox_Tens->SetLabel("");
-    CheckBox_Decimal->SetLabel("");
-    CheckBox_Ones->SetLabel("  ");
-
-    FlexGridSizer1->Fit(this);
-    SetEscapeId(wxID_CANCEL);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(page, 1, wxEXPAND);
+    sizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    SetSizerAndFit(sizer);
+    CheckBox_Thousands->SetFocus();
 }
-
-SevenSegmentDialog::~SevenSegmentDialog()
-{
-	//(*Destroy(SevenSegmentDialog)
-	//*)
-}
-

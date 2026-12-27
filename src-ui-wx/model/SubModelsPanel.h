@@ -149,6 +149,8 @@ public:
 
     void Setup(Model* m);
     void Save();
+    // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.
+    void ApplyTyping();
     [[nodiscard]] bool HasChanges() const;
 
     void OnActivate();
@@ -197,6 +199,7 @@ public:
     wxStaticText* StaticText1 = nullptr;
     wxStaticText* StaticText2 = nullptr;
     wxStaticText* StaticTextName = nullptr;
+    wxStaticText* StaticText_NameProblem = nullptr;
     wxTextCtrl* TextCtrl_Name = nullptr;
 
     wxButton* Button_PlayAnim = nullptr;
@@ -322,6 +325,8 @@ private:
         const std::map<int, int>& nodeMap);
 
     void ApplySubmodelName();
+    void ShowNameProblem(const wxString& problem);
+    void FitListColumn();
     void PopulateList();
     void ValidateWindow();
     // Pencil/click-drag node editing on the preview only makes sense with exactly

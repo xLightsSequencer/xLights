@@ -93,4 +93,25 @@ TEST_CASE("ResolveGuard Reset reports whether a lookup was still pending", "[ip]
 
     auto pending = guard.Wrap([](const std::string&) {});
     REQUIRE(guard.Reset());
+
+    // a dropped lookup that finishes doesn't count for the new ones
+    auto next = guard.Wrap([](const std::string&) {});
+    pending("10.0.0.1");
+    REQUIRE(guard.Reset());
+}
+
+TEST_CASE("ResolveGuard can wrap a lookup while another thread resets it", "[ip]") {
+    ResolveGuard guard;
+    std::atomic<bool> stop{ false };
+    std::thread pings([&] {
+        while (!stop) {
+            guard.Wrap([](const std::string&) {})("10.0.0.1");
+        }
+    });
+    for (int i = 0; i < 100000; ++i) {
+        guard.Reset();
+    }
+    stop = true;
+    pings.join();
+    REQUIRE_FALSE(guard.Reset());
 }

@@ -225,26 +225,18 @@ bool Model::HasDownloadableXmodel() const {
     return false;
 }
 
-namespace {
-std::string PadTitle(std::string t, size_t width) {
-    while (t.size() < width) t += " ";
-    return t;
-}
-} // namespace
-
 std::string Model::GetDescription() const {
     std::string desc;
-    auto pad = [](const std::string& s) { return PadTitle(s, 18); };
-    if (!_name.empty())             desc += pad("Name:") + _name + "\n\n";
-    if (!_type.empty())             desc += pad("Type:") + _type + "\n";
-    if (!_material.empty())         desc += pad("Material:") + _material + "\n";
-    if (!_thickness.empty())        desc += pad("Thickness:") + _thickness + "\n";
-    if (!_width.empty())            desc += pad("Width:") + _width + "\n";
-    if (!_height.empty())           desc += pad("Height:") + _height + "\n";
-    if (!_depth.empty())            desc += pad("Depth:") + _depth + "\n";
-    if (!_pixelCount.empty())       desc += pad("Pixel Count:") + _pixelCount + "\n";
-    if (!_pixelSpacing.empty())     desc += pad("Minimum Pixel Spacing:") + _pixelSpacing + "\n";
-    if (!_pixelDescription.empty()) desc += pad("Pixel Description:") + _pixelDescription + "\n";
+    if (!_name.empty())             desc += "Name: " + _name + "\n\n";
+    if (!_type.empty())             desc += "Type: " + _type + "\n";
+    if (!_material.empty())         desc += "Material: " + _material + "\n";
+    if (!_thickness.empty())        desc += "Thickness: " + _thickness + "\n";
+    if (!_width.empty())            desc += "Width: " + _width + "\n";
+    if (!_height.empty())           desc += "Height: " + _height + "\n";
+    if (!_depth.empty())            desc += "Depth: " + _depth + "\n";
+    if (!_pixelCount.empty())       desc += "Pixel count: " + _pixelCount + "\n";
+    if (!_pixelSpacing.empty())     desc += "Minimum pixel spacing: " + _pixelSpacing + "\n";
+    if (!_pixelDescription.empty()) desc += "Pixel description: " + _pixelDescription + "\n";
     if (!_notes.empty())            desc += "\n" + _notes + "\n";
     return desc;
 }
@@ -448,13 +440,12 @@ void Vendor::ParseCategories(pugi::xml_node n) {
 }
 
 std::string Vendor::GetDescription() const {
-    auto pad = [](const std::string& s) { return PadTitle(s, 9); };
     std::string desc;
-    if (!_name.empty())    desc += pad("Name:") + _name + "\n\n";
-    if (!_contact.empty()) desc += pad("Contact:") + _contact + "\n";
-    if (!_phone.empty())   desc += pad("Phone:") + _phone + "\n";
-    if (!_email.empty())   desc += pad("Email:") + _email + "\n";
-    if (!_twitter.empty()) desc += pad("Twitter:") + _twitter + "\n";
+    if (!_name.empty())    desc += "Name: " + _name + "\n\n";
+    if (!_contact.empty()) desc += "Contact: " + _contact + "\n";
+    if (!_phone.empty())   desc += "Phone: " + _phone + "\n";
+    if (!_email.empty())   desc += "Email: " + _email + "\n";
+    if (!_twitter.empty()) desc += "Twitter: " + _twitter + "\n";
     if (!_notes.empty())   desc += "\n" + _notes + "\n";
     return desc;
 }
@@ -465,6 +456,26 @@ std::list<Model*> Vendor::GetModels(const std::string& categoryId) const {
         if (m->InCategory(categoryId)) out.push_back(m);
     }
     return out;
+}
+
+// ---------------------------------------------------------------
+// Suppress list
+// ---------------------------------------------------------------
+
+bool IsInSuppressList(const std::string& list, const std::string& vendor) {
+    if (vendor.empty()) return false;
+    const auto names = Split(list, '|');
+    return std::find(names.begin(), names.end(), vendor) != names.end();
+}
+
+std::string UpdateSuppressList(const std::string& list, const std::string& vendor, bool suppress) {
+    std::string out;
+    for (const auto& name : Split(list, '|')) {
+        if (!name.empty() && name != vendor) out += name + "|";
+    }
+    if (suppress) out += vendor + "|";
+    // Never empty, so that the setting does not go back to its default.
+    return out.empty() ? "|" : out;
 }
 
 // ---------------------------------------------------------------

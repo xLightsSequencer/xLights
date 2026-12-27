@@ -10,14 +10,13 @@
 
 #include "FaceMatrixHelpers.h"
 
+#include <filesystem>
+
 #include "MatrixFaceDownloadDialog.h"
 #include "shared/utils/wxUtilities.h"
+#include "utils/ZipUtils.h"
 
-#include <wx/dir.h>
-#include <wx/filefn.h>
 #include <wx/msgdlg.h>
-#include <wx/wfstream.h>
-#include <wx/zipstrm.h>
 
 #include <log.h>
 
@@ -207,52 +206,18 @@ bool DownloadFaceImages(wxWindow* parent, const std::string& showDir, int buffer
         return false;
     }
 
-    std::string faceZip = dlg.GetFaceFile();
-
-    // create folder if necessary
-    wxString const dir = wxString(showDir) + wxFileName::GetPathSeparator() + "DownloadedFaces";
-    if (!wxDir::Exists(dir)) {
-        wxMkDir(dir, wxS_DIR_DEFAULT);
-    }
-
-    std::list<std::string> files;
-
-    // extract all the files in the zip file into that directory
-    wxFileInputStream fin(faceZip);
-    wxZipInputStream zin(fin);
-    wxZipEntry* ent = zin.GetNextEntry();
-    while (ent != nullptr) {
-        if (ent->IsDir()) {
-            wxString dirname = dir + wxFileName::GetPathSeparator() + ent->GetName();
-            if (!wxDirExists(dirname)) {
-                spdlog::debug("Extracting dir {}:{} to {}.", (const char*)faceZip.c_str(), (const char*)ent->GetName().c_str(), (const char*)dirname.c_str());
-                wxFileName::Mkdir(dirname, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
-            }
-        } else {
-            wxString filename = dir + wxFileName::GetPathSeparator() + ent->GetName();
-            files.push_back(filename);
-
-            if (!FileExists(filename)) {
-#ifdef __WXMSW__
-                if (filename.length() > MAX_PATH) {
-                    spdlog::warn("Target filename longer than {} chars ({}). This will likely fail. {}.", MAX_PATH, (int)filename.length(), (const char*)filename.c_str());
-                }
-#endif
-
-                spdlog::debug("Extracting {}:{} to {}.", (const char*)faceZip.c_str(), (const char*)ent->GetName().c_str(), (const char*)filename.c_str());
-                wxFileOutputStream fout(filename);
-                zin.Read(fout);
-            }
-            if (!FileExists(filename)) {
-                spdlog::error("File extract failed.");
-            }
-        }
-        ent = zin.GetNextEntry();
+    const auto files = ZipUtils::ExtractToOwnFolder(dlg.GetFaceFile(), showDir + "/DownloadedFaces", dlg.GetFaceName());
+    if (!files) {
+        // The next try has to download it again, a damaged file would stay in the cache for days.
+        std::error_code ec;
+        std::filesystem::remove(dlg.GetFaceFile(), ec);
+        DisplayError("The images of this face could not be extracted to the show folder. See log for details.", parent);
+        return false;
     }
 
     bool applied = false;
     bool error = false;
-    for (const auto& it : files) {
+    for (const auto& it : *files) {
         wxFileName fn(it);
         wxString basefn = fn.GetName().Lower();
         bool eyesclosed = false;

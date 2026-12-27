@@ -27,7 +27,8 @@ public:
     LorControllers() { _dirty = true; }
     LorControllers(pugi::xml_node node);
     LorControllers(const LorControllers& from);
-    virtual ~LorControllers() {}
+    LorControllers& operator=(const LorControllers&) = delete;
+    virtual ~LorControllers();
     void Save(pugi::xml_node node);
     #pragma endregion
 

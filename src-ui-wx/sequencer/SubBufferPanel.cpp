@@ -198,10 +198,10 @@ std::string SubBufferPanel::GetValue() const
     return "";
 }
 
-inline bool IsWithin(int mx, int my, int x, int y)
+inline bool IsWithin(int mx, int my, int x, int y, int tolerance)
 {
-    return mx >= (x - 2) && mx <= (x + 2)
-        && my >= (y - 2) && my <= (y + 2);
+    return mx >= (x - tolerance) && mx <= (x + tolerance)
+        && my >= (y - tolerance) && my <= (y + tolerance);
 }
 
 void SubBufferPanel::ContextMenu(wxContextMenuEvent& event)
@@ -517,16 +517,17 @@ int SubBufferPanel::OverMouseHandle(wxMouseEvent& event)
     float y1b = ((100.0 - y1 - y) * bh) / 100.0 + startY;
     float y2b = ((100.0 - y2 - y) * bh) / 100.0 + startY;
 
-    if (IsWithin(event.GetX(), event.GetY(), x1b, y1b)) {
+    int const tolerance = FromDIP(2);
+    if (IsWithin(event.GetX(), event.GetY(), x1b, y1b, tolerance)) {
         return 0;
     }
-    else if (IsWithin(event.GetX(), event.GetY(), x1b, y2b)) {
+    else if (IsWithin(event.GetX(), event.GetY(), x1b, y2b, tolerance)) {
         return 1;
     }
-    else if (IsWithin(event.GetX(), event.GetY(), x2b, y2b)) {
+    else if (IsWithin(event.GetX(), event.GetY(), x2b, y2b, tolerance)) {
         return 2;
     }
-    else if (IsWithin(event.GetX(), event.GetY(), x2b, y1b)) {
+    else if (IsWithin(event.GetX(), event.GetY(), x2b, y1b, tolerance)) {
         return 3;
     }
 
@@ -778,10 +779,11 @@ void SubBufferPanel::Paint(wxPaintEvent& event)
     float y1b = ((100.0 - y1 - y) * bh) / 100.0 + startY;
     float y2b = ((100.0 - y2 - y) * bh) / 100.0 + startY;
 
-    dc.DrawCircle(x1b, y1b, 2);
-    dc.DrawCircle(x1b, y2b, 2);
-    dc.DrawCircle(x2b, y2b, 2);
-    dc.DrawCircle(x2b, y1b, 2);
+    int const radius = FromDIP(2);
+    dc.DrawCircle(x1b, y1b, radius);
+    dc.DrawCircle(x1b, y2b, radius);
+    dc.DrawCircle(x2b, y2b, radius);
+    dc.DrawCircle(x2b, y1b, radius);
 
     dc.SetBrush(*wxTRANSPARENT_BRUSH);
 
@@ -794,7 +796,11 @@ void SubBufferPanel::Paint(wxPaintEvent& event)
     dc.DrawRectangle(x1b, y1b, x2b - x1b, y2b - y1b);
 
     dc.SetTextForeground(*wxYELLOW);
-    dc.SetFont(wxFont(wxSize(0, 8), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL));
+    wxFont font(wxSize(0, 8), wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL);
+#ifdef __WXMSW__
+    font.SetPointSize(6); // 8 pixels at 100%; wx scales points for the window, but not pixels
+#endif
+    dc.SetFont(font);
     wxString str = wxString::Format("%.2fx%.2f", x2 + x, y2 + y);
     wxSize sz = dc.GetTextExtent(str);
     dc.DrawText(wxString::Format("%.2fx%.2f", x1 + x, y1 + y), x1b + 2, y1b - sz.GetHeight() - 1);

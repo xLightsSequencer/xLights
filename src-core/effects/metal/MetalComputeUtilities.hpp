@@ -103,7 +103,7 @@ public:
     bool blur(int radius);
     // Integer box blur (small-blur case). Only worthwhile when the buffer is
     // already GPU-resident (no upload) -- the caller gates on that.
-    bool boxBlur(int d, int u);
+    bool boxBlur(int d, int innerWeight);
     bool rotoZoom(GPURenderUtils::RotoZoomSettings &settings);
 
     // True once any Metal allocation for this buffer has come back nil. The

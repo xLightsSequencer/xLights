@@ -1377,9 +1377,9 @@ bool ModelManager::ReworkStartChannel() const
             {
                 std::string cc;
                 if (IsPixelProtocol(itm.second->GetControllerProtocol())) {
-                    cc = fmt::format("{}:{:02d}:{:02d}", itm.second->GetControllerProtocol(), itm.second->GetControllerPort(), itm.second->GetSortableSmartRemote());
+                    cc = fmt::format("{}:{:05d}:{:02d}", itm.second->GetControllerProtocol(), itm.second->GetControllerPort(), itm.second->GetSortableSmartRemote());
                 } else {
-                    cc = fmt::format("{}{}:{:02d}", serialPrefix, itm.second->GetControllerProtocol(), itm.second->GetControllerPort());
+                    cc = fmt::format("{}{}:{:05d}", serialPrefix, itm.second->GetControllerProtocol(), itm.second->GetControllerPort());
                 }
                 std::transform(cc.begin(), cc.end(), cc.begin(), ::tolower);
                 if (cmodels.find(cc) == cmodels.end()) {

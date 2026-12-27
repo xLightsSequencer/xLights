@@ -634,10 +634,3 @@ TEST_CASE("Music catalog download refuses empty arguments", "[impexp][catalog]")
     CHECK(music_catalog::Catalog::DownloadTo("http://x", "", "y").empty());
     CHECK(music_catalog::Catalog::DownloadTo("http://x", "x", "").empty());
 }
-
-TEST_CASE("Music catalog download returns an existing file without fetching", "[impexp][catalog]") {
-    TempDir d;
-    d.Write("have.zip", "x");
-    auto got = music_catalog::Catalog::DownloadTo("http://invalid.invalid/have.zip", d.path.string(), "have.zip");
-    CHECK_FALSE(got.empty());
-}

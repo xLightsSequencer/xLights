@@ -53,6 +53,7 @@ private:
     void ConfirmClose();
     void NotifyDirty();
     void CommitAllChanges();
+    bool HasUnsavedChanges() const;
 
     wxNotebook*      _notebook       = nullptr;
     ModelFacesPanel* _facesPanel     = nullptr;

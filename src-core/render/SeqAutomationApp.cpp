@@ -77,7 +77,7 @@ SeqAutomationResult CmdSaveSequence(ISeqAutomationHost& host, const nlohmann::js
         return Error(503, why.empty() ? "Sequence not saved, see the log." : why);
     }
     nlohmann::json b = nlohmann::json::object();
-    b["msg"] = "Sequence Saved.";
+    b["msg"] = why.empty() ? "Sequence Saved." : "Sequence Saved. " + why;
     b["fullseq"] = host.SequenceFile();
     return Ok(b);
 }
@@ -96,7 +96,7 @@ SeqAutomationResult CmdRenderAll(ISeqAutomationHost& host, const nlohmann::json&
     if (!finished) {
         b["msg"] = "Rendering started; poll getRenderStatus until it reports the render is done.";
     } else if (AddRenderCompleteness(host, b)) {
-        b["msg"] = "The render is incomplete: some models may be dark (skippedRows, when known). Render again.";
+        b["msg"] = "The render is incomplete: some models may be dark or out of date (skippedRows, when known). Render again.";
     } else {
         b["msg"] = "Rendered.";
     }

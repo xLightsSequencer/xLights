@@ -43,6 +43,7 @@ void SetHeadlessNoDock(); // ExternalHooksMacOSUI.mm — demote to background (n
 #include <wx/slider.h>
 #include <wx/choice.h>
 #include <wx/combobox.h>
+#include <wx/renderer.h>
 #include <algorithm>
 #include <chrono>
 
@@ -1068,8 +1069,37 @@ static void AttachParentConsole()
 }
 #endif
 
+#ifdef __WXOSX__
+// The generic wxListCtrl and wxTreeCtrl always write the selected row in black while they do not
+// have the focus. In dark mode the row behind it is dark grey, so draw it in light grey.
+class xlSelectionRenderer : public wxDelegateRendererNative
+{
+public:
+    xlSelectionRenderer() :
+        wxDelegateRendererNative(wxRendererNative::GetDefault())
+    {
+    }
+
+    void DrawItemSelectionRect(wxWindow* win, wxDC& dc, const wxRect& rect, int flags = 0) override
+    {
+        if (!IsDarkMode() || (flags & wxCONTROL_SELECTED) == 0 || (flags & wxCONTROL_FOCUSED) != 0) {
+            wxDelegateRendererNative::DrawItemSelectionRect(win, dc, rect, flags);
+            return;
+        }
+        wxDCBrushChanger brush(dc, wxBrush(wxColour(170, 170, 170)));
+        wxDCPenChanger pen(dc, *wxTRANSPARENT_PEN);
+        dc.DrawRectangle(rect);
+    }
+};
+#endif
+
 bool xLightsApp::OnInit()
 {
+#ifdef __WXOSX__
+    // The first Get() makes the default renderer and would throw ours away if it came after Set().
+    wxRendererNative::Get();
+    wxRendererNative::Set(new xlSelectionRenderer());
+#endif
 #ifdef __WXMSW__
     AttachParentConsole();
 #endif
@@ -2075,6 +2105,11 @@ bool xLightsApp::OnInit()
                 if (!ctx.OpenSequence(seqPath)) { allOk = false; continue; }
                 if (!ctx.RenderAndWait()) {
                     allOk = false;
+                    if (!ctx.StorageProblem().empty()) {
+                        fprintf(stderr, "%s: not rendered, its fseq was left as it was. %s\n", seqPath.c_str(), ctx.StorageProblem().c_str());
+                        ctx.CloseSequence();
+                        continue;
+                    }
                     fprintf(stderr, "%s: the render did not complete, so its fseq may be missing models\n", seqPath.c_str());
                 }
                 wxFileName outFn(seq);

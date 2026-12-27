@@ -2431,7 +2431,7 @@ bool VulkanRenderBufferComputeData::blur(int radius) {
     return true;
 }
 
-bool VulkanRenderBufferComputeData::boxBlur(int d, int u) {
+bool VulkanRenderBufferComputeData::boxBlur(int d, int innerWeight) {
     if (renderBuffer->BufferWi < 1 || renderBuffer->BufferHt < 1) {
         return false;
     }
@@ -2464,7 +2464,7 @@ bool VulkanRenderBufferComputeData::boxBlur(int d, int u) {
     data.width = renderBuffer->BufferWi;
     data.height = renderBuffer->BufferHt;
     data.d = d;
-    data.u = u;
+    data.innerWeight = innerWeight;
 
     // Snapshot px -> tmp so the kernel reads a stable copy while writing px
     // (the CPU path uses SnapshotTransformScratch for the same reason).

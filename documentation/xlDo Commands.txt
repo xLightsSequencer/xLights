@@ -237,8 +237,10 @@ Save Sequence
     {"cmd":"saveSequence", "seq":"filename"}
 
     If seq is blank then it will save the sequence using the name it was opened with
+    With Render on Save on, the answer comes once the render is done and the FSEQ file is written
 Response
     {"res":200, "msg": "Sequence Saved."}
+    msg goes on to say why when the FSEQ file was not updated or lacks some changes
 
 Batch Render Named Sequences
     {"cmd":"batchRender", "seqs":["filename"], "promptIssues":"true|false", "force":"true|false"}

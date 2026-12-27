@@ -95,6 +95,10 @@ namespace FileUtils
 	bool DeleteDirectory(std::string directory);
 
 	std::string GetResourcesDir();
+    // name as the name of one folder on any system: other characters than letters,
+    // digits, space, '-', '_' and '.' become '_'. "model" when nothing is left.
+    std::string SanitizeFolderName(const std::string& name);
+
     void SetResourcesDir(const std::string& dir);
 
     // Resolves the effectmetadata directory from GetResourcesDir() (plus

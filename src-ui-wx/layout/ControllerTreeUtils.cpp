@@ -122,8 +122,9 @@ wxBitmap CreateLedBitmap(const wxColour& color, int size) {
 
 wxBitmapBundle CreateLedBitmapBundle(const wxColour& color, int size) {
     wxVector<wxBitmap> bitmaps;
-    for (int scale = 1; scale <= 3; ++scale) {
-        bitmaps.push_back(CreateLedBitmap(color, size * scale));
+    // wx takes the nearest of these as it is, without scaling it.
+    for (double scale : { 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0 }) {
+        bitmaps.push_back(CreateLedBitmap(color, wxRound(size * scale)));
     }
     return wxBitmapBundle::FromBitmaps(bitmaps);
 }
@@ -216,15 +217,16 @@ void PopulateControllerPorts(wxTreeListCtrl* tree, wxTreeListItem ctrlItem, xLig
             if (pm->GetSmartRemote() != 0) {
                 mLabel += wxString::Format("  [SR %c]", pm->GetSmartRemoteLetter());
             }
-            mLabel += wxString::Format("  ch %d-%d", pm->GetStartChannel(), pm->GetEndChannel());
+            mLabel += wxString::Format("  ch %d-%d", pm->GetOneBasedStartChannel(), pm->GetOneBasedEndChannel());
             int mClosedIcon = LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(m->GetDisplayAs()), LayoutUtils::GroupMode::Closed);
             int mOpenedIcon = LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(m->GetDisplayAs()), LayoutUtils::GroupMode::Opened);
             wxTreeListItem mi = tree->AppendItem(portItem, mLabel, mClosedIcon, mOpenedIcon);
             auto* md = new CtrlRowData(CtrlRowData::Kind::Model, ctrlName);
             md->modelName = m->name;
-            md->stringIndex = (entryCount[m] > 1) ? -1 : pm->GetString();
-            md->startChannel = pm->GetStartChannel();
-            md->endChannel = pm->GetEndChannel();
+            // for PWM it is the number of the output, not of a string
+            md->stringIndex = (entryCount[m] > 1 || m->IsPWMProtocol()) ? -1 : pm->GetString();
+            md->startChannel = pm->GetOneBasedStartChannel();
+            md->endChannel = pm->GetOneBasedEndChannel();
             md->isShadow = m->IsShadowModel();
             md->shadowOf = m->GetShadowModelFor();
             tree->SetItemData(mi, md);

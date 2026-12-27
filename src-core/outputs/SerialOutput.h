@@ -78,6 +78,8 @@ public:
 
     void SetPrefix(std::vector<uint8_t> prefix) { _prefix = prefix; }
     void SetPostfix(std::vector<uint8_t> postfix) { _postfix = postfix; }
+    const std::vector<uint8_t>& GetPrefix() const { return _prefix; }
+    const std::vector<uint8_t>& GetPostfix() const { return _postfix; }
 
     virtual std::string GetSortName() const override { return GetCommPort(); }
 

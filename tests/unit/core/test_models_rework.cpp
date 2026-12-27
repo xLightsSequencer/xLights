@@ -103,6 +103,28 @@ TEST_CASE("Ports follow one another in port order", "[models][rework]") {
     CHECK(p10->GetModelStartChannel() == "!Ctl:46");
 }
 
+TEST_CASE("Ports past 99 follow the two digit ports", "[models][rework]") {
+    ShowFixture f;
+    SECTION("pixel ports") {
+        Model* p128 = f.OnPort("P128", "ws2811", 128);
+        Model* p100 = f.OnPort("P100", "ws2811", 100);
+        Model* p99 = f.OnPort("P99", "ws2811", 99);
+        Model* p10 = f.OnPort("P10", "ws2811", 10);
+        f.Rework();
+        CHECK(p10->GetModelStartChannel() == "!Ctl:1");
+        CHECK(p99->GetModelStartChannel() == "!Ctl:31");
+        CHECK(p100->GetModelStartChannel() == "!Ctl:61");
+        CHECK(p128->GetModelStartChannel() == "!Ctl:91");
+    }
+    SECTION("serial ports") {
+        Model* s100 = f.Dmx("S100", 100, 1);
+        Model* s11 = f.Dmx("S11", 11, 1);
+        f.Rework();
+        CHECK(s11->GetModelStartChannel() == "!Ctl:1");
+        CHECK(s100->GetModelStartChannel() == "!Ctl:7");
+    }
+}
+
 TEST_CASE("A second pass over an already laid out controller changes nothing", "[models][rework]") {
     ShowFixture f;
     f.OnPort("A", "ws2811", 1);

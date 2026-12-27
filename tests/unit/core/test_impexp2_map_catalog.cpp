@@ -4,11 +4,16 @@
 #include "import_export/MusicCatalog.h"
 #include "import_export/VendorCatalog.h"
 #include "support/TempDir.h"
+#include "utils/CachedFileDownloader.h"
 
 #include <pugixml.hpp>
 
 #include <climits>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -276,7 +281,7 @@ TEST_CASE("Vendor catalog Model categories", "[impexp2][catalog]") {
 TEST_CASE("Vendor catalog Model description layout", "[impexp2][catalog]") {
     auto doc = Parse(ModelXml("<name>Tree</name><type>Mega</type><width>30cm</width><pixelcount>100</pixelcount><notes>Note</notes>"));
     Model m(doc.document_element(), nullptr);
-    CHECK(m.GetDescription() == Pad("Name:") + "Tree\n\n" + Pad("Type:") + "Mega\n" + Pad("Width:") + "30cm\n" + Pad("Pixel Count:") + "100\n\nNote\n");
+    CHECK(m.GetDescription() == "Name: Tree\n\nType: Mega\nWidth: 30cm\nPixel count: 100\n\nNote\n");
 }
 
 TEST_CASE("Vendor catalog wiring description combines model and wiring", "[impexp2][catalog]") {
@@ -284,7 +289,7 @@ TEST_CASE("Vendor catalog wiring description combines model and wiring", "[impex
     Model m(doc.document_element(), nullptr);
     REQUIRE(m._wiring.size() == 2);
     auto d1 = m._wiring.front()->GetDescription();
-    CHECK(d1.find(Pad("Name:") + "Tree") == 0);
+    CHECK(d1.find("Name: Tree") == 0);
     CHECK(d1.find("Wiring Option: Option A\n\nWire it up") != std::string::npos);
     auto d2 = m._wiring.back()->GetDescription();
     CHECK(d2.find("Wiring Option") == std::string::npos);
@@ -394,7 +399,31 @@ TEST_CASE("Vendor catalog suppressed vendor only has a name", "[impexp2][catalog
     CHECK(v._name == "Hidden");
     CHECK(v._models.empty());
     CHECK(v._maxModels == -1);
-    CHECK(v.GetDescription() == "Name:    Hidden\n\n");
+    CHECK(v.GetDescription() == "Name: Hidden\n\n");
+}
+
+TEST_CASE("Vendor suppress list compares whole names", "[impexp2][catalog]") {
+    using vendor_catalog::IsInSuppressList;
+    using vendor_catalog::UpdateSuppressList;
+    // Written by releases that did not always end the list with a separator.
+    const std::string list = "DMX Fixture Library|ABC Props";
+    CHECK(IsInSuppressList(list, "ABC Props"));
+    CHECK(IsInSuppressList(list, "DMX Fixture Library"));
+    CHECK_FALSE(IsInSuppressList(list, "ABC"));
+    CHECK_FALSE(IsInSuppressList(list, ""));
+    CHECK_FALSE(IsInSuppressList("", "ABC"));
+
+    const std::string both = UpdateSuppressList(list, "ABC", true);
+    CHECK(IsInSuppressList(both, "ABC"));
+    CHECK(IsInSuppressList(both, "ABC Props"));
+    CHECK(UpdateSuppressList(both, "ABC", true) == both);
+
+    const std::string one = UpdateSuppressList(both, "ABC", false);
+    CHECK_FALSE(IsInSuppressList(one, "ABC"));
+    CHECK(IsInSuppressList(one, "ABC Props"));
+
+    // An empty setting would bring the default list back.
+    CHECK_FALSE(UpdateSuppressList("ABC|", "ABC", false).empty());
 }
 
 TEST_CASE("Vendor catalog model count limit", "[impexp2][catalog]") {
@@ -453,7 +482,7 @@ TEST_CASE("Vendor catalog models inside the vendor element are ignored", "[impex
 TEST_CASE("Vendor catalog description", "[impexp2][catalog]") {
     auto doc = Parse(Inv("<vendor><name>Acme</name><contact>Bob</contact><phone>1</phone><email>e</email><twitter>t</twitter><notes>N</notes><website>w</website></vendor>"));
     vendor_catalog::Vendor v(doc, -1);
-    CHECK(v.GetDescription() == "Name:    Acme\n\nContact: Bob\nPhone:   1\nEmail:   e\nTwitter: t\n\nN\n");
+    CHECK(v.GetDescription() == "Name: Acme\n\nContact: Bob\nPhone: 1\nEmail: e\nTwitter: t\n\nN\n");
 }
 
 TEST_CASE("Vendor catalog large inventory", "[impexp2][catalog]") {
@@ -688,18 +717,54 @@ TEST_CASE("Music catalog item category membership", "[impexp2][catalog]") {
     CHECK_FALSE(it.InCategory("2"));
 }
 
+namespace {
+// Answers every download with `body`; no body is a failed download.
+struct FakeFetcher {
+    explicit FakeFetcher(std::optional<std::string> body) {
+        CachedFileDownloader::SetURLFetcher([body](const std::string&, const std::string& filename) {
+            if (!body) return false;
+            std::ofstream(filename, std::ios::binary) << *body;
+            return true;
+        });
+    }
+    ~FakeFetcher() { CachedFileDownloader::SetURLFetcher(nullptr); }
+};
+
+std::string Content(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+}
+} // namespace
+
 TEST_CASE("Music catalog download target path joining", "[impexp2][catalog]") {
     TempDir d;
-    d.Write("have.zip", "x");
-    auto base = d.path.string();
-    SECTION("no trailing separator") {
-        auto got = music_catalog::Catalog::DownloadTo("http://invalid.invalid/x", base, "have.zip");
-        CHECK(got == base + "/have.zip");
+    FakeFetcher fetch("x");
+    auto sep = GENERATE("", "/");
+    auto got = music_catalog::Catalog::DownloadTo("http://h/x", d.path.string() + sep, "have.zip");
+    CHECK(got == d.File("have.zip"));
+    CHECK(Content(got) == "x");
+}
+
+TEST_CASE("Music catalog download leaves the files of the user alone", "[impexp2][catalog]") {
+    TempDir d;
+    const std::string mine = d.Write("song.zip", "mine");
+    const std::string folder = d.path.string();
+    {
+        FakeFetcher fetch(std::nullopt);
+        CHECK(music_catalog::Catalog::DownloadTo("http://h/x", folder, "song.zip").empty());
+        CHECK(music_catalog::Catalog::DownloadTo("http://h/x", folder, "new.zip").empty());
+        CHECK_FALSE(std::filesystem::exists(d.File("new.zip")));
     }
-    SECTION("trailing slash is not doubled") {
-        auto got = music_catalog::Catalog::DownloadTo("http://invalid.invalid/x", base + "/", "have.zip");
-        CHECK(got == base + "/have.zip");
+    {
+        FakeFetcher fetch("theirs");
+        CHECK(music_catalog::Catalog::DownloadTo("http://h/x", folder, "song.zip") == d.File("song (2).zip"));
+        CHECK(Content(d.File("song (2).zip")) == "theirs");
+        // the same download again is not saved twice
+        CHECK(music_catalog::Catalog::DownloadTo("http://h/x", folder, "song.zip") == d.File("song (2).zip"));
+        CHECK_FALSE(std::filesystem::exists(d.File("song (3).zip")));
+        CHECK(music_catalog::Catalog::DownloadTo("http://h/x", folder, "Who? A/B: \"C\".zip") == d.File("Who_ A_B_ _C_.zip"));
     }
+    CHECK(Content(mine) == "mine");
 }
 
 TEST_CASE("Music catalog empty catalog object", "[impexp2][catalog]") {

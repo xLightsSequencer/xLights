@@ -33,6 +33,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceMediaCommands.h"
 
+#include <cmath>
 #include <filesystem>
 
 #include <log.h>
@@ -400,6 +401,18 @@ void BulkEditSlider::OnRightDown(wxMouseEvent& event)
     PopupMenu(&mnu);
 }
 
+#ifdef __WXMSW__
+bool BulkEditSlider::MSWOnNotify(int idCtrl, WXLPARAM lParam, WXLPARAM* result)
+{
+    // In dark mode wxSlider paints the handle blue even when it is disabled.
+    // Going past it leaves the drawing to Windows, which makes it grey.
+    if (!IsEnabled()) {
+        return wxSliderBase::MSWOnNotify(idCtrl, lParam, result);
+    }
+    return wxSlider::MSWOnNotify(idCtrl, lParam, result);
+}
+#endif
+
 void BulkEditFontPicker::OnRightDown(wxMouseEvent& event)
 {
     if (!_supportsBulkEdit) return;
@@ -723,7 +736,11 @@ void BulkEditColourPickerCtrl::OnColourPickerPopup(wxCommandEvent& event)
     if (event.GetId() == ID_COLOURPICKER_BULKEDIT)
     {
         // Get the label
-        std::string label = "Colour";
+        std::string label = "Color";
+        wxStaticText* l = GetSettingLabelControl(GetParent(), GetName().ToStdString(), "COLOURPICKERCTRL");
+        if (l != nullptr) {
+            label = l->GetLabel();
+        }
 
         BulkEditColourPickerDialog dlg(this, label, GetValue());
         OptimiseDialogPosition(&dlg);
@@ -1297,7 +1314,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 10);
+                auto t = static_cast<int>(std::lround(dval * 10.0));
                 if (!ok)
                 {
                     if (force)
@@ -1324,7 +1341,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 100.0);
+                auto t = static_cast<int>(std::lround(dval * 100.0));
                 if (!ok)
                 {
                     if (force)
@@ -1351,7 +1368,7 @@ void BulkEditTextCtrl::TextUpdate(bool force)
             {
                 double dval = 0.0;
                 bool ok = GetValue().ToCDouble(&dval);
-                auto t = static_cast<int>(dval * 360.0);
+                auto t = static_cast<int>(std::lround(dval * 360.0));
                 if (!ok)
                 {
                     if (force)

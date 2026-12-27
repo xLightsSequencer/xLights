@@ -98,7 +98,7 @@ public:
         }
         return false;
     }
-    virtual bool doBoxBlur(RenderBuffer *c, int d, int u) override {
+    virtual bool doBoxBlur(RenderBuffer *c, int d, int innerWeight) override {
         // boxBlur() itself only runs when this layer already has an open command
         // buffer this frame (its effect rendered on the GPU), so the box blur just
         // appends to it -- no bounce. Otherwise it returns false and the CPU box
@@ -109,7 +109,7 @@ public:
         static const bool noGpuBoxBlur = (getenv("XL_NO_GPU_BOXBLUR") != nullptr);
         if (!noGpuBlur && !noGpuBoxBlur && c && c->gpuRenderData) {
             MetalRenderBufferComputeData *rb = static_cast<MetalRenderBufferComputeData*>(c->gpuRenderData);
-            return rb ? rb->boxBlur(d, u) : false; // boxBlur() no-ops unless GPU-resident
+            return rb ? rb->boxBlur(d, innerWeight) : false; // boxBlur() no-ops unless GPU-resident
         }
         return false;
     }

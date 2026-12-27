@@ -326,7 +326,16 @@ bool xLightsFrame::IsModalDialogOpen() {
 
 // The desktop side of the core saveSequence command (SeqAutomationApp.cpp).
 // `path` is empty (save under the current name) or absolute.
+// Render on Save writes the fseq once its render is done, and only then is it known
+// whether it was: the answer waits for that.
 bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
+    auto waitForFseq = [this]() {
+        while (_savesRendering > 0 && !_renderEngine->IsRenderDone()) {
+            wxMilliSleep(10);
+            wxYield();
+        }
+        return _fseqProblem;
+    };
     if (CurrentSeqXmlFile == nullptr) {
         why = "No sequence open.";
         return false;
@@ -344,6 +353,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
             why = "Sequence not saved, see the log.";
             return false;
         }
+        why = waitForFseq();
         return true;
     }
     if (xlightsFilename.IsEmpty()) {
@@ -360,6 +370,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
         why = "Sequence not saved, see the log.";
         return false;
     }
+    why = waitForFseq();
     return true;
 }
 
@@ -381,8 +392,8 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
     }
-    RenderAll();
-    while (mRendering) {
+    const bool started = RenderAll(&why);
+    while (started && mRendering) {
         wxYield();
     }
     if (ld != _lowDefinitionRender) {
@@ -390,7 +401,7 @@ bool xLightsFrame::AutomationRenderAll(bool highDefinition, std::string& why) {
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_RELOAD_MODEL_FROM_XML, "Automation::renderAll");
         _outputModelManager.AddImmediateWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "Automation::renderAll");
     }
-    return true;
+    return started;
 }
 
 bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
@@ -572,6 +583,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             j["media"] = CurrentSeqXmlFile->GetMediaFile();
             j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
             j["framems"] = CurrentSeqXmlFile->GetFrameMS();
+            if (!_fseqLoadProblem.empty()) {
+                std::string problem = _fseqLoadProblem;
+                std::replace(problem.begin(), problem.end(), '\n', ' ');
+                j["msg"] = "Opened without its saved render. " + problem;
+            }
             return sendResponse(j.dump(), "", 200, true);
         }
     } else if (cmd == "closeSequence") {
@@ -667,7 +683,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         _renderMode = true;
         _saveLowDefinitionRender = _lowDefinitionRender;
         // Cleared here too: a batch that ends before it starts doesn't clear it.
-        _batchRenderOpenFailures.clear();
+        _batchRenderFailures.clear();
         _batchRenderIncomplete.clear();
         OpenRenderAndSaveSequences(files, false);
 
@@ -689,14 +705,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         j["incomplete"] = incomplete;
         int code = 200;
         std::string msg = "Sequence batch rendered.";
-        if (!_batchRenderOpenFailures.empty()) {
+        if (!_batchRenderFailures.empty()) {
             std::string failed;
-            for (const auto& f : _batchRenderOpenFailures) {
+            for (const auto& f : _batchRenderFailures) {
                 failed += (failed.empty() ? "" : "; ") + f;
             }
             code = 503;
-            msg = std::to_string(_batchRenderOpenFailures.size()) + " of " + std::to_string(files.size()) +
-                  " sequences not rendered, they could not be opened: " + failed;
+            msg = std::to_string(_batchRenderFailures.size()) + " of " + std::to_string(files.size()) +
+                  " sequences not rendered: " + failed;
         }
         if (!_batchRenderIncomplete.empty()) {
             msg += " Some models may be dark in " + std::to_string(_batchRenderIncomplete.size()) + " of the saved files (see incomplete); render those again.";

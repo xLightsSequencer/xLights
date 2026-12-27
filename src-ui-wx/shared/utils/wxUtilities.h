@@ -30,7 +30,10 @@
 class wxWindow;
 class wxButton;
 class wxDialog;
+class wxHyperlinkCtrl;
+class wxListCtrl;
 class wxImage;
+class wxBitmap;
 class wxColour;
 class wxFileName;
 class wxIPV4address;
@@ -128,6 +131,13 @@ void SaveInt(const std::string& tag, int value);
 int LoadInt(const std::string& tag, int defaultValue);
 void EnsureWindowHeaderIsOnScreen(wxWindow* win);
 
+// For a wxAUI perspective, which holds sizes in pixels: the first adds the display scaling
+// to one that was just saved, the second converts it to the current scaling before it is
+// loaded, except for floating sizes, also those that docked panes remember. toolbars: it
+// only has toolbars, whose positions are pixels too.
+wxString WithDisplayScale(const wxString& perspective, const wxWindow* window);
+wxString ToDisplayScale(const wxString& perspective, const wxWindow* window, bool toolbars = false);
+
 bool IsValidLocalIP(const wxIPV4address& ip);
 
 void ViewTempFile(const wxString& content, const wxString& name = "temp", const wxString& type = "txt");
@@ -150,11 +160,29 @@ void ConfigureVampPath();
 void SetConfigBool(const std::string& key, bool value);
 bool GetConfigBool(const std::string& key, bool defaultValue = false);
 
+// Readable as small text on the window background in both modes.
+wxColor NoticeRed();
+wxColor NoticeOrange();
+wxColor NoticeBlue();
 wxColor CyanOrBlue();
 wxColor LightOrMediumGrey();
 wxColor BlueOrLightBlue();
 wxColor RedOrLightRed();
+wxColor OrangeOrDarkOrange();
 bool IsDarkMode();
+
+// Marks a bitmap that was drawn in the real pixels of a control. Without it Windows
+// takes the bitmap for a 100% picture and doubles it above 150% scaling.
+void SetBitmapScale(wxBitmap& bitmap, const wxWindow* window);
+
+// Colours a link so that it can be read in dark mode, before and after it was opened.
+void SetLinkColours(wxHyperlinkCtrl* link);
+// Points the link at the address, or hides it when there is none.
+void ShowLink(wxHyperlinkCtrl* link, const wxString& url);
+// Widens a column of a report list to use the room the other columns leave.
+void FillListColumn(wxListCtrl* list, int column);
+// The label of a button that opens a folder, with the name this system gives its file manager.
+wxString ShowInFileManagerLabel();
 #ifdef __WXMSW__
 void SetSuppressDarkMode(bool suppress);
 bool IsSuppressDarkMode();

@@ -43,7 +43,9 @@ private:
     wxButton* Button_ChangeShowDirPermanently = nullptr;
     wxButton* Button_CheckShowFolderTemporarily = nullptr;
     wxButton* Button_ChangeTemporarilyAgain = nullptr;
+    wxButton* Button_ShowFolder = nullptr;
     wxStaticText* ShowDirectoryLabel = nullptr;
+    wxStaticText* StaticText_SessionNote = nullptr;
 
     // Favorite (pinned) show folders — quick-switch slots the user manages.
     wxListCtrl* FavoritesList = nullptr;
@@ -73,9 +75,9 @@ private:
     long SelectedFavorite() const;
 
     // Base directory controls
-    wxStaticText* StaticText_BaseShowDirLabel = nullptr;
     wxButton* Button_ChangeBaseShowDir = nullptr;
     wxButton* Button_OpenBaseShowDir = nullptr;
+    wxButton* Button_ShowBaseFolder = nullptr;
     wxButton* Button_ClearBaseShowDir = nullptr;
     wxStaticText* StaticText_BaseShowDir = nullptr;
     wxCheckBox* CheckBox_AutoUpdateBase = nullptr;
@@ -96,7 +98,6 @@ private:
     static const wxWindowID ID_BUTTON_CHANGE_TEMPORARY;
     static const wxWindowID ID_BUTTON_CHANGE_TEMP_AGAIN;
     static const wxWindowID ID_STATICTEXT_SHOWDIR;
-    static const wxWindowID ID_STATICTEXT_BASE_LABEL;
     static const wxWindowID ID_BUTTON_CHANGE_BASE;
     static const wxWindowID ID_BUTTON_OPEN_BASE;
     static const wxWindowID ID_BUTTON_CLEAR_BASE;

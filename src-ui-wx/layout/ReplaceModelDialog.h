@@ -18,19 +18,18 @@
 #include <wx/artprov.h>
 #include <wx/button.h>
 #include <wx/checkbox.h>
+#include <wx/choice.h>
 #include <wx/dialog.h>
+#include <wx/display.h>
 #include <wx/font.h>
 #include <wx/intl.h>
 #include <wx/panel.h>
-#include <wx/radiobox.h>
 #include <wx/scrolwin.h>
 
 #include "models/ModelManager.h" // ReplaceGroupMode (shared desktop/iPad)
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
-#include <wx/statbox.h>
 #include <wx/stattext.h>
-#include <wx/statline.h>
 #include <wx/string.h>
 #include <wx/textctrl.h>
 
@@ -45,127 +44,77 @@ public:
                        const std::vector<std::string>& candidateNames,
                        const std::set<std::string>& baseLinkedNames = {})
         : wxDialog(parent, wxID_ANY,
-                   wxString::Format("Replace Model(s) With: %s", sourceName),
+                   wxString::Format(_("Replace Models - %s"), sourceName),
                    wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
           _allCandidates(candidateNames),
           _baseLinked(baseLinkedNames)
     {
         auto* top = new wxBoxSizer(wxVERTICAL);
+        const int gap = FromDIP(8);
 
-        // Intro: kept short so it fits one line at default dialog width.
-        // Wrap() is still called as a belt-and-suspenders for narrower widths
-        // (user resize, platforms where default font is wider, etc).
-        auto* intro = new wxStaticText(this, wxID_ANY,
-            "Each selected model will be replaced with a copy of the current model.");
-        intro->Wrap(420);
-        top->Add(intro, 0, wxALL, 8);
+        auto* intro = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        intro->SetLabelText(wxString::Format(_("Each checked model is replaced with a copy of %s."), sourceName));
+        intro->Wrap(FromDIP(440));
+        top->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP, gap);
 
         auto* filterRow = new wxBoxSizer(wxHORIZONTAL);
-        filterRow->Add(new wxStaticText(this, wxID_ANY, "Filter:"),
-                       0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, 8);
+        filterRow->Add(new wxStaticText(this, wxID_ANY, _("Models to replace:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
         _filterCtrl = new wxTextCtrl(this, wxID_ANY);
-        _filterCtrl->SetHint("type to filter by name...");
-        filterRow->Add(_filterCtrl, 1, wxEXPAND | wxRIGHT, 8);
-        top->Add(filterRow, 0, wxEXPAND | wxBOTTOM, 4);
+        _filterCtrl->SetHint(_("Filter by name"));
+        filterRow->Add(_filterCtrl, 1, wxALIGN_CENTER_VERTICAL);
+        top->Add(filterRow, 0, wxEXPAND | wxALL, gap);
 
-        // Build the list ourselves instead of using a native list widget. This
-        // gives us:
-        //   - real native wxCheckBox rendering on Windows / macOS / Linux
-        //   - perfect vertical alignment, because the header row and each item
-        //     row share the same 2-column (checkbox + name) sizer layout
-        //   - the "select / clear all visible" master checkbox literally in
-        //     the header cell next to "Model Name" - requested in PR review
-        //
-        // The outer frame is a wxStaticBox for a clean visual border around
-        // the header + rows. The rows go in a scrollable inner wxPanel so the
-        // dialog stays usable with 100+ models.
-        auto* listBox = new wxStaticBox(this, wxID_ANY, wxEmptyString);
-        auto* listBoxSizer = new wxStaticBoxSizer(listBox, wxVERTICAL);
-
-        // Header row: [master checkbox] [bold "Model Name" label]
-        auto* headerPanel = new wxPanel(listBox, wxID_ANY);
-        auto* headerSizer = new wxBoxSizer(wxHORIZONTAL);
-        _masterCB = new wxCheckBox(headerPanel, wxID_ANY, wxEmptyString,
-                                   wxDefaultPosition, wxDefaultSize, wxCHK_3STATE);
-        _masterCB->SetToolTip("Select / clear all currently visible models");
-        auto* headerLabel = new wxStaticText(headerPanel, wxID_ANY, "Model Name");
-        wxFont headerFont = headerLabel->GetFont();
-        headerFont.SetWeight(wxFONTWEIGHT_BOLD);
-        headerLabel->SetFont(headerFont);
-        headerSizer->Add(_masterCB, 0, wxALIGN_CENTER_VERTICAL | wxALL, 4);
-        headerSizer->Add(headerLabel, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, 6);
-        headerPanel->SetSizer(headerSizer);
-        listBoxSizer->Add(headerPanel, 0, wxEXPAND | wxBOTTOM, 2);
-
-        // Thin separator so the header reads as a proper column header.
-        auto* separator = new wxStaticLine(listBox, wxID_ANY,
+        // Native check boxes in a scrolled window, so the list looks right on
+        // every platform and stays usable with 100+ models.
+        _rowsWindow = new wxScrolledWindow(this, wxID_ANY,
                                            wxDefaultPosition, wxDefaultSize,
-                                           wxLI_HORIZONTAL);
-        listBoxSizer->Add(separator, 0, wxEXPAND | wxBOTTOM, 2);
-
-        // Scrollable rows. Each row is its own wxCheckBox (native look) sized
-        // to match the header's checkbox column, followed by the name text.
-        _rowsWindow = new wxScrolledWindow(listBox, wxID_ANY,
-                                           wxDefaultPosition, wxDefaultSize,
-                                           wxVSCROLL | wxBORDER_NONE);
-        // DIP-scaled minimum so SetSizerAndFit gives a usable initial size
-        // (a tall list area + enough width for the group-mode labels) without
-        // the fixed pixel size that clipped at high DPI.
-        _rowsWindow->SetMinSize(FromDIP(wxSize(440, 320)));
-        _rowsWindow->SetScrollRate(0, 16);
+                                           wxVSCROLL | wxBORDER_THEME);
+        _rowsWindow->SetMinSize(FromDIP(wxSize(360, 140)));
+        _rowsWindow->SetScrollRate(0, FromDIP(16));
         _rowsSizer = new wxBoxSizer(wxVERTICAL);
         _rowsWindow->SetSizer(_rowsSizer);
-        listBoxSizer->Add(_rowsWindow, 1, wxEXPAND);
+        top->Add(_rowsWindow, 1, wxEXPAND | wxLEFT | wxRIGHT, gap);
 
-        top->Add(listBoxSizer, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
+        _masterCB = new wxCheckBox(this, wxID_ANY, _("Select all models in the list"),
+                                   wxDefaultPosition, wxDefaultSize, wxCHK_3STATE);
+        top->Add(_masterCB, 0, wxALL, gap);
 
-        top->Add(new wxStaticText(this, wxID_ANY, "For each replaced model, also:"),
-                 0, wxLEFT | wxRIGHT | wxTOP, 8);
-        _copyStartChannelCB = new wxCheckBox(this, wxID_ANY,
-            "Keep each target's start channel and controller settings");
-        _mergeSubmodelsCB = new wxCheckBox(this, wxID_ANY,
-            "Keep each target's submodels");
-        _copySizePosCB = new wxCheckBox(this, wxID_ANY,
-            "Keep each target's position and size");
+        auto* keepLabel = new wxStaticText(this, wxID_ANY, _("Keep from each replaced model"));
+        keepLabel->SetFont(keepLabel->GetFont().Bold());
+        top->Add(keepLabel, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+        _copyStartChannelCB = new wxCheckBox(this, wxID_ANY, _("Start channel and controller settings"));
+        _copySizePosCB = new wxCheckBox(this, wxID_ANY, _("Position and size"));
+        _mergeSubmodelsCB = new wxCheckBox(this, wxID_ANY, _("Submodels"));
         _copyStartChannelCB->SetValue(true);
         _copySizePosCB->SetValue(true);
-        const int cbFlags = wxLEFT | wxRIGHT | wxTOP;
-        const int cbPad = 4;
-        top->Add(_copyStartChannelCB, 0, cbFlags, cbPad);
-        top->Add(_mergeSubmodelsCB,   0, cbFlags, cbPad);
-        top->Add(_copySizePosCB,      0, cbFlags, cbPad);
+        for (auto* cb : { _copyStartChannelCB, _copySizePosCB, _mergeSubmodelsCB }) {
+            top->Add(cb, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+        }
 
         // Model-group handling. The replacement clone takes the target's name,
         // so it already inherits the target's own groups (group membership is
-        // by name) - that's the default "Do not change". The other two options
-        // reconcile the replaced model's groups against the current (source)
-        // model's groups: "Replace" makes the target's group set exactly the
-        // source's; "Merge" adds the source's groups on top of the target's.
+        // by name). The other two options reconcile the replaced model's groups
+        // against the current (source) model's groups.
         const wxString groupChoices[] = {
-            _("Do not change destination models' groups"),
-            _("Replace destination's direct groups with source's groups"),
-            _("Merge source's groups into destination's groups")
+            _("The groups of the replaced model"),
+            _("The groups of the copied model"),
+            _("The groups of both models")
         };
-        _groupModeRB = new wxRadioBox(this, wxID_ANY, _("Model Groups"),
-                                      wxDefaultPosition, wxDefaultSize,
-                                      3, groupChoices, 1, wxRA_SPECIFY_COLS);
-        _groupModeRB->SetSelection(0);
-        _groupModeRB->SetToolTip(_("Applies to direct group membership only. Groups inherited through a subgroup, and groups from the base show folder, are left unchanged."));
-        top->Add(_groupModeRB, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 8);
+        auto* groupRow = new wxBoxSizer(wxHORIZONTAL);
+        groupRow->Add(new wxStaticText(this, wxID_ANY, _("Put the copy in")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+        _groupMode = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, 3, groupChoices);
+        _groupMode->SetSelection(0);
+        _groupMode->SetToolTip(_("Groups inside other groups, and groups from the base show folder, are left unchanged."));
+        groupRow->Add(_groupMode, 1, wxALIGN_CENTER_VERTICAL);
+        top->AddSpacer(FromDIP(4));
+        top->Add(groupRow, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, gap);
 
-        auto* btnRow = CreateButtonSizer(wxOK | wxCANCEL);
-        if (btnRow != nullptr) {
-            top->Add(btnRow, 0, wxEXPAND | wxALL, 8);
-        }
-        // Size from content so the radiobox labels don't clip at high DPI.
-        SetSizerAndFit(top);
-
-        // Disable OK until the user has actually picked at least one target —
-        // OK with an empty selection is a confusing no-op for a destructive
-        // batch operation.
+        auto* outer = new wxBoxSizer(wxVERTICAL);
+        outer->Add(top, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+        outer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxALL, gap);
         _okBtn = static_cast<wxButton*>(FindWindow(wxID_OK));
-        if (_okBtn != nullptr) _okBtn->Disable();
+        _okBtn->SetLabel(_("Replace"));
 
         BuildRows();
         ApplyFilter();
@@ -190,6 +139,12 @@ public:
             }
             UpdateMasterState();
         });
+
+        SetSizerAndFit(outer);
+        wxSize size = FromDIP(wxSize(480, 600));
+        size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+        SetSize(size);
+        _filterCtrl->SetFocus();
     }
 
     std::vector<std::string> GetSelectedNames() const {
@@ -206,7 +161,7 @@ public:
     // current (source) model's. Returns the shared core enum so desktop and
     // iPad drive the same ModelManager::ReconcileReplacedModelGroups helper.
     ReplaceGroupMode GroupHandling() const {
-        switch (_groupModeRB->GetSelection()) {
+        switch (_groupMode->GetSelection()) {
         case 1:  return ReplaceGroupMode::ReplaceWithSource;
         case 2:  return ReplaceGroupMode::MergeSourceIntoTarget;
         default: return ReplaceGroupMode::NoChange;
@@ -243,12 +198,12 @@ private:
             if (baseLinked) {
                 cb->SetValue(false);
                 cb->Disable();
-                cb->SetToolTip("Linked from the base show folder - cannot be replaced");
+                cb->SetToolTip(_("This model comes from the base show folder and cannot be replaced here."));
                 auto* icon = new wxStaticBitmap(panel, wxID_ANY,
-                    wxArtProvider::GetBitmapBundle("xlART_LINK", wxART_OTHER, FromDIP(wxSize(16, 16))));
-                icon->SetToolTip("Linked from the base show folder");
+                    wxArtProvider::GetBitmapBundle("xlART_LINK", wxART_OTHER, wxSize(16, 16)));
+                icon->SetToolTip(_("This model comes from the base show folder and cannot be replaced here."));
                 rowSizer->Add(cb, 0, wxALIGN_CENTER_VERTICAL);
-                rowSizer->Add(icon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, 4);
+                rowSizer->Add(icon, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(4));
             } else {
                 rowSizer->Add(cb, 1, wxEXPAND);
 
@@ -266,7 +221,7 @@ private:
             }
 
             panel->SetSizer(rowSizer);
-            _rowsSizer->Add(panel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, 2);
+            _rowsSizer->Add(panel, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
             _allRows.push_back({ name, cb, panel, baseLinked });
         }
     }
@@ -313,7 +268,10 @@ private:
         // OK is enabled iff at least one target is checked anywhere in the
         // full set (not just visible ones — a user could filter, check
         // something, then change the filter so it's hidden but still selected).
-        if (_okBtn != nullptr) _okBtn->Enable(!_checkedSet.empty());
+        _okBtn->Enable(!_checkedSet.empty());
+        _okBtn->SetLabel(_checkedSet.empty() ? _("Replace")
+                                             : wxString::Format(wxPLURAL("Replace %d Model", "Replace %d Models", _checkedSet.size()), (int)_checkedSet.size()));
+        Layout();
     }
 
     struct RowEntry {
@@ -330,7 +288,7 @@ private:
     wxCheckBox* _copyStartChannelCB = nullptr;
     wxCheckBox* _mergeSubmodelsCB = nullptr;
     wxCheckBox* _copySizePosCB = nullptr;
-    wxRadioBox* _groupModeRB = nullptr;
+    wxChoice* _groupMode = nullptr;
     wxButton*   _okBtn = nullptr;
 
     std::vector<std::string> _allCandidates;

@@ -14,6 +14,7 @@ class RenderBuffer;
 struct GPURenderStats {
     std::atomic<uint64_t> effect{ 0 }; // effect dispatches (the backends call GPURenderUtils::NoteEffect)
     std::atomic<uint64_t> blur{ 0 };
+    std::atomic<uint64_t> boxBlur{ 0 };
     std::atomic<uint64_t> rotoZoom{ 0 };
     std::atomic<uint64_t> transition{ 0 };
     std::atomic<uint64_t> blend{ 0 };
@@ -102,9 +103,10 @@ public:
     // that rendered its effects on the GPU doesn't bounce out to the CPU just to
     // apply a small blur. Falls back (returns false) otherwise; the CPU path is
     // bit-identical.
-    static bool BoxBlur(RenderBuffer *buffer, int d, int u) {
-        if (INSTANCE) {
-            return INSTANCE->doBoxBlur(buffer, d, u);
+    static bool BoxBlur(RenderBuffer *buffer, int d, int innerWeight) {
+        if (INSTANCE && INSTANCE->doBoxBlur(buffer, d, innerWeight)) {
+            ++stats.boxBlur;
+            return true;
         }
         return false;
     };
@@ -208,7 +210,7 @@ protected:
     virtual bool doBlur(RenderBuffer *buffer, int radius) = 0;
     // Default: no GPU box blur (Vulkan backend can override later); callers fall
     // back to the CPU box blur.
-    virtual bool doBoxBlur(RenderBuffer *buffer, int d, int u) { return false; }
+    virtual bool doBoxBlur(RenderBuffer *buffer, int d, int innerWeight) { return false; }
     virtual bool doRotoZoom(RenderBuffer *buffer, RotoZoomSettings &settings) = 0;
     virtual bool doTransitions(PixelBufferClass *pixelBuffer, int layer, RenderBuffer *prevRB) = 0;
     virtual bool doBlendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels) = 0;

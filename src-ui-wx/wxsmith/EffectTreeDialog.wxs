@@ -29,6 +29,7 @@
 											<item2>TreeCtrl1</item2>
 											<item2>&lt;none&gt;</item2>
 										</items_text>
+										<tooltip>The numbers after a preset are its layers and its length.</tooltip>
 										<minsize>80,-1d</minsize>
 										<handler function="OnTreeCtrl1BeginDrag" entry="EVT_TREE_BEGIN_DRAG" />
 										<handler function="OnTreeCtrl1ItemActivated" entry="EVT_TREE_ITEM_ACTIVATED" />
@@ -47,6 +48,7 @@
 											<object class="wxButton" name="ID_BUTTON11" variable="Button_Top" member="yes">
 												<label>^^</label>
 												<size>15,-1d</size>
+												<tooltip>Move to the top of its group</tooltip>
 												<handler function="OnButton_TopClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE</flag>
@@ -56,6 +58,7 @@
 											<object class="wxButton" name="ID_BUTTON9" variable="Button_MoveUp" member="yes">
 												<label>^</label>
 												<size>15,-1d</size>
+												<tooltip>Move up</tooltip>
 												<handler function="OnButton_MoveUpClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE</flag>
@@ -65,6 +68,7 @@
 											<object class="wxButton" name="ID_BUTTON10" variable="Button_MoveDown" member="yes">
 												<label>v</label>
 												<size>15,-1d</size>
+												<tooltip>Move down</tooltip>
 												<handler function="OnButton_MoveDownClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE</flag>
@@ -74,6 +78,7 @@
 											<object class="wxButton" name="ID_BUTTON12" variable="Button_Bottom" member="yes">
 												<label>vv</label>
 												<size>15,-1d</size>
+												<tooltip>Move to the bottom of its group</tooltip>
 												<handler function="OnButton_BottomClick" entry="EVT_BUTTON" />
 											</object>
 											<flag>wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL|wxFIXED_MINSIZE</flag>
@@ -160,7 +165,7 @@
 												<object class="sizeritem">
 													<object class="wxButton" name="ID_BUTTON4" variable="btDelete" member="yes">
 														<label>&amp;Delete</label>
-														<tooltip>Delete curently selected effect preset.</tooltip>
+														<tooltip>Delete currently selected effect preset.</tooltip>
 														<handler function="OnbtDeleteClick" entry="EVT_BUTTON" />
 													</object>
 													<flag>wxALL|wxEXPAND</flag>
@@ -210,6 +215,7 @@
 											<object class="wxBoxSizer" variable="BoxSizer2" member="no">
 												<object class="sizeritem">
 													<object class="wxTextCtrl" name="ID_TEXTCTRL_SEARCH" variable="TextCtrl1" member="yes">
+														<style>wxTE_PROCESS_ENTER</style>
 														<handler function="OnTextCtrl1TextEnter" entry="EVT_TEXT_ENTER" />
 													</object>
 													<flag>wxRIGHT|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL</flag>

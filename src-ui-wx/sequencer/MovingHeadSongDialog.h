@@ -51,10 +51,14 @@ public:
 private:
     void OnSectionsChanged(wxCommandEvent& event);
     void RebuildLabelRows();
+    void ShowLabelRows();
+    void ValidateWindow();
     void LoadSettings();
     std::vector<std::string> LabelsOf(const std::string& track) const;
 
     SequenceElements& _elements;
+    wxScrolledWindow* _page = nullptr;
+    wxStaticText* _reason = nullptr; // why Generate is off
     wxChoice* _bars = nullptr;
     wxChoice* _sections = nullptr;
     wxStaticText* _labelInfo = nullptr;

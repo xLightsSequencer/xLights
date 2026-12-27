@@ -1260,13 +1260,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!_context || !_context->IsSequenceLoaded()) return @"Erase";
     auto* sf = _context->GetSequenceFile();
     if (!sf) return @"Erase";
-    // Desktop stores the literal choice string ("Erase"/"Canvas") on
-    // the Nutcracker data layer once the user picks one; an untouched
-    // sequence reports the ERASE_MODE sentinel. Normalize both to the
-    // two UI-facing strings.
-    const std::string mode = sf->GetRenderMode();
-    if (mode == "Canvas" || mode == SequenceFile::CANVAS_MODE) return @"Canvas";
-    return @"Erase";
+    // A stored literal "Canvas" (older iPad versions, the desktop's Render Mode
+    // list) has always rendered as erase, so it is reported as that.
+    return sf->IsCanvasMode() ? @"Canvas" : @"Erase";
 }
 
 - (BOOL)setRenderMode:(NSString*)mode {
@@ -1276,10 +1272,9 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf || mode.length == 0) return NO;
     std::string m([mode UTF8String]);
     if (m != "Erase" && m != "Canvas") return NO;
-    const std::string cur = sf->GetRenderMode();
-    const bool curCanvas = (cur == "Canvas" || cur == SequenceFile::CANVAS_MODE);
-    if ((m == "Canvas") == curCanvas) return NO;
-    sf->SetRenderMode(m);
+    const bool canvas = m == "Canvas";
+    if (canvas == sf->IsCanvasMode()) return NO;
+    sf->SetRenderMode(canvas ? SequenceFile::CANVAS_MODE : SequenceFile::ERASE_MODE);
     _context->GetSequenceElements().IncrementChangeCount(nullptr);
     return YES;
 }
@@ -2560,6 +2555,11 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
         ? std::string([xsqPath UTF8String])
         : std::string();
     return _context->TryLoadFseq(fseq, xsq) ? YES : NO;
+}
+
+- (BOOL)loadCanvasFramesFromPath:(NSString*)fseqPath {
+    if (!_context || fseqPath.length == 0) return NO;
+    return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
@@ -6384,7 +6384,7 @@ static NSDictionary<NSString*, id>* XLIncomingResult(iPadRenderContext::Incoming
     DmxModel* dmx = dynamic_cast<DmxModel*>(m);
     if (!dmx) return @[];
     NSMutableArray<NSString*>* out = [NSMutableArray array];
-    for (const std::string& name : dmx->GenerateNodeNames()) {
+    for (const std::string& name : dmx->GenerateValidNodeNames()) {
         [out addObject:XLShowString(name)];
     }
     return out;
@@ -10867,6 +10867,8 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     BOOL ok = NO;
     BOOL changed = NO;
     std::string k = key.UTF8String;
+    const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
+    const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -12460,9 +12462,13 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     else if (k == "ServoNumServos") {
         int v = asInt(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->GetNumServos() != v) {
-            ds->SetNumServos(v); changed = YES;
+            ds->SetNumServos(v);
+            ds->SetUpdateNodeNames(true);
+            changed = YES;
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->GetNumServos() != v) {
-            ds3->SetNumServos(v); changed = YES;
+            ds3->SetNumServos(v);
+            ds3->UpdateNodeNames();
+            changed = YES;
         }
     } else if (k == "Servo3dNumStatic") {
         int v = asInt(&ok); if (!ok) return NO;
@@ -12508,8 +12514,14 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         BOOL v = asBool(&ok); if (!ok) return NO;
         if (auto* ds = dynamic_cast<DmxServo*>(m); ds && ds->Is16Bit() != (bool)v) {
             ds->SetIs16Bit(v); changed = YES;
+            for (int i = 0; i < ds->GetNumServos(); ++i) {
+                if (Servo* s = ds->GetServo(i)) s->SetChannel(v ? i * 2 + 1 : i + 1);
+            }
+            ds->SetUpdateNodeNames(true);
         } else if (auto* ds3 = dynamic_cast<DmxServo3d*>(m); ds3 && ds3->Is16Bit() != (bool)v) {
             ds3->SetIs16Bit(v); changed = YES;
+            ds3->UpdateBits();
+            ds3->UpdateNodeNames();
         }
     } else if (k == "ServoBrightness") {
         double v = asDouble(&ok); if (!ok) return NO;
@@ -12684,6 +12696,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     if (changed) {
         m->IncrementChangeCount();
         m->Reinitialize();
+        // Reinitialize can raise the count too, to fit the servos.
+        if (dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) {
+            [self reworkAndRecalcStartChannels];
+        }
         _context->MarkLayoutModelDirty(modelName.UTF8String);
     }
     return changed;
@@ -19821,8 +19837,44 @@ static std::vector<std::string> ToStringVector(NSArray<NSString*>* names) {
 // controller / port.
 - (void)reworkAndRecalcStartChannels {
     if (!_context || !_context->HasModelManager()) return;
-    _context->GetModelManager().ReworkStartChannel();
-    _context->GetModelManager().RecalcStartChannels();
+    auto& models = _context->GetModelManager();
+    auto& outputs = _context->GetOutputManager();
+    // Turning individual start channels off is all the rework does to them.
+    auto modelState = [](const Model* m) {
+        return std::make_tuple(m->GetModelStartChannel(), m->GetModelChain(), m->HasIndividualStartChannels());
+    };
+    std::map<std::string, std::tuple<std::string, std::string, bool>> before;
+    for (const auto& [name, m] : models.GetModels()) {
+        before[name] = modelState(m);
+    }
+    // Each output counts: the total stays the same when one controller
+    // grows by what another one loses.
+    auto outputSizes = [&outputs] {
+        std::vector<std::vector<std::pair<int, int32_t>>> sizes;
+        for (const auto& c : outputs.GetControllers()) {
+            auto& size = sizes.emplace_back();
+            for (const auto& o : c->GetOutputs()) {
+                size.emplace_back(o->GetUniverse(), o->GetChannels());
+            }
+        }
+        return sizes;
+    };
+    const auto oldSizes = outputSizes();
+
+    models.ReworkStartChannel();
+    models.RecalcStartChannels();
+
+    // Saving writes only what is marked as changed, and the rework moves
+    // the models behind the edited one too.
+    for (const auto& [name, m] : models.GetModels()) {
+        const auto it = before.find(name);
+        if (it != before.end() && it->second != modelState(m)) {
+            _context->MarkLayoutModelDirty(name);
+        }
+    }
+    if (outputSizes() != oldSizes) {
+        _context->MarkControllersDirty();
+    }
 }
 
 #pragma mark - J-31.6 — Controller upload
@@ -20123,6 +20175,7 @@ public:
 
     discovery.Discover();
     FPP::FinishControllerSeeding(discovery, seedAddresses);
+    discovery.MergeDeviceAddresses();
 
     // Walk each result. Auto-add when there's no conflict;
     // otherwise capture the conflict for the SwiftUI side to
@@ -20218,7 +20271,7 @@ public:
         }
 
         // No conflict — hold it until the user confirms the add.
-        // A device answering on several IPs (e.g. wifi + ethernet) is one controller.
+        // A device without an id answering on several IPs (e.g. wifi + ethernet) is one controller.
         bool sameNamePending = std::any_of(_pendingDiscoveredControllers.begin(), _pendingDiscoveredControllers.end(),
                                            [eth](const auto& p) {
                                                return p->GetName() == eth->GetName() && p->GetProtocol() == eth->GetProtocol();
@@ -20231,6 +20284,8 @@ public:
                 eth->SetVendor("FPP");
             }
         }
+        // MatchConfiguredController did not record it if the layout is locked
+        eth->SetUUID(Discovery::UsableUUID(d->uuid));
         [pendingNames addObject:[NSString stringWithFormat:@"%s (%s)", eth->GetName().c_str(), eth->GetIP().c_str()]];
         _pendingDiscoveredControllers.emplace_back(eth);
         d->controller = nullptr;
@@ -20371,8 +20426,8 @@ static NSDictionary* BuildWiringModelEntry(UDControllerPortModel* pm,
     }
     if (pm) {
         d[@"string"]               = @(pm->GetString());
-        d[@"startChannel"]         = @((long long)pm->GetStartChannel());
-        d[@"endChannel"]           = @((long long)pm->GetEndChannel());
+        d[@"startChannel"]         = @((long long)pm->GetOneBasedStartChannel());
+        d[@"endChannel"]           = @((long long)pm->GetOneBasedEndChannel());
         d[@"channels"]             = @((long long)pm->Channels());
         d[@"smartRemote"]          = @(pm->GetSmartRemote());
         char letter = pm->GetSmartRemoteLetter();
@@ -20425,7 +20480,8 @@ static NSString* PortDisplayName(const std::string& type, int portNum) {
 static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
                                            Controller* controller,
                                            const ControllerCaps* caps,
-                                           bool isPixel) {
+                                           bool isPixel,
+                                           UDControllerPort::ChannelRanges* used = nullptr) {
     if (!port) return @{};
     const std::string type = port->GetType();
     NSMutableArray<NSDictionary*>* modelEntries = [NSMutableArray array];
@@ -20438,11 +20494,12 @@ static NSDictionary* BuildWiringPortEntry(UDControllerPort* port,
     // _protocol is empty, which is always true for ports the
     // user hasn't dropped a model onto yet. The empty case is
     // shown as a "Drop here" target in the UI, not as a
-    // hardware-validity error.
+    // hardware-validity error. Check only has rules for pixel and
+    // serial ports, so like UDController::Check leave out the others.
     bool valid = true;
     std::string reason;
-    if (port->GetModelCount() > 0 && caps) {
-        valid = port->Check(controller, isPixel, caps, reason);
+    if ((type == "Pixel" || type == "Serial") && port->GetModelCount() > 0 && caps) {
+        valid = port->Check(controller, isPixel, caps, reason, used);
     }
     NSString* name = PortDisplayName(type, port->GetPort());
     if (type == "Serial" && caps != nullptr) {
@@ -20524,16 +20581,17 @@ static NSDictionary* BuildEmptyPortEntry(NSString* kind,
     const int capsSerial = caps ? caps->GetMaxSerialPort() : 0;
     const int hiPixel  = std::max(capsPixel,  cud.GetMaxPixelPort());
     const int hiSerial = std::max(capsSerial, cud.GetMaxSerialPort());
+    UDControllerPort::ChannelRanges used;
     for (int p = 1; p <= hiPixel; ++p) {
         if (cud.HasPixelPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerPixelPort(p), c, caps, /*pixel*/ true, &used)];
         } else {
             [ports addObject:BuildEmptyPortEntry(@"pixel", p, "Pixel")];
         }
     }
     for (int p = 1; p <= hiSerial; ++p) {
         if (cud.HasSerialPort(p)) {
-            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false)];
+            [ports addObject:BuildWiringPortEntry(cud.GetControllerSerialPort(p), c, caps, /*pixel*/ false, &used)];
         } else if (p <= capsSerial || caps == nullptr || !caps->IsExtraSerialPort(p)) {
             // an adapter port only shows once a model is on it, not as a dozen empty rows
             NSMutableDictionary* e = [BuildEmptyPortEntry(@"serial", p, "Serial") mutableCopy];

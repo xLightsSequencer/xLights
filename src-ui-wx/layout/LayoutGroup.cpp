@@ -14,6 +14,7 @@
 #include "xLightsMain.h"
 #include "models/Model.h"
 #include "layout/PreviewPane.h"
+#include "model/ModelEditorLayout.h"
 #include "layout/ModelPreview.h"
 #include "utils/FileUtils.h"
 #include "utils/LayoutObjectId.h"
@@ -185,6 +186,7 @@ void LayoutGroup::ShowPreview(bool show)
         panel_sizer->Add(new_preview, 1, wxALL | wxEXPAND, 0);
         preview->SetLayoutGroup(this);
 
+        const bool defaultSize = mPaneWidth == -1 || mPaneHeight == -1;
         if( !mPreviewCreated ) {
             if( mPaneWidth == -1 ) {
                 mPaneWidth = modelPreview->GetVirtualCanvasWidth();
@@ -194,6 +196,12 @@ void LayoutGroup::ShowPreview(bool show)
             }
         }
         preview->SetSize(mPosX, mPosY, mPaneWidth, mPaneHeight);
+        if (defaultSize) {
+            // A saved size can be meant to cover several screens.
+            ModelEditorLayout::LimitToScreen(preview);
+            mPaneWidth = preview->GetSize().GetWidth();
+            mPaneHeight = preview->GetSize().GetHeight();
+        }
         xlights->PreviewWindows.push_back(new_preview);
         new_preview->InitializePreview(mBackgroundImage, mBackgroundBrightness, mBackgroundAlpha, xlights->GetDisplay2DCenter0());
         new_preview->SetScaleBackgroundImage(mScaleBackgroundImage);

@@ -83,7 +83,7 @@ start_app() { # [VAR=value ...] for its environment
     # Fresh for every case: xLights offers to recover what a killed one had autosaved.
     rm -rf "$HOME" && mkdir "$HOME" && cp -R "$WORK/show" "$SHOW" || return 1
     printf '%s\n' AutoSaveInterval=1 AutomationEditApproval=2 xLightsBackupOnLaunch=0 \
-        xLightsUserEmail=noone@nowhere.xlights.org MinTipLevel=Off >"$HOME/.xLights"
+        xLightsUserEmail=noone@nowhere.xlights.org MinTipLevel=Off xLightsRenderOnSave="$RENDER_ON_SAVE" >"$HOME/.xLights"
     env "$@" "$BIN" -b -q -s "$SHOW" >>"$WORK/xLights.log" 2>&1 &
     APP=$!
     for _ in $(seq 60); do
@@ -227,6 +227,37 @@ test_a_forced_close_removes_the_autosave_of_an_unsaved_sequence() {
     [ ! -e "$backup" ] || fail "the autosave was left"
 }
 
+test_a_save_keeps_an_fseq_that_could_not_be_loaded() {
+    local fseq="$SHOW/effect_on.fseq" copy="$SHOW/copied.fseq"
+    echo "not an fseq" >"$fseq"
+    cp "$fseq" "$WORK/damaged"
+    echo "of another sequence" >"$copy"
+    call openSequence seq=effect_on.xsq; expect 200 "open" || return 1
+    [[ "$BODY" == *"without its saved render"* ]] || { fail "opening didn't say that the fseq was not loaded: $BODY"; return 1; }
+    call exportModel model=Matrix format=fseq filename="$SHOW/exported.fseq"; expect 503 "export of blank frames" || return 1
+    call saveSequence; expect 200 "save" || return 1
+    [[ "$BODY" == *"not updated"* ]] || { fail "the save didn't say that the fseq was kept: $BODY"; return 1; }
+    cmp -s "$fseq" "$WORK/damaged" || { fail "the save replaced the fseq"; return 1; }
+    call saveSequence seq=copied.xsq; expect 200 "save as" || return 1
+    cmp -s "$copy" "$WORK/damaged" || { fail "the new name has another sequence's fseq"; return 1; }
+    call -t 60 renderAll; expect 200 "render" || return 1
+    call saveSequence; expect 200 "save after the render" || return 1
+    [[ "$BODY" != *"not updated"* ]] || { fail "the fseq was kept after a full render: $BODY"; return 1; }
+    [ -n "$(hashes copied.fseq)" ] || { fail "no fseq after the render"; return 1; }
+    call exportModel model=Matrix format=fseq filename="$SHOW/exported.fseq"; expect 200 "export after the render"
+}
+
+test_render_on_save_answers_once_the_fseq_is_written() {
+    local saved
+    rm -f "$SHOW/long.fseq"
+    call openSequence seq=long.xsq; expect 200 "open" || return 1
+    call -t 120 saveSequence; expect 200 "save" || return 1
+    saved="$(hashes long.fseq)"
+    [ -n "$saved" ] || { fail "no fseq when the save was answered"; return 1; }
+    sleep 5
+    [ "$saved" = "$(hashes long.fseq)" ] || fail "the fseq was still being written"
+}
+
 # What the cases need beyond the basic show: a model with an old name, a backup, and a
 # sequence that takes a second or more to render (300 s on a 100 x 100 matrix).
 cp -R "$SRC" "$WORK/show" || exit 2
@@ -274,6 +305,8 @@ for name in $CASES; do
     # Only these cases wait for an autosave; in the others it would be a surprise.
     APP_ENV=()
     [[ "$name" == *autosave* ]] && APP_ENV=(XL_AUTOSAVE_SECONDS=1)
+    RENDER_ON_SAVE=0
+    [[ "$name" == test_render_on_save* ]] && RENDER_ON_SAVE=1
     # In the report too: the nightly only looks there.
     start_app ${APP_ENV[@]+"${APP_ENV[@]}"} || { result "$name" $((SECONDS-T1)) "xLights didn't start"; report; exit 2; }
     MSG=""; T1=$SECONDS

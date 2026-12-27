@@ -95,7 +95,7 @@ struct BoxBlurData {
     uint32_t width;
     uint32_t height;
     int32_t d;
-    int32_t u;
+    int32_t innerWeight;
 };
 
 // allow up to 16 arms, more than that and drop to CPU render

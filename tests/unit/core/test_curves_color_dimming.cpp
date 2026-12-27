@@ -403,13 +403,15 @@ TEST_CASE("DimmingCurve file curve maps each line to a level", "[curves][dimming
     CHECK((int)c.Blue() == 25);
 }
 
-TEST_CASE("DimmingCurve missing file falls back to a usable curve", "[curves][dimming]") {
+TEST_CASE("DimmingCurve missing file leaves the levels unchanged", "[curves][dimming]") {
     TempDir td;
     std::unique_ptr<DimmingCurve> dc(DimmingCurve::createFromFile(td.File("nope.dim")));
     REQUIRE(dc != nullptr);
     xlColor c(10, 20, 30);
     dc->apply(c);
-    CHECK((int)c.Red() <= 255);
+    CHECK((int)c.Red() == 10);
+    CHECK((int)c.Green() == 20);
+    CHECK((int)c.Blue() == 30);
 }
 
 TEST_CASE("DimmingCurve createFromInfo uses filename curves", "[curves][dimming]") {

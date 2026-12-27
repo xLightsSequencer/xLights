@@ -34,6 +34,12 @@ LorControllers::LorControllers(const LorControllers& from)
     _dirty = true;
 }
 
+LorControllers::~LorControllers() {
+    for (auto* it : _controllers) {
+        delete it;
+    }
+}
+
 void LorControllers::Save(pugi::xml_node node) {
     for (const auto& it : _controllers) {
         pugi::xml_node cntrl_node = node.append_child("controller");

@@ -13,6 +13,7 @@
 #include <wx/dialog.h>
 #include <wx/gdicmn.h>
 #include <wx/image.h>
+#include <wx/timer.h>
 
 #include <string>
 #include <utility>
@@ -60,6 +61,7 @@ private:
     // in the space around the models. No re-render, so label options are cheap.
     void ComposePage();
     void OnInvertChanged();
+    void EnableLabelOptions();
     // Rescales the already-composed full-resolution page (cheap) to fit the
     // scrolled preview area's *current* size and displays it -- called both
     // right after a capture and whenever that area is resized, so dragging
@@ -91,6 +93,7 @@ private:
     wxCheckBox* _invertCheck = nullptr;
     wxScrolledWindow* _canvas = nullptr;
     wxStaticBitmap* _bitmapCtrl = nullptr;
+    wxTimer _refreshTimer;
 
     struct CapturedModel {
         std::string name;

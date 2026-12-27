@@ -144,6 +144,9 @@ public:
     // `RenderAll`. On any mismatch returns false and leaves `_sequenceData`
     // untouched so a normal render can proceed.
     bool TryLoadFseq(const std::string& fseqPath, const std::string& xsqPath);
+    // The frames a canvas mode sequence renders over, however old the fseq is.
+    // False, loading nothing, for a sequence in erase mode.
+    bool LoadCanvasFrames(const std::string& fseqPath);
 
     // RenderContext implementation. IsInShow*Folder, MakeRelativePath,
     // IsSequenceLoaded, GetCurrentMediaManager, AbortRender and CloseSequence

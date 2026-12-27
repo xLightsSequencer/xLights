@@ -12,6 +12,7 @@
 
 #include <wx/bmpbuttn.h>
 
+// The size is in DIPs, so callers pass it without FromDIP
 class xlSizedBitmapButton : public wxBitmapButton
 {
 public:
@@ -34,4 +35,5 @@ class xlLockButton : public xlSizedBitmapButton
     protected:
 
     private:
+        void OnSysColourChanged(wxSysColourChangedEvent& event);
 };

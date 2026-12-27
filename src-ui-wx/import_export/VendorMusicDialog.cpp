@@ -10,10 +10,19 @@
 
 #include "VendorMusicDialog.h"
 
-//(*InternalHeaders(VendorMusicDialog)
+#include <wx/button.h>
+#include <wx/display.h>
+#include <wx/generic/statbmpg.h>
+#include <wx/hyperlink.h>
 #include <wx/intl.h>
-#include <wx/string.h>
-//*)
+#include <wx/panel.h>
+#include <wx/progdlg.h>
+#include <wx/sizer.h>
+#include <wx/splitter.h>
+#include <wx/srchctrl.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+#include <wx/utils.h>
 
 #include <log.h>
 #include <wx/msgdlg.h>
@@ -28,175 +37,120 @@ CachedFileDownloader& VendorMusicDialog::GetCache() {
     return CachedFileDownloader::GetDefaultCache();
 }
 
-//(*IdInit(VendorMusicDialog)
-const long VendorMusicDialog::ID_TREECTRL1 = wxNewId();
-const long VendorMusicDialog::ID_TEXTCTRL3 = wxNewId();
-const long VendorMusicDialog::ID_BUTTON2 = wxNewId();
-const long VendorMusicDialog::ID_PANEL3 = wxNewId();
-const long VendorMusicDialog::ID_STATICBITMAP1 = wxNewId();
-const long VendorMusicDialog::ID_TEXTCTRL1 = wxNewId();
-const long VendorMusicDialog::ID_STATICTEXT8 = wxNewId();
-const long VendorMusicDialog::ID_HYPERLINKCTRL4 = wxNewId();
-const long VendorMusicDialog::ID_STATICTEXT4 = wxNewId();
-const long VendorMusicDialog::ID_HYPERLINKCTRL2 = wxNewId();
-const long VendorMusicDialog::ID_PANEL2 = wxNewId();
-const long VendorMusicDialog::ID_TEXTCTRL2 = wxNewId();
-const long VendorMusicDialog::ID_STATICTEXT1 = wxNewId();
-const long VendorMusicDialog::ID_HYPERLINKCTRL1 = wxNewId();
-const long VendorMusicDialog::ID_STATICTEXT7 = wxNewId();
-const long VendorMusicDialog::ID_HYPERLINKCTRL3 = wxNewId();
-const long VendorMusicDialog::ID_STATICTEXT2 = wxNewId();
-const long VendorMusicDialog::ID_HYPERLINKCTRL5 = wxNewId();
-const long VendorMusicDialog::ID_BUTTON1 = wxNewId();
-const long VendorMusicDialog::ID_PANEL4 = wxNewId();
-const long VendorMusicDialog::ID_NOTEBOOK1 = wxNewId();
-const long VendorMusicDialog::ID_PANEL1 = wxNewId();
-const long VendorMusicDialog::ID_SPLITTERWINDOW1 = wxNewId();
-//*)
-
-BEGIN_EVENT_TABLE(VendorMusicDialog,wxDialog)
-	//(*EventTable(VendorMusicDialog)
-	//*)
-END_EVENT_TABLE()
-
-VendorMusicDialog::VendorMusicDialog(wxWindow* parent, wxWindowID id, const wxPoint& pos, const wxSize& size)
+VendorMusicDialog::VendorMusicDialog(wxWindow* parent) :
+    wxDialog(parent, wxID_ANY, _("Download Sequences and Lyrics"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX)
 {
-    //(*Initialize(VendorMusicDialog)
-    wxFlexGridSizer* FlexGridSizer1;
-    wxFlexGridSizer* FlexGridSizer2;
-    wxFlexGridSizer* FlexGridSizer3;
-    wxFlexGridSizer* FlexGridSizer4;
-    wxFlexGridSizer* FlexGridSizer5;
-    wxFlexGridSizer* FlexGridSizer6;
-    wxFlexGridSizer* FlexGridSizer7;
-    wxFlexGridSizer* FlexGridSizer8;
+    const int gap = FromDIP(10);
+    const int halfGap = FromDIP(5);
 
-    Create(parent, id, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxCAPTION|wxRESIZE_BORDER|wxCLOSE_BOX|wxMAXIMIZE_BOX, _T("id"));
-    SetClientSize(wxSize(800,600));
-    Move(wxDefaultPosition);
-    SetMinSize(wxSize(800,400));
-    FlexGridSizer1 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer1->AddGrowableCol(0);
-    FlexGridSizer1->AddGrowableRow(0);
-    SplitterWindow1 = new wxSplitterWindow(this, ID_SPLITTERWINDOW1, wxDefaultPosition, wxDefaultSize, wxSP_3D|wxSP_LIVE_UPDATE, _T("ID_SPLITTERWINDOW1"));
-    SplitterWindow1->SetMinimumPaneSize(10);
-    SplitterWindow1->SetSashGravity(0.5);
-    Panel3 = new wxPanel(SplitterWindow1, ID_PANEL3, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL3"));
-    FlexGridSizer2 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer2->AddGrowableCol(0);
-    FlexGridSizer2->AddGrowableRow(0);
-    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, ID_TREECTRL1, wxDefaultPosition, wxSize(200,-1), wxTR_FULL_ROW_HIGHLIGHT|wxTR_HIDE_ROOT|wxTR_ROW_LINES|wxTR_SINGLE|wxTR_DEFAULT_STYLE|wxVSCROLL|wxHSCROLL, wxDefaultValidator, _T("ID_TREECTRL1"));
-    FlexGridSizer2->Add(TreeCtrl_Navigator, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer7 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer7->AddGrowableCol(0);
-    TextCtrl_Search = new wxTextCtrl(Panel3, ID_TEXTCTRL3, wxEmptyString, wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_TEXTCTRL3"));
-    FlexGridSizer7->Add(TextCtrl_Search, 1, wxALL|wxEXPAND, 5);
-    Button_Search = new wxButton(Panel3, ID_BUTTON2, _("Search"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON2"));
-    FlexGridSizer7->Add(Button_Search, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    FlexGridSizer2->Add(FlexGridSizer7, 1, wxALL|wxEXPAND, 5);
-    Panel3->SetSizer(FlexGridSizer2);
-    Panel1 = new wxPanel(SplitterWindow1, ID_PANEL1, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL1"));
-    FlexGridSizer3 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer3->AddGrowableCol(0);
-    FlexGridSizer3->AddGrowableRow(0);
-    NotebookPanels = new wxNotebook(Panel1, ID_NOTEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_NOTEBOOK1"));
-    PanelVendor = new wxPanel(NotebookPanels, ID_PANEL2, wxPoint(43,60), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL2"));
-    FlexGridSizer4 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer4->AddGrowableCol(0);
-    FlexGridSizer4->AddGrowableRow(1);
-    StaticBitmap_VendorImage = new wxStaticBitmap(PanelVendor, ID_STATICBITMAP1, wxNullBitmap, wxDefaultPosition, wxSize(256,128), 0, _T("ID_STATICBITMAP1"));
-    StaticBitmap_VendorImage->SetMinSize(wxSize(256,128));
-    FlexGridSizer4->Add(StaticBitmap_VendorImage, 1, wxALL|wxEXPAND, 5);
-    TextCtrl_VendorDetails = new wxTextCtrl(PanelVendor, ID_TEXTCTRL1, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY|wxTE_LEFT, wxDefaultValidator, _T("ID_TEXTCTRL1"));
-    FlexGridSizer4->Add(TextCtrl_VendorDetails, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer5 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer5->AddGrowableCol(1);
-    FlexGridSizer5->AddGrowableRow(0);
-    StaticText6 = new wxStaticText(PanelVendor, ID_STATICTEXT8, _("Facebook:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT8"));
-    FlexGridSizer5->Add(StaticText6, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_Facebook = new wxHyperlinkCtrl(PanelVendor, ID_HYPERLINKCTRL4, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL4"));
-    FlexGridSizer5->Add(HyperlinkCtrl_Facebook, 1, wxALL|wxEXPAND, 5);
-    StaticText2 = new wxStaticText(PanelVendor, ID_STATICTEXT4, _("Website:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT4"));
-    FlexGridSizer5->Add(StaticText2, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_Website = new wxHyperlinkCtrl(PanelVendor, ID_HYPERLINKCTRL2, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL2"));
-    FlexGridSizer5->Add(HyperlinkCtrl_Website, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer4->Add(FlexGridSizer5, 1, wxALL|wxEXPAND, 5);
-    PanelVendor->SetSizer(FlexGridSizer4);
-    Panel_Item = new wxPanel(NotebookPanels, ID_PANEL4, wxPoint(41,9), wxDefaultSize, wxTAB_TRAVERSAL, _T("ID_PANEL4"));
-    FlexGridSizer6 = new wxFlexGridSizer(0, 1, 0, 0);
-    FlexGridSizer6->AddGrowableCol(0);
-    FlexGridSizer6->AddGrowableRow(0);
-    TextCtrl_ModelDetails = new wxTextCtrl(Panel_Item, ID_TEXTCTRL2, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE|wxTE_READONLY|wxTE_LEFT, wxDefaultValidator, _T("ID_TEXTCTRL2"));
-    FlexGridSizer6->Add(TextCtrl_ModelDetails, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer8 = new wxFlexGridSizer(0, 2, 0, 0);
-    FlexGridSizer8->AddGrowableCol(1);
-    StaticText1 = new wxStaticText(Panel_Item, ID_STATICTEXT1, _("Video:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT1"));
-    FlexGridSizer8->Add(StaticText1, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_VideoLink = new wxHyperlinkCtrl(Panel_Item, ID_HYPERLINKCTRL1, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL1"));
-    FlexGridSizer8->Add(HyperlinkCtrl_VideoLink, 1, wxALL|wxEXPAND, 5);
-    StaticText5 = new wxStaticText(Panel_Item, ID_STATICTEXT7, _("Web Link:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT7"));
-    FlexGridSizer8->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_WebLink = new wxHyperlinkCtrl(Panel_Item, ID_HYPERLINKCTRL3, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL3"));
-    FlexGridSizer8->Add(HyperlinkCtrl_WebLink, 1, wxALL|wxEXPAND, 5);
-    StaticText3 = new wxStaticText(Panel_Item, ID_STATICTEXT2, _("Music Link:"), wxDefaultPosition, wxDefaultSize, 0, _T("ID_STATICTEXT2"));
-    FlexGridSizer8->Add(StaticText3, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
-    HyperlinkCtrl_MusicLink = new wxHyperlinkCtrl(Panel_Item, ID_HYPERLINKCTRL5, _("https://xlights.org"), wxEmptyString, wxDefaultPosition, wxDefaultSize, wxHL_CONTEXTMENU|wxHL_ALIGN_LEFT|wxBORDER_NONE, _T("ID_HYPERLINKCTRL5"));
-    FlexGridSizer8->Add(HyperlinkCtrl_MusicLink, 1, wxALL|wxEXPAND, 5);
-    FlexGridSizer6->Add(FlexGridSizer8, 1, wxALL|wxEXPAND, 5);
-    Button_Download = new wxButton(Panel_Item, ID_BUTTON1, _("Download"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_BUTTON1"));
-    FlexGridSizer6->Add(Button_Download, 1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-    Panel_Item->SetSizer(FlexGridSizer6);
-    NotebookPanels->AddPage(PanelVendor, _("Vendor"), false);
-    NotebookPanels->AddPage(Panel_Item, _("Item"), false);
-    FlexGridSizer3->Add(NotebookPanels, 1, wxALL|wxEXPAND, 5);
-    Panel1->SetSizer(FlexGridSizer3);
+    auto addDetails = [this](wxWindow* panel) {
+        auto* text = new wxTextCtrl(panel, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_MULTILINE | wxTE_READONLY);
+        text->SetMinSize(FromDIP(wxSize(160, 80)));
+        return text;
+    };
+    auto addLink = [halfGap](wxWindow* panel, wxSizer* sizer, const wxString& label) {
+        auto* link = new wxHyperlinkCtrl(panel, wxID_ANY, label, "https://xlights.org");
+        SetLinkColours(link);
+        sizer->Add(link, 0, wxTOP, halfGap);
+        return link;
+    };
+
+    SplitterWindow1 = new wxSplitterWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxSP_3DSASH | wxSP_LIVE_UPDATE);
+    SplitterWindow1->SetMinimumPaneSize(FromDIP(200));
+
+    Panel3 = new wxPanel(SplitterWindow1);
+    TextCtrl_Search = new wxSearchCtrl(Panel3, wxID_ANY);
+    TextCtrl_Search->SetDescriptiveText(_("Search songs, artists and creators"));
+    TextCtrl_Search->ShowCancelButton(true);
+    TreeCtrl_Navigator = new wxTreeCtrl(Panel3, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTR_FULL_ROW_HIGHLIGHT | wxTR_HIDE_ROOT | wxTR_SINGLE | wxTR_DEFAULT_STYLE);
+    auto* left = new wxBoxSizer(wxVERTICAL);
+    left->Add(TextCtrl_Search, 0, wxEXPAND | wxRIGHT | wxBOTTOM, halfGap);
+    left->Add(TreeCtrl_Navigator, 1, wxEXPAND | wxRIGHT, halfGap);
+    Panel3->SetSizer(left);
+
+    Panel1 = new wxPanel(SplitterWindow1);
+    StaticText_Hint = new wxStaticText(Panel1, wxID_ANY, wxEmptyString);
+
+    PanelVendor = new wxPanel(Panel1);
+    StaticBitmap_VendorImage = new wxGenericStaticBitmap(PanelVendor, wxID_ANY, wxNullBitmap, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxFULL_REPAINT_ON_RESIZE);
+    StaticBitmap_VendorImage->SetScaleMode(wxStaticBitmapBase::Scale_AspectFit);
+    StaticBitmap_VendorImage->SetMinSize(FromDIP(wxSize(160, 100)));
+    TextCtrl_VendorDetails = addDetails(PanelVendor);
+    auto* vendorSizer = new wxBoxSizer(wxVERTICAL);
+    vendorSizer->Add(StaticBitmap_VendorImage, 1, wxEXPAND | wxBOTTOM, halfGap);
+    vendorSizer->Add(TextCtrl_VendorDetails, 1, wxEXPAND);
+    HyperlinkCtrl_Website = addLink(PanelVendor, vendorSizer, _("Open the website"));
+    HyperlinkCtrl_Facebook = addLink(PanelVendor, vendorSizer, _("Open the Facebook page"));
+    PanelVendor->SetSizer(vendorSizer);
+
+    Panel_Item = new wxPanel(Panel1);
+    TextCtrl_ModelDetails = addDetails(Panel_Item);
+    auto* itemSizer = new wxBoxSizer(wxVERTICAL);
+    itemSizer->Add(TextCtrl_ModelDetails, 1, wxEXPAND);
+    HyperlinkCtrl_WebLink = addLink(Panel_Item, itemSizer, _("Open the web page"));
+    HyperlinkCtrl_VideoLink = addLink(Panel_Item, itemSizer, _("Watch the video"));
+    HyperlinkCtrl_MusicLink = addLink(Panel_Item, itemSizer, _("Buy the music"));
+    Panel_Item->SetSizer(itemSizer);
+
+    auto* right = new wxBoxSizer(wxVERTICAL);
+    right->Add(StaticText_Hint, 0, wxLEFT, halfGap);
+    right->Add(PanelVendor, 1, wxEXPAND | wxLEFT, halfGap);
+    right->Add(Panel_Item, 1, wxEXPAND | wxLEFT, halfGap);
+    Panel1->SetSizer(right);
     SplitterWindow1->SplitVertically(Panel3, Panel1);
-    FlexGridSizer1->Add(SplitterWindow1, 1, wxALL|wxEXPAND, 5);
-    SetSizer(FlexGridSizer1);
-    Layout();
 
-    Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_ITEM_ACTIVATED, (wxObjectEventFunction)&VendorMusicDialog::OnTreeCtrl_NavigatorItemActivated);
-    Connect(ID_TREECTRL1, wxEVT_COMMAND_TREE_SEL_CHANGED, (wxObjectEventFunction)&VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged);
-    Connect(ID_TEXTCTRL3, wxEVT_COMMAND_TEXT_UPDATED, (wxObjectEventFunction)&VendorMusicDialog::OnTextCtrl_SearchText);
-    Connect(ID_BUTTON2, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&VendorMusicDialog::OnButton_SearchClick);
-    Connect(ID_HYPERLINKCTRL4, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorMusicDialog::OnHyperlinkCtrl_FacebookClick);
-    Connect(ID_HYPERLINKCTRL2, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorMusicDialog::OnHyperlinkCtrl_WebsiteClick);
-    Connect(ID_HYPERLINKCTRL1, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorMusicDialog::OnHyperlinkCtrl_VideoLinkClick);
-    Connect(ID_HYPERLINKCTRL3, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorMusicDialog::OnHyperlinkCtrl_ModelWebLinkClick);
-    Connect(ID_HYPERLINKCTRL5, wxEVT_COMMAND_HYPERLINK, (wxObjectEventFunction)&VendorMusicDialog::OnHyperlinkCtrl_MusicLinkClick);
-    Connect(ID_BUTTON1, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&VendorMusicDialog::OnButton_InsertModelClick);
-    Connect(ID_NOTEBOOK1, wxEVT_COMMAND_NOTEBOOK_PAGE_CHANGED, (wxObjectEventFunction)&VendorMusicDialog::OnNotebookPanelsPageChanged);
-    Connect(wxID_ANY, wxEVT_INIT_DIALOG, (wxObjectEventFunction)&VendorMusicDialog::OnInit);
-    //*)
+    auto* buttons = new wxStdDialogButtonSizer();
+    Button_Download = new wxButton(this, wxID_ANY, _("Download"));
+    Button_Download->SetDefault();
+    buttons->SetAffirmativeButton(Button_Download);
+    buttons->SetCancelButton(new wxButton(this, wxID_CLOSE));
+    buttons->Realize();
+    SetEscapeId(wxID_CLOSE);
 
-    SetSize(800, 600);
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(SplitterWindow1, 1, wxEXPAND | wxALL, gap);
+    sizer->Add(buttons, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, gap);
+    SetSizer(sizer);
 
-    
+    TextCtrl_Search->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { FillTree(); });
+    TextCtrl_Search->Bind(wxEVT_SEARCH_CANCEL, [this](wxCommandEvent&) {
+        TextCtrl_Search->ChangeValue(wxEmptyString);
+        FillTree();
+    });
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_ITEM_ACTIVATED, &VendorMusicDialog::OnTreeCtrl_NavigatorItemActivated, this);
+    TreeCtrl_Navigator->Bind(wxEVT_TREE_SEL_CHANGED, &VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged, this);
+    Button_Download->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { DownloadSelected(); });
+
     spdlog::debug("File cache size: {}", GetCache().size());
 
-    PopulateSequenceLyricPanel((MSLSequenceLyric*)nullptr);
-    PopulateVendorPanel(nullptr);
-
-    Button_Search->SetDefault();
-
-    HyperlinkCtrl_Facebook->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_Website->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_VideoLink->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_WebLink->SetNormalColour(CyanOrBlue());
-    HyperlinkCtrl_MusicLink->SetNormalColour(CyanOrBlue());
-
+    ShowDetails(nullptr);
     ValidateWindow();
+
+    SetMinSize(FromDIP(wxSize(500, 360)));
+    wxSize size = FromDIP(wxSize(780, 540));
+    size.DecTo(wxDisplay(this).GetClientArea().GetSize());
+    SetSize(size);
+    Layout();
+    SplitterWindow1->SetSashPosition(FromDIP(390));
+    CenterOnParent();
+    TextCtrl_Search->SetFocus();
 }
 
 bool VendorMusicDialog::DlgInit(std::string hash, std::string showFolder)
 {
     _showFolder = showFolder;
-    if (LoadTree(hash)) {
-        ValidateWindow();
-        return true;
-    }
+    _hash = hash;
+    return LoadTree();
+}
 
-    return false;
+void VendorMusicDialog::ShowDetails(wxWindow* panel)
+{
+    const bool nothingFound = !_vendors.empty() && TreeCtrl_Navigator->GetCount() <= 1;
+    StaticText_Hint->SetLabel(nothingFound ? _("Nothing found. Try another search.") : _("Choose a sequence or lyrics to see the details here."));
+    StaticText_Hint->Show(panel == nullptr);
+    PanelVendor->Show(panel == PanelVendor);
+    Panel_Item->Show(panel == Panel_Item);
+    Panel1->Layout();
 }
 
 pugi::xml_document* VendorMusicDialog::GetXMLFromURL(wxURI url, std::string& filename) const
@@ -216,8 +170,11 @@ pugi::xml_document* VendorMusicDialog::GetXMLFromURL(wxURI url, std::string& fil
     return nullptr;
 }
 
-bool VendorMusicDialog::LoadTree(std::string hash)
+bool VendorMusicDialog::LoadTree()
 {
+    wxProgressDialog prog(GetTitle(), _("Loading the lists of sequences and lyrics..."), 100, GetParent(), wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+    prog.Pulse();
+
     const std::string vendorlink = "https://raw.githubusercontent.com/xLightsSequencer/xLights/master/download/xlights_vendors.xml";
     //const std::string vendorlink = "http://127.0.0.1:3000/xlights_vendors.xml";
 
@@ -240,6 +197,7 @@ bool VendorMusicDialog::LoadTree(std::string hash)
                 }
 
                 if (url != "") {
+                    prog.Pulse();
                     std::string vfilename;
                     pugi::xml_document* d = GetXMLFromURL(wxURI(url), vfilename);
                     if (d != nullptr) {
@@ -255,34 +213,41 @@ bool VendorMusicDialog::LoadTree(std::string hash)
         delete vd;
     }
 
-    bool found = false;
+    prog.Update(100);
+    FillTree();
 
+    // With a hash, only what belongs to that song counts.
+    return _hash == "" ? !_vendors.empty() : TreeCtrl_Navigator->GetCount() > 1;
+}
+
+void VendorMusicDialog::FillTree()
+{
+    _filling = true;
+    TreeCtrl_Navigator->Freeze();
+    TreeCtrl_Navigator->UnselectAll(); // on Windows, deleting a selected item takes the focus from the search box
     TreeCtrl_Navigator->DeleteAllItems();
     wxTreeItemId root = TreeCtrl_Navigator->AddRoot("Vendors");
     for (const auto& it : _vendors) {
         wxTreeItemId v = TreeCtrl_Navigator->AppendItem(root, it->_name, -1, -1, new MSLVendorTreeItemData(it));
-        if (hash == "") {
+        if (_hash == "") {
             AddHierachy(v, it, it->_categories);
         } else {
-            if (AddSequenceLyric(v, it, hash)) {
-                found = true;
-            }
+            AddSequenceLyrics(v, it->GetSequenceLyrics(_hash), true);
         }
-        TreeCtrl_Navigator->Expand(v);
-    }
-
-    if (hash != "") {
-        if (!found) {
-            return false;
+        if (TreeCtrl_Navigator->HasChildren(v)) {
+            TreeCtrl_Navigator->Expand(v);
+        } else if (_hash != "" || !TextCtrl_Search->IsEmpty()) {
+            TreeCtrl_Navigator->Delete(v);
         }
     }
-
-    if (_vendors.size() == 0) {
-        DisplayError("Unable to retrieve any vendor information", this);
-        return false;
+    if (!TextCtrl_Search->IsEmpty()) {
+        TreeCtrl_Navigator->ExpandAll();
     }
+    TreeCtrl_Navigator->Thaw();
+    _filling = false;
 
-    return true;
+    ShowDetails(nullptr);
+    ValidateWindow();
 }
 
 void VendorMusicDialog::AddHierachy(wxTreeItemId id, MSLVendor* vendor, std::list<MSLVendorCategory*> categories)
@@ -291,120 +256,87 @@ void VendorMusicDialog::AddHierachy(wxTreeItemId id, MSLVendor* vendor, std::lis
         wxTreeItemId tid = TreeCtrl_Navigator->AppendItem(id, it->_name, -1, -1, new MSLCategoryTreeItemData(it));
         AddHierachy(tid, vendor, it->_categories);
         TreeCtrl_Navigator->Expand(tid);
-        AddSequenceLyricInCategory(tid, vendor, it->_id);
-    }
-}
-
-bool VendorMusicDialog::AddSequenceLyric(wxTreeItemId v, MSLVendor* vendor, std::string hash)
-{
-    auto msl = vendor->GetSequenceLyrics(hash);
-
-    if (msl.size() == 0) return false;
-
-    for (const auto& it : msl)
-    {
-        std::string label = it->GetType();
-        if (hash == "")
-        {
-            label = it->_title;
-            if (label != "")
-            {
-                label += " - ";
-            }
-            if (it->_artist != "")
-            {
-                label += it->_artist;
-                label += " - ";
-            }
-            label += it->GetType();
+        AddSequenceLyrics(tid, vendor->GetSequenceLyricsForCategory(it->_id), false);
+        if (!TreeCtrl_Navigator->HasChildren(tid)) {
+            TreeCtrl_Navigator->Delete(tid);
         }
-        TreeCtrl_Navigator->AppendItem(v, label, -1, -1, new MSLSequenceLyricTreeItemData(it));
     }
-
-    return true;
 }
 
-bool VendorMusicDialog::AddSequenceLyricInCategory(wxTreeItemId v, MSLVendor* vendor, std::string category)
+void VendorMusicDialog::AddSequenceLyrics(wxTreeItemId v, const std::list<MSLSequenceLyric*>& items, bool typeOnly)
 {
-    auto msl = vendor->GetSequenceLyricsForCategory(category);
-
-    if (msl.size() == 0) return false;
-
-    for (const auto& it : msl)
-    {
+    const wxFilterQuery query(TextCtrl_Search->GetValue());
+    for (const auto& it : items) {
         std::string label = it->_title;
-        if (label != "")
-        {
+        if (label != "") {
             label += " - ";
         }
-        if (it->_artist != "")
-        {
+        if (it->_artist != "") {
             label += it->_artist;
             label += " - ";
         }
         label += it->GetType();
-        TreeCtrl_Navigator->AppendItem(v, label, -1, -1, new MSLSequenceLyricTreeItemData(it));
+        if (query.Matches(label + " " + it->_creator)) {
+            TreeCtrl_Navigator->AppendItem(v, typeOnly ? it->GetType() : label, -1, -1, new MSLSequenceLyricTreeItemData(it));
+        }
     }
-
-    return true;
 }
 
 VendorMusicDialog::~VendorMusicDialog()
 {
-    //(*Destroy(VendorMusicDialog)
-    //*)
-
     GetCache().Save();
+
+    // On Windows a tree with items reports a changed selection while it is destroyed, when the data is gone.
+    _filling = true;
+    TreeCtrl_Navigator->UnselectAll();
+    TreeCtrl_Navigator->DeleteAllItems();
 
     for (const auto& it : _vendors) {
         delete it;
     }
 }
 
-void VendorMusicDialog::OnHyperlinkCtrl_ModelWebLinkClick(wxCommandEvent& event)
+MSLSequenceLyric* VendorMusicDialog::GetSelectedSequenceLyric() const
 {
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_WebLink->GetURL());
+    const wxTreeItemId selected = TreeCtrl_Navigator->GetSelection();
+    auto* data = selected.IsOk() ? dynamic_cast<MSLSequenceLyricTreeItemData*>(TreeCtrl_Navigator->GetItemData(selected)) : nullptr;
+    return data == nullptr ? nullptr : data->GetSequenceLyric();
 }
 
-void VendorMusicDialog::OnButton_InsertModelClick(wxCommandEvent& event)
+// The dialog stays open so the user can download several items.
+void VendorMusicDialog::DownloadSelected()
 {
-    if (TreeCtrl_Navigator->GetSelection().IsOk()) {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(TreeCtrl_Navigator->GetSelection());
-
-        if (tid != nullptr && ((MSLVendorBaseTreeItemData*)tid)->GetType() == "SequenceLyric") {
-            auto doc = ((MSLSequenceLyricTreeItemData*)tid)->GetSequenceLyric();
-            auto filename = doc->Download(xLightsFrame::CurrentDir);
-            if (filename != "") {
-                if (doc->_title != "") {
-                    auto newfile = xLightsFrame::CurrentDir + wxFileName::GetPathSeparator() + doc->_title + "." + doc->GetExt();
-                    if (wxRenameFile(filename, newfile, false)) {
-                        filename = newfile;
-                    }
-                }
-                wxMessageBox("File downloaded: " + filename);
-            } else {
-                wxMessageBox("File failed to download.");
-            }
-        }
+    auto* doc = GetSelectedSequenceLyric();
+    if (doc == nullptr) {
+        return;
     }
-    // Dont exit so user can download multiple items
-    //EndDialog(wxID_OK);
-}
-
-void VendorMusicDialog::OnNotebookPanelsPageChanged(wxNotebookEvent& event)
-{
+    std::string filename;
+    {
+        wxBusyCursor busy;
+        filename = doc->Download(_showFolder);
+    }
+    if (filename == "") {
+        wxMessageBox(_("The file could not be downloaded. Try again later or choose another one."), GetTitle(), wxOK | wxICON_WARNING, this);
+        return;
+    }
+    wxMessageBox(wxString::Format(_("Saved in the show folder as:\n%s"), filename), GetTitle(), wxOK | wxICON_INFORMATION, this);
 }
 
 void VendorMusicDialog::OnTreeCtrl_NavigatorItemActivated(wxTreeEvent& event)
 {
     ValidateWindow();
+    if (Button_Download->IsEnabled()) {
+        DownloadSelected();
+    } else {
+        event.Skip();
+    }
 }
 
 void VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
 {
     static bool busy = false;
 
-    if (busy) {
+    if (busy || _filling) {
         return;
     }
 
@@ -415,6 +347,7 @@ void VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
 
     SetCursor(wxCURSOR_WAIT);
 
+    wxWindow* shown = nullptr;
     if (TreeCtrl_Navigator->GetSelection().IsOk()) {
         wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(startid);
 
@@ -422,32 +355,18 @@ void VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
             std::string type = ((MSLVendorBaseTreeItemData*)tid)->GetType();
 
             if (type == "Vendor") {
-                NotebookPanels->GetPage(0)->Show();
-                NotebookPanels->GetPage(1)->Hide();
-                NotebookPanels->SetSelection(0);
                 PopulateVendorPanel(((MSLVendorTreeItemData*)tid)->GetVendor());
-                TreeCtrl_Navigator->SetFocus();
+                shown = PanelVendor;
             } else if (type == "SequenceLyric") {
-                NotebookPanels->GetPage(0)->Hide();
-                NotebookPanels->GetPage(1)->Show();
-                NotebookPanels->SetSelection(1);
-                TreeCtrl_Navigator->SetFocus();
                 PopulateSequenceLyricPanel(((MSLSequenceLyricTreeItemData*)tid)->GetSequenceLyric());
+                shown = Panel_Item;
             } else {
-                NotebookPanels->GetPage(0)->Show();
-                NotebookPanels->GetPage(1)->Hide();
-                NotebookPanels->SetSelection(0);
                 PopulateVendorPanel(((MSLCategoryTreeItemData*)tid)->GetCategory()->GetVendor());
-                TreeCtrl_Navigator->SetFocus();
+                shown = PanelVendor;
             }
-        } else {
-            NotebookPanels->GetPage(0)->Hide();
-            NotebookPanels->GetPage(1)->Hide();
         }
-    } else {
-        NotebookPanels->GetPage(0)->Hide();
-        NotebookPanels->GetPage(1)->Hide();
     }
+    ShowDetails(shown);
 
     ValidateWindow();
 
@@ -457,269 +376,44 @@ void VendorMusicDialog::OnTreeCtrl_NavigatorSelectionChanged(wxTreeEvent& event)
 
     if (startid != TreeCtrl_Navigator->GetSelection()) {
         // selection changed while we were processing so lets try again
-        wxPostEvent(this, event);
+        wxPostEvent(TreeCtrl_Navigator, event);
     }
-}
-
-void VendorMusicDialog::OnHyperlinkCtrl_WebsiteClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_Website->GetURL());
-}
-
-void VendorMusicDialog::OnHyperlinkCtrl_FacebookClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_Facebook->GetURL());
 }
 
 void VendorMusicDialog::ValidateWindow()
 {
-    wxTreeItemId current = TreeCtrl_Navigator->GetSelection();
-    if (TextCtrl_Search->GetValue().Trim(true).Trim(false) == "" || !current.IsOk()) {
-        Button_Search->Disable();
-    } else {
-        Button_Search->Enable();
-    }
-
-    if (TreeCtrl_Navigator->GetSelection().IsOk()) {
-        wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(TreeCtrl_Navigator->GetSelection());
-
-        if (tid != nullptr) {
-            std::string type = ((MSLVendorBaseTreeItemData*)tid)->GetType();
-
-            if (type == "SequenceLyric" && ((MSLSequenceLyricTreeItemData*)tid)->GetSequenceLyric()->_download.BuildURI() != "") {
-                Button_Download->Enable();
-            } else {
-                Button_Download->Disable();
-            }
-        }
-    } else {
-        Button_Download->Disable();
-    }
+    const auto* selected = GetSelectedSequenceLyric();
+    Button_Download->Enable(selected != nullptr && selected->_download.BuildURI() != "");
 }
 
 void VendorMusicDialog::PopulateVendorPanel(MSLVendor* vendor)
 {
-    if (vendor == nullptr) {
-        NotebookPanels->GetPage(0)->Hide();
-        return;
-    }
-
-    if (vendor->_logoFile.Exists()) {
-        _vendorImage.LoadFile(vendor->_logoFile.GetFullPath());
-        if (_vendorImage.IsOk()) {
-            StaticBitmap_VendorImage->Show();
-            LoadImage(StaticBitmap_VendorImage, &_vendorImage);
-        } else {
-            StaticBitmap_VendorImage->Hide();
-        }
-    } else {
-        StaticBitmap_VendorImage->Hide();
+    const bool hasLogo = vendor->_logoFile.FileExists() && _vendorImage.LoadFile(vendor->_logoFile.GetFullPath());
+    StaticBitmap_VendorImage->Show(hasLogo);
+    if (hasLogo) {
+        LoadImage(StaticBitmap_VendorImage, &_vendorImage);
     }
 
     TextCtrl_VendorDetails->SetValue(vendor->GetDescription());
-
-    if (vendor->_facebook.GetPath() != "") {
-        StaticText6->Show();
-        HyperlinkCtrl_Facebook->Show();
-        HyperlinkCtrl_Facebook->SetURL(vendor->_facebook.BuildURI());
-        HyperlinkCtrl_Facebook->SetLabel(vendor->_facebook.BuildURI());
-    } else {
-        StaticText6->Hide();
-        HyperlinkCtrl_Facebook->Hide();
-    }
-    if (vendor->_website.GetPath() != "") {
-        StaticText2->Show();
-        HyperlinkCtrl_Website->Show();
-        HyperlinkCtrl_Website->SetURL(vendor->_website.BuildURI());
-        HyperlinkCtrl_Website->SetLabel(vendor->_website.BuildURI());
-    } else {
-        StaticText2->Hide();
-        HyperlinkCtrl_Website->Hide();
-    }
+    ShowLink(HyperlinkCtrl_Facebook, vendor->_facebook.BuildURI());
+    ShowLink(HyperlinkCtrl_Website, vendor->_website.BuildURI());
     PanelVendor->Layout();
 }
 
-void VendorMusicDialog::LoadImage(wxStaticBitmap* sb, wxImage* image) const
+void VendorMusicDialog::LoadImage(wxGenericStaticBitmap* sb, wxImage* image) const
 {
     if (image->GetWidth() == 0 || image->GetHeight() == 0)
         return;
 
-    wxImage disp = image->Copy();
-
-    float x = (float)sb->GetSize().GetWidth() / (float)disp.GetWidth();
-    float y = (float)sb->GetSize().GetHeight() / (float)disp.GetHeight();
-    float scale = std::min(x, y);
-
-    sb->SetBitmap(disp.Rescale((float)disp.GetWidth() * scale, (float)disp.GetHeight() * scale));
+    sb->SetBitmap(wxBitmap(*image));
+    sb->GetParent()->Layout();
 }
 
 void VendorMusicDialog::PopulateSequenceLyricPanel(MSLSequenceLyric* msl)
 {
-    if (msl == nullptr) {
-        StaticText1->Hide();
-        StaticText3->Hide();
-        StaticText5->Hide();
-        TextCtrl_ModelDetails->Hide();
-        HyperlinkCtrl_WebLink->Hide();
-        HyperlinkCtrl_MusicLink->Hide();
-        HyperlinkCtrl_VideoLink->Hide();
-        NotebookPanels->GetPage(1)->Hide();
-        return;
-    }
-
-    TextCtrl_ModelDetails->Show();
     TextCtrl_ModelDetails->SetValue(msl->GetDescription());
-
-    if (msl->_webpage.GetPath() != "") {
-        StaticText5->Show();
-        HyperlinkCtrl_WebLink->Show();
-        HyperlinkCtrl_WebLink->SetURL(msl->_webpage.BuildURI());
-        HyperlinkCtrl_WebLink->SetLabel("View " + msl->GetType() + " at " + msl->_webpage.GetServer());
-    } else {
-        StaticText5->Hide();
-        HyperlinkCtrl_WebLink->Hide();
-    }
-
-    if (msl->_video.GetPath() != "") {
-        StaticText1->Show();
-        HyperlinkCtrl_VideoLink->Show();
-        HyperlinkCtrl_VideoLink->SetURL(msl->_video.BuildURI());
-        HyperlinkCtrl_VideoLink->SetLabel("View video");
-    } else {
-        StaticText1->Hide();
-        HyperlinkCtrl_VideoLink->Hide();
-    }
-
-    if (msl->_music.GetPath() != "") {
-        StaticText3->Show();
-        HyperlinkCtrl_MusicLink->Show();
-        HyperlinkCtrl_MusicLink->SetURL(msl->_music.BuildURI());
-        HyperlinkCtrl_MusicLink->SetLabel("Purchase Music");
-    } else {
-        StaticText3->Hide();
-        HyperlinkCtrl_MusicLink->Hide();
-    }
-
-    if (msl->_download.GetPath() != "") {
-        Button_Download->Show();
-    } else {
-        Button_Download->Hide();
-    }
-
+    ShowLink(HyperlinkCtrl_WebLink, msl->_webpage.BuildURI());
+    ShowLink(HyperlinkCtrl_VideoLink, msl->_video.BuildURI());
+    ShowLink(HyperlinkCtrl_MusicLink, msl->_music.BuildURI());
     Panel_Item->Layout();
-}
-
-void VendorMusicDialog::OnClose(wxCloseEvent& event)
-{
-    EndDialog(wxID_CLOSE);
-}
-
-void VendorMusicDialog::OnResize(wxSizeEvent& event)
-{
-    wxDialog::OnSize(event);
-
-    if (NotebookPanels->GetSelection() == 0) {
-        if (StaticBitmap_VendorImage->IsShown() && _vendorImage.IsOk()) {
-            if (_vendorImage.GetSize() != StaticBitmap_VendorImage->GetSize()) {
-                LoadImage(StaticBitmap_VendorImage, &_vendorImage);
-            }
-        }
-    }
-
-    PanelVendor->Refresh();
-}
-
-void VendorMusicDialog::OnHyperlinkCtrl_MusicLinkClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_MusicLink->GetURL());
-}
-
-void VendorMusicDialog::OnHyperlinkCtrl_VideoLinkClick(wxCommandEvent& event)
-{
-    ::wxLaunchDefaultBrowser(HyperlinkCtrl_VideoLink->GetURL());
-}
-
-void VendorMusicDialog::OnInit(wxInitDialogEvent& event)
-{
-}
-
-void VendorMusicDialog::OnTextCtrl_SearchText(wxCommandEvent& event)
-{
-    ValidateWindow();
-}
-
-void VendorMusicDialog::OnButton_SearchClick(wxCommandEvent& event)
-{
-    // cant search if tree is empty
-    if (TreeCtrl_Navigator->GetChildrenCount(TreeCtrl_Navigator->GetRootItem()) == 0) {
-        wxBell();
-        return;
-    }
-
-    wxFilterQuery const searchQuery(TextCtrl_Search->GetValue());
-    wxTreeItemId current = TreeCtrl_Navigator->GetSelection();
-    wxTreeItemId start = current;
-    if (current.IsOk()) {
-        do {
-            // if this node has children got to the first child
-            if (TreeCtrl_Navigator->GetChildrenCount(current, false) > 0) {
-                wxTreeItemIdValue cookie;
-                current = TreeCtrl_Navigator->GetFirstChild(current, cookie);
-            } else {
-                // no child ... so go to the sibling
-                auto sibling = TreeCtrl_Navigator->GetNextSibling(current);
-                if (sibling.IsOk()) {
-                    current = sibling;
-                } else {
-                    // no sibling so we need to move up until a sibling exists and then get the next one.
-                    for (;;) {
-                        auto parent = TreeCtrl_Navigator->GetItemParent(current);
-                        if (parent == TreeCtrl_Navigator->GetRootItem()) {
-                            current = parent;
-                            break;
-                        } else if (parent.IsOk()) {
-                            sibling = TreeCtrl_Navigator->GetNextSibling(parent);
-                            if (sibling.IsOk()) {
-                                current = sibling;
-                                break;
-                            } else {
-                                current = parent;
-                                if (current == TreeCtrl_Navigator->GetRootItem()) {
-                                    break;
-                                }
-                            }
-                        } else {
-                            wxBell();
-                            return;
-                        }
-                    }
-                }
-            }
-
-            if (current != TreeCtrl_Navigator->GetRootItem() && searchQuery.Matches(TreeCtrl_Navigator->GetItemText(current))) {
-                TreeCtrl_Navigator->SelectItem(current);
-                TreeCtrl_Navigator->EnsureVisible(current);
-                if (current == start) {
-                    wxBell();
-                }
-                return;
-            }
-
-            wxTreeItemData* tid = TreeCtrl_Navigator->GetItemData(current);
-            if (tid != nullptr) {
-                if (((MSLVendorBaseTreeItemData*)tid)->GetType() == "SequenceLyric") {
-                    auto doc = ((MSLSequenceLyricTreeItemData*)tid)->GetSequenceLyric();
-                    if (searchQuery.Matches((wxString)doc->_creator)) {
-                        TreeCtrl_Navigator->SelectItem(current);
-                        TreeCtrl_Navigator->EnsureVisible(current);
-                        if (current == start) {
-                            wxBell();
-                        }
-                        return;
-                    }
-                }
-            }
-        } while (current != start);
-        wxBell();
-    }
 }
