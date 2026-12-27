@@ -151,8 +151,9 @@ void NodesGridCellEditor::ApplyEdit(int row, int col, wxGrid* grid) {
 void NodesGridCellEditor::Reset()
 {
     ListBox()->SetSelection(wxNOT_FOUND);
+    if (m_value.empty()) return;
 
-    wxStringTokenizer wtkz(m_value, ",");
+    wxStringTokenizer wtkz(m_value, ",", wxTOKEN_RET_EMPTY_ALL);
     while (wtkz.HasMoreTokens()) //single iteration for model name, maybe multiple for node#s
     {
         wxString valstr = wtkz.GetNextToken();
@@ -171,10 +172,17 @@ void NodesGridCellEditor::Reset()
 wxString NodesGridCellEditor::GetValue() const
 {
     wxString retval;
+    bool unnamed = false; // a node without a name is picked
     for (size_t i = 0; i < ListBox()->GetCount(); ++i) {
         if (!ListBox()->IsSelected(i)) continue;
+        const wxString name = ListBox()->GetString(i);
+        if (name.empty()) {
+            if (i > 0) unnamed = true;
+            continue;
+        }
         if (!retval.empty()) retval += wxT(",");
-        retval += ListBox()->GetString(i);
+        retval += name;
     }
-    return retval;
+    // The empty name goes first: at the end it would be lost when the value is split.
+    return unnamed ? wxT(",") + retval : retval;
 }
