@@ -779,11 +779,12 @@ Approval
     change also fails, the reply is a 500 saying the sequence may be partly changed.
 
     While a dialog is open in xLights, the commands of this section that change the sequence or the
-    layout answer 503 ("A dialog is open in xLights; ..."), and so do lightsOn, lightsOff, renderAll,
-    saveSequence, saveLayout, changeShowFolder, setModelProperty, deleteAllAliases,
+    layout answer 503 ("A dialog is open in xLights; ..."), and so do setAgentFocus, lightsOn, lightsOff,
+    renderAll, saveSequence, saveLayout, changeShowFolder, setModelProperty, deleteAllAliases,
     cleanupFileLocations and addEthernetController. Retry once it is closed.
     For scripts run inside xLights, the last five answer 503 too, the commands of this section that
-    change the layout and saveLayout answer 409, and the others still run.
+    change the layout and saveLayout answer 409, and the others still run. A plain message box of the
+    system doesn't count for that 409.
 
     CORS: replies are readable by a web page only once it is allowed (getVersion, requestEditSession
     and getEditSession always are, so a page can ask). With approval set to Never every reply carries

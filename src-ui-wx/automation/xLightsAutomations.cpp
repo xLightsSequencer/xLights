@@ -1020,6 +1020,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wxDir::Exists(shw)) {
             return sendResponse("Folder does not exist.", "msg", 503, false);
         }
+        if (readOnlyMode) { // SetDir refuses too, but with a message box
+            return sendResponse("Show folder not changed: xLights is in read-only mode.", "msg", 503, false);
+        }
 
         auto force = ReadBool(params["force"]);
         if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
@@ -1048,7 +1051,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
         layoutPanel->ClearUndo();
-        SetDir(shw, true);
+        if (!SetDir(shw, true)) {
+            return sendResponse("Show folder not changed: the open sequence could not be closed, or the folder could not be loaded.", "msg", 503, false);
+        }
 
         return sendResponse("Show folder changed to " + shw + ".", "msg", 200, false);
     } else if (cmd == "openController") {
