@@ -245,7 +245,8 @@ TEST_CASE("RangeWorkPool concurrency cap is respected", "[utils]") {
             int p = peak.load();
             while (now > p && !peak.compare_exchange_weak(p, now)) {
             }
-            for (volatile int spin = 0; spin < 2000; spin = spin + 1) {
+            for (volatile int spin = 0; spin < 2000;) {
+                spin = spin + 1;
             }
             --running;
             ++done;

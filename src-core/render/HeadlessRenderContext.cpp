@@ -162,6 +162,7 @@ bool HeadlessRenderContext::OpenSequence(const std::string& path) {
 
     const bool profileLoad = std::getenv("XL_LOAD_PROFILE") != nullptr;
     auto openStart = std::chrono::steady_clock::now();
+    _canvasProblem.clear();
     _sequenceFile = std::make_unique<SequenceFile>(path);
     _sequenceDoc = _sequenceFile->Open(showDirectory, false, path);
     if (!_sequenceDoc) {
@@ -186,7 +187,12 @@ bool HeadlessRenderContext::OpenSequence(const std::string& path) {
     if (_sequenceFile->IsCanvasMode()) {
         const std::string fseq = (std::filesystem::path(fseqDirectory) / std::filesystem::path(path).stem()).string() + ".fseq";
         if (!FSEQFileIO::ReadFrames(fseq, _seqData)) {
-            spdlog::warn("HeadlessRenderContext: {} is in canvas mode but no frames could be loaded from {}; rendering over black", path, fseq);
+            if (FileExists(fseq)) {
+                _canvasProblem = "This canvas mode sequence draws on " + fseq + ", which could not be loaded or has another length or timing. "
+                                 "Render it in xLights, or delete the file to start from black.";
+            } else {
+                spdlog::warn("HeadlessRenderContext: {} is in canvas mode but there is no {}; rendering over black", path, fseq);
+            }
         }
     }
     const auto sequenceDataEnd = std::chrono::steady_clock::now();
@@ -226,6 +232,7 @@ void HeadlessRenderContext::EnsureRenderEngine() {
 
 bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     _storageProblem.clear();
+    _renderStopped = true;
     if (!IsSequenceLoaded()) {
         spdlog::error("HeadlessRenderContext: RenderAndWait with no sequence loaded");
         return false;
@@ -241,6 +248,11 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
         spdlog::error("HeadlessRenderContext: {}", _storageProblem);
         return false;
     }
+    if (!_canvasProblem.empty()) {
+        // Effects over black would be saved over the only copy of what is under them.
+        spdlog::error("HeadlessRenderContext: not rendered. {}", _canvasProblem);
+        return false;
+    }
 
     EnsureRenderEngine();
     _renderEngine->BuildRenderTree(_sequenceElements, modelsChangeCount);
@@ -251,7 +263,7 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     auto incomplete = std::make_shared<std::atomic<bool>>(false);
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
                           0, (int)numFrames - 1, nullptr, !_sequenceFile->IsCanvasMode(),
-                          [incomplete](bool aborted) { *incomplete = aborted; });
+                          [this, incomplete](bool aborted) { *incomplete = aborted; _renderStopped = aborted && _lastBatchStopped; });
 
     spdlog::info("HeadlessRenderContext: rendering {} frames x {} channels...",
                  numFrames, _seqData.NumChannels());

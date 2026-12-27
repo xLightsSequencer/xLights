@@ -3,10 +3,12 @@
 
 #include "import_export/AutoMapper.h"
 #include "import_export/EffectMapper.h"
+#include "import_export/XsqImport.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/SequenceElements.h"
+#include "render/SequenceFile.h"
 #include "render/SequencePackage.h"
 #include "test_impexp2_map_common.h"
 #include "test_render_common.h"
@@ -239,6 +241,54 @@ TEST_CASE("AutoMapper::Run with random names is stable and only maps equal canon
             }
         }
     }
+}
+
+TEST_CASE("Import targets on a later strand have the names of their own nodes", "[impexp2][mapper]") {
+    LayoutFixture f("<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" NodeNames=\"a,b,c,d,,f\"/>");
+    REQUIRE(f.loaded);
+    f.ctx->GetSequenceElements().AddElement("M", "model", true, false, true, false, false);
+    auto roots = BuildXsqImportTargets(*f.ctx);
+    REQUIRE(roots.size() == 1);
+    REQUIRE(roots[0]->GetChildCount() == 2);
+    std::vector<std::string> names;
+    for (unsigned int s = 0; s < 2; ++s) {
+        auto* strand = roots[0]->GetNthChild(s);
+        for (unsigned int n = 0; n < strand->GetChildCount(); ++n) names.push_back(strand->GetNthChild(n)->GetCoreNode());
+    }
+    CHECK(names == std::vector<std::string>{ "a", "b", "c", "d", "Node 2", "f" });
+
+    // so a sequence saved with those names maps by name
+    RunXsqImportAutoMap(roots, { Src("M/Strand 2/d", "Node"), Src("M/Strand 2/Node 2", "Node") }, *f.ctx);
+    CHECK(roots[0]->GetNthChild(1)->GetNthChild(0)->GetMapping() == "M/Strand 2/d");
+    CHECK(roots[0]->GetNthChild(1)->GetNthChild(1)->GetMapping() == "M/Strand 2/Node 2");
+}
+
+TEST_CASE("Importing a sequence with the old node names maps every node to itself", "[impexp2][mapper]") {
+    // The second ring is the longer one: its third node was saved as "n3", which is the name of its first
+    LayoutFixture f("<model name=\"Rings\" DisplayAs=\"Circle\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"5\" LayerSizes=\"2,3\" InsideOut=\"1\" StringType=\"RGB Nodes\" NodeNames=\"n1,n2,n3,n4,n5\"/>");
+    REQUIRE(f.loaded);
+    f.ctx->GetSequenceElements().AddElement("Rings", "model", true, false, true, false, false);
+    const std::string on = "<Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"100\"/>";
+    auto path = f.dir.Write("old.xsq", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+                                       "<head><version>2024.01</version><sequenceTiming>50 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>10.000</sequenceDuration></head>"
+                                       "<ColorPalettes></ColorPalettes><EffectDB><Effect></Effect></EffectDB>"
+                                       "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"Rings\" visible=\"1\"/></DisplayElements>"
+                                       "<ElementEffects><Element type=\"model\" name=\"Rings\"><EffectLayer/>"
+                                       "<Strand index=\"1\"><Node index=\"0\" name=\"n1\">" + on + "</Node><Node index=\"2\" name=\"n3\">" + on + "</Node></Strand>"
+                                       "</Element></ElementEffects></xsequence>");
+    XsqImportSource src;
+    REQUIRE(src.Load(path, *f.ctx).empty());
+    CHECK(src.layerMap.count("Rings/Strand 2/n3") == 1);
+    CHECK(src.layerMap.count("Rings/Strand 2/n5") == 1);
+
+    auto roots = BuildXsqImportTargets(*f.ctx);
+    REQUIRE(roots.size() == 1);
+    RunXsqImportAutoMap(roots, src.available, *f.ctx);
+    auto* strand = roots[0]->GetNthChild(1);
+    REQUIRE(strand->GetChildCount() == 3);
+    CHECK(strand->GetNthChild(0)->GetMapping() == "Rings/Strand 2/n3");
+    CHECK(strand->GetNthChild(1)->GetMapping().empty());
+    CHECK(strand->GetNthChild(2)->GetMapping() == "Rings/Strand 2/n5");
 }
 
 TEST_CASE("AutoMapper::Run second pass over a fully mapped tree changes nothing", "[impexp2][mapper]") {

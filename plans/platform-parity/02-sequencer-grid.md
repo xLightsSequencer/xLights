@@ -138,7 +138,7 @@ _Generated from code on 2026-07-31. Status: ✅ parity | 🟡 partial | ❌ miss
 | 119 | Show All Timing Tracks / Hide All Timing Tracks | `src-ui-wx/sequencer/RowHeading.cpp:679`, `:796` | 🟡 | Present but not on a row header — `src-iPad/App/SequencerGridV2View.swift:1920-1928` (View corner menu) → `SequencerViewModel.swift:4791` |
 | 120 | Show All Submodels / Hide Unused Submodels | `src-ui-wx/sequencer/RowHeading.cpp:682`/`:684` | ✅ | `src-iPad/App/RowHeaderViews.swift:867` (label flips) |
 | 121 | Toggle Strands (Shift+DblClick) | `src-ui-wx/sequencer/RowHeading.cpp:695`; dbl-click path `:600-620` | ✅ | `src-iPad/App/RowHeaderViews.swift:860`; disclosure chevron `:515-526`; double-tap `:614-620` |
-| 122 | Toggle Nodes | `src-ui-wx/sequencer/RowHeading.cpp:697` | ✅ | `src-iPad/App/RowHeaderViews.swift:877` (gated `:487-488` `canToggleNodes`) |
+| 122 | Toggle Nodes | `src-ui-wx/sequencer/RowHeading.cpp:702` | ✅ | `src-iPad/App/RowHeaderViews.swift:877` (gated `:500` `canToggleNodes`). Node names are shared (`StrandElement::InitFromModel`, `src-core/render/Element.cpp`) |
 | 123 | Toggle Models (for a model group row) | `src-ui-wx/sequencer/RowHeading.cpp:700` | ❌ | Searched `"Toggle Models"`, `toggleModels`, `"Show All Models"`, `toggleAllModels` across `src-iPad/` — no hits |
 | 124 | Show All Effects (expand every element that has effects) | `src-ui-wx/sequencer/RowHeading.cpp:702` | 🟡 | View corner menu only, not the row menu: `src-iPad/App/SequencerGridV2View.swift:1917` → `SequencerViewModel.swift:6824` |
 | 125 | Collapse All Models | `src-ui-wx/sequencer/RowHeading.cpp:703` | 🟡 | View corner menu only: `src-iPad/App/SequencerGridV2View.swift:1902` |

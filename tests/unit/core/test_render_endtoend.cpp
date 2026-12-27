@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <filesystem>
+#include <fstream>
 
 #include "render/SequenceFile.h"
 #include "test_render_common.h"
@@ -319,6 +320,35 @@ TEST_CASE("A canvas mode sequence without a usable fseq renders over black", "[r
     CHECK(show.result.rgb(15, 0) == kGreen);
 }
 
+TEST_CASE("A canvas mode sequence isn't rendered while its fseq can't be loaded", "[render][endtoend][fseq]") {
+    ShowSpec s;
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000")));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    const std::string fseq = show.dir.File("seq.fseq");
+    REQUIRE(show.ctx->WriteFseq(fseq));
+    show.ctx->_sequenceFile->SetRenderMode(SequenceFile::CANVAS_MODE);
+    REQUIRE(show.ctx->_sequenceFile->Save(show.ctx->_sequenceElements));
+
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK(show.ctx->CanvasProblem().empty());
+    CHECK(show.ctx->RenderAndWait(60000));
+
+    // Cut off where the frames start: it still opens, but none can be read.
+    unsigned char header[6] = {};
+    std::ifstream(fseq, std::ios::binary).read(reinterpret_cast<char*>(header), sizeof(header));
+    std::filesystem::resize_file(fseq, header[4] + 256 * header[5]);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK_FALSE(show.ctx->CanvasProblem().empty());
+    CHECK_FALSE(show.ctx->RenderAndWait(60000));
+    CHECK(show.ctx->RenderStopped());
+
+    std::filesystem::remove(fseq);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    CHECK(show.ctx->CanvasProblem().empty());
+    CHECK(show.ctx->RenderAndWait(60000));
+}
+
 TEST_CASE("WriteFseq fails when no sequence is open", "[render][endtoend][fseq]") {
     TempDir dir;
     HeadlessRenderContext ctx;
@@ -379,6 +409,23 @@ TEST_CASE("Re-rendering the same open sequence gives the same output", "[render]
     REQUIRE(show.ctx->RenderAndWait(60000));
     show.Capture();
     CHECK(show.result.data == first);
+}
+
+TEST_CASE("RenderAndWait that runs out of time counts as stopped, a finished one does not", "[render][endtoend]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 64, 64);
+    s.durationMs = 30000;
+    s.effects.push_back(Eff("M", 0, "Plasma", 0, 30000, Pal("#FF0000", "#00FF00"), "B_SLIDER_Blur=8"));
+    Show show(s);
+    REQUIRE(show.result.rendered);
+    CHECK_FALSE(show.ctx->RenderStopped());
+
+    CHECK_FALSE(show.ctx->RenderAndWait(1));
+    CHECK(show.ctx->RenderStopped());
+    REQUIRE(show.ctx->AbortRender(30000));
+
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK_FALSE(show.ctx->RenderStopped());
 }
 
 TEST_CASE("Render disabled element stays dark", "[render][endtoend]") {

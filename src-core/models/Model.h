@@ -519,7 +519,8 @@ public:
     void SetSuperStringColours(int count);
     void SetSuperStringColour(int index, xlColor c);
     void AddSuperStringColour(xlColor c);
-    void Reinitialize() { InitModel(); }
+    // Rebuilds the nodes and submodels after an edit, for a caller that doesn't wait for a start channel pass.
+    void Reinitialize();
     void SetShadowModelFor(const std::string& shadowFor, bool applyLink = true);
     [[nodiscard]] bool IsShadowModel() const;
     [[nodiscard]] std::string GetShadowModelFor() const;
@@ -649,9 +650,16 @@ public:
     std::string _shadowModelFor{ "" };
 
     void UpdateChannels();
-    // UpdateChannels for a pass over every model, most of which it leaves as they were. Those keep their
-    // change count, so the groups containing them aren't rebuilt.
+    // UpdateChannels for a pass over every model, most of which it leaves as they were. Those keep their nodes
+    // and their change count, so the groups containing them aren't rebuilt.
     void RecalcChannels();
+    // Anything InitModel reads that is neither saved with the model nor in HashRebuildInputs. A model type that
+    // has some must add it here, or RecalcChannels may keep nodes that are out of date.
+    [[nodiscard]] virtual uint64_t HashUnsavedInputs() const { return 0; }
+    static uint64_t HashMix(uint64_t h, uint64_t v) {
+        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
+        return h ^ (h >> 32);
+    }
     void Setup() override;
     // Take on another model's size, position and rotation. Used when a
     // replacement model has to keep the geometry of the model it replaces.
@@ -833,6 +841,17 @@ public:
             return std::string("Node ") + std::to_string(x + 1);
         }
         return "";
+    }
+
+    // Past the end of a strand MapToNodeIndex runs on into the next one
+    [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
+    {
+        const bool exists = strand < GetNumStrands() && node < GetStrandLength(strand);
+        std::string name = exists ? GetNodeName(MapToNodeIndex(strand, node)) : "";
+        if (name.empty() && def) {
+            return std::string("Node ") + std::to_string(node + 1);
+        }
+        return name;
     }
 
     static std::string StartChanAttrName(int idx)
@@ -1075,6 +1094,16 @@ private:
     // Both as RecalcChannels last left them.
     uint64_t _recalcHash = 0;
     std::vector<unsigned long> _recalcChangeCounts;
+
+    // The two halves of UpdateChannels.
+    void UpdateStringStartChannels();
+    void RebuildNodes();
+    // A hash of everything the nodes and submodels are built from. 0 means unknown, so rebuild.
+    // settings gets HashRebuildSettings, the part that the start channel calculation doesn't change.
+    [[nodiscard]] uint64_t HashRebuildInputs(uint64_t& settings) const;
+    [[nodiscard]] uint64_t HashRebuildSettings() const;
+    // HashRebuildInputs when RecalcChannels last rebuilt the nodes. 0 if InitModel then changed a setting.
+    uint64_t _rebuildInputs = 0;
 
 protected:
     std::vector<int> layerSizes; // inside to outside

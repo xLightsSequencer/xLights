@@ -469,6 +469,27 @@ Element* SequenceElements::GetElement(const std::string &name) const
     return nullptr;
 }
 
+std::vector<Element*> SequenceElements::GetElementsByFullName(const std::string& name) const
+{
+    std::vector<Element*> found;
+    if (mAllViews.empty()) return found;
+
+    for (auto* el : mAllViews[MASTER_VIEW]) {
+        if (el->GetFullName() == name) {
+            found.push_back(el);
+        }
+        if (auto* mel = dynamic_cast<ModelElement*>(el)) {
+            for (int x = 0; x < mel->GetSubModelAndStrandCount(); ++x) {
+                auto* sme = mel->GetSubModel(x);
+                if (sme != nullptr && sme->GetFullName() == name) {
+                    found.push_back(sme);
+                }
+            }
+        }
+    }
+    return found;
+}
+
 Element* SequenceElements::ScanForUid(SeqObjectId uid) const
 {
     for (Element* el : mAllViews[MASTER_VIEW]) {
@@ -1038,9 +1059,15 @@ int SequenceElements::LoadEffects(EffectLayer* effectLayer,
             }
         } else if (effectNodeName == STR_NODE && strcmp(effectLayerNode.name(), STR_STRAND.c_str()) == 0) {
             StrandElement* se = (StrandElement*)effectLayer->GetParentElement();
-            EffectLayer* neffectLayer = se->GetNodeLayer(effect.attribute("index").as_int(0), true);
+            const int nodeIndex = effect.attribute("index").as_int(0);
+            EffectLayer* neffectLayer = se->GetNodeLayer(nodeIndex, true);
             std::string nodeName = effect.attribute("name").as_string("");
             if (!nodeName.empty()) {
+                // Up to 2026.24 a node was saved with the name of node `index` of the whole model
+                Model* model = renderContext != nullptr ? renderContext->GetModel(se->GetModelName()) : nullptr;
+                if (model != nullptr && nodeIndex >= 0 && nodeName == model->GetNodeName(nodeIndex)) {
+                    nodeName = model->GetStrandNodeName(se->GetStrand(), nodeIndex);
+                }
                 ((NodeLayer*)neffectLayer)->SetNodeName(nodeName);
             }
             LoadEffects(neffectLayer, type, effect, effectStrings, colorPalettes);
@@ -1964,13 +1991,11 @@ void SequenceElements::SelectAllEffectsInRow(int row)
 
 void SequenceElements::UnSelectAllEffects()
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        EffectLayer* effectLayer = GetEffectLayer(&mRowInformation[i]);
-        if (effectLayer != nullptr)
-        {
-            effectLayer->UnSelectAllEffects();
-        }
+    // Not just the displayed rows: an effect left selected on a collapsed or
+    // filtered row would be picked up by the next edit once its row is shown.
+    if (mAllViews.empty()) return;
+    for (auto* element : mAllViews[MASTER_VIEW]) {
+        element->ForEachEffectLayer([](Element*, EffectLayer* layer) { layer->UnSelectAllEffects(); });
     }
 }
 

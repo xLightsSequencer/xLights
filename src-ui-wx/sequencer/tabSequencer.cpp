@@ -2492,7 +2492,7 @@ void xLightsFrame::SetAudioControls()
 
 void xLightsFrame::TogglePlay(wxCommandEvent& event)
 {
-    if (playType == PLAY_TYPE_MODEL && CurrentSeqXmlFile != nullptr && playEndTime != 0) {
+    if (playType == PLAY_TYPE_MODEL && !IsClickToPlay() && CurrentSeqXmlFile != nullptr && playEndTime != 0) {
         auto* timeline = mainSequencer->PanelTimeLine;
         const int selectedStart = timeline->GetSelectedPositionStartMS();
         const int selectedEnd = timeline->GetSelectedPositionEndMS();
@@ -2518,7 +2518,7 @@ void xLightsFrame::TogglePlay(wxCommandEvent& event)
     }
     else if( playType == PLAY_TYPE_MODEL )
     {
-        // already reached the end and about to stop
+        // click to play mode, or already reached the end and about to stop
         wxCommandEvent playEvent(EVT_STOP_SEQUENCE);
         wxPostEvent(this, playEvent);
     }
