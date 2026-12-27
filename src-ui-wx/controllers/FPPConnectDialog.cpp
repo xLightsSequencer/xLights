@@ -388,7 +388,7 @@ FPPConnectDialog::FPPConnectDialog(wxWindow* parent, OutputManager* outputManage
     }
     SplitterWindow1->SetSashPosition(h);
     KeepWinOpen->SetValue(config->ReadBool("FPPConnectKeepOpen", false));
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
     Layout();
 
     UpdateSeqCount();

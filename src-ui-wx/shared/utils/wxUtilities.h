@@ -28,6 +28,7 @@
 
 // Forward declarations — avoid pulling in full wx headers
 class wxWindow;
+class wxTopLevelWindow;
 class wxButton;
 class wxDialog;
 class wxHyperlinkCtrl;
@@ -129,7 +130,9 @@ void SaveWindowPosition(const std::string& tag, wxWindow* window);
 void LoadWindowPosition(const std::string& tag, wxSize& size, wxPoint& position);
 void SaveInt(const std::string& tag, int value);
 int LoadInt(const std::string& tag, int defaultValue);
-void EnsureWindowHeaderIsOnScreen(wxWindow* win);
+// Call this after a saved position or size was restored. Buttons are at the bottom right, so it is not
+// enough that the title bar can be reached.
+void EnsureWindowIsOnScreen(wxTopLevelWindow* window);
 
 // For a wxAUI perspective, which holds sizes in pixels: the first adds the display scaling
 // to one that was just saved, the second converts it to the current scaling before it is

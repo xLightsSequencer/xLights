@@ -1552,7 +1552,7 @@ PixelTestDialog::PixelTestDialog(xLightsFrame* parent, OutputManager* outputMana
         SetSize(sz);
         Layout();
     }
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 
     if (GetConfigBool("OutputActive", false)) {
         DisplayWarning("Another process seems to be outputting to lights right now. This may not generate the result expected.", this);

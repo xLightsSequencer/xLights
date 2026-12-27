@@ -370,7 +370,7 @@ NodeSelectGrid::NodeSelectGrid(bool multiline, const wxString& title, Model* m, 
     }
     ModelEditorLayout::LimitToScreen(this);
     Layout();
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 
     LoadGrid(rows);
 

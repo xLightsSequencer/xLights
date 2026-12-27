@@ -88,6 +88,7 @@ ChannelLayoutDialog::ChannelLayoutDialog(wxWindow* parent) :
     if (!remembered) {
         CentreOnParent();
     }
+    EnsureWindowIsOnScreen(this);
 
     SliderZoom->Bind(wxEVT_SLIDER, [this](wxCommandEvent&) { ApplyZoom(SliderZoom->GetValue()); });
     fit->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { FitNodeLayoutToWindow(); });

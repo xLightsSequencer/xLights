@@ -62,7 +62,7 @@ ControllerFullColumnsDialog::ControllerFullColumnsDialog(wxWindow* parent, xLigh
         SetSize(initial);
         CentreOnParent();
     }
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 
     PopulateAllControllers();
     _tree->SetFocus();

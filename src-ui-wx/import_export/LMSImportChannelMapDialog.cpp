@@ -108,7 +108,7 @@ LMSImportChannelMapDialog::LMSImportChannelMapDialog(wxWindow* parent, const wxF
     {
         CentreOnParent();
     }
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 LMSImportChannelMapDialog::~LMSImportChannelMapDialog()
