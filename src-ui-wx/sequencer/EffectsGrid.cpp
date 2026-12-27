@@ -3141,7 +3141,7 @@ Effect* EffectsGrid::ACDraw(ACTYPE type, ACSTYLE style, ACMODE mode, int intensi
 }
 
 void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, int startRow, int endRow) {
-    EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(startRow - mSequenceElements->GetFirstVisibleModelRow());
+    EffectLayer* el = mSequenceElements->GetEffectLayer(startRow);
     if (el == nullptr)
         return;
     Element* e = el->GetParentElement();
@@ -3154,7 +3154,7 @@ void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, in
         return;
 
     // exclude timing from end rows
-    EffectLayer* eler = mSequenceElements->GetVisibleEffectLayer(endRow - mSequenceElements->GetFirstVisibleModelRow());
+    EffectLayer* eler = mSequenceElements->GetEffectLayer(endRow);
     if (eler == nullptr)
         return;
     Element* eer = eler->GetParentElement();
@@ -3164,7 +3164,7 @@ void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, in
         if (startRow == endRow)
             return;
 
-        eler = mSequenceElements->GetVisibleEffectLayer(endRow - mSequenceElements->GetFirstVisibleModelRow());
+        eler = mSequenceElements->GetEffectLayer(endRow);
         if (eler == nullptr)
             return;
         eer = eler->GetParentElement();
@@ -3174,7 +3174,7 @@ void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, in
     std::list<EffectLayer*> uniqueLayers;
     for (int i = std::min(startRow, endRow); i <= std::max(startRow, endRow); i++) {
         if (i != startRow) {
-            EffectLayer* elTarget = mSequenceElements->GetVisibleEffectLayer(i - mSequenceElements->GetFirstVisibleModelRow());
+            EffectLayer* elTarget = mSequenceElements->GetEffectLayer(i);
             if (std::find(uniqueLayers.begin(), uniqueLayers.end(), elTarget) == uniqueLayers.end() && elTarget != el) {
                 uniqueLayers.push_back(elTarget);
             } else {
@@ -3227,7 +3227,7 @@ void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, in
         // just do a copy
         for (int i = std::min(startRow, endRow); i <= std::max(startRow, endRow); i++) {
             if (i != startRow) {
-                EffectLayer* elTarget = mSequenceElements->GetVisibleEffectLayer(i - mSequenceElements->GetFirstVisibleModelRow());
+                EffectLayer* elTarget = mSequenceElements->GetEffectLayer(i);
                 Element* eTarget = elTarget->GetParentElement();
 
                 if (eTarget->GetType() != ElementType::ELEMENT_TYPE_TIMING && el != elTarget) {
@@ -3267,7 +3267,7 @@ void EffectsGrid::ACCascade(int startMS, int endMS, int startCol, int endCol, in
             int cascades = dirFactor * abs(r - startRow - seenExtraLayers);
             int cascadeMS = TimeLine::RoundToMultipleOfPeriod(cascades * perRowOffsetMS, mSequenceElements->GetFrequency());
 
-            EffectLayer* elTarget = mSequenceElements->GetVisibleEffectLayer(r - mSequenceElements->GetFirstVisibleModelRow());
+            EffectLayer* elTarget = mSequenceElements->GetEffectLayer(r);
             Element* eTarget = elTarget->GetParentElement();
 
             if (eTarget->GetType() != ElementType::ELEMENT_TYPE_TIMING && el != elTarget) {
@@ -3700,9 +3700,9 @@ void EffectsGrid::ACFill(ACTYPE type, int startMS, int endMS, int startRow, int 
     }
 
     for (int r = std::min(startRow, endRow); r <= std::max(startRow, endRow); r++) {
-        EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(r - mSequenceElements->GetFirstVisibleModelRow());
-        if (el == nullptr)
-            return;
+        EffectLayer* el = mSequenceElements->GetEffectLayer(r);
+        if (el == nullptr || el->GetParentElement()->GetType() == ElementType::ELEMENT_TYPE_TIMING)
+            continue;
 
         int startBrightness = 0;
         int startTime = startMS;
