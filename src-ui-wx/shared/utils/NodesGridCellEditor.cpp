@@ -58,7 +58,6 @@ void NodesGridCellEditor::Create(wxWindow* parent,
 
 void NodesGridCellEditor::SelectionChanged(wxCommandEvent& event)
 {
-    m_touched = true;
     m_text->SetLabel(GetValue()); //show intermediate results
 }
 
@@ -81,7 +80,6 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     m_value = grid->GetTable()->GetValue(row, col);
     Reset();
     m_shown = GetValue();
-    m_touched = false;
     return;
 #endif
 
@@ -112,7 +110,6 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
 
     Reset(); // this updates combo box to correspond to m_value
     m_shown = GetValue();
-    m_touched = false;
     m_text->SetLabel(GetValue()); //show intermediate results
     m_text->Show();
 
@@ -135,8 +132,9 @@ bool NodesGridCellEditor::EndEdit(int notWXUNUSED(row),
 {
     m_text->Hide();
     const wxString value = GetValue();
-    // The cell can name something that isn't in the list. That stays unless the selection was changed.
-    if (value == m_value || (value == m_shown && !m_touched))
+    // The cell can name something that isn't in the list. That stays unless something else, or the blank entry, is picked.
+    const bool blankPicked = !ListBox()->IsEmpty() && ListBox()->GetString(0).empty() && ListBox()->IsSelected(0);
+    if (value == m_value || (value == m_shown && !blankPicked))
         return false;
 
     m_value = value;
