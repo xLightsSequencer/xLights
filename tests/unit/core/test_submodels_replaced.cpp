@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <algorithm>
 #include <list>
 #include <map>
 #include <sstream>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "models/Model.h"
+#include "models/ModelGroup.h"
 #include "models/Node.h"
 #include "models/SubModel.h"
 #include "test_roundtrip_common.h"
@@ -230,4 +232,47 @@ TEST_CASE("Settings without a value do not change the nodes of faces and states"
 
     CHECK(m->GetFaceInfoNodes() == faceNodes);
     CHECK(m->GetStateInfoNodes() == stateNodes);
+}
+
+TEST_CASE("A group renders the new nodes of a replaced submodel", "[models][group][submodel][model_editors]") {
+    rt::ShowFixture show;
+    Model* m = AddMatrix(show, Xml({ { "Part", false, true, "Default", { "1-5" } } }));
+    auto* group = dynamic_cast<ModelGroup*>(show.Add("<modelGroup name=\"Group A\" models=\"Matrix A/Part\"/>"));
+    REQUIRE(group != nullptr);
+    auto channels = [group] {
+        std::vector<NodeBaseClassPtr> nodes;
+        int width = 0;
+        int height = 0;
+        group->InitRenderBufferNodes("Default", "2D", "None", nodes, width, height, 0);
+        std::vector<uint32_t> result;
+        for (const auto& node : nodes) {
+            result.push_back(node->ActChan);
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    REQUIRE(channels().size() == 5);
+
+    ReplaceSubModels(m, { { "Part", false, true, "Default", { "7-8" } } });
+    show.mm.ResetModelGroups();
+
+    REQUIRE(group->Models().size() == 1);
+    CHECK(group->Models()[0] == m->GetSubModel("Part"));
+    CHECK(channels() == std::vector<uint32_t>{ m->GetNode(6)->ActChan, m->GetNode(7)->ActChan });
+}
+
+// Whether the new submodel gets the address of the old one is up to the allocator, so the test above
+// can pass without this.
+TEST_CASE("A submodel added after another was removed counts as changed", "[models][submodel][model_editors]") {
+    rt::ShowFixture show;
+    Model* m = AddMatrix(show, Xml({ { "Part", false, true, "Default", { "1-5" } } }));
+    const auto before = m->GetSubModel("Part")->GetChangeCount();
+    SECTION("all removed") {
+        ReplaceSubModels(m, { { "Part", false, true, "Default", { "7-8" } } });
+    }
+    SECTION("one removed") {
+        m->RemoveSubModel("Part");
+        m->AddSubmodel(new SubModel(m, "Part", false, true, "Default"));
+    }
+    CHECK(m->GetSubModel("Part")->GetChangeCount() != before);
 }

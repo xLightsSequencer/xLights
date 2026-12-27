@@ -1830,6 +1830,7 @@ void Model::RemoveSubModel(const std::string& name)
             sortedSubModels.erase(name);
             delete m;
             it = subModels.erase(it);
+            IncrementChangeCount(); // see RemoveAllSubModels
             modelManager.NoteModelPointersChanged();
             return;
         } else {
@@ -1840,6 +1841,10 @@ void Model::RemoveSubModel(const std::string& name)
 
 void Model::RemoveAllSubModels()
 {
+    if (!subModels.empty()) {
+        // A submodel added next can get the address of a deleted one. A group tells them apart by this count.
+        IncrementChangeCount();
+    }
     DeleteAllSubModels();
     modelManager.NoteModelPointersChanged();
 }
