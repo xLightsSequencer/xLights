@@ -389,7 +389,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
     -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: on a model with several strands, nodes could
-                                 have the names of nodes on another strand
+                                 have the names of nodes on another strand. Automation scripts and saved import maps that use
+                                 those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
 

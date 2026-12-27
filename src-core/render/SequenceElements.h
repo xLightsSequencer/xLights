@@ -351,6 +351,7 @@ private:
 
     int mSequenceEndMS;
     bool supportsModelBlending;
+    bool mCorrectNodeNames = false; // the file being loaded is from a version that saved wrong node names
 
     // mFirstVisibleModelRow=0 is first model row not the row in Row_Information struct.
     int mFirstVisibleModelRow;

@@ -291,6 +291,34 @@ TEST_CASE("Importing a sequence with the old node names maps every node to itsel
     CHECK(strand->GetNthChild(2)->GetMapping() == "Rings/Strand 2/n5");
 }
 
+TEST_CASE("Only sequences from versions with wrong node names have them corrected on import", "[impexp2][mapper]") {
+    // The sequence is from a layout where M was one strand of six nodes, so "d" is right for node 4 of strand 1
+    LayoutFixture f("<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" NodeNames=\"a,b,c,d,e,f\"/>");
+    REQUIRE(f.loaded);
+    auto load = [&](const std::string& version, XsqImportSource& src) {
+        auto path = f.dir.Write("src.xsq", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+                                           "<head><version>" + version + "</version><sequenceTiming>50 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>10.000</sequenceDuration></head>"
+                                           "<ColorPalettes></ColorPalettes><EffectDB><Effect></Effect></EffectDB>"
+                                           "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"M\" visible=\"1\"/></DisplayElements>"
+                                           "<ElementEffects><Element type=\"model\" name=\"M\"><EffectLayer/>"
+                                           "<Strand index=\"0\"><Node index=\"3\" name=\"d\"><Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"100\"/></Node></Strand>"
+                                           "</Element></ElementEffects></xsequence>");
+        REQUIRE(src.Load(path, *f.ctx).empty());
+    };
+    for (const char* version : { "2026.24.1", "2026.25", "2027.01" }) {
+        INFO(version);
+        XsqImportSource src;
+        load(version, src);
+        CHECK(src.layerMap.count("M/Strand 1/d") == 1);
+    }
+    for (const char* version : { "2026.24", "2025.13", "2024.01" }) {
+        INFO(version);
+        XsqImportSource src;
+        load(version, src);
+        CHECK(src.layerMap.count("M/Strand 1/d") == 0);
+    }
+}
+
 TEST_CASE("AutoMapper::Run second pass over a fully mapped tree changes nothing", "[impexp2][mapper]") {
     LayoutFixture f("");
     auto a = Node("A");
