@@ -731,14 +731,15 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
         uint32_t end;
     };
     // Worked out once: finding a model's first and last channel walks its nodes.
+    // A model without nodes has no channels to overlap.
     std::map<const Model*, ChannelRange> ranges;
     for (const auto& it : _models) {
-        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+        if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup && it.second->GetNodeCount() > 0) {
             ranges[it.second] = { it.second->GetFirstChannel() + 1, it.second->GetLastChannel() + 1 };
         }
     }
     for (auto it = std::begin(_models); it != std::end(_models); ++it) {
-        if (it->second->GetDisplayAs() != DisplayAsType::ModelGroup) {
+        if (const auto range1 = ranges.find(it->second); range1 != ranges.end()) {
             if (StartsWith(it->second->GetModelStartChannel(), "@") &&
                 it->second->GetDisplayAs() == DisplayAsType::SingleLine &&
                 it->second->GetNumStrings() > 1) {
@@ -747,11 +748,11 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 continue;
             }
 
-            const auto [m1start, m1end] = ranges.at(it->second);
+            const auto [m1start, m1end] = range1->second;
 
             for (auto it2 = std::next(it); it2 != std::end(_models); ++it2) {
-                if (it2->second->GetDisplayAs() != DisplayAsType::ModelGroup) {
-                    const auto [m2start, m2end] = ranges.at(it2->second);
+                if (const auto range2 = ranges.find(it2->second); range2 != ranges.end()) {
+                    const auto [m2start, m2end] = range2->second;
                     if (m2start <= m1end && m2end >= m1start &&
                         it2->second->GetShadowModelFor() != it->first &&
                         it->second->GetShadowModelFor() != it2->first) {
@@ -965,7 +966,7 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                         if (compared.insert(other).second && m->GetFullName() != other->GetFullName() &&
                             warned.insert(mg->Name() + m->Name() + other->Name()).second) {
                             std::string msg = fmt::format("    WARN: Model group '{}' contains model '{}' and model '{}' which contain at least one overlapping node (ch {}). This may not render as expected.",
-                                                          mg->Name(), m->GetFullName(), other->GetFullName(), ch);
+                                                          mg->Name(), m->GetFullName(), other->GetFullName(), ch + 1);
                             RecordIssue(report, "models",
                                         CheckSequenceReport::ReportIssue::ForModel(
                                             CheckSequenceReport::ReportIssue::WARNING, msg, "groupoverlap", mg->Name()));
@@ -974,6 +975,12 @@ int SequenceChecker::RunModelChecks(CheckSequenceReport& report) {
                 }
             }
         }
+    } else {
+        RecordIssue(report, "models",
+                    CheckSequenceReport::ReportIssue(
+                        CheckSequenceReport::ReportIssue::INFO,
+                        "Model Groups containing duplicate nodes - CHECK DISABLED",
+                        "checkdisabled"));
     }
 
     // Model Groups with DMX models likely to cause issues. A model that gives

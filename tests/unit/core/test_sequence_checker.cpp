@@ -413,8 +413,7 @@ TEST_CASE("A layout with many problems gives the same list in the same order", "
         "    WARN: Model 'Nest' is not configured for a controller.",
 
         Overlap("'Arch' (1-30)", "'Bush' (16-45)"),
-        Overlap("'Arch' (1-30)", "'Fan' (1-30)"), // not with its shadow, Ghost
-        Overlap("'Arch' (1-30)", "'Hat' (0-1)"),
+        Overlap("'Arch' (1-30)", "'Fan' (1-30)"), // not with its shadow, Ghost, or with Hat, which has no channels
         Overlap("'Arch' (1-30)", "'Icicle' (1-60)"),
         Overlap("'Bush' (16-45)", "'Fan' (1-30)"),
         Overlap("'Bush' (16-45)", "'Ghost' (1-30)"),
@@ -422,24 +421,21 @@ TEST_CASE("A layout with many problems gives the same list in the same order", "
         Overlap("'Cane' (1021-1050)", "'Deer' (1036-1065)"),
         Overlap("'Cane' (1021-1050)", "'Edge' (1006-1035)"),
         Overlap("'Fan' (1-30)", "'Ghost' (1-30)"),
-        Overlap("'Fan' (1-30)", "'Hat' (0-1)"),
         Overlap("'Fan' (1-30)", "'Icicle' (1-60)"),
-        Overlap("'Ghost' (1-30)", "'Hat' (0-1)"),
         Overlap("'Ghost' (1-30)", "'Icicle' (1-60)"),
-        Overlap("'Hat' (0-1)", "'Icicle' (1-60)"),
         Overlap("'Kite' (2001-2030)", "'Lamp' (2001-2030)"),
 
         "    ERR: Custom model 'Hat' has no nodes defined.",
 
-        SharedNode("Zone A", "Bush", "Arch", 15),
-        SharedNode("Zone A", "Deer", "Cane", 1035),
-        SharedNode("Zone A", "Edge", "Cane", 1020),
+        SharedNode("Zone A", "Bush", "Arch", 16),
+        SharedNode("Zone A", "Deer", "Cane", 1036),
+        SharedNode("Zone A", "Edge", "Cane", 1021),
         // Bush/Left shares nodes with Fan too, but one warning stands for all submodels with the same name
-        SharedNode("Zone B", "Arch/Left", "Fan", 0),
-        SharedNode("Zone C", "Lamp", "Kite", 2000),
-        SharedNode("Zone C", "Cane", "Zone A", 1020),
-        SharedNode("Zone D", "Icicle", "Arch", 0),
-        SharedNode("Zone D", "Icicle", "Jar", 45),
+        SharedNode("Zone B", "Arch/Left", "Fan", 1),
+        SharedNode("Zone C", "Lamp", "Kite", 2001),
+        SharedNode("Zone C", "Cane", "Zone A", 1021),
+        SharedNode("Zone D", "Icicle", "Arch", 1),
+        SharedNode("Zone D", "Icicle", "Jar", 46),
 
         "    WARN: Model 'Edge' starts at channel 1006 leaving a block of 945 of unused channels between this and the prior model 'Icicle'.",
         "    WARN: Model 'Kite' starts at channel 2001 leaving a block of 935 of unused channels between this and the prior model 'Deer'.",
@@ -462,10 +458,26 @@ TEST_CASE("Model checks list models that share channels in the same order in eve
 
     const CheckSequenceReport report = f.Check();
     CHECK(Messages(report, "models", "groupoverlap") == std::vector<std::string>{
-        SharedNode("G1", "B", "A", 15), SharedNode("G1", "C", "A", 0),
-        SharedNode("G2", "A", "B", 15), SharedNode("G2", "C", "A", 0), SharedNode("G2", "C", "B", 15) });
+        SharedNode("G1", "B", "A", 16), SharedNode("G1", "C", "A", 1),
+        SharedNode("G2", "A", "B", 16), SharedNode("G2", "C", "A", 1), SharedNode("G2", "C", "B", 16) });
     CHECK(Messages(report, "models", "overlap") == std::vector<std::string>{
         Overlap("'A' (1-30)", "'B' (16-45)"), Overlap("'A' (1-30)", "'C' (1-30)"), Overlap("'B' (16-45)", "'C' (1-30)") });
+}
+
+TEST_CASE("Model checks say that the check for duplicate nodes in groups is turned off", "[diagnostics][checksequence]") {
+    struct NoDuplicateNodes : public SequenceCheckerCallbacks {
+        bool IsCheckOptionDisabled(const std::string& option) const override { return option == "DupNodeMG"; }
+    } callbacks;
+    LayoutFixture f;
+    f.Line("A", "1");
+    f.Line("B", "16");
+    f.ctx.AllModels.RecalcStartChannels();
+    f.Group("G", "A,B");
+
+    CheckSequenceReport report = EmptyReport();
+    SequenceChecker(f.ctx._sequenceElements, f.ctx.AllModels, *f.ctx.GetOutputManager(), nullptr, "", &callbacks).RunModelChecks(report);
+    CHECK(Messages(report, "models", "groupoverlap").empty());
+    CHECK(Messages(report, "models", "checkdisabled") == std::vector<std::string>{ "Model Groups containing duplicate nodes - CHECK DISABLED" });
 }
 
 TEST_CASE("Model checks list a missing face image for every model and face that uses it", "[diagnostics][checksequence]") {

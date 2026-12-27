@@ -72,7 +72,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "D
 ; xlDo.exe and fseq_convert.exe are built into bin\ by their own CMake projects
 ; (see the nightly workflow).
 Source: "../../bin/*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-    Excludes: "\dictionaries\*,\german_dictionary,\effectmetadata\*,\controllers\*,\prompts\*,\html\*,\colorcurves\*,\valuecurves\*,\mhpresets\*,\palettes\*"
+    Excludes: "\dictionaries\*,\german_dictionary,\effectmetadata\*,\controllers\*,\prompts\*,\html\*,\colorcurves\*,\valuecurves\*,\meshobjects\*,\mhpresets\*,\palettes\*"
 #else
 ; ── Visual Studio / MSBuild layout ────────────────────────────────────────
 Source: "../../xlights/x64/Release/xLights.exe"; DestDir: "{app}"
