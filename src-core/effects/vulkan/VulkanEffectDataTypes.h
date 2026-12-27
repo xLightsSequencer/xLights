@@ -655,9 +655,9 @@ struct VulkanMeteorParticle {
 };
 static_assert(sizeof(VulkanMeteorParticle) == 24, "VulkanMeteorParticle must be 24 bytes (matches the flat 6-word GLSL layout)");
 
-// Mirrors MetalTwinkleData.  Stateful per-light strobe sim (StrobeClass state
-// cache + CPU LUT uploaded, read/write state + scatter-write result, commit,
-// wait, read state back — like VulkanCandleData).  Dispatched per-strobe.
+// Mirrors MetalTwinkleData.  Stateful per-light strobe sim (the lit lights +
+// CPU LUT uploaded, read/write state + scatter-write result, commit, wait).
+// Dispatched per-strobe.
 struct VulkanTwinkleData {
     uint32_t width;         // BufferWi (pixel-index stride)
     uint32_t npix;          // pixel-write bound (GetPixelCount())

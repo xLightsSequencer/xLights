@@ -168,6 +168,32 @@ Pictures DrawWithWindow(Scene& s, int frames, int winA, int winE) {
     return out;
 }
 
+// AdvanceState leaves the buffer alone, and drawing a snapshot, even an old one, does
+// not touch the live state.
+void CheckSnapshotIsReadOnly(Scene& s, const Pictures& expected) {
+    auto layer = s.NewLayer();
+    RenderBuffer& rb = layer->BufferForLayer(0, -1);
+    std::unique_ptr<EffectFrameState> first;
+    int undrawn = 0;
+    int same = 0;
+    for (size_t i = 0; i < expected.size(); ++i) {
+        const int frame = s.FirstFrame() + (int)i;
+        s.Begin(rb, frame, i == 0);
+        const Picture before = Scene::Pixels(rb);
+        auto snap = s.fx->AdvanceState(s.effect, s.settings, rb);
+        undrawn += Same({ before }, { Scene::Pixels(rb) });
+        s.Draw(rb, snap.get());
+        same += Same({ expected[i] }, { Scene::Pixels(rb) });
+        if (first == nullptr) first = std::move(snap);
+        // The first frame's snapshot again, between two frames.
+        s.Begin(rb, s.FirstFrame(), false);
+        s.Draw(rb, first.get());
+        same += Same({ expected[0] }, { Scene::Pixels(rb) });
+    }
+    CHECK(undrawn == (int)expected.size());
+    CHECK(same == 2 * (int)expected.size());
+}
+
 // The same row rendered by the engine in frame-parallel windows and serially: a
 // canvas effect anywhere on a row keeps all of it serial.
 void CheckEngineSerialAndParallel(const std::string& models, const std::string& effect, const std::string& settings, const std::string& palette) {
@@ -486,6 +512,16 @@ TEST_CASE("Twinkle renders the same serially and in frame-parallel windows", "[e
                                          std::string("E_CHOICE_Twinkle_Style=") + style + ",E_SLIDER_Twinkle_Count=" + std::to_string(count) +
                                              ",E_SLIDER_Twinkle_Steps=6,E_CHECKBOX_Twinkle_ReRandom=1",
                                          kThreeColors);
+        }
+    }
+}
+
+TEST_CASE("Twinkle draws only from the snapshot and leaves the live lights alone", "[effects][advanceonce]") {
+    for (const std::string& model : { Matrix("M", 1, 12, 12), Matrix("M", 1, 70, 70), Sparse(10) }) {
+        for (const std::string& settings : TwinkleSettings()) {
+            INFO(model.substr(0, 160) << " " << settings);
+            Scene s(model, "Twinkle", settings, kThreeColors);
+            CheckSnapshotIsReadOnly(s, DrawDirect(s, 12));
         }
     }
 }

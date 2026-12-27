@@ -10,8 +10,9 @@
 //
 // STATEFUL: binding 0 is the persistent state array, a flat int32 array with
 // a stride of 6 (matching StrobeClass: x, y, duration, colorindex, strobing,
-// isByNode), read-modify-written in place every dispatch and copied back to
-// the CPU cache afterward by VulkanTwinkleEffect.cpp. StrobeClass is six
+// isByNode), read-modify-written in place every dispatch. It is copied back to
+// the CPU cache only when Render() was called without TwinkleEffect::AdvanceState
+// (VulkanTwinkleEffect.cpp). StrobeClass is six
 // packed int32 fields (24 bytes) with natural 4-byte alignment throughout, so
 // (unlike CandleState's uint8 fields) it uploads/downloads as a straight
 // memcpy -- no widening needed -- and rides here as a flat `int` array rather
