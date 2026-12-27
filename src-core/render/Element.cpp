@@ -470,11 +470,11 @@ int StrandElement::GetNodeNumber(NodeLayer* nl)
 void StrandElement::InitFromModel(Model &model) {
     int nc = model.GetStrandLength(mStrand);
     mName = model.GetStrandName(mStrand);
-    for (size_t x = 0; x < mNodeLayers.size(); x++) {
-        mNodeLayers[x]->SetNodeName(model.GetNodeName(x));
+    for (int x = 0; x < static_cast<int>(mNodeLayers.size()); x++) {
+        mNodeLayers[x]->SetNodeName(model.GetStrandNodeName(mStrand, x));
     }
     while (mNodeLayers.size() < static_cast<size_t>(nc)) {
-        NodeLayer *nl = new NodeLayer(this, model.GetNodeName(mNodeLayers.size()));
+        NodeLayer *nl = new NodeLayer(this, model.GetStrandNodeName(mStrand, static_cast<int>(mNodeLayers.size())));
         mNodeLayers.push_back(nl);
     }
 }

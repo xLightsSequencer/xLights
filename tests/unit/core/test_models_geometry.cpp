@@ -522,6 +522,24 @@ TEST_CASE("Node and strand names resolve with defaults", "[models][geometry]") {
     CHECK(m->GetNodeName(4, true) == "Node 5");
 }
 
+TEST_CASE("A node counted within its strand has the name of that node", "[models][geometry]") {
+    ShowFixture f;
+    Model* m = f.Add(ModelXml("M", "Matrix", "NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" NodeNames=\"a,b,c,d,,f\""));
+    CHECK(m->GetStrandNodeName(0, 0) == "a");
+    CHECK(m->GetStrandNodeName(1, 0) == "d");
+    CHECK(m->GetStrandNodeName(1, 1).empty());
+    CHECK(m->GetStrandNodeName(1, 1, true) == "Node 2");
+    CHECK(m->GetStrandNodeName(1, 2, true) == "f");
+    // past the end of strand 1, not the first node of strand 2
+    CHECK(m->GetStrandNodeName(0, 3).empty());
+    CHECK(m->GetStrandNodeName(0, 3, true) == "Node 4");
+    // a strand the model no longer has
+    CHECK(m->GetStrandNodeName(2, 0).empty());
+    Model* custom = f.Add(ModelXml("C", "Custom", "CustomWidth=\"2\" CustomHeight=\"1\" CustomModel=\"1,2\" NodeNames=\"x,y\""));
+    CHECK(custom->GetStrandNodeName(0, 1) == "y");
+    CHECK(custom->GetStrandNodeName(1, 1).empty());
+}
+
 TEST_CASE("Strand length is nodes divided by strands", "[models][geometry]") {
     ShowFixture f;
     Model* m = f.Add(ModelXml("M", "Matrix", "NumStrings=\"2\" NodesPerString=\"6\" StrandsPerString=\"2\""));

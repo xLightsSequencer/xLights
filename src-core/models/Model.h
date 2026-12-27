@@ -845,6 +845,17 @@ public:
         return "";
     }
 
+    // Past the end of a strand MapToNodeIndex runs on into the next one
+    [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
+    {
+        const bool exists = strand < GetNumStrands() && node < GetStrandLength(strand);
+        std::string name = exists ? GetNodeName(MapToNodeIndex(strand, node)) : "";
+        if (name.empty() && def) {
+            return std::string("Node ") + std::to_string(node + 1);
+        }
+        return name;
+    }
+
     static std::string StartChanAttrName(int idx)
     {
         return std::string("String") + std::to_string(idx + 1); // a space between "String" and "%i" breaks the start channels listed in Indiv Start Chans

@@ -1059,9 +1059,15 @@ int SequenceElements::LoadEffects(EffectLayer* effectLayer,
             }
         } else if (effectNodeName == STR_NODE && strcmp(effectLayerNode.name(), STR_STRAND.c_str()) == 0) {
             StrandElement* se = (StrandElement*)effectLayer->GetParentElement();
-            EffectLayer* neffectLayer = se->GetNodeLayer(effect.attribute("index").as_int(0), true);
+            const int nodeIndex = effect.attribute("index").as_int(0);
+            EffectLayer* neffectLayer = se->GetNodeLayer(nodeIndex, true);
             std::string nodeName = effect.attribute("name").as_string("");
             if (!nodeName.empty()) {
+                // Up to 2026.24 a node was saved with the name of node `index` of the whole model
+                Model* model = renderContext != nullptr ? renderContext->GetModel(se->GetModelName()) : nullptr;
+                if (model != nullptr && nodeIndex >= 0 && nodeName == model->GetNodeName(nodeIndex)) {
+                    nodeName = model->GetStrandNodeName(se->GetStrand(), nodeIndex);
+                }
                 ((NodeLayer*)neffectLayer)->SetNodeName(nodeName);
             }
             LoadEffects(neffectLayer, type, effect, effectStrings, colorPalettes);
