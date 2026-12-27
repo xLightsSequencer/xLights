@@ -681,14 +681,6 @@ void ModelFacesPanel::SetFaceInfo(Model* cls, std::map<std::string, std::map<std
 
     RefreshStateOutlineChoice(cls->GetStateInfo());
     ResetFaceFilterDropdowns();
-
-    if (_modelPreview) CallAfter([this]() { UpdatePreview("", *wxWHITE); });
-
-    std::list<std::string> warnings = cls->CheckModelSettings();
-    if (!warnings.empty()) {
-        std::string warningsStr = Join(warnings, "\n");
-        wxMessageBox(wxString(warningsStr), "Warnings", wxOK | wxICON_WARNING);
-    }
 }
 
 std::map<std::string, std::map<std::string, std::string>> ModelFacesPanel::GetFaceInfo() const
@@ -726,6 +718,7 @@ static bool SetGrid(wxGrid* grid, std::map<std::string, std::string>& info)
         grid->HideCol(1);
         grid->SetColSize(0, std::max(grid->GetSize().x - grid->GetRowLabelSize(), MIN_COL_SIZE));
     }
+    wxGridUpdateLocker locker(grid);
     for (int x = 0; x < grid->GetNumberRows(); x++) {
         wxString pname = grid->GetRowLabelValue(x);
         pname.Replace(" ", "");

@@ -86,6 +86,9 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     // Don't immediately end if we get a kill focus event within BeginEdit
     if (evtHandler) {
         evtHandler->SetInSetFocus(true);
+        // the cells of a column share one editor, so this runs again for the next cell
+        evtHandler->Unbind(wxEVT_COMMAND_LISTBOX_SELECTED, &NodesGridCellEditor::SelectionChanged, this);
+        evtHandler->Unbind(wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, &NodesGridCellEditor::EditDone, this);
         evtHandler->Bind(wxEVT_COMMAND_LISTBOX_SELECTED, &NodesGridCellEditor::SelectionChanged, this);
         evtHandler->Bind(wxEVT_COMMAND_LISTBOX_DOUBLECLICKED, &NodesGridCellEditor::EditDone, this);
         m_grid = grid; //allow custom events to access grid
@@ -95,6 +98,7 @@ void NodesGridCellEditor::BeginEdit(int row, int col, wxGrid* grid) {
     wxEvtHandler* evtHandler2 = NULL;
     if (m_text) evtHandler2 = m_text->GetEventHandler();
     if (evtHandler2) {
+        evtHandler2->Unbind(wxEVT_LEFT_DOWN, &NodesGridCellEditor::EditDone2, this);
         evtHandler2->Bind(wxEVT_LEFT_DOWN, &NodesGridCellEditor::EditDone2, this);
     }
 

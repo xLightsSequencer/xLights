@@ -39,8 +39,8 @@ public:
 
     bool IsDirty() const { return _isDirty; }
     [[nodiscard]] bool HasContentChanged() const { return _contentChanged; }
-    // Reads live from the SubModels panel so it reflects other-model mutations
-    // (e.g. Export SubModels To Other Models) regardless of OK/Cancel outcome.
+    // The names or the order of the submodels were changed and saved, or other models were
+    // changed (e.g. Export SubModels To Other Models), which happens regardless of OK/Cancel.
     [[nodiscard]] bool GetReloadLayout() const;
     [[nodiscard]] const std::vector<std::pair<std::string, std::string>>& GetRenamedFaces() const;
 
@@ -54,8 +54,17 @@ private:
     void NotifyDirty();
     void CommitAllChanges();
     bool HasUnsavedChanges() const;
+    bool FacesChanged() const;
+    bool StatesChanged() const;
+    bool SubModelsChanged() const;
+    void LoadTab(int tab);
+    void ActivateTab(int tab);
+    std::map<std::string, std::map<std::string, std::string>> GetStateInfo() const;
+    std::vector<std::string> GetSubModelNames() const;
+    std::string GetSubModelRanges(const std::string& name) const;
 
     wxNotebook*      _notebook       = nullptr;
+    // Null until their tab is opened.
     ModelFacesPanel* _facesPanel     = nullptr;
     ModelStatesPanel* _statesPanel   = nullptr;
     SubModelsPanel*  _subModelsPanel = nullptr;
@@ -65,6 +74,7 @@ private:
     Model*           _model             = nullptr;
     bool             _isDirty           = false;
     bool             _contentChanged    = false;
+    bool             _subModelListChanged = false;
     bool             _oldOutputToLights = false;
 
     std::map<std::string, std::map<std::string, std::string>> _originalFaceInfo;

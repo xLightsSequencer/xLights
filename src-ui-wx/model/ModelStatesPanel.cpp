@@ -136,7 +136,23 @@ namespace {
     void ShowColorsOfUsedRows(wxGrid* grid) {
         auto* attr = new wxGridCellAttr;
         attr->SetRenderer(new StateColorRenderer);
+        attr->SetReadOnly();
         grid->SetColAttr(COLOUR_COL, attr);
+    }
+
+    // One editor for the whole column: each has a control of its own, and a copy of every node name.
+    void SetColumnEditor(wxGrid* grid, int col, wxGridCellEditor* editor) {
+        auto* attr = new wxGridCellAttr;
+        attr->SetEditor(editor);
+        grid->SetColAttr(col, attr);
+    }
+
+    wxGridCellEditor* TextEditorFor(const wxString& allowedChars) {
+        auto* editor = new wxGridCellTextEditor();
+        wxTextValidator validator(wxFILTER_INCLUDE_CHAR_LIST);
+        validator.SetCharIncludes(allowedChars);
+        editor->SetValidator(validator);
+        return editor;
     }
 }
 
@@ -490,48 +506,17 @@ void ModelStatesPanel::SetStateInfo(Model* cls, std::map<std::string, std::map<s
         }
     }
 
-    for (int x = 0; x < SingleNodeGrid->GetNumberRows(); x++) {
-        wxGridCellTextEditor* neditor = new wxGridCellTextEditor();
-        wxString nfilter("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/\\|#");
-        wxTextValidator nvalidator(wxFILTER_INCLUDE_CHAR_LIST);
-        nvalidator.SetCharIncludes(nfilter);
-        neditor->SetValidator(nvalidator);
-
-        SingleNodeGrid->SetCellEditor(x, NAME_COL, neditor);
-        SingleNodeGrid->SetReadOnly(x, COLOUR_COL);
-
-        if (buildDropdown) {
-            NodesGridCellEditor* editor = new NodesGridCellEditor();
-            editor->names = names;
-            SingleNodeGrid->SetCellEditor(x, CHANNEL_COL, editor);
-        }
+    const wxString nameChars("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/\\|#");
+    SetColumnEditor(SingleNodeGrid, NAME_COL, TextEditorFor(nameChars));
+    if (buildDropdown) {
+        NodesGridCellEditor* editor = new NodesGridCellEditor();
+        editor->names = names;
+        SetColumnEditor(SingleNodeGrid, CHANNEL_COL, editor);
     }
-
-    for (int x = 0; x < NodeRangeGrid->GetNumberRows(); x++) {
-        wxGridCellTextEditor* reditor = new wxGridCellTextEditor();
-        wxString filter("0123456789,-");
-        wxTextValidator validator(wxFILTER_INCLUDE_CHAR_LIST);
-        validator.SetCharIncludes(filter);
-        reditor->SetValidator(validator);
-
-        wxGridCellTextEditor* neditor2 = new wxGridCellTextEditor();
-        wxString nfilter2("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/\\|#");
-        wxTextValidator nvalidator2(wxFILTER_INCLUDE_CHAR_LIST);
-        nvalidator2.SetCharIncludes(nfilter2);
-        neditor2->SetValidator(nvalidator2);
-
-        NodeRangeGrid->SetCellEditor(x, NAME_COL, neditor2);
-        NodeRangeGrid->SetCellEditor(x, CHANNEL_COL, reditor);
-        NodeRangeGrid->SetReadOnly(x, COLOUR_COL);
-    }
+    SetColumnEditor(NodeRangeGrid, NAME_COL, TextEditorFor(nameChars));
+    SetColumnEditor(NodeRangeGrid, CHANNEL_COL, TextEditorFor("0123456789,-"));
 
     ValidateWindow();
-
-    auto grid = NodeRangeGrid;
-    if (StateTypeChoice->GetSelection() == SINGLE_NODE_STATE) {
-        grid = SingleNodeGrid;
-    }
-    SelectRow(grid, -1);
 }
 
 std::map<std::string, std::map<std::string, std::string>> ModelStatesPanel::GetStateInfo() const
@@ -562,6 +547,7 @@ static bool SetGrid(wxGrid* grid, std::map<std::string, std::string>& info)
     } else {
         grid->HideCol(COLOUR_COL);
     }
+    wxGridUpdateLocker locker(grid);
     for (int x = 0; x < grid->GetNumberRows(); x++) {
         wxString pname = wxString::Format("s%03d", wxAtoi(grid->GetRowLabelValue(x)));
         pname.Replace(" ", "");

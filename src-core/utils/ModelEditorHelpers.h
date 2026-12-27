@@ -57,12 +57,12 @@ namespace ModelEditors {
     inline std::string UniqueName(std::string name, const std::unordered_set<std::string>& taken) {
         while (taken.contains(name)) {
             const size_t start = name.find_first_of("0123456789");
-            if (start == std::string::npos) {
+            const size_t length = start == std::string::npos ? 0 : std::min(name.find_first_not_of("0123456789", start), name.size()) - start;
+            if (length == 0 || length > 9) {
                 name += "-1";
             } else {
-                const size_t length = std::min(name.find_first_not_of("0123456789", start), name.size()) - start;
-                int index = (int)std::strtol(name.substr(start, length).c_str(), nullptr, 10);
-                name.replace(start, length, std::to_string(++index));
+                const long number = std::strtol(name.substr(start, length).c_str(), nullptr, 10);
+                name.replace(start, length, std::to_string(number + 1));
             }
         }
         return name;
@@ -71,14 +71,9 @@ namespace ModelEditors {
     // The new number of each node when the unused numbers between the used ones are closed up.
     inline std::map<long, long> CloseGaps(const std::set<long>& used) {
         std::map<long, long> numbers;
-        const long max = used.empty() ? 0 : *used.rbegin();
-        long adjust = 0;
-        for (long current = 1; current <= max; current++) {
-            if (used.contains(current)) {
-                numbers[current] = current + adjust;
-            } else {
-                adjust--;
-            }
+        long next = 1;
+        for (long node : used) {
+            numbers[node] = next++;
         }
         return numbers;
     }
@@ -94,33 +89,36 @@ namespace ModelEditors {
     // The selected nodes as the lines of a submodel: from the bottom row up, over the area that has selected
     // nodes, with an empty entry for each cell that is not selected.
     inline std::vector<std::string> SelectedRows(const std::vector<NodeCell>& cells) {
-        std::map<std::pair<int, int>, int> selected;
         int startx = INT_MAX;
         int starty = INT_MAX;
-        int endx = 0;
-        int endy = 0;
+        int endx = -1;
+        int endy = -1;
         for (const auto& cell : cells) {
             if (cell.selected) {
-                selected[{ cell.row, cell.col }] = cell.node;
                 startx = std::min(startx, cell.col);
                 starty = std::min(starty, cell.row);
                 endx = std::max(endx, cell.col);
                 endy = std::max(endy, cell.row);
             }
         }
+        if (endx == -1) {
+            return {};
+        }
+
+        std::vector<std::vector<std::string>> entries(endy - starty + 1, std::vector<std::string>(endx - startx + 1));
+        for (const auto& cell : cells) {
+            if (cell.selected) {
+                entries[endy - cell.row][cell.col - startx] = std::to_string(cell.node);
+            }
+        }
 
         std::vector<std::string> rows;
-        for (int y = starty; y <= endy; ++y) {
-            std::string row;
-            for (int x = startx; x <= endx; ++x) {
-                const auto it = selected.find({ y, x });
-                if (it != selected.end()) {
-                    row += std::to_string(it->second);
-                }
-                row += ",";
+        for (const auto& row : entries) {
+            std::string line = row.front();
+            for (size_t i = 1; i < row.size(); ++i) {
+                line += "," + row[i];
             }
-            row.erase(row.length() - 1, 1);
-            rows.insert(rows.begin(), row);
+            rows.push_back(line);
         }
         return rows;
     }

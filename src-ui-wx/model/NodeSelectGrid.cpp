@@ -22,6 +22,11 @@
 #include <wx/clipbrd.h>
 #include <wx/numdlg.h>
 
+#include <algorithm>
+#include <map>
+#include <set>
+#include <unordered_set>
+
 #include "model/NodeSelectGrid.h"
 #include "model/ModelEditorLayout.h"
 #include "models/Model.h"
@@ -411,7 +416,10 @@ NodeSelectGrid::~NodeSelectGrid()
 
 void NodeSelectGrid::LoadGrid(const std::vector<wxString>& rows)
 {
-    const std::vector<int> prevValue = DecodeNodeList(rows);
+    std::set<uint32_t> prevValue;
+    for (int node : DecodeNodeList(rows)) {
+        prevValue.insert(node);
+    }
 
     float minsx = 99999;
     float minsy = 99999;
@@ -446,18 +454,34 @@ void NodeSelectGrid::LoadGrid(const std::vector<wxString>& rows)
     GridNodes->AppendCols(sizex);
     GridNodes->AppendRows(sizey);
 
+    std::map<std::pair<int, int>, NodeCell> cells;
     for (uint32_t i = 0; i < nodeCount; ++i) {
         std::vector<xlPoint> pts;
         model->GetNodeCoords(i, pts);
-        if (pts.size() > 0)
-        {
-            GridNodes->SetCellValue(maxy - pts[0].y, pts[0].x - minx, wxString::Format("%i", i + 1));
-            if (std::find(prevValue.begin(), prevValue.end(), i) != prevValue.end())
-            {
-                SelectNode(true, maxy - pts[0].y, pts[0].x - minx, wxAtoi(GridNodes->GetCellValue(maxy - pts[0].y, pts[0].x - minx)));
+        if (pts.size() > 0) {
+            // of several nodes in one place the last one is shown
+            const int row = maxy - pts[0].y;
+            const int col = pts[0].x - minx;
+            NodeCell& cell = cells[{ col, row }];
+            cell.row = row;
+            cell.col = col;
+            cell.node = i + 1;
+            if (prevValue.contains(i)) {
+                cell.selected = true;
+                _selected.push_back(cell.node);
             }
         }
     }
+
+    GridNodes->BeginBatch();
+    for (const auto& [position, cell] : cells) {
+        GridNodes->SetCellValue(cell.row, cell.col, std::to_string(cell.node));
+        if (cell.selected) {
+            ShowSelected(cell);
+        }
+        _cells.push_back(cell);
+    }
+    GridNodes->EndBatch();
     GridNodes->Refresh();
     if (CheckBox_OrderedSelection->IsChecked() && rows.size() == 1) {
         TextCtrl_Nodes->SetValue(NodeUtils::ExpandNodes(rows.front()));
@@ -485,31 +509,15 @@ void NodeSelectGrid::ValidateWindow() const
     SliderImgBrightness->Enable(haveImage && bkgrd_active);
     CheckBox_ShowImage->Enable(haveImage);
 
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                if (GridNodes->GetCellTextColour(y, x) == selectColor) {
-                    StaticText_NothingSelected->Hide();
-                    ButtonNodeSelectOK->Enable(true);
-                    return;
-                }
-            }
-        }
-    }
-    StaticText_NothingSelected->Show();
-    ButtonNodeSelectOK->Enable(false);
+    const bool anySelected = std::any_of(_cells.begin(), _cells.end(), [](const NodeCell& cell) { return cell.selected; });
+    StaticText_NothingSelected->Show(!anySelected);
+    ButtonNodeSelectOK->Enable(anySelected);
 }
 
 void NodeSelectGrid::OnButtonSelectAllClick(wxCommandEvent& event)
 {
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                SelectNode(true, y, x, wxAtoi(value));
-            }
-        }
+    for (auto& cell : _cells) {
+        SelectNode(true, cell);
     }
     UpdateTextFromGrid();
     GridNodes->ClearSelection();
@@ -519,13 +527,8 @@ void NodeSelectGrid::OnButtonSelectAllClick(wxCommandEvent& event)
 
 void NodeSelectGrid::OnButtonSelectNoneClick(wxCommandEvent& event)
 {
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                SelectNode(false, y, x, wxAtoi(value));
-            }
-        }
+    for (auto& cell : _cells) {
+        SelectNode(false, cell);
     }
     TextCtrl_Nodes->SetValue("");
     GridNodes->ClearSelection();
@@ -535,17 +538,8 @@ void NodeSelectGrid::OnButtonSelectNoneClick(wxCommandEvent& event)
 
 void NodeSelectGrid::OnButtonInvertSelectClick(wxCommandEvent& event)
 {
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                if (GridNodes->GetCellTextColour(y, x) == selectColor) {
-                    SelectNode(false, y, x, wxAtoi(value));
-                } else {
-                    SelectNode(true, y, x, wxAtoi(value));
-                }
-            }
-        }
+    for (auto& cell : _cells) {
+        SelectNode(!cell.selected, cell);
     }
     UpdateTextFromGrid();
     GridNodes->ClearSelection();
@@ -567,48 +561,52 @@ void NodeSelectGrid::OnButtonNodeSelectCancelClick(wxCommandEvent& event)
 
 void NodeSelectGrid::OnGridNodesCellLeftDClick(wxGridEvent& event)
 {
-    const wxString value = GridNodes->GetCellValue(event.GetRow(), event.GetCol());
-    if (!value.IsNull() && !value.IsEmpty()) {
-        if (GridNodes->GetCellTextColour(event.GetRow(), event.GetCol()) == selectColor) {
-            SelectNode(false, event.GetRow(), event.GetCol(), wxAtoi(value), true);
-        } else {
-            SelectNode(true, event.GetRow(), event.GetCol(), wxAtoi(value), true);
-        }
+    if (NodeCell* cell = FindCell(event.GetRow(), event.GetCol())) {
+        SelectNode(!cell->selected, *cell, true);
         UpdateTextFromGrid();
         GridNodes->Refresh();
         ValidateWindow();
     }
 }
 
-void NodeSelectGrid::SelectNode(bool select, int row, int col, int node, bool addRemove)
+NodeSelectGrid::NodeCell* NodeSelectGrid::FindCell(int row, int col)
 {
-    auto loc = std::find(begin(_selected), end(_selected), node);
-    if (select) {
-        GridNodes->SetCellTextColour(row, col, selectColor);
-        GridNodes->SetCellBackgroundColour(row, col, selectBackColor);
-        if (addRemove) AddNode(col, row);
-        if (loc == end(_selected)) {
-            _selected.push_back(node);
+    const auto it = std::lower_bound(_cells.begin(), _cells.end(), std::make_pair(col, row),
+                                     [](const NodeCell& cell, const std::pair<int, int>& position) { return std::make_pair(cell.col, cell.row) < position; });
+    return it != _cells.end() && it->row == row && it->col == col ? &*it : nullptr;
+}
+
+void NodeSelectGrid::ShowSelected(const NodeCell& cell)
+{
+    GridNodes->SetCellTextColour(cell.row, cell.col, cell.selected ? selectColor : unselectColor);
+    GridNodes->SetCellBackgroundColour(cell.row, cell.col, cell.selected ? selectBackColor : unselectBackColor);
+}
+
+void NodeSelectGrid::SelectNode(bool select, NodeCell& cell, bool addRemove)
+{
+    if (cell.selected != select) {
+        cell.selected = select;
+        ShowSelected(cell);
+        if (select) {
+            _selected.push_back(cell.node);
+        } else {
+            std::erase(_selected, (uint32_t)cell.node);
         }
-    } else {
-        GridNodes->SetCellTextColour(row, col, unselectColor);
-        GridNodes->SetCellBackgroundColour(row, col, unselectBackColor);
-        if (addRemove) RemoveNode(col, row);
-        if (loc != end(_selected))
-            _selected.erase(loc);
+    }
+    if (addRemove) {
+        // These change the text, which selects the nodes in it again.
+        if (select) {
+            AddNode(cell.col, cell.row);
+        } else {
+            RemoveNode(cell.col, cell.row);
+        }
     }
 }
 
 void NodeSelectGrid::OnGridNodesCellRightDClick(wxGridEvent& event)
 {
-    const wxString value = GridNodes->GetCellValue(event.GetRow(), event.GetCol());
-    if (!value.IsNull() && !value.IsEmpty()) {
-        if (event.ShiftDown()) {
-            SelectNode(false, event.GetRow(), event.GetCol(), wxAtoi(value), true);
-        } else {
-            SelectNode(true, event.GetRow(), event.GetCol(), wxAtoi(value), true);
-        }
-
+    if (NodeCell* cell = FindCell(event.GetRow(), event.GetCol())) {
+        SelectNode(!event.ShiftDown(), *cell, true);
         UpdateTextFromGrid();
         GridNodes->Refresh();
         ValidateWindow();
@@ -633,16 +631,10 @@ void NodeSelectGrid::OnGridNodesCellSelect(wxGridRangeSelectEvent& event)
     }
 
     //select highlighted cells
-    for (auto x = event.GetLeftCol(); x <= event.GetRightCol(); ++x) {
-        for (auto y = event.GetTopRow(); y <= event.GetBottomRow(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                if (GridNodes->GetCellTextColour(y, x) == selectColor) {
-                    SelectNode(false, y, x, wxAtoi(value));
-                } else {
-                    SelectNode(true, y, x, wxAtoi(value));
-                }
-            }
+    for (auto& cell : _cells) {
+        if (cell.col >= event.GetLeftCol() && cell.col <= event.GetRightCol() &&
+            cell.row >= event.GetTopRow() && cell.row <= event.GetBottomRow()) {
+            SelectNode(!cell.selected, cell);
         }
     }
     GridNodes->ClearSelection();
@@ -769,16 +761,7 @@ void NodeSelectGrid::OnFilePickerCtrl1FileChanged(wxFileDirPickerEvent& event)
 
 std::vector<wxString> NodeSelectGrid::GetRowData()
 {
-    std::vector<ModelEditors::NodeCell> cells;
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty()) {
-                cells.push_back({ y, x, wxAtoi(value), GridNodes->GetCellTextColour(y, x) == selectColor });
-            }
-        }
-    }
-    const auto rows = ModelEditors::SelectedRows(cells);
+    const auto rows = ModelEditors::SelectedRows(_cells);
     return { rows.begin(), rows.end() };
 }
 
@@ -788,12 +771,9 @@ wxString NodeSelectGrid::GetNodeList(const bool sort)
         return NodeUtils::CompressNodes(TextCtrl_Nodes->GetValue());
 
     std::vector<int> nodeList;
-    for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            const wxString value = GridNodes->GetCellValue(y, x);
-            if (!value.IsNull() && !value.IsEmpty() && GridNodes->GetCellTextColour(y, x) == selectColor) {
-                nodeList.push_back(wxAtoi(value));
-            }
+    for (const auto& cell : _cells) {
+        if (cell.selected) {
+            nodeList.push_back(cell.node);
         }
     }
     return ModelEditors::EncodeNodes(nodeList, sort);
@@ -890,9 +870,8 @@ void NodeSelectGrid::ImportModelXML(pugi::xml_node xmlData)
     for (size_t row = 0; row < height; ++row) {
 		for (size_t col = 0; col < width; ++col) {
 			if (data[0][row][col] != 0) {
-                const wxString cellval = GridNodes->GetCellValue(row + rowOffset, col + colOffset);
-                if (!cellval.IsNull() && !cellval.IsEmpty()) {
-                    SelectNode(true, row + rowOffset, col + colOffset, data[0][row][col]);
+                if (NodeCell* cell = FindCell(row + rowOffset, col + colOffset)) {
+                    SelectNode(true, *cell);
                 }
 			}
 		}
@@ -973,20 +952,12 @@ void NodeSelectGrid::Find()
     if (dlg.ShowModal() == wxID_OK) {
         auto find = dlg.GetValue();
 
-        for (auto c = 0; c < GridNodes->GetNumberCols(); c++) {
-            for (auto r = 0; r < GridNodes->GetNumberRows(); ++r) {
-                wxString s = GridNodes->GetCellValue(r, c);
-                if (s.IsEmpty() == false) {
-                    long v;
-                    if (s.ToCLong(&v) == true) {
-                        if (v == find) {
-                            // make this sell active
-                            GridNodes->SetGridCursor(r, c);
-                            GridNodes->MakeCellVisible(r, c);
-                            return;
-                        }
-                    }
-                }
+        for (const auto& cell : _cells) {
+            if (cell.node == find) {
+                // make this sell active
+                GridNodes->SetGridCursor(cell.row, cell.col);
+                GridNodes->MakeCellVisible(cell.row, cell.col);
+                return;
             }
         }
     }
@@ -1014,10 +985,11 @@ void NodeSelectGrid::CutOrCopyToClipboard(bool isCut)
                 {
                     copy_data += "\t"; // next COLUMN
                 }
-                if (GridNodes->GetCellTextColour(i, k) == selectColor) {
+                NodeCell* cell = FindCell(i, k);
+                if (cell != nullptr && cell->selected) {
                     copy_data += "X"; // finally we need the field value
                     if (isCut) {
-                        SelectNode(false, i, k, wxAtoi(GridNodes->GetCellValue(i, k)));
+                        SelectNode(false, *cell);
                     }
                 }
             }
@@ -1083,9 +1055,8 @@ void NodeSelectGrid::Paste()
             if (i < numrows && k + fieldnum < numcols) {
                 wxString field = fields[fieldnum].Trim(true).Trim(false);
                 if (!field.IsEmpty()) {
-                    const wxString cellval = GridNodes->GetCellValue(i, k + fieldnum);
-                    if (!cellval.IsNull() && !cellval.IsEmpty()) {
-                        SelectNode(true, i, k + fieldnum, wxAtoi(cellval));
+                    if (NodeCell* cell = FindCell(i, k + fieldnum)) {
+                        SelectNode(true, *cell);
                     }
                 }
             }
@@ -1103,16 +1074,9 @@ void NodeSelectGrid::UpdateBackground()
     if (renderer != nullptr && bkg_image != nullptr) {
         renderer->UpdateSize(*GridNodes, bkgrd_active, SliderImgBrightness->GetValue());
 
-        for (int i = 0; i < GridNodes->GetNumberRows(); ++i) // step through all lines
-        {
-            for (int k = 0; k < GridNodes->GetNumberCols(); ++k) // step through all columns
-            {
-                const wxString value = GridNodes->GetCellValue(i, k);
-                if (!value.IsNull() && !value.IsEmpty()) {
-                    if (GridNodes->GetCellTextColour(i, k) == selectColor) {
-                        GridNodes->SetCellBackgroundColour(i, k, selectBackColor);
-                    }
-                }
+        for (const auto& cell : _cells) {
+            if (cell.selected) {
+                GridNodes->SetCellBackgroundColour(cell.row, cell.col, selectBackColor);
             }
         }
     }
@@ -1122,14 +1086,11 @@ void NodeSelectGrid::OnCheckBox_OrderedSelectionClick(wxCommandEvent& event)
 {
     if (CheckBox_OrderedSelection->IsChecked()) {
         wxString s;
-        for (auto x = 0; x < GridNodes->GetNumberCols(); ++x) {
-            for (auto y = 0; y < GridNodes->GetNumberRows(); ++y) {
-                const wxString value = GridNodes->GetCellValue(y, x);
-                if (!value.IsNull() && !value.IsEmpty() && GridNodes->GetCellTextColour(y, x) == selectColor) {
-                    if (s != "")
-                        s += ",";
-                    s += value;
-                }
+        for (const auto& cell : _cells) {
+            if (cell.selected) {
+                if (s != "")
+                    s += ",";
+                s += std::to_string(cell.node);
             }
         }
         TextCtrl_Nodes->SetValue(s);
@@ -1157,17 +1118,12 @@ void NodeSelectGrid::UpdateSelectedFromText()
     if (!CheckBox_OrderedSelection->IsChecked())
         return;
 
-    wxArrayString nodes = wxSplit(TextCtrl_Nodes->GetValue(), ',');
-    for (int x = 0; x < GridNodes->GetNumberCols(); ++x) {
-        for (int y = 0; y < GridNodes->GetNumberRows(); ++y) {
-            if (GridNodes->GetCellValue(y, x) != "") {
-                if (std::find(begin(nodes), end(nodes), GridNodes->GetCellValue(y, x)) == end(nodes)) {
-                    SelectNode(false, y, x, wxAtoi(GridNodes->GetCellValue(y,x)));
-                } else {
-                    SelectNode(true, y, x, wxAtoi(GridNodes->GetCellValue(y,x)));
-                }
-            }
-        }
+    std::unordered_set<std::string> nodes;
+    for (const auto& node : wxSplit(TextCtrl_Nodes->GetValue(), ',')) {
+        nodes.insert(node.utf8_string());
+    }
+    for (auto& cell : _cells) {
+        SelectNode(nodes.contains(std::to_string(cell.node)), cell);
     }
     GridNodes->Refresh();
     ValidateWindow();
@@ -1203,18 +1159,9 @@ void NodeSelectGrid::GetMinMaxNode(long& min, long& max)
     max = 0;
     min = 99999999;
 
-    for (auto c = 0; c < GridNodes->GetNumberCols(); c++) {
-        for (auto r = 0; r < GridNodes->GetNumberRows(); ++r) {
-            wxString s = GridNodes->GetCellValue(r, c);
-
-            if (s.IsEmpty() == false) {
-                long v;
-                if (s.ToCLong(&v) == true) {
-                    max = std::max(v, max);
-                    min = std::min(v, min);
-                }
-            }
-        }
+    for (const auto& cell : _cells) {
+        max = std::max((long)cell.node, max);
+        min = std::min((long)cell.node, min);
     }
 }
 

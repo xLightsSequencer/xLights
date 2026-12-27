@@ -103,6 +103,12 @@ TEST_CASE("A taken name without a number gets one", "[model_editors]") {
     CHECK(UniqueName("Slice", { "Slice", "Slice-1" }) == "Slice-2");
 }
 
+// It used to wrap around: the next name was "Slice 0" or had a negative number.
+TEST_CASE("A number too long to count up is kept", "[model_editors]") {
+    const std::string huge = "Slice 99999999999999999999";
+    CHECK(UniqueName(huge, { huge }) == huge + "-1");
+}
+
 TEST_CASE("Several new names from one base stay different", "[model_editors]") {
     std::unordered_set<std::string> taken{ "Slice-2" };
     std::vector<std::string> names;

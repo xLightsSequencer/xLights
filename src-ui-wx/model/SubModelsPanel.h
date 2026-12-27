@@ -129,6 +129,9 @@ class SubModelsPanel : public wxPanel {
 
     wxWindow* _parent = nullptr;
     bool shouldProcessGridCellChanged = true;
+    bool _selecting = false; // inside Select()
+    std::map<wxString, int> _nameWidths; // in the list, at the scaling _nameWidthsScale
+    int _nameWidthsScale = 0;
 
     std::vector<SubModelInfo*> _subModels;
     std::vector<SubModelInfo> _originalSubModels;
@@ -154,6 +157,8 @@ public:
     // A click on a button does not take the focus on macOS, so what was just typed is not applied yet.
     void ApplyTyping();
     [[nodiscard]] bool HasChanges() const;
+    // Submodels were added, removed, renamed or put in another order.
+    [[nodiscard]] bool HaveNamesChanged() const;
 
     void OnActivate();
     void OnDeactivate();

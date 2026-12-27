@@ -82,6 +82,19 @@ protected:
     Model* m_model;
 };
 
+// After the names or the order of the submodels changed, everything that lists them is filled again.
+// They can be edited whichever page the window was opened on.
+static void ReloadSubModelLists(const ModelDefinitionsDialog& dlg, Model* model)
+{
+    if (dlg.GetReloadLayout()) {
+        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
+        wxPostEvent(xLightsApp::GetFrame(), eventForceRefresh);
+        model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
+                           OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                           OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::SubModelsDialog::SubModels");
+    }
+}
+
 class FacesDialogAdapter : public wxPGEditorDialogAdapter {
 public:
     FacesDialogAdapter(Model* model, OutputManager* om) : wxPGEditorDialogAdapter(), m_model(model), _outputManager(om) {}
@@ -91,7 +104,9 @@ public:
             return false;
         }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_FACES);
-        if (dlg.ShowModal() == wxID_OK && dlg.HasContentChanged()) {
+        bool const ok = dlg.ShowModal() == wxID_OK;
+        ReloadSubModelLists(dlg, m_model);
+        if (ok && dlg.HasContentChanged()) {
             if (xLightsApp::GetFrame() != nullptr) {
                 for (const auto& [oldName, newName] : dlg.GetRenamedFaces()) {
                     xLightsApp::GetFrame()->GetSequenceElements().RenameModelFaceReferences(m_model->GetName(), oldName, newName);
@@ -137,7 +152,9 @@ public:
             return false;
         }
         ModelDefinitionsDialog dlg(propGrid, _outputManager, m_model, TAB_STATES);
-        if (dlg.ShowModal() == wxID_OK && dlg.HasContentChanged()) {
+        bool const ok = dlg.ShowModal() == wxID_OK;
+        ReloadSubModelLists(dlg, m_model);
+        if (ok && dlg.HasContentChanged()) {
             wxVariant v(CLICK_TO_EDIT);
             SetValue(v);
             return true;
@@ -191,13 +208,7 @@ public:
         bool const ok = dlg.ShowModal() == wxID_OK;
         // Export SubModels To Other Models mutates other models immediately, so this
         // must fire regardless of OK/Cancel - not gated inside the OK branch.
-        if (dlg.GetReloadLayout()) {
-            wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
-            wxPostEvent(xLightsApp::GetFrame(), eventForceRefresh);
-            m_model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
-                                 OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
-                                 OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::SubModelsDialog::SubModels");
-        }
+        ReloadSubModelLists(dlg, m_model);
         if (ok && dlg.HasContentChanged()) {
             wxVariant v(CLICK_TO_EDIT);
             SetValue(v);
@@ -1746,16 +1757,15 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
             it->IncrementChangeCount();
         }
         _model.IncrementChangeCount();
-        wxCommandEvent eventForceRefresh(EVT_FORCE_SEQUENCER_REFRESH);
-        wxPostEvent(xLightsApp::GetFrame(), eventForceRefresh);
-        _model.AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
-                    OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
-                    OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::SubModels");
+        // SubModelsDialogAdapter asks for more when the names or the order changed.
+        _model.AddASAPWork(OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
+                    OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                    OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "Model::OnPropertyGridChange::SubModels");
         if (auto* pp = grid->GetPropertyByName("SubModels")) {
             pp->SetLabel(FormatSubModelsLabel(_model));
             grid->RefreshProperty(pp);
         }
-        return 0;
+        return GRIDCHANGE_SUPPRESS_HOLDSIZE; // the window has saved everything, no need to set the model up again
     } else if (event.GetPropertyName() == "Description") {
         _model.description = event.GetValue().GetString();
         _model.SetDescription(_model.description);
@@ -1769,7 +1779,7 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
             pp->SetLabel(FormatFacesLabel(_model));
             grid->RefreshProperty(pp);
         }
-        return 0;
+        return GRIDCHANGE_SUPPRESS_HOLDSIZE;
     } else if (event.GetPropertyName() == "ModelStates") {
         _model.IncrementChangeCount();
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::ModelStates");
@@ -1777,7 +1787,7 @@ int ModelPropertyAdapter::OnPropertyGridChange(wxPropertyGridInterface* grid, wx
             pp->SetLabel(FormatStatesLabel(_model));
             grid->RefreshProperty(pp);
         }
-        return 0;
+        return GRIDCHANGE_SUPPRESS_HOLDSIZE;
     } else if (event.GetPropertyName() == "Aliases") {
         _model.IncrementChangeCount();
         _model.AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE, "Model::OnPropertyGridChange::Aliases");

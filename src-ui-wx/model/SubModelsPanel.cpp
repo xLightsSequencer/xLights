@@ -667,6 +667,12 @@ bool SubModelsPanel::HasChanges() const
     return false;
 }
 
+bool SubModelsPanel::HaveNamesChanged() const
+{
+    return !std::equal(_originalSubModels.begin(), _originalSubModels.end(), _subModels.begin(), _subModels.end(),
+                       [](const SubModelInfo& before, const SubModelInfo* now) { return before.name == now->name; });
+}
+
 std::vector<std::string> SubModelsPanel::GetCurrentSubModelNames() const
 {
     std::vector<std::string> names;
@@ -695,6 +701,10 @@ std::string SubModelsPanel::GetSubModelRanges(const std::string& name) const
 void SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
 {
     xLightsFrame* xlights = xLightsApp::GetFrame();
+
+    // The render threads and the selected effect may be using the submodels that are deleted here
+    xlights->AbortRender();
+    xlights->UnselectEffect();
 
     // Create a list of all current aliases in the target model
     std::vector<std::pair<wxString, wxString>> submodelAliases;
@@ -780,8 +790,8 @@ void SubModelsPanel::OnNameChoiceSelect(wxCommandEvent& event)
 std::unordered_set<std::string> SubModelsPanel::GetNamesInUse() const
 {
     std::unordered_set<std::string> names;
-    for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++) {
-        names.insert(ListCtrl_SubModels->GetItemText(i).utf8_string());
+    for (const auto* sm : _subModels) {
+        names.insert(sm->name.utf8_string());
     }
     return names;
 }
@@ -1255,6 +1265,7 @@ void SubModelsPanel::OnNodesGridCellChange(wxGridEvent& event)
 void SubModelsPanel::OnNodesGridCellSelect(wxGridEvent& event)
 {
     shouldProcessGridCellChanged = true;
+    if (_selecting) return;
     SelectRow(event.GetRow());
     ValidateWindow();
 }
@@ -1279,8 +1290,11 @@ void SubModelsPanel::OnTypeNotebookPageChanged(wxBookCtrlEvent& event)
     }
     SubModelInfo* sm = GetSubModelInfo(name);
     if (sm != nullptr) {
-        sm->isRanges = TypeNotebook->GetSelection() == 0;
-        NotifyChange();
+        const bool isRanges = TypeNotebook->GetSelection() == 0;
+        if (sm->isRanges != isRanges) {
+            sm->isRanges = isRanges;
+            NotifyChange();
+        }
     }
     Select(name);
 }
@@ -1451,6 +1465,7 @@ void SubModelsPanel::OnListCtrl_SubModelsItemSelect(wxListEvent& event)
 {
     StopAnimation();
     shouldProcessGridCellChanged = false;
+    if (_selecting) return;
     if (ListCtrl_SubModels->GetSelectedItemCount() == 1)
     {
     // title update belongs in shell, not panel
@@ -1565,27 +1580,25 @@ void SubModelsPanel::OnTextCtrl_NameText_Change(wxCommandEvent& event)
 
 void SubModelsPanel::OnButton_SearchClick(wxCommandEvent& event)
 {
-    int idx = GetSubModelInfoIndex(GetSelectedName());
-
-    if (idx == (int)_subModels.size()) {
-        idx = -1;
-    }
     auto const serachTxt = SearchCtrl1->GetValue().Lower();
     if (serachTxt.empty()) {
         return;
     }
 
-    for (int i = idx + 1; i < ListCtrl_SubModels->GetItemCount(); ++i)
-    {
+    // Look below the selected submodel first, then go on from the top.
+    const int selected = GetSelectedIndex();
+    const int count = ListCtrl_SubModels->GetItemCount();
+    for (int n = 1; n <= count; ++n) {
+        const int i = (selected + n) % count;
         if (Contains(::Lower(ListCtrl_SubModels->GetItemText(i)), serachTxt)) {
-            UnSelectAll();
-            Select(ListCtrl_SubModels->GetItemText(i));
+            if (i != selected) {
+                UnSelectAll();
+                Select(ListCtrl_SubModels->GetItemText(i));
+            }
             return;
         }
     }
-    if (ListCtrl_SubModels->GetItemCount() > 0) {
-        Select(ListCtrl_SubModels->GetItemText(0));
-    }
+    wxBell();
 }
 
 static void LogAndWrite(wxFile& f, const std::string& msg)
@@ -1850,8 +1863,17 @@ void SubModelsPanel::FitListColumn()
     // Not wxLIST_AUTOSIZE or the client size: on Windows both change with the scroll bars, which
     // sends another size event, and that can go on forever.
     int width = ListCtrl_SubModels->GetSize().x - wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, ListCtrl_SubModels) - FromDIP(6);
-    for (int row = 0; row < ListCtrl_SubModels->GetItemCount(); ++row) {
-        width = std::max(width, ListCtrl_SubModels->GetTextExtent(ListCtrl_SubModels->GetItemText(row)).x + FromDIP(16));
+    // Measuring hundreds of names takes too long to do again for each size event.
+    if (_nameWidthsScale != FromDIP(100)) {
+        _nameWidthsScale = FromDIP(100);
+        _nameWidths.clear();
+    }
+    for (const auto* sm : _subModels) {
+        const auto [it, added] = _nameWidths.try_emplace(sm->name, 0);
+        if (added) {
+            it->second = ListCtrl_SubModels->GetTextExtent(sm->name).x + FromDIP(16);
+        }
+        width = std::max(width, it->second);
     }
     ListCtrl_SubModels->SetColumnWidth(0, width);
 }
@@ -1960,10 +1982,11 @@ void SubModelsPanel::ValidateWindow()
             TextCtrl_Name->Enable();
 
             int index = GetSelectedIndex();
+            const wxString name = TextCtrl_Name->GetValue();
             bool clash = false;
-            for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++)
+            for (int i = 0; i < (int)_subModels.size(); i++)
             {
-                if (index != i && ListCtrl_SubModels->GetItemText(i) == TextCtrl_Name->GetValue())
+                if (index != i && _subModels[i]->name == name)
                 {
                     clash = true;
                     break;
@@ -2043,18 +2066,25 @@ void SubModelsPanel::Select(const wxString &name)
     if (name == "") { return; }
 
     SubModelInfo* sm = GetSubModelInfo(name);
+    if (sm == nullptr) { return; }
 
     int idx = GetSubModelInfoIndex(name);
 
+    // The list and the grid report what is set here as if it was clicked. Each time the grid would be
+    // filled and the model drawn again.
+    _selecting = true;
+
     for (int i = 0; i < ListCtrl_SubModels->GetItemCount(); i++) {
-        ListCtrl_SubModels->SetItemState(i, (i == idx) ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+        if (IsItemSelected(ListCtrl_SubModels, i) != (i == idx)) {
+            ListCtrl_SubModels->SetItemState(i, (i == idx) ? wxLIST_STATE_SELECTED : 0, wxLIST_STATE_SELECTED);
+        }
     }
 
     ListCtrl_SubModels->EnsureVisible(idx);
     TextCtrl_Name->SetValue(name);
 
     if (sm->isRanges) {
-        TypeNotebook->SetSelection(0);
+        TypeNotebook->ChangeSelection(0);
         LayoutCheckbox->SetValue(sm->vertical);
 
         int idx = ChoiceBufferStyle->FindString(sm->bufferStyle);
@@ -2083,7 +2113,7 @@ void SubModelsPanel::Select(const wxString &name)
         SelectRow(-1);
 
     } else {
-        TypeNotebook->SetSelection(1);
+        TypeNotebook->ChangeSelection(1);
         NodesGrid->BeginBatch();
         if (NodesGrid->GetNumberRows() > 0) {
             NodesGrid->DeleteRows(0, NodesGrid->GetNumberRows());
@@ -2093,6 +2123,7 @@ void SubModelsPanel::Select(const wxString &name)
         subBufferPanel->SetValue(sm->subBuffer.ToStdString());
         DisplayRange(sm->subBuffer);
     }
+    _selecting = false;
     ValidateWindow();
 }
 
@@ -2301,14 +2332,13 @@ void SubModelsPanel::Generate()
     if (!submodel_ops::ParseSliceType(dialog.GetType().ToStdString(), type))
         return;
 
-    for (int i = 0; i < dialog.GetCount(); i++) {
-        wxString basename = wxString(Model::SafeModelName(dialog.GetBaseName().ToStdString(), true));
-        wxString name = GenerateSubModelName(basename);
+    const std::string basename = wxString(Model::SafeModelName(dialog.GetBaseName().ToStdString(), true)).utf8_string();
+    auto names = GetNamesInUse();
 
-        if (GetSubModelInfoIndex(name) != -1) {
-            // this name clashes ... so I cant create it
-            continue;
-        }
+    for (int i = 0; i < dialog.GetCount(); i++) {
+        const std::string uniqueName = ModelEditors::UniqueName(basename, names);
+        names.insert(uniqueName);
+        wxString name = wxString::FromUTF8(uniqueName);
 
         auto slice = submodel_ops::GenerateSlice(type, i, dialog.GetCount(), model->GetNodeCount());
 
@@ -2320,9 +2350,9 @@ void SubModelsPanel::Generate()
         sm->subBuffer = wxString(slice.subBuffer);
 
         _subModels.push_back(sm);
-        PopulateList();
-        ValidateWindow();
     }
+    PopulateList();
+    ValidateWindow();
 }
 
 #pragma region Drag and Drop

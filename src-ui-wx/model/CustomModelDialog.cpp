@@ -672,14 +672,19 @@ void CustomModelDialog::UpdatePreview(int width, int height, int depth, const st
     int maxxy = std::max(width, height);
     float scale = 1500.0 / maxxy;
     _model->GetModelScreenLocation().SetScaleMatrix(glm::vec3(scale, scale, scale));
-    if (_model != nullptr && _modelPreview != nullptr) {
-        _modelPreview->RenderModel(_model, CheckBox_ShowWiring->IsChecked(), true, _highlightpixel);
-    }
+    RedrawPreview();
 }
 
 void CustomModelDialog::UpdatePreview()
 {
     UpdatePreview(WidthSpin->GetValue(), HeightSpin->GetValue(), SpinCtrl_Depth->GetValue(), GetModelData());
+}
+
+void CustomModelDialog::RedrawPreview()
+{
+    if (_model != nullptr && _modelPreview != nullptr) {
+        _modelPreview->RenderModel(_model, CheckBox_ShowWiring->IsChecked(), true, _highlightpixel);
+    }
 }
 
 void CustomModelDialog::Setup(CustomModel* m)
@@ -834,7 +839,10 @@ std::vector<std::vector<std::vector<int>>> CustomModelDialog::GetModelData() {
 		for (int row = 0; row < numRows; row++) {
 			std::vector<int> rowData;
 			for (int col = 0; col < numCols; col++) {
-				wxString value = StripIllegalChars(grid->GetCellValue(row, col));
+				wxString value = grid->GetCellValue(row, col);
+				if (value != "") {
+					value = StripIllegalChars(value);
+				}
 				if (value == "") {
 					rowData.push_back(-1);
 				}
@@ -962,8 +970,9 @@ void CustomModelDialog::OnGridCustomCellChange(wxGridEvent& event)
 
 void CustomModelDialog::OnGridCustomCellSelected(wxGridEvent& event)
 {
+    // Only the highlighted node changes. Rebuilding the model takes long on a big one.
     UpdateHighlight(event.GetRow(), event.GetCol());
-    UpdatePreview();
+    RedrawPreview();
 }
 
 void CustomModelDialog::OnBitmapButtonCustomCutClick(wxCommandEvent& event)
@@ -1686,89 +1695,45 @@ void CustomModelDialog::Insert(int selRow, int selCol)
     {
         auto toinsert = dlg.GetValue();
 
-        //Find the max value returned
-        auto max = 0;
-        for (auto grid : _grids)
-        {
-            for (auto c = 0; c < grid->GetNumberCols(); c++)
-            {
-                for (auto r = 0; r < grid->GetNumberRows(); ++r)
-                {
-                    wxString s = grid->GetCellValue(r, c);
-
-                    if (s.IsEmpty() == false)
-                    {
-                        long v;
-                        if (s.ToCLong(&v) == true)
-                        {
-                            if (v > max)max = v;
-                        }
-                    }
-                }
-            }
-        }
-
-        for (auto current = max; current >= val; current--)
-        {
-            AdjustNodeBy(current, toinsert);
-        }
+        ChangeNodeNumbers([val, toinsert](long node) { return node >= val ? node + toinsert : node; });
         UpdatePreview();
     }
 }
 
-bool CustomModelDialog::AdjustNodeBy(int node, int adjust)
+void CustomModelDialog::ChangeNodeNumbers(const std::function<long(long)>& change)
 {
-    bool adjusted = false;
-    for (auto grid : _grids)
-    {
-        for (auto c = 0; c < grid->GetNumberCols(); c++)
-        {
-            for (auto r = 0; r < grid->GetNumberRows(); ++r)
-            {
-                wxString s = grid->GetCellValue(r, c);
-
-                if (s.IsEmpty() == false)
-                {
-                    long val;
-                    s.ToCLong(&val);
-                    if (val == node)
-                    {
-                        grid->SetCellValue(r, c, wxString::Format("%d", val + adjust));
-                        adjusted = true;
+    for (auto grid : _grids) {
+        wxGridUpdateLocker locker(grid);
+        for (int r = 0; r < grid->GetNumberRows(); ++r) {
+            for (int c = 0; c < grid->GetNumberCols(); c++) {
+                const wxString s = grid->GetCellValue(r, c);
+                long node;
+                if (!s.IsEmpty() && s.ToCLong(&node)) {
+                    const long changed = change(node);
+                    if (changed != node) {
+                        grid->SetCellValue(r, c, wxString::Format("%ld", changed));
                     }
                 }
             }
         }
     }
-
-    return adjusted;
 }
 
 void CustomModelDialog::Compress()
 {
     std::set<long> used;
-    for (auto grid : _grids)
-    {
-        for (auto c = 0; c < grid->GetNumberCols(); c++)
-        {
-            for (auto r = 0; r < grid->GetNumberRows(); ++r)
-            {
-                wxString s = grid->GetCellValue(r, c);
-
-                long val;
-                if (s.ToCLong(&val) && val > 0)
-                {
-                    used.insert(val);
-                }
-            }
+    ChangeNodeNumbers([&used](long node) {
+        if (node > 0) {
+            used.insert(node);
         }
-    }
+        return node;
+    });
 
-    // in ascending order, so a new number is never taken for a node that is still to come
-    for (const auto& [node, number] : ModelEditors::CloseGaps(used))
-    {
-        AdjustNodeBy(node, number - node);
-    }
+    const auto numbers = ModelEditors::CloseGaps(used);
+    ChangeNodeNumbers([&numbers](long node) {
+        const auto it = numbers.find(node);
+        return it == numbers.end() ? node : it->second;
+    });
     UpdatePreview();
 }
 
@@ -2385,22 +2350,31 @@ void CustomModelDialog::OnGridPopup(wxCommandEvent& event)
         MakeSingleNode();
     } else if (id == CUSTOMMODELDLGMNU_TRIMUNUSEDSPACE) {
         TrimSpace();
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_SHRINKSPACE10) {
         ShrinkSpace(0.9f);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_SHRINKSPACE50) {
         ShrinkSpace(0.5f);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_SHRINKSPACE99) {
         ShrinkSpace(0.01f);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_EXPANDSPACE) {
         ExpandSpace();
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_COPYLAYERFWD1) {
         CopyLayer(true, 1);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_COPYLAYERBKWD1) {
         CopyLayer(false, 1);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_COPYLAYERFWDALL) {
         CopyLayer(true, -1);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_COPYLAYERBKWDALL) {
         CopyLayer(false, -1);
+        UpdatePreview();
     } else if (id == CUSTOMMODELDLGMNU_CREATESUBMODELFROMALLLAYERS) {
         for (int i = 0; i < (int)Notebook1->GetPageCount(); i++) {
             CreateSubmodelFromLayer(i + 1);
