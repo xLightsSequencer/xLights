@@ -576,6 +576,10 @@ void SubModelsPanel::Setup(Model *m)
     }
 
     RetrieveSubModelInfo(m);
+
+    // Nothing is selected yet. Without a colour the lights would be black on black in the preview.
+    ClearNodeColor(m);
+    if (_modelPreview) _modelPreview->Refresh();
 }
 
 #pragma region helpers
