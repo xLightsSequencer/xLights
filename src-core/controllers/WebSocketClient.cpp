@@ -130,7 +130,7 @@ std::string WebSocketClient::Receive()
             uint8_t N0 = (buffer[1] & 0x7f);
             int header_size = 2 + (N0 == 126 ? 2 : 0) + (N0 == 127 ? 8 : 0) + (mask ? 4 : 0);
 
-            if (read >= (unsigned int)header_size) {
+            if (read >= header_size) {
                 char masking_key[4];
                 int i = 0;
                 unsigned long N = 0;
@@ -166,7 +166,7 @@ std::string WebSocketClient::Receive()
                     masking_key[3] = 0;
                 }
                 //FIX ME: this causes an infinate loop if the buffer is smaller than than data from the client.
-                if (read >= header_size + N) {
+                if (static_cast<unsigned long>(read) >= header_size + N) {
                     // now really read it
                     _socket.Read(buffer, header_size + N);
 
