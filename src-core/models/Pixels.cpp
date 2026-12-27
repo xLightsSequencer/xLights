@@ -395,7 +395,7 @@ int GetChannelsPerPixel(const std::string& protocol)
     if (std::find(begin(fourChanPixels), end(fourChanPixels), p) != end(fourChanPixels)) {
         return 4;
     }
-    const static std::vector<std::string> fiveChanPixels = { "sm16825", "sm16825 (16)"/*, "ws2805"*/ };
+    const static std::vector<std::string> fiveChanPixels = { "sm16825", "sm16825 (16)", "ws2805"};
     if (std::find(begin(fiveChanPixels), end(fiveChanPixels), p) != end(fiveChanPixels)) {
         return 5;
     }
