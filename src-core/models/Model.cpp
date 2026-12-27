@@ -1357,10 +1357,7 @@ std::vector<unsigned long> Model::GetOwnChangeCounts() const
 uint64_t Model::HashForGroups() const
 {
     uint64_t h = 0xcbf29ce484222325ULL;
-    auto add = [&h](uint64_t v) {
-        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
-        h ^= h >> 32;
-    };
+    auto add = [&h](uint64_t v) { h = HashMix(h, v); };
     auto addFloats = [&add](float a, float b) {
         add(((uint64_t)std::bit_cast<uint32_t>(a) << 32) | std::bit_cast<uint32_t>(b));
     };
@@ -1433,11 +1430,12 @@ uint64_t Model::HashRebuildInputs() const
     if (IsDMXModel() || Nodes.empty()) {
         return 0;
     }
-    // A cube with a Smart Ts resolves more string start channels in InitModel than UpdateStringStartChannels does.
+    // A cube works out the start channels of its strings in InitModel, so they aren't known here.
     if (_hasIndivChans && _indivStartChannels.size() > stringStartChan.size()) {
         return 0;
     }
 
+    // Some of what is saved, a description for one, doesn't change the nodes. Such an edit rebuilds this one model.
     HashingVisitor saved;
     Accept(saved);
     uint64_t h = saved.hash;

@@ -72,6 +72,14 @@ std::vector<NodeBaseClass*> NodesOf(const Model* m) {
     return nodes;
 }
 
+const xlColor kMarked(10, 20, 30);
+
+xlColor ColorOf(const NodeBaseClass* node) {
+    xlColor c;
+    node->GetColor(c);
+    return c;
+}
+
 // Everything the rebuild makes, for the model and its submodels.
 std::string Dump(const Model* m) {
     std::ostringstream o;
@@ -128,9 +136,13 @@ TEST_CASE("Models nothing changed for keep their nodes when start channels are r
             subs.push_back(NodesOf(sm));
         }
 
+        // a new node can get the address of a deleted one, but not its color
+        nodes.front()->SetColor(kMarked);
+
         CHECK_FALSE(f.mm.RecalcStartChannels());
 
         CHECK(NodesOf(m) == nodes);
+        CHECK(ColorOf(m->GetNode(0)) == kMarked);
         for (size_t i = 0; i < subs.size(); ++i) {
             CHECK(NodesOf(m->GetSubModel((int)i)) == subs[i]);
         }
@@ -153,6 +165,7 @@ TEST_CASE("Models that stay where they are keep their nodes when others move", "
     f.Settle();
     const auto aNodes = NodesOf(a);
     const auto bFirst = b->GetFirstChannel();
+    aNodes.front()->SetColor(kMarked);
 
     first->GetOutputs().front()->SetChannels(360);
     f.om.SomethingChanged();
@@ -160,6 +173,7 @@ TEST_CASE("Models that stay where they are keep their nodes when others move", "
 
     CHECK(b->GetFirstChannel() == bFirst + 60);
     CHECK(NodesOf(a) == aNodes);
+    CHECK(ColorOf(a->GetNode(0)) == kMarked);
 }
 
 TEST_CASE("Models on a controller move when its start channel does", "[models][recalc]") {
@@ -247,6 +261,12 @@ TEST_CASE("Every edit reaches the nodes at the next recalculation", "[models][re
              for (const char* sc : { "1", "101", "201", "301" }) {
                  m->AddIndivStartChannel(sc);
              }
+         } },
+        { "submodel removed", kTree, [](Model* m) { m->RemoveSubModel("v"); } },
+        { "submodel added", kTree, [](Model* m) {
+             auto* sm = new SubModel(m, "new", false, true, "Default");
+             m->AddSubmodel(sm);
+             sm->AddDefaultBuffer("11-20");
          } },
         { "submodel lines", kTree, [](Model* m) { dynamic_cast<SubModel*>(m->GetSubModel(0))->SetRangeLines({ "3-9" }); } },
         { "strings", kMatrix, [](Model* m) { dynamic_cast<MatrixModel*>(m)->SetNumMatrixStrings(6); } },
