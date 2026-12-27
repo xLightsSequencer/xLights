@@ -122,7 +122,8 @@
          xLights.exe / xLights.map no matter what this file is called. -->
     <TargetName>xLights</TargetName>
     <!-- Every kernel is built for all of these; the first the computer has is used.
-         Another width (-x16) needs no other change, another instruction set also
+         The same list is in ispc.mak, CMakeLists.txt and XLightsCoreLib.cmake. Another
+         width (-x16) needs no other change here, another instruction set also
          changes the _avx512icl.obj names in the Outputs. -->
     <IspcTargets>avx512icl-x8,avx2-i32x8,avx1-i32x8,sse4.2-i32x8,sse2-i32x8</IspcTargets>
   </PropertyGroup>
