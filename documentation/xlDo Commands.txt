@@ -104,7 +104,7 @@ GET /checkSequence
     promptIssues=true to prompt for any issues during opening
 
 GET /changeShowFolder
-    answers 503 while a dialog is open in xLights
+    answers 503 while a dialog is open in xLights, or when the show folder could not be changed
 GET /openController
 GET /openControllerProxy
 GET /exportModelsCSV
@@ -289,7 +289,7 @@ Change Show Folder
     {"cmd":"changeShowFolder", "folder":"show folder", "force":"true|false"}
 Response
     {"res":200, "msg": "Show folder changed to (show_folder_path)."}
-    503 while a dialog is open in xLights.
+    503 while a dialog is open in xLights, or when the show folder could not be changed.
 
 Open Controller
     {"cmd":"openController", "ip":"ip address"}

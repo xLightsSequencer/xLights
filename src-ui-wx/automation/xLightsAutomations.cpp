@@ -1052,7 +1052,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
         layoutPanel->ClearUndo();
         if (!SetDir(shw, true)) {
-            return sendResponse("Show folder not changed: the open sequence could not be closed, or the folder could not be loaded.", "msg", 503, false);
+            return sendResponse("Show folder not changed: the open sequence could not be closed, or xLights can't get at the folder.", "msg", 503, false);
         }
 
         return sendResponse("Show folder changed to " + shw + ".", "msg", 200, false);
