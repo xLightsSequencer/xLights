@@ -2212,17 +2212,7 @@ void MainSequencer::SequenceChanged(wxCommandEvent& event)
 
 void MainSequencer::TimelineChanged( wxCommandEvent& event)
 {
-    TimelineChangeArguments *tla = (TimelineChangeArguments*)(event.GetClientData());
-    PanelWaveForm->SetZoomLevel(tla->ZoomLevel);
-    PanelWaveForm->SetStartPixelOffset(tla->StartPixelOffset);
-    UpdateTimeDisplay(tla->CurrentTimeMS, {});
-    PanelTimeLine->Refresh();
-    PanelTimeLine->Update();
-    PanelWaveForm->render();
-    PanelEffectGrid->SetStartPixelOffset(tla->StartPixelOffset);
-    PanelEffectGrid->Draw();
     UpdateEffectGridHorizontalScrollBar();
-    delete tla;
 }
 
 void MainSequencer::UpdateEffectGridHorizontalScrollBar()
@@ -2397,24 +2387,37 @@ namespace
     }
 }
 
-void MainSequencer::EnsureEffectVisible(Effect* eff)
+void MainSequencer::EnsureEffectsVisible(const std::vector<Effect*>& effects)
 {
-    if (eff == nullptr || mSequenceElements == nullptr) return;
+    if (effects.empty() || mSequenceElements == nullptr) return;
 
-    EffectLayer* effectLayer = eff->GetParentEffectLayer();
-    if (effectLayer == nullptr) return;
-
-    Element* owner = effectLayer->GetParentElement();
-    if (ExpandElementToRevealEffectLayer(owner, effectLayer)) {
+    std::set<std::string> expandedModels;
+    for (Effect* e : effects) {
+        EffectLayer* layer = e->GetParentEffectLayer();
+        if (layer == nullptr) continue;
+        Element* owner = layer->GetParentElement();
+        if (ExpandElementToRevealEffectLayer(owner, layer)) {
+            expandedModels.insert(owner->GetModelName());
+        }
+    }
+    if (!expandedModels.empty()) {
         mSequenceElements->PopulateRowInformation();
 
         // Also notify via the normal row-heading-changed path so model-group member
         // insertion / display-elements-panel refresh / grid resize stay consistent
-        // with every other place that toggles Show*/Collapsed state.
+        // with every other place that toggles Show*/Collapsed state. The name only
+        // matters for a group whose members get shown, which nothing here does, so
+        // one event is enough for any number of models.
         wxCommandEvent eventRowHeaderChanged(EVT_ROW_HEADINGS_CHANGED);
-        eventRowHeaderChanged.SetString(owner->GetModelName());
+        if (expandedModels.size() == 1) {
+            eventRowHeaderChanged.SetString(*expandedModels.begin());
+        }
         wxPostEvent(GetParent(), eventRowHeaderChanged);
     }
+
+    Effect* eff = effects.front();
+    EffectLayer* effectLayer = eff->GetParentEffectLayer();
+    if (effectLayer == nullptr) return;
 
     for (int i = 0; i < mSequenceElements->GetRowInformationSize(); ++i) {
         if (mSequenceElements->GetEffectLayer(i) == effectLayer) {

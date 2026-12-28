@@ -378,7 +378,7 @@ void WS2812FX::service()
 {
     uint32_t nowUp = millis(); // Be aware, millis() rolls over every 49 days
     now = nowUp + timebase;
-    if (nowUp - _lastShow < MIN_SHOW_DELAY)
+    if (nowUp - _lastShow < static_cast<uint32_t>(MIN_SHOW_DELAY))
         return;
     bool doShow = false;
 
@@ -2658,7 +2658,7 @@ uint16_t WS2812FX::larson_scanner(bool dual) {
 
   fade_out(SEGMENT.intensity, 0);
 
-  if (SEGENV.step > index && SEGENV.step - index > SEGLEN/2) {
+  if (SEGENV.step > index && SEGENV.step - index > static_cast<uint32_t>(SEGLEN/2)) {
     SEGENV.aux0 = !SEGENV.aux0;
   }
   

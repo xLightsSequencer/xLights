@@ -154,9 +154,14 @@ class FPP : public BaseController
     bool WillUploadSequence() const;
     bool NeedCustomSequence() const;
     bool AddFrameToUpload(uint32_t frame, uint8_t *data);
+    // Marks the prepared sequence as failed: FinalizeUploadSequence() then reports `problem`
+    // and sends nothing.
+    void FailUploadSequence(const std::string& problem) { uploadProblem = problem; }
+    static constexpr const char* DAMAGED_SEQUENCE = "The FSEQ file is damaged, some of its frames could not be read. Render the sequence again.";
     bool FinalizeUploadSequence();
     std::string GetTempFile() const { return tempFileName; }
-    void ClearTempFile() { tempFileName = ""; }
+    // Call once GetTempFile() has been sent: deletes it, unless it is the user's own file.
+    void ClearTempFile() { removeTempFile(); }
     // Describes the sequence prepared by the most recent PrepareUploadSequence() call,
     // valid until FinalizeUploadSequence(). For UI/logging only.
     uint32_t GetUploadChannelCount() const { return lastUploadChannelCount; }
@@ -349,6 +354,8 @@ private:
     std::string lastUploadMediaName;
     uint64_t lastUploadMediaSize = 0;
     bool lastUploadNoChannels = false;
+    std::string uploadProblem;
+    void removeTempFile();
 
     CURL *setupCurl(const std::string &url, bool isGet = true, int timeout = 30000);
     std::string curlInputBuffer;

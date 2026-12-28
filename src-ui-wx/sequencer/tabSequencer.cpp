@@ -1364,8 +1364,17 @@ bool xLightsFrame::SeekPlaybackAudio(AudioManager* audio, int ms)
 void xLightsFrame::MousePositionUpdated( wxCommandEvent& event)
 {
     if (mainSequencer) {
-        mainSequencer->PanelTimeLine->SetMousePositionMS(event.GetInt());
-        mainSequencer->PanelTimeLine->Update();
+        TimeLine* timeline = mainSequencer->PanelTimeLine;
+        const int drawnPosition = timeline->GetMousePosition();
+        timeline->SetMousePositionMS(event.GetInt());
+        if (timeline->GetMousePosition() == drawnPosition && mainSequencer->PanelWaveForm->IsSelectedEffectDrawn()) {
+            // painting the waveform also moves the zoom marker to the mouse, and a click may have moved it away since
+            if (_timelineZooming == 1) {
+                timeline->SetZoomMarkerMS(timeline->GetAbsoluteTimeMSfromPosition(drawnPosition));
+            }
+            return;
+        }
+        timeline->Update(); // only paints if a drag has just changed the selection
         mainSequencer->PanelWaveForm->Refresh();
         mainSequencer->PanelWaveForm->Update();
     }
@@ -1455,7 +1464,6 @@ void xLightsFrame::ResizeMainSequencer()
     mainSequencer->PanelWaveForm->Refresh();
     mainSequencer->PanelTimeLine->Refresh();
     mainSequencer->PanelRowHeadings->Refresh();
-    mainSequencer->PanelEffectGrid->Refresh();
     mainSequencer->ScrollBarEffectsHorizontal->Refresh();
     mainSequencer->ScrollBarEffectsVertical->Refresh();
 
@@ -2493,7 +2501,7 @@ void xLightsFrame::SetAudioControls()
 
 void xLightsFrame::TogglePlay(wxCommandEvent& event)
 {
-    if (playType == PLAY_TYPE_MODEL && CurrentSeqXmlFile != nullptr && playEndTime != 0) {
+    if (playType == PLAY_TYPE_MODEL && !IsClickToPlay() && CurrentSeqXmlFile != nullptr && playEndTime != 0) {
         auto* timeline = mainSequencer->PanelTimeLine;
         const int selectedStart = timeline->GetSelectedPositionStartMS();
         const int selectedEnd = timeline->GetSelectedPositionEndMS();
@@ -2519,7 +2527,7 @@ void xLightsFrame::TogglePlay(wxCommandEvent& event)
     }
     else if( playType == PLAY_TYPE_MODEL )
     {
-        // already reached the end and about to stop
+        // click to play mode, or already reached the end and about to stop
         wxCommandEvent playEvent(EVT_STOP_SEQUENCE);
         wxPostEvent(this, playEvent);
     }

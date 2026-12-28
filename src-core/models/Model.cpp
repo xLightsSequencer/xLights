@@ -47,6 +47,7 @@
 #include "../utils/TraceLog.h"
 #include "xLightsVersion.h"
 #include "../render/SequenceFile.h"
+#include "../XmlSerializer/BaseSerializingVisitor.h"
 #include "../XmlSerializer/FileSerializingVisitor.h"
 #include "../XmlSerializer/XmlSerializer.h"
 
@@ -1310,6 +1311,23 @@ void Model::SetStrandNames(std::string const& strands)
 void Model::UpdateChannels()
 {
     // alternative function that only performs channel calculation instead of calling the full Setup function
+    UpdateStringStartChannels();
+    RebuildNodes();
+}
+
+void Model::Reinitialize()
+{
+    if (GetDisplayAs() == DisplayAsType::ModelGroup || GetDisplayAs() == DisplayAsType::SubModel) {
+        // Their nodes aren't made by InitModel, so clearing them would leave none.
+        InitModel();
+    } else {
+        UpdateChannels();
+    }
+    _rebuildInputs = 0; // the nodes are no longer the ones RecalcChannels made
+}
+
+void Model::UpdateStringStartChannels()
+{
     CouldComputeStartChannel = false;
     std::string dependsonmodel;
     bool startValid = false;
@@ -1321,6 +1339,10 @@ void Model::UpdateChannels()
     int ChannelsPerString = CalcChannelsPerString();
 
     SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
+}
+
+void Model::RebuildNodes()
+{
     Nodes.clear();
     InitModel();
 
@@ -1346,10 +1368,7 @@ std::vector<unsigned long> Model::GetOwnChangeCounts() const
 uint64_t Model::HashForGroups() const
 {
     uint64_t h = 0xcbf29ce484222325ULL;
-    auto add = [&h](uint64_t v) {
-        h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
-        h ^= h >> 32;
-    };
+    auto add = [&h](uint64_t v) { h = HashMix(h, v); };
     auto addFloats = [&add](float a, float b) {
         add(((uint64_t)std::bit_cast<uint32_t>(a) << 32) | std::bit_cast<uint32_t>(b));
     };
@@ -1388,10 +1407,122 @@ uint64_t Model::HashForGroups() const
     return h;
 }
 
+namespace {
+// Hashes what the serializer would write for a model, so a property saved with the model can't be forgotten.
+class HashingVisitor : public BaseSerializingVisitor {
+public:
+    // As for an export, which writes file names as they are. Making them relative looks at the disk.
+    HashingVisitor() : BaseSerializingVisitor(true) {}
+
+    void WriteOpenTag(const std::string& name, const AttrCollector& attrs, bool selfClose = false) override {
+        Add(name);
+        for (const auto& a : attrs.attrs) {
+            Add(a.first);
+            Add(a.second);
+        }
+        Add(selfClose ? "/" : ">");
+    }
+    void WriteOpenTag(const std::string& name) override { Add(name); }
+    void WriteCloseTag() override { Add("<"); }
+    void WriteBodyText(const std::string& txt) override { Add(txt); }
+
+    uint64_t hash = 0xcbf29ce484222325ULL;
+
+private:
+    void Add(std::string_view s) {
+        hash = Model::HashMix(hash, std::hash<std::string_view>{}(s));
+    }
+};
+} // namespace
+
+uint64_t Model::HashRebuildInputs(uint64_t& settings) const
+{
+    settings = 0;
+    // A DMX model has a handful of nodes, and its InitModel also sets up meshes, channel names and the like.
+    if (IsDMXModel() || Nodes.empty()) {
+        return 0;
+    }
+    // A cube works out the start channels of its strings in InitModel, so they aren't known here.
+    if (_hasIndivChans && _indivStartChannels.size() > stringStartChan.size()) {
+        return 0;
+    }
+
+    settings = HashRebuildSettings();
+    uint64_t h = settings;
+    auto add = [&h](uint64_t v) { h = HashMix(h, v); };
+
+    // The outcome of the start channel calculation
+    add(stringStartChan.size());
+    for (size_t i = 0; i < stringStartChan.size(); ++i) {
+        add(((uint64_t)(uint32_t)stringStartChan[i] << 1) | (uint64_t)(i < _stringStartResolved.size() && _stringStartResolved[i]));
+    }
+
+    for (const Model* sm : subModels) {
+        add((uint64_t)(uintptr_t)sm);
+        // Its Setup sets this last but works from it first, so the pass after a move has one more rebuild to do.
+        add(std::hash<std::string>{}(sm->ModelStartChannel));
+    }
+
+    // Not read by InitModel, but HashForGroups has to be worked out again when it moves.
+    add(GetModelScreenLocation().Hash2DPlacement());
+    return h == 0 ? 1 : h;
+}
+
+uint64_t Model::HashRebuildSettings() const
+{
+    // Some of what is saved, a description for one, doesn't change the nodes. Such an edit rebuilds this one model.
+    HashingVisitor saved;
+    Accept(saved);
+    uint64_t h = saved.hash;
+    auto add = [&h](uint64_t v) { h = HashMix(h, v); };
+    auto addNames = [&add](const std::vector<std::string>& names) {
+        add(names.size());
+        for (const auto& n : names) {
+            add(std::hash<std::string>{}(n));
+        }
+    };
+
+    // What Setup or a setter works out and InitModel then reads
+    add(((uint64_t)SingleNode << 6) | ((uint64_t)SingleChannel << 5) | ((uint64_t)IsLtoR << 4) | ((uint64_t)isBotToTop << 3) |
+        ((uint64_t)_hasIndivChans << 2) | ((uint64_t)_hasIndivNodes << 1) | (uint64_t)_savedBeforeIndivStringsPlaced);
+    add(std::hash<std::string>{}(rgbOrder));
+    add(rgbwHandlingType);
+    add(GetNumStrings());
+    add(GetSmartTs());
+    add(GetLowDefFactor());
+    add(modelManager.IsLowDefinitionRender());
+    addNames(nodeNames);
+    addNames(strandNames);
+    add(_indivStartNodes.size());
+    for (int n : _indivStartNodes) {
+        add(n);
+    }
+    for (const auto& c : superStringColours) {
+        add(c.GetRGB());
+    }
+    add(HashUnsavedInputs());
+    return h;
+}
+
 void Model::RecalcChannels()
 {
     const std::vector<unsigned long> before = GetOwnChangeCounts();
-    UpdateChannels();
+    const std::vector<int32_t> previousStarts = stringStartChan;
+    const std::vector<bool> previousResolved = _stringStartResolved;
+    // Always worked out again, as whether the start channel resolves depends on other models.
+    UpdateStringStartChannels();
+    uint64_t settings = 0;
+    const uint64_t inputs = HashRebuildInputs(settings);
+    if (inputs != 0 && inputs == _rebuildInputs && before == _recalcChangeCounts) {
+        // InitModel leaves its own order in here for some models
+        stringStartChan = previousStarts;
+        _stringStartResolved = previousResolved;
+        return;
+    }
+    RebuildNodes();
+    // Some InitModels correct a setting, as a poly line does its light count. The value from before must not count
+    // as already applied when it is set again.
+    _rebuildInputs = (inputs != 0 && settings == HashRebuildSettings()) ? inputs : 0;
     const uint64_t hash = HashForGroups();
     // Counts that moved since the last time mean a group may have copied something else in between. A group that
     // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
@@ -1819,7 +1950,7 @@ void Model::SetNodeChannelValues(size_t nodenum, const unsigned char* buf)
 
 void Model::SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels)
 {
-    GetNodeCount(); // a group makes its nodes here
+    (void)GetNodeCount(); // a group makes its nodes here
     for (size_t n = 0; n < Nodes.size(); ++n) {
         NodeBaseClass* node = Nodes[n].get();
         if (node == nullptr) {

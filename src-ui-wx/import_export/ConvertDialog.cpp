@@ -1646,7 +1646,11 @@ void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
             _parent->ConversionError(wxString("Cannot convert from Falcon Player file to Falcon Player file!"));
             return;
         }
-        _parent->ReadFalconFile(Filename, this);
+        if (!_parent->ReadFalconFile(Filename, this))
+        {
+            AppendConvertStatus(wxString("ERROR: the file was not converted: ") + Filename + wxString("\n"));
+            return;
+        }
     }
 #ifndef FPP
     else if (ext == wxString("seq"))
@@ -1715,8 +1719,14 @@ void ConvertDialog::DoConversion(const wxString& Filename, const wxString& Out3)
         oName.SetExt(wxString("fseq"));
         wxString fullpath = oName.GetFullPath();
         AppendConvertStatus(wxString("Writing FSEQ file\n"));
-        _parent->WriteFalconPiFile(fullpath, false);
-        AppendConvertStatus(wxString("Finished writing new file: ") + fullpath + wxString("\n"));
+        if (_parent->WriteFalconPiFile(fullpath, false))
+        {
+            AppendConvertStatus(wxString("Finished writing new file: ") + fullpath + wxString("\n"));
+        }
+        else
+        {
+            AppendConvertStatus(wxString("ERROR: the file was not written: ") + fullpath + wxString("\n"));
+        }
     }
 #ifndef FPP
     else if (Out3 == "Lyn")

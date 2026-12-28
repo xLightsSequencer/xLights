@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include <algorithm>
+#include <bit>
 #include <glm/glm.hpp>
 #include <glm/gtx/matrix_transform_2d.hpp>
 #include <glm/gtx/rotate_vector.hpp>
@@ -263,6 +264,21 @@ void PolyLineModel::SetNumStrings(int strings)
     _strings = std::max(1, strings);
 }
 
+uint64_t PolyLineModel::HashUnsavedInputs() const
+{
+    // The offsets are never saved, and the sizes only when the lights aren't spread automatically.
+    uint64_t h = _autoDistributeLights;
+    for (int size : _polyLineSizes) {
+        h = HashMix(h, size);
+    }
+    for (const auto* offsets : { &_polyLeadOffset, &_polyTrailOffset }) {
+        for (float offset : *offsets) {
+            h = HashMix(h, std::bit_cast<uint32_t>(offset));
+        }
+    }
+    return h;
+}
+
 void PolyLineModel::InitModel()
 {
     // establish light and segment counts
@@ -482,7 +498,7 @@ void PolyLineModel::InitModel()
         stringStartNodes.resize(_strings);
         for (int i = 0; i < _strings; i++) {
             int startNode1based;
-            if (_hasIndivNodes) {
+            if (_hasIndivNodes && i < (int)_indivStartNodes.size()) {
                 startNode1based = _indivStartNodes[i];
             } else {
                 startNode1based = ComputeStringStartNode(i);
@@ -919,7 +935,7 @@ int PolyLineModel::NodesPerString(int string) const
         int startNode = _indivStartNodes[string];
         int endNode;
 
-        if (string == _strings - 1) {
+        if (string + 1 >= std::min(_strings, (int)_indivStartNodes.size())) {
             // Last string - goes to end of model
             // Calculate total nodes including drops
             int totalNodes = 0;

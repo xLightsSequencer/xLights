@@ -83,6 +83,8 @@ public:
     Element* AddElement(const std::string &name, const std::string &type, bool visible, bool collapsed, bool active, bool selected, bool renderDisabled);
     Element* AddElement(int index, const std::string &name, const std::string &type, bool visible, bool collapsed, bool active, bool selected, bool renderDisabled);
     Element* GetElement(const std::string &name) const;
+    // All of them: a submodel can have the same full name as a strand of its model.
+    std::vector<Element*> GetElementsByFullName(const std::string& name) const;
     // Same scope as GetElement(name): master-view elements plus the
     // submodels/strands of model elements.
     Element* GetElementFromUid(SeqObjectId uid) const;
@@ -364,6 +366,7 @@ private:
 
     int mSequenceEndMS;
     bool supportsModelBlending;
+    bool mCorrectNodeNames = false; // the file being loaded is from a version that saved wrong node names
 
     // mFirstVisibleModelRow=0 is first model row not the row in Row_Information struct.
     int mFirstVisibleModelRow;

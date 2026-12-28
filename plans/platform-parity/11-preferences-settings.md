@@ -48,6 +48,7 @@ iPad scope: `FolderConfigView` (titled "Settings", `src-iPad/App/FolderConfigVie
 | 23 | Group Effect Indicator | `EffectsGridSettingsPanel.cpp:52`; `:122`/`:174` → `xLightsMain.cpp:1899` | ❌ | grep `groupEffectIndicator`, `GroupEffect`, `group indicator` → 0 files; desktop drawing in `RowHeading::render` uses per-paint name lookups (#7476), nothing to port until iPad gains the indicator |
 | 24 | Snap to Timing Marks | `EffectsGridSettingsPanel.cpp:55`; `:119`/`:171` → `xLightsMain.cpp:1601` | ✅ | `SequencerGridV2View.swift:468` key `snapToTimingMarks`, Toggle `:1950`; consumed `EffectsMetalGridView.swift:1766-1767` |
 | 25 | Double Click Mode (Edit Text / Play Timing) | `EffectsGridSettingsPanel.cpp:57-59`; `:117`/`:169` → `xLightsMain.cpp:1903` | ✅ | `SequencerGridV2View.swift:469` key `timingPlayOnDoubleTap`, Toggle `:1953`; consumed `SequencerViewModel.swift:2539-2540` |
+| 25a | Playhead Mode (Click Plays / Click Moves Playhead): what a ruler or waveform click and Space do; behaviour in theme 03 rows 144b and 144c | `EffectsGridSettingsPanel.cpp` `PlayheadModeChoice` → `src-ui-wx/xLightsMain.cpp` `xLightsPlayheadMode` (default Click Plays); consumed through `IsClickToPlay()` in `src-ui-wx/sequencer/TimeLine.cpp` and `Waveform.cpp` `mouseLeftUp` and `tabSequencer.cpp` `TogglePlay` | ❌ | A tap always seeks (`src-iPad/App/TopChromeMetalGridView.swift:757` `onTap`); grep `playheadMode` over `src-iPad/` → 0 files |
 | 26 | Small Waveform | `EffectsGridSettingsPanel.cpp:60`; `:118`/`:170` → `xLightsMain.cpp:1586` | ✅ | Inverted sense: `SequencerGridV2View.swift:463` key `waveformDoubleHeight`, menu item `:1937-1946`, applied `:496` |
 | 27 | Display Transition Marks | `EffectsGridSettingsPanel.cpp:63`; `:120`/`:172` → `xLightsMain.cpp:1823` (`xLightsSuppressFadeHints`) | ✅ | `SequencerGridV2View.swift:475` key `grid.showTransitionMarks`, Toggle `:1972`; consumed `EffectsMetalGridView.swift:49`, `:764`, `:834` |
 | 28 | Hide Color Update Warning | `EffectsGridSettingsPanel.cpp:65`; `:121`/`:173` → `xLightsMain.cpp:1826` | ✅ | `SequencerGridV2View.swift:481` key `hideColorUpdateWarning`, Toggle `:1978`; also `ColorPaletteView.swift:26`, read `:115` |
@@ -223,7 +224,7 @@ iPad model: a fixed `.keyboardShortcut` set declared inline in `src-iPad/App/XLi
 
 ## Notes
 
-**Status counts (117 rows):** ✅ 36 · 🟡 20 · ❌ 50 · 🚫 1 · 🔵 2 · ➖ 8.
+**Status counts (118 rows):** ✅ 36 · 🟡 20 · ❌ 51 · 🚫 1 · 🔵 2 · ➖ 8.
 
 **Structural observations**
 

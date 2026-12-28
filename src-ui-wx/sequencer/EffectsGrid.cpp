@@ -2354,7 +2354,6 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
     if (!event.ShiftDown()) {
         mCellRangeSelected = false;
         mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
-        Draw();
     }
     if (mSequenceElements == nullptr) {
         return;
@@ -2367,8 +2366,10 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
     mStartResizeTimeMS = selectedTimeMS;
     int row = GetRow(event.GetY());
     mSelectedRow = mSequenceElements->GetRowFromVisibleRow(row);
-    if (row >= (int)mSequenceElements->GetVisibleRowInformationSize() || row < 0)
+    if (row >= (int)mSequenceElements->GetVisibleRowInformationSize() || row < 0) {
+        Draw();
         return;
+    }
     mSequenceElements->get_undo_mgr().CreateUndoStep();
     mSequenceElements->get_undo_mgr().SetCaptureUndo(true);
     int effectIndex;
@@ -2455,7 +2456,6 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                 mSelectedEffect = selectedEffect;
             }
         }
-        Draw();
     }
 
     if (!mMouseOperationsCancelled) {
@@ -2495,7 +2495,6 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
             mEffectLayer = mSequenceElements->GetVisibleEffectLayer(row);
             mResizeEffectIndex = effectIndex;
             if (!HasCapture()) CaptureMouse();
-            Draw();
         } else if (mResizingMode != EFFECT_RESIZE_NO) {
             if (selectedEffect != nullptr) {
                 BeginLivePreview();
@@ -2507,7 +2506,6 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                 mDragEndX = event.GetX();
                 mDragEndY = event.GetY();
                 if (!HasCapture()) CaptureMouse();
-                Draw();
             }
         } else {
             if (!mDragging) {
@@ -2551,10 +2549,10 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
                     EstablishSelectionRectangle();
                 }
                 if (!HasCapture()) CaptureMouse();
-                Draw();
             }
         }
     }
+    Draw();
     UpdateZoomPosition(selectedTimeMS);
 }
 
@@ -7943,7 +7941,7 @@ void EffectsGrid::DrawPlayMarker(xlGraphicsContext* ctx) const {
     }
 }
 
-int EffectsGrid::DrawEffectBackground(const Row_Information_Struct* ri, const Effect* e,
+int EffectsGrid::DrawEffectBackground(const Row_Information_Struct* ri, const Model* m, const Effect* e,
                                       int x1, int y1, int x2, int y2,
                                       xlVertexColorAccumulator* backgrounds) const {
     RenderableEffect* ef = xlights->GetEffectManager()[e->GetEffectIndex()];
@@ -7955,7 +7953,6 @@ int EffectsGrid::DrawEffectBackground(const Row_Information_Struct* ri, const Ef
     }
 
     xlColor colorMask = xlColor::NilColor();
-    Model* m = xlights->GetModel(ri->element->GetModelName());
     if (m != nullptr) {
         if (m->GetDisplayAs() == DisplayAsType::ChannelBlock) {
             StrandElement* se = dynamic_cast<StrandElement*>(ri->element);
@@ -8065,6 +8062,7 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
                 }
             }
 
+            const Model* rowModel = mGridIconBackgrounds ? xlights->GetModel(ri->element->GetModelName()) : nullptr;
             for (int effectIndex = 0; effectIndex < effectLayer->GetEffectCount(); effectIndex++) {
                 Effect* e = effectLayer->GetEffect(effectIndex);
                 EFFECT_SCREEN_MODE mode;
@@ -8074,11 +8072,9 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
                                                      effectLayer->GetEffect(effectIndex)->GetEndTimeMS(), mode, x1, x2, x3, x4);
                 int x = x2 - x1;
 
-                if (x2 < 0) {
+                // the effects are not always in time order, so one past the view does not end the row
+                if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_OFF) {
                     continue;
-                }
-                if (x1 > width) {
-                    break;
                 }
                 // Draw Left line
                 if (e == mSelectedEffect || e == mMarqueePrimary) {
@@ -8149,7 +8145,7 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
 
                 int drawIcon = 1;
                 if (mGridIconBackgrounds && (ri->nodeIndex == -1 || !mGridNodeValues)) {
-                    drawIcon = DrawEffectBackground(ri, e, x3, y1, x4, y2, backgrounds);
+                    drawIcon = DrawEffectBackground(ri, rowModel, e, x3, y1, x4, y2, backgrounds);
                 }
                 if (mGridNodeValues && ri->nodeIndex != -1) {
                     drawIcon = 2;
@@ -8255,8 +8251,19 @@ void EffectsGrid::DrawEffects(xlGraphicsContext* ctx) {
                     dropEndX = mTimeline->GetPositionFromTimeMS(mDropEndTimeMS);
                 }
                 selectedBoxes->AddRectAsTriangles(dropStartX, y3, dropEndX, y3 + DEFAULT_ROW_HEADING_HEIGHT, highlight_color);
-                xLightsApp::GetFrame()->GetMainSequencer()->PanelRowHeadings->Refresh(false);
             }
+        }
+    }
+    // The headings mark the drop row and the rows that have effects
+    RowHeading* headings = xLightsApp::GetFrame()->GetMainSequencer()->PanelRowHeadings;
+    if (GetDropRow() != mHeadingDropRow) {
+        mHeadingDropRow = GetDropRow();
+        headings->Refresh(false);
+    }
+    if (mSequenceElements->GetChangeCount() != mHeadingChangeCount) {
+        mHeadingChangeCount = mSequenceElements->GetChangeCount();
+        if (!headings->AreRowMarksDrawn()) {
+            headings->Refresh(false);
         }
     }
     ctx->enableBlending();
@@ -8587,6 +8594,11 @@ void EffectsGrid::Draw() {
             ctx->drawLines(va, xlights->color_mgr.GetColor(ColorManager::COLOR_GRID_DASHES));
             delete va;
         }
+
+        Waveform* waveform = ((MainSequencer*)mParent)->PanelWaveForm;
+        if (!waveform->IsSelectedEffectDrawn()) {
+            waveform->Refresh(false);
+        }
     }
     FinishDrawing(ctx);
 }
@@ -8729,8 +8741,8 @@ void EffectsGrid::HorizontalScrolled() {
     // instead of dropping it when the view scrolls under it.
     if (mDragging && mDragThresholdExceeded) {
         UpdateSelectionRectangle();
+        Draw();
     }
-    Draw();
 }
 
 void EffectsGrid::RaiseSelectedEffectChanged(Effect* effect, bool isNew, bool updateUI, bool async) const {

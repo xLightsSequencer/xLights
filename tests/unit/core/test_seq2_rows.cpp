@@ -114,6 +114,58 @@ TEST_CASE("Rows of a model expand into submodels, strands and nodes", "[seq2][ro
     CHECK(f.se.GetRowInformationSize() == baseRows + 3);
 }
 
+TEST_CASE("Node rows have the names of their own nodes on every strand", "[seq2][rows]") {
+    RowFixture f;
+    f.Add("<model name=\"Named\" DisplayAs=\"Horiz Matrix\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" StartChannel=\"200\" NodeNames=\"a,b,c,d,,f\"/>");
+    // layers of different lengths
+    f.Add("<model name=\"Rings\" DisplayAs=\"Circle\" NumStrings=\"1\" NodesPerString=\"5\" LayerSizes=\"2,3\" StringType=\"RGB Nodes\" StartChannel=\"300\" NodeNames=\"n1,n2,n3,n4,n5\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+
+    auto* named = dynamic_cast<ModelElement*>(f.se.AddElement("Named", "model", true, false, true, false, false));
+    REQUIRE(named != nullptr);
+    if (named->GetEffectLayerCount() == 0) named->AddEffectLayer();
+    REQUIRE(named->GetStrandCount() == 2);
+    REQUIRE(named->GetStrand(1)->GetNodeLayerCount() == 3);
+    // new layers
+    CHECK(named->GetStrand(0)->GetNodeLayer(0)->GetNodeName() == "a");
+    CHECK(named->GetStrand(1)->GetNodeLayer(0)->GetNodeName() == "d");
+    CHECK(named->GetStrand(1)->GetNodeLayer(1)->GetNodeName().empty());
+    CHECK(named->GetStrand(1)->GetNodeLayer(2)->GetNodeName() == "f");
+
+    // layers that are there already, and one more than strand 1 has nodes
+    named->GetStrand(0)->GetNodeLayer(3, true)->SetNodeName("old");
+    named->GetStrand(1)->GetNodeLayer(0)->SetNodeName("a");
+    named->ShowStrands(true);
+    named->GetStrand(0)->ShowNodes(true);
+    named->GetStrand(1)->ShowNodes(true);
+    f.se.PopulateRowInformation();
+    std::vector<std::string> rows;
+    for (int i = 0; i < f.se.GetRowInformationSize(); ++i) {
+        const auto* r = f.se.GetRowInformation(i);
+        if (r->nodeIndex >= 0) rows.push_back(r->displayName);
+    }
+    CHECK(rows == std::vector<std::string>{ "a", "b", "c", "", "d", "", "f" });
+
+    auto* rings = dynamic_cast<ModelElement*>(f.se.AddElement("Rings", "model", true, false, true, false, false));
+    REQUIRE(rings != nullptr);
+    REQUIRE(rings->GetStrandCount() == 2);
+    std::vector<std::string> all;
+    for (int s = 0; s < 2; ++s) {
+        for (int n = 0; n < rings->GetStrand(s)->GetNodeLayerCount(); ++n) all.push_back(rings->GetStrand(s)->GetNodeLayer(n)->GetNodeName());
+    }
+    CHECK(rings->GetStrand(0)->GetNodeLayerCount() != rings->GetStrand(1)->GetNodeLayerCount());
+    CHECK(all == std::vector<std::string>{ "n1", "n2", "n3", "n4", "n5" });
+
+    // the strands of a layered star are wired from the last to the first
+    f.Add("<model name=\"Star\" DisplayAs=\"Star\" NumStrings=\"1\" NodesPerString=\"10\" StarPoints=\"5\" LayerSizes=\"5,5\" StringType=\"RGB Nodes\" StartChannel=\"400\" NodeNames=\"s1,s2,s3,s4,s5,s6,s7,s8,s9,s10\"/>");
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* star = dynamic_cast<ModelElement*>(f.se.AddElement("Star", "model", true, false, true, false, false));
+    REQUIRE(star != nullptr);
+    REQUIRE(star->GetStrandCount() == 2);
+    CHECK(star->GetStrand(0)->GetNodeLayer(0)->GetNodeName() == "s6");
+    CHECK(star->GetStrand(1)->GetNodeLayer(0)->GetNodeName() == "s1");
+}
+
 TEST_CASE("Unused submodels can be hidden once the model has effects", "[seq2][rows]") {
     RowFixture f;
     f.mat->ShowSubModels(true);
@@ -337,6 +389,67 @@ TEST_CASE("Selecting effects by visible rows and timing marks", "[seq2][rows]") 
     f.se.SetSelectedTimingRow(-1);
     CHECK(f.se.GetNumberOfActiveTimingEffects() == 0);
     CHECK(f.se.SelectEffectsInRowAndColumnRange(2, -1, 0, 1) == 0);
+}
+
+TEST_CASE("Clearing the selection reaches rows that are not displayed", "[seq2][rows]") {
+    RowFixture f;
+    auto* strand = f.mat->GetStrand(0);
+    REQUIRE(strand->GetNodeLayerCount() > 0);
+    auto* sub = f.mat->GetSubModel("Sub");
+    if (sub->GetEffectLayerCount() == 0) sub->AddEffectLayer();
+    if (strand->GetEffectLayerCount() == 0) strand->AddEffectLayer();
+    std::vector<Effect*> effects = {
+        Add(f.mat->GetEffectLayer(0), "On", 0, 100),
+        Add(sub->GetEffectLayer(0), "On", 0, 100),
+        Add(strand->GetEffectLayer(0), "On", 0, 100),
+        Add(strand->GetNodeLayer(1), "On", 0, 100),
+        Add(f.line->GetEffectLayer(0), "On", 0, 100),
+        Add(f.t2->GetEffectLayer(1), "x", 0, 100),
+    };
+    f.line->SetVisible(false);
+    f.se.PopulateRowInformation();
+    for (auto* e : effects) e->SetSelected(EFFECT_SELECTED);
+    f.se.UnSelectAllEffects();
+    for (size_t i = 0; i < effects.size(); ++i) {
+        INFO("effect " << i);
+        CHECK(effects[i]->GetSelected() == EFFECT_NOT_SELECTED);
+    }
+}
+
+TEST_CASE("ForEachEffectLayer visits every layer once with its owner", "[seq2][rows]") {
+    RowFixture f;
+    auto* strand = f.mat->GetStrand(1);
+    size_t expected = f.mat->GetEffectLayerCount();
+    for (int i = 0; i < f.mat->GetSubModelAndStrandCount(); ++i) {
+        expected += f.mat->GetSubModel(i)->GetEffectLayerCount();
+    }
+    for (int i = 0; i < f.mat->GetStrandCount(); ++i) {
+        expected += f.mat->GetStrand(i)->GetNodeLayerCount();
+    }
+    std::vector<EffectLayer*> seen;
+    bool node = false;
+    f.mat->ForEachEffectLayer([&](Element* owner, EffectLayer* layer) {
+        CHECK(layer->GetParentElement() == owner);
+        CHECK(std::find(seen.begin(), seen.end(), layer) == seen.end());
+        seen.push_back(layer);
+        if (layer == strand->GetNodeLayer(0)) node = owner == strand;
+    });
+    CHECK(seen.size() == expected);
+    CHECK(node);
+}
+
+TEST_CASE("GetElementsByFullName finds a submodel and a strand that share a name", "[seq2][rows]") {
+    RowFixture f;
+    auto* sub = f.mat->GetSubModel("Sub");
+    sub->SetName(f.mat->GetStrand(0)->GetStrandName());
+    const std::string name = f.mat->GetStrand(0)->GetFullName();
+    REQUIRE(sub->GetFullName() == name);
+    auto found = f.se.GetElementsByFullName(name);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0] == sub);
+    CHECK(found[1] == f.mat->GetStrand(0));
+    CHECK(f.se.GetElementsByFullName("Line") == std::vector<Element*>{ f.line });
+    CHECK(f.se.GetElementsByFullName("nope").empty());
 }
 
 TEST_CASE("Renaming a timing track updates effects on every layer kind", "[seq2][rows]") {

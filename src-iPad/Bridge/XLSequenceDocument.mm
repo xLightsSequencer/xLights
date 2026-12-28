@@ -2562,6 +2562,21 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     return _context->LoadCanvasFrames([fseqPath UTF8String]) ? YES : NO;
 }
 
+- (void)reloadLostCanvasFrames {
+    if (!_context) return;
+    _context->ReloadLostCanvasFrames();
+}
+
+- (BOOL)keepsCanvasFseqAtPath:(NSString*)path {
+    if (!_context || path.length == 0) return NO;
+    return _context->KeepsCanvasFseq([path UTF8String]) ? YES : NO;
+}
+
+- (NSString*)canvasFramesPath {
+    if (!_context) return @"";
+    return [NSString stringWithUTF8String:_context->CanvasFramesFile().c_str()] ?: @"";
+}
+
 - (BOOL)removeWordsAndPhonemesAtRow:(int)rowIndex {
     auto& se = _context->GetSequenceElements();
     auto* row = se.GetRowInformation(rowIndex);
@@ -10869,6 +10884,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     std::string k = key.UTF8String;
     const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
     const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
+    const uint32_t oldChannels = m->GetChanCount();
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -11441,7 +11457,17 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     } else if (k == "PolyLineStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* pl = dynamic_cast<PolyLineModel*>(m);
-        if (pl && pl->GetNumStrings() != v) { pl->SetNumStrings(v); changed = YES; }
+        if (pl && pl->GetNumStrings() != v) {
+            pl->SetNumStrings(v);
+            pl->SetHasIndivStartNodes(v > 1);
+            if (v > 1) {
+                pl->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    pl->SetIndivStartNode(x, pl->ComputeStringStartNode(x));
+                }
+            }
+            changed = YES;
+        }
     } else if (k == "PolyLineStart") {
         int v = asInt(&ok); if (!ok) return NO;
         m->SetDirection(v == 0 ? "L" : "R");
@@ -12697,7 +12723,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         m->IncrementChangeCount();
         m->Reinitialize();
         // Reinitialize can raise the count too, to fit the servos.
-        if (dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) {
+        if ((dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) || m->GetChanCount() != oldChannels) {
             [self reworkAndRecalcStartChannels];
         }
         _context->MarkLayoutModelDirty(modelName.UTF8String);
@@ -22313,32 +22339,15 @@ static std::string FPPFailureMessage(const FPP* f) {
         for (auto& v : frames) v.resize(channels);
 
         uint32_t frame = 0;
+        bool damaged = false;
         while (frame < numFrames && !cancelledFlag) {
             // Read the next batch of frames from the source.
             int lastBuffered = 0;
             uint32_t startFrame = frame;
             while (lastBuffered < FRAMES_TO_BUFFER && frame < numFrames) {
                 FSEQFile::FrameData* fd = seq->getFrame(frame);
-                if (!fd) {
-                    // Skip the frame; subsequent reads keep going.
-                    lastBuffered++;
-                    frame++;
-                    continue;
-                }
-                if (!fd->readFrame(frames[lastBuffered].data(), channels)) {
-                    delete fd;
-                    cancelledFlag = false;
-                    // Mark every prepared target as failed — a corrupt
-                    // source fseq is a batch-level fault.
-                    for (TargetCtx& c : ctxs) {
-                        if (c.prepared && !c.failed) {
-                            c.failed = true;
-                            c.message = "FSEQ corrupt at frame " +
-                                std::to_string(startFrame + lastBuffered);
-                        }
-                    }
-                    frame = numFrames;  // break outer loop
-                    break;
+                if (!fd || !fd->readFrame(frames[lastBuffered].data(), channels)) {
+                    damaged = true;
                 }
                 delete fd;
                 lastBuffered++;
@@ -22378,6 +22387,15 @@ static std::string FPPFailureMessage(const FPP* f) {
             // network transfer can drain while the CPU works on the
             // next batch's transcode.
             pumpCurls();
+        }
+        if (!cancelledFlag && (damaged || seq->readFailed())) {
+            // A damaged source is a fault of every target that is sent it.
+            for (TargetCtx& c : ctxs) {
+                if (c.prepared && !c.failed && c.fpp->WillUploadSequence()) {
+                    c.failed = true;
+                    c.message = FPP::DAMAGED_SEQUENCE;
+                }
+            }
         }
     }
 
