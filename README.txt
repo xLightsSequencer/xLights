@@ -337,6 +337,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and selected effects on rows out of view are no longer deleted by dragging the others
     -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
                                  adds it twice
+    -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
+                                 model, are much faster in sequences with many models
+    -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
+                                 the next row change
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
