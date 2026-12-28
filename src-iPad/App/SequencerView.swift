@@ -343,7 +343,9 @@ struct SequencerView: View {
         }
         // F-4: expose the live timeline to menu-bar commands (zoom).
         // `SequencerScene`-level Commands use `@FocusedValue(\.timeline)`.
-        .focusedValue(\.timeline, timeline)
+        // For the whole scene: the grid never takes SwiftUI focus, so a
+        // plain focusedValue leaves the zoom commands disabled.
+        .focusedSceneValue(\.timeline, timeline)
     }
 
     // MARK: - Export Effects (EFX-1)

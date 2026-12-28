@@ -17,7 +17,7 @@ import SwiftUI
 //
 // Zoom commands depend on the timeline state which is view-owned,
 // so they read it via `@FocusedValue(\.timeline)` exposed by
-// `SequencerView.focusedValue(\.timeline, timeline)`.
+// `SequencerView.focusedSceneValue(\.timeline, timeline)`.
 
 struct XLSequencerCommands: Commands {
     let viewModel: SequencerViewModel

@@ -38,7 +38,7 @@ final class TimelineState {
 // SequencerView's local timeline state. The menu-bar zoom items
 // (View → Zoom In / Zoom Out) read the current instance via
 // `@FocusedValue(\.timeline)`; SequencerView exposes it with
-// `.focusedValue(\.timeline, timeline)`.
+// `.focusedSceneValue(\.timeline, timeline)`.
 struct TimelineFocusedValueKey: FocusedValueKey {
     typealias Value = TimelineState
 }
