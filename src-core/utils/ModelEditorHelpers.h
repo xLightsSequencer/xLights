@@ -112,7 +112,7 @@ namespace ModelEditors {
             }
         };
         match([&](const SubModelEntry& e) { return e.identity.NameIn(model); });
-        // Of two imported under one name, the one renamed since came first.
+        // Of two imported under one name, the one renamed since came first. The one that still has the name is matched below.
         match([&](const SubModelEntry& e) {
             const auto& [openedAs, addedAs, savedAs] = e.identity;
             return savedAs.count(model) == 0 && addedAs != e.name ? addedAs : std::string();

@@ -415,7 +415,7 @@ std::vector<std::string> LayoutChanges::Warnings() const {
     std::vector<std::string> out;
     if (!removedWithEffects.empty()) {
         out.push_back("The effects of " + NameList(removedWithEffects) +
-                      " were removed from the open sequence: someone else removed it from the layout, or gave its name to another submodel."
+                      " were removed from the open sequence: someone else removed them from the layout, or gave their names to other submodels."
                       " Close the sequence without saving it to keep them in the sequence file.");
     }
     return out;
