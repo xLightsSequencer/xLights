@@ -16,6 +16,8 @@
 #include "wx/wx.h"
 #include "Color.h"
 
+#include <vector>
+
 #define HORIZONTAL_PADDING          10
 #define PIXELS_PER_MAJOR_HASH       100
 #define DEFAULT_ROW_HEADING_HEIGHT  RowHeading::rowHeadingSize
@@ -35,6 +37,8 @@ public:
     
     void SetSequenceElements(SequenceElements* elements);
     void SetSelectedRow(int row_number);
+    int GetSelectedRow() const { return mSelectedRow; }
+    void ScrollBy(int by);
     int getWidth() const;
     int getHeight() const;
     int GetMaxRows();
@@ -43,12 +47,23 @@ public:
     void SelectTiming(int timing);
     
     void SetShowGroupEffectIndicator(bool b) { groupEffectIndicator = b; }
+    // false when a visible row has gained or lost its effect mark or its red name since the last paint
+    bool AreRowMarksDrawn() const;
 
     static int rowHeadingSize;
     
 protected:
 private:
     DECLARE_EVENT_TABLE()
+
+    // What render() shows of a visible row that an edit can change without changing the rows
+    struct RowMarks {
+        bool hasEffects = false;
+        bool renderDisabled = false;
+        bool operator==(const RowMarks&) const = default;
+    };
+    std::vector<RowMarks> GetRowMarks() const;
+
     void render(wxPaintEvent& event);
     void mouseLeftDown(wxMouseEvent& event);
     void mouseLeftUp(wxMouseEvent& event);
@@ -75,6 +90,8 @@ private:
     void LoadWidth();
     void DrawRowIcon(wxDC& dc, const wxBitmapBundle& icon, int startY);
     wxString GetRowLabel(const Row_Information_Struct* rowInfo) const;
+    wxString GetRowName(const Row_Information_Struct* rowInfo) const;
+    wxString GetTopRowLabel(wxDC& dc, const Row_Information_Struct* rowInfo, int width) const;
     int SpaceRightOfLabel(wxDC& dc, const Row_Information_Struct* rowInfo, const Model* m) const;
     void RefreshSelectedEffectPanelIfOnElement(Element* element) const;
     
@@ -84,7 +101,7 @@ private:
     wxBitmapBundle fppEffect_icon;
     wxBitmapBundle model_group_icon;
     
-    int mSelectedRow = -1;
+    int mSelectedRow = -1; // a visible row, see SequenceElements::GetVisibleRow
     SequenceElements* mSequenceElements = nullptr;
     bool mCanPaste = false;
     const int _minRowHeadingWidth = 158; // in DIPs, like _rowHeadingWidth
@@ -99,6 +116,7 @@ private:
     int _scrollDir = 0;
     wxTimer _scrollTimer;
     bool groupEffectIndicator = true;
+    std::vector<RowMarks> mDrawnMarks; // as of the last paint
 
     
     static const long ID_ROW_MNU_INSERT_LAYER_ABOVE;

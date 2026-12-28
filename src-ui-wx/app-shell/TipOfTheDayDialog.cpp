@@ -184,7 +184,7 @@ TipOfTheDayDialog::TipOfTheDayDialog(const std::string& url, wxWindow* parent)
         CentreOnScreen();
     }
     Layout();
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 
     LoadURL(url);
 }

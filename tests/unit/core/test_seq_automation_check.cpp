@@ -89,6 +89,27 @@ TEST_CASE("getSequenceIssues names the submodel row an effect is on", "[automati
     CHECK((*bad)["uid"] == Uid(e));
 }
 
+TEST_CASE("getSequenceIssues names no other effect for one on a node", "[automation][check]") {
+    CheckFixture f;
+    f.Seed("Grid", 0, "On", 500, 900, "");
+    auto* grid = dynamic_cast<ModelElement*>(SeqAuto::FindRow(f.host, "Grid"));
+    REQUIRE(grid != nullptr);
+    REQUIRE(grid->GetStrandCount() > 0);
+    NodeLayer* node = grid->GetStrand(0)->GetNodeLayer(1);
+    REQUIRE(node != nullptr);
+    {
+        SeqMutationGuard::Scope setup;
+        REQUIRE(node->AddEffect(0, "On", "T_TEXTCTRL_Fadein=oops", "", 500, 900, 0, false) != nullptr);
+    }
+    const json body = f.Issues({ { "models", json::array({ "Grid" }) } });
+    const json* bad = Find(body, "corruptsettings");
+    INFO(body.dump(1));
+    REQUIRE(bad != nullptr);
+    CHECK((*bad)["model"] == "Grid");
+    CHECK((*bad)["start"] == 500);
+    CHECK_FALSE(bad->contains("uid"));
+}
+
 TEST_CASE("getSequenceIssues does not take a model for one whose name starts the same", "[automation][check]") {
     CheckFixture f;
     pugi::xml_document doc;

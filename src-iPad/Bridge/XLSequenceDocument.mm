@@ -10884,6 +10884,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     std::string k = key.UTF8String;
     const auto* dmxModel = dynamic_cast<const DmxModel*>(m);
     const int oldDmxChannels = dmxModel ? dmxModel->GetDmxChannelCount() : 0;
+    const uint32_t oldChannels = m->GetChanCount();
 
     // Matrix family (Matrix / Tree / Sphere) all share these keys
     // because Tree + Sphere extend Matrix. Specialised setters fall
@@ -11456,7 +11457,17 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     } else if (k == "PolyLineStrings") {
         int v = asInt(&ok); if (!ok) return NO;
         auto* pl = dynamic_cast<PolyLineModel*>(m);
-        if (pl && pl->GetNumStrings() != v) { pl->SetNumStrings(v); changed = YES; }
+        if (pl && pl->GetNumStrings() != v) {
+            pl->SetNumStrings(v);
+            pl->SetHasIndivStartNodes(v > 1);
+            if (v > 1) {
+                pl->SetIndivStartNodesCount(v);
+                for (int x = 0; x < v; ++x) {
+                    pl->SetIndivStartNode(x, pl->ComputeStringStartNode(x));
+                }
+            }
+            changed = YES;
+        }
     } else if (k == "PolyLineStart") {
         int v = asInt(&ok); if (!ok) return NO;
         m->SetDirection(v == 0 ? "L" : "R");
@@ -12712,7 +12723,7 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
         m->IncrementChangeCount();
         m->Reinitialize();
         // Reinitialize can raise the count too, to fit the servos.
-        if (dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) {
+        if ((dmxModel && dmxModel->GetDmxChannelCount() != oldDmxChannels) || m->GetChanCount() != oldChannels) {
             [self reworkAndRecalcStartChannels];
         }
         _context->MarkLayoutModelDirty(modelName.UTF8String);

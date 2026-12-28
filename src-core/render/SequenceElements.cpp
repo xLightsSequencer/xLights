@@ -903,14 +903,11 @@ Row_Information_Struct* SequenceElements::GetRowInformation(size_t index)
 
 Row_Information_Struct* SequenceElements::GetRowInformationFromRow(int row_number)
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        if (row_number == mRowInformation[i].Index)
-        {
-            return &mRowInformation[i];
-        }
+    // Index is always the position in mRowInformation
+    if (row_number < 0) {
+        return nullptr;
     }
-    return nullptr;
+    return GetRowInformation(static_cast<size_t>(row_number));
 }
 
 std::string SequenceElements::UniqueElementName(const std::string& basename) const
@@ -1059,9 +1056,14 @@ int SequenceElements::LoadEffects(EffectLayer* effectLayer,
             }
         } else if (effectNodeName == STR_NODE && strcmp(effectLayerNode.name(), STR_STRAND.c_str()) == 0) {
             StrandElement* se = (StrandElement*)effectLayer->GetParentElement();
-            EffectLayer* neffectLayer = se->GetNodeLayer(effect.attribute("index").as_int(0), true);
+            const int nodeIndex = effect.attribute("index").as_int(0);
+            EffectLayer* neffectLayer = se->GetNodeLayer(nodeIndex, true);
             std::string nodeName = effect.attribute("name").as_string("");
             if (!nodeName.empty()) {
+                Model* model = mCorrectNodeNames && renderContext != nullptr ? renderContext->GetModel(se->GetModelName()) : nullptr;
+                if (model != nullptr && nodeIndex >= 0 && nodeName == model->GetNodeName(nodeIndex)) {
+                    nodeName = model->GetStrandNodeName(se->GetStrand(), nodeIndex);
+                }
                 ((NodeLayer*)neffectLayer)->SetNodeName(nodeName);
             }
             LoadEffects(neffectLayer, type, effect, effectStrings, colorPalettes);
@@ -1088,6 +1090,8 @@ bool SequenceElements::LoadSequencerFile(SequenceFile& xml_file, pugi::xml_docum
     Clear();
     TraceLog::AddTraceMessage("   Cleared");
     supportsModelBlending = xml_file.supportsModelBlending();
+    // Up to 2026.24 a node was saved with the name of node `index` of the whole model
+    mCorrectNodeNames = !IsVersionOlder(xml_file.GetVersion(), "2026.24");
 
     for (auto e : root.children()) {
         std::string ename = e.name();
@@ -1592,6 +1596,14 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
                     ModelElement* melem = dynamic_cast<ModelElement*>(elements[x]);
                     if (subModel != "") {
                         SubModelElement* selem = melem->GetSubModel(subModel);
+                        if (selem == nullptr) {
+                            // The submodel may be new in the layout, and the rows of its model come later
+                            Model* mcls = elem->GetSequenceElements()->GetRenderContext()->GetModel(modelName);
+                            if (mcls != nullptr) {
+                                melem->Init(*mcls);
+                                selem = melem->GetSubModel(subModel);
+                            }
+                        }
                         addSubModelElement(selem, mRowInformation, rowIndex, elements, nestDepth);
                     }
                     else {
@@ -1789,6 +1801,60 @@ int SequenceElements::SetFirstVisibleModelRow(int row)
     PopulateVisibleRowInformation();
 
     return mFirstVisibleModelRow - old;
+}
+
+int SequenceElements::GetVisibleRow(int row) const
+{
+    if (row < mTimingRowCount) return row;
+    const int modelRow = row - mTimingRowCount;
+    return modelRow < mFirstVisibleModelRow ? -2 - modelRow : row - mFirstVisibleModelRow;
+}
+
+int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
+{
+    if (visibleRow < -1) return GetVisibleRow(mTimingRowCount - 2 - visibleRow);
+    if (visibleRow < mTimingRowCount) return visibleRow;
+    return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
+}
+
+int SequenceElements::GetRowFromVisibleRow(int visibleRow) const
+{
+    if (visibleRow < -1) return mTimingRowCount - 2 - visibleRow;
+    return visibleRow < mTimingRowCount ? visibleRow : visibleRow + mFirstVisibleModelRow;
+}
+
+std::vector<SequenceElements::RowId> SequenceElements::GetRowIds(int firstRow, int lastRow) const
+{
+    std::vector<RowId> ids;
+    if (firstRow < 0 || lastRow >= static_cast<int>(mRowInformation.size())) return ids;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        const EffectLayer* layer = GetEffectLayer(&mRowInformation[row]);
+        RowId id{ layer == nullptr ? 0 : layer->GetUid(), {} };
+        int depth = mRowInformation[row].nestDepth;
+        for (int parent = row - 1; parent >= 0 && depth > 0; --parent) {
+            if (mRowInformation[parent].nestDepth >= depth) continue;
+            depth = mRowInformation[parent].nestDepth;
+            id.parents.push_back(mRowInformation[parent].element->GetUid());
+        }
+        ids.push_back(std::move(id));
+    }
+    return ids;
+}
+
+int SequenceElements::FindRows(const std::vector<RowId>& ids) const
+{
+    int found = -1;
+    for (size_t row = 0; !ids.empty() && row + ids.size() <= mRowInformation.size(); ++row) {
+        const bool same = std::equal(ids.begin(), ids.end(), mRowInformation.begin() + row, [this](const RowId& id, const Row_Information_Struct& ri) {
+            const EffectLayer* layer = GetEffectLayer(&ri);
+            return layer != nullptr && layer->GetUid() == id.layer;
+        });
+        if (!same) continue;
+        // A model has another row in each expanded group it is in
+        if (GetRowIds(row, row).front().parents == ids.front().parents) return static_cast<int>(row);
+        if (found < 0) found = static_cast<int>(row);
+    }
+    return found;
 }
 
 int SequenceElements::GetNumberOfTimingRows() const

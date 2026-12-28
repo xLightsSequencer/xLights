@@ -10,6 +10,10 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <chrono>
+#include <cstdint>
+#include <string>
+
 #include "../outputs/SocketAbstraction.h"
 
 // A very simplified web socket class that can only send text web socket messages
@@ -18,7 +22,10 @@ class WebSocketClient
 {
     sockets::TCPSocket _socket;
     bool _connected;
+    int _messageTimeoutMs = 10000;
 
+    bool ReadExactly(uint8_t* data, size_t length, std::chrono::steady_clock::time_point deadline);
+    std::string DropConnection(const char* reason);
     std::string ReadSocket();
     void ClearIncomingData();
 

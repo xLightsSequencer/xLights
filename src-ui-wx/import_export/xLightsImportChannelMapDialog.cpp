@@ -950,7 +950,7 @@ xLightsImportChannelMapDialog::xLightsImportChannelMapDialog(xLightsFrame* paren
     Button_AIMap->Enable(ai != nullptr);
     Button_AIMap->Show(ai != nullptr);
 
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 void xLightsImportChannelMapDialog::RightClickTimingTracks(wxContextMenuEvent& event)
@@ -2359,10 +2359,7 @@ void xLightsImportChannelMapDialog::AddModel(Model *m, int &ms) {
         }
         lastmodel->Append(laststrand);
         for (int n = 0; n < m->GetStrandLength(s); ++n) {
-            wxString nn = m->GetNodeName(n);
-            if (nn == "") {
-                nn = wxString::Format("Node %d", n + 1);
-            }
+            wxString nn = m->GetStrandNodeName(s, n, true);
             effectCount = 0;
             xLightsImportModelNode* lastnode;
             if (channelColors.find(nn.ToStdString()) != channelColors.end()) {

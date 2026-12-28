@@ -300,7 +300,7 @@ void WarpEffect::Render(Effect *eff, const SettingsMap &SettingsMap, RenderBuffe
         float intervalProgress, intervalIndex;
         intervalProgress = std::modf( scaledProgress, &intervalIndex );
         LinearInterpolater interpolater;
-        params.progress = interpolate( intervalProgress, 0.0,0.20, 1.0,0.45, interpolater );
+        params.progress = interpolate( intervalProgress, 0.0f,0.20f, 1.0f,0.45f, interpolater );
     } else if (warpType == WarpEffect::WarpType::CIRCULAR_SWIRL) {
         params.speed = interpolate( params.speed, 0.0, 1.0, 40.0, 9.0, LinearInterpolater() );
     }

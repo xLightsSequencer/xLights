@@ -331,6 +331,23 @@ TEST_CASE("ExportEffects reports submodel and strand elements", "[impexp2][expor
     CHECK(byEffect["Fire"].find("M/Strand 2/") == 0);
 }
 
+TEST_CASE("ExportEffects names a node on a later strand after itself", "[impexp2][export]") {
+    ShowSpec s = Spec({}, "<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"2\" StringType=\"RGB Nodes\" NodeNames=\"a,b,c,d,,f\"/>", { "M" });
+    EffShow e(s);
+    auto* me = dynamic_cast<ModelElement*>(e.show->ctx->GetSequenceElements().GetElement("M"));
+    REQUIRE(me != nullptr);
+    auto* strand = me->GetStrand(1, true);
+    REQUIRE(strand != nullptr);
+    strand->GetNodeLayer(0, true)->AddEffect(0, "Fire", "", Pal("#FF0000"), 0, 500, false, false);
+    strand->GetNodeLayer(1, true)->AddEffect(0, "Bars", "", Pal("#FF0000"), 0, 500, false, false);
+    REQUIRE(e.Export());
+    std::map<std::string, std::string> byEffect;
+    auto rows = ParseCsv(e.Text());
+    for (size_t i = 1; i < rows.size() && rows[i].size() == 8; ++i) byEffect[rows[i][0]] = rows[i][5];
+    CHECK(byEffect["Fire"] == "M/Strand 2/d");
+    CHECK(byEffect["Bars"] == "M/Strand 2/Node 2");
+}
+
 TEST_CASE("ExportEffects lists referenced files once and sorted", "[impexp2][export]") {
     ShowSpec s = Spec({ Eff("A", 0, "Pictures", 0, 1000, Pal("#FF0000"), "E_TEXTCTRL_Pictures_Filename=zeta.png"),
                         Eff("A", 0, "Pictures", 1000, 2000, Pal("#FF0000"), "E_TEXTCTRL_Pictures_Filename=alpha.png"),

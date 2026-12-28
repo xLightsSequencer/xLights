@@ -168,7 +168,7 @@ void ModelDefinitionsDialog::OnInit(wxInitDialogEvent& event)
         SetSize(sz);
     }
     ModelEditorLayout::LimitToScreen(this);
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
     Layout();
     // Room for the row buttons of the SubModels page and the tools of the States page.
     auto* splitter = static_cast<wxSplitterWindow*>(_notebook->GetParent());
