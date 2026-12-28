@@ -22,8 +22,10 @@ class VideoReader
 public:
     static bool IsVideoFile(const std::string &filename);
     static long GetVideoLength(const std::string& filename);
+	// infoOnly: only the length and size will be asked for, so opening the file
+	// need not decode its first frame.
 	VideoReader(const std::string& filename, int width, int height, bool keepaspectratio, bool usenativeresolution = false,
-                bool wantAlpha = false, bool bgr = false, bool wantsHardwareDecoderType = false);
+                bool wantAlpha = false, bool bgr = false, bool wantsHardwareDecoderType = false, bool infoOnly = false);
 	~VideoReader();
 	int GetLengthMS() const;
 	void Seek(int timestampMS, bool readFrame = true);

@@ -11,7 +11,6 @@
 #include "support/NonFinite.h"
 
 #include "outputs/ControllerEthernet.h"
-#include "outputs/DDPOutput.h"
 #include "outputs/OutputManager.h"
 
 namespace {
@@ -364,7 +363,7 @@ TEST_CASE("Experience2 SetInputUniverses lists universes of different sizes indi
     REQUIRE(c);
     Experience e = MakeDisconnectedExperience();
     nlohmann::json data;
-    e.SetInputUniverses(data, c.get());
+    (void)e.SetInputUniverses(data, c.get());
     CHECK(data["system"]["operating_mode"] == "artnet");
     REQUIRE(data["inputs"].size() == 2);
     CHECK(data["inputs"][0]["number_of_universes"] == 1);
@@ -381,28 +380,28 @@ TEST_CASE("Experience2 SetInputUniverses keeps standalone and remote modes", "[v
         Experience e = MakeDisconnectedExperience();
         e._opMode = mode;
         nlohmann::json data;
-        e.SetInputUniverses(data, c.get());
+        (void)e.SetInputUniverses(data, c.get());
         CHECK(data["system"]["operating_mode"] == mode);
     }
 }
 
 TEST_CASE("Experience2 SetInputUniverses for DDP sets the start channel", "[vendors2][experience2]") {
+    const bool keepChannelNumbers = GENERATE(false, true);
+    CAPTURE(keepChannelNumbers);
     OutputManager om;
-    auto c = LoadController(om, R"(<Controller Id="1" Name="G" Type="Ethernet" Protocol="DDP" IP="10.1.2.3" ActiveState="Active">
-        <network NetworkType="DDP" ComPort="10.1.2.3" BaudRate="1" MaxChannels="1500"/></Controller>)");
+    auto c = LoadController(om, std::string(R"(<Controller Id="1" Name="G" Type="Ethernet" Protocol="DDP" IP="10.1.2.3" ActiveState="Active">
+        <network NetworkType="DDP" ComPort="10.1.2.3" BaudRate="1" MaxChannels="1500" KeepChannelNumbers=")") + (keepChannelNumbers ? "1" : "0") + R"("/></Controller>)");
     REQUIRE(c);
+    int32_t nextChannel = 101;
+    int nullNumber = 0;
+    c->SetTransientData(nextChannel, nullNumber);
     Experience e = MakeDisconnectedExperience();
     nlohmann::json data;
-    e.SetInputUniverses(data, c.get());
+    const int32_t startChannel = e.SetInputUniverses(data, c.get());
     CHECK(data["system"]["operating_mode"] == "ddp");
     CHECK_FALSE(data.contains("inputs"));
-    auto* ddp = dynamic_cast<DDPOutput*>(c->GetFirstOutput());
-    REQUIRE(ddp != nullptr);
-    if (ddp->IsKeepChannelNumbers()) {
-        CHECK(data["system"]["start_channel"] == (int)ddp->GetStartChannel());
-    } else {
-        CHECK(data["system"]["start_channel"] == 1);
-    }
+    CHECK(data["system"]["start_channel"] == (keepChannelNumbers ? 101 : 1));
+    CHECK(startChannel == (keepChannelNumbers ? 1 : 101));
 }
 
 TEST_CASE("Experience2 SetInputUniverses rejects non ethernet controllers", "[vendors2][experience2]") {

@@ -32,7 +32,10 @@
 #pragma GCC optimize("no-fast-math", "fp-contract=off")
 #else
 #pragma float_control(precise, on)
+#if defined(__clang__)
+// MSVC does not know this pragma.
 #pragma STDC FP_CONTRACT OFF
+#endif
 #endif
 
 #define wrdebug(...)

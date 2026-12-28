@@ -219,6 +219,7 @@ MultiControllerUploadDialog::MultiControllerUploadDialog(wxWindow* parent, wxWin
         SetSize(initial);
         CentreOnParent();
     }
+    EnsureWindowIsOnScreen(this);
     Layout();
     ValidateWindow();
     ListCtrl_Controllers->SetFocus();

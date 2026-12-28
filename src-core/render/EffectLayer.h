@@ -232,6 +232,9 @@ public:
         return *nodeName;
     }
     void SetNodeName(const std::string& n) {
+        if (n == GetNodeName()) {
+            return;
+        }
         if (nodeName != nullptr) {
             delete nodeName;
             nodeName = nullptr;

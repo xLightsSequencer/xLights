@@ -519,10 +519,8 @@ public:
     void SetSuperStringColours(int count);
     void SetSuperStringColour(int index, xlColor c);
     void AddSuperStringColour(xlColor c);
-    void Reinitialize() {
-        InitModel();
-        _rebuildInputs = 0; // the nodes are no longer the ones RecalcChannels made
-    }
+    // Rebuilds the nodes and submodels after an edit, for a caller that doesn't wait for a start channel pass.
+    void Reinitialize();
     void SetShadowModelFor(const std::string& shadowFor, bool applyLink = true);
     [[nodiscard]] bool IsShadowModel() const;
     [[nodiscard]] std::string GetShadowModelFor() const;
@@ -852,6 +850,17 @@ public:
         return "";
     }
 
+    // Past the end of a strand MapToNodeIndex runs on into the next one
+    [[nodiscard]] std::string GetStrandNodeName(int strand, int node, bool def = false) const
+    {
+        const bool exists = strand < GetNumStrands() && node < GetStrandLength(strand);
+        std::string name = exists ? GetNodeName(MapToNodeIndex(strand, node)) : "";
+        if (name.empty() && def) {
+            return std::string("Node ") + std::to_string(node + 1);
+        }
+        return name;
+    }
+
     static std::string StartChanAttrName(int idx)
     {
         return std::string("String") + std::to_string(idx + 1); // a space between "String" and "%i" breaks the start channels listed in Indiv Start Chans
@@ -1097,8 +1106,10 @@ private:
     void UpdateStringStartChannels();
     void RebuildNodes();
     // A hash of everything the nodes and submodels are built from. 0 means unknown, so rebuild.
-    [[nodiscard]] uint64_t HashRebuildInputs() const;
-    // HashRebuildInputs when RecalcChannels last rebuilt the nodes.
+    // settings gets HashRebuildSettings, the part that the start channel calculation doesn't change.
+    [[nodiscard]] uint64_t HashRebuildInputs(uint64_t& settings) const;
+    [[nodiscard]] uint64_t HashRebuildSettings() const;
+    // HashRebuildInputs when RecalcChannels last rebuilt the nodes. 0 if InitModel then changed a setting.
     uint64_t _rebuildInputs = 0;
 
 protected:

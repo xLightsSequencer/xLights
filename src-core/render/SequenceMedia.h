@@ -611,6 +611,32 @@ public:
     // === Query helpers ===
     std::vector<std::string> GetVideoFilePaths() const;
 
+    // What the reader a render uses says about a video file: length in
+    // milliseconds (0 when the file can't be read) and native size.
+    struct VideoReaderInfo {
+        int lengthMS = 0;
+        int width = 0;
+        int height = 0;
+    };
+    VideoReaderInfo GetVideoReaderInfo(const std::string& resolvedPath);
+
+    // Opening that reader is slow. While one of these lives, each file is
+    // opened once, also one that can't be read. Keep it no longer than one pass
+    // over the effects: the answer changes with the decoder chosen in
+    // Preferences, and when a file is unlocked or downloaded, neither of which
+    // shows in the file's time or size.
+    class KeepVideoReaderInfo {
+    public:
+        explicit KeepVideoReaderInfo(SequenceMedia& media);
+        ~KeepVideoReaderInfo();
+        KeepVideoReaderInfo(const KeepVideoReaderInfo&) = delete;
+        KeepVideoReaderInfo& operator=(const KeepVideoReaderInfo&) = delete;
+
+    private:
+        SequenceMedia& _media;
+        bool _outermost = false;
+    };
+
     // === Lifecycle ===
     void Clear();
     void MarkAllUnused();
@@ -658,6 +684,9 @@ private:
 
     // Paths IsImageMissing() has already resolved and found nothing for.
     std::set<std::string> _missingImages;
+
+    // By resolved path. Set only while a KeepVideoReaderInfo lives.
+    std::optional<std::map<std::string, VideoReaderInfo>> _videoReaderInfo;
 
     mutable std::recursive_mutex _cacheMutex;
     std::mutex _imageLoadMutex;
