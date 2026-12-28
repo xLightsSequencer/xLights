@@ -874,6 +874,13 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\media\FFmpegAudioDecoder.cpp" />
     <ClCompile Include="..\src-core\media\SDLAudioOutput.cpp" />
     <ClCompile Include="..\src-core\import_export\AutoMapper.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImport.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportAim.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportColor.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportLight.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportMap.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportRows.cpp" />
+    <ClCompile Include="..\src-core\import_export\MovingHeadImportScan.cpp" />
     <ClCompile Include="..\src-core\import_export\XsqImport.cpp" />
     <ClCompile Include="..\src-core\import_export\EffectMapper.cpp" />
     <ClCompile Include="..\src-core\import_export\MapHintsIO.cpp" />
@@ -1675,6 +1682,12 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\media\xLightsVamp.h" />
     <ClInclude Include="..\src-core\effects\BufferStyles.h" />
     <ClInclude Include="..\src-core\import_export\AutoMapper.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImport.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImportAim.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImportColor.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImportLight.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImportRows.h" />
+    <ClInclude Include="..\src-core\import_export\MovingHeadImportScan.h" />
     <ClInclude Include="..\src-core\import_export\XsqImport.h" />
     <ClInclude Include="..\src-core\import_export\BasicImportMappingNode.h" />
     <ClInclude Include="..\src-core\import_export\EffectMapper.h" />

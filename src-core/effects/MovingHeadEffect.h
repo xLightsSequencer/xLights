@@ -88,6 +88,8 @@ public:
     // its raw "TEXTCTRL_MHx_Settings" command string. Returns false if the settings string
     // defines no position at all (mirrors RenderMovingHead's has_position).
     static bool GetHeadStartPosition(const std::string& mh_settings, int loc, long effStartMS, long effEndMS, float& pan, float& tilt);
+    // The same at eff_pos (0..1, with Cycles already applied) of the effect.
+    static bool GetHeadPosition(const std::string& mh_settings, int loc, long effStartMS, long effEndMS, double eff_pos, float& pan, float& tilt);
 
     virtual double GetSettingVCMin(const std::string& name) const override
     {
