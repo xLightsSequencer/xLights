@@ -41,6 +41,7 @@
 #include "xLightsMain.h"
 
 #include <fstream>
+#include <memory>
 #include <spdlog/spdlog.h>
 
 namespace {
@@ -919,18 +920,20 @@ void JsonEffectPanel::AddChoice(wxSizer* sizer, wxChoice* choice, int border, bo
     }
 
     // A tooltip has the entry in full when it is cut off, unless there is another tooltip.
-    choice->Bind(wxEVT_ENTER_WINDOW, [choice, shown = wxString()](wxMouseEvent& event) mutable {
+    auto updateToolTip = [choice, shown = std::make_shared<wxString>()](wxEvent& event) {
         event.Skip();
-        if (choice->GetToolTipText() != shown) return;
+        if (choice->GetToolTipText() != *shown) return;
         const wxString entry = choice->GetStringSelection();
         const wxSize size = choice->GetSize(); // the arrow is about as wide as it is high
-        shown = choice->GetTextExtent(entry).x > size.x - size.y ? entry : wxString();
-        if (shown.empty()) {
+        *shown = choice->GetTextExtent(entry).x > size.x - size.y ? entry : wxString();
+        if (shown->empty()) {
             choice->UnsetToolTip();
         } else {
-            choice->SetToolTip(shown);
+            choice->SetToolTip(*shown);
         }
-    });
+    };
+    choice->Bind(wxEVT_ENTER_WINDOW, updateToolTip);
+    choice->Bind(wxEVT_CHOICE, updateToolTip); // arrow keys and the wheel change it under the pointer
 }
 
 void JsonEffectPanel::RemovePropertiesWithPrefix(const std::string& prefix) {
