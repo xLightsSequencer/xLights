@@ -412,6 +412,11 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
         _videoCodecContext->color_primaries = AVCOL_PRI_BT709;
         _videoCodecContext->color_trc       = AVCOL_TRC_BT709;
         _videoCodecContext->colorspace      = AVCOL_SPC_BT709;
+        if (_outParams.colorRange == VideoWriterParams::ColorRange::Full && _videoCodecContext->color_range != AVCOL_RANGE_JPEG) {
+            spdlog::warn("VideoWriter - full range was asked for, but the software VideoToolbox encoder only takes limited range; writing limited");
+        }
+    } else if (_outParams.colorRange == VideoWriterParams::ColorRange::Full) {
+        spdlog::warn("VideoWriter - full range is only written for H.264 and H.265; {} is written as before", codec->name);
     }
 
     if (xlCodecPrefersVideoToolbox(codec)) {
@@ -780,12 +785,16 @@ void FFmpegVideoWriter::initializeFrames()
         if (_swsContext == nullptr) {
             throw std::runtime_error("VideoWriter - Error initializing color-converter");
         }
-        // BT.709 coefficients in the range the stream is tagged with (see
-        // initializeVideo); sws's defaults are BT.601 limited, which shifts
-        // colours against a BT.709 tag. Only meaningful for YUV outputs
-        // (H.264/H.265/ProRes), not rawvideo RGB.
-        if (outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24) {
-            const int dstFull = (_videoCodecContext != nullptr && _videoCodecContext->color_range == AVCOL_RANGE_JPEG) ? 1 : 0;
+        // A stream tagged BT.709 (H.264/H.265, see initializeVideo) is converted
+        // with BT.709 in the range it is tagged with; sws's default is BT.601
+        // limited, which shifts colours against that tag. Untagged streams
+        // (ProRes, MPEG-4) keep what they always had: full-range BT.709 for GPU
+        // frames, and sws's BT.601 default for CPU frames, which is what
+        // FFmpegVideoReader assumes for untagged video 576 pixels high or less.
+        // Only meaningful for YUV outputs, not rawvideo RGB.
+        const bool tagged709 = _videoCodecContext != nullptr && _videoCodecContext->colorspace == AVCOL_SPC_BT709;
+        if (outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24 && (tagged709 || !_outParams.cpuFrames)) {
+            const int dstFull = tagged709 ? (_videoCodecContext->color_range == AVCOL_RANGE_JPEG ? 1 : 0) : 1;
             if (::sws_setColorspaceDetails(_swsContext,
                     ::sws_getCoefficients(SWS_CS_ITU709), 1,
                     ::sws_getCoefficients(SWS_CS_ITU709), dstFull,

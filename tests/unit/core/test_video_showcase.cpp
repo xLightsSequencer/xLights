@@ -2,8 +2,10 @@
 
 #include "media/VideoShowcase.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <numeric>
 #include <vector>
 
 namespace {
@@ -30,6 +32,54 @@ VideoShowcaseSettings Neutral() {
     s.vibrance = 0.0f;
     s.softHighlights = false;
     return s;
+}
+
+double ToLinear(uint8_t v) {
+    const double c = v / 255.0;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+// How far the glow of a centred square light reaches, as a fraction of the
+// frame height: the root-mean-square distance of the added light. The light
+// is the same fraction of the frame at every size.
+double GlowSpread(int height, float glowSizePct) {
+    const int w = height;
+    const int h = height;
+    auto frame = std::vector<uint8_t>((size_t)w * h * 3, 0);
+    const int side = std::max(2, h / 90);
+    const int x0 = (w - side) / 2;
+    const int y0 = (h - side) / 2;
+    auto inLight = [&](int x, int y) { return x >= x0 && x < x0 + side && y >= y0 && y < y0 + side; };
+    for (int y = y0; y < y0 + side; ++y) {
+        for (int x = x0; x < x0 + side; ++x) {
+            std::fill_n(&frame[((size_t)y * w + x) * 3], 3, (uint8_t)255);
+        }
+    }
+    VideoShowcaseSettings s = Neutral();
+    s.glowStrength = 0.5f;
+    s.glowSize = glowSizePct;
+    s.glowThreshold = 0.2f;
+    VideoShowcase showcase;
+    showcase.SetSettings(s);
+    showcase.Process(frame.data(), w, h);
+
+    const double cx = w / 2.0;
+    const double cy = h / 2.0;
+    double sum = 0;
+    double moment = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (inLight(x, y)) {
+                continue;
+            }
+            const double g = ToLinear(frame[((size_t)y * w + x) * 3]);
+            const double dx = x + 0.5 - cx;
+            const double dy = y + 0.5 - cy;
+            sum += g;
+            moment += g * (dx * dx + dy * dy);
+        }
+    }
+    return sum > 0 ? std::sqrt(moment / sum) / h : 0.0;
 }
 }
 
@@ -136,8 +186,52 @@ TEST_CASE("VideoShowcase soft highlights roll off but keep order", "[video][show
     }
 }
 
-TEST_CASE("VideoShowcase glow levels follow the frame height", "[video][showcase]") {
-    CHECK(VideoShowcase::GlowLevels(2.0f, 2160) == VideoShowcase::GlowLevels(2.0f, 1080) + 1);
-    CHECK(VideoShowcase::GlowLevels(0.1f, 100) >= 1);
-    CHECK(VideoShowcase::GlowLevels(100.0f, 100000) <= 10);
+TEST_CASE("VideoShowcase glow weights cover the same octaves at every size", "[video][showcase]") {
+    for (int height : { 64, 360, 720, 1080, 2160, 4320 }) {
+        for (float size : { 0.2f, 1.0f, 1.5f, 1.8f, 2.5f, 6.0f }) {
+            CAPTURE(height, size);
+            const auto w = VideoShowcase::GlowWeights(size, height);
+            REQUIRE(!w.empty());
+            CHECK(w.size() <= 10);
+            CHECK(std::abs(std::accumulate(w.begin(), w.end(), 0.0f) - VideoShowcase::GLOW_OCTAVES) < 1e-4f);
+            for (float v : w) {
+                CHECK(v >= 0.0f);
+            }
+        }
+    }
+    // Twice the height is the same glow one level further down the pyramid.
+    const auto hd = VideoShowcase::GlowWeights(1.8f, 1080);
+    const auto uhd = VideoShowcase::GlowWeights(1.8f, 2160);
+    REQUIRE(uhd.size() == hd.size() + 1);
+    for (size_t i = 1; i < hd.size(); ++i) {
+        CHECK(std::abs(uhd[i + 1] - hd[i]) < 1e-4f);
+    }
+}
+
+TEST_CASE("VideoShowcase glow size changes smoothly", "[video][showcase]") {
+    // A 1% change in size moves the glow by log2(1.01) = 0.014 octaves, so no
+    // weight may move by more than that: no jumps.
+    for (float size = 0.5f; size < 6.0f; size += 0.1f) {
+        CAPTURE(size);
+        auto a = VideoShowcase::GlowWeights(size, 1080);
+        auto b = VideoShowcase::GlowWeights(size * 1.01f, 1080);
+        a.resize(10, 0.0f);
+        b.resize(10, 0.0f);
+        for (size_t i = 0; i < a.size(); ++i) {
+            CHECK(std::abs(a[i] - b[i]) < 0.02f);
+        }
+    }
+    CHECK(GlowSpread(1080, 1.8f) > GlowSpread(1080, 1.5f) * 1.08);
+}
+
+TEST_CASE("VideoShowcase glow keeps its size relative to the frame", "[video][showcase]") {
+    for (float size : { 1.0f, 1.8f, 3.0f }) {
+        CAPTURE(size);
+        const double hd = GlowSpread(1080, size);
+        REQUIRE(hd > 0.0);
+        for (int height : { 720, 2160 }) {
+            CAPTURE(height);
+            CHECK(std::abs(GlowSpread(height, size) / hd - 1.0) < 0.10);
+        }
+    }
 }

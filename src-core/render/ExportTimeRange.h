@@ -34,3 +34,8 @@ std::optional<ExportFrameRange> ResolveExportFrameRange(const std::string& start
 // "0"; empty or "null" is false. Anything else is refused with a message in
 // `error`, so a mistyped value isn't quietly taken for false.
 std::optional<bool> ReadExportFlag(const std::string& value, const char* name, std::string& error);
+
+// The optional "range" argument of a house preview video export: "limited"
+// (the default, also for empty or "null") gives true, "full" gives false.
+// Anything else is refused with a message in `error`.
+std::optional<bool> ReadExportLimitedRange(const std::string& value, std::string& error);

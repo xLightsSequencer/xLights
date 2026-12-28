@@ -26,12 +26,12 @@
 
 struct VideoShowcaseSettings {
     bool enabled = false;
-    float exposure = 0.0f;       // stops; applied to the frame before the glow
-    float glowStrength = 0.8f;   // 0 = no glow
-    float glowSize = 1.5f;       // radius of the widest glow, % of frame height
+    float exposure = 0.15f;      // stops; applied to the frame before the glow
+    float glowStrength = 0.9f;   // 0 = no glow
+    float glowSize = 1.8f;       // radius of the widest glow, % of frame height
     float glowThreshold = 0.20f; // 0..1, brightest channel (linear) where glow starts
-    float saturation = 1.10f;    // 1 = unchanged
-    float vibrance = 0.25f;      // extra saturation for the less saturated colours
+    float saturation = 1.15f;    // 1 = unchanged
+    float vibrance = 0.30f;      // extra saturation for the less saturated colours
     bool softHighlights = true;  // roll overexposed colours off instead of clipping
 
     // True when every control is at its neutral value, so Process would leave
@@ -51,8 +51,13 @@ public:
     // export and it only allocates on the first frame.
     void Process(uint8_t* rgb, int width, int height);
 
-    // How many blur levels the glow uses at this frame height (exposed for tests).
-    static int GlowLevels(float glowSizePct, int height);
+    // How much of the glow each blur level gives at this frame height (exposed
+    // for tests). Level i spreads light over about 1.5 * 2^(i+1) pixels. The
+    // glow is spread evenly over GLOW_OCTAVES octaves of radius that end at
+    // glowSizePct of the height, so it keeps its shape at any resolution and
+    // changes smoothly with the size. The weights add up to GLOW_OCTAVES.
+    static constexpr float GLOW_OCTAVES = 3.0f;
+    static std::vector<float> GlowWeights(float glowSizePct, int height);
 
 private:
     struct Level {

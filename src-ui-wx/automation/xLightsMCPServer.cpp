@@ -148,7 +148,8 @@ namespace {
                     "height": { "type": "integer", "description": "Video height in pixels." },
                     "start": { "type": "integer", "description": "Start of the part to export, in ms (default 0)." },
                     "end": { "type": "integer", "description": "End of the part to export, in ms (default the end of the sequence)." },
-                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." }
+                    "wholeLayout": { "type": "boolean", "description": "Ignore the House Preview's current zoom and pan, which stay as they are: in 2D show the whole preview area, in 3D fit all the models from the camera angle that Reset gives, light beams included and props on a moving DMX part at their rest position; 3D objects such as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture (default false)." },
+                    "range": { "type": "string", "enum": ["limited", "full"], "description": "YUV colour range: limited (TV range, plays the same in nearly every player; the default, as in the export dialog) or full." }
                 }
               })") },
             { "renderAll", "Render the whole open sequence and wait until it is done. incomplete: true in the reply means models were left out "

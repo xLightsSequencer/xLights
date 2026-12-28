@@ -18,6 +18,7 @@
 namespace
 {
     constexpr int SRGB_LUT_SIZE = 16384;
+    constexpr int MAX_GLOW_LEVELS = 10;
 
     // Above this (linear) the soft shoulder starts bending colours down so
     // overexposed lights roll off instead of clipping flat.
@@ -105,18 +106,28 @@ VideoShowcase::VideoShowcase()
     }
 }
 
-int VideoShowcase::GlowLevels(float glowSizePct, int height)
+std::vector<float> VideoShowcase::GlowWeights(float glowSizePct, int height)
 {
-    // Level i (half resolution and down) blurs over roughly 1.5 * 2^(i+1)
-    // full-resolution pixels; use as many levels as reach the requested radius.
-    float radiusPx = std::max(2.0f, glowSizePct / 100.0f * (float)height);
-    int levels = (int)std::floor(std::log2(radiusPx / 1.5f));
-    return std::clamp(levels, 1, 10);
+    // In octaves above 1.5 pixels, level i covers radii [i, i+1]. Radii below
+    // level 0 can't be drawn at this resolution, so they go to level 0; radii
+    // past the last level go to it.
+    const float radiusPx = std::max(1.5f, glowSizePct / 100.0f * (float)std::max(1, height));
+    const float top = std::log2(radiusPx / 1.5f);
+    const float bottom = top - GLOW_OCTAVES;
+    const int count = std::clamp((int)std::ceil(top), 1, MAX_GLOW_LEVELS);
+    std::vector<float> weights(count);
+    for (int i = 0; i < count; ++i) {
+        const float from = i == 0 ? bottom : std::max((float)i, bottom);
+        const float to = i == count - 1 ? top : std::min((float)(i + 1), top);
+        weights[i] = std::max(0.0f, to - from);
+    }
+    return weights;
 }
 
 void VideoShowcase::BuildGlow(const uint8_t* rgb, int width, int height, float gain)
 {
-    int wanted = GlowLevels(_settings.glowSize, height);
+    std::vector<float> weights = GlowWeights(_settings.glowSize, height);
+    const int wanted = (int)weights.size();
     _levels.resize(wanted);
 
     // Level 0: half resolution, only the light above the threshold. The
@@ -179,9 +190,21 @@ void VideoShowcase::BuildGlow(const uint8_t* rgb, int width, int height, float g
         ++count;
     }
     _levels.resize(count);
+    // A small frame runs out of levels; the wider part goes to the widest one.
+    for (int i = count; i < wanted; ++i) {
+        weights[count - 1] += weights[i];
+    }
+    for (int i = 0; i < count; ++i) {
+        if (weights[i] != 1.0f) {
+            const float k = weights[i];
+            for (float& v : _levels[i].px) {
+                v *= k;
+            }
+        }
+    }
 
     // Fold the levels back up: each level gets everything wider added to it,
-    // so level 0 ends up holding the tight halo plus every wider glow.
+    // so level 0 ends up holding the weighted sum of every level.
     for (int i = count - 2; i >= 0; --i) {
         Level& big = _levels[i];
         const Level& small = _levels[i + 1];
@@ -211,7 +234,7 @@ void VideoShowcase::Process(uint8_t* rgb, int width, int height)
     if (glow) {
         BuildGlow(rgb, width, height, gain);
     }
-    const float glowScale = glow ? _settings.glowStrength / (float)_levels.size() : 0.0f;
+    const float glowScale = glow ? _settings.glowStrength / GLOW_OCTAVES : 0.0f;
     const bool grade = _settings.saturation != 1.0f || _settings.vibrance != 0.0f;
     const float saturation = std::max(0.0f, _settings.saturation);
     const float vibrance = _settings.vibrance;

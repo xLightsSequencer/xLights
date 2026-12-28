@@ -1939,7 +1939,9 @@ double ModelPreview::calcPixelSize(double i) {
 }
 
 double ModelPreview::calcWorldPixelSize(double i) {
-    double d = calcPixelSize(i);
+    // Circle lights are sized in world units, so they already grow with a
+    // larger export; the export's point scale is only for Square/Smooth.
+    double d = std::max(1.0, mapLogicalToAbsolute(i * currentPixelScaleFactor));
     if (currentPixelScaleFactor > 0.0) {
         d /= currentPixelScaleFactor;
     }

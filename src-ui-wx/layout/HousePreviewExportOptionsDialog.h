@@ -11,11 +11,13 @@
  **************************************************************/
 
 #include <wx/dialog.h>
+#include <wx/timer.h>
 
 #include "media/VideoShowcase.h"
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 class wxChoice;
@@ -38,8 +40,11 @@ struct HousePreviewExportOptions {
 
 // Renders one frame of the sequence in the House Preview at its on-screen size with
 // the given light scale and background brightness into rgb (RGB24, top row
-// first). Used for the dialog's live preview of the look.
-typedef std::function<bool(int frame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height)> HousePreviewFrameGrabber;
+// first). Used for the dialog's live preview of the look. On failure, problem
+// may say why. It may keep the House Preview's offscreen surface for the next
+// frame; whoever shows the dialog releases it when the dialog closes.
+typedef std::function<bool(int frame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height,
+                           std::string& problem)> HousePreviewFrameGrabber;
 
 // Lets the user pick the pixel resolution to render the House Preview video
 // export at, instead of always being tied to the House Preview pane's
@@ -57,6 +62,7 @@ public:
     int GetExportWidth() const;
     int GetExportHeight() const;
     HousePreviewExportOptions GetOptions() const;
+    void EndModal(int retCode) override;
 
 private:
     struct ResolutionPreset {
@@ -79,6 +85,8 @@ private:
     void OnFrameSettingChanged(wxCommandEvent& event);
     void OnPresetChoice(wxCommandEvent& event);
     void OnTimeChanged(wxCommandEvent& event);
+    void OnUpdateTimer(wxTimerEvent& event);
+    void ScheduleUpdate(bool grab);
     void UpdateTimeLabel();
 
     LookSlider AddSlider(wxWindow* parent, int minV, int maxV, int value, float scale, const char* format);
@@ -121,8 +129,17 @@ private:
     int _numFrames = 0;
     int _frameTimeMs = 50;
 
+    int _previewW = 0; // pixels
+    int _previewH = 0;
+
+    // Slider drags send many events; the preview is redone at most once per
+    // tick of this timer.
+    wxTimer _updateTimer;
+    bool _grabPending = false;
+
     std::vector<uint8_t> _grabbedFrame;
     int _grabbedWidth = 0;
     int _grabbedHeight = 0;
+    std::string _grabProblem;
     bool _updatingControls = false;
 };

@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "media/VideoFrame.h"
 #include "media/VideoReader.h"
 #include "media/VideoTranscoder.h"
 #include "media/VideoWriter.h"
 #include "../support/TempDir.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -447,7 +449,6 @@ TEST_CASE("Video transcoder: stops where the decoder runs out", "[media][video]"
     CHECK(TrackSamples(output)["vide"] == (uint32_t)frames);
 }
 
-#ifdef __APPLE__
 namespace {
 
 struct DecodedFrame {
@@ -504,8 +505,95 @@ DecodedFrame DecodeFirst(const std::string& file, int bars) {
     return out;
 }
 
+// Writes `frames` frames of vertical bars, one colour each, and returns the file.
+std::string WriteBars(TempDir& dir, const std::string& codec, VideoWriterParams::ColorRange range, bool cpuFrames,
+                      const std::vector<std::array<uint8_t, 3>>& bars, int frames = 5) {
+    VideoWriterParams params;
+    params.width = 320;
+    params.height = 64;
+    params.fps = 20;
+    params.cpuFrames = cpuFrames;
+    params.videoCodec = codec;
+    params.colorRange = range;
+    const std::string file = dir.File(codec == "ProRes" ? "clip.mov" : "clip.mp4");
+    VideoWriter writer(file, params, true);
+    writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned) {
+        for (int i = 0; i < vf.width * vf.height; ++i) {
+            const auto& c = bars[(i % vf.width) * bars.size() / vf.width];
+            std::copy(c.begin(), c.end(), vf.rgbBuffer + i * 3);
+        }
+        return true;
+    });
+    writer.initialize();
+    if (!writer.exportFrames(frames)) {
+        return {};
+    }
+    writer.completeExport();
+    return file;
+}
+
 } // namespace
 
+#ifndef __APPLE__
+TEST_CASE("Video writer: FFmpeg tags and converts the range asked for", "[media][video]") {
+    using Range = VideoWriterParams::ColorRange;
+    const std::string codec = GENERATE("H.264", "H.265");
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    const bool cpuFrames = GENERATE(false, true);
+    CAPTURE(codec, (int)range, cpuFrames);
+    // Default keeps the writer's old choice: full for GPU frames, limited for CPU frames.
+    const bool limited = range == Range::Limited || (range == Range::Default && cpuFrames);
+    const std::vector<int> greys = { 0, 64, 128, 192, 255 };
+    std::vector<std::array<uint8_t, 3>> bars;
+    for (int g : greys) {
+        bars.push_back({ (uint8_t)g, (uint8_t)g, (uint8_t)g });
+    }
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, codec, range, cpuFrames, bars);
+    REQUIRE(!file.empty());
+    const DecodedFrame f = DecodeFirst(file, (int)greys.size());
+    REQUIRE(f.ok);
+    CHECK(f.matrix == AVCOL_SPC_BT709);
+    CHECK(f.range == (limited ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG));
+    for (size_t i = 0; i < greys.size(); ++i) {
+        const int expected = limited ? 16 + (greys[i] * 219 + 127) / 255 : greys[i];
+        CAPTURE(greys[i], expected, f.luma[i]);
+        CHECK(std::abs(f.luma[i] - expected) <= 2);
+    }
+}
+
+TEST_CASE("Video writer: colours read back the way they were written", "[media][video]") {
+    // Grey can't tell BT.601 from BT.709; saturated colours can. A video 64
+    // pixels high with no colour tags is read as BT.601, so ProRes, which the
+    // FFmpeg writer doesn't tag, must be written that way too.
+    using Range = VideoWriterParams::ColorRange;
+    const std::string codec = GENERATE("H.264", "ProRes");
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    CAPTURE(codec, (int)range);
+    const std::vector<std::array<uint8_t, 3>> bars = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 0 }, { 128, 128, 128 } };
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, codec, range, true, bars);
+    REQUIRE(!file.empty());
+    VideoReader reader(file, 320, 64, false, true);
+    REQUIRE(reader.IsValid());
+    VideoFrame* frame = reader.GetNextFrame(0);
+    REQUIRE(frame != nullptr);
+    REQUIRE(frame->data != nullptr);
+    REQUIRE(frame->format == VideoPixelFormat::RGB24);
+    for (size_t i = 0; i < bars.size(); ++i) {
+        const int x = (int)((2 * i + 1) * frame->width / (2 * bars.size()));
+        const uint8_t* px = frame->data + (frame->height / 2) * frame->linesize + x * 3;
+        for (int ch = 0; ch < 3; ++ch) {
+            CAPTURE(i, ch, (int)bars[i][ch], (int)px[ch]);
+            CHECK(std::abs((int)px[ch] - (int)bars[i][ch]) <= 12);
+        }
+    }
+}
+#endif
+
+#ifdef __APPLE__
 TEST_CASE("Video writer: AVFoundation keeps the midtones and the range asked for", "[media][video]") {
     using Range = VideoWriterParams::ColorRange;
     const std::string codec = GENERATE("H.264", "H.265", "ProRes");

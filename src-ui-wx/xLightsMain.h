@@ -619,7 +619,8 @@ public:
     bool ExportVideoPreview(wxString const& path, int desiredWidth = -1, int desiredHeight = -1,
                             int startFrame = 0, int frameCount = -1, std::string* error = nullptr,
                             bool wholeLayout = false, const HousePreviewExportOptions* options = nullptr);
-    bool GrabHousePreviewFrame(int frame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height);
+    bool GrabHousePreviewFrame(int frame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height,
+                               std::string& problem);
 
 	void SetAudioControls();
     // Records the donor sequence into the current sequence's metadata when the

@@ -468,7 +468,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  colour
     -enh (MrPierreB)             House Preview video export: colour range choice (Standard/TV by default) so videos look the
                                  same in every player, an optional Showcase look (glow, exposure, saturation), light size
-                                 and 2D background brightness options, and a live preview in the export dialog
+                                 and 2D background brightness options, and a live preview in the export dialog. Automation
+                                 exportVideoPreview takes the same colour range ("range")
 
 2026.24  December 24, 2026
 

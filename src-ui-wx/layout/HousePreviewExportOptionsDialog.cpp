@@ -14,8 +14,11 @@
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
+#include <wx/display.h>
 #include <wx/image.h>
 #include <wx/panel.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
 #include <wx/spinctrl.h>
@@ -47,8 +50,9 @@ namespace
     const char* const LIGHT_SCALE_KEY = "HousePreviewExportLightScale";
     const char* const RANGE_KEY = "HousePreviewExportColorRange";
 
-    constexpr int PREVIEW_MAX_W = 640;
-    constexpr int PREVIEW_MAX_H = 360;
+    constexpr int PREVIEW_MAX_W = 640; // DIP, 16:9
+    constexpr int PREVIEW_MIN_W = 320;
+    constexpr int UPDATE_INTERVAL_MS = 80;
 
     struct LookPreset {
         const char* name;
@@ -83,10 +87,11 @@ namespace
 HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* parent, int currentWidth, int currentHeight,
                                                                  int backgroundBrightness, HousePreviewFrameGrabber grabber,
                                                                  int numFrames, int frameTimeMs, int startFrame) :
-    wxDialog(parent, wxID_ANY, _("Export House Preview Video"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE),
+    wxDialog(parent, wxID_ANY, _("Export House Preview Video"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
     _currentWidth(currentWidth), _currentHeight(currentHeight),
     _grabber(std::move(grabber)),
-    _numFrames(std::max(0, numFrames)), _frameTimeMs(std::max(1, frameTimeMs))
+    _numFrames(std::max(0, numFrames)), _frameTimeMs(std::max(1, frameTimeMs)),
+    _updateTimer(this)
 {
     _presets.push_back({ wxString::Format(_("Current House Preview size (%d x %d)"), currentWidth, currentHeight), currentWidth, currentHeight });
     _presets.push_back({ "1280 x 720 (HD)", 1280, 720 });
@@ -95,7 +100,10 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     _presets.push_back({ "3840 x 2160 (4K UHD, best on YouTube)", 3840, 2160 });
     _presets.push_back({ _("Custom"), CUSTOM_RESOLUTION_INDEX_SENTINEL, CUSTOM_RESOLUTION_INDEX_SENTINEL });
 
-    auto* page = new wxPanel(this);
+    // The settings scroll, so the buttons stay on a small screen.
+    auto* scrolled = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+    scrolled->SetScrollRate(0, FromDIP(10));
+    auto* page = new wxPanel(scrolled);
     _resolutionChoice = new wxChoice(page, wxID_ANY);
     for (auto const& preset : _presets) {
         _resolutionChoice->Append(preset.label);
@@ -185,9 +193,24 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     layout.AddRow(_("Background image brightness (2D)"), _background.row);
     layout.Finish();
 
+    auto* scrolledSizer = new wxBoxSizer(wxVERTICAL);
+    scrolledSizer->Add(page, 1, wxEXPAND);
+    scrolled->SetSizer(scrolledSizer);
+
+    // Fit the dialog to the screen it opens on: the preview gets narrower, then
+    // the settings scroll.
+    const wxRect screen = wxDisplay(parent != nullptr ? parent : this).GetClientArea();
+    const wxSize pageSize = page->GetBestSize();
+    const int scrollbar = wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this);
+    const int chrome = FromDIP(60); // borders, margins and the gap between the columns
+    _previewW = std::clamp(screen.GetWidth() - pageSize.x - scrollbar - chrome, FromDIP(PREVIEW_MIN_W), FromDIP(PREVIEW_MAX_W));
+    _previewH = _previewW * 9 / 16;
+    const int buttonsAndTitle = FromDIP(110);
+    scrolled->SetMinSize(wxSize(pageSize.x + scrollbar, std::min(pageSize.y, std::max(FromDIP(200), screen.GetHeight() - buttonsAndTitle))));
+
     auto* topSizer = new wxBoxSizer(wxHORIZONTAL);
     auto* mainSizer = new wxBoxSizer(wxVERTICAL);
-    mainSizer->Add(page, 1, wxEXPAND);
+    mainSizer->Add(scrolled, 1, wxEXPAND);
     mainSizer->Add(CreateStdDialogButtonSizer(wxOK | wxCANCEL), 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     FindWindow(wxID_OK)->SetLabel(_("Export..."));
     topSizer->Add(mainSizer, 0, wxEXPAND);
@@ -195,12 +218,12 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     // ---- Live preview of one frame
     wxBoxSizer* previewSizer = new wxBoxSizer(wxVERTICAL);
     previewSizer->Add(new wxStaticText(this, wxID_ANY, _("Preview (at the House Preview's size):")), 0, wxBOTTOM, 5);
-    wxBitmap blank(FromDIP(PREVIEW_MAX_W), FromDIP(PREVIEW_MAX_H));
-    _previewBitmap = new wxStaticBitmap(this, wxID_ANY, blank, wxDefaultPosition, wxSize(FromDIP(PREVIEW_MAX_W), FromDIP(PREVIEW_MAX_H)));
+    wxBitmap blank(_previewW, _previewH);
+    _previewBitmap = new wxStaticBitmap(this, wxID_ANY, blank, wxDefaultPosition, wxSize(_previewW, _previewH));
     previewSizer->Add(_previewBitmap, 0);
     wxBoxSizer* timeSizer = new wxBoxSizer(wxHORIZONTAL);
     _timeSlider = new wxSlider(this, wxID_ANY, std::clamp(startFrame, 0, std::max(0, _numFrames - 1)), 0, std::max(1, _numFrames - 1),
-                               wxDefaultPosition, wxSize(FromDIP(PREVIEW_MAX_W - 90), -1));
+                               wxDefaultPosition, wxSize(std::max(FromDIP(100), _previewW - FromDIP(90)), -1));
     _timeSlider->SetLineSize(1);
     _timeSlider->SetPageSize(std::max(1, 1000 / _frameTimeMs));
     _timeSlider->SetToolTip(_("Pick the moment to preview. Arrow keys step one frame, Page Up/Down about a second."));
@@ -216,6 +239,9 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     topSizer->Add(previewSizer, 0, wxALL, 10);
 
     SetSizerAndFit(topSizer);
+    wxSize size = GetSize();
+    size.DecTo(screen.GetSize());
+    SetSize(size);
     CentreOnParent();
     _resolutionChoice->SetFocus();
 
@@ -237,8 +263,14 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
     for (LookSlider* s : { &_lightScale, &_background }) {
         s->slider->Bind(wxEVT_SLIDER, &HousePreviewExportOptionsDialog::OnFrameSettingChanged, this);
     }
-    refresh->Bind(wxEVT_BUTTON, &HousePreviewExportOptionsDialog::OnFrameSettingChanged, this);
+    refresh->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        _updateTimer.Stop();
+        _grabPending = false;
+        GrabFrame();
+        UpdatePreview();
+    });
     _timeSlider->Bind(wxEVT_SLIDER, &HousePreviewExportOptionsDialog::OnTimeChanged, this);
+    Bind(wxEVT_TIMER, &HousePreviewExportOptionsDialog::OnUpdateTimer, this, _updateTimer.GetId());
     UpdateTimeLabel();
     Bind(wxEVT_BUTTON, &HousePreviewExportOptionsDialog::OnOk, this, wxID_OK);
 
@@ -324,7 +356,7 @@ void HousePreviewExportOptionsDialog::OnPresetChoice(wxCommandEvent& event)
     }
     LookToControls(presets[idx].look);
     UpdateValueLabels();
-    UpdatePreview();
+    ScheduleUpdate(false);
 }
 
 void HousePreviewExportOptionsDialog::OnLookChanged(wxCommandEvent& event)
@@ -337,20 +369,35 @@ void HousePreviewExportOptionsDialog::OnLookChanged(wxCommandEvent& event)
     }
     UpdateLookEnables();
     UpdateValueLabels();
-    UpdatePreview();
+    ScheduleUpdate(false);
 }
 
 void HousePreviewExportOptionsDialog::OnFrameSettingChanged(wxCommandEvent& event)
 {
     UpdateValueLabels();
-    GrabFrame();
-    UpdatePreview();
+    ScheduleUpdate(true);
 }
 
 void HousePreviewExportOptionsDialog::OnTimeChanged(wxCommandEvent& event)
 {
     UpdateTimeLabel();
-    GrabFrame();
+    ScheduleUpdate(true);
+}
+
+void HousePreviewExportOptionsDialog::ScheduleUpdate(bool grab)
+{
+    _grabPending = _grabPending || grab;
+    if (!_updateTimer.IsRunning()) {
+        _updateTimer.StartOnce(UPDATE_INTERVAL_MS);
+    }
+}
+
+void HousePreviewExportOptionsDialog::OnUpdateTimer(wxTimerEvent& event)
+{
+    if (_grabPending) {
+        _grabPending = false;
+        GrabFrame();
+    }
     UpdatePreview();
 }
 
@@ -364,11 +411,12 @@ void HousePreviewExportOptionsDialog::GrabFrame()
 {
     _grabbedFrame.clear();
     _grabbedWidth = _grabbedHeight = 0;
+    _grabProblem.clear();
     if (!_grabber) {
         return;
     }
     int bg = _background.slider->IsEnabled() ? (int)SliderValue(_background) : -1;
-    if (!_grabber(_timeSlider->GetValue(), SliderValue(_lightScale), bg, _grabbedFrame, _grabbedWidth, _grabbedHeight)) {
+    if (!_grabber(_timeSlider->GetValue(), SliderValue(_lightScale), bg, _grabbedFrame, _grabbedWidth, _grabbedHeight, _grabProblem)) {
         _grabbedFrame.clear();
         _grabbedWidth = _grabbedHeight = 0;
     }
@@ -378,7 +426,15 @@ void HousePreviewExportOptionsDialog::UpdatePreview()
 {
     if (_grabbedFrame.empty() || _grabbedWidth <= 0 || _grabbedHeight <= 0 ||
         _grabbedFrame.size() < (size_t)_grabbedWidth * _grabbedHeight * 3) {
-        _previewNote->SetLabel(_grabber ? _("No frame to preview (open and render a sequence first).") : wxString());
+        wxString note;
+        if (!_grabProblem.empty()) {
+            note = wxString::FromUTF8(_grabProblem);
+        } else if (_grabber) {
+            note = _("No frame to preview (open and render a sequence first).");
+        }
+        _previewNote->SetLabel(note);
+        _previewNote->Wrap(_previewW);
+        _previewBitmap->SetBitmap(wxBitmap(_previewW, _previewH));
         return;
     }
     wxImage img(_grabbedWidth, _grabbedHeight, false);
@@ -388,8 +444,8 @@ void HousePreviewExportOptionsDialog::UpdatePreview()
     showcase.SetSettings(LookFromControls());
     showcase.Process(img.GetData(), _grabbedWidth, _grabbedHeight);
 
-    int maxW = FromDIP(PREVIEW_MAX_W);
-    int maxH = FromDIP(PREVIEW_MAX_H);
+    int maxW = _previewW;
+    int maxH = _previewH;
     double k = std::min((double)maxW / _grabbedWidth, (double)maxH / _grabbedHeight);
     int pw = std::max(1, (int)(_grabbedWidth * k));
     int ph = std::max(1, (int)(_grabbedHeight * k));
@@ -465,6 +521,14 @@ void HousePreviewExportOptionsDialog::OnResolutionChoice(wxCommandEvent& event)
         _widthSpin->SetValue(preset.width);
         _heightSpin->SetValue(preset.height);
     }
+}
+
+void HousePreviewExportOptionsDialog::EndModal(int retCode)
+{
+    // However it closes, no preview frame may be drawn once it has.
+    _updateTimer.Stop();
+    _grabPending = false;
+    wxDialog::EndModal(retCode);
 }
 
 void HousePreviewExportOptionsDialog::OnOk(wxCommandEvent& event)
