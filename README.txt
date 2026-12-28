@@ -466,9 +466,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
-    -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a new face turned the whole model red and a new
-                                 state lit nothing, because the type was missing and the suggested names were wrong. States have
-                                 an Add state field, and dimming curves suggest the settings that work
+    -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
+                                 because its type was missing and the suggested names were wrong
 
 2026.24  December 24, 2026
 
