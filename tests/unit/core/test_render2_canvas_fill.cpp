@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "effects/EffectManager.h"
+#include "effects/OnEffect.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "render/GPURenderUtils.h"
@@ -682,6 +684,56 @@ TEST_CASE("Only a canvas pre-load with no layer to blend touches nothing but its
     pb.SetLayerSettings(1, Settings({ { "CHECKBOX_Canvas", "1" }, { "CHOICE_BufferStyle", "Per Model Default" } }), true);
     REQUIRE(pb.BufferCountForLayer(1) == 2);
     CHECK_FALSE(pb.CanvasPreloadFillsOnlyLayer(1, { false, false, false, false }));
+}
+
+namespace {
+
+// An On effect that says it covers its layer unread, but draws nothing in odd
+// frames, as when the GPU loses them.
+class LosesOddFrames : public OnEffect {
+public:
+    using OnEffect::OnEffect;
+    bool OverwritesBufferUnread(const SettingsMap&, const RenderBuffer&) const override { return true; }
+    void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) override {
+        if (buffer.curPeriod % 2 == 0) {
+            OnEffect::Render(effect, settings, buffer);
+        }
+    }
+};
+
+// Puts another effect in the place of On for the scope.
+struct ReplaceOn {
+    RenderableEffect*& slot;
+    RenderableEffect* const saved;
+    LosesOddFrames effect;
+    explicit ReplaceOn(EffectManager& effects) :
+        slot(const_cast<RenderableEffect*&>(*(effects.begin() + EffectManager::eff_ON))), saved(slot), effect(EffectManager::eff_ON) {
+        slot = &effect;
+    }
+    ~ReplaceOn() { slot = saved; }
+};
+
+} // namespace
+
+TEST_CASE("A lost frame without its canvas pre-load is black, not the frame before", "[render2][canvas][canvasfill]") {
+    for (const std::string settings : { "T_CHECKBOX_Canvas=1", "T_CHECKBOX_Canvas=1,B_CHECKBOX_OverlayBkg=1" }) {
+        INFO(settings);
+        ShowSpec s = ModelsOnly();
+        s.durationMs = 500;
+        // Layer 1 is only lit in the last frame, so the others have nothing to blend.
+        s.effects = { Eff("M", 0, "On", 0, 500, Pal("#FF0000"), settings), Eff("M", 1, "Color Wash", 450, 500, Pal("#00FF00")) };
+        Show show(s);
+        REQUIRE(show.result.rendered);
+        REQUIRE(show.result.frames == 10);
+        REQUIRE(show.ctx->GetEffectManager().GetEffect(EffectManager::eff_ON)->Name() == "On");
+        const ReplaceOn lossy(show.ctx->GetEffectManager());
+        REQUIRE(show.ctx->RenderAndWait(60000));
+        show.Capture();
+        for (unsigned int f = 0; f < 9; ++f) {
+            INFO("frame " << f);
+            CHECK(show.result.rgb(f, 0) == (f % 2 == 0 ? Rgb{ 255, 0, 0 } : Rgb{ 0, 0, 0 }));
+        }
+    }
 }
 
 TEST_CASE("GPU canvas pre-load keeps the last frame's node colours", "[gpu][canvas]") {
