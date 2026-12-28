@@ -183,10 +183,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Changing a submodel removed the aliases of all submodels of the model
     -bug (ryanbuzzanca)          Faces and States: looking at a cell removed node names that the model doesn't have
     -bug (ryanbuzzanca)          Export Faces and Export States to other models did not mark the layout as changed
+    -bug (ryanbuzzanca)          SubModels: when the window was opened with a right-click or a shortcut, OK could leave deleted
+                                 rows in the sequencer, which could crash
     -enh (ryanbuzzanca)          SubModels: Search goes on from the top, and keeps the selection when nothing matches
     -bug (ryanbuzzanca)          SubModels: looking through submodels of both types asked about changes that were never made
-    -enh (ryanbuzzanca)          Select Nodes and Custom Model: much faster with a large grid. Rear View updates the preview
-                                 right away
+    -enh (ryanbuzzanca)          Select Nodes and Custom Model: moving through a large grid is much faster. Rear View updates
+                                 the preview right away
     -enh (ryanbuzzanca)          Timing and lyrics dialogs: plainer words, a line that says why the main button is grey, room for
                                  long names, and sizes that suit small screens and display scaling
     -enh (ryanbuzzanca)          iPad - Import Notes: Speed is now called Length, because 200% makes the notes take twice as long

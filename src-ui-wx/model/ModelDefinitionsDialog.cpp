@@ -254,6 +254,10 @@ void ModelDefinitionsDialog::UpdateShow() const
         _model->AddASAPWork(OutputModelManager::WORK_RELOAD_ALLMODELS |
                             OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER |
                             OutputModelManager::WORK_RGBEFFECTS_CHANGE, "ModelDefinitionsDialog::UpdateShow");
+    } else if (_subModelsSaved) {
+        // The model list may be sorted by the channels, which follow the nodes.
+        _model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST |
+                            OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "ModelDefinitionsDialog::UpdateShow");
     }
 }
 
@@ -292,6 +296,7 @@ bool ModelDefinitionsDialog::CommitAllChanges()
     if (subModels) {
         const bool namesChanged = _subModelsPanel->HaveNamesChanged();
         if (!_subModelsPanel->Save()) return false;
+        _subModelsSaved = true;
         _subModelListChanged = namesChanged;
     }
     _contentChanged = true;

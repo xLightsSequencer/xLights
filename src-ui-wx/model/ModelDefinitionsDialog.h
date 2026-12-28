@@ -77,6 +77,7 @@ private:
     Model*           _model             = nullptr;
     bool             _isDirty           = false;
     bool             _contentChanged    = false;
+    bool             _subModelsSaved    = false;
     bool             _subModelListChanged = false;
     bool             _oldOutputToLights = false;
 

@@ -1603,7 +1603,7 @@ void SubModelsPanel::OnButton_SearchClick(wxCommandEvent& event)
     for (int n = 1; n <= count; ++n) {
         const int i = (selected + n) % count;
         if (Contains(::Lower(ListCtrl_SubModels->GetItemText(i)), serachTxt)) {
-            if (i != selected) {
+            if (i != selected || ListCtrl_SubModels->GetSelectedItemCount() > 1) {
                 UnSelectAll();
                 Select(ListCtrl_SubModels->GetItemText(i));
             }

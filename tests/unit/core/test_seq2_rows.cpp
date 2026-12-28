@@ -581,6 +581,51 @@ TEST_CASE("Renaming a timing track updates effects on every layer kind", "[seq2]
     CHECK(f.se.GetMaxEffectEndTimeMS() == 100);
 }
 
+TEST_CASE("Submodel rows are put in the order of the model", "[seq2][rows][submodelorder]") {
+    RowFixture f;
+    // Rows the sequence still has of submodels that are not in the layout any more.
+    SubModelElement* const old1 = f.mat->GetSubModel("Old1", true);
+    SubModelElement* const old2 = f.mat->GetSubModel("Old2", true);
+    SubModelElement* const sub = f.mat->GetSubModel("Sub");
+    REQUIRE(sub != nullptr);
+    f.mat->ShowSubModels(true);
+    f.se.PopulateRowInformation();
+    const int rows = f.se.GetRowInformationSize();
+    auto listed = [&f](const Element* e) {
+        for (int i = 0; i < f.se.GetRowInformationSize(); ++i) {
+            if (f.se.GetRowInformation(i)->element == e) return true;
+        }
+        return false;
+    };
+    REQUIRE(listed(old1));
+    REQUIRE(listed(old2));
+
+    SECTION("nothing to do") {
+        std::vector<std::string> names;
+        for (int i = 0; i < f.mat->GetSubModelCount(); ++i) names.push_back(f.mat->GetSubModel(i)->GetName());
+        CHECK_FALSE(f.se.SetSubModelOrder("Mat", names));
+        CHECK_FALSE(f.se.SetSubModelOrder("No such model", { "Sub" }));
+        CHECK(f.se.GetRowInformationSize() == rows);
+    }
+    SECTION("moved and added") {
+        CHECK(f.se.SetSubModelOrder("Mat", { "Old2", "New", "Sub", "Old1" }));
+        REQUIRE(f.mat->GetSubModelCount() == 4);
+        CHECK(f.mat->GetSubModel(0) == old2);
+        CHECK(f.mat->GetSubModel(1)->GetName() == "New");
+        CHECK(f.mat->GetSubModel(2) == sub);
+        CHECK(f.mat->GetSubModel(3) == old1);
+        CHECK(f.se.GetRowInformationSize() == rows + 1);
+    }
+    SECTION("the list of rows does not keep the deleted ones") {
+        CHECK(f.se.SetSubModelOrder("Mat", { "Sub" }));
+        CHECK(f.mat->GetSubModelCount() == 1);
+        CHECK(f.se.GetRowInformationSize() == rows - 2);
+        CHECK(listed(sub));
+        CHECK_FALSE(listed(old1));
+        CHECK_FALSE(listed(old2));
+    }
+}
+
 TEST_CASE("AddMissingModelsToSequence adds the parent of a submodel", "[seq2][rows]") {
     HeadlessRenderContext ctx;
     auto& se = ctx.GetSequenceElements();
