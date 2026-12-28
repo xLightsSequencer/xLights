@@ -518,7 +518,38 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
                                  behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
-    -enh (ryanbuzzanca)          Rows with Canvas layers and rows with model blending render a little faster
+    -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: on a model with several strands, nodes could
+                                 have the names of nodes on another strand. Automation scripts and saved import maps that use
+                                 those names need the corrected ones
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
+                                 the change affects are rebuilt
+    -enh (ryanbuzzanca)          Layout tab: the Models and Groups lists and Model Group Properties are much faster in large
+                                 shows, and keep their selection, open rows and scroll position when only the channels or
+                                 controllers in them change
+    -bug (dkulp)                 Layout: deleting, renaming or cloning an inactive group did nothing, nor did removing an inactive
+                                 model from a group or adding one to a group
+    -bug (dkulp)                 Layout: a group moved to another preview stayed in the list, and members from another preview
+                                 were not shown or hidden when added to or removed from a group
+    -bug (dkulp)                 Layout: selecting a group that the group filter hides now clears that filter, not the one for models
+    -bug (dkulp)                 Windows and Linux: when the letter search in the Layout lists started again at the top, the
+                                 properties stayed those of the previous model
+    -bug (dkulp)                 Model Group Properties: selecting another group while an edit waits for a render to stop no
+                                 longer gives the edited group the models of the other one
+    -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
+    -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
+                                 one too low for overlapping nodes in a group
+    -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
+    -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
+    -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
+    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
+    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
+    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
+    -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
+    -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
+                                 older commands that change the layout now answer 503 while a dialog is open
+    -bug (dkulp)                 Automation: when changeShowFolder with force could not change the show folder, xLights forgot
+                                 that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
+    -enh (ryanbuzzanca)          Rows with many lights render faster when they have Canvas layers or model blending
 
 2026.24  December 24, 2026
 
