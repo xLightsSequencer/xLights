@@ -12,8 +12,10 @@
 
 #include "RenderableEffect.h"
 
+#include <list>
 #include <map>
 #include <string>
+#include <vector>
 class SequenceElements;
 
 class StateEffect : public RenderableEffect
@@ -24,7 +26,13 @@ class StateEffect : public RenderableEffect
         virtual bool CanBeRandom() override {return false;}
         virtual void Render(Effect *effect, const SettingsMap &settings, RenderBuffer &buffer) override;
         virtual FrameParallelism GetFrameParallelism(const SettingsMap& settings) const override { return FrameParallelism::Pure; }
-        std::list<std::string> GetStates(Model* cls, std::string model);
+        static std::list<std::string> GetStates(Model* cls, std::string model);
+        // What an editor offers for E_CHOICE_State_State once the definition is chosen.
+        static std::vector<std::string> StateChoices(Model* cls, const std::string& definition);
+        // The settings a State effect that was just added starts with.
+        static std::string NewEffectSettings(Model* cls);
+        // The state to keep when the definition of an effect changes.
+        static std::string StateForDefinition(Model* cls, const std::string& definition, const std::string& state);
         virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
         virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
         virtual bool CanRenderPartialTimeInterval() const override { return true; }
