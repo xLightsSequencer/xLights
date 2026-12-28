@@ -10,7 +10,9 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <cstdlib>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,25 +21,44 @@
 namespace ModelDefinitions {
     using Definition = std::map<std::string, std::string>;
 
+    // Without a type the Faces effect takes the settings for pictures and State finds no nodes.
     inline Definition NewNodeRangeDefinition() {
-        return {};
+        return { { "Type", "NodeRange" } };
     }
 
     inline std::vector<std::string> FaceNodeKeys() {
-        return { "AI", "E", "FV", "L", "MBP", "O", "U", "WQ", "etc", "Eyes-Open", "Eyes-Closed" };
+        return { "Mouth-AI", "Mouth-E", "Mouth-etc", "Mouth-FV", "Mouth-L", "Mouth-MBP", "Mouth-O",
+                 "Mouth-rest", "Mouth-U", "Mouth-WQ", "Eyes-Open", "Eyes-Closed", "FaceOutline" };
     }
 
     inline std::vector<std::string> DimmingKeys() {
-        return { "gamma", "offset", "subtract", "scale", "file" };
+        return { "gamma", "brightness", "filename" };
     }
 
+    // The characters the desktop states grid takes. The State effect splits its text at spaces and
+    // punctuation, so any other name could not be chosen.
     inline bool IsStateName(const std::string& name) {
-        return !name.empty();
+        return !name.empty() &&
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/\\|#") == std::string::npos;
     }
 
-    // Adds a state without nodes and returns the setting that takes its nodes.
+    // Adds a state without nodes and returns the setting that takes its nodes: s001 with the name
+    // in s001-Name. The desktop states grid shows only numbers written with three digits.
     inline std::string AddState(Definition& definition, const std::string& name) {
-        definition[name] = "";
-        return name;
+        std::set<long> used;
+        for (const auto& [key, value] : definition) {
+            if (key.size() > 1 && key[0] == 's') {
+                used.insert(std::strtol(key.c_str() + 1, nullptr, 10));
+            }
+        }
+        long number = 1;
+        while (used.contains(number)) {
+            ++number;
+        }
+        const std::string digits = std::to_string(number);
+        const std::string key = "s" + std::string(digits.size() < 3 ? 3 - digits.size() : 0, '0') + digits;
+        definition[key] = "";
+        definition[key + "-Name"] = name;
+        return key;
     }
 }

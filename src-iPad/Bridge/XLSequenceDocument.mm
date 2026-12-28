@@ -100,6 +100,7 @@
 #include "XmlSerializer/XmlSerializer.h"
 #include "XmlSerializer/XmlSerializeFunctions.h"
 #include "XmlSerializer/GdtfParser.h"
+#include "utils/ModelDefinitionHelpers.h"
 #include "utils/NodeUtils.h"
 #include "models/ArchesModel.h"
 #include "models/ThreePointScreenLocation.h"
@@ -6414,6 +6415,40 @@ static FaceStateData faceStateFromNSDict(NSDictionary<NSString*, NSDictionary<NS
     }
     return out;
 }
+static NSDictionary<NSString*, NSString*>* definitionToNSDict(const ModelDefinitions::Definition& definition) {
+    NSMutableDictionary<NSString*, NSString*>* out = [NSMutableDictionary dictionary];
+    for (const auto& [key, value] : definition) {
+        out[XLShowString(key)] = XLShowString(value);
+    }
+    return out;
+}
+
++ (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition {
+    return definitionToNSDict(ModelDefinitions::NewNodeRangeDefinition());
+}
+
++ (NSArray<NSString*>*)faceDefinitionKeys {
+    return XLShowStrings(ModelDefinitions::FaceNodeKeys());
+}
+
++ (NSArray<NSString*>*)dimmingDefinitionKeys {
+    return XLShowStrings(ModelDefinitions::DimmingKeys());
+}
+
++ (BOOL)isStateName:(NSString*)name {
+    return ModelDefinitions::IsStateName(std::string(name.UTF8String ?: "")) ? YES : NO;
+}
+
++ (NSDictionary<NSString*, NSString*>*)definition:(NSDictionary<NSString*, NSString*>*)definition
+                                      addingState:(NSString*)name {
+    ModelDefinitions::Definition out;
+    for (NSString* key in definition) {
+        out[std::string(key.UTF8String ?: "")] = std::string(definition[key].UTF8String ?: "");
+    }
+    ModelDefinitions::AddState(out, std::string(name.UTF8String ?: ""));
+    return definitionToNSDict(out);
+}
+
 static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateToNSDict(const FaceStateData& info) {
     NSMutableDictionary<NSString*, NSMutableDictionary<NSString*, NSString*>*>* out =
         [NSMutableDictionary dictionary];
