@@ -1809,13 +1809,11 @@ void xLightsFrame::CreateDefaultEffectsXml(pugi::xml_document& doc)
 
 // This ensures submodels are in the right order in the sequence elements after the user
 // reorders them in the ssubmodel dialog
-bool xLightsFrame::EnsureSequenceElementsAreOrderedCorrectly(const std::string& ModelName, const std::vector<std::string>& submodelOrder)
+void xLightsFrame::EnsureSequenceElementsAreOrderedCorrectly(const std::string& ModelName, const std::vector<std::string>& submodelOrder)
 {
-    if (!_sequenceElements.SetSubModelOrder(ModelName, submodelOrder)) {
-        return false;
+    if (_sequenceElements.SetSubModelOrder(ModelName, submodelOrder)) {
+        ResizeMainSequencer();
     }
-    ResizeMainSequencer();
-    return true;
 }
 
 bool xLightsFrame::RenameModel(const std::string OldName, const std::string& NewName)

@@ -1756,7 +1756,7 @@ bool SequenceElements::SetSubModelOrder(const std::string& model, const std::vec
     for (auto* e : old) {
         delete e;
     }
-    PopulateRowInformation(); // it still lists the deleted rows
+    PopulateRowInformation(); // it still has the old order and the deleted rows
     return true;
 }
 
