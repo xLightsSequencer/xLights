@@ -427,6 +427,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
     -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
+    -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
+                                 older commands that change the layout now answer 503 while a dialog is open
 
 2026.24  December 24, 2026
 

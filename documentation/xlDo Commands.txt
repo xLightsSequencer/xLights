@@ -88,6 +88,7 @@ GET /extractMedia
 
 GET /cleanupFileLocations
     cleans up file locations in layout and any open sequence. You must save both the sequence and the layout to ensure it isnt lost.
+    answers 503 while a dialog is open in xLights.
 
 GET /saveLayout
     saves the layout and controller settings. Programs on this computer need no edit session;
@@ -103,6 +104,7 @@ GET /checkSequence
     promptIssues=true to prompt for any issues during opening
 
 GET /changeShowFolder
+    answers 503 while a dialog is open in xLights, or when the show folder could not be changed
 GET /openController
 GET /openControllerProxy
 GET /exportModelsCSV
@@ -287,6 +289,7 @@ Change Show Folder
     {"cmd":"changeShowFolder", "folder":"show folder", "force":"true|false"}
 Response
     {"res":200, "msg": "Show folder changed to (show_folder_path)."}
+    503 while a dialog is open in xLights, or when the show folder could not be changed.
 
 Open Controller
     {"cmd":"openController", "ip":"ip address"}
@@ -372,6 +375,7 @@ Add Ethernet Type Controller
     {"cmd":"addEthernetController", "ip":"IP Address", "name", "Name in xLights"}
 Response
     {"res":200, "msg": "Added Ethernet Controller"}
+    503 while a dialog is open in xLights.
 
 Packaged Sequence Files
     {"cmd":"packageSequence"}
@@ -645,6 +649,7 @@ Command
     {"cmd":"setModelProperty","model":"model name","key":"ModelControllerConnectionPort","data":"5"}
 Response
     {"res":200, "msg":"Set Model Property.","worked":"true"}
+    503 while a dialog is open in xLights.
 
 List media in the open sequence that is not playable on all platforms. Same check the
 sequence-open compatibility warning runs: video that AVFoundation cannot play (legacy
@@ -772,6 +777,14 @@ Approval
     While the user is in the middle of an edit (dragging an effect) or undo is replaying, commands
     that change the sequence answer 503; retry shortly. If an edit fails and undoing its partial
     change also fails, the reply is a 500 saying the sequence may be partly changed.
+
+    While a dialog is open in xLights, the commands of this section that change the sequence or the
+    layout answer 503 ("A dialog is open in xLights; ..."), and so do setAgentFocus, lightsOn, lightsOff,
+    renderAll, saveSequence, saveLayout, changeShowFolder, setModelProperty, deleteAllAliases,
+    cleanupFileLocations and addEthernetController. Retry once it is closed.
+    For scripts run inside xLights, the last five answer 503 too, the commands of this section that
+    change the layout and saveLayout answer 409, and the others still run. A plain message box of the
+    system doesn't count for that 409.
 
     CORS: replies are readable by a web page only once it is allowed (getVersion, requestEditSession
     and getEditSession always are, so a page can ask). With approval set to Never every reply carries

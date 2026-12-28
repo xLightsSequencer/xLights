@@ -198,6 +198,12 @@ struct SeqAutomationCommand {
 const std::vector<SeqAutomationCommand>& SeqAutomationCommands();
 const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name);
 
+// Whether `cmd` (one of these, or an old-style command) has to be refused while
+// a dialog is open in the app. The dialog's event loop serves requests, and the
+// dialog can hold pointers into what the command replaces: the model it edits,
+// a timing track, an effect.
+bool AutomationNeedsDialogsClosed(const std::string& cmd, AutomationCaller::Kind caller);
+
 // Runs `name` if it is one of SeqAutomationCommands(); std::nullopt otherwise.
 // `args` must be a JSON object (anything else is a 400).
 std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args);

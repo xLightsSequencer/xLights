@@ -449,10 +449,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
-    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
-            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+    if (ModalDialogs().Depth() > 0 && AutomationNeedsDialogsClosed(cmd, caller.kind)) {
+        const std::string why = "A dialog is open in xLights; close it, or try again when it has closed.";
+        if (FindSeqAutomationCommand(cmd) != nullptr) {
+            return sendResponse("{\"worked\":false,\"msg\":\"" + why + "\"}", "", 503, true);
         }
+        return sendResponse(why, "msg", 503, false); // like the old-style commands' other refusals
+    }
+    if (FindSeqAutomationCommand(cmd) != nullptr) {
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
         FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
@@ -1030,6 +1034,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wxDir::Exists(shw)) {
             return sendResponse("Folder does not exist.", "msg", 503, false);
         }
+        if (readOnlyMode) { // SetDir refuses too, but with a message box
+            return sendResponse("Show folder not changed: xLights is in read-only mode.", "msg", 503, false);
+        }
 
         auto force = ReadBool(params["force"]);
         if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
@@ -1058,7 +1065,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
         layoutPanel->ClearUndo();
-        SetDir(shw, true);
+        if (!SetDir(shw, true)) {
+            return sendResponse("Show folder not changed: the open sequence could not be closed, or xLights can't get at the folder.", "msg", 503, false);
+        }
 
         return sendResponse("Show folder changed to " + shw + ".", "msg", 200, false);
     } else if (cmd == "openController") {
