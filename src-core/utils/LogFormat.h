@@ -32,9 +32,10 @@ inline size_t FindLogin(std::string_view word, size_t at)
         return npos; // C:\ or C:/
     }
 
-    const size_t slash = word.find_first_of("/?#", start);
-    if (slash != npos && slash > start && word[slash] == '/' && word[slash - 1] == ':') {
-        start = word.find_first_not_of('/', slash);
+    // http:// or http:/, a later :/ belongs to a password or a path
+    const size_t scheme = word.find(':', start);
+    if (scheme + 1 < at && scheme > start && word[scheme + 1] == '/' && word.find_first_of("/?#", start) > scheme) {
+        start = word.find_first_not_of('/', scheme + 1);
     }
 
     while (start <= at) {
@@ -47,6 +48,7 @@ inline size_t FindLogin(std::string_view word, size_t at)
         const size_t colon = host.find(':', ipv6 == npos ? 0 : ipv6);
         if (colon != npos) {
             // Only a port can follow the host, anything else is a password
+            // (the last @ is not in the host, so there is an end)
             const std::string_view port = host.substr(colon + 1);
             if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != npos || word[end] != '/') {
                 return start;
@@ -114,7 +116,7 @@ public:
 };
 
 // Every sink the program logs to needs this one. A sink keeps its formatter when another logger
-// shares it, but a new sink starts with spdlog's own. The default pattern is spdlog's too.
+// shares it, but a new sink starts with spdlog's own. The default pattern gives the same text.
 inline std::unique_ptr<spdlog::formatter> MakeLogFormatter(std::string pattern = "[%Y-%m-%d %H:%M:%S.%e] [%n] [%^%l%$] %v")
 {
     auto formatter = std::make_unique<spdlog::pattern_formatter>();

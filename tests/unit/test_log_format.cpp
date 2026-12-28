@@ -33,6 +33,11 @@ TEST_CASE("HidePasswords hides user names and passwords", "[log_format]") {
         { "me:SECRET@host/f?u=http://x/", "***@host/f?u=http://x/" },
         { "http:/me:SECRET@host/f", "http:/***@host/f" },
         { "http:///me:SECRET@host/f", "http:///***@host/f" },
+        { "me:SECRET@host:/f", "***@host:/f" },
+        { "me:SECRET@host://f", "***@host://f" },
+        { "http://me:SECRET@host:/f", "http://***@host:/f" },
+        { "me:SEC:/RET@host/f", "***@host/f" },
+        { "me:SECRET@h1,http://x/", "***@h1,http://x/" },
         // a controller behind an FPP
         { "http://10.0.0.1/proxy/me:SECRET@10.0.0.2/f", "http://10.0.0.1/proxy/***@10.0.0.2/f" },
         { "http://10.0.0.1:80/proxy/me:SEC/RET@10.0.0.2/f", "http://10.0.0.1:80/proxy/***@10.0.0.2/f" },
