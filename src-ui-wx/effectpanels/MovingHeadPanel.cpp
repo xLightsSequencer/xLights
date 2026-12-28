@@ -917,7 +917,9 @@ void MovingHeadPanel::OnResize(wxSizeEvent& event)
                 m_minSizeSet = true;
                 // This event can arrive while the manager is still laying out the
                 // panes. Update() would then free the sizer that is in use.
-                frame->CallAfter([mgr] { mgr->Update(); });
+                frame->CallAfter([frame, mgr] {
+                    if (!frame->IsExiting()) mgr->Update();
+                });
             }
         }
     }
