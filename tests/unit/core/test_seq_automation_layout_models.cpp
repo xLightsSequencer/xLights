@@ -123,6 +123,22 @@ TEST_CASE("addModel takes a name, attributes, layout group and center", "[automa
     CHECK(f.Attr("Roof", "LayoutGroup") == "Default");
 }
 
+TEST_CASE("addModel puts a new model in the Default preview unless another is given", "[automation][layout][models]") {
+    ModelsFixture f;
+    REQUIRE(f.Run("addModel", { { "type", "Arches" }, { "name", "Plain" } }).code == 200);
+    CHECK(f.Attr("Plain", "LayoutGroup") == "Default");
+    CHECK(f.ctx.AllModels["Plain"]->GetLayoutGroup() == "Default");
+
+    REQUIRE(f.Run("addModel", { { "models", json::array({ { { "type", "Star" }, { "name", "S1" } },
+                                                          { { "type", "Star" }, { "name", "S2" }, { "layoutGroup", "Garage" } } }) } })
+                .code == 200);
+    CHECK(f.Attr("S1", "LayoutGroup") == "Default");
+    CHECK(f.Attr("S2", "LayoutGroup") == "Garage");
+
+    REQUIRE(f.Run("addModel", { { "type", "Star" }, { "name", "S3" }, { "attributes", { { "LayoutGroup", "Unassigned" } } } }).code == 200);
+    CHECK(f.Attr("S3", "LayoutGroup") == "Unassigned");
+}
+
 TEST_CASE("addModel adds several models as one undo step, all or nothing", "[automation][layout][models]") {
     ModelsFixture f;
     const std::string before = f.host.LayoutText();
