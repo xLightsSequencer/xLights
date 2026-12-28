@@ -55,6 +55,7 @@
 #include "effects/PicturesEffect.h"
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
+#include "effects/StateEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
 #include "media/NoteImporter.h"
@@ -13641,6 +13642,19 @@ std::string buildXccDocument(const std::string& serialised) {
     return [self _keysOfFaceStateData:m->GetStateInfo()];
 }
 
+- (NSArray<NSString*>*)stateNamesForRow:(int)rowIndex definition:(NSString*)definition {
+    if (!_context) return @[];
+    return XLShowStrings(StateEffect::StateChoices([self _targetModelForRow:rowIndex],
+                                                   std::string(definition.UTF8String ?: "")));
+}
+
+- (NSString*)state:(NSString*)state forDefinition:(NSString*)definition onRow:(int)rowIndex {
+    if (!_context) return state;
+    return XLShowString(StateEffect::StateForDefinition([self _targetModelForRow:rowIndex],
+                                                        std::string(definition.UTF8String ?: ""),
+                                                        std::string(state.UTF8String ?: "")));
+}
+
 - (NSString*)seedSettingsForEffect:(NSString*)effectName onRow:(int)rowIndex {
     if (!_context || !_context->IsSequenceLoaded() || effectName.length == 0) return @"";
     std::string name([effectName UTF8String]);
@@ -13651,14 +13665,11 @@ std::string buildXccDocument(const std::string& serialised) {
     // the JSON metadata on both platforms, so only the selections that
     // come from a live list need seeding here.
     if (name == "State") {
-        // StatePanel.cpp:114-121 — state source, first state in the
-        // model's list. iPad derives the mode from which key is
-        // non-empty, so seeding the state alone puts it in state mode.
-        NSArray<NSString*>* states = [self statesForRow:rowIndex atIndex:0];
-        if (states.count > 0) {
-            return [NSString stringWithFormat:@"E_CHOICE_State_State=%@", states.firstObject];
-        }
-        return @"";
+        // StatePanel::SetDefaultParameters — state source, first entry
+        // of the list, which is <ALL>. iPad derives the mode from which
+        // key is non-empty, so seeding the state alone puts it in state
+        // mode. The definition stays unset, as on desktop.
+        return XLShowString(StateEffect::NewEffectSettings([self _targetModelForRow:rowIndex]));
     }
     if (name == "Faces") {
         // FacesPanel.cpp:154-165 — phoneme source with "AI" selected.

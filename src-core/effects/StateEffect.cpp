@@ -108,22 +108,23 @@ std::list<std::string> StateEffect::GetStates(Model* cls, std::string model) {
 }
 
 std::vector<std::string> StateEffect::StateChoices(Model* cls, const std::string& definition) {
-    std::vector<std::string> res;
-    if (cls != nullptr) {
-        for (const auto& it : cls->GetStateInfo()) {
-            res.push_back(it.first);
-        }
+    std::vector<std::string> res{ "<ALL>" };
+    for (const auto& it : GetStates(cls, definition)) {
+        res.push_back(it);
     }
     return res;
 }
 
 std::string StateEffect::NewEffectSettings(Model* cls) {
-    const auto choices = StateChoices(cls, "");
-    return choices.empty() ? "" : "E_CHOICE_State_State=" + choices.front();
+    return "E_CHOICE_State_State=" + StateChoices(cls, "").front();
 }
 
 std::string StateEffect::StateForDefinition(Model* cls, const std::string& definition, const std::string& state) {
-    return state;
+    if (state.empty()) {
+        return state;
+    }
+    const auto choices = StateChoices(cls, definition);
+    return std::find(choices.begin(), choices.end(), state) != choices.end() ? state : choices.front();
 }
 
 void StateEffect::RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {
