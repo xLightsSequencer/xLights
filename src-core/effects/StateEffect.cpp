@@ -115,16 +115,22 @@ std::vector<std::string> StateEffect::StateChoices(Model* cls, const std::string
     return res;
 }
 
-std::string StateEffect::NewEffectSettings(Model* cls) {
-    return "E_CHOICE_State_State=" + StateChoices(cls, "").front();
+std::string StateEffect::NewEffectSettings() {
+    return "E_CHOICE_State_State=<ALL>";
 }
 
 std::string StateEffect::StateForDefinition(Model* cls, const std::string& definition, const std::string& state) {
     if (state.empty()) {
         return state;
     }
-    const auto choices = StateChoices(cls, definition);
-    return std::find(choices.begin(), choices.end(), state) != choices.end() ? state : choices.front();
+    // Render ignores the case of a state, and older sequences hold mixed case
+    const std::string wanted = Lower(state);
+    for (const auto& it : StateChoices(cls, definition)) {
+        if (Lower(it) == wanted) {
+            return it;
+        }
+    }
+    return "<ALL>";
 }
 
 void StateEffect::RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {

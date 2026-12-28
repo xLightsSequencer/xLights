@@ -466,8 +466,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
-    -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions instead of the states, so a
-                                 chosen state and a new effect lit nothing
+    -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions instead of the states, so the
+                                 chosen one lit nothing
 
 2026.24  December 24, 2026
 

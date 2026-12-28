@@ -30,7 +30,7 @@ class StateEffect : public RenderableEffect
         // What an editor offers for E_CHOICE_State_State once the definition is chosen.
         static std::vector<std::string> StateChoices(Model* cls, const std::string& definition);
         // The settings a State effect that was just added starts with.
-        static std::string NewEffectSettings(Model* cls);
+        static std::string NewEffectSettings();
         // The state to keep when the definition of an effect changes.
         static std::string StateForDefinition(Model* cls, const std::string& definition, const std::string& state);
         virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;

@@ -545,16 +545,15 @@ TEST_CASE("State offers the states of the chosen definition, not the definitions
 
     CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "two") == "two");
     CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "one") == "<ALL>");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "Two") == "two");
     CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "<ALL>") == "<ALL>");
     // no state: the effect follows a timing track
     CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "").empty());
 }
 
 TEST_CASE("A new State effect lights up once its definition is chosen", "[effects][timingdriven][state_choices]") {
-    Fixture f;
-    f.model->SetStateInfo({ { "S", { { "Type", "NodeRange" }, { "s1", "1-3" }, { "s1-Name", "one" } } } });
     EngineShow s(Line("M", 10, kStateNR), "", 300,
-                 { { "M", { { "State", 0, 300, StateSettings(StateEffect::NewEffectSettings(f.model.get())), Pal({ "#FF0000" }) } } } }, {});
+                 { { "M", { { "State", 0, 300, StateSettings(StateEffect::NewEffectSettings()), Pal({ "#FF0000" }) } } } }, {});
     REQUIRE(s.r.rendered);
     CHECK(LitNodes(s.r, 2) == Nodes({ 0, 1, 2, 3, 4, 5, 6, 8 }));
 }

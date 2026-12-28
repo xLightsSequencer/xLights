@@ -13669,7 +13669,7 @@ std::string buildXccDocument(const std::string& serialised) {
         // of the list, which is <ALL>. iPad derives the mode from which
         // key is non-empty, so seeding the state alone puts it in state
         // mode. The definition stays unset, as on desktop.
-        return XLShowString(StateEffect::NewEffectSettings([self _targetModelForRow:rowIndex]));
+        return XLShowString(StateEffect::NewEffectSettings());
     }
     if (name == "Faces") {
         // FacesPanel.cpp:154-165 — phoneme source with "AI" selected.
