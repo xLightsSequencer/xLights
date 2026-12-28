@@ -4547,12 +4547,11 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
         deferredColors = nullptr;
     } else if (!saveToPixels) {
         // Deferred layer-0 colours point into the backend's blend scratch,
-        // which this blend overwrites: settle them into the nodes first.
+        // which this blend overwrites: settle them into the nodes first. A
+        // canvas pre-load often leaves that memory alone, and the flush costs
+        // a pass over every node, so there only a blend that writes it flushes.
         FlushDeferredNodeColors();
     }
-    // A canvas pre-load of another layer often leaves that memory alone, and
-    // the flush costs a pass over every node: a blend that does write it
-    // flushes first.
 
     // layer calculation and map to output
     int countValid = 0;

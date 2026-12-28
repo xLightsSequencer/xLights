@@ -591,9 +591,10 @@ public:
     // channels, and a Per Model layer's clear also clears its model buffers.
     bool CanvasPreloadWritesWholeLayer(int layer) const;
     // Whether a canvas pre-load from these layers would leave nothing behind but
-    // the layer's pixels, so that it can be left out if those are not read. One
-    // with a layer to blend also changes the accumulator, which the next blend
-    // with none publishes.
+    // the layer's pixels, so that it can be left out if those are not read. (On
+    // layer 0 it also writes the nodes, which the frame's final blend replaces.)
+    // One with a layer to blend also changes the accumulator, which the next
+    // blend with none publishes.
     bool CanvasPreloadFillsOnlyLayer(int layer, const std::vector<bool>& validLayers) const;
     void GetNodeChannelValues(size_t nodenum, unsigned char* buf);
     void SetNodeChannelValues(size_t nodenum, const unsigned char* buf);

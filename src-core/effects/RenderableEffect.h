@@ -174,7 +174,9 @@ public:
 
     // True when the next Render() of these settings into this buffer is sure to
     // write every pixel, on its failure paths too, and to read none of them. The
-    // engine then leaves out a canvas pre-load that would only fill them.
+    // engine then leaves out a canvas pre-load that would only fill them. A frame
+    // the GPU loses after Render() returned is the one exception: it may write
+    // none, so the engine makes sure that the layer is clear.
     virtual bool OverwritesBufferUnread(const SettingsMap& settings, const RenderBuffer& buffer) const { return false; }
 
     virtual void Render(Effect* effect, const SettingsMap& settings, RenderBuffer& buffer) = 0;
