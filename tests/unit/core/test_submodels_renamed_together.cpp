@@ -27,7 +27,7 @@ struct Part {
 };
 
 // What each submodel is known by: its nodes and where its effect starts.
-const std::map<std::string, std::pair<std::string, int>> OWN{ { "Arm", { "1-2", 1000 } }, { "Leg", { "3-4", 3000 } }, { "Tail", { "5-6", 5000 } }, { "Hand", { "7-8", 7000 } } };
+const std::map<std::string, std::pair<std::string, int>> OWN{ { "Arm", { "1-2", 1000 } }, { "Leg", { "3-4", 3000 } }, { "Tail", { "5-6", 5000 } }, { "Hand", { "7-8", 7000 } }, { "Arm-1", { "9-10", 8000 } } };
 
 struct Fixture : AutoFixture {
     std::vector<Part> window; // what the submodel editor shows
@@ -88,12 +88,22 @@ struct Fixture : AutoFixture {
         window.clear();
         opened.clear();
         for (const auto* m : Grid()->GetSubModels()) {
-            window.push_back({ m->GetName(), dynamic_cast<const SubModel*>(m)->GetRange(0), { m->GetName(), {} } });
+            window.push_back({ m->GetName(), dynamic_cast<const SubModel*>(m)->GetRange(0), { m->GetName(), {}, {} } });
             opened.push_back(m->GetName());
         }
     }
     void Delete(const std::string& name) {
         REQUIRE(std::erase_if(window, [&](const Part& p) { return p.name == name; }) == 1);
+    }
+    // OWN's nodes under this name, over the one that has it now if there is one
+    void Import(const std::string& name) {
+        Part part{ name, OWN.at(name).first, { {}, name, {} } };
+        if (auto it = std::find_if(window.begin(), window.end(), [&](const Part& p) { return p.name == name; }); it != window.end()) {
+            part.identity = it->identity;
+            if (part.identity.addedAs.empty()) part.identity.addedAs = name;
+            window.erase(it);
+        }
+        window.push_back(part);
     }
     // By position, as names can be the same for a moment.
     void SetName(size_t i, const std::string& name) { window.at(i).name = name; }
@@ -528,6 +538,123 @@ TEST_CASE("A submodel that is imported over a renamed one stands in for it", "[s
     CHECK(f.Grid()->GetSubModel("Hand")->IsAlias("first Arm"));
 }
 
+TEST_CASE("Submodels that are deleted and imported again keep their effects under another name", "[submodels][layout][renametogether][submodelimport]") {
+    Fixture f;
+    ModelGroup* leg = f.Group("Has Leg", { "Grid/Leg", "Line" });
+    SECTION("one") {
+        f.Delete("Leg");
+        f.Import("Leg");
+        f.SetName(2, "Foot");
+        SECTION("at once") {
+        }
+        SECTION("saved for Aliases in between") {
+            f.OpenAliases();
+        }
+        SECTION("and another new one with its name") {
+            f.window.push_back({ "Leg", "7-8", {} });
+        }
+        f.Ok();
+        f.CheckFollowed("Arm", "Arm");
+        f.CheckFollowed("Leg", "Foot");
+        CHECK(leg->ModelNames() == Names{ "Grid/Foot", "Line" });
+    }
+    SECTION("all, and two change names") {
+        for (const char* name : { "Arm", "Leg", "Tail" }) f.Delete(name);
+        for (const char* name : { "Arm", "Leg", "Tail" }) f.Import(name);
+        f.SetName(0, "Leg");
+        f.SetName(1, "Arm");
+        f.Ok();
+        f.CheckFollowed("Arm", "Leg");
+        f.CheckFollowed("Leg", "Arm");
+        f.CheckFollowed("Tail", "Tail");
+        CHECK(leg->ModelNames() == Names{ "Grid/Arm", "Line" });
+    }
+    SECTION("one, and it changes names with one that stayed") {
+        f.Delete("Leg");
+        f.Import("Leg");
+        f.SetName(0, "Leg");
+        f.SetName(2, "Arm");
+        f.Ok();
+        f.CheckFollowed("Arm", "Leg");
+        f.CheckFollowed("Leg", "Arm");
+        CHECK(leg->ModelNames() == Names{ "Grid/Arm", "Line" });
+    }
+    SECTION("over a new one with its name") {
+        f.Delete("Leg");
+        f.window.push_back({ "Leg", "7-8", {} });
+        f.Import("Leg");
+        f.SetName(2, "Foot");
+        f.Ok();
+        f.CheckFollowed("Leg", "Foot");
+    }
+    SECTION("twice") {
+        f.Delete("Leg");
+        f.Import("Leg");
+        f.SetName(2, "Foot");
+        f.Import("Leg");
+        SECTION("in this order") {
+        }
+        SECTION("sorted since") {
+            std::swap(f.window[2], f.window[3]);
+        }
+        f.Ok();
+        f.CheckFollowed("Leg", "Foot");
+        CHECK(leg->ModelNames() == Names{ "Grid/Foot", "Line" });
+        CHECK(f.RowNames() == Names{ "Arm", "Foot", "Tail", "Leg" });
+        CHECK(f.StartTimes("Leg").empty());
+    }
+}
+
+TEST_CASE("A copy under the name of a deleted submodel stands for it", "[submodels][layout][renametogether][submodelimport]") {
+    Fixture f;
+    f.GiveSubModels("Grid", { "Arm-1" });
+    f.OpenWindow();
+    f.Delete("Arm-1");
+    f.window.push_back({ "Arm-1", OWN.at("Arm-1").first, { {}, "Arm-1", {} } });
+    f.SetName(3, "Foot");
+    f.Ok();
+    f.CheckFollowed("Arm", "Arm");
+    f.CheckFollowed("Arm-1", "Foot");
+}
+
+TEST_CASE("An imported submodel keeps the effects in a model it is exported to", "[submodels][layout][renametogether][submodelexport][submodelimport]") {
+    Fixture f;
+    f.AddOther({ "Arm", "Leg", "Tail", "Hand" });
+    ModelGroup* leg = f.Group("Has Leg", { "Other/Leg", "Line" });
+    f.Delete("Leg");
+    SECTION("from the start") {
+    }
+    SECTION("deleted there and saved for Aliases first") {
+        f.OpenAliases();
+    }
+    f.Import("Leg");
+    f.SetName(2, "Foot");
+    SECTION("imported and renamed, then saved for Aliases") {
+        f.OpenAliases();
+    }
+    SECTION("a submodel that only the other model has") {
+        f.Import("Hand");
+        f.SetName(3, "Wrist");
+        f.ExportTo("Other");
+        f.CheckFollowed("Hand", "Wrist", "Other");
+    }
+    f.ExportTo("Other");
+    f.ExportTo("Other");
+    f.CheckFollowed("Arm", "Arm", "Other");
+    f.CheckFollowed("Leg", "Foot", "Other");
+    CHECK(leg->ModelNames() == Names{ "Other/Foot", "Line" });
+}
+
+TEST_CASE("A new submodel does not get the effects that belonged to a name it only had for a moment", "[submodels][layout][renametogether]") {
+    Fixture f;
+    f.Delete("Leg");
+    f.window.push_back({ "Leg", "3-4", {} }); // from Add, which names it itself
+    f.SetName(2, "Foot");
+    f.Ok();
+    SeqMutationGuard::Scope look;
+    CHECK_FALSE(f.Rows()->GetSubModel("Foot", true)->HasEffects());
+}
+
 // ---- as before ----
 
 TEST_CASE("One renamed submodel, another order, a new and a deleted submodel", "[submodels][layout][renametogether]") {
@@ -555,9 +682,14 @@ TEST_CASE("One renamed submodel, another order, a new and a deleted submodel", "
         // The group goes on naming it, for when it comes back.
         CHECK(group->ModelNames() == Names{ "Grid/Arm", "Grid/Leg", "Grid/Tail" });
     }
-    SECTION("a new one with the name of a deleted one, as when they are imported again, gets its effects") {
+    SECTION("one with the name of a deleted one gets its effects") {
         f.Delete("Leg");
-        f.window.push_back({ "Leg", "3-4", {} });
+        SECTION("new") {
+            f.window.push_back({ "Leg", "3-4", {} });
+        }
+        SECTION("imported") {
+            f.Import("Leg");
+        }
         f.Ok();
         f.CheckFollowed("Leg", "Leg");
         CHECK(group->ModelNames() == Names{ "Grid/Arm", "Grid/Leg", "Grid/Tail" });
@@ -643,5 +775,9 @@ TEST_CASE("Submodels renamed and deleted by one layout apply", "[submodels][layo
         auto changes = apply(before, text());
         CHECK(changes.subModelsRenamed.empty());
         CHECK(changes.removedWithEffects == Names{ "Grid/Leg" });
+        REQUIRE(changes.Warnings().size() == 1);
+        CHECK(changes.Warnings()[0].find("Grid/Leg") != std::string::npos);
+        CHECK(f.RowNames() == Names{ "Tail", "Leg" }); // a row of its own, without effects
+        CHECK(f.StartTimes("Leg").empty());
     }
 }

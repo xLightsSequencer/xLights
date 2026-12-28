@@ -809,6 +809,7 @@ void SubModelsPanel::OnAddButtonClick(wxCommandEvent& event)
     wxString name = GenerateSubModelName("SubModel-1");
 
     SubModelInfo* sm = new SubModelInfo(name);
+    sm->identity = {}; // a new one, whatever had this name before
     sm->vertical = false;
     sm->strands.clear();
     sm->strands.push_back("");
@@ -838,7 +839,7 @@ void SubModelsPanel::OnButton_Sub_CopyClick(wxCommandEvent& event)
     name = GenerateSubModelName(name);
 
     sm->name = name;
-    sm->identity = {}; // a new one
+    sm->identity = { {}, name.ToStdString(), {} };
     _subModels.push_back(sm);
 
     long index = ListCtrl_SubModels->InsertItem(ListCtrl_SubModels->GetItemCount(), sm->name);
@@ -3061,7 +3062,7 @@ void SubModelsPanel::RetrieveSubModelInfo(Model* model)
     for (const auto& m : submodels) {
         SubModel* sub = dynamic_cast<SubModel*>(m);
         SubModelInfo *sm = new SubModelInfo(sub->GetName());
-        sm->identity.openedAs = sub->GetName();
+        sm->identity = { sub->GetName(), {}, {} };
         sm->isRanges = sub->IsRanges();
         sm->vertical = sub->IsVertical();
         sm->bufferStyle = sub->GetSubModelBufferStyle();
@@ -3143,6 +3144,9 @@ void SubModelsPanel::ImportSubModels(const std::vector<XmlSerialize::SubModelImp
             // Are the submodels the same?
             SubModelInfo* prevSm = GetSubModelInfo(name);
             sm->identity = prevSm->identity; // it stands in for the same submodel
+            if (sm->identity.addedAs.empty()) {
+                sm->identity.addedAs = name.ToStdString();
+            }
             if (*sm == *prevSm) {
                 // Skip if exactly the same
                 delete sm;
@@ -3163,8 +3167,8 @@ void SubModelsPanel::ImportSubModels(const std::vector<XmlSerialize::SubModelImp
                 RemoveSubModelFromList(name);
             } else {
                 // Rename and add if not override
-                sm->identity = {};
                 sm->name = GenerateSubModelName(name);
+                sm->identity = { {}, sm->name.ToStdString(), {} };
             }
         }
         
@@ -3967,6 +3971,7 @@ void SubModelsPanel::JoinSelectedModels(bool singlestrand)
     wxString name = GenerateSubModelName("SubModel-1");
 
     SubModelInfo* new_sm = new SubModelInfo(name);
+    new_sm->identity = {}; // a new one, whatever had this name before
 
     new_sm->isRanges = true;
 

@@ -64,7 +64,10 @@ using Names = std::vector<std::string>;
 using Renames = std::vector<std::pair<std::string, std::string>>;
 
 ModelEditors::SubModelEntry Entry(const std::string& name, const std::string& openedAs) {
-    return { name, { openedAs, {} } };
+    return { name, { openedAs, {}, {} } };
+}
+ModelEditors::SubModelEntry Imported(const std::string& name, const std::string& addedAs) {
+    return { name, { {}, addedAs, {} } };
 }
 } // namespace
 
@@ -104,4 +107,33 @@ TEST_CASE("The name of a deleted submodel is left alone when nothing takes it", 
     const auto save = ModelEditors::PlanSubModelSave("M", { Entry("Hand", "Arm") }, { "Arm", "Leg" }, { "Arm", "Leg" });
     CHECK(save.changes.removed == Names{ "Leg" });
     CHECK(save.changes.FullNames("M") == std::map<std::string, std::string>{ { "M/Arm", "M/Hand" } });
+}
+
+TEST_CASE("An imported submodel stands for the one with the name it came with", "[model_editors][submodels]") {
+    const Names names{ "Arm", "Leg" };
+    auto plan = [&](const std::vector<ModelEditors::SubModelEntry>& entries) { return ModelEditors::PlanSubModelSave("M", entries, names, names); };
+
+    // Leg is deleted, imported again and called Foot.
+    auto save = plan({ Entry("Arm", "Arm"), Imported("Foot", "Leg") });
+    CHECK(save.standsFor == Names{ "Arm", "Leg" });
+    CHECK(save.changes.renamed == Renames{ { "Leg", "Foot" } });
+    CHECK(save.changes.removed.empty());
+    // Both, and they change names.
+    save = plan({ Imported("Leg", "Arm"), Imported("Arm", "Leg") });
+    CHECK(save.standsFor == Names{ "Arm", "Leg" });
+    // The one that was there counts first.
+    save = plan({ Imported("Foot", "Leg"), Entry("Leg", "Arm"), Entry("Hand", "Leg") });
+    CHECK(save.standsFor == Names{ "", "Arm", "Leg" });
+    // Imported twice: it is the first one, wherever it is in the list.
+    save = plan({ Imported("Leg", "Leg"), Imported("Foot", "Leg") });
+    CHECK(save.standsFor == Names{ "", "Leg" });
+    // Nothing to stand for: its first name is not looked for among the rows and groups either.
+    save = plan({ Imported("Foot", "Hand") });
+    CHECK(save.standsFor == Names{ "" });
+    CHECK(save.changes.renamed.empty());
+    // Once saved to a model it is what it was saved as.
+    auto saved = Imported("Hand", "Leg");
+    saved.identity.savedAs["M"] = "Foot";
+    save = plan({ saved });
+    CHECK(save.standsFor == Names{ "" });
 }

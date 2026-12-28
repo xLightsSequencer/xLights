@@ -75,6 +75,7 @@ namespace ModelEditors {
     // Which submodel an entry of the window that edits submodels is in the models.
     struct SubModelIdentity {
         std::string openedAs;                       // its name when the window opened, empty for one added since
+        std::string addedAs;                        // the name it was imported or copied under; empty when that says nothing
         std::map<std::string, std::string> savedAs; // by model: its name there, once this window has saved to that model
 
         [[nodiscard]] const std::string& NameIn(const std::string& model) const {
@@ -95,21 +96,28 @@ namespace ModelEditors {
     };
 
     // What it means for the names when the entries replace the submodels `current` of a model: the one the window edits,
-    // or another one they are exported to. An entry is the submodel that has its old name there, and only without one the
-    // submodel that has its name. `opened` are the names in the window when it opened.
+    // or another one they are exported to. An entry is the submodel that has its old name there, else the one it was
+    // imported or copied in place of, else the one that has its name. `opened` are the names in the window when it opened.
     inline SubModelSave PlanSubModelSave(const std::string& model, const std::vector<SubModelEntry>& entries,
                                          const std::vector<std::string>& current, const std::vector<std::string>& opened) {
         SubModelSave save;
         save.standsFor.resize(entries.size());
         std::unordered_set<std::string> left(current.begin(), current.end());
-        for (const bool byOldName : { true, false }) {
+        auto match = [&](auto nameOf) {
             for (size_t i = 0; i < entries.size(); ++i) {
-                const std::string& name = byOldName ? entries[i].identity.NameIn(model) : entries[i].name;
+                const std::string name = nameOf(entries[i]);
                 if (save.standsFor[i].empty() && !name.empty() && left.erase(name) > 0) {
                     save.standsFor[i] = name;
                 }
             }
-        }
+        };
+        match([&](const SubModelEntry& e) { return e.identity.NameIn(model); });
+        // Of two imported under one name, the one renamed since came first.
+        match([&](const SubModelEntry& e) {
+            const auto& [openedAs, addedAs, savedAs] = e.identity;
+            return savedAs.count(model) == 0 && addedAs != e.name ? addedAs : std::string();
+        });
+        match([](const SubModelEntry& e) { return e.name; });
         for (size_t i = 0; i < entries.size(); ++i) {
             // Without a submodel there can still be a sequence row or a group member with the old name.
             const std::string& from = save.standsFor[i].empty() ? entries[i].identity.NameIn(model) : save.standsFor[i];

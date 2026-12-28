@@ -73,7 +73,7 @@ public:
 class SubModelsPanel : public wxPanel {
     struct SubModelInfo {
         SubModelInfo() {}
-        SubModelInfo(const wxString& n) : name(n) {}
+        SubModelInfo(const wxString& n) : name(n) { identity.addedAs = n.ToStdString(); }
         SubModelInfo(const SubModelInfo& n) : name(n.name), identity(n.identity),
             vertical(n.vertical), isRanges(n.isRanges), subBuffer(n.subBuffer),
             bufferStyle(n.bufferStyle), strands(n.strands) {}
