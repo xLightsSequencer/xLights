@@ -466,6 +466,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
+    -bug (ryanbuzzanca)          iPad - Edit menu: Find / Replace, Color Replace, Shift Effects, Effect Presets and Command Palette
+                                 were missing, and their shortcuts did nothing
 
 2026.24  December 24, 2026
 
