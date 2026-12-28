@@ -398,7 +398,8 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     std::string err;
     const std::string type = StringOr(spec, "type", "", err);
     const std::string wanted = StringOr(spec, "name", "", err);
-    const std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    if (layoutGroup.empty()) layoutGroup = "Default";
     if (!err.empty()) return BadArgs(at + err);
     if (type.empty()) return BadArgs(at + "'type' is required (see listModelTypes).");
     if (!KnownModelType(type)) return BadArgs(at + "'" + type + "' is not a model type addModel makes; see listModelTypes. Nothing was changed.");
@@ -424,7 +425,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
 
     pugi::xml_node rec = LayoutSection(root, LayoutKind::Model).append_copy(src);
     LayoutObjectId::Write(rec, LayoutObjectId::Generate());
-    if (!layoutGroup.empty()) LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
+    LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
     if (spec.contains("attributes") && !spec["attributes"].is_null()) {
         if (!spec["attributes"].is_object()) return BadArgs(at + "'attributes' must be an object of key -> value.");
         for (auto& [key, val] : spec["attributes"].items()) {
@@ -802,7 +803,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                               nlohmann::json::parse(R"({"type":"object","properties":{
                         "type":{"type":"string","description":"A type from listModelTypes, for example \"Arches\" or \"Matrix\"."},
                         "name":{"type":"string","description":"The name; refused (409) when taken. Made unique when left out."},
-                        "layoutGroup":{"type":"string","description":"The layout preview group, for example \"Default\"."},
+                        "layoutGroup":{"type":"string","description":"The preview the model is in (default \"Default\", the house preview)."},
                         "attributes":{"type":"object","description":"key -> value; null removes the attribute."},
                         "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up, unless 'units' is given); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"units":{"type":"string","enum":["ft","in","m","cm"],"description":"Same as the 'units' beside center."}},"required":["x","y"]},
                         "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center in feet, inches, metres or centimetres from the world origin instead of world units, converted with the layout's ruler (getLayout 'scale'). Refused (409) when the layout has no ruler; add one with addViewObject type Ruler."},
