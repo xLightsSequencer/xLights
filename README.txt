@@ -464,6 +464,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  older commands that change the layout now answer 503 while a dialog is open
     -bug (dkulp)                 Automation: when changeShowFolder with force could not change the show folder, xLights forgot
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
+    -bug (ryanbuzzanca)          Effect settings such as VU Meter, Text, Faces and State fit a narrower panel: a choice with a
+                                 long entry, or a file name, no longer pushes the buttons on the right out of sight
 
 2026.24  December 24, 2026
 
