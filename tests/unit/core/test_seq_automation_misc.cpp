@@ -509,7 +509,7 @@ TEST_CASE("Misc: setTimingFixed won't silently drop marks", "[automation][misc]"
 TEST_CASE("Misc: setTimingFixed makes the marks at once", "[automation][misc]") {
     AutoFixture f;
     auto* t = f.AddTimingRow("Words", 3);
-    f.Seed("Words", 0, "hello world", 0, 1000);
+    f.Seed("Words", 0, "hello world", 0, 1000, "X_Effect_Locked=True");
     f.Seed("Words", 1, "hello", 0, 500, "X_Effect_Locked=True");
     f.Seed("Words", 2, "etc", 0, 100);
     f.host.durationMS = 2010;
@@ -521,7 +521,9 @@ TEST_CASE("Misc: setTimingFixed makes the marks at once", "[automation][misc]") 
     CHECK(f.host.lastRowsChanged);
     REQUIRE(t->GetEffectLayerCount() == 1);
     CHECK(MarkTimes(t) == Times{ { 0, 500 }, { 500, 1000 }, { 1000, 1500 }, { 1500, 2000 } });
-    for (const Effect* e : t->GetEffectLayer(0)->GetEffects()) {
+    for (int i = 0; i < t->GetEffectLayer(0)->GetEffectCount(); ++i) {
+        const Effect* e = t->GetEffectLayer(0)->GetEffect(i);
+        CHECK(e->GetID() == i);
         CHECK(e->GetEffectName().empty());
         CHECK_FALSE(e->IsLocked());
     }

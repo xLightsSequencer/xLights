@@ -518,7 +518,7 @@ void RegisterMiscCommands(std::vector<SeqAutomationCommand>& out) {
                     "hand); 0 makes it a variable track. A fixed track is saved as its interval only, so making a track that "
                     "has marks fixed is refused unless discardMarks is true (its marks and extra layers are then replaced). "
                     "The interval must be at least the sequence's frame time and is rounded to whole frames; 'ms' in the "
-                    "reply is the one used.",
+                    "reply is the one used. Making a track fixed is refused on a collaboration client.",
                     json::parse(R"({"type":"object","properties":{
                         "track":{"type":"string","description":"Timing track name."},
                         "ms":{"type":"integer","minimum":0},

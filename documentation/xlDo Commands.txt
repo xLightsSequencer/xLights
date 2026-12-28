@@ -1096,7 +1096,8 @@ in a session limited to some rows)
     rows out of rendering (or puts them back). setTimingFixed {track, ms, discardMarks} sets a timing track's fixed
     interval (0 makes it variable; otherwise at least one frame, rounded to whole frames) and makes its
     marks. A fixed track is saved as its interval alone, so making a track with marks fixed is refused
-    (409) unless discardMarks is true, which replaces its marks and extra layers. linkSymbol and
+    (409) unless discardMarks is true, which replaces its marks and extra layers. Making a track fixed
+    is also refused on a collaboration client. linkSymbol and
     updateSymbol refuse (409) to change locked effects, and importSequence with eraseExisting refuses when a
     mapped target has locked effects. Each edit is one undo step. Symbols,
     faces and tags belong to the whole sequence, so an edit session limited to some rows refuses them
