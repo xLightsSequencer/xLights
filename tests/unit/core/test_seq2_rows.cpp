@@ -763,10 +763,13 @@ TEST_CASE("Stored row numbers follow when the shown timing rows change", "[seq2]
     auto name = [&](int row) { return f.se.GetRowInformation(row)->element->GetFullName() + "/" + std::to_string(f.se.GetRowInformation(row)->layerIndex) + "/" + std::to_string(f.se.GetRowInformation(row)->strandIndex); };
     std::vector<std::string> before;
     std::vector<int> visible; // index in the row information of each visible row
+    std::vector<int> kept;    // each row as a visible row, also when it is above the window
     int calls = 0;
     auto remember = [&] {
         before.clear();
         visible.clear();
+        kept.clear();
+        for (int i = 0; i < f.se.GetRowInformationSize(); ++i) kept.push_back(f.se.GetVisibleRow(i));
         for (int i = 0; i < f.se.GetRowInformationSize(); ++i) before.push_back(name(i));
         for (size_t i = 0; i < f.se.GetVisibleRowInformationSize(); ++i) visible.push_back(f.se.GetVisibleRowInformation(i)->Index);
     };
@@ -774,6 +777,9 @@ TEST_CASE("Stored row numbers follow when the shown timing rows change", "[seq2]
         ++calls;
         CHECK(change.Row(-1) == -1);
         CHECK(change.VisibleRow(-1) == -1);
+        for (int i = 0; i < (int)kept.size(); ++i) {
+            CHECK(change.VisibleRow(kept[i]) == (change.Row(i) < 0 ? -1 : f.se.GetVisibleRow(change.Row(i))));
+        }
         for (int i = 0; i < (int)before.size(); ++i) {
             const int row = change.Row(i);
             if (row >= 0) {

@@ -7942,9 +7942,9 @@ void EffectsGrid::TimingRowsChanged(const SequenceElements::TimingRowsChange& ch
         mDragStartX = -1; // shift-click starts a new range
     }
 
-    const bool hadDropRow = mDropRow >= 0;
+    const bool hadDropRow = mDropRow != -1;
     mDropRow = change.VisibleRow(mDropRow);
-    if (hadDropRow && mDropRow < 0) {
+    if (hadDropRow && mDropRow == -1) {
         mPartialCellSelected = false;
     }
 }
@@ -8518,21 +8518,7 @@ void EffectsGrid::DrawHiddenTimingLines() {
         if (shown) {
             continue;
         }
-        xlColor c(xlights->color_mgr.GetTimingColor(ri->colorIndex));
-        c.alpha = TIMING_ALPHA;
-        for (const auto* eff : element->GetEffectLayer(0)->GetEffects()) {
-            EFFECT_SCREEN_MODE mode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
-            int x1, x2, x3, x4;
-            mTimeline->GetPositionsFromTimeRange(eff->GetStartTimeMS(), eff->GetEndTimeMS(), mode, x1, x2, x3, x4);
-            if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_ON || mode == EFFECT_SCREEN_MODE::SCREEN_L_ON) {
-                timingLines->AddVertex(x1, top, c);
-                timingLines->AddVertex(x1, GetSize().y, c);
-            }
-            if (mode == EFFECT_SCREEN_MODE::SCREEN_L_R_ON || mode == EFFECT_SCREEN_MODE::SCREEN_R_ON) {
-                timingLines->AddVertex(x2, top, c);
-                timingLines->AddVertex(x2, GetSize().y, c);
-            }
-        }
+        AddTimingLines(element->GetEffectLayer(0), ri->colorIndex, top);
     }
 }
 

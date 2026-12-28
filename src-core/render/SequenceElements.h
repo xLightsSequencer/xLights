@@ -236,9 +236,10 @@ public:
         std::vector<int> timingRows; // the new number of each timing row shown before, -1 if it is not shown now
         int modelRows = 0;           // how far the model rows moved
         int modelScroll = 0;         // and by how many rows they scrolled along
+        int firstModelRow = 0;       // the first model row shown now
         // An index in the row information
         int Row(int row) const;
-        // An index in the visible row information
+        // A visible row as in GetVisibleRow, -1 for a timing row that is not shown now
         int VisibleRow(int row) const;
     };
     // Called whenever the shown timing rows change, for those who keep row numbers

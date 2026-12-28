@@ -1846,9 +1846,10 @@ int SequenceElements::TimingRowsChange::Row(int row) const
 
 int SequenceElements::TimingRowsChange::VisibleRow(int row) const
 {
-    if (row < static_cast<int>(timingRows.size())) return Row(row);
-    const int now = row + modelRows - modelScroll;
-    return now < static_cast<int>(timingRows.size()) + modelRows ? -1 : now;
+    const int timingRowsBefore = static_cast<int>(timingRows.size());
+    if (row >= -1 && row < timingRowsBefore) return Row(row);
+    const int modelRow = row < -1 ? -2 - row : row - timingRowsBefore + firstModelRow - modelScroll;
+    return modelRow < firstModelRow ? -2 - modelRow : modelRow - firstModelRow + timingRowsBefore + modelRows;
 }
 
 void SequenceElements::NotifyTimingRowsChanged(int firstModelRow)
@@ -1865,6 +1866,7 @@ void SequenceElements::NotifyTimingRowsChanged(int firstModelRow)
     }
     change.modelRows = static_cast<int>(rows.size()) - static_cast<int>(mNotifiedTimingRows.size());
     change.modelScroll = mFirstVisibleModelRow - firstModelRow;
+    change.firstModelRow = mFirstVisibleModelRow;
     mNotifiedTimingRows = std::move(rows);
     if (_timingRowsChanged) {
         _timingRowsChanged(change);
