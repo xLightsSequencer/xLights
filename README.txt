@@ -341,6 +341,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
                                  scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
     -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
+    -bug (ryanbuzzanca)          Sequencer: a pasted Piano or Guitar effect lost its timing track and a pasted Warp its
+                                 treatment, also when added with a key
     -bug (dkulp)                 Sequencer: in AC mode Fill and Cascade reach the selected rows that are scrolled out of
                                  view, and Fill no longer adds effects to timing tracks in the selection
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
