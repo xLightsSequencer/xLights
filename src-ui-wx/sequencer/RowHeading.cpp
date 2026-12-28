@@ -2644,6 +2644,11 @@ void RowHeading::SetSelectedRow(int row_number)
     Refresh(false);
 }
 
+void RowHeading::ScrollBy(int by)
+{
+    mSelectedRow = mSequenceElements->ScrollVisibleRow(mSelectedRow, by);
+}
+
 int RowHeading::GetMaxRows()
 {
     int max = (int)(getHeight()/DEFAULT_ROW_HEADING_HEIGHT);
