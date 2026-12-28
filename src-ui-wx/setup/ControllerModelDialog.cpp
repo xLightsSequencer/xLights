@@ -2329,7 +2329,7 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
             SetSize(sz);
             Layout();
         }
-        EnsureWindowHeaderIsOnScreen(this);
+        EnsureWindowIsOnScreen(this);
     }
 
     _autoLayout = _controller->IsAutoLayout();

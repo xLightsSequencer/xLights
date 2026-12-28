@@ -250,8 +250,8 @@ Batch Render Named Sequences
 Response
     {"res":200, "msg": "Sequence batch rendered.", "incomplete": []}
 
-    incomplete lists the sequences that were saved with models missing even after a second try:
-    [{"seq": "filename", "skippedRows": ["model", ...]}]. Render those again
+    incomplete lists the sequences that were saved with something missing:
+    [{"seq": "filename", "skippedRows": ["model", ...], "problem": "why"}]
     
 Upload controller configuration
     {"cmd":"uploadController", "ip":"ip address"}

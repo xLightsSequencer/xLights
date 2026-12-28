@@ -13,6 +13,7 @@
 #include <vector>
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -71,6 +72,10 @@ public:
     virtual EffectLayer* GetEffectLayerFromUid(SeqObjectId uid) const;
     EffectLayer* GetEffectLayer(int index) const;
     const std::vector<EffectLayer*>& GetEffectLayers() const { return mEffectLayers; }
+    // Calls fn for this element's layers and, for models and strands, the
+    // submodel/strand/node layers beneath it, with the element that owns each.
+    using EffectLayerVisitor = std::function<void(Element* owner, EffectLayer* layer)>;
+    virtual void ForEachEffectLayer(const EffectLayerVisitor& fn);
     int GetLayerNumberFromIndex(int index);
     virtual NodeLayer* GetNodeEffectLayer(int index) const = 0;
     size_t GetEffectLayerCount() const;
@@ -250,6 +255,7 @@ public:
     [[nodiscard]] int GetEffectCount() const override;
     bool ShowNodes() const { return mShowNodes;}
     void ShowNodes(bool b) { mShowNodes = b;}
+    void ForEachEffectLayer(const EffectLayerVisitor& fn) override;
     NodeLayer *GetNodeLayer(int n, bool create);
     NodeLayer *GetNodeLayer(int n) const;
     int GetNodeLayerCount() const {
@@ -288,6 +294,7 @@ class ModelElement : public Element
         [[nodiscard]] virtual bool HasEffects() const override;
         [[nodiscard]] int GetEffectCount() const override;
         [[nodiscard]] int GetModelEffectCount() const;
+        void ForEachEffectLayer(const EffectLayerVisitor& fn) override;
         int GetSubModelAndStrandCount() const;
         int GetSubModelCount() const;
         SubModelElement *GetSubModel(int i) const;

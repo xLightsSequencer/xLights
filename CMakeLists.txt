@@ -56,7 +56,7 @@ endif()
 
 # ─── Platform compile definitions ───────────────────────────────────────────
 if(WIN32)
-    add_compile_definitions(_WINDOWS _CRT_SECURE_NO_WARNINGS IGNORE_VENDORS wxUSE_WEBP)
+    add_compile_definitions(_WINDOWS _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS IGNORE_VENDORS wxUSE_WEBP)
     # Use generator expressions — CMAKE_BUILD_TYPE is always empty for the
     # Visual Studio multi-config generator, so if/else on it never works.
     add_compile_definitions(

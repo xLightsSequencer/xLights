@@ -84,6 +84,10 @@ bool ESPixelStick::CheckWsConnection()
         _connected = true;
         _wsClient.Send("G2");
         _version = GetFromJSON("", "version", GetWSResponse());
+        if (!_wsClient.IsConnected()) {
+            _connected = false;
+            return false;
+        }
         spdlog::debug("Connected to ESPixelStick WebSocket - Firmware Version {}", _version);
         return true;
     }
@@ -230,7 +234,7 @@ bool ESPixelStick::SetWsConfig(std::string const& SectionName, std::string const
         spdlog::error(std::string("SetWsConfig: ERROR: Could not parse json: ") + ex.what());
     }
 
-    std::string const returnValue = Response.get<std::string>();
+    std::string const returnValue = Response.is_string() ? Response.get<std::string>() : "";
     // spdlog::debug(std::string("SetWsConfig: returnValue: '") + returnValue + "'");
     bool const result = returnValue == "OK";
     // spdlog::debug(std::string("SetWsConfig: result: ") + std::to_string(result));
@@ -351,7 +355,13 @@ int EspsV4Protocol::WriteConfigToJson(nlohmann::json& JsonConfig)
 #pragma region Getters and Setters
 bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
     
-    if (_version.size() > 0 && _version[0] == '4') {
+    if (_version.empty()) {
+        spdlog::error("ESPixelStick Inputs Upload: no firmware version from {}.", _ip);
+        ui->ShowMessage("ESPixelStick: could not read the firmware version from " + _ip + ".", "Error");
+        return false;
+    }
+
+    if (_version[0] == '4') {
         //only needed on V4.   V3 will upload inputs with outputs
 
         bool changed = false;
@@ -444,6 +454,10 @@ bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
         if (changed) {
             if (SetInputConfig(inputConfig)) {
                 spdlog::debug("ESPixelStick Inputs Upload: Success!!!");
+            } else {
+                spdlog::error("ESPixelStick Inputs Upload: Failure!!!");
+                ui->ShowMessage("ESPixelStick: could not upload the input configuration to " + _ip + ".", "Error");
+                return false;
             }
         }
     }
@@ -451,8 +465,8 @@ bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
 }
 
 bool ESPixelStick::UploadForImmediateOutput(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
-    SetInputUniverses(controller, ui);
-    return SetOutputs(allmodels, outputManager, controller, ui);
+    const bool inputsUploaded = SetInputUniverses(controller, ui);
+    return SetOutputs(allmodels, outputManager, controller, ui) && inputsUploaded;
 }
 
 bool ESPixelStick::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {

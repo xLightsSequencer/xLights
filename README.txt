@@ -15,6 +15,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
+                                 with their buttons cut off (#7782)
+    -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
+                                 again, which helps Macs with 8 GB
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
                                  have clear titles and wording, fit small screens and follow the display scaling
     -bug (ryanbuzzanca)          Missing model prompt: Cancel removed the missing models and their effects from the open sequence
@@ -96,6 +100,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - DMX models - the models after it kept their old start channels when the number of
                                  channels changed, and 16-bit servos shared channels until they were renumbered by hand
     -bug (ryanbuzzanca)          iPad - DMX servos - the channels of added servos had no names
+    -bug (dkulp)                 iPad - Changing the number of strings or nodes of a model could leave it with extra nodes or
+                                 wrong channels, and the models after it kept their old start channels
+    -bug (dkulp)                 iPad - Poly Line - more strings could give the new ones wrong channels or crash
     -bug (ryanbuzzanca)          iPad - Visualize - moving a model did not save the new start channels of the other models or the
                                  new sizes of the controllers
     -bug (ryanbuzzanca)          Start channel dialog - an IP address or universe that no longer exists, and on macOS also a
@@ -128,6 +135,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Check Sequence gave the wrong node number for an effect on a node, and its strand twice
     -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
                                  controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
@@ -204,6 +212,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 macOS: Duplicate could remember the previous Copies or Gap instead of the typed one
     -bug (dkulp)                 FPP Connect: Select Batch Render picked sequences that were ticked when Batch Render was canceled
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
+    -bug (ryanbuzzanca)          ESPixelStick: an incomplete, damaged or very large answer from the controller could make
+                                 xLights hang or crash
+    -bug (ryanbuzzanca)          ESPixelStick: a failed upload of the inputs was reported as complete
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
@@ -229,6 +240,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  cut off on macOS
     -bug (ryanbuzzanca)          Saving a perspective before opening the Sequencer tab no longer
                                  replaces its Sequencer layout
+    -enh (getjboards)            Perspectives: Delete asks first, Rename starts with the current name, and a name already
+                                 in use shows a message
     -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
                                  Chan in sight beside long names
     -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
@@ -272,6 +285,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
     -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
                                  a row with rendering disabled was hard to read on light rows
+    -enh (ryanbuzzanca)          Sequencer: moving the mouse, zooming, scrolling and clicking in large sequences is faster,
+                                 as the ruler, waveform, row names and effects are only repainted when they change
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)
@@ -314,12 +329,28 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
                                  of the person the row is assigned to
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
+                                 scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
+    -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
+    -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
+    -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped,
+                                 and selected effects on rows out of view are no longer deleted by dragging the others
+    -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
+                                 adds it twice
     -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
                                  model, are much faster in sequences with many models
     -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
                                  the next row change
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
+    -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
+                                 selecting all models
+    -bug (dkulp)                 Search Effects and Select Effects find effects on nodes, name the submodel or strand an
+                                 effect is on, and expand the rows of the effects picked, so Delete reaches them
+    -bug (dkulp)                 Sequencer: an effect on a collapsed row stayed selected after another was picked, so a later
+                                 Delete could remove both
+    -bug (dkulp)                 Search Effects searches all models until one is picked, keeps the model picked when the
+                                 list is opened, and reports a bad regular expression once
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected was
@@ -358,6 +389,32 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Discover never offered a controller with several IP addresses that is only reachable
                                  through an FPP proxy
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
+    -bug (ryanbuzzanca)          Saving could replace a good FSEQ file with black or unfinished frames. The file is now left
+                                 alone until the sequence is rendered again
+    -bug (ryanbuzzanca)          An FSEQ file that could not be written to the end, on a full drive say, was left cut off in place
+                                 of the old one. The old file now stays until the new one is complete
+    -bug (ryanbuzzanca)          FPP Connect and the HinksPix export converted a damaged FSEQ file with black frames in it and
+                                 called it done
+    -bug (ryanbuzzanca)          Exporting a model or a video reported success after a render was stopped, with frames missing
+    -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was about to be sent
+    -bug (ryanbuzzanca)          A save replaced a good FSEQ file with one that lacked a data layer whose file could not be loaded.
+                                 The FSEQ file now stays as it is until that file is restored or the layer is removed
+    -bug (ryanbuzzanca)          Convert: an FSEQ file that could not be read was converted with black frames
+    -bug (ryanbuzzanca)          Exporting part of a sequence as an uncompressed .eseq file wrote all of it, and a write that
+                                 failed was not reported
+    -bug (ryanbuzzanca)          Automation: uploadSequence reported success when the upload to a Falcon V4/V5 failed, and for a
+                                 Genius or PowerDMX, which it can't send to
+    -bug (ryanbuzzanca)          iPad - A damaged FSEQ file was opened with black frames in it. The sequence is now rendered
+                                 instead
+    -bug (ryanbuzzanca)          iPad - A canvas mode sequence whose FSEQ could not be loaded in full was rendered over black and
+                                 saved over it, in batch renders and packages too. The file is now left alone
+    -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
+                                 behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
+    -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: on a model with several strands, nodes could
+                                 have the names of nodes on another strand. Automation scripts and saved import maps that use
+                                 those names need the corrected ones
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
+                                 the change affects are rebuilt
 
 2026.24  December 24, 2026
 

@@ -41,7 +41,8 @@ private:
 
 class AutoReleasePool {
 public:
-    AutoReleasePool() = default;
+    // Not "= default": MSVC would then call every pool an unreferenced variable (C4101).
+    AutoReleasePool() {}
 
     AutoReleasePool(const AutoReleasePool &) = delete;
     AutoReleasePool &operator=(const AutoReleasePool &) = delete;
