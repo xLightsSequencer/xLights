@@ -165,6 +165,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
     -bug (ryanbuzzanca)          Generate Custom Model: a typed file name crashed xLights or used the file chosen before, and a
                                  file that could not be read gave no message
+    -bug (ryanbuzzanca)          Generate Custom Model: a photo always showed "Nodes: 1" instead of the number of bulbs found
     -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
     -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
                                  were never made

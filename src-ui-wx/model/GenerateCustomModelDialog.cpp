@@ -3826,7 +3826,8 @@ wxString GenerateCustomModelDialog::GenerateStats()
     wxString res;
 
     int n = GetMaxNum();
-    if (n < 1) {
+    // every bulb in a photo has the number 1
+    if (SLRadioButton->GetValue() || n < 1) {
         res += "Bulbs: " + std::to_string(GetBulbCount()) + "\n";
     } else {
         res += "Nodes: " + std::to_string(n) + "\n";
