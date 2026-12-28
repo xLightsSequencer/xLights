@@ -294,9 +294,11 @@ theme):
   `CandleEffect.cpp`).** Both advance their state once per frame, in `AdvanceState`, and
   draw from a snapshot of only what the frame shows. Candle's snapshot is the finished
   picture, so its Metal and Vulkan kernels had nothing left to do and are gone. The picture
-  stays the same, except for Per Node Candle of 20,000 pixels or more in a buffer wider than
-  three times the model, where rows raced for the same flames before. The iPad links the same
-  code and holds less memory per frame, so no iPad-side work; no row status changes.
+  stays the same, except for Per Node Candle in a buffer wider than its rows of flames
+  (three times the model, or the first frame's buffer if the model's size cannot be read).
+  There, rows raced for the same flames before: from 20,000 pixels on the CPU, and from 2,048
+  (Metal) or 8,192 (Vulkan) on the GPU. The iPad links the same code and holds less memory per
+  frame, so no iPad-side work; no row status changes.
 
 - **The per-effect matrix is nearly saturated, and that is the real finding.** Because
   `JsonEffectPanel` and `EffectPropertyView` consume the same
