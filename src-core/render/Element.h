@@ -16,6 +16,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "EffectLayer.h"
 #include "../effects/EffectManager.h"
@@ -189,6 +190,10 @@ public:
         mFixed = fixed;
     }
     bool IsFixedTiming() const { return mFixed != 0; }
+    // What a fixed track holds when it is opened: its interval as whole frames, and
+    // the start and end of each mark. The last mark can end after the sequence.
+    static int FixedInterval(int intervalMS, double frequency);
+    static std::vector<std::pair<int, int>> FixedMarks(int intervalMS, int durationMS, double frequency);
     void Unfix();
 
     const std::string &GetViews() const { return mViews; }

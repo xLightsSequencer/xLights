@@ -13,7 +13,11 @@
 #include "SeqAutomationInternal.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -349,6 +353,30 @@ SeqAutomationResult CmdSetRowRenderDisabled(ISeqAutomationHost& host, const json
     });
 }
 
+// Leaves the track with one layer that holds the marks of its interval.
+bool MakeFixedMarks(ISeqAutomationHost& host, TimingElement* timing, int interval) {
+    CommandExecutor& exec = Exec(host);
+    while (timing->GetEffectLayerCount() > 1) {
+        if (!exec.RemoveLayer(timing, (int)timing->GetEffectLayerCount() - 1)) return false;
+    }
+    EffectLayer* layer = timing->GetEffectLayerCount() == 0 ? exec.InsertLayer(timing, 0) : timing->GetEffectLayer(0);
+    if (layer == nullptr) return false;
+
+    const auto marks = TimingElement::FixedMarks(interval, host.SequenceDurationMS(), Seq(host).GetFrequency());
+    const auto& now = layer->GetEffects();
+    if (std::equal(now.begin(), now.end(), marks.begin(), marks.end(), [](const Effect* e, const std::pair<int, int>& m) {
+            return e->GetStartTimeMS() == m.first && e->GetEndTimeMS() == m.second && e->GetEffectName().empty() && !e->IsLocked();
+        })) {
+        return true;
+    }
+    std::vector<EffectState> states(marks.size());
+    for (size_t i = 0; i < marks.size(); ++i) {
+        states[i].startTimeMS = marks[i].first;
+        states[i].endTimeMS = marks[i].second;
+    }
+    return exec.ExecuteInStep(std::make_unique<ReplaceLayerContentsCommand>(LocatorOf(layer), std::move(states))).Ok();
+}
+
 SeqAutomationResult CmdSetTimingFixed(ISeqAutomationHost& host, const json& args) {
     std::string e;
     auto track = GetString(args, "track", e);
@@ -363,6 +391,8 @@ SeqAutomationResult CmdSetTimingFixed(ISeqAutomationHost& host, const json& args
     if (timing == nullptr) return BadArgs("'" + *track + "' is not a timing track.");
     if (*ms > 0) {
         if (*ms < FrameMS(host)) return BadArgs("'ms' must be at least the sequence's frame time (" + std::to_string(FrameMS(host)) + " ms).");
+        if (*ms > std::numeric_limits<int>::max() - FrameMS(host)) return BadArgs("'ms' is too long.");
+        if (host.IsCollabClient()) return Refused("A timing track can't be made fixed while joined to a collaboration session; run it on the host.");
         // A fixed track is saved as its interval alone, so its marks (words,
         // phonemes, locked marks) would be gone after the next save.
         bool marks = false;
@@ -379,9 +409,12 @@ SeqAutomationResult CmdSetTimingFixed(ISeqAutomationHost& host, const json& args
         }
     }
     SequenceElements& seq = Seq(host);
-    return RunEdit(host, LabelOr(args, "Set Timing Interval"), false, [&]() -> SeqAutomationResult {
-        if (!ElementEdits::SetTimingFixed(seq, timing, (int)*ms)) return Refused("Could not change the track.");
-        return Ok({ { "track", timing->GetName() }, { "ms", *ms } });
+    const int interval = TimingElement::FixedInterval((int)*ms, seq.GetFrequency());
+    const bool rowsChange = interval > 0 && timing->GetEffectLayerCount() != 1;
+    return RunEdit(host, LabelOr(args, "Set Timing Interval"), rowsChange, [&]() -> SeqAutomationResult {
+        if (!ElementEdits::SetTimingFixed(seq, timing, interval)) return Refused("Could not change the track.");
+        if (interval > 0 && !MakeFixedMarks(host, timing, interval)) return Refused("Could not make the track's marks.");
+        return Ok({ { "track", timing->GetName() }, { "ms", interval } });
     });
 }
 
@@ -483,8 +516,9 @@ void RegisterMiscCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "setTimingFixed",
                     "Set a timing track's fixed interval in ms (a fixed track has evenly spaced marks that are not edited by "
                     "hand); 0 makes it a variable track. A fixed track is saved as its interval only, so making a track that "
-                    "has marks fixed is refused unless discardMarks is true (its marks are then lost on the next save). "
-                    "The interval must be at least the sequence's frame time.",
+                    "has marks fixed is refused unless discardMarks is true (its marks and extra layers are then replaced). "
+                    "The interval must be at least the sequence's frame time and is rounded to whole frames; 'ms' in the "
+                    "reply is the one used.",
                     json::parse(R"({"type":"object","properties":{
                         "track":{"type":"string","description":"Timing track name."},
                         "ms":{"type":"integer","minimum":0},

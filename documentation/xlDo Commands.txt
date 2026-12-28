@@ -1094,8 +1094,9 @@ in a session limited to some rows)
     the ten timeline tags (bookmarks 0-9) with their position in ms, and setTag {index, ms} moves one or
     (ms null) clears it. setRowRenderDisabled {rows, disabled} leaves model, submodel, strand or timing
     rows out of rendering (or puts them back). setTimingFixed {track, ms, discardMarks} sets a timing track's fixed
-    interval (0 makes it variable; otherwise at least one frame). A fixed track is saved as its interval
-    alone, so making a track with marks fixed is refused (409) unless discardMarks is true. linkSymbol and
+    interval (0 makes it variable; otherwise at least one frame, rounded to whole frames) and makes its
+    marks. A fixed track is saved as its interval alone, so making a track with marks fixed is refused
+    (409) unless discardMarks is true, which replaces its marks and extra layers. linkSymbol and
     updateSymbol refuse (409) to change locked effects, and importSequence with eraseExisting refuses when a
     mapped target has locked effects. Each edit is one undo step. Symbols,
     faces and tags belong to the whole sequence, so an edit session limited to some rows refuses them

@@ -577,6 +577,20 @@ TEST_CASE("Misc: setTimingFixed gives the marks the track has when it is opened 
     CHECK(MarkTimes(made) == MarkTimes(saved));
 }
 
+TEST_CASE("Misc: setTimingFixed on a collaboration client only makes a track variable", "[automation][misc]") {
+    AutoFixture f;
+    auto* t = f.AddTimingRow("Beats");
+    {
+        SeqMutationGuard::Scope setup;
+        t->SetFixedTiming(500);
+    }
+    f.host.collabClient = true;
+    CHECK(f.Run("setTimingFixed", { { "track", "Beats" }, { "ms", 250 } }).code == 409);
+    CHECK(t->GetFixedTiming() == 500);
+    CHECK(f.Run("setTimingFixed", { { "track", "Beats" }, { "ms", 0 } }).code == 200);
+    CHECK(t->GetFixedTiming() == 0);
+}
+
 TEST_CASE("Misc: symbols don't change locked effects", "[automation][misc]") {
     AutoFixture f;
     Effect* src = f.Seed("Grid", 0, "Bars", 0, 1000);
