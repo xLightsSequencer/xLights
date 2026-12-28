@@ -142,8 +142,8 @@ void PerspectivesPanel::OnButtonRenamePerspectiveClick(wxCommandEvent& event)
         xLightsFrame::Perspective* p = (xLightsFrame::Perspective*)(ListBoxPerspectives->GetClientData(selection_index));
         if (p != nullptr)
         {
-            wxString name = wxGetTextFromUser("Enter new name for perspective","Rename Perspective ");
-            if (name.size() > 0 && !CheckForDuplicates(name))
+            wxString name = wxGetTextFromUser("Enter new name for perspective","Rename Perspective ", p->name);
+            if (name.size() > 0 && name.ToStdString() != p->name && !CheckForDuplicates(name))
             {
                 if (p->name == _frame->_currentPerspectiveName) {
                     _frame->_currentPerspectiveName = name.ToStdString();
@@ -166,6 +166,10 @@ void PerspectivesPanel::OnButtonDeletePerspectiveClick(wxCommandEvent& event)
         xLightsFrame::Perspective* p = (xLightsFrame::Perspective*)(ListBoxPerspectives->GetClientData(selection_index));
         if (p != nullptr)
         {
+            if (wxMessageBox(wxString::Format(_("Delete the perspective \"%s\"?"), p->name), _("Delete Perspective"), wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION, this) != wxYES)
+            {
+                return;
+            }
             _frame->_perspectives.remove_if([&](const xLightsFrame::Perspective& ep) { return &ep == p; });
             _frame->RepointCurrentPerspective();
             ListBoxPerspectives->Delete(selection_index);
@@ -186,6 +190,7 @@ bool PerspectivesPanel::CheckForDuplicates(const wxString& perspective_name)
     if (_frame == nullptr) return false;
     for (const auto& p : _frame->_perspectives) {
         if (p.name == perspective_name.ToStdString()) {
+            wxMessageBox(wxString::Format(_("A perspective named \"%s\" already exists."), perspective_name), _("Duplicate Name"), wxOK | wxICON_INFORMATION, this);
             return true;
         }
     }

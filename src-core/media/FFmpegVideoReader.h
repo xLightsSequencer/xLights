@@ -62,7 +62,7 @@ struct EditListShift {
 class FFmpegVideoReader : public VideoReaderImpl {
 public:
     FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio,
-                      bool usenativeresolution, bool wantAlpha, bool bgr, bool wantsHWType);
+                      bool usenativeresolution, bool wantAlpha, bool bgr, bool wantsHWType, bool infoOnly = false);
     ~FFmpegVideoReader() override;
 
     void SetScaleAlgorithm(VideoScaleAlgorithm algorithm) override;

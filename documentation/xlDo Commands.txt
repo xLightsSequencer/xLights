@@ -864,6 +864,7 @@ Batch effect edits
         Returns one result per op.
     {"cmd":"undo","steps":1}   {"cmd":"redo"}   {"cmd":"getUndoState"}
         undo / redo take the newest step in the one history shared with the user, whoever made it.
+        They know the sequence only: a layout change is taken back with Undo in the layout editor.
 
 Agents as participants (clients with an edit session; the app shows them like a collaborator)
     {"cmd":"getAgentActivity"}
@@ -914,10 +915,16 @@ Seeing the show (these need no edit session)
         -> {"idle":true|false,"pendingRows":[...],"incomplete":true|false,"skippedRows":[...]}. Poll after
         editing until idle, then look. incomplete and skippedRows come once idle: true means the last
         render was stopped or left the models in skippedRows out, so run renderAll again.
+        "layoutChanged":true comes when the layout was edited with these commands, or such an edit was
+        undone, after the last full render that ran to its end: that doesn't render by itself, so run
+        renderAll. What only the previews show (descriptions, pixel sizes, backgrounds) doesn't count,
+        nor do edits made before the sequence was opened.
+        "rendered" in the replies below is true when idle is, and the layout has not changed since that
+        render either.
     {"cmd":"getSequenceIssues","severity":"warning","sections":["sequence"],"models":["Matrix"],"maxIssues":200}
         Check Sequence for the open sequence as it is now; changes nothing. All arguments are optional:
         severity is the least serious to list ("error", "warning" (default) or "info"), sections any of
-        controllers, models, sequence and os.
+        controllers, models, sequence and os. Some checks read the rendered frames ("rendered").
         -> {"errors","warnings","infos","truncated","rendered","issues":[{"severity","section","category",
             "message","model","effect","start","uid","row","layer"}]}, errors first; the last six only
         where they apply. uid, row and layer (from 0) are the effect's, for getEffect / editEffects. checksOff lists checks turned off in preferences.
@@ -926,7 +933,7 @@ Seeing the show (these need no edit session)
         A PNG of the show at one moment as the house preview draws it (front view), coloured from
         the rendered sequence; unlit lights dim ("showOff":false hides them).
         -> {"image":"<base64 png>","mimeType":"image/png","width","height","frame","time",
-            "rendered":<was everything rendered>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
+            "rendered":<as under getRenderStatus>,"renderer","models":[{"name","x","y","w","h","nodes","lit"}]}
         Boxes are in image pixels. Over MCP the picture comes back as an image block.
         Options: "models":[...] or "model" (groups expand to members), "preview" (layout group;
         "All Models" for every model; "All Previews" models are always included; inactive models
@@ -965,7 +972,7 @@ Seeing the show (these need no edit session)
         written to "file". Same model and view options as exportFrame.
     {"cmd":"getModelPixels","model":"Arch 1","time":12000}
         -> {"pixels":["#ff0000",...],"nodes","lit","truncated","rendered"} in node order
-        ("maxNodes", default 5000).
+        ("maxNodes", default 5000); "rendered" as under getRenderStatus.
     {"cmd":"getModelInfo","model":"Arch 1"}  (or "models":[...])
         type, light count, centre, rotation, extent in the layout (world units, y up), strings,
         channels per node, first channel, controller, render buffer size, submodels, groups
@@ -1110,6 +1117,8 @@ in a session limited to some rows)
     Layout. These commands read and change the layout (models, groups and view objects) live, so an
     assistant can help place props in 3D. Each change is one step on the layout Undo (the Layout tab's
     Undo on the desktop, the layout editor's Undo on the iPad), not Edit > Undo, and is all-or-nothing.
+    The reply has "changed" (the records it touched), "undo" (the step's label) and "undoHow", a sentence
+    saying that the user takes it back in the layout editor and the undo command does not.
     Changes stay in memory until saved: saveLayout saves them the way the app's Save Layout does (it needs no session from
     programs on this computer, only from web pages and other computers). A
     command that changes the layout needs an edit session asked for with "layout": true
@@ -1120,12 +1129,13 @@ in a session limited to some rows)
     live-layout collaboration session they reach the others like the user's own edits.
 
     Coordinates are world units: x to the right, y up, z toward the viewer; rotations are degrees.
-    getLayout {names, layoutGroup, bounds} lists the preview canvas size, the layout groups, and every
+    getLayout {names, kind, layoutGroup, bounds, namesOnly} lists the preview canvas size, the layout groups, and every
     model, group and view object with its layout group, locked flag and location: locationType
     ("boxed", "twoPoint", "threePoint", "polyPoint", "terrain"), center, and by type rotation, scale
     and size (boxed, terrain), start, end and length (two- and three-point; center is their midpoint),
     height, rotation.x, angle and shear (three-point, e.g. arches and candy canes), points (poly lines),
-    and the bounds of the lights. Groups list their members. setModelLocation {changes:[{name, center,
+    and the bounds of the lights. Groups list their members. kind "model", "group" or "object" lists one
+    kind; namesOnly true gives just each name and kind. setModelLocation {changes:[{name, center,
     rotation, scale, size, start, end, points, height, angle, shear}]} moves models and view objects;
     omitted fields and axes keep their value, so a getLayout location can be sent back as is (read-only
     fields are ignored). A field that doesn't apply to the location type, two ways of saying the same
@@ -1162,8 +1172,9 @@ in a session limited to some rows)
     of groups and model sets; when the open sequence has effects on their rows it is refused (409,
     listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
     (Edit > Undo) and then the layout change (layout Undo). setGroup {name, create, members,
-    addMembers, removeMembers, layoutGroup, attributes} creates or edits a group; members must exist
-    and a group can't contain itself.
+    addMembers, removeMembers, layoutGroup, attributes} (or {groups:[...]} for several in one step)
+    creates or edits a group; members must exist and a group can't contain itself. Fields of one item
+    beside models, groups or objects are refused (400): they go in the items.
 
     listViewObjectTypes lists the view object types (Mesh, Image, Gridlines, Ruler, Terrain).
     addViewObject {type, name, layoutGroup, file, center, attributes} (or {objects:[...]}) adds one,
@@ -1175,7 +1186,12 @@ in a session limited to some rows)
     be edited and written back. Node numbers start at 1; a list like "1-10,15,20-18" may run either way
     and every node must be in the model (nodeCount comes with each get), else the call is refused (400).
     Names can't start or end with a space or hold , ~ ! ; < > " ' & : | / \ (the editors' rule; @ is
-    fine). Each set, rename and delete is one layout undo step.
+    fine). Each set, rename and delete is one layout undo step. To set several in one step, which is
+    also much quicker than one call each, give setSubModel {model, subModels:[{name, ...}, ...]},
+    setFace {model, faces:[...]} or setState {model, definitions:[...]}; an entry can name its own model.
+    It is all or nothing, and the reply has the same list. Other fields beside the list, or the same
+    one twice in it, are refused (400). Each get takes names ["A", "B"] for only those (notFound lists
+    any the model doesn't have; an empty list gives all) and namesOnly true for just "names".
     getSubModels {model} lists [{name, type, layout, bufferStyle, strands | subBuffer, aliases}].
     setSubModel {model, name, type, layout, bufferStyle, strands, subBuffer} creates or replaces one:
     type "ranges" (default) lists node lists row by row in strands (empty entries leave gaps), layout

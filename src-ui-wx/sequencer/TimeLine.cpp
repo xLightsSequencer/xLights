@@ -829,11 +829,9 @@ void TimeLine::EnsureTimeVisible(int startMS, int endMS)
 
 void TimeLine::RaiseChangeTimeline()
 {
+    // the handler of the event below paints the ruler, waveform and grid together
     Refresh();
-    Update();
-    TimelineChangeArguments* tla = new TimelineChangeArguments(mZoomLevel, mStartPixelOffset, mCurrentPlayMarkerMS);
     wxCommandEvent eventTimeLineChanged(EVT_TIME_LINE_CHANGED);
-    eventTimeLineChanged.SetClientData((void*)tla);
     eventTimeLineChanged.SetInt(0);
     wxPostEvent(mParent, eventTimeLineChanged);
 }
@@ -946,7 +944,6 @@ void TimeLine::SetMousePositionMS(int ms)
     } else {
         mMousePosition = GetPositionFromTimeMS(ms);
     }
-    Refresh(false);
 }
 
 void TimeLine::SavePosition()
@@ -988,6 +985,7 @@ void TimeLine::LatchSelectedPositions()
         std::swap(mSelectedPlayMarkerStart, mSelectedPlayMarkerEnd);
         std::swap(mSelectedPlayMarkerStartMS, mSelectedPlayMarkerEndMS);
     }
+    Refresh(false);
 }
 
 // signal the start of play so timeline can adjust marks
@@ -1096,6 +1094,7 @@ void TimeLine::ResetMarkers(int ms)
     mZoomMarkerMS = mStartTimeMS + (mEndTimeMS - mStartTimeMS)/2;
     mMousePositionMS = -1;
     mMousePosition = -1;
+    Refresh(false);
 }
 
 int TimeLine::GetStartPixelOffset()
@@ -1127,6 +1126,12 @@ int TimeLine::GetTimeFrequency() const
 
 void TimeLine::SetZoomLevel(int level)
 {
+    ApplyZoomLevel(level);
+    RaiseChangeTimeline();
+}
+
+void TimeLine::ApplyZoomLevel(int level)
+{
     mInFitZoom = false;
     mZoomLevel = level;
     if( (mZoomMarkerMS != -1) && ((mEndTimeMS - mStartTimeMS) > 0) )
@@ -1146,7 +1151,6 @@ void TimeLine::SetZoomLevel(int level)
     mEndTimeMS = GetMaxViewableTimeMS();
     mStartPixelOffset = GetPixelOffsetFromStartTime();
     RecalcMarkerPositions();
-    RaiseChangeTimeline();
 }
 
 void TimeLine::RecalcMarkerPositions()
@@ -1195,15 +1199,15 @@ void TimeLine::ZoomOut()
     if (mInFitZoom) {
         mInFitZoom = false;
         int maxZoom = GetMaxZoomLevel();
-        SetZoomLevel(maxZoom);
+        ApplyZoomLevel(maxZoom);
         if (GetTotalViewableTimeMS() > mTimeLength) {
             mStartTimeMS = 0;
             mStartPixelOffset = 0;
             mEndTimeMS = GetMaxViewableTimeMS();
             mEndPos = GetPositionFromTimeMS(mEndTimeMS);
             mSequenceEndMarker = GetPositionFromTimeMS(mSequenceEndMarkerMS);
-            RaiseChangeTimeline();
         }
+        RaiseChangeTimeline();
         return;
     }
     int maxZoom = GetMaxZoomLevel();
@@ -1212,15 +1216,15 @@ void TimeLine::ZoomOut()
         if (mZoomLevel >= maxZoom - 1) {
             SetFitZoom();
         } else {
-            SetZoomLevel(mZoomLevel + 1);
+            ApplyZoomLevel(mZoomLevel + 1);
             if (GetTotalViewableTimeMS() > mTimeLength) {
                 mStartTimeMS = 0;
                 mStartPixelOffset = 0;
                 mEndTimeMS = GetMaxViewableTimeMS();
                 mEndPos = GetPositionFromTimeMS(mEndTimeMS);
                 mSequenceEndMarker = GetPositionFromTimeMS(mSequenceEndMarkerMS);
-                RaiseChangeTimeline();
             }
+            RaiseChangeTimeline();
         }
     }
 }
@@ -1302,7 +1306,7 @@ void TimeLine::ZoomSelection()
         }
     }
 
-    SetZoomLevel(zoom);
+    ApplyZoomLevel(zoom);
 
     // set start time to the start of the selection but centre it
     int offset = (GetTotalViewableTimeMS(zoom) - sel) / 2;
@@ -1328,6 +1332,8 @@ int TimeLine::GetPositionFromTimeMS(int timeMS)
 
 void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_SCREEN_MODE &screenMode, int &x1, int &x2, int& x3, int& x4)
 {
+    screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
+    x1 = x2 = x3 = x4 = 0;
     if (startTimeMS < mStartTimeMS && endTimeMS > mEndTimeMS)
     {
         screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_ACROSS;
@@ -1365,15 +1371,6 @@ void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_
         x1 = (int)(majorHashs * (double)PIXELS_PER_MAJOR_HASH);
         majorHashs = (double)(endTimeMS - mStartTimeMS) / (double)TimePerMajorTickInMS();
         x2 = (int)(majorHashs * (double)PIXELS_PER_MAJOR_HASH);
-        x3 = x1;
-        x4 = x2;
-    }
-    else if ((startTimeMS < mStartTimeMS && endTimeMS < mStartTimeMS) ||
-        (startTimeMS > mStartTimeMS && endTimeMS > mStartTimeMS))
-    {
-        screenMode = EFFECT_SCREEN_MODE::SCREEN_L_R_OFF;
-        x1 = 0;
-        x2 = 0;
         x3 = x1;
         x4 = x2;
     }
@@ -1761,25 +1758,19 @@ void TimeLine::GetViewableTimeRange(int &StartTime, int &EndTime)
     EndTime = mEndTimeMS;
 }
 
-TimelineChangeArguments::TimelineChangeArguments(int zoomLevel, int startPixelOffset,int currentTime)
-{
-    ZoomLevel = zoomLevel;
-    StartPixelOffset = startPixelOffset;
-    CurrentTimeMS = currentTime;
-}
-
 int TimeLine::RoundToMultipleOfPeriod(int number, double frequency)
 {
     return ::RoundToMultipleOfPeriod(number, frequency);
 }
 
-TimelineChangeArguments::~TimelineChangeArguments()
-{
-}
-
 void TimeLine::RecalcEndTime()
 {
-    mEndTimeMS = GetMaxViewableTimeMS();
+    const int endTimeMS = GetMaxViewableTimeMS();
+    if (endTimeMS != mEndTimeMS) {
+        mEndTimeMS = endTimeMS;
+        mEndPos = GetPositionFromTimeMS(mEndTimeMS); // the tags are placed from both
+        Refresh(false);
+    }
 }
 
 wxColour TimeLine::GetSongStructureBandColor(const SongStructureRegion& region) const

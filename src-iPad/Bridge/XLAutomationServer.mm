@@ -243,6 +243,12 @@ public:
         iPadRenderContext* ctx = Context();
         return ctx != nullptr && ctx->SerializeLayoutFiles(out.rgbEffects, out.networks);
     }
+    bool SerializeNetworks(std::string& out) override {
+        iPadRenderContext* ctx = Context();
+        if (ctx == nullptr || ctx->GetShowDirectory().empty()) return false;
+        out = ctx->GetOutputManager().SaveToString();
+        return true;
+    }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         iPadRenderContext* ctx = Context();
         if (ctx == nullptr) {

@@ -598,6 +598,11 @@ uint32_t ModelManager::GetLastChannel() const
 
 void ModelManager::ResetModelGroups() const
 {
+    ResetModelGroups({});
+}
+
+void ModelManager::ResetModelGroups(const ReplacedMembers& replaced) const
+{
     // 
     // spdlog::debug("ModelManager resetting groups.");
 
@@ -670,7 +675,9 @@ void ModelManager::ResetModelGroups() const
                 rebuild((ModelGroup*)m);
             }
         }
-        g->RebuildBuffers();
+        if (replaced.empty() || !g->TakeReplacedMembers(replaced)) {
+            g->RebuildBuffers();
+        }
     };
     for (auto* g : stale) {
         rebuild(g);
@@ -2537,30 +2544,83 @@ void ModelManager::AddModel(Model* model)
 }
 
 void ModelManager::ReplaceModel(const std::string &name, Model* nm) {
-    DrainParkedModels();
-    if (nm != nullptr && name != "") {
-        Model* oldm = nullptr;
-        {
-            std::lock_guard<std::recursive_mutex> _lock(_modelMutex);
-            auto it = models.find(name);
-            if (it != models.end()) {
-                oldm = it->second;
-            }
-            AssignObjectIds(nm, oldm);
-            if (it != models.end()) {
-                if (nm->name != name) {
-                    // Renamed. The old key has to go or it keeps handing out the
-                    // model freed below - to the groups reset here and to every
-                    // later lookup of the old name.
-                    models.erase(it);
-                }
-            }
-            models[nm->name] = nm;
-            _modelGeneration++;
+    Replacements r(*this);
+    r.Replace(name, nm);
+    r.Finish();
+}
+
+ModelManager::Replacements::~Replacements()
+{
+    // Only left to do after an exception.
+    try {
+        Finish();
+    } catch (const std::exception& ex) {
+        spdlog::error("ModelManager: the groups could not be reset after replacing models: {}", ex.what());
+    }
+}
+
+void ModelManager::Replacements::Replace(const std::string& name, Model* nm)
+{
+    if (nm == nullptr || name.empty()) {
+        return;
+    }
+    if (_models.empty()) {
+        _mm.DrainParkedModels();
+    }
+    // Room for the pair first, and the pair only once the map has the new
+    // model: were anything to throw before that, Finish would free an old
+    // model that is still in use.
+    _models.reserve(_models.size() + 1);
+    std::lock_guard<std::recursive_mutex> _lock(_mm._modelMutex);
+    auto it = _mm.models.find(name);
+    Model* oldm = it != _mm.models.end() ? it->second : nullptr;
+    _mm.AssignObjectIds(nm, oldm);
+    _mm.models[nm->name] = nm;
+    if (it != _mm.models.end() && nm->name != name) {
+        // Renamed. The old key has to go or it keeps handing out the model
+        // Finish frees - to the groups it resets and to every later lookup of
+        // the old name.
+        _mm.models.erase(it);
+    }
+    _mm._modelGeneration++;
+    _models.emplace_back(oldm, nm);
+}
+
+void ModelManager::Replacements::Finish()
+{
+    if (_models.empty()) {
+        return;
+    }
+    // Taken out first: if the reset throws, the old models are leaked rather
+    // than freed under a group that still points at them.
+    const std::vector<std::pair<Model*, Model*>> done = std::move(_models);
+    _models.clear();
+    ReplacedMembers replaced;
+    for (const auto& [oldm, nm] : done) {
+        if (oldm == nullptr) {
+            continue;
         }
-        // Outside _modelMutex, as in AddModel.
-        ResetModelGroups();
-        FreeModel(oldm);
+        auto add = [&replaced](const Model* was, Model* now) {
+            ReplacedMember r;
+            if (now != nullptr && was->GetDisplayAs() != DisplayAsType::ModelGroup && now->LooksToGroupsLike(*was, r.sameNodes)) {
+                r.now = now;
+            }
+            replaced[was] = r;
+        };
+        add(oldm, nm);
+        for (const auto& sm : oldm->GetSubModels()) {
+            add(sm, nm->GetSubModel(sm->GetName()));
+        }
+    }
+    // Outside _modelMutex, as in AddModel.
+    _mm.ResetModelGroups(replaced);
+    for (const auto& [oldm, nm] : done) {
+        if (nm->GetDisplayAs() != DisplayAsType::ModelGroup) {
+            nm->NoteGroupsHaveCopied();
+        }
+    }
+    for (const auto& [oldm, nm] : done) {
+        _mm.FreeModel(oldm);
     }
 }
 

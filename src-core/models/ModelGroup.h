@@ -18,11 +18,19 @@
 #include <string>
 #include <thread>
 #include <unordered_set>
+#include <unordered_map>
 
 #include "Model.h"
 #include "Color.h"
 
 class ModelManager;
+
+// What took the place of a group's member. `now` is null when a group gets something else from it than before.
+struct ReplacedMember {
+    Model* now = nullptr;
+    bool sameNodes = false; // also for a group that holds copies of its nodes
+};
+using ReplacedMembers = std::unordered_map<const Model*, ReplacedMember>;
 
 class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
 {
@@ -96,6 +104,10 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // Whether the cloned render nodes (each carrying a raw Model* back to its
         // member) were built from different members than the group now resolves to.
         [[nodiscard]] bool NodesStale() const { return builtModels != models; }
+
+        // Points the group at the replacements when they give it exactly what the old members did, which spares it
+        // a RebuildBuffers. The old members must still be there. False when it has to be rebuilt.
+        bool TakeReplacedMembers(const ReplacedMembers& replaced);
 
         // A group's nodes are a copy of every member's, and most groups are
         // never rendered or shown themselves. RebuildBuffers keeps only what it

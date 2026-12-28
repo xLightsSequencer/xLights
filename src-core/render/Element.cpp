@@ -886,18 +886,20 @@ void ModelElement::Init(Model &model) {
         //no strands for a model group
         return;
     }
+    // Runs for each model whenever the rows are built. The order is nearly always
+    // the same as in the model, so look at the next one before searching.
+    size_t next = 0;
     for (const auto& sm : model.GetSubModels()) {
-        bool found = false;
-        for (const auto& sm2 : mSubModels) {
-            if (sm2->GetName() == sm->Name())
-            {
-                found = true;
-                break;
+        if (next >= mSubModels.size() || mSubModels[next]->GetName() != sm->Name()) {
+            next = 0;
+            while (next < mSubModels.size() && mSubModels[next]->GetName() != sm->Name()) {
+                ++next;
+            }
+            if (next == mSubModels.size()) {
+                mSubModels.push_back(new SubModelElement(this, sm->Name()));
             }
         }
-        if (!found) {
-            mSubModels.push_back(new SubModelElement(this, sm->Name()));
-        }
+        ++next;
     }
     int ns = model.GetNumStrands();
     for (int x = 0; x < ns; x++) {

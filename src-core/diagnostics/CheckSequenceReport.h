@@ -34,7 +34,7 @@ public:
         std::string modelName;
         std::string effectName;
         int startTimeMS = -1;
-        int layerIndex = -1;
+        int layerIndex = -1; // from 1; -1 for an effect on a node, which has no layer
 
         ReportIssue(Type t, const std::string& msg, const std::string& cat = "") :
             type(t), message(msg), category(cat) {

@@ -191,7 +191,7 @@ WiringDialog::WiringDialog(wxWindow* parent, wxString modelname, wxWindowID id,c
     }
     ModelEditorLayout::LimitToScreen(this);
     Layout();
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 void WiringDialog::SetColorTheme(COLORTHEMETYPE themeType) {

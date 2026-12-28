@@ -2179,6 +2179,33 @@ std::shared_ptr<VideoMediaCacheEntry> SequenceMedia::GetVideo(const std::string&
     return np;
 }
 
+SequenceMedia::VideoReaderInfo SequenceMedia::GetVideoReaderInfo(const std::string& resolvedPath) {
+    {
+        std::scoped_lock lock(_cacheMutex);
+        if (_videoReaderInfo) {
+            auto it = _videoReaderInfo->find(resolvedPath);
+            if (it != _videoReaderInfo->end()) return it->second;
+        }
+    }
+    VideoReader reader(resolvedPath, 100, 100, false, true, true, false, false, true);
+    const VideoReaderInfo info{ reader.GetLengthMS(), reader.GetWidth(), reader.GetHeight() };
+    std::scoped_lock lock(_cacheMutex);
+    if (_videoReaderInfo) _videoReaderInfo->emplace(resolvedPath, info);
+    return info;
+}
+
+SequenceMedia::KeepVideoReaderInfo::KeepVideoReaderInfo(SequenceMedia& media) : _media(media) {
+    std::scoped_lock lock(_media._cacheMutex);
+    _outermost = !_media._videoReaderInfo;
+    if (_outermost) _media._videoReaderInfo.emplace();
+}
+
+SequenceMedia::KeepVideoReaderInfo::~KeepVideoReaderInfo() {
+    if (!_outermost) return;
+    std::scoped_lock lock(_media._cacheMutex);
+    _media._videoReaderInfo.reset();
+}
+
 std::shared_ptr<AudioMediaCacheEntry> SequenceMedia::GetAudio(const std::string& filepath) {
     if (filepath.empty()) return nullptr;
     std::unique_lock lock(_cacheMutex);

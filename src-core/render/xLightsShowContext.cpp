@@ -427,6 +427,7 @@ bool xLightsShowContext::CloseSequence() {
     _remoteRenders.Reset();
     _sequenceElements.Clear();
     _seqData.Cleanup();
+    _seqData.SetLayoutIsNewer(false);
     if (_renderEngine) {
         _renderEngine->ReleaseSetupMemory();
         _renderEngine->ClearSkippedRows();

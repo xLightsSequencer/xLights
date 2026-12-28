@@ -799,7 +799,7 @@ const char* kEditEffectsSchema = R"({
 void RegisterBatchCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "editEffects", kEditEffectsDescription, nlohmann::json::parse(kEditEffectsSchema), &CmdEditEffects, true, false, true });
     out.push_back({ "undo",
-                    "Undo the last edit step(s) of the open sequence, the same as Edit > Undo (the user's own undo stack, so it also undoes the user's edits). Returns the undone labels and the new undo / redo state.",
+                    "Undo the last edit step(s) of the open sequence, the same as Edit > Undo (the user's own undo stack, so it also undoes the user's edits). Layout changes (models, groups, submodels, controllers...) are not in it: the user takes those back with Undo in the layout editor. Returns the undone labels and the new undo / redo state.",
                     nlohmann::json::parse(R"({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":1000,"description":"How many steps to undo (default 1)."}}})"),
                     &CmdUndo, true, false, true });
     out.push_back({ "redo",
@@ -807,7 +807,7 @@ void RegisterBatchCommands(std::vector<SeqAutomationCommand>& out) {
                     nlohmann::json::parse(R"({"type":"object","properties":{"steps":{"type":"integer","minimum":1,"maximum":1000,"description":"How many steps to redo (default 1)."}}})"),
                     &CmdRedo, true, false, true });
     out.push_back({ "getUndoState",
-                    "Report whether undo / redo are available and the label of the step each would apply.",
+                    "Report whether undo / redo are available for the open sequence and the label of the step each would apply. Layout changes have their own undo, which only the user has.",
                     nlohmann::json::parse(R"({"type":"object","properties":{}})"),
                     &CmdGetUndoState, false, false, true });
 }

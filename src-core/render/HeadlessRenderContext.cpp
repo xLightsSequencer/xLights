@@ -261,9 +261,14 @@ bool HeadlessRenderContext::RenderAndWait(int timeoutMs) {
     std::list<Model*> empty;
     // Shared: after a timeout the batch can still finish, and call this, later.
     auto incomplete = std::make_shared<std::atomic<bool>>(false);
+    const uint32_t layoutEdits = _seqData.LayoutEdits();
     _renderEngine->Render(_sequenceElements, _seqData, models, empty,
                           0, (int)numFrames - 1, nullptr, !_sequenceFile->IsCanvasMode(),
-                          [this, incomplete](bool aborted) { *incomplete = aborted; _renderStopped = aborted && _lastBatchStopped; });
+                          [this, incomplete, layoutEdits](bool aborted) {
+                              *incomplete = aborted;
+                              _renderStopped = aborted && _lastBatchStopped;
+                              if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
+                          });
 
     spdlog::info("HeadlessRenderContext: rendering {} frames x {} channels...",
                  numFrames, _seqData.NumChannels());

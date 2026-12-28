@@ -325,6 +325,16 @@ bool xlColor::HasSufficientContrast(const xlColor& bg) const {
     return GetColourContrast(bg, *this) >= 4.5f;
 }
 
+xlColor xlColor::ReadableOnBlack() const {
+    if (HasSufficientContrast(xlBLACK)) {
+        return *this;
+    }
+    // Halfway to white pure blue would look purple
+    xlColor c = *this == xlBLUE ? xlColor(90, 160, 255) : Blend(xlWHITE);
+    c.alpha = alpha;
+    return c;
+}
+
 typedef struct NAMED_COLOUR {
     std::string name;
     uint8_t red;

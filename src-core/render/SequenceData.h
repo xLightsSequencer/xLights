@@ -106,6 +106,8 @@ public:
     uint64_t _storageNeeded = 0;
     uint64_t _storageAvailable = 0;
     std::atomic<uint64_t> _version{ 0 };
+    std::atomic<uint32_t> _layoutEdits{ 0 };
+    std::atomic<uint32_t> _renderedLayoutEdits{ 0 };
 
     void Cleanup();
     // On success `reserve` is left holding the lock that keeps another init() from
@@ -182,6 +184,14 @@ public:
     // anything else that fills in the frames. For what is worked out from many frames.
     [[nodiscard]] uint64_t Version() const { return _version.load(); }
     void MarkChanged();
+    // Whether the layout changed after the last full render that ran to its end started, so
+    // frames of the models that changed can be of the old ones.
+    [[nodiscard]] bool LayoutIsNewer() const { return _renderedLayoutEdits.load() != _layoutEdits.load(); }
+    void SetLayoutIsNewer(bool newer);
+    // A full render takes LayoutEdits() before it starts and hands it to RenderedLayoutEdits() when it
+    // has finished, not when it was stopped: only then do all the frames have those edits.
+    [[nodiscard]] uint32_t LayoutEdits() const { return _layoutEdits.load(); }
+    void RenderedLayoutEdits(uint32_t edits);
     unsigned int TotalTime() const { return _numFrames * _frameTime; }
     bool OK(unsigned int frame, unsigned int channel) const { return frame < _numFrames && channel < _numChannels; }
     

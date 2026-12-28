@@ -12,8 +12,13 @@
 
 #include "SeqAutomationInternal.h"
 
+#include <algorithm>
+#include <string_view>
+#include <unordered_map>
+
 #include "CommandExecutor.h"
 #include "Effect.h"
+#include "EffectLayer.h"
 #include "SequenceCommands.h"
 #include "SequenceElements.h"
 #include "SequenceFaces.h"
@@ -70,7 +75,7 @@ json UidList(ISeqAutomationHost& host, const std::string& key) {
     return uids;
 }
 
-json EntryJson(ISeqAutomationHost& host, const std::string& key, const MediaEntryState& st, bool withUsers) {
+json EntryJson(ISeqAutomationHost& host, const std::string& key, const MediaEntryState& st) {
     json j{ { "name", key }, { "type", TypeName(st.type) }, { "embedded", st.embedded } };
     if (st.embedded) {
         size_t b64 = st.data ? st.data->size() : 0;
@@ -82,9 +87,6 @@ json EntryJson(ISeqAutomationHost& host, const std::string& key, const MediaEntr
             j["height"] = img->GetImageHeight();
             j["frames"] = img->GetImageCount();
         }
-    }
-    if (withUsers) {
-        j["usedBy"] = UidList(host, key);
     }
     return j;
 }
@@ -100,12 +102,33 @@ SeqAutomationResult ListMedia(ISeqAutomationHost& host, const json& args) {
         only = t;
     }
     SequenceMedia& media = Seq(host).GetSequenceMedia();
+    const auto paths = media.GetAllMediaPaths();
+    // One walk over the effects for all entries: a big sequence has tens of thousands.
+    std::unordered_map<std::string_view, json> usedBy;
+    for (const auto& [key, type] : paths) {
+        if (!key.empty()) usedBy.emplace(key, json::array());
+    }
+    Seq(host).ForEachModelEffectLayer([&](EffectLayer* layer, const std::string&) {
+        for (int k = 0; k < layer->GetEffectCount(); ++k) {
+            Effect* e = layer->GetEffect(k);
+            std::vector<json*> added;
+            for (const auto& kv : e->GetSettings()) {
+                auto it = usedBy.find(static_cast<const std::string&>(kv.second));
+                if (it == usedBy.end() || std::find(added.begin(), added.end(), &it->second) != added.end()) continue;
+                added.push_back(&it->second);
+                it->second.push_back(UidString(e->GetUid()));
+            }
+        }
+    });
     json list = json::array();
-    for (const auto& [key, type] : media.GetAllMediaPaths()) {
+    for (const auto& [key, type] : paths) {
         if (only && type != *only) continue;
         auto st = media.GetEntryState(key);
         if (!st) continue;
-        list.push_back(EntryJson(host, key, *st, true));
+        json j = EntryJson(host, key, *st);
+        auto used = usedBy.find(key);
+        j["usedBy"] = used != usedBy.end() ? used->second : json::array();
+        list.push_back(std::move(j));
     }
     return Ok({ { "media", list }, { "count", list.size() } });
 }
@@ -166,7 +189,7 @@ SeqAutomationResult PutMedia(ISeqAutomationHost& host, const json& args) {
         if (!SeqMediaEdits::Put(seq, std::move(*state), "Put Media")) return Error(500, "The media could not be stored.");
         auto st = seq.GetSequenceMedia().GetEntryState(name);
         if (!st) return Error(500, "The media could not be stored.");
-        json body = EntryJson(host, name, *st, false);
+        json body = EntryJson(host, name, *st);
         body["replaced"] = cur.has_value();
         return Ok(body);
     });

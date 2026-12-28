@@ -572,6 +572,7 @@ CustomModelDialog::CustomModelDialog(wxWindow* parent, OutputManager* om) :
     if (loc.x == -1) {
         Center();
     }
+    EnsureWindowIsOnScreen(this);
     Layout();
 
 	Connect(ID_SPINCTRL1, wxEVT_COMMAND_SPINCTRL_UPDATED, (wxObjectEventFunction)&CustomModelDialog::OnWidthSpinChange);
