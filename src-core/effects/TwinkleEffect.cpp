@@ -257,8 +257,8 @@ void TwinkleEffect::Render(Effect *effect, const SettingsMap &SettingsMap, Rende
 // Advances the live cache by this frame, once, and returns what the draw needs
 // of it. The engine calls this once serially per frame and then draws via
 // Render(pendingSnapshot) in both serial and frame-parallel rendering. The
-// advance draws nothing: npix=0 closes the kernel's only pixel (and LUT) access,
-// and the by-node tail is told not to draw.
+// advance draws nothing: npix=0 closes the kernel's only pixel (and LUT) access
+// and the DMX write after it, and the by-node tail is told not to draw.
 std::unique_ptr<EffectFrameState> TwinkleEffect::AdvanceState(Effect *effect, const SettingsMap &SettingsMap, RenderBuffer &buffer) {
     TwinkleFrame f = prepareTwinkleFrame(SettingsMap, buffer);
 
@@ -565,7 +565,7 @@ void TwinkleEffect::dispatchTwinkleISPC(RenderBuffer &buffer, const TwinkleFrame
         ispc::TwinkleEffectISPC(&d, 0, total, statePtr, lutPtr, pixels);
     }
 
-    if (buffer.dmx_buffer) {
+    if (buffer.dmx_buffer && f.npix > 0) {
         // DMX fixtures need the colour routed through SetPixel(); the raw uint8_t4
         // writes above (each lane targets its own strobe's buffer index) touch
         // channels across the whole buffer, not just node 0, so clear it back to

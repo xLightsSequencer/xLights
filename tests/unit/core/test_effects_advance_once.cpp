@@ -578,7 +578,7 @@ TEST_CASE("Twinkle renders the same serially and in frame-parallel windows", "[e
 }
 
 TEST_CASE("Twinkle draws only from the snapshot and leaves the live lights alone", "[effects][advanceonce]") {
-    for (const std::string& model : { Matrix("M", 1, 12, 12), Matrix("M", 1, 70, 70), Sparse(10) }) {
+    for (const std::string& model : { Matrix("M", 1, 12, 12), Matrix("M", 1, 70, 70), Sparse(10), kMovingHead }) {
         for (const std::string& settings : TwinkleSettings()) {
             INFO(model.substr(0, 160) << " " << settings);
             Scene s(model, "Twinkle", settings, kThreeColors);
