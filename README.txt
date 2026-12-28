@@ -466,6 +466,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
+    -bug (ryanbuzzanca)          Flame, cold spark and CO2 machines: with Allow Pixel Effects To Fire off, a pixel effect could still
+                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can
 
 2026.24  December 24, 2026
 

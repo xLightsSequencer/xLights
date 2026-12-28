@@ -1497,6 +1497,9 @@ public:
                     ReleaseFreeSlotLayer(layer);
                 }
             }
+            if (ef == nullptr) {
+                buffer->SetLayerSource(layer, PixelBufferClass::LayerSource::None);
+            }
             if (ef == nullptr && !hold) {
                 // A clone starts every frame with no current effect, so an
                 // idle layer is not initialized above.
@@ -4052,6 +4055,11 @@ private:
             }
         }
         buffer->SetLayerSettings(layer, settingsMap, layerEnabled);
+        // Asked of the effect that renders, so a Duplicate counts as what it copies.
+        const int eidx = el != nullptr ? el->GetEffectIndex() : -1;
+        buffer->SetLayerSource(layer, eidx == -1 ? PixelBufferClass::LayerSource::None
+                                      : eidx == EffectManager::eff_DMX || eidx == EffectManager::eff_SFX ? PixelBufferClass::LayerSource::Machine
+                                                                                                         : PixelBufferClass::LayerSource::Pixels);
         if (el != nullptr) {
             xlColorVector newcolors;
             xlColorCurveVector newcc;

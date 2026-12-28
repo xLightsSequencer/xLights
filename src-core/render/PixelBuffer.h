@@ -129,6 +129,11 @@ private:
 };
 
 class PixelBufferClass {
+public:
+    // What draws a layer: nothing, a pixel effect, or an effect that sets
+    // machine channels itself (DMX, SFX).
+    enum class LayerSource : uint8_t { None, Pixels, Machine };
+
 private:
     class LayerInfo {
     public:
@@ -330,6 +335,14 @@ private:
         void calculateMask(const std::string& type, bool mode, bool isFirstFrame);
         bool isMasked(int x, int y);
 
+        // Only a Machine layer may raise a blocked channel (see
+        // Model::GetPixelBlockedChannels). A canvas layer may keep what the
+        // layers it was drawn over had there: one value per blocked node,
+        // good for the period it was pre-loaded in.
+        LayerSource source = LayerSource::None;
+        std::vector<uint8_t> blockedCeiling;
+        int blockedCeilingPeriod = -1;
+
         void clear();
         // What is known about the layer, so work that would only rewrite the
         // same values can be skipped. One state, so the two marks exclude each
@@ -454,6 +467,20 @@ private:
     // terms (ascending) when channelMixed.
     std::vector<bool> channelRawLayer;
     std::vector<uint32_t> channelMixedIdx;
+    // Some model of the buffer has channels pixel effects may not raise.
+    bool hasBlockedChannels = false;
+    // During a CalcOutput: what the blend does for the blocked nodes. Limit:
+    // no layer but the DMX and SFX effects' raises them. Record: note what
+    // they came to as the canvas layer's ceiling, and leave the pixels alone.
+    enum class BlockedBlend : uint8_t { Off, Limit, Record };
+    BlockedBlend blockedBlend = BlockedBlend::Off;
+    // During a CalcOutput: the model blending input, or -1.
+    int blockedDataLayer = -1;
+    // Returns true when the CPU blend is needed for it.
+    bool SetUpBlockedBlend(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels, int dataLayer);
+    // The most `layer` may put in the blocked node `node`, the `idx`th of
+    // them; 255 for no limit.
+    [[nodiscard]] uint8_t BlockedLimit(int layer, size_t idx, uint32_t node, int EffectPeriod, bool saveToPixels) const;
     [[nodiscard]] bool BlendsChannelValues() const { return channelBlendLayer >= 0 || channelMixed; }
     [[nodiscard]] const std::vector<uint32_t>& ChannelValueNodes(int saveLayer) const {
         return channelMixed ? channelMixedIdx : layers[saveLayer]->buffer.channelNodeIndices;
@@ -671,6 +698,9 @@ public:
     static inline std::atomic<uint64_t> setColorsZeroSkips{ 0 };
 
     void SetLayerSettings(int layer, const SettingsMap& settings, bool layerEnabled);
+    // Call after SetLayerSettings, whenever the layer's effect changes.
+    void SetLayerSource(int layer, LayerSource source);
+    [[nodiscard]] bool HasBlockedChannels() const { return hasBlockedChannels; }
     bool IsRenderingDisabled(int layer) const;
     bool IsPersistent(int layer);
     int GetFreezeFrame(int layer);
