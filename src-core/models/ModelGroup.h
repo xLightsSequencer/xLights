@@ -74,6 +74,16 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         // True when adding the named model would make this group (directly or through
         // nested groups) contain itself.
         bool MemberWouldCreateLoop(const std::string& name);
+        // Which models GetAddableModels lists.
+        struct AddableModels {
+            bool groups = true;
+            bool subModels = true;
+            bool inactive = true;
+            std::string layoutGroup; // only the models of this preview, or empty for all of them
+        };
+        // The models that can be added to this group: not its members, nor a group that
+        // would create a loop. By name, with the submodels of a model right after it.
+        std::vector<Model*> GetAddableModels(const AddableModels& which);
         bool DirectlyContainsModel(Model* m) const;
         bool DirectlyContainsModel(std::string const& m) const;
         bool ContainsModel(const Model* m) const;

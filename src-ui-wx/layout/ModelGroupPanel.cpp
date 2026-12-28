@@ -19,12 +19,12 @@
 #include <wx/scrolwin.h>
 #include <wx/time.h>
 #include <cmath>
-#include <regex>
 
 #include "layout/ModelGroupPanel.h"
 #include "app-shell/Collaboration.h"
 #include "models/ModelManager.h"
 #include "models/ModelGroup.h"
+#include "models/SubModel.h"
 #include "layout/LayoutPanel.h"
 #include "models/OutputModelManager.h"
 #include "xLightsMain.h"
@@ -341,6 +341,10 @@ ModelGroupPanel::ModelGroupPanel(wxWindow* parent, ModelManager &Models, LayoutP
     FlexGridSizer8->SetSizeHints(CollapsiblePaneSettingsPane);
     CollapsiblePaneSettings->InvalidateBestSize();
 
+    TextCtrl_Filter->SetToolTip(wxFilterQuery::Hint());
+    TextCtrl_Filter->SetWindowStyleFlag(TextCtrl_Filter->GetWindowStyleFlag() | wxTE_PROCESS_ENTER);
+    TextCtrl_Filter->Bind(wxEVT_TEXT_ENTER, [this](wxCommandEvent&) { RefillAvailableModels(); });
+
     ButtonClearFilter->SetMinSize(FromDIP(wxSize(20, -1)));
     ListBoxAddToModelGroup->SetMinSize(FromDIP(wxSize(65, -1)));
 
@@ -499,11 +503,68 @@ std::string ModelGroupPanel::WildcardToRegex(const std::string& wildcard) {
     return pattern;
 }
 
+static void AppendModelRow(wxListCtrl* list, const std::string& name, const wxColour& colour)
+{
+    wxListItem row;
+    row.SetId(list->GetItemCount());
+    row.SetText(name);
+    if (colour.IsOk()) {
+        row.SetTextColour(colour);
+    }
+    list->InsertItem(row);
+}
+
+void ModelGroupPanel::FillAvailableModels(ModelGroup* g)
+{
+    _filterDelay.Stop();
+    ListBoxAddToModelGroup->ClearAll();
+    ListBoxAddToModelGroup->AppendColumn("Models");
+    if (g == nullptr) {
+        return;
+    }
+
+    const wxColour subModelColour = OrangeOrDarkOrange();
+    const wxColour groupColour = GroupNameColour();
+    ModelGroup::AddableModels which;
+    which.groups = CheckBox_ShowModelGroups->GetValue();
+    which.subModels = CheckBox_ShowSubmodels->GetValue();
+    which.inactive = CheckBox_ShowInactiveModels->GetValue();
+    if (CheckBox_ShowOnlyModelsInCurrentView->GetValue() && layoutPanel->GetCurrentLayoutGroup() != "All Models") {
+        which.layoutGroup = layoutPanel->GetCurrentLayoutGroup();
+    }
+
+    wxString text = TextCtrl_Filter->GetValue().Trim();
+    if (text.StartsWith("^") || text.EndsWith("$")) {
+        text = "/" + WildcardToRegex(text.ToStdString()) + "/";
+    }
+    const wxFilterQuery filter(text);
+
+    for (const Model* m : g->GetAddableModels(which)) {
+        const std::string name = m->GetFullName();
+        if (filter.Matches(name)) {
+            const DisplayAsType type = m->GetDisplayAs();
+            AppendModelRow(ListBoxAddToModelGroup, name, type == DisplayAsType::ModelGroup ? groupColour : type == DisplayAsType::SubModel ? subModelColour : wxNullColour);
+        }
+    }
+}
+
+// After a change to the filter or to one of the check boxes, which leave the rest of the panel as it is.
+void ModelGroupPanel::RefillAvailableModels()
+{
+    const int top = ListBoxAddToModelGroup->GetTopItem();
+    ListBoxAddToModelGroup->Freeze();
+    FillAvailableModels(mGroup.empty() ? nullptr : dynamic_cast<ModelGroup*>(mModels[mGroup]));
+    ResizeColumn(ListBoxAddToModelGroup);
+    if (!ListBoxAddToModelGroup->IsEmpty()) {
+        ListBoxAddToModelGroup->EnsureVisible(top > 0 && top < ListBoxAddToModelGroup->GetItemCount() ? top : 0);
+    }
+    ListBoxAddToModelGroup->Thaw();
+    ListBoxAddToModelGroup->Refresh();
+    ValidateWindow();
+}
+
 void ModelGroupPanel::UpdatePanel(const std::string& group)
 {
-    // 
-    const wxColour subModelColour = OrangeOrDarkOrange();
-
     Choice_DefaultCamera->Clear();
     Choice_DefaultCamera->Append("2D");
     for (int i = 0; i < (int)xLightsApp::GetFrame()->viewpoint_mgr.GetNum3DCameras(); ++i) {
@@ -529,92 +590,31 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
         spig = 0;
     }
 
-    mModels.ResetModelGroups(); // make sure all our pointers are valid
     mGroup = group;
     TextCtrl_ModelGroupName->ChangeValue(group);
     ListBoxModelsInGroup->Freeze();
     ListBoxModelsInGroup->ClearAll();
     ListBoxModelsInGroup->AppendColumn("Models");
 
-    ListBoxAddToModelGroup->Freeze();
-    ListBoxAddToModelGroup->ClearAll();
-    ListBoxAddToModelGroup->AppendColumn("Models");
-
     ChoiceModelLayoutType->SetSelection(1);
 
     ModelGroup* g = group.empty() ? nullptr : dynamic_cast<ModelGroup*>(mModels[group]);
+    ListBoxAddToModelGroup->Freeze();
+    FillAvailableModels(g);
+
     if (g != nullptr)
     {
-        std::list<std::string> modelsInGroup;
-        modelsInGroup.push_back(g->GetName());
+        const wxColour subModelColour = OrangeOrDarkOrange();
+        const wxColour groupColour = GroupNameColour();
         for (const auto& it : g->ModelNames()) {
-            long item = ListBoxModelsInGroup->InsertItem(ListBoxModelsInGroup->GetItemCount(), it);
-            if (mModels[it] != nullptr) {
-                if (mModels[it]->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                    ListBoxModelsInGroup->SetItemTextColour(item, GroupNameColour());
-                }
-                else if (Contains(it, "/")) {
-                    ListBoxModelsInGroup->SetItemTextColour(item, subModelColour);
-                }
+            const Model* m = mModels[it];
+            wxColour colour;
+            if (m != nullptr && m->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                colour = groupColour;
+            } else if (m != nullptr && Contains(it, "/")) {
+                colour = subModelColour;
             }
-            modelsInGroup.push_back(it);
-        }
-
-        auto filter = TextCtrl_Filter->GetValue().Lower();
-        auto& layoutGroup = layoutPanel->GetCurrentLayoutGroup();
-
-        // dont allow any group that contains this group to be added as that would create a loop
-        for (const auto& it : mModels) {
-            if (CheckBox_ShowInactiveModels->GetValue() || it.second->IsActive()) {
-                if (!CheckBox_ShowOnlyModelsInCurrentView->GetValue() || layoutGroup == "All Models" || it.second->GetLayoutGroup() == layoutGroup) {
-                    if (std::find(modelsInGroup.begin(), modelsInGroup.end(), it.first) != modelsInGroup.end() ||
-                        (it.second->GetDisplayAs() == DisplayAsType::ModelGroup && (!CheckBox_ShowModelGroups->GetValue() || it.first == group || dynamic_cast<ModelGroup*>(it.second)->ContainsModelGroup(g)))) {
-                        // dont add this group
-                        // spdlog::debug("Model not eligible to be added to group or already in group " + group + " : " + it.first);
-                    }
-                    else {
-                        std::string modelName = ::Lower(it.first);
-                        bool matches = filter == "";
-                        if (!matches) {
-                            try {
-                                std::string pattern = WildcardToRegex(filter.ToStdString());
-                                std::regex regexFilter(pattern, std::regex::icase);
-                                matches = std::regex_match(modelName, regexFilter);
-                            } catch (const std::regex_error& ) {
-                                matches = Contains(modelName, filter);
-                            }
-                        }
-                        if (matches) {
-                            long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), it.first);
-                            if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
-                                ListBoxAddToModelGroup->SetItemTextColour(item, GroupNameColour());
-                            }
-                        }
-                    }
-                    if (CheckBox_ShowSubmodels->GetValue()) {
-                        for (auto& smit : it.second->GetSubModels()) {
-                            Model* sm = smit;
-
-                            if (std::find(g->ModelNames().begin(), g->ModelNames().end(), sm->GetFullName()) == g->ModelNames().end()) {
-                                std::string subModelName = ::Lower(sm->GetFullName());
-                                bool matches = filter == "";
-                                if (!matches) {
-                                    try {
-                                        std::regex regexFilter(WildcardToRegex(filter.ToStdString()), std::regex::icase);
-                                        matches = std::regex_match(subModelName, regexFilter);
-                                    } catch (const std::regex_error&) {
-                                        matches = Contains(subModelName, filter);
-                                    }
-                                }
-                                if (matches) {
-                                    long item = ListBoxAddToModelGroup->InsertItem(ListBoxAddToModelGroup->GetItemCount(), sm->GetFullName());
-                                    ListBoxAddToModelGroup->SetItemTextColour(item, subModelColour);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            AppendModelRow(ListBoxModelsInGroup, it, colour);
         }
 
         // Use getter methods instead of XML attributes
@@ -666,7 +666,8 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
         ColourPickerCtrl_ModelGroupTagColour->SetColour(xlColorToWxColour(g->GetTagColour()));
     }
 
-    ResizeColumns();
+    ResizeColumn(ListBoxModelsInGroup);
+    ResizeColumn(ListBoxAddToModelGroup);
 
     // Restore scroll position and selection before Thaw() - otherwise the
     // list repaints once showing the just-rebuilt, unscrolled/unselected
@@ -724,20 +725,13 @@ void ModelGroupPanel::UpdatePanel(const std::string& group)
     ValidateWindow();
 }
 
-void ModelGroupPanel::ResizeColumns()
+void ModelGroupPanel::ResizeColumn(wxListCtrl* list)
 {
-    int w, h;
-    ListBoxModelsInGroup->GetSize(&w, &h);
-    ListBoxModelsInGroup->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    if (ListBoxModelsInGroup->GetColumnWidth(0) < w)
+    list->SetColumnWidth(0, wxLIST_AUTOSIZE);
+    const int w = list->GetSize().GetWidth();
+    if (list->GetColumnWidth(0) < w)
     {
-        ListBoxModelsInGroup->SetColumnWidth(0, w);
-    }
-    ListBoxAddToModelGroup->GetSize(&w, &h);
-    ListBoxAddToModelGroup->SetColumnWidth(0, wxLIST_AUTOSIZE);
-    if (ListBoxAddToModelGroup->GetColumnWidth(0) < w)
-    {
-        ListBoxAddToModelGroup->SetColumnWidth(0, w);
+        list->SetColumnWidth(0, w);
     }
 }
 
@@ -871,7 +865,20 @@ void ModelGroupPanel::OnButtonDownClick(wxCommandEvent& event)
     MoveSelectedModelsTo(unselected);
 }
 
-void ModelGroupPanel::SaveGroupChanges(bool centreUpdate)
+// Rebuilding the group's models/buffers while a render worker is reading them is
+// a use-after-free. Waiting for the render handles events, so the panel can show
+// another group afterwards: what its controls hold is then not for this one.
+// Returns null if the group must not be changed.
+ModelGroup* ModelGroupPanel::StopRenderToEdit()
+{
+    const std::string group = mGroup;
+    if (!xLightsApp::GetFrame()->AbortRender() || mGroup != group) {
+        return nullptr;
+    }
+    return dynamic_cast<ModelGroup*>(mModels[group]);
+}
+
+void ModelGroupPanel::SaveGroupChanges()
 {
     // Re-entrancy guard: this ends up calling UpdatePanel() again (via
     // LayoutPanel::ModelGroupUpdated -> SelectModelInTree), which
@@ -911,16 +918,10 @@ void ModelGroupPanel::SaveGroupChanges(bool centreUpdate)
         }
     } guard{ toFreeze, _savingGroupChanges };
 
-    ModelGroup *g = (ModelGroup*)mModels[mGroup];
-
-    if (g == nullptr) return;
-
-    // Rebuilding the group's models/buffers (SetModels below) while a render
-    // worker is reading them is a use-after-free; bail if render won't drain.
-    if (!xLightsApp::GetFrame()->AbortRender()) return;
-
-    if (centreUpdate) {
-        g->SetCentreDefined(false);
+    ModelGroup* g = StopRenderToEdit();
+    if (g == nullptr) {
+        UpdatePanel(mGroup); // the lists already show the edit
+        return;
     }
 
     // Build model list from UI and update via setter method
@@ -982,6 +983,33 @@ void ModelGroupPanel::SaveGroupChanges(bool centreUpdate)
     layoutPanel->ModelGroupUpdated(g);
 }
 
+// For what neither the members nor their order depend on.
+void ModelGroupPanel::SaveGroupSetting(const std::function<void(ModelGroup*)>& change)
+{
+    if (_savingGroupChanges) return; // as in SaveGroupChanges(): not for a control being set
+    ModelGroup* g = StopRenderToEdit();
+    if (g == nullptr) return;
+    change(g);
+    g->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW |
+                   OutputModelManager::WORK_RGBEFFECTS_CHANGE |
+                   OutputModelManager::WORK_MODELS_CHANGE_REQUIRING_RERENDER, "ModelGroupPanel::SaveGroupSetting");
+}
+
+void ModelGroupPanel::SaveCentreOffset()
+{
+    SaveGroupSetting([this](ModelGroup* g) {
+        g->SetCentreDefined(false);
+        // As in SaveGroupChanges(): do not round away the fraction of the other one.
+        if (SpinCtrl_XCentreOffset->GetValue() != std::lround(g->GetXCentreOffset())) {
+            g->SetXCentreOffset(SpinCtrl_XCentreOffset->GetValue());
+        }
+        if (SpinCtrl_YCentreOffset->GetValue() != std::lround(g->GetYCentreOffset())) {
+            g->SetYCentreOffset(SpinCtrl_YCentreOffset->GetValue());
+        }
+        g->RebuildBuffers();
+    });
+}
+
 void ModelGroupPanel::OnChoicePreviewsSelect(wxCommandEvent& event)
 {
     ModelGroup *g = (ModelGroup*)mModels[mGroup];
@@ -992,7 +1020,10 @@ void ModelGroupPanel::OnChoicePreviewsSelect(wxCommandEvent& event)
 
 void ModelGroupPanel::OnSizeSpinCtrlChange(wxSpinEvent& event)
 {
-    SaveGroupChanges();
+    SaveGroupSetting([this](ModelGroup* g) {
+        g->SetGridSize(SizeSpinCtrl->GetValue());
+        g->RebuildBuffers();
+    });
 }
 
 #pragma region Drag and Drop
@@ -1282,17 +1313,23 @@ void ModelGroupPanel::ValidateWindow()
 
 int ModelGroupPanel::GetSelectedModelCount()
 {
-    int count = 0;
+    return ListBoxModelsInGroup->GetSelectedItemCount();
+}
 
-    for (int i = 0; i < ListBoxModelsInGroup->GetItemCount(); ++i)
-    {
-        if (IsItemSelected(ListBoxModelsInGroup, i))
-        {
-            count++;
-        }
+// A preview shows the models of its groups too. Whether this member comes or
+// goes makes no difference if it is in the preview of the group by itself.
+bool ModelGroupPanel::MayChangePreview(const Model* member)
+{
+    const Model* g = mModels[mGroup];
+    if (g == nullptr || member->GetDisplayAs() == DisplayAsType::ModelGroup) {
+        return true;
     }
-
-    return count;
+    if (member->GetDisplayAs() == DisplayAsType::SubModel) {
+        member = static_cast<const SubModel*>(member)->GetParent();
+    }
+    // "All Previews" does not include Unassigned
+    return member->GetLayoutGroup() != g->GetLayoutGroup() &&
+           (member->GetLayoutGroup() != "All Previews" || g->GetLayoutGroup() == "Unassigned");
 }
 
 void ModelGroupPanel::AddSelectedModels(int index)
@@ -1314,15 +1351,15 @@ void ModelGroupPanel::AddSelectedModels(int index)
             if (model != nullptr) {
                 model->GroupSelected(true);
                 model->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "ModelGroupPanel::AddSelectedModels");
-                model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST, "ModelGroupPanel::AddSelectedModels");
+                if (MayChangePreview(model)) {
+                    model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST, "ModelGroupPanel::AddSelectedModels");
+                }
             }
             i--;
             added++;
         }
     }
     SaveGroupChanges();
-
-    ResizeColumns();
 
     ListBoxModelsInGroup->Thaw();
     ListBoxModelsInGroup->Refresh();
@@ -1358,7 +1395,9 @@ void ModelGroupPanel::RemoveSelectedModels()
                         ListBoxAddToModelGroup->SetItemState(idx, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
                     }
                     model->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "ModelGroupPanel::RemoveSelectedModels");
-                    model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST, "ModelGroupPanel::RemoveSelectedModels");
+                    if (MayChangePreview(model)) {
+                        model->AddASAPWork(OutputModelManager::WORK_RELOAD_MODELLIST, "ModelGroupPanel::RemoveSelectedModels");
+                    }
                     model->GroupSelected(false);
                 }
                 ListBoxModelsInGroup->DeleteItem(i);
@@ -1367,8 +1406,6 @@ void ModelGroupPanel::RemoveSelectedModels()
         }
     }
     SaveGroupChanges();
-
-    ResizeColumns();
 
     ListBoxModelsInGroup->Thaw();
     ListBoxModelsInGroup->Refresh();
@@ -1436,7 +1473,7 @@ void ModelGroupPanel::ClearSelections(wxListCtrl* listCtrl, long stateMask)
 
 void ModelGroupPanel::OnCheckBox_ShowSubmodelsClick(wxCommandEvent& event)
 {
-    UpdatePanel(mGroup);
+    RefillAvailableModels();
 }
 
 void ModelGroupPanel::OnListBoxAddToModelGroupItemActivated(wxListEvent& event)
@@ -1453,7 +1490,7 @@ void ModelGroupPanel::OnListBoxModelsInGroupItemActivated(wxListEvent& event)
 
 void ModelGroupPanel::OnCheckBox_ShowModelGroupsClick(wxCommandEvent& event)
 {
-    UpdatePanel(mGroup);
+    RefillAvailableModels();
 }
 
 void ModelGroupPanel::OnListBoxModelsInGroupItemDeselect(wxListEvent& event)
@@ -1468,12 +1505,12 @@ void ModelGroupPanel::OnListBoxAddToModelGroupItemDeselect(wxListEvent& event)
 
 void ModelGroupPanel::OnSpinCtrl_XCentreOffsetChange(wxSpinEvent& event)
 {
-    SaveGroupChanges(true);
+    SaveCentreOffset();
 }
 
 void ModelGroupPanel::OnSpinCtrl_YCentreOffsetChange(wxSpinEvent& event)
 {
-    SaveGroupChanges(true);
+    SaveCentreOffset();
 }
 
 void ModelGroupPanel::OnListBoxModelsInGroupItemRClick(wxListEvent& event)
@@ -1497,12 +1534,11 @@ void ModelGroupPanel::OnPopup(wxCommandEvent& event)
     int id = event.GetId();
     if (id == ID_MNU_CLEARALL) {
         if (wxMessageBox("Remove All Models From Group?", "Clear Group", wxYES_NO, this) == wxYES) {
-            for (int i = ListBoxModelsInGroup->GetItemCount(); i >= 0; --i) {
+            for (int i = ListBoxModelsInGroup->GetItemCount() - 1; i >= 0; --i) {
                 ListBoxModelsInGroup->SetItemState(i, 0, wxLIST_STATE_SELECTED);
                 ListBoxModelsInGroup->DeleteItem(i);
             }
             SaveGroupChanges();
-            UpdatePanel(mGroup);
         }
     }
     else if (id == ID_MNU_COPY) {
@@ -1538,7 +1574,6 @@ void ModelGroupPanel::CopyModelList()
             index++;
         }
         SaveGroupChanges();
-        UpdatePanel(mGroup);
     }
 }
 
@@ -1558,7 +1593,6 @@ void ModelGroupPanel::SortModelsByName()
         ListBoxModelsInGroup->InsertItem(i, models[i]);
     }
     SaveGroupChanges();
-    UpdatePanel(mGroup);
 }
 
 void ModelGroupPanel::SortModelsByLocation()
@@ -1596,7 +1630,6 @@ void ModelGroupPanel::SortModelsByLocation()
         ListBoxModelsInGroup->InsertItem(i, modelPos[i].first);
     }
     SaveGroupChanges();
-    UpdatePanel(mGroup);
 }
 
 wxArrayString ModelGroupPanel::getGroupList()
@@ -1615,33 +1648,36 @@ wxArrayString ModelGroupPanel::getGroupList()
 
 void ModelGroupPanel::OnButtonClearFilterClick(wxCommandEvent& event)
 {
-    TextCtrl_Filter->SetValue("");
-    UpdatePanel(mGroup);
+    TextCtrl_Filter->ChangeValue("");
+    RefillAvailableModels();
 }
 
 void ModelGroupPanel::OnTextCtrl_FilterText(wxCommandEvent& event)
 {
-    UpdatePanel(mGroup);
+    _filterDelay.TextChanged(TextCtrl_Filter->GetValue().Trim());
 }
 
 void ModelGroupPanel::OnCheckBox_ShowInactiveModelsClick(wxCommandEvent& event)
 {
-    UpdatePanel(mGroup);
+    RefillAvailableModels();
 }
 
 void ModelGroupPanel::OnCheckBox_ShowOnlyModelsInCurrentViewClick(wxCommandEvent& event)
 {
-    UpdatePanel(mGroup);
+    RefillAvailableModels();
 }
 
 void ModelGroupPanel::OnColourPickerCtrl_ModelGroupTagColourColourChanged(wxColourPickerEvent& event)
 {
-    SaveGroupChanges();
+    Model* g = mModels[mGroup];
+    if (g != nullptr && !_savingGroupChanges) {
+        g->SetTagColour(wxColourToXlColor(ColourPickerCtrl_ModelGroupTagColour->GetColour()));
+    }
 }
 
 void ModelGroupPanel::OnChoice_DefaultCameraSelect(wxCommandEvent& event)
 {
-    SaveGroupChanges();
+    SaveGroupSetting([this](ModelGroup* g) { g->SetDefaultCamera(Choice_DefaultCamera->GetStringSelection().ToStdString()); });
 }
 
 void ModelGroupPanel::OnButtonAliasesClick(wxCommandEvent& event)

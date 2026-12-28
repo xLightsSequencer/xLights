@@ -2129,7 +2129,7 @@ void xLightsFrame::LoadModels(pugi::xml_node modelsNode,
 }
 
 
-void xLightsFrame::UpdateModelsList()
+void xLightsFrame::UpdateModelsList(bool updateLayoutLists)
 {
     auto logger_work = spdlog::get("work");
     logger_work->debug("        UpdateModelsList.");
@@ -2171,7 +2171,14 @@ void xLightsFrame::UpdateModelsList()
     }
     PreviewModelsGeneration = AllModels.GetModelGeneration();
 
-    layoutPanel->UpdateModelList(true);
+    if (updateLayoutLists) {
+        layoutPanel->UpdateModelList(true);
+    } else {
+        layoutPanel->UnSelectAllModels(false); // while a custom preview still has the models that are leaving it
+        std::vector<Model*> models;
+        layoutPanel->UpdatePreviewModels(models);
+        PreviewModels = models;
+    }
     displayElementsPanel->UpdateModelsForSelectedView();
 
     UpdateLayoutSave();
