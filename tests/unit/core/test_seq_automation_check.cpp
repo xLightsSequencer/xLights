@@ -12,6 +12,9 @@
 
 #include "test_seq_automation_common.h"
 
+#include <map>
+#include <string>
+
 #include "render/SequenceFile.h"
 
 using namespace seqauto_test;
@@ -86,6 +89,68 @@ TEST_CASE("getSequenceIssues names the submodel row an effect is on", "[automati
     CHECK((*bad)["uid"] == Uid(e));
 }
 
+TEST_CASE("getSequenceIssues names no other effect for one on a node", "[automation][check]") {
+    CheckFixture f;
+    f.Seed("Grid", 0, "On", 500, 900, "");
+    auto* grid = dynamic_cast<ModelElement*>(SeqAuto::FindRow(f.host, "Grid"));
+    REQUIRE(grid != nullptr);
+    REQUIRE(grid->GetStrandCount() > 0);
+    NodeLayer* node = grid->GetStrand(0)->GetNodeLayer(1);
+    REQUIRE(node != nullptr);
+    {
+        SeqMutationGuard::Scope setup;
+        REQUIRE(node->AddEffect(0, "On", "T_TEXTCTRL_Fadein=oops", "", 500, 900, 0, false) != nullptr);
+    }
+    const json body = f.Issues({ { "models", json::array({ "Grid" }) } });
+    const json* bad = Find(body, "corruptsettings");
+    INFO(body.dump(1));
+    REQUIRE(bad != nullptr);
+    CHECK((*bad)["model"] == "Grid");
+    CHECK((*bad)["start"] == 500);
+    CHECK_FALSE(bad->contains("uid"));
+}
+
+TEST_CASE("getSequenceIssues does not take a model for one whose name starts the same", "[automation][check]") {
+    CheckFixture f;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string("<model name=\"Line 2\" DisplayAs=\"Single Line\" StartChannel=\"200\" NumStrings=\"1\" NodesPerString=\"4\"/>"));
+    REQUIRE(f.ctx.AllModels.createAndAddModel(doc.first_child(), 100, 100) != nullptr);
+    f.ctx.AllModels.RecalcStartChannels();
+    f.AddModelRow("Line 2");
+    // the same effect, layer and time as the one on Line
+    Effect* other = f.Seed("Line 2", 1, "On", 3000, 4000, "T_TEXTCTRL_Fadein=oops");
+    const json body = f.Issues();
+    INFO(body.dump(1));
+    std::map<std::string, std::string> uids; // by model
+    for (const auto& i : body["issues"]) {
+        if (i["category"] == "corruptsettings") {
+            const std::string model = i["model"];
+            CHECK(i.value("row", "") == model);
+            uids[model] = i.value("uid", "");
+        }
+    }
+    CHECK(uids == std::map<std::string, std::string>{ { "Line", Uid(f.bad) }, { "Line 2", Uid(other) } });
+}
+
+TEST_CASE("getSequenceIssues names no effect when a model and its submodel both have one that fits", "[automation][check]") {
+    CheckFixture f;
+    f.Seed("Grid", 0, "On", 500, 900, "T_TEXTCTRL_Fadein=oops");
+    Element* row = SeqAuto::FindRow(f.host, "Grid/Top");
+    REQUIRE(row != nullptr);
+    {
+        SeqMutationGuard::Scope setup;
+        if (row->GetEffectLayerCount() == 0) row->AddEffectLayer();
+        REQUIRE(row->GetEffectLayer(0)->AddEffect(0, "On", "", "", 500, 900, 0, false) != nullptr);
+    }
+    const json body = f.Issues({ { "models", json::array({ "Grid" }) } });
+    const json* bad = Find(body, "corruptsettings");
+    INFO(body.dump(1));
+    REQUIRE(bad != nullptr);
+    CHECK((*bad)["start"] == 500);
+    CHECK_FALSE(bad->contains("uid"));
+    CHECK_FALSE(bad->contains("row"));
+}
+
 TEST_CASE("getSequenceIssues filters", "[automation][check]") {
     CheckFixture f;
     const json all = f.Issues({ { "severity", "info" } });
@@ -115,4 +180,14 @@ TEST_CASE("getSequenceIssues filters", "[automation][check]") {
     CHECK(f.Run("getSequenceIssues", { { "maxIssues", 0 } }).code == 400);
     f.host.open = false;
     CHECK(f.Run("getSequenceIssues").code == 503);
+}
+
+TEST_CASE("getSequenceIssues doesn't say rendered after a layout edit", "[automation][check][layout]") {
+    CheckFixture f;
+    f.ctx.GetSeqData().init(512, 40, 25);
+    int changes = 0, start = 0, end = 0;
+    SeqAuto::FindRow(f.host, "Line")->GetAndResetDirtyRange(changes, start, end); // as if its effects were rendered
+    CHECK(f.Issues()["rendered"] == true);
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    CHECK(f.Issues()["rendered"] == false);
 }

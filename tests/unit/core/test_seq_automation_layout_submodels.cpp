@@ -1,11 +1,16 @@
 #include "test_seq_automation_common.h"
 
 #include "models/Model.h"
+#include "models/ModelGroup.h"
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
 #include "render/Element.h"
 
+#include <catch2/generators/catch_generators.hpp>
 #include <pugixml.hpp>
+#include <algorithm>
+#include <sstream>
+#include <vector>
 
 // Layout commands for submodels, faces and states: each is one layout undo
 // step through the shared layout edit path; node lists are checked against
@@ -600,4 +605,244 @@ TEST_CASE("submodel, face and state edits need a layout edit session from a remo
     CHECK(r.code >= 400);
     CHECK(f.Sub("X") == nullptr);
     CHECK(f.host.layoutApplies == 0);
+}
+
+TEST_CASE("A model read on its own is the same as in the whole layout", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } }).code == 200);
+    f.host.recordsAlone = GENERATE(true, false);
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(f.host.LayoutText().c_str()));
+    for (const auto& [name, node] : { std::pair{ "Grid", doc.document_element().child("models").find_child_by_attribute("model", "name", "Grid") },
+                                      std::pair{ "All", doc.document_element().child("modelGroups").find_child_by_attribute("modelGroup", "name", "All") } }) {
+        INFO(name);
+        auto r = f.Run("getLayoutRecord", { { "name", name } });
+        REQUIRE(r.code == 200);
+        json attrs = json::object();
+        for (pugi::xml_attribute a : node.attributes()) attrs[a.name()] = a.value();
+        CHECK(r.body["attributes"] == attrs);
+        json children = json::array();
+        for (pugi::xml_node c : node.children()) {
+            if (c.type() != pugi::node_element) continue;
+            std::ostringstream out;
+            c.print(out, "", pugi::format_raw);
+            children.push_back(out.str());
+        }
+        CHECK(r.body["children"] == children);
+    }
+}
+
+TEST_CASE("Reading submodels, faces and states says what is wrong with the name", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" } }).code == 200);
+    f.host.recordsAlone = GENERATE(true, false);
+    for (const char* cmd : { "getSubModels", "getFaces", "getStates" }) {
+        INFO(cmd);
+        CHECK(f.Run(cmd).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Nope" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", " Grid" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", "Grid/Top" } }).code == 404);
+        CHECK(f.Run(cmd, { { "model", "All" } }).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Ground" } }).code == 400);
+        CHECK(f.Run(cmd, { { "model", "Grid" } }).code == 200);
+    }
+}
+
+TEST_CASE("A changed submodel changes the groups it is in, and undo takes it back", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setGroup", { { "name", "Parts" }, { "create", true }, { "members", json::array({ "Grid/Top", "Line" }) } }).code == 200);
+    REQUIRE(f.Run("setGroup", { { "name", "Above" }, { "create", true }, { "members", json::array({ "Parts" }) } }).code == 200);
+    const size_t steps = f.host.layoutUndo.size();
+    // The channels each group has, which must come from submodels and models that still exist.
+    auto channels = [&](const char* name) {
+        auto* g = dynamic_cast<ModelGroup*>(f.ctx.AllModels.GetModel(name));
+        REQUIRE(g != nullptr);
+        g->CheckForChanges();
+        std::vector<int> out;
+        for (uint32_t i = 0; i < g->GetNodeCount(); ++i) {
+            CHECK(f.ctx.AllModels.IsModelValid(g->GetNode(i)->model));
+            out.push_back((int)g->GetNode(i)->ActChan);
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const std::vector<int> was{ 0, 3, 99, 102, 105, 108 };
+    CHECK(channels("Above") == was);
+    CHECK(channels("Parts") == was);
+
+    // As many nodes as before, but others.
+    auto r = f.Run("setSubModel", { { "model", "Grid" }, { "name", "Top" }, { "strands", json::array({ "3-4" }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    const std::vector<int> now{ 6, 9, 99, 102, 105, 108 };
+    CHECK(channels("Above") == now);
+    CHECK(channels("Parts") == now);
+    CHECK(channels("All").size() == 16);
+    f.UndoTo(steps);
+    CHECK(channels("Above") == was);
+    CHECK(channels("Parts") == was);
+}
+
+// ---- several at once, and shorter replies ----------------------------------------
+
+TEST_CASE("setSubModel, setFace and setState set several as one undo step, all or nothing", "[automation][layout][submodels]") {
+    SubFixture f;
+    const std::string before = f.host.LayoutText();
+    auto r = f.Run("setSubModel", { { "model", "Grid" },
+                                    { "subModels", json::array({ { { "name", "L" }, { "strands", json::array({ "1-4" }) } },
+                                                                 { { "name", "R" }, { "strands", json::array({ "5-8" }) } },
+                                                                 { { "model", "Line" }, { "name", "Half" }, { "strands", json::array({ "1" }) } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["subModels"].size() == 3);
+    CHECK(r.body["subModels"][1] == json({ { "model", "Grid" }, { "name", "R" }, { "created", true } }));
+    CHECK(r.body["changed"].size() == 2);
+    CHECK(f.host.layoutUndo.size() == 1);
+    CHECK(f.host.layoutUndo[0].label == "Set submodels");
+    REQUIRE(f.Sub("L") != nullptr);
+    REQUIRE(f.Sub("R") != nullptr);
+    CHECK(f.ctx.AllModels.GetModel("Line")->GetSubModel("Half") != nullptr);
+
+    r = f.Run("setFace", { { "model", "Grid" },
+                           { "label", "Two faces" },
+                           { "faces", json::array({ { { "name", "F1" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } },
+                                                    { { "name", "F2" }, { "type", "NodeRange" }, { "nodes", { { "Mouth-AI", "4" } } } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.layoutUndo.size() == 2);
+    CHECK(f.host.layoutUndo[1].label == "Two faces");
+    r = f.Run("setState", { { "definitions", json::array({ { { "model", "Grid" }, { "name", "S1" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } },
+                                                           { { "model", "Grid" }, { "name", "S2" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "off" }, { "nodes", "2" } } }) } } }) } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.layoutUndo.size() == 3);
+    CHECK(f.Grid()->GetFaceInfo().size() == 2);
+    CHECK(f.Grid()->GetStateInfo().size() == 2);
+
+    // One that is wrong, whether that shows before or during the edit, stops them all.
+    const std::string now = f.host.LayoutText();
+    for (const json& bad : { json{ { "name", "Y" }, { "strands", json::array({ "99" }) } }, json{ { "name", "a/b" }, { "strands", json::array({ "1" }) } }, json(5) }) {
+        r = f.Run("setSubModel", { { "model", "Grid" }, { "subModels", json::array({ { { "name", "X" }, { "strands", json::array({ "1" }) } }, bad }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().rfind("subModels[1]: ", 0) == 0);
+    }
+    CHECK(f.Run("setSubModel", { { "model", "Grid" }, { "subModels", json::array() } }).code == 400);
+    CHECK(f.Run("setSubModel", { { "subModels", json::array({ { { "name", "X" }, { "strands", json::array({ "1" }) } } }) } }).code == 400);
+    CHECK(f.host.LayoutText() == now);
+    CHECK(f.host.layoutUndo.size() == 3);
+
+    f.UndoTo(0);
+    CHECK(f.SameLayout(before));
+}
+
+TEST_CASE("getSubModels, getFaces and getStates can give some definitions or just the names", "[automation][layout][submodels]") {
+    SubFixture f;
+    REQUIRE(f.Run("setSubModel", { { "model", "Grid" }, { "name", "Left" }, { "strands", json::array({ "1-4" }) } }).code == 200);
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    REQUIRE(f.Run("setState", { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } }).code == 200);
+
+    auto r = f.Run("getSubModels", { { "model", "Grid" }, { "namesOnly", true } });
+    REQUIRE(r.code == 200);
+    CHECK(r.body["names"] == json::array({ "Top", "Left" }));
+    CHECK_FALSE(r.body.contains("subModels"));
+    r = f.Run("getSubModels", { { "model", "Grid" }, { "names", json::array({ "Left", "Gone" }) } });
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["subModels"].size() == 1);
+    CHECK(r.body["subModels"][0]["strands"] == json::array({ "1-4" }));
+    CHECK(r.body["notFound"] == json::array({ "Gone" }));
+    CHECK(f.Run("getFaces", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "F" }));
+    CHECK(f.Run("getStates", { { "model", "Grid" }, { "namesOnly", true } }).body["names"] == json::array({ "S" }));
+    CHECK_FALSE(f.Run("getStates", { { "model", "Grid" } }).body.contains("notFound"));
+
+    // An empty list is all of them, as in getLayout.
+    CHECK(f.Run("getSubModels", { { "model", "Grid" }, { "names", json::array() } }).body["subModels"].size() == 2);
+    CHECK(f.Run("getFaces", { { "model", "Grid" }, { "names", json::array() } }).body["faces"].size() == 1);
+    CHECK(f.Run("getStates", { { "model", "Grid" }, { "names", json::array() }, { "namesOnly", true } }).body["names"] == json::array({ "S" }));
+}
+
+TEST_CASE("Reading a model while the app can't give its layout says to try again", "[automation][layout][submodels]") {
+    SubFixture f;
+    f.host.layoutEditable = false;
+    for (const char* cmd : { "getSubModels", "getFaces", "getStates" }) {
+        INFO(cmd);
+        CHECK(f.Run(cmd, { { "model", "Grid" } }).code == 503);
+    }
+    CHECK(f.Run("getLayoutRecord", { { "name", "Grid" } }).code == 503);
+}
+
+TEST_CASE("Records are read from the app's stored layout when it keeps one", "[automation][layout][submodels]") {
+    struct StoredHost : TestHost {
+        using TestHost::TestHost;
+        bool SerializeLayout(Collab::LayoutFiles& out) override {
+            if (!TestHost::SerializeLayout(out)) return false;
+            pugi::xml_document doc;
+            if (!doc.load_string(out.rgbEffects.c_str())) return false;
+            pugi::xml_node grid = doc.document_element().child("models").find_child_by_attribute("model", "name", "Grid");
+            grid.append_attribute("FromLater") = "kept";
+            pugi::xml_node face = grid.append_child("faceInfo");
+            face.append_attribute("Name") = "Stored";
+            face.append_attribute("Type") = "NodeRange";
+            std::ostringstream os;
+            doc.save(os);
+            out.rgbEffects = os.str();
+            return true;
+        }
+    };
+    SubFixture f;
+    StoredHost host(f.ctx);
+    host.recordsAlone = false;
+    auto r = RunSeqAutomation(host, "getLayoutRecord", { { "name", "Grid" } });
+    REQUIRE(r.has_value());
+    REQUIRE(r->code == 200);
+    CHECK(r->body["attributes"].value("FromLater", "") == "kept");
+    r = RunSeqAutomation(host, "getFaces", { { "model", "Grid" }, { "namesOnly", true } });
+    REQUIRE(r.has_value());
+    CHECK(r->body["names"] == json::array({ "Stored" }));
+}
+
+TEST_CASE("setSubModel, setFace and setState refuse fields beside their array and a name given twice", "[automation][layout][submodels]") {
+    SubFixture f;
+    const std::string before = f.host.LayoutText();
+    const json sub = { { "name", "L" }, { "strands", json::array({ "1-4" }) } };
+    const json face = { { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } };
+    const json state = { { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } };
+    for (const auto& [cmd, key, item] : { std::tuple{ "setSubModel", "subModels", sub }, std::tuple{ "setFace", "faces", face }, std::tuple{ "setState", "definitions", state } }) {
+        // A whole one beside the array would be left out without a word.
+        json args = item;
+        args["model"] = "Grid";
+        args[key] = json::array({ item });
+        auto r = f.Run(cmd, args);
+        INFO(cmd << " " << r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().find("beside '" + std::string(key) + "'") != std::string::npos);
+
+        r = f.Run(cmd, { { "model", "Grid" }, { key, json::array({ item, item }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 400);
+        CHECK(r.body["msg"].get<std::string>().rfind(std::string(key) + "[1]: ", 0) == 0);
+
+        // The same name on another model is another one.
+        json other = item;
+        other["model"] = "Line";
+        r = f.Run(cmd, { { "model", "Grid" }, { "label", "Two" }, { key, json::array({ item, other }) } });
+        INFO(r.body.dump());
+        CHECK(r.code == 200);
+    }
+    CHECK(f.host.layoutUndo.size() == 3);
+    f.UndoTo(0);
+    CHECK(f.SameLayout(before));
+}
+
+TEST_CASE("Commands that take one or several say which fields they need", "[automation][layout][submodels]") {
+    for (const char* name : { "setSubModel", "setFace", "setState", "setGroup" }) {
+        INFO(name);
+        const SeqAutomationCommand* found = nullptr;
+        for (const auto& c : SeqAutomationCommands()) {
+            if (c.name == name) found = &c;
+        }
+        REQUIRE(found != nullptr);
+        CHECK(found->description.find("Needs ") != std::string::npos);
+    }
 }

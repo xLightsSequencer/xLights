@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <spdlog/fmt/fmt.h>
 #include <string_view>
+#include <typeinfo>
 #include <regex>
 #include <pugixml.hpp>
 
@@ -1315,6 +1316,17 @@ void Model::UpdateChannels()
     RebuildNodes();
 }
 
+void Model::Reinitialize()
+{
+    if (GetDisplayAs() == DisplayAsType::ModelGroup || GetDisplayAs() == DisplayAsType::SubModel) {
+        // Their nodes aren't made by InitModel, so clearing them would leave none.
+        InitModel();
+    } else {
+        UpdateChannels();
+    }
+    _rebuildInputs = 0; // the nodes are no longer the ones RecalcChannels made
+}
+
 void Model::UpdateStringStartChannels()
 {
     CouldComputeStartChannel = false;
@@ -1424,8 +1436,9 @@ private:
 };
 } // namespace
 
-uint64_t Model::HashRebuildInputs() const
+uint64_t Model::HashRebuildInputs(uint64_t& settings) const
 {
+    settings = 0;
     // A DMX model has a handful of nodes, and its InitModel also sets up meshes, channel names and the like.
     if (IsDMXModel() || Nodes.empty()) {
         return 0;
@@ -1435,6 +1448,29 @@ uint64_t Model::HashRebuildInputs() const
         return 0;
     }
 
+    settings = HashRebuildSettings();
+    uint64_t h = settings;
+    auto add = [&h](uint64_t v) { h = HashMix(h, v); };
+
+    // The outcome of the start channel calculation
+    add(stringStartChan.size());
+    for (size_t i = 0; i < stringStartChan.size(); ++i) {
+        add(((uint64_t)(uint32_t)stringStartChan[i] << 1) | (uint64_t)(i < _stringStartResolved.size() && _stringStartResolved[i]));
+    }
+
+    for (const Model* sm : subModels) {
+        add((uint64_t)(uintptr_t)sm);
+        // Its Setup sets this last but works from it first, so the pass after a move has one more rebuild to do.
+        add(std::hash<std::string>{}(sm->ModelStartChannel));
+    }
+
+    // Not read by InitModel, but HashForGroups has to be worked out again when it moves.
+    add(GetModelScreenLocation().Hash2DPlacement());
+    return h == 0 ? 1 : h;
+}
+
+uint64_t Model::HashRebuildSettings() const
+{
     // Some of what is saved, a description for one, doesn't change the nodes. Such an edit rebuilds this one model.
     HashingVisitor saved;
     Accept(saved);
@@ -1446,12 +1482,6 @@ uint64_t Model::HashRebuildInputs() const
             add(std::hash<std::string>{}(n));
         }
     };
-
-    // The outcome of the start channel calculation
-    add(stringStartChan.size());
-    for (size_t i = 0; i < stringStartChan.size(); ++i) {
-        add(((uint64_t)(uint32_t)stringStartChan[i] << 1) | (uint64_t)(i < _stringStartResolved.size() && _stringStartResolved[i]));
-    }
 
     // What Setup or a setter works out and InitModel then reads
     add(((uint64_t)SingleNode << 6) | ((uint64_t)SingleChannel << 5) | ((uint64_t)IsLtoR << 4) | ((uint64_t)isBotToTop << 3) |
@@ -1471,16 +1501,8 @@ uint64_t Model::HashRebuildInputs() const
     for (const auto& c : superStringColours) {
         add(c.GetRGB());
     }
-    for (const Model* sm : subModels) {
-        add((uint64_t)(uintptr_t)sm);
-        // Its Setup sets this last but works from it first, so the pass after a move has one more rebuild to do.
-        add(std::hash<std::string>{}(sm->ModelStartChannel));
-    }
     add(HashUnsavedInputs());
-
-    // Not read by InitModel, but HashForGroups has to be worked out again when it moves.
-    add(GetModelScreenLocation().Hash2DPlacement());
-    return h == 0 ? 1 : h;
+    return h;
 }
 
 void Model::RecalcChannels()
@@ -1490,7 +1512,8 @@ void Model::RecalcChannels()
     const std::vector<bool> previousResolved = _stringStartResolved;
     // Always worked out again, as whether the start channel resolves depends on other models.
     UpdateStringStartChannels();
-    const uint64_t inputs = HashRebuildInputs();
+    uint64_t settings = 0;
+    const uint64_t inputs = HashRebuildInputs(settings);
     if (inputs != 0 && inputs == _rebuildInputs && before == _recalcChangeCounts) {
         // InitModel leaves its own order in here for some models
         stringStartChan = previousStarts;
@@ -1498,7 +1521,9 @@ void Model::RecalcChannels()
         return;
     }
     RebuildNodes();
-    _rebuildInputs = inputs;
+    // Some InitModels correct a setting, as a poly line does its light count. The value from before must not count
+    // as already applied when it is set again.
+    _rebuildInputs = (inputs != 0 && settings == HashRebuildSettings()) ? inputs : 0;
     const uint64_t hash = HashForGroups();
     // Counts that moved since the last time mean a group may have copied something else in between. A group that
     // copied this model somewhere else without the count moving finds out itself (ModelGroup::MembersMoved).
@@ -1511,6 +1536,50 @@ void Model::RecalcChannels()
     }
     _recalcHash = hash;
     _recalcChangeCounts = GetOwnChangeCounts();
+}
+
+void Model::NoteGroupsHaveCopied()
+{
+    _recalcHash = HashForGroups();
+    const std::vector<unsigned long> counts = GetOwnChangeCounts();
+    if (counts != _recalcChangeCounts) {
+        _rebuildInputs = 0; // changed since its nodes were last made: the next RecalcChannels makes them again
+    }
+    _recalcChangeCounts = counts;
+}
+
+bool Model::LooksToGroupsLike(const Model& other, bool& wholeNodes) const
+{
+    wholeNodes = true;
+    if (GetGroupHeadCount() > 0 || other.GetGroupHeadCount() > 0) {
+        return false; // a group gets nodes such a model makes for it from its settings, not these
+    }
+    if (DisplayAs != other.DisplayAs || IsActive() != other.IsActive() || BufferWi != other.BufferWi || BufferHt != other.BufferHt ||
+        Nodes.size() != other.Nodes.size() || GetModelScreenLocation().Hash2DPlacement() != other.GetModelScreenLocation().Hash2DPlacement()) {
+        return false;
+    }
+    for (size_t i = 0; i < Nodes.size(); ++i) {
+        const NodeBaseClass* a = Nodes[i].get();
+        const NodeBaseClass* b = other.Nodes[i].get();
+        if (a == nullptr || b == nullptr) {
+            if (a != b) return false;
+            continue;
+        }
+        if (typeid(*a) != typeid(*b) || a->ActChan != b->ActChan || a->StringNum != b->StringNum || a->GetChanCount() != b->GetChanCount() ||
+            !std::equal(a->GetChannelOffsets(), a->GetChannelOffsets() + 3, b->GetChannelOffsets()) || a->GetName() != b->GetName() ||
+            (a->model == this) != (b->model == &other) || a->Coords.size() != b->Coords.size()) {
+            return false;
+        }
+        for (uint32_t c = 0; c < a->Coords.size(); ++c) {
+            const auto& ca = a->Coords[c];
+            const auto& cb = b->Coords[c];
+            if (ca.bufX != cb.bufX || ca.bufY != cb.bufY || ca.screenX != cb.screenX || ca.screenY != cb.screenY || ca.screenZ != cb.screenZ) {
+                return false;
+            }
+        }
+        wholeNodes &= typeid(*a) == typeid(NodeBaseClass);
+    }
+    return true;
 }
 
 void Model::CopyGeometryFrom(const Model& other)
@@ -1926,7 +1995,7 @@ void Model::SetNodeChannelValues(size_t nodenum, const unsigned char* buf)
 
 void Model::SetNodeColorsFromFrame(const unsigned char* frame, size_t numChannels)
 {
-    GetNodeCount(); // a group makes its nodes here
+    (void)GetNodeCount(); // a group makes its nodes here
     for (size_t n = 0; n < Nodes.size(); ++n) {
         NodeBaseClass* node = Nodes[n].get();
         if (node == nullptr) {

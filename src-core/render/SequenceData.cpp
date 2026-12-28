@@ -817,12 +817,30 @@ void SequenceData::init(unsigned int numChannels, unsigned int numFrames, unsign
     }
     else {
         spdlog::debug("Sequence memory released.");
+        SetLayoutIsNewer(false);
     }
     _invalidFrame._data = (unsigned char*)calloc(1, _bytesPerFrame);
     _invalidFrame._numChannels = _numChannels;
 }
 
 
+
+void SequenceData::SetLayoutIsNewer(bool newer)
+{
+    if (newer) {
+        ++_layoutEdits;
+    } else {
+        _renderedLayoutEdits = _layoutEdits.load();
+    }
+}
+
+void SequenceData::RenderedLayoutEdits(uint32_t edits)
+{
+    // Not when a later render finished first, or the sequence was closed meanwhile.
+    if (edits > _renderedLayoutEdits.load()) {
+        _renderedLayoutEdits = edits;
+    }
+}
 
 // This encodes the sequence data grouped by channel
 std::string SequenceData::base64_encode()

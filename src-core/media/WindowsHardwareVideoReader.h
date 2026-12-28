@@ -176,7 +176,7 @@ class WindowsHardwareVideoReader
     std::string DecodeReadFlags(DWORD flags) const;
 
 public:
-    WindowsHardwareVideoReader(const std::string& filename, bool wantAlpha, bool usenativeresolution, bool keepaspectratio, uint32_t maxwidth, uint32_t maxheight, AVPixelFormat pixelFormat);
+    WindowsHardwareVideoReader(const std::string& filename, bool wantAlpha, bool usenativeresolution, bool keepaspectratio, uint32_t maxwidth, uint32_t maxheight, AVPixelFormat pixelFormat, bool infoOnly = false);
     virtual ~WindowsHardwareVideoReader();
     bool IsOk() const;
     bool FormatUnsupported() const { return _formatUnsupported; }

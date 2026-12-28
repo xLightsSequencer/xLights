@@ -143,7 +143,7 @@ static int ExportNodes(FILE* f, StrandElement* se,
 
         std::string nodeName;
         if (m) {
-            nodeName = se->GetFullName() + "/" + m->GetNodeName(n, true);
+            nodeName = se->GetFullName() + "/" + m->GetStrandNodeName(se->GetStrand(), n, true);
         } else {
             nodeName = se->GetFullName() + "/Node " + std::to_string(n + 1);
         }

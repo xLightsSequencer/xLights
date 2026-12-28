@@ -660,6 +660,69 @@ TEST_CASE("RenderDirtyModels renders only the changed model and range", "[render
     }
 }
 
+namespace {
+// Stops every render the moment it is asked whether that is done.
+struct StoppingContext : HeadlessRenderContext {
+    bool stop = false;
+    bool IsRenderDone() override {
+        if (stop && _renderEngine) {
+            for (RenderProgressInfo* r : _renderEngine->GetRenderProgressInfo()) r->abortRequested = true;
+        }
+        return HeadlessRenderContext::IsRenderDone();
+    }
+};
+} // namespace
+
+TEST_CASE("A full render that was stopped leaves the frames older than the layout", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    StoppingContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.xsqPath));
+    REQUIRE(ctx.RenderAndWait(60000));
+    auto& sd = ctx._seqData;
+    sd.SetLayoutIsNewer(true);
+    ctx.stop = true;
+    CHECK_FALSE(ctx.RenderAndWait(60000));
+    CHECK(sd.LayoutIsNewer());
+    ctx.stop = false;
+    REQUIRE(ctx.RenderAndWait(60000));
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
+TEST_CASE("A layout edit made while a full render runs is newer than its frames", "[render2][engine]") {
+    SequenceData sd;
+    sd.SetLayoutIsNewer(true);
+    const uint32_t atStart = sd.LayoutEdits();
+    sd.SetLayoutIsNewer(true);
+    sd.RenderedLayoutEdits(atStart);
+    CHECK(sd.LayoutIsNewer());
+    sd.RenderedLayoutEdits(sd.LayoutEdits());
+    CHECK_FALSE(sd.LayoutIsNewer());
+    sd.RenderedLayoutEdits(atStart); // an older one that ends later
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
+TEST_CASE("Only a full render brings the frames up to a newer layout", "[render2][engine]") {
+    Show show(TwoModels());
+    REQUIRE(show.result.rendered);
+    auto& sd = show.ctx->_seqData;
+    CHECK_FALSE(sd.LayoutIsNewer());
+    sd.SetLayoutIsNewer(true);
+    show.ctx->RenderEffectForModel("A", 0, 1000000, true);
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(sd.LayoutIsNewer());
+
+    // A time range that happens to be the whole sequence, as RenderTimeSlice renders it.
+    auto* eng = show.ctx->_renderEngine.get();
+    eng->Render(show.ctx->_sequenceElements, sd, eng->GetRenderTree().GetModels(), {}, 0, (int)sd.NumFrames() - 1, nullptr, true, [](bool) {});
+    REQUIRE(WaitDone(*show.ctx));
+    CHECK(sd.LayoutIsNewer());
+
+    REQUIRE(show.ctx->RenderAndWait(60000));
+    CHECK_FALSE(sd.LayoutIsNewer());
+}
+
 #ifdef USE_MMAP_BLOCKS
 TEST_CASE("Nothing is rendered when its frames could fill the storage", "[render2][engine][freestorage]") {
     struct Reset {

@@ -110,3 +110,46 @@ TEST_CASE("BatchImportSequences skips a sequence it can't make", "[scripts]") {
                            "getSequenceInfo changeShowFolder newSequence importXLightsSequence saveSequence closeSequence ");
     CHECK(s.Eval("message").find("1 succeeded, 1 failed") != std::string::npos);
 }
+
+TEST_CASE("BatchImportSequences skips a sequence when the show folder can't be changed", "[scripts]") {
+    Script s("BatchImportSequences.lua", R"(
+        ran, message, logged = '', '', ''
+        function Log(m) logged = logged .. tostring(m) .. '\n' end
+        function ShowMessage(m) message = m end
+        function PromptDirectory() return '/show' end
+        function PromptSelection(choices) return choices[1] end
+        function PromptMultiSelection(names) return names end
+        commands = {
+            listSequences = function() return { res = 200, sequences = { { name = 'a', type = 'xsq', path = '/a.xsq' }, { name = 'b', type = 'xsq', path = '/b.xsq' } } } end,
+            getSequenceInfo = function(p) return { res = 200, name = p.filename, duration = 30000, frameRate = 20, mediaFile = '/a.mp3' } end,
+            changeShowFolder = function()
+                changes = (changes or 0) + 1
+                return changes == 1 and { res = 503, msg = 'A dialog is open' } or { res = 200, msg = '' }
+            end,
+        }
+        function RunCommand(cmd, p)
+            ran = ran .. cmd .. ' '
+            return commands[cmd] and commands[cmd](p) or { res = 200, msg = '' }
+        end
+    )");
+    CHECK(s.error == "");
+    // The first one would be made with the models of the show that is still open.
+    CHECK(s.Eval("ran") == "listSequences "
+                           "getSequenceInfo changeShowFolder "
+                           "getSequenceInfo changeShowFolder newSequence importXLightsSequence saveSequence closeSequence ");
+    CHECK(s.Eval("message").find("1 succeeded, 1 failed") != std::string::npos);
+    CHECK(s.Eval("logged").find("A dialog is open") != std::string::npos);
+    CHECK(s.Eval("logged").find("Not imported: /a.xsq") != std::string::npos);
+}
+
+TEST_CASE("DeleteAllAliases says why nothing was deleted", "[scripts]") {
+    Script s("DeleteAllAliases.lua", R"(
+        message = ''
+        function Log() end
+        function ShowMessage(m) message = m end
+        function PromptOption(_, _, yes) return yes end
+        function RunCommand() return { res = 503, msg = 'A dialog is open' } end
+    )");
+    CHECK(s.error == "");
+    CHECK(s.Eval("message") == "A dialog is open");
+}

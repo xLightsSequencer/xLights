@@ -1,5 +1,6 @@
 #include "test_seq_automation_wiring_show.h"
 
+#include <catch2/generators/catch_generators.hpp>
 #include <pugixml.hpp>
 #include <set>
 #include <sstream>
@@ -566,4 +567,43 @@ TEST_CASE("getModelWiring stays small when every model starts at channel 1", "[a
     CHECK(msg.find("overlapsDetail") != std::string::npos);
     CHECK(msg.size() < 600);
     CHECK(w.body["models"][0]["overlaps"].size() == 5);
+}
+
+TEST_CASE("setLayoutAttributes settles port start channels only for what can move them, also in a mixed call", "[automation][layout][wiring]") {
+    WiringFixture f;
+    REQUIRE(f.Wire(json::array({ { { "model", "Line" }, { "controller", "Ctl" }, { "protocol", "ws2811" }, { "port", 1 } },
+                                 { { "model", "Grid" }, { "controller", "Ctl" }, { "protocol", "ws2811" }, { "port", 1 }, { "chainAfter", "Line" } } }))
+                .code == 200);
+    REQUIRE(f.M("Grid")->GetModelStartChannel() == "!Ctl:13");
+    const Collab::LayoutFiles wired = f.Files();
+    const size_t steps = f.host.layoutUndo.size();
+
+    // What a model looks like moves no channels.
+    const json text = { { "name", "Arch" }, { "attributes", { { "Description", "new" }, { "PixelSize", 4 } } } };
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ text }) } }).code == 200);
+    CHECK(f.M("Arch")->GetDescription() == "new");
+    CHECK(f.M("Line")->GetModelStartChannel() == "!Ctl:1");
+    CHECK(f.M("Grid")->GetModelStartChannel() == "!Ctl:13");
+    CHECK(f.Files().networks == wired.networks);
+    REQUIRE(f.host.UndoLayout());
+    CHECK(f.Same(wired));
+
+    // Next to a longer model it changes nothing about the chain being brought up to date.
+    const json longer = { { "name", "Line" }, { "attributes", { { "NodesPerString", 10 } } } };
+    const json changes = GENERATE_COPY(json::array({ text, longer }), json::array({ longer, text }));
+    auto r = f.Run("setLayoutAttributes", { { "changes", changes } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.M("Grid")->GetModelStartChannel() == "!Ctl:31");
+    CHECK(f.First("Grid") == 31);
+    CHECK(f.host.LayoutText().find("StartChannel=\"!Ctl:31\"") != std::string::npos);
+    // The reply names the model that moved along, too.
+    for (const char* name : { "'Arch'", "'Line'", "'Grid'" }) {
+        INFO(name);
+        CHECK(r.body["changed"].dump().find(name) != std::string::npos);
+    }
+    CHECK(f.host.layoutUndo.size() == steps + 1);
+    REQUIRE(f.host.UndoLayout());
+    CHECK(f.M("Grid")->GetModelStartChannel() == "!Ctl:13");
+    CHECK(f.Same(wired));
 }

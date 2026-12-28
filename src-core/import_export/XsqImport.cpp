@@ -263,7 +263,7 @@ std::vector<std::unique_ptr<BasicImportMappingNode>> BuildXsqImportTargets(xLigh
                 strand->_strandCount = 0;
                 const int len = m->GetStrandLength(s);
                 for (int n = 0; n < len; ++n) {
-                    strand->AddChild(std::make_unique<Node>(el->GetName(), strandName, m->GetNodeName(n, true), false, aliases, modelType, false));
+                    strand->AddChild(std::make_unique<Node>(el->GetName(), strandName, m->GetStrandNodeName(s, n, true), false, aliases, modelType, false));
                 }
                 node->AddChild(std::move(strand));
             }

@@ -11,6 +11,16 @@ bin/*.dll
 bin/*.exe
 bin/*.map
 bin/*.so
+bin/colorcurves/
+bin/controllers/
+bin/dictionaries/
+bin/effectmetadata/
+bin/html/
+bin/meshobjects/
+bin/mhpresets/
+bin/palettes/
+bin/prompts/
+bin/valuecurves/
 bin64/xLights
 bin64/xSchedule
 bin64/*.dll

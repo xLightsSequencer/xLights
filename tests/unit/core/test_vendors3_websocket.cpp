@@ -4,7 +4,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <arpa/inet.h>
+#include <csignal>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -164,6 +166,127 @@ TEST_CASE("WebSocket3 Receive decodes plain, masked, extended and fragmented fra
     a.insert(a.end(), b.begin(), b.end());
     WriteAll(p.peer, a);
     CHECK(p.ws.Receive() == "fragment");
+}
+
+TEST_CASE("WebSocket3 Receive refuses a frame that claims a huge length", "[vendors3][websocket3]") {
+    // 2^64 - 1, 2^64 - 14 and 2^32 - 14: with a 14 byte header the last two add up to zero in 64 and 32 bits
+    for (uint64_t claimed : { UINT64_MAX, UINT64_MAX - 13, (uint64_t)UINT32_MAX - 13 }) {
+        INFO("claimed length " << claimed);
+        WsPair p;
+        std::vector<uint8_t> f{ 0x81, 0xFF };
+        for (int shift = 56; shift >= 0; shift -= 8) f.push_back((claimed >> shift) & 0xFF);
+        f.insert(f.end(), { 0xA1, 0x02, 0x33, 0x4C });
+        f.insert(f.end(), 100, 'x');
+        WriteAll(p.peer, f);
+        CHECK(p.ws.Receive().empty());
+        CHECK_FALSE(p.ws.IsConnected());
+        CHECK(p.ws.Receive().empty());
+    }
+}
+
+TEST_CASE("WebSocket3 Receive limits a message sent in many frames", "[vendors3][websocket3]") {
+    WsPair p;
+    std::thread sender([&] {
+        const auto f = Frame(std::string(60000, 'x'), false);
+        for (int i = 0; i < 17; ++i) WriteAll(p.peer, f);
+        // the header alone passes the limit of 1 MB; sending more could write to a closed connection
+        WriteAll(p.peer, std::vector<uint8_t>(f.begin(), f.begin() + 4));
+    });
+    CHECK(p.ws.Receive().empty());
+    CHECK_FALSE(p.ws.IsConnected());
+    sender.join();
+}
+
+TEST_CASE("WebSocket3 Receive reads frames as large as the buffer and larger", "[vendors3][websocket3]") {
+    WsPair p;
+    // 8188 bytes and the 4 byte header are exactly the 8192 byte buffer
+    for (size_t size : { 8187, 8188, 8189, 8192, 8193, 40000 }) {
+        for (bool mask : { false, true }) {
+            INFO("size " << size << " mask " << mask);
+            std::string text(size, 'x');
+            for (size_t i = 0; i < size; ++i) text[i] = (char)('a' + i % 23);
+            std::thread sender([&] { WriteAll(p.peer, Frame(text, true, mask)); });
+            const std::string got = p.ws.Receive();
+            sender.join();
+            CHECK(got.size() == size);
+            CHECK((got == text));
+        }
+    }
+}
+
+TEST_CASE("WebSocket3 Receive waits for a frame that arrives in pieces", "[vendors3][websocket3]") {
+    WsPair p;
+    std::string text(200, 'x');
+    text.back() = 'z';
+    const auto f = Frame(text, true, true);
+    // the header is 8 bytes: stop after each part of it and inside the text
+    for (size_t split : { 1, 2, 3, 4, 6, 8, 50 }) {
+        INFO("split at " << split);
+        std::thread sender([&] {
+            WriteAll(p.peer, std::vector<uint8_t>(f.begin(), f.begin() + split));
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            WriteAll(p.peer, std::vector<uint8_t>(f.begin() + split, f.end()));
+        });
+        const std::string got = p.ws.Receive();
+        sender.join();
+        CHECK(got == text);
+    }
+}
+
+TEST_CASE("WebSocket3 Receive leaves the next message for the next call", "[vendors3][websocket3]") {
+    WsPair p;
+    auto a = Frame("first");
+    auto b = Frame("second");
+    a.insert(a.end(), b.begin(), b.end());
+    WriteAll(p.peer, a);
+    CHECK(p.ws.Receive() == "first");
+    CHECK(p.ws.Receive() == "second");
+}
+
+TEST_CASE("WebSocket3 Receive gives up on a message that never completes", "[vendors3][websocket3]") {
+    const auto whole = Frame(std::string(200, 'x'), true, true);
+    const auto fragment = Frame("frag", false);
+    const std::vector<std::vector<uint8_t>> starts{
+        { whole.begin(), whole.begin() + 1 }, // half of the first two bytes
+        { whole.begin(), whole.begin() + 3 }, // half of the length
+        { whole.begin(), whole.begin() + 6 }, // half of the masking key
+        { whole.begin(), whole.end() - 1 },   // all but one byte of the text
+        fragment,                             // the frames after this one are missing
+    };
+    for (size_t i = 0; i < starts.size(); ++i) {
+        for (bool closed : { false, true }) {
+            INFO("start " << i << " closed " << closed);
+            WsPair p;
+            p.ws._messageTimeoutMs = 100;
+            WriteAll(p.peer, starts[i]);
+            if (closed) ::shutdown(p.peer, SHUT_WR);
+            CHECK(p.ws.Receive().empty());
+            CHECK_FALSE(p.ws.IsConnected());
+        }
+    }
+}
+
+TEST_CASE("WebSocket3 Receive keeps waiting when a signal interrupts it", "[vendors3][websocket3]") {
+    WsPair p;
+    struct sigaction ignore{};
+    struct sigaction previous{};
+    ignore.sa_handler = [](int) {};
+    REQUIRE(::sigaction(SIGUSR1, &ignore, &previous) == 0);
+    const auto f = Frame("hello");
+    const pthread_t receiver = ::pthread_self();
+    std::thread sender([&] {
+        WriteAll(p.peer, std::vector<uint8_t>(f.begin(), f.begin() + 1));
+        for (int i = 0; i < 5; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            ::pthread_kill(receiver, SIGUSR1);
+        }
+        WriteAll(p.peer, std::vector<uint8_t>(f.begin() + 1, f.end()));
+    });
+    const std::string got = p.ws.Receive();
+    sender.join();
+    ::sigaction(SIGUSR1, &previous, nullptr);
+    CHECK(got == "hello");
+    CHECK(p.ws.IsConnected());
 }
 
 TEST_CASE("WebSocket3 Receive returns nothing when no frame arrives", "[vendors3][websocket3]") {

@@ -108,7 +108,7 @@ LMSImportChannelMapDialog::LMSImportChannelMapDialog(wxWindow* parent, const wxF
     {
         CentreOnParent();
     }
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 LMSImportChannelMapDialog::~LMSImportChannelMapDialog()
@@ -250,10 +250,7 @@ void LMSImportChannelMapDialog::AddModel(Model &cls) {
             for (int n = 0; n < cls.GetStrandLength(s); n++) {
                 ChannelMapGrid->SetCellValue(i, 0, cls.name);
                 ChannelMapGrid->SetCellValue(i, 1, sn);
-                wxString nn = cls.GetNodeName(cls.MapToNodeIndex(s, n));
-                if ("" == nn) {
-                    nn = wxString::Format("Node %d", n + 1);
-                }
+                wxString nn = cls.GetStrandNodeName(s, n, true);
                 ChannelMapGrid->SetCellValue(i, 2, nn);
                 i++;
             }

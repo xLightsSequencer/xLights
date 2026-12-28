@@ -220,12 +220,14 @@ SeqAutomationResult CmdAddViewObject(ISeqAutomationHost& host, const nlohmann::j
     std::string prefix;
     if (args.contains("objects")) {
         if (!args["objects"].is_array() || args["objects"].empty()) return BadArgs("'objects' must be a non-empty array of {type, ...}.");
+        if (auto bad = CheckBesideArray(args, "objects", false); bad.code != 0) return bad;
         for (const auto& o : args["objects"]) items.push_back(o);
     } else {
         items.push_back(args);
     }
     const bool many = args.contains("objects");
     return RunLayoutEdit(host, LabelOr(args, items.size() > 1 ? "Add view objects" : "Add view object"), [&](pugi::xml_node root) -> SeqAutomationResult {
+        const NoAppWork quiet(host);
         nlohmann::json names = nlohmann::json::array();
         for (size_t i = 0; i < items.size(); ++i) {
             std::string created;

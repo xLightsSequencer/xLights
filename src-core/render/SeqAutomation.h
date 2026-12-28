@@ -31,6 +31,7 @@
 #include "AutomationCaller.h"
 
 class xLightsShowContext;
+class ModelManager;
 class PhonemeDictionary;
 class SeqAutomationSessions;
 class SequenceElements;
@@ -38,6 +39,9 @@ struct EditSessionRequest;
 namespace Collab {
 struct SequenceChange;
 struct LayoutFiles;
+}
+namespace pugi {
+class xml_document;
 }
 
 class ISeqAutomationHost {
@@ -100,6 +104,13 @@ public:
     // The layout files as memory holds them now (the text a save would
     // write). False: this app can't change its layout from automation.
     virtual bool SerializeLayout(Collab::LayoutFiles& out) { (void)out; return false; }
+    // Only its networks file.
+    virtual bool SerializeNetworks(std::string& out);
+    // Only the record of the model or group `name`, under any root element,
+    // exactly as SerializeLayout would write it. False when there is none, or
+    // this app has no quicker way than writing out the whole layout: callers
+    // use SerializeLayout then.
+    virtual bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) { (void)name; (void)out; return false; }
     // Brings memory from `current` (SerializeLayout now) to `target` like a
     // local layout edit: rebuilds only the records that differ, keeps the
     // open sequence (a renamed model's row is renamed), marks the layout
@@ -187,6 +198,12 @@ struct SeqAutomationCommand {
 const std::vector<SeqAutomationCommand>& SeqAutomationCommands();
 const SeqAutomationCommand* FindSeqAutomationCommand(const std::string& name);
 
+// Whether `cmd` (one of these, or an old-style command) has to be refused while
+// a dialog is open in the app. The dialog's event loop serves requests, and the
+// dialog can hold pointers into what the command replaces: the model it edits,
+// a timing track, an effect.
+bool AutomationNeedsDialogsClosed(const std::string& cmd, AutomationCaller::Kind caller);
+
 // Runs `name` if it is one of SeqAutomationCommands(); std::nullopt otherwise.
 // `args` must be a JSON object (anything else is a 400).
 std::optional<SeqAutomationResult> RunSeqAutomation(ISeqAutomationHost& host, const std::string& name, const nlohmann::json& args);
@@ -204,6 +221,10 @@ SeqAutomationResult UndoAgentSteps(ISeqAutomationHost& host, const std::string& 
 SeqAutomationResult UndoClientSteps(ISeqAutomationHost& host, const std::string& client, int count);
 // The agents and their steps, as getAgentActivity answers.
 nlohmann::json AgentActivityJson(ISeqAutomationHost& host);
+
+// ISeqAutomationHost::SerializeModelRecord for an app whose SerializeLayout
+// writes out its models from memory.
+bool SerializeModelInMemory(const ModelManager& models, const std::string& name, pugi::xml_document& out);
 
 // What undoing an automation layout step should bring the layout to: `current`
 // with the step (`before` -> `after`) taken back, keeping whatever changed

@@ -208,15 +208,15 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 }
             }
 
-            VideoReader* videoreader = new VideoReader(videoEntry->GetResolvedPath(), 100, 100, false, true, true);
-            if (videoreader == nullptr || videoreader->GetLengthMS() == 0) {
+            const auto video = mm.GetVideoReaderInfo(videoEntry->GetResolvedPath());
+            if (video.lengthMS == 0) {
                 res.push_back(fmt::format("    ERR: Video effect video file '{}' could not be understood. Format may not be supported. Model '{}', Start {}", filename, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
-            } else if (videoreader != nullptr) {
+            } else {
                 double starttime = settings.GetDouble("E_TEXTCTRL_Video_Starttime", sStartTimeDefault);
                 std::string treatment = settings.Get("E_CHOICE_Video_DurationTreatment", sDurationTreatmentDefault);
 
                 if (treatment == "Normal") {
-                    int videoduration = videoreader->GetLengthMS() - (int)(starttime * 1000);
+                    int videoduration = video.lengthMS - (int)(starttime * 1000);
                     int effectduration = eff->GetEndTimeMS() - eff->GetStartTimeMS();
                     if (videoduration < effectduration) {
                         res.push_back(fmt::format("    WARN: Video effect video file '{}' is shorter {} than effect duration {}. Model '{}', Start {}", filename, FORMATTIME(videoduration), FORMATTIME(effectduration), model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
@@ -224,8 +224,8 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                 }
 
                 if (!renderCache) {
-                    int vh = videoreader->GetHeight();
-                    int vw = videoreader->GetWidth();
+                    int vh = video.height;
+                    int vw = video.width;
 
 #define VIDEOSIZETHRESHOLD 10
                     if (vh > VIDEOSIZETHRESHOLD * model->GetDefaultBufferHt() || vw > VIDEOSIZETHRESHOLD * model->GetDefaultBufferWi()) {
@@ -233,10 +233,6 @@ std::list<std::string> VideoEffect::CheckEffectSettings(const SettingsMap& setti
                         res.push_back(fmt::format("    WARN: Video effect video file '{}' is {:.1f} times the height or width of the model ... xLights is going to need to do lots of work to resize the video. Model '{}', Start {}", filename, scale, model->GetFullName(), FORMATTIME(eff->GetStartTimeMS())));
                     }
                 }
-            }
-
-            if (videoreader != nullptr) {
-                delete videoreader;
             }
         }
     }

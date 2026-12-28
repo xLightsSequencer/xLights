@@ -179,7 +179,8 @@ long VideoReader::GetVideoLength(const std::string& filename)
 }
 
 VideoReader::VideoReader(const std::string& filename, int width, int height, bool keepaspectratio,
-                         bool usenativeresolution, bool wantAlpha, bool bgr, bool wantsHardwareDecoderType)
+                         bool usenativeresolution, bool wantAlpha, bool bgr, bool wantsHardwareDecoderType,
+                         [[maybe_unused]] bool infoOnly)
 {
     static std::atomic<int> sNextReaderId{ 0 };
     _readerId = ++sNextReaderId;
@@ -216,7 +217,7 @@ VideoReader::VideoReader(const std::string& filename, int width, int height, boo
     // Linux / Windows: FFmpeg only (which may internally use the Media
     // Foundation reader - the tag says which actually ran)
     auto* ffmpeg = new FFmpegVideoReader(filename, width, height, keepaspectratio,
-                                         usenativeresolution, wantAlpha, bgr, wantsHardwareDecoderType);
+                                         usenativeresolution, wantAlpha, bgr, wantsHardwareDecoderType, infoOnly);
     _impl = ffmpeg;
     _decoderTag = ffmpeg->UsesMediaFoundation() ? (getenv("XL_MF_NO_D3DVP") ? "mfauto" : "mfvp") : "ffmpeg";
 #endif

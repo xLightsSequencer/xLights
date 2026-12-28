@@ -668,6 +668,58 @@ TEST_CASE("Save merge: memory matches the merged file after the save", "[seq][sh
     CHECK_FALSE(none.ModelsChanged());
 }
 
+TEST_CASE("Save merge: a model takes the name another one gives up, and the groups follow", "[seq][showsavemerge][apply]") {
+    Show base;
+    base.Load("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models>" + LineModel("A", "1", Id(kA)) + LineModel("B", "101", Id(kB)) +
+              "</models><modelGroups><modelGroup name=\"G\" models=\"A,B\" layout=\"minimalGrid\" GridSize=\"400\"/>"
+              "<modelGroup name=\"Around\" models=\"G\" layout=\"minimalGrid\" GridSize=\"400\"/></modelGroups></xrgb>");
+    Show show;
+    show.Load(base.Rgb());
+    // The channels of a group's nodes, in order, each with the model it is from.
+    auto held = [&](const char* name) {
+        auto* g = dynamic_cast<ModelGroup*>(show.M(name));
+        REQUIRE(g != nullptr);
+        g->CheckForChanges();
+        std::vector<std::pair<std::string, uint32_t>> out;
+        for (uint32_t i = 0; i < g->GetNodeCount(); ++i) {
+            const Model* m = g->GetNode(i)->model;
+            REQUIRE(show.ctx.AllModels.IsModelValid(m));
+            if (i % 10 == 0) out.emplace_back(m->GetName(), g->GetNode(i)->ActChan);
+        }
+        return out;
+    };
+    using Held = std::vector<std::pair<std::string, uint32_t>>;
+    for (const char* g : { "G", "Around" }) CHECK(held(g) == Held{ { "A", 0 }, { "B", 100 } });
+
+    const std::string text = show.Rgb();
+    pugi::xml_document mine = Parse(text);
+    pugi::xml_document result = Parse(text);
+    pugi::xml_node models = result.document_element().child("models");
+    pugi::xml_node a = models.find_child_by_attribute("model", "name", "A");
+    pugi::xml_node b = models.find_child_by_attribute("model", "name", "B");
+    pugi::xml_node g = result.document_element().child("modelGroups").find_child_by_attribute("modelGroup", "name", "G");
+    REQUIRE((a && b && g));
+    a.attribute("name") = "B";
+    b.attribute("name") = "C";
+    g.attribute("models") = "B,C";
+    REQUIRE(show.ctx.AbortRender());
+    auto changes = ShowMergeApply::ApplyLayout(show.ctx, mine, result);
+    CHECK(changes.modelsRenamed.size() == 2);
+    CHECK(show.M("A") == nullptr);
+    REQUIRE(show.M("B") != nullptr);
+    REQUIRE(show.M("C") != nullptr);
+    CHECK(show.M("B")->GetFirstChannel() == 0);
+    CHECK(show.M("C")->GetFirstChannel() == 100);
+    for (const char* n : { "G", "Around" }) CHECK(held(n) == Held{ { "B", 0 }, { "C", 100 } });
+
+    // And back, as an undo does.
+    pugi::xml_document now = Parse(show.Rgb());
+    ShowMergeApply::ApplyLayout(show.ctx, now, mine);
+    CHECK(show.M("C") == nullptr);
+    for (const char* n : { "G", "Around" }) CHECK(held(n) == Held{ { "A", 0 }, { "B", 100 } });
+    CHECK(show.Rgb() == text);
+}
+
 TEST_CASE("Save merge: model checks report only what is new", "[seq][showsavemerge][apply]") {
     CHECK(ShowMergeApply::NewMessages({ "a", "b" }, { "b", "c", "c" }) == std::vector<std::string>{ "c" });
     Show s;

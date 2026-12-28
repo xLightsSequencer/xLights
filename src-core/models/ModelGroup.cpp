@@ -797,6 +797,45 @@ bool ModelGroup::RebuildBuffers() {
     return true;
 }
 
+bool ModelGroup::TakeReplacedMembers(const ReplacedMembers& replaced)
+{
+    CacheWriteLock _cacheWrite(cacheLock, cacheWriter, HoldsCacheWrite());
+    if (models.size() != builtModels.size() || changeCount != builtChangeCount) {
+        return false;
+    }
+    unsigned long before = 0;
+    unsigned long now = 0;
+    for (size_t i = 0; i < models.size(); ++i) {
+        const Model* was = builtModels[i];
+        if (was != models[i]) {
+            auto it = replaced.find(was);
+            // One that isn't in `replaced` may have been freed.
+            if (it == replaced.end() || it->second.now != models[i]) {
+                return false;
+            }
+        }
+        before += was->GetChangeCount();
+        now += models[i]->GetChangeCount();
+    }
+    if (before != builtMemberChanges) {
+        return false; // out of date already
+    }
+    for (const auto& n : Nodes) {
+        auto it = replaced.find(n->model);
+        if (it != replaced.end() && (it->second.now == nullptr || !it->second.sameNodes)) {
+            return false;
+        }
+    }
+    for (const auto& n : Nodes) {
+        if (auto it = replaced.find(n->model); it != replaced.end()) {
+            n->model = it->second.now;
+        }
+    }
+    builtModels = models;
+    builtMemberChanges = now;
+    return true;
+}
+
 void ModelGroup::SetChannelRanges()
 {
     channelRanges.clear();

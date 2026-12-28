@@ -56,7 +56,7 @@ endif()
 
 # ─── Platform compile definitions ───────────────────────────────────────────
 if(WIN32)
-    add_compile_definitions(_WINDOWS _CRT_SECURE_NO_WARNINGS IGNORE_VENDORS wxUSE_WEBP)
+    add_compile_definitions(_WINDOWS _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS IGNORE_VENDORS wxUSE_WEBP)
     # Use generator expressions — CMAKE_BUILD_TYPE is always empty for the
     # Visual Studio multi-config generator, so if/else on it never works.
     add_compile_definitions(
@@ -1045,6 +1045,18 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/controllers"
             "$<TARGET_FILE_DIR:xLights>/controllers"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/colorcurves"
+            "$<TARGET_FILE_DIR:xLights>/colorcurves"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/valuecurves"
+            "$<TARGET_FILE_DIR:xLights>/valuecurves"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/mhpresets"
+            "$<TARGET_FILE_DIR:xLights>/mhpresets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/palettes"
+            "$<TARGET_FILE_DIR:xLights>/palettes"
         COMMENT "Copying DLLs and resources to output directory"
     )
 endif()
