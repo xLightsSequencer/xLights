@@ -157,9 +157,10 @@ struct XLSequencerCommands: Commands {
                 .disabled(viewModel.selectedEffect == nil
                            && viewModel.selectedEffects.isEmpty)
 
-            Button("Copy") { viewModel.copySelectedEffect() }
+            Button("Copy") { viewModel.copySelectedEffects() }
                 .keyboardShortcut("c", modifiers: [.command])
-                .disabled(viewModel.selectedEffect == nil)
+                .disabled(viewModel.selectedEffect == nil
+                           && viewModel.selectedEffects.isEmpty)
 
             Button("Paste") {
                 let rowIdx = viewModel.selectedEffect?.rowIndex
