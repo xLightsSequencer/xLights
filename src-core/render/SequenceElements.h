@@ -135,6 +135,21 @@ public:
     void MoveElementUp(const std::string &name, int view);
     void MoveElementDown(const std::string &name, int view);
     int SetFirstVisibleModelRow(int row);
+    // The row in the visible row information of an index in the row information. A model row
+    // scrolled off the top gets a number below -1, which keeps its place among the model rows.
+    int GetVisibleRow(int row) const;
+    // Call after scrolling: where a row that was at visibleRow is now. by is what SetFirstVisibleModelRow returned.
+    int ScrollVisibleRow(int visibleRow, int by) const;
+    // The opposite of GetVisibleRow: the index in the row information
+    int GetRowFromVisibleRow(int visibleRow) const;
+    // What a row shows, to find it again after the row information was rebuilt
+    struct RowId {
+        SeqObjectId layer;
+        std::vector<SeqObjectId> parents; // the elements it is nested under, such as an expanded group
+    };
+    std::vector<RowId> GetRowIds(int firstRow, int lastRow) const;
+    // The index of the first of these rows, -1 if they are not all shown one after the other
+    int FindRows(const std::vector<RowId>& ids) const;
     void SetCurrentView(int view);
     void AddMissingModelsToSequence(const std::string &models, bool visible = true);
     int GetCurrentView() const { return mCurrentView; }
@@ -195,9 +210,12 @@ public:
     bool ElementExists(const std::string &elementName, int view = MASTER_VIEW);
     void RenameTimingTrack(std::string oldname, std::string newname);
     bool TimingIsPartOfView(TimingElement* timing, int view) const;
+    std::vector<std::string> GetTimingsInView(int view) const;
     std::string GetViewName(int view) const;
 
     void SetViewsManager(SequenceViewManager* viewsManager);
+    // The view definitions were loaded again: selects the view with this name, with the models it has now.
+    void ViewsReloaded(const std::string& selectedView);
     SequenceViewManager* GetViewsManager() const { return _viewsManager; }
     std::string GetViewModels(const std::string &viewName) const;
 

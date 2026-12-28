@@ -14,7 +14,9 @@
 #include <map>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <mutex>
 #include <atomic>
@@ -26,6 +28,8 @@
 #include <pugixml.hpp>
 
 class Model;
+struct ReplacedMember;
+using ReplacedMembers = std::unordered_map<const Model*, ReplacedMember>;
 class OutputManager;
 class RenderContext;
 class UICallbacks;
@@ -75,6 +79,21 @@ class ModelManager : public ObjectManager
         std::list<std::string> GetModelsShadowing(const Model* m) const;
         void AddModel(Model* m);
         void ReplaceModel(const std::string &name, Model* nm);
+        // ReplaceModel for several models: the groups are reset once, by Finish, and only then are the old ones
+        // freed. Until then a group can still hold an old model, so finish the models before making a group.
+        class Replacements {
+        public:
+            explicit Replacements(ModelManager& mm) : _mm(mm) {}
+            ~Replacements();
+            Replacements(const Replacements&) = delete;
+            Replacements& operator=(const Replacements&) = delete;
+            void Replace(const std::string& name, Model* nm);
+            void Finish();
+
+        private:
+            ModelManager& _mm;
+            std::vector<std::pair<Model*, Model*>> _models; // old (null when there was none) and new
+        };
         // askAboutEffects false: the open sequence's effects on the model go
         // with it without asking (the model is gone from the layout either way).
         bool Delete(const std::string &name, bool askAboutEffects = true);
@@ -258,6 +277,7 @@ class ModelManager : public ObjectManager
     // a log line. Parked models are freed by the next mutation that finds the
     // renderer idle, and unconditionally at destruction.
     void FreeModel(Model* m);
+    void ResetModelGroups(const ReplacedMembers& replaced) const;
     void DrainParkedModels();
 
     // The layout-id chokepoint for a model entering the map (caller holds

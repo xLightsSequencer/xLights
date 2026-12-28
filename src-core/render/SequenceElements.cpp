@@ -386,6 +386,18 @@ bool SequenceElements::TimingIsPartOfView(TimingElement* timing, int view) const
     return false;
 }
 
+std::vector<std::string> SequenceElements::GetTimingsInView(int view) const
+{
+    std::vector<std::string> names;
+    for (Element* elem : mAllViews[MASTER_VIEW]) {
+        auto* te = dynamic_cast<TimingElement*>(elem);
+        if (te != nullptr && (view == MASTER_VIEW || TimingIsPartOfView(te, view))) {
+            names.push_back(te->GetName());
+        }
+    }
+    return names;
+}
+
 std::string SequenceElements::GetViewName(int which_view) const
 {
     if (_viewsManager != nullptr && _viewsManager->GetView(which_view) != nullptr)
@@ -398,6 +410,19 @@ void SequenceElements::SetViewsManager(SequenceViewManager* viewsManager)
 {
     _viewsManager = viewsManager;
     _viewsManager->SetSelectedView(mCurrentView);
+}
+
+void SequenceElements::ViewsReloaded(const std::string& selectedView)
+{
+    if (_viewsManager == nullptr) return;
+
+    // a view added later gets the next index in both lists
+    mAllViews.resize(std::max(1, (int)_viewsManager->GetViewCount()));
+    SetCurrentView(_viewsManager->GetViewIndex(selectedView));
+    if (mCurrentView != MASTER_VIEW) {
+        PopulateView(GetViewModels(selectedView), mCurrentView);
+    }
+    SetTimingVisibility(GetViewName(mCurrentView));
 }
 
 
@@ -824,9 +849,10 @@ void SequenceElements::DeleteTimingFromView(const std::string &name, int view)
 void SequenceElements::DeleteTimingsFromView(int view)
 {
     std::string viewName = GetViewName(view);
-    for (size_t i = 0; i < mAllViews[view].size(); i++)
+    // The other views hold only their models
+    for (size_t i = 0; i < mAllViews[MASTER_VIEW].size(); i++)
     {
-        Element *el = mAllViews[view][i];
+        Element *el = mAllViews[MASTER_VIEW][i];
         if (el->GetType() == ElementType::ELEMENT_TYPE_TIMING)
         {
             TimingElement* te = dynamic_cast<TimingElement*>(el);
@@ -903,14 +929,11 @@ Row_Information_Struct* SequenceElements::GetRowInformation(size_t index)
 
 Row_Information_Struct* SequenceElements::GetRowInformationFromRow(int row_number)
 {
-    for (size_t i = 0; i < mRowInformation.size(); i++)
-    {
-        if (row_number == mRowInformation[i].Index)
-        {
-            return &mRowInformation[i];
-        }
+    // Index is always the position in mRowInformation
+    if (row_number < 0) {
+        return nullptr;
     }
-    return nullptr;
+    return GetRowInformation(static_cast<size_t>(row_number));
 }
 
 std::string SequenceElements::UniqueElementName(const std::string& basename) const
@@ -1597,8 +1620,19 @@ void addModelElement(ModelElement* elem, std::vector<Row_Information_Struct>& mR
             for (size_t x = 0; x < elements.size(); x++) {
                 if (elements[x]->GetModelName() == modelName) {
                     ModelElement* melem = dynamic_cast<ModelElement*>(elements[x]);
+                    if (melem == nullptr) {
+                        continue; // a timing track with the name of a model that is not in the sequence
+                    }
                     if (subModel != "") {
                         SubModelElement* selem = melem->GetSubModel(subModel);
+                        if (selem == nullptr) {
+                            // The submodel may be new in the layout, and the rows of its model come later
+                            Model* mcls = elem->GetSequenceElements()->GetRenderContext()->GetModel(modelName);
+                            if (mcls != nullptr) {
+                                melem->Init(*mcls);
+                                selem = melem->GetSubModel(subModel);
+                            }
+                        }
                         addSubModelElement(selem, mRowInformation, rowIndex, elements, nestDepth);
                     }
                     else {
@@ -1796,6 +1830,60 @@ int SequenceElements::SetFirstVisibleModelRow(int row)
     PopulateVisibleRowInformation();
 
     return mFirstVisibleModelRow - old;
+}
+
+int SequenceElements::GetVisibleRow(int row) const
+{
+    if (row < mTimingRowCount) return row;
+    const int modelRow = row - mTimingRowCount;
+    return modelRow < mFirstVisibleModelRow ? -2 - modelRow : row - mFirstVisibleModelRow;
+}
+
+int SequenceElements::ScrollVisibleRow(int visibleRow, int by) const
+{
+    if (visibleRow < -1) return GetVisibleRow(mTimingRowCount - 2 - visibleRow);
+    if (visibleRow < mTimingRowCount) return visibleRow;
+    return GetVisibleRow(visibleRow + mFirstVisibleModelRow - by);
+}
+
+int SequenceElements::GetRowFromVisibleRow(int visibleRow) const
+{
+    if (visibleRow < -1) return mTimingRowCount - 2 - visibleRow;
+    return visibleRow < mTimingRowCount ? visibleRow : visibleRow + mFirstVisibleModelRow;
+}
+
+std::vector<SequenceElements::RowId> SequenceElements::GetRowIds(int firstRow, int lastRow) const
+{
+    std::vector<RowId> ids;
+    if (firstRow < 0 || lastRow >= static_cast<int>(mRowInformation.size())) return ids;
+    for (int row = firstRow; row <= lastRow; ++row) {
+        const EffectLayer* layer = GetEffectLayer(&mRowInformation[row]);
+        RowId id{ layer == nullptr ? 0 : layer->GetUid(), {} };
+        int depth = mRowInformation[row].nestDepth;
+        for (int parent = row - 1; parent >= 0 && depth > 0; --parent) {
+            if (mRowInformation[parent].nestDepth >= depth) continue;
+            depth = mRowInformation[parent].nestDepth;
+            id.parents.push_back(mRowInformation[parent].element->GetUid());
+        }
+        ids.push_back(std::move(id));
+    }
+    return ids;
+}
+
+int SequenceElements::FindRows(const std::vector<RowId>& ids) const
+{
+    int found = -1;
+    for (size_t row = 0; !ids.empty() && row + ids.size() <= mRowInformation.size(); ++row) {
+        const bool same = std::equal(ids.begin(), ids.end(), mRowInformation.begin() + row, [this](const RowId& id, const Row_Information_Struct& ri) {
+            const EffectLayer* layer = GetEffectLayer(&ri);
+            return layer != nullptr && layer->GetUid() == id.layer;
+        });
+        if (!same) continue;
+        // A model has another row in each expanded group it is in
+        if (GetRowIds(row, row).front().parents == ids.front().parents) return static_cast<int>(row);
+        if (found < 0) found = static_cast<int>(row);
+    }
+    return found;
 }
 
 int SequenceElements::GetNumberOfTimingRows() const

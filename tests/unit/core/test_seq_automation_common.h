@@ -147,6 +147,10 @@ struct TestHost : ISeqAutomationHost {
         out.networks = "<xrgb/>";
         return true;
     }
+    bool recordsAlone = true; // as the desktop; the iPad only has the whole layout
+    bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) override {
+        return layoutEditable && recordsAlone && SerializeModelInMemory(ctx.AllModels, name, out);
+    }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         if (!applyRefusal.empty()) {
             why = applyRefusal;

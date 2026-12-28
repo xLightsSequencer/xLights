@@ -398,6 +398,61 @@ TEST_CASE("SequenceElements DeleteTimingsFromView removes the view from every ti
     CHECK(t2->GetViews() == "Other");
 }
 
+TEST_CASE("SequenceElements finds and removes the timings of a view that lists only models", "[seq2][views]") {
+    SeqFixture f;
+    f.Model("A");
+    auto* t1 = f.Timing("T1");
+    auto* t2 = f.Timing("T2");
+    int v = f.View("V", "A");
+    t1->SetViews("Other");
+    t2->SetViews("V,Other");
+    CHECK(f.se.GetTimingsInView(v) == std::vector<std::string>{ "T2" });
+    CHECK(f.se.GetTimingsInView(0) == std::vector<std::string>{ "T1", "T2" });
+    f.se.DeleteTimingsFromView(v);
+    CHECK(t1->GetViews() == "Other");
+    CHECK(t2->GetViews() == "Other");
+    CHECK(f.se.GetTimingsInView(v).empty());
+}
+
+TEST_CASE("SequenceElements follows the selected view when the views are loaded again", "[seq2][views]") {
+    SeqFixture f;
+    f.Model("A");
+    f.Model("B");
+    auto* t = f.Timing("T");
+    t->SetViews("V2");
+    f.View("V1", "A");
+    f.se.SetCurrentView(f.View("V2", "A"));
+
+    auto reload = [&f](const char* xml) {
+        const int selected = f.vm.GetSelectedViewIndex();
+        const std::string name = f.vm.GetSelectedView()->GetName();
+        pugi::xml_document d;
+        REQUIRE(d.load_string(xml));
+        f.vm.Reset();
+        f.vm.Load(d.document_element(), selected);
+        f.se.ViewsReloaded(name);
+    };
+
+    // moved, with another model and more views than before
+    reload("<views><view name=\"V3\" models=\"B\"/><view name=\"V4\" models=\"B\"/><view name=\"V1\" models=\"A\"/><view name=\"V2\" models=\"A,B\"/></views>");
+    CHECK(f.se.GetCurrentView() == 4);
+    CHECK(f.vm.GetSelectedView()->GetName() == "V2");
+    CHECK(f.Names(4) == std::vector<std::string>{ "A", "B" });
+    CHECK(t->GetVisible());
+
+    // deleted
+    reload("<views><view name=\"V1\" models=\"A\"/></views>");
+    CHECK(f.se.GetCurrentView() == 0);
+    CHECK(f.vm.GetSelectedViewIndex() == 0);
+    CHECK(f.Names(0) == std::vector<std::string>{ "A", "B", "T" });
+
+    // a view added now has the same index in both lists
+    const int added = f.View("V5", "B");
+    f.se.SetCurrentView(added);
+    CHECK(f.vm.GetSelectedView()->GetName() == "V5");
+    CHECK(f.Names(added) == std::vector<std::string>{ "B" });
+}
+
 TEST_CASE("SequenceElements SetTimingVisibility follows view membership", "[seq2][views]") {
     SeqFixture f;
     auto* inView = f.Timing("In");

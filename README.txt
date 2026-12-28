@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
+                                 with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
                                  again, which helps Macs with 8 GB
     -enh (ryanbuzzanca)          Prompts (save changes, missing model, restore backup, merge, tips, updates, choosing from a list)
@@ -65,8 +67,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
     -bug (dkulp)                 DDP: adding channels to an auto sized controller while Output to Lights was on could crash
                                  xLights, sometimes much later
-    -bug (dkulp)                 Show Folder: Cancel in the save prompt after switching to the base or the permanent folder
-                                 emptied Display Elements and the Layout undo
+    -bug (dkulp)                 Show Folder: Cancel in the save prompt after choosing another show folder, or switching to the
+                                 base or the permanent folder, emptied Display Elements and the Layout undo
     -bug (dkulp)                 Shape effect: a character above U+E007F, as in some icon fonts, was changed to another one
     -bug (dkulp)                 Media: the size shown for a video was the size of its preview
     -bug (dkulp)                 Download Sequences and Lyrics left an empty Downloads folder in the show folder
@@ -133,6 +135,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
     -bug (ryanbuzzanca)          Visualiser: the print preview cut off the bottom of a controller with few ports
     -bug (ryanbuzzanca)          Check Sequence lists a controller's warnings even without an error
+    -bug (ryanbuzzanca)          Check Sequence gave the wrong node number for an effect on a node, and its strand twice
+    -bug (dkulp)                 iPad - Check Sequence, Find Effect Data, Find Possible Source Effects and Jukebox could select
+                                 the effect on another layer that starts at the same time
     -bug (ryanbuzzanca)          Visualiser: no more warnings about gaps that other models fill, or about channels that another
                                  controller entry with the same IP address sends
     -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its errors
@@ -189,6 +194,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
     -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
     -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (dkulp)                 Batch Render opened small in the corner of the screen with Ctrl held, instead of centered
+    -bug (dkulp)                 A preview window saved on a monitor that is gone opened out of sight
     -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
     -bug (ryanbuzzanca)          Effect Timing ignored a duration confirmed with Enter, didn't check a typed time for overlaps,
                                  and changed typed times that fall between two frames to the next frame of the old time
@@ -209,6 +216,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 macOS: Duplicate could remember the previous Copies or Gap instead of the typed one
     -bug (dkulp)                 FPP Connect: Select Batch Render picked sequences that were ticked when Batch Render was canceled
     -bug (ryanbuzzanca)          Force Local IP is no longer lost, e.g. when a show loads
+    -bug (ryanbuzzanca)          ESPixelStick: an incomplete, damaged or very large answer from the controller could make
+                                 xLights hang or crash
+    -bug (ryanbuzzanca)          ESPixelStick: a failed upload of the inputs was reported as complete
+    -bug (dkulp)                 ESPixelStick: xLights hung when a controller with v3 firmware stopped answering, and reported
+                                 a failed upload to it as complete
+    -bug (dkulp)                 macOS and Linux: xLights could close when a controller dropped its connection during an upload
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
@@ -234,6 +247,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  cut off on macOS
     -bug (ryanbuzzanca)          Saving a perspective before opening the Sequencer tab no longer
                                  replaces its Sequencer layout
+    -enh (getjboards)            Perspectives: Delete asks first, Rename starts with the current name, and a name already
+                                 in use shows a message
+    -bug (dkulp)                 Perspectives: one saved with Save As New was missing from the Perspectives window until the
+                                 show was opened again
     -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
                                  Chan in sight beside long names
     -bug (ryanbuzzanca)          Layout: Background Properties is filled as soon as a show is loaded
@@ -277,6 +294,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
     -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
                                  a row with rendering disabled was hard to read on light rows
+    -enh (ryanbuzzanca)          Sequencer: moving the mouse, zooming, scrolling and clicking in large sequences is faster,
+                                 as the ruler, waveform, row names and effects are only repainted when they change
     -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
     -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
                                  next one, doubling in size until the iPad ran out of storage (#7760)
@@ -319,6 +338,32 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
                                  of the person the row is assigned to
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
+    -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
+                                 scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
+    -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
+    -bug (dkulp)                 Sequencer: in AC mode Fill and Cascade reach the selected rows that are scrolled out of
+                                 view, and Fill no longer adds effects to timing tracks in the selection
+    -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
+    -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped,
+                                 and selected effects on rows out of view are no longer deleted by dragging the others
+    -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
+                                 adds it twice
+    -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
+                                 model, are much faster in sequences with many models
+    -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
+                                 the next row change
+    -bug (dkulp)                 Sequencer: expanding a group could crash when a timing track had the name of a model in it
+    -bug (dkulp)                 Sequencer: rows of named nodes no longer show the number of layers of their strand
+    -bug (dkulp)                 Display Elements: another person's changes to the selected view are no longer undone when
+                                 they are merged into your show
+    -bug (dkulp)                 Display Elements: a cloned view gets the timing tracks of the view it was cloned from
+    -bug (dkulp)                 Display Elements: Undo also takes back timing tracks added to a view and the removal of
+                                 its only row
+    -bug (dkulp)                 Display Elements: the Master View is checked again after deleting a view
+    -enh (ryanbuzzanca)          Sequencer: the top row keeps its name when only later layers are in view, and row names
+                                 that are too long end in "..." instead of in the middle of a letter
+    -bug (ryanbuzzanca)          Sequencer: the lines of a timing track with many marks no longer tint the whole grid when
+                                 zoomed out, and the lines of the blue timing tracks are easier to see
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
@@ -393,6 +438,20 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
+    -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
+    -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
+                                 one too low for overlapping nodes in a group
+    -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
+    -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
+    -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
+    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
+    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
+    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
+    -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
+    -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
+                                 older commands that change the layout now answer 503 while a dialog is open
+    -bug (dkulp)                 Automation: when changeShowFolder with force could not change the show folder, xLights forgot
+                                 that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web or controller address
 
 2026.24  December 24, 2026

@@ -490,16 +490,6 @@ ViewsModelsPanel::~ViewsModelsPanel()
         _filterDebounceTimer = nullptr;
     }
 
-    //for (int i = 0; i < ListCtrlNonModels->GetItemCount(); ++i)
-    //{
-    //    Element* e = (Element*)ListCtrlNonModels->GetItemData(i);
-    //    if (e != nullptr && e->GetType() == ELEMENT_TYPE_MODEL && e->GetSequenceElements() == nullptr)
-    //    {
-    //        delete e;
-    //        ListCtrlNonModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
-    //    }
-    //}
-
     if (_effectSequenceMode) {
         // _viewButtonsSizer was detached from the grid bag sizer,
         // so it won't be deleted automatically — clean it up
@@ -545,19 +535,8 @@ void ViewsModelsPanel::PopulateModels(const std::string& selectModels)
     int visibileM = ListCtrlModels->GetRect().GetHeight() / itemSize - 1;
     int visibileN = ListCtrlNonModels->GetRect().GetHeight() / itemSize - 1;
 
-    for (int i = 0; i < ListCtrlNonModels->GetItemCount(); ++i) {
-        Element* e = (Element*)ListCtrlNonModels->GetItemData(i);
-        if (!_sequenceElements->IsValidElement(e)) {
-            // This should never happen ... but it does so stop it crashing
-            ListCtrlNonModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
-        }
-        else if (e != nullptr && e->GetType() == ElementType::ELEMENT_TYPE_MODEL && e->GetSequenceElements() == nullptr) {
-            delete e;
-            ListCtrlNonModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
-        }
-    }
-
     ListCtrlNonModels->ClearAll();
+    _notInSequence.clear();
     ListCtrlNonModels->SetImageList(_imageList, wxIMAGE_LIST_SMALL);
 
     wxListItem nm0;
@@ -637,15 +616,11 @@ void ViewsModelsPanel::PopulateModels(const std::string& selectModels)
         }
 
         // Add model groups not already in the sequence elements list.
-        // Check the Available filter BEFORE allocating the ModelElement -
-        // AddModelToNotList drops filtered items without inserting, so an
-        // up-front allocation would leak per keystroke on a filtered list.
         for (const auto& it : _xlFrame->AllModels) {
             if (it.second->GetDisplayAs() == DisplayAsType::ModelGroup) {
                 if (!_sequenceElements->ElementExists(it.first, 0) &&
                     !IsFilteredOutOfNonModels(it.first)) {
-                    ModelElement* me = new ModelElement(it.first);
-                    if (me != nullptr) AddModelToNotList(me);
+                    AddModelToNotList(_notInSequence.emplace_back(std::make_unique<ModelElement>(it.first)).get());
                 }
             }
         }
@@ -655,8 +630,7 @@ void ViewsModelsPanel::PopulateModels(const std::string& selectModels)
             if (it.second->GetDisplayAs() != DisplayAsType::ModelGroup) {
                 if (!_sequenceElements->ElementExists(it.first, 0) &&
                     !IsFilteredOutOfNonModels(it.first)) {
-                    ModelElement* me = new ModelElement(it.first);
-                    if (me != nullptr) AddModelToNotList(me);
+                    AddModelToNotList(_notInSequence.emplace_back(std::make_unique<ModelElement>(it.first)).get());
                 }
             }
         }
@@ -709,12 +683,41 @@ void ViewsModelsPanel::PopulateModels(const std::string& selectModels)
     ListCtrlModels->SetColumnWidth(2, wxLIST_AUTOSIZE_USEHEADER);
 
     SortNonModels();
+    _listSources = GetListSources();
 
     ListCtrlModels->Thaw();
     ListCtrlNonModels->Thaw();
     ListCtrlModels->Refresh();
     ListCtrlNonModels->Refresh();
     Thaw();
+}
+
+std::vector<ViewsModelsPanel::ListSource> ViewsModelsPanel::GetListSources() const
+{
+    std::vector<ListSource> sources;
+    if (_sequenceElements == nullptr) return sources;
+
+    const int currentView = _sequenceElements->GetCurrentView();
+    for (int i = 0; i < (int)_sequenceElements->GetElementCount(); i++) {
+        Element* elem = _sequenceElements->GetElement(i);
+        if (elem != nullptr) {
+            TimingElement* te = dynamic_cast<TimingElement*>(elem);
+            sources.push_back({ .element = elem, .name = elem->GetName(), .visible = elem->GetVisible(),
+                                .inView = currentView == MASTER_VIEW || (te != nullptr && _sequenceElements->TimingIsPartOfView(te, currentView)) });
+        }
+    }
+    if (currentView != MASTER_VIEW) {
+        SequenceView* view = _sequenceViewManager->GetSelectedView();
+        if (view != nullptr) {
+            for (const auto& it : view->GetModels()) {
+                sources.push_back({ .name = it, .inView = true });
+            }
+        }
+    }
+    for (const auto& it : _xlFrame->AllModels) {
+        sources.push_back({ .name = it.first, .isGroup = it.second->GetDisplayAs() == DisplayAsType::ModelGroup });
+    }
+    return sources;
 }
 
 bool ViewsModelsPanel::IsModelAGroup(const std::string& modelname) const
@@ -1069,16 +1072,10 @@ void ViewsModelsPanel::OnButton_RemoveAllClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::Clear()
 {
+    _listSources.reset();
     ListCtrlModels->ClearAll();
-
-    for (int i = 0; i < ListCtrlNonModels->GetItemCount(); ++i) {
-        Element* e = (Element*)ListCtrlNonModels->GetItemData(i);
-        if (e != nullptr && e->GetType() == ElementType::ELEMENT_TYPE_MODEL && e->GetSequenceElements() == nullptr) {
-            delete e;
-            ListCtrlNonModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
-        }
-    }
     ListCtrlNonModels->ClearAll();
+    _notInSequence.clear();
 
     ListCtrlViews->ClearAll();
     ValidateWindow();
@@ -1109,6 +1106,27 @@ void ViewsModelsPanel::Initialize()
     if (_sequenceViewManager->GetView(_sequenceElements->GetCurrentView()) == nullptr) _sequenceElements->SetCurrentView(0);
 
     SelectView(_sequenceElements->GetViewName(_sequenceElements->GetCurrentView()));
+    ValidateWindow();
+}
+
+void ViewsModelsPanel::RowsChanged()
+{
+    if (_seqData == nullptr || _seqData->NumFrames() == 0) {
+        Clear();
+        return;
+    }
+
+    StoreModelsOfSelectedView();
+    _sequenceElements->SetViewsManager(_sequenceViewManager);
+    if (_sequenceViewManager->GetView(_sequenceElements->GetCurrentView()) == nullptr) _sequenceElements->SetCurrentView(MASTER_VIEW);
+    ApplyView(_sequenceElements->GetViewName(_sequenceElements->GetCurrentView()));
+
+    if (!AreViewsUpToDate()) {
+        PopulateViews();
+    }
+    if (_listSources != GetListSources()) {
+        PopulateModels();
+    }
     ValidateWindow();
 }
 
@@ -1204,6 +1222,12 @@ void ViewsModelsPanel::UpdateModelsForSelectedView()
 {
     if (_sequenceElements == nullptr || _sequenceViewManager == nullptr) return;
 
+    StoreModelsOfSelectedView();
+    PopulateModels();
+}
+
+void ViewsModelsPanel::StoreModelsOfSelectedView()
+{
     int currentView = _sequenceElements->GetCurrentView();
     if (currentView != MASTER_VIEW) {
         wxString viewName = ListCtrlViews->GetItemText(currentView, 1);
@@ -1221,7 +1245,6 @@ void ViewsModelsPanel::UpdateModelsForSelectedView()
         SequenceView* view = _sequenceViewManager->GetView(viewName.ToStdString());
         if (view != nullptr) view->SetModels(models.ToStdString());
     }
-    PopulateModels();
 }
 
 #pragma region View List
@@ -1277,6 +1300,7 @@ void ViewsModelsPanel::OnListCtrlItemCheck(wxCommandEvent& event)
         }
     }
     else {
+        _listSources.reset();
         e->SetVisible(!e->GetVisible());
         TimingElement* te = dynamic_cast<TimingElement*>(e);
         if (te != nullptr) {
@@ -1309,14 +1333,7 @@ void ViewsModelsPanel::SelectView(const std::string& view)
 
     ListCtrlViews->SetChecked(_sequenceElements->GetCurrentView(), false);
 
-    int selected_view = GetViewIndex(view);
-    if (selected_view > 0) {
-        std::string modelsString = _sequenceElements->GetViewModels(view);
-        _sequenceElements->AddMissingModelsToSequence(modelsString);
-        _sequenceElements->PopulateView(modelsString, selected_view);
-    }
-    _sequenceElements->SetCurrentView(selected_view);
-    _sequenceElements->SetTimingVisibility(view);
+    ApplyView(view);
     PopulateModels();
     ListCtrlViews->SetChecked(_sequenceElements->GetCurrentView(), true);
     if (_mainViewsChoice != nullptr) {
@@ -1325,6 +1342,18 @@ void ViewsModelsPanel::SelectView(const std::string& view)
 
     _xlFrame->DoForceSequencerRefresh();
     ValidateWindow();
+}
+
+void ViewsModelsPanel::ApplyView(const std::string& view)
+{
+    int selected_view = GetViewIndex(view);
+    if (selected_view > 0) {
+        std::string modelsString = _sequenceElements->GetViewModels(view);
+        _sequenceElements->AddMissingModelsToSequence(modelsString);
+        _sequenceElements->PopulateView(modelsString, selected_view);
+    }
+    _sequenceElements->SetCurrentView(selected_view);
+    _sequenceElements->SetTimingVisibility(view);
 }
 
 int ViewsModelsPanel::GetViewIndex(const wxString& name)
@@ -1376,9 +1405,6 @@ void ViewsModelsPanel::PopulateViews()
     for (const auto& it : views) {
         bool isChecked = _sequenceViewManager->GetSelectedView() == it;
         AddViewToList(it->GetName(), isChecked);
-        if (isChecked) {
-            ListCtrlViews->SetChecked(0, false);
-        }
     }
     ListCtrlViews->SetColumnWidth(0, wxLIST_AUTOSIZE);
     if (ListCtrlViews->GetColumnWidth(0) < 30) {
@@ -1388,6 +1414,21 @@ void ViewsModelsPanel::PopulateViews()
     if (_mainViewsChoice != nullptr) {
         _mainViewsChoice->SetSelection(_sequenceViewManager->GetSelectedViewIndex());
     }
+}
+
+bool ViewsModelsPanel::AreViewsUpToDate() const
+{
+    const auto views = _sequenceViewManager->GetViews();
+    const int selected = _sequenceViewManager->GetSelectedViewIndex();
+    if (ListCtrlViews->GetItemCount() != (int)views.size()) return false;
+    if (_mainViewsChoice != nullptr &&
+        (_mainViewsChoice->GetCount() != views.size() || _mainViewsChoice->GetSelection() != selected)) return false;
+    int i = 0;
+    for (const auto& it : views) {
+        if (ListCtrlViews->GetItemText(i, 1) != wxString(it->GetName()) || ListCtrlViews->IsChecked(i) != (i == selected)) return false;
+        i++;
+    }
+    return true;
 }
 
 void ViewsModelsPanel::AddViewToList(const wxString& viewName, bool isChecked)
@@ -1485,14 +1526,7 @@ void ViewsModelsPanel::OnButtonCloneClick(wxCommandEvent& event)
     AddViewToList(newName, true);
     _sequenceElements->AddView(newName);
 
-    std::vector<std::string> timings;
-    for (int i = 0; i < (int)_sequenceElements->GetElementCount(itemIndex); i++) {
-        Element* elem = _sequenceElements->GetElement(i);
-        if (elem->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-            timings.push_back(elem->GetName());
-        }
-    }
-    _sequenceElements->AddViewToTimings(timings, view->GetName());
+    _sequenceElements->AddViewToTimings(_sequenceElements->GetTimingsInView(itemIndex), view->GetName());
     _sequenceElements->SetTimingVisibility(view->GetName());
 
     SelectView(newName);
@@ -1917,6 +1951,7 @@ void ViewsModelsPanel::OnModelsPopup(wxCommandEvent& event)
 
 void ViewsModelsPanel::ShowAllModels(bool show)
 {
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
         ListCtrlModels->SetChecked(i, show);
         Element* element = (Element*)ListCtrlModels->GetItemData(i);
@@ -1930,6 +1965,7 @@ void ViewsModelsPanel::ShowAllModels(bool show)
 
 void ViewsModelsPanel::HideUnusedModels()
 {
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
         Element* element = (Element*)ListCtrlModels->GetItemData(i);
         if (!element->HasEffects()) {
@@ -2608,7 +2644,7 @@ void ViewsModelsPanel::SaveUndo()
         undo.push_back(ListCtrlModels->GetItemText(i, 2).ToStdString());
     }
     std::string to = wxJoin(undo, ',').ToStdString();
-    if (undo.size() > 0 && undo.back() != to) {
+    if (undo.size() > 0 && (_undo.empty() || _undo.back() != to)) {
         _undo.push_back(to);
     }
 }
@@ -2972,8 +3008,9 @@ void ViewsModelsPanel::OnButton_TopClick(wxCommandEvent& event)
 
 void ViewsModelsPanel::RemoveModelFromLists(const std::string& modelName)
 {
+    _listSources.reset();
     for (int i = 0; i < ListCtrlModels->GetItemCount(); ++i) {
-        if (ListCtrlModels->GetItemText(i, 1) == modelName) {
+        if (ListCtrlModels->GetItemText(i, 2) == modelName) {
             ListCtrlModels->SetItemPtrData(i, (wxUIntPtr)nullptr);
             break;
         }

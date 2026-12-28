@@ -450,14 +450,14 @@ void xLightsFrame::RefreshAfterIncomingShowChanges(const ShowFileLiveMerge::Appl
     }
     if (applied.layoutApplied) {
         pugi::xml_document result;
-        if (result.load_string(applied.layoutResult.c_str())) {
+        if (!applied.layout.otherSections.empty() && result.load_string(applied.layoutResult.c_str())) {
             ReloadMergedLayoutSections(result.document_element(), applied.layout.otherSections);
         }
         const auto& changes = applied.layout;
         if (changes.viewsReloaded) {
             displayElementsPanel->SetSequenceElementsModelsViews(&_seqData, &_sequenceElements, &_sequenceViewManager);
-        }
-        if (changes.viewsReloaded || !changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
+            displayElementsPanel->Initialize();
+        } else if (!changes.modelsRenamed.empty() || !changes.modelsRemoved.empty()) {
             displayElementsPanel->UpdateModelsForSelectedView();
         }
         if (changes.Any()) {

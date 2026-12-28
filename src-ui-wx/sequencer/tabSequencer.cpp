@@ -1364,8 +1364,17 @@ bool xLightsFrame::SeekPlaybackAudio(AudioManager* audio, int ms)
 void xLightsFrame::MousePositionUpdated( wxCommandEvent& event)
 {
     if (mainSequencer) {
-        mainSequencer->PanelTimeLine->SetMousePositionMS(event.GetInt());
-        mainSequencer->PanelTimeLine->Update();
+        TimeLine* timeline = mainSequencer->PanelTimeLine;
+        const int drawnPosition = timeline->GetMousePosition();
+        timeline->SetMousePositionMS(event.GetInt());
+        if (timeline->GetMousePosition() == drawnPosition && mainSequencer->PanelWaveForm->IsSelectedEffectDrawn()) {
+            // painting the waveform also moves the zoom marker to the mouse, and a click may have moved it away since
+            if (_timelineZooming == 1) {
+                timeline->SetZoomMarkerMS(timeline->GetAbsoluteTimeMSfromPosition(drawnPosition));
+            }
+            return;
+        }
+        timeline->Update(); // only paints if a drag has just changed the selection
         mainSequencer->PanelWaveForm->Refresh();
         mainSequencer->PanelWaveForm->Update();
     }
@@ -1390,10 +1399,8 @@ void xLightsFrame::RowHeadingsChanged( wxCommandEvent& event)
             }
         }
     }
-    displayElementsPanel->UpdateModelsForSelectedView();
-    _sequenceElements.PopulateRowInformation();
-    displayElementsPanel->Initialize();
-    ResizeMainSequencer();
+    displayElementsPanel->RowsChanged();
+    DoForceSequencerRefresh();
 }
 
 void xLightsFrame::WindowResized( wxCommandEvent& event)
@@ -1449,12 +1456,12 @@ void xLightsFrame::ResizeMainSequencer()
     // Set max rows to determine correct row information size
     _sequenceElements.SetMaxRowsDisplayed(mainSequencer->PanelRowHeadings->GetMaxRows());
     // Also refills the visible rows, and pulls the first one back if more rows now fit
-    _sequenceElements.SetFirstVisibleModelRow(_sequenceElements.GetFirstVisibleModelRow());
+    int scroll = _sequenceElements.SetFirstVisibleModelRow(_sequenceElements.GetFirstVisibleModelRow());
+    mainSequencer->PanelEffectGrid->ScrollBy(scroll);
 
     mainSequencer->PanelWaveForm->Refresh();
     mainSequencer->PanelTimeLine->Refresh();
     mainSequencer->PanelRowHeadings->Refresh();
-    mainSequencer->PanelEffectGrid->Refresh();
     mainSequencer->ScrollBarEffectsHorizontal->Refresh();
     mainSequencer->ScrollBarEffectsVertical->Refresh();
 
@@ -1825,7 +1832,7 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
 
 void xLightsFrame::SelectedRowChanged(wxCommandEvent& event)
 {
-    mainSequencer->PanelRowHeadings->SetSelectedRow(event.GetInt());
+    mainSequencer->PanelRowHeadings->SetSelectedRow(_sequenceElements.GetVisibleRow(event.GetInt()));
     playModel = GetModel(event.GetString().ToStdString());
     ResetModelPreviewIfModelChanged();
 }
@@ -4291,6 +4298,7 @@ void xLightsFrame::OnMenuItemViewSaveAsPerspectiveSelected(wxCommandEvent& event
         _perspectives.push_back(pv);
         mCurrentPerpective = &_perspectives.back();
         SaveCurrentPerspective();
+        perspectivePanel->SetPerspectives(this);
         LoadPerspectivesMenu();
         DoLoadPerspective(mCurrentPerpective);
     }

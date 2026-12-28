@@ -10,6 +10,8 @@
 
 #include "WebSocketClient.h"
 #include "utils/string_utils.h"
+#include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <spdlog/fmt/fmt.h>
@@ -26,10 +28,12 @@ bool WebSocketClient::Connect(std::string ip, std::string url)
 {
     spdlog::debug("Connecting to websocket {} {}.", UrlForLog(ip), url);
 
-    if (!_socket.Connect(ip, 80, "", false)) {
+    if (!_socket.Connect(ip, _port, "", false)) {
         spdlog::error("    Failed to connect.");
         return false;
     }
+    // Without this a controller that never answers blocks the reads below, and Receive(), forever.
+    _socket.SetReadTimeoutMs(_messageTimeoutMs);
 
     _connected = true;
 
@@ -111,92 +115,126 @@ bool WebSocketClient::Send(std::string message)
     for (size_t i = 0; i < message.size(); i++) {
         header.push_back(message[i]);
     }
-    _socket.Write(&header[0], header.size());
+    return _socket.Write(&header[0], header.size());
+}
+
+bool WebSocketClient::ReadExactly(uint8_t* data, size_t length, std::chrono::steady_clock::time_point deadline)
+{
+    size_t total = 0;
+    while (total < length) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0) {
+            return false;
+        }
+        errno = 0;
+        if (!_socket.WaitForData(static_cast<int>(remaining))) {
+            if (errno == EINTR) {
+                continue; // a signal cut the wait short
+            }
+            return false;
+        }
+        const int read = _socket.Read(data + total, length - total);
+        if (read <= 0) {
+            return false;
+        }
+        total += static_cast<size_t>(read);
+    }
     return true;
+}
+
+// Part of a message has been read, so the rest of the stream can no longer be understood.
+std::string WebSocketClient::DropConnection(const char* reason)
+{
+    spdlog::error("WebSocket closed: {}.", reason);
+    _socket.Close();
+    _connected = false;
+    return "";
 }
 
 std::string WebSocketClient::Receive()
 {
-    
+    // The controllers answer with a few KB of JSON. The limit only stops a bad length from using up the memory.
+    constexpr uint64_t MAX_MESSAGE_SIZE = 1024 * 1024;
+
     uint8_t buffer[8192];
-    _socket.Peek(buffer, sizeof(buffer));
-    auto read = _socket.LastReadCount();
-    if (read >= 2) {
-        bool fin = false;
-        std::string res = "";
-        while (!fin) {
-            bool fin = (buffer[0] & 0x80) == 0x80;
-            //uint8_t opcode = (buffer[0] & 0x0f);
-            uint8_t mask = (buffer[1] & 0x80) == 0x80;
-            uint8_t N0 = (buffer[1] & 0x7f);
-            int header_size = 2 + (N0 == 126 ? 2 : 0) + (N0 == 127 ? 8 : 0) + (mask ? 4 : 0);
+    if (_socket.Peek(buffer, 1) < 1) {
+        return "";
+    }
 
-            if (read >= header_size) {
-                char masking_key[4];
-                int i = 0;
-                unsigned long N = 0;
-                if (N0 < 126) {
-                    N = N0;
-                    i = 2;
-                } else if (N0 == 126) {
-                    N = 0;
-                    N += ((uint64_t)buffer[2]) << 8;
-                    N += ((uint64_t)buffer[3]);
-                    i = 4;
-                } else if (N0 == 127) {
-                    N = 0;
-                    N += ((uint64_t)buffer[2]) << 56;
-                    N += ((uint64_t)buffer[3]) << 48;
-                    N += ((uint64_t)buffer[4]) << 40;
-                    N += ((uint64_t)buffer[5]) << 32;
-                    N += ((uint64_t)buffer[6]) << 24;
-                    N += ((uint64_t)buffer[7]) << 16;
-                    N += ((uint64_t)buffer[8]) << 8;
-                    N += ((uint64_t)buffer[9]);
-                    i = 10;
-                }
-                if (mask) {
-                    masking_key[0] = ((uint8_t)buffer[i + 0]) << 0;
-                    masking_key[1] = ((uint8_t)buffer[i + 1]) << 0;
-                    masking_key[2] = ((uint8_t)buffer[i + 2]) << 0;
-                    masking_key[3] = ((uint8_t)buffer[i + 3]) << 0;
-                } else {
-                    masking_key[0] = 0;
-                    masking_key[1] = 0;
-                    masking_key[2] = 0;
-                    masking_key[3] = 0;
-                }
-                //FIX ME: this causes an infinate loop if the buffer is smaller than than data from the client.
-                if (static_cast<unsigned long>(read) >= header_size + N) {
-                    // now really read it
-                    _socket.Read(buffer, header_size + N);
+    // Once a message has started, all of it has to arrive in this time.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(_messageTimeoutMs);
 
-                    if (mask) {
-                        for (size_t j = 0; j != N; ++j) {
-                            buffer[j + header_size] ^= masking_key[j & 0x3];
-                        }
-                    }
+    std::string res;
+    uint64_t received = 0;
+    bool started = false;
+    bool complete = false;
+    while (!complete) {
+        uint8_t header[2];
+        if (!ReadExactly(header, sizeof(header), deadline)) {
+            return DropConnection("incomplete frame header");
+        }
+        const bool fin = (header[0] & 0x80) == 0x80;
+        const uint8_t opcode = header[0] & 0x0f;
+        const bool mask = (header[1] & 0x80) == 0x80;
 
-                    buffer[N + header_size] = 0x00;
-
-                    res += std::string((char*)&buffer[header_size]);
-                    if (fin) {
-                        spdlog::debug("WebSocket Received: {}", res);
-                        //printf("Receive: %s\n", res.c_str());
-                        return res;
-                    }
-                }
-                _socket.Peek(buffer, sizeof(buffer));
-                read = _socket.LastReadCount();
-                while (read < 2) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                    _socket.Peek(buffer, sizeof(buffer));
-                    read = _socket.LastReadCount();
-                }
+        uint64_t N = header[1] & 0x7f;
+        if (N >= 126) {
+            uint8_t extended[8];
+            const size_t count = N == 126 ? 2 : 8;
+            if (!ReadExactly(extended, count, deadline)) {
+                return DropConnection("incomplete frame header");
+            }
+            N = 0;
+            for (size_t i = 0; i < count; ++i) {
+                N = (N << 8) | extended[i];
             }
         }
+
+        uint8_t masking_key[4] = { 0, 0, 0, 0 };
+        if (mask && !ReadExactly(masking_key, sizeof(masking_key), deadline)) {
+            return DropConnection("incomplete frame header");
+        }
+
+        // received never exceeds the limit, so this can not wrap whatever length the frame claims
+        if (N > MAX_MESSAGE_SIZE - received) {
+            return DropConnection("message too large");
+        }
+        received += N;
+
+        std::string payload;
+        while (payload.size() < N) {
+            const size_t count = static_cast<size_t>(std::min<uint64_t>(sizeof(buffer), N - payload.size()));
+            if (!ReadExactly(buffer, count, deadline)) {
+                return DropConnection("incomplete frame");
+            }
+            for (size_t j = 0; j < count; ++j) {
+                payload.push_back(static_cast<char>(buffer[j] ^ masking_key[payload.size() & 0x3]));
+            }
+        }
+
+        // Control frames can come between the frames of a message and are no part of it.
+        if (opcode >= 0x8) {
+            if (opcode == 0x8) {
+                return DropConnection("closed by the controller");
+            }
+            if (opcode == 0x9 && payload.size() < 126) {
+                std::string pong{ static_cast<char>(0x8A), static_cast<char>(payload.size()) };
+                pong += payload;
+                _socket.Write(reinterpret_cast<const uint8_t*>(pong.data()), pong.size());
+            }
+            if (!started) {
+                return "";
+            }
+            continue;
+        }
+
+        started = true;
+        complete = fin;
+        // the text of a frame ends at its first zero byte, if it has one
+        res += payload.c_str();
     }
-    return "";
+    spdlog::debug("WebSocket Received: {}", res);
+    return res;
 }
 
 std::string WebSocketClient::ReadSocket()

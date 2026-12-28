@@ -189,8 +189,6 @@ bool xLightsFrame::SwitchToShowFolder(const wxString& dir, bool permanent)
     if (!CloseSequence()) {
         return false;
     }
-    displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-    layoutPanel->ClearUndo();
     return SetDir(nd, permanent);
 }
 
@@ -502,6 +500,11 @@ bool xLightsFrame::SetDir(const wxString& newdir, bool permanent)
 
     ObtainAccessToURL(ToStdString(nd), true);
 
+    // Not before here: a refusal above leaves the current show open.
+    // LoadEffectsFile sets the panel up again.
+    displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
+    layoutPanel->ClearUndo();
+
     // update UI
     CheckBoxLightOutput->SetValue(false);
     EnableSleepModes();
@@ -801,8 +804,6 @@ bool xLightsFrame::PromptForShowDirectory(bool permanent, const std::string &def
         }
 
         if (dirOK) {
-            displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-            layoutPanel->ClearUndo();
             return SetDir(newdir, permanent);
         }
     }

@@ -17,7 +17,7 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly, copy) NSString* modelName;     // parent model
 @property (nonatomic, readonly, copy) NSString* elementName;   // model / strand / submodel display name
 @property (nonatomic, readonly, copy) NSString* effectName;
-@property (nonatomic, readonly) NSInteger layerIndex;
+@property (nonatomic, readonly) NSInteger layerIndex;               // from 0
 @property (nonatomic, readonly) NSInteger startTimeMS;
 // The single key=value setting (or palette entry) that matched the
 // query — shown as a result subtitle so the user sees *why* it hit.

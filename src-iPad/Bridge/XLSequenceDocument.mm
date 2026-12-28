@@ -3812,16 +3812,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     // to the source view follow (desktop `OnButtonCloneClick` copies
     // the source view's timing memberships onto the clone).
     se.AddView(n);
-    std::vector<std::string> timings;
-    for (int i = 0; i < (int)se.GetElementCount(idx); i++) {
-        Element* elem = se.GetElement(i, idx);
-        if (elem && elem->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-            timings.push_back(elem->GetName());
-        }
-    }
-    if (!timings.empty()) {
-        se.AddViewToTimings(timings, n);
-    }
+    se.AddViewToTimings(se.GetTimingsInView(idx), n);
 
     se.IncrementChangeCount(nullptr);
     [self persistViews];
@@ -14317,7 +14308,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
         int n = se.GetRowInformationSize();
         for (int i = 0; i < n; ++i) {
             auto* ri = se.GetRowInformation(i);
-            if (ri && ri->element == container && ri->layerIndex == layer->GetIndex()
+            if (ri && ri->element == container && ri->layerIndex == layer->GetLayerNumber() - 1
                 && ri->strandIndex < 0 && ri->nodeIndex < 0) {
                 for (int x = 0; x < layer->GetEffectCount(); ++x) {
                     if (layer->GetEffect(x) == ef) return {i, x};
@@ -14345,7 +14336,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
             @"effectIndex": @(vis.second),
             @"modelName": [NSString stringWithUTF8String:container->GetModelName().c_str()],
             @"effectName": [NSString stringWithUTF8String:ef->GetEffectName().c_str()],
-            @"layerIndex": @(layer->GetIndex()),
+            @"layerIndex": @(layer->GetLayerNumber() - 1),
         }];
     };
 
@@ -14541,7 +14532,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     return @{
         @"element": (elem ? [NSString stringWithUTF8String:elem->GetFullName().c_str()] : nil) ?: @"",
         @"name": [NSString stringWithUTF8String:e->GetEffectName().c_str()] ?: @"",
-        @"layer": @(layer ? layer->GetIndex() : 0),
+        @"layer": @(layer ? layer->GetLayerNumber() - 1 : 0),
         @"startMS": @(e->GetStartTimeMS()),
         @"endMS": @(e->GetEndTimeMS()),
         @"loop": @(b.loop),
@@ -16460,7 +16451,7 @@ NSString* OptionalString(const std::string& s) {
                             modelName:OptionalString(iss.modelName)
                            effectName:OptionalString(iss.effectName)
                           startTimeMS:iss.startTimeMS
-                           layerIndex:iss.layerIndex];
+                           layerIndex:iss.layerIndex > 0 ? iss.layerIndex - 1 : -1];
             [issues addObject:out];
         }
     }
@@ -16501,7 +16492,7 @@ void appendLayerMatches(EffectLayer* layer,
                         NSInteger maxResults,
                         NSMutableArray<XLFindEffectResult*>* out) {
     if (!layer) return;
-    int layerNum = layer->GetLayerNumber();
+    int layerIndex = layer->GetLayerNumber() - 1;
     int nEffects = (int)layer->GetEffectCount();
     for (int ei = 0; ei < nEffects && (NSInteger)out.count < maxResults; ++ei) {
         Effect* eff = layer->GetEffect(ei);
@@ -16516,7 +16507,7 @@ void appendLayerMatches(EffectLayer* layer,
             initWithModelName:[NSString stringWithUTF8String:modelName.c_str()]
                   elementName:[NSString stringWithUTF8String:elementName.c_str()]
                    effectName:[NSString stringWithUTF8String:eff->GetEffectName().c_str()]
-                   layerIndex:layerNum
+                   layerIndex:layerIndex
                   startTimeMS:eff->GetStartTimeMS()
                matchedSetting:[NSString stringWithUTF8String:matched.c_str()]];
         [out addObject:r];

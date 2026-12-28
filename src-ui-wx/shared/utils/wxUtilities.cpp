@@ -38,6 +38,7 @@
 #include "utils/ip_utils.h"
 
 #include "utils/FileUtils.h"
+#include "utils/WindowPlacement.h"
 
 #include <log.h>
 
@@ -448,17 +449,20 @@ void LoadWindowPosition(const std::string& tag, wxSize& size, wxPoint& position)
     }
 }
 
-void EnsureWindowHeaderIsOnScreen(wxWindow* win) {
-    int headerHeight = wxSystemSettings::GetMetric(wxSystemMetric::wxSYS_CAPTION_Y, win);
-    wxSize size = win->GetSize();
-    wxPoint pos = win->GetPosition();
-
-    if (wxDisplay::GetFromPoint(wxPoint(pos.x, pos.y)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x, pos.y + headerHeight)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x + size.x, pos.y)) < 0 &&
-        wxDisplay::GetFromPoint(wxPoint(pos.x + size.x, pos.y + headerHeight)) < 0) {
-        // window header is not on screen
-        win->Move(0, 0);
+void EnsureWindowIsOnScreen(wxTopLevelWindow* window) {
+    std::vector<WindowPlacement::Rect> screens;
+    for (unsigned int i = 0; i < wxDisplay::GetCount(); ++i) {
+        const wxRect area = wxDisplay(i).GetClientArea();
+        screens.push_back({ area.x, area.y, area.width, area.height });
+    }
+    const wxRect rect = window->GetRect();
+    const WindowPlacement::Rect now{ rect.x, rect.y, rect.width, rect.height };
+    // Without a border to drag, the content of the window has a fixed size.
+    const wxSize smallest = window->HasFlag(wxRESIZE_BORDER) ? window->GetMinSize() : rect.GetSize();
+    // Windows has an invisible border around a window, which is off the screen when it is snapped or maximized.
+    const auto placed = WindowPlacement::MoveOntoScreen(now, screens, window->FromDIP(8), smallest.x, smallest.y);
+    if (placed != now) {
+        window->SetSize(placed.x, placed.y, placed.width, placed.height, wxSIZE_ALLOW_MINUS_ONE);
     }
 }
 
@@ -495,7 +499,7 @@ void OptimiseDialogPosition(wxDialog* dlg) {
     }
 
     dlg->SetPosition(pos);
-    EnsureWindowHeaderIsOnScreen(dlg);
+    EnsureWindowIsOnScreen(dlg);
 }
 
 nlohmann::json xLightsRequest(int xFadePort, const wxString& message, const std::string& ipAddress) {

@@ -153,6 +153,7 @@ public:
             wxPostEvent(&_f, eventRowHeaderChanged);
         }
         _f.GetMainSequencer()->PanelEffectGrid->Draw();
+        _f.GetMainSequencer()->PanelTimeLine->Refresh(false); // tags and song structure
         _f.GetMainSequencer()->PanelEffectGrid->sendRenderDirtyEvent();
     }
     bool UndoRedo(bool redo) override {
@@ -186,6 +187,19 @@ public:
         }
         _f.SerializeLayoutFiles(&out.rgbEffects, &out.networks);
         return !out.rgbEffects.empty();
+    }
+    bool SerializeNetworks(std::string& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        _f.SerializeLayoutFiles(nullptr, &out);
+        return true;
+    }
+    bool SerializeModelRecord(const std::string& name, pugi::xml_document& out) override {
+        if (_f.CurrentDir.empty() || LayoutPanel::IsFinalizingModel()) {
+            return false;
+        }
+        return SerializeModelInMemory(_f.AllModels, name, out);
     }
     bool ApplyLayout(const Collab::LayoutFiles& current, const Collab::LayoutFiles& target, std::string& why) override {
         return _f.ApplyAutomationLayout(current, target, why);
@@ -435,10 +449,14 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
     }
     const AutomationCaller caller = AutomationCallerFromParams(params);
     const AutomationApproval approval = AutomationApprovalFromInt(_automationApproval);
-    if (const SeqAutomationCommand* found = FindSeqAutomationCommand(cmd); found != nullptr) {
-        if ((found->edits || found->layout) && caller.kind != AutomationCaller::Kind::InProcess && ModalDialogs().Depth() > 0) {
-            return sendResponse("{\"worked\":false,\"msg\":\"A dialog is open in xLights; close it, or try again when it has closed.\"}", "", 503, true);
+    if (ModalDialogs().Depth() > 0 && AutomationNeedsDialogsClosed(cmd, caller.kind)) {
+        const std::string why = "A dialog is open in xLights; close it, or try again when it has closed.";
+        if (FindSeqAutomationCommand(cmd) != nullptr) {
+            return sendResponse("{\"worked\":false,\"msg\":\"" + why + "\"}", "", 503, true);
         }
+        return sendResponse(why, "msg", 503, false); // like the old-style commands' other refusals
+    }
+    if (FindSeqAutomationCommand(cmd) != nullptr) {
         const bool needsSession = approval != AutomationApproval::Off && caller.kind != AutomationCaller::Kind::InProcess;
         FrameSeqAutomationHost host(*this, caller, needsSession);
         auto r = RunSeqAutomation(host, cmd, AutomationArgs(params));
@@ -1016,35 +1034,41 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wxDir::Exists(shw)) {
             return sendResponse("Folder does not exist.", "msg", 503, false);
         }
+        if (readOnlyMode) { // SetDir refuses too, but with a message box
+            return sendResponse("Show folder not changed: xLights is in read-only mode.", "msg", 503, false);
+        }
 
         auto force = ReadBool(params["force"]);
-        if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
-            if (force) {
-                mSavedChangeCount = _sequenceElements.GetChangeCount();
-            } else {
+        if (!force) {
+            if (CurrentSeqXmlFile != nullptr && mSavedChangeCount != _sequenceElements.GetChangeCount()) {
                 return sendResponse("Sequence has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedRgbEffectsChanges) {
-            if (force) {
-                UnsavedRgbEffectsChanges = false;
-            } else {
+            if (UnsavedRgbEffectsChanges) {
                 return sendResponse("Layout has unsaved changes.", "msg", 503, false);
             }
-        }
-
-        if (UnsavedNetworkChanges) {
-            if (force) {
-                UnsavedNetworkChanges = false;
-            } else {
+            if (UnsavedNetworkChanges) {
                 return sendResponse("Controller has unsaved changes.", "msg", 503, false);
+            }
+            if (UnsavedPresetChanges) {
+                return sendResponse("Effect presets have unsaved changes.", "msg", 503, false);
             }
         }
 
-        displayElementsPanel->SetSequenceElementsModelsViews(nullptr, nullptr, nullptr);
-        layoutPanel->ClearUndo();
-        SetDir(shw, true);
+        // The steps that can be refused come first: the changes force drops
+        // stay marked as unsaved for as long as this show stays open.
+        bool canSwitch = ObtainAccessToURL(shw, true);
+        if (canSwitch) {
+            _discardChangesOnClose = force;
+            canSwitch = CloseSequence();
+        }
+        if (canSwitch && force) {
+            UnsavedRgbEffectsChanges = false;
+            UnsavedNetworkChanges = false;
+            UnsavedPresetChanges = false;
+        }
+        if (!canSwitch || !SetDir(shw, true)) {
+            return sendResponse("Show folder not changed: the open sequence could not be closed, or xLights can't get at the folder.", "msg", 503, false);
+        }
 
         return sendResponse("Show folder changed to " + shw + ".", "msg", 200, false);
     } else if (cmd == "openController") {

@@ -342,6 +342,31 @@ TEST_CASE("Misc: commands advertise their edit flags", "[automation][misc]") {
     }
 }
 
+TEST_CASE("Misc: commands that wait until dialogs are closed", "[automation][misc]") {
+    using Kind = AutomationCaller::Kind;
+    // The old-style ones free or change the models a dialog edits. A script run
+    // inside xLights gets no exception: its window isn't modal, so an open
+    // dialog is always another one.
+    for (const char* n : { "changeShowFolder", "setModelProperty", "deleteAllAliases", "cleanupFileLocations", "addEthernetController" }) {
+        INFO(n);
+        CHECK(FindSeqAutomationCommand(n) == nullptr);
+        for (Kind k : { Kind::Local, Kind::Browser, Kind::Remote, Kind::InProcess }) {
+            CHECK(AutomationNeedsDialogsClosed(n, k));
+        }
+    }
+    for (const auto& c : SeqAutomationCommands()) {
+        INFO(c.name);
+        for (Kind k : { Kind::Local, Kind::Browser, Kind::Remote }) {
+            CHECK(AutomationNeedsDialogsClosed(c.name, k) == (c.edits || c.layout));
+        }
+        CHECK_FALSE(AutomationNeedsDialogsClosed(c.name, Kind::InProcess));
+    }
+    for (const char* n : { "getVersion", "getModel", "getModels", "openController", "noSuchCommand" }) {
+        INFO(n);
+        CHECK_FALSE(AutomationNeedsDialogsClosed(n, Kind::Local));
+    }
+}
+
 TEST_CASE("Misc: symbol commands refuse timing marks", "[automation][misc]") {
     AutoFixture f;
     f.AddTimingRow("Beats");

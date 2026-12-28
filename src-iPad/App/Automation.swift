@@ -357,6 +357,8 @@ extension SequencerViewModel {
         case .editApplied:
             guard let edit = payload as? XLAutomationEdit, isSequenceLoaded else { return }
             reloadRows()
+            reloadTagPositions()
+            reloadSongStructure(ifChanged: true)
             restoreAutomationSelection()
             // A command that failed and was rolled back leaves no step: only
             // what is shown is refreshed. One whose rollback failed leaves its
@@ -364,7 +366,10 @@ extension SequencerViewModel {
             if edit.stepKept {
                 isDirty = true
                 let serialBefore = undoActivity.serial
-                registerCoreUndo(edit.label.isEmpty ? "Automation Edit" : edit.label)
+                registerCoreUndo(edit.label.isEmpty ? "Automation Edit" : edit.label) {
+                    $0.reloadTagPositions()
+                    $0.reloadSongStructure(ifChanged: true)
+                }
                 let chained = automation.undoSerial == serialBefore && automation.undoCount > 0
                 automation.undoCount = chained ? automation.undoCount + 1 : 1
                 automation.redoCount = 0
