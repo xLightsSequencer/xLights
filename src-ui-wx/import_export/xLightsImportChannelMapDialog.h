@@ -45,6 +45,7 @@
 #include <memory>
 #include <optional>
 #include "import_export/ImportMappingNode.h"
+#include "import_export/MovingHeadImport.h"
 #include "render/SequencePackage.h"
 
 class SequenceElements;
@@ -52,6 +53,7 @@ class xLightsFrame;
 class Model;
 class SubModel;
 class ModelPreview;
+class wxInfoBar;
 class wxProgressDialog;
 
 wxDECLARE_EVENT(EVT_MDDROP, wxCommandEvent);
@@ -427,6 +429,9 @@ public:
     void SetSortMasterView(bool sort) { _sortMasterView = sort; }
 
     void SetCtrl(wxDataViewCtrl* ctrl) { _ctrl = ctrl; }
+    void SetMovingHeads(std::shared_ptr<const MovingHeadImport::Conversion> conversion, xLightsShowContext* context);
+    // Whether source may be mapped to the row, or, when it is empty, anything at all.
+    bool CanMap(const wxDataViewItem& item, const std::string& source) const;
 
 private:
     bool CacheNameFilterState(const xLightsImportModelNode* node, bool ancestorMatched);
@@ -440,6 +445,9 @@ private:
     xLightsImportModelNodePtrArray   m_children;
     wxDataViewItemArray _pendingAdditions;
     wxDataViewCtrl* _ctrl = nullptr;
+    bool IsConverted(xLightsImportModelNode* node) const;
+    std::shared_ptr<const MovingHeadImport::Conversion> _movingHeads;
+    xLightsShowContext* _context = nullptr;
     bool _sortSubmodelsByName = false;
     bool _sortMasterView = false;
 };
@@ -519,6 +527,7 @@ class xLightsImportChannelMapDialog: public wxDialog
 
     void OnBeginDrag(wxDataViewEvent& event);
     void Unmap(const wxDataViewItem& item);
+    void SayConverted();
     void Map(const wxDataViewItem& item, const wxString& mapping, const wxString& mappingModelType);
     void OnKeyDown(wxKeyEvent& event);
     void SetCCROn();
@@ -584,6 +593,10 @@ private:
         void SetSequenceDuration(int durationMS) { _sequenceDurationMS = durationMS; }
         void LoadMappingFile(wxString const& filepath, bool hideWarnings = false);
         void AutoMap();
+        // Asks whether to convert the source's DMX head moves, when both layouts have moving heads.
+        void OfferMovingHeads(SequenceElements& source);
+        // Empty unless the user set up the conversion.
+        [[nodiscard]] const MovingHeadImport::Conversion& GetMovingHeads() const { return *_movingHeadConversion; }
 
         xLightsImportTreeModel *_dataModel;
 
@@ -856,6 +869,17 @@ protected:
                 }
                 return false;
             };
+
+        void OnButton_MovingHeadsClick(wxCommandEvent& event);
+        void ShowMovingHeadsBar();
+        void SetUpMovingHeads(wxWindow* parent);
+        MovingHeadImport::ScanResult _movingHeads;
+        std::vector<int> _movingHeadMapping; // empty until the user sets it up
+        MovingHeadImport::Options _movingHeadOptions;
+        std::shared_ptr<const MovingHeadImport::Conversion> _movingHeadConversion = std::make_shared<MovingHeadImport::Conversion>();
+        wxInfoBar* _movingHeadsBar {nullptr};
+        bool ChooseMovingHeadsLayout();
+        wxButton* Button_MovingHeads {nullptr};
 
         SequencePackage* _xsqPkg {nullptr};
         int _sequenceDurationMS {0};

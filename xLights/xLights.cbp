@@ -434,7 +434,9 @@
 		<Unit filename="../src-ui-wx/sequencer/EffectsPanel.h" />
 		<Unit filename="../src-ui-wx/app-shell/EmailDialog.cpp" />
 		<Unit filename="../src-ui-wx/app-shell/EmailDialog.h" />
+		<Unit filename="../src-ui-wx/import_export/MovingHeadImportDialog.cpp" />
 		<Unit filename="../src-ui-wx/import_export/ExportModelSelect.cpp" />
+		<Unit filename="../src-ui-wx/import_export/MovingHeadImportDialog.h" />
 		<Unit filename="../src-ui-wx/import_export/ExportModelSelect.h" />
 		<Unit filename="../src-ui-wx/import_export/ExportSettings.cpp" />
 		<Unit filename="../src-ui-wx/import_export/ExportSettings.h" />

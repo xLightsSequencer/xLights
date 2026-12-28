@@ -13,6 +13,7 @@
 #include <wx/stopwatch.h>
 #include "settings/XLightsConfigAdapter.h"
 #include <wx/regex.h>
+#include <wx/richmsgdlg.h>
 #include <wx/tokenzr.h>
 #include <wx/uri.h>
 #include <wx/wfstream.h>
@@ -22,6 +23,7 @@
 #include <pugixml.hpp>
 
 #include "../import_export/LMSImportChannelMapDialog.h"
+#include "../import_export/MovingHeadImportDialog.h"
 #include "import_export/LOREdit.h"
 #include "import_export/LORMusic.h"
 #include "../import_export/SuperStarImportDialog.h"
@@ -32,6 +34,7 @@
 #include "effects/BufferStyles.h"
 #include "effects/MovingHeadEffect.h"
 #include "import_export/EffectMapper.h"
+#include "import_export/MovingHeadImport.h"
 #include "import_export/SuperStarImporter.h"
 #include "sequencer/BufferPanel.h"
 #include "FileConverter.h"
@@ -552,6 +555,10 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
     if (!mapFile.empty()) {
         dlg.LoadMappingFile(mapFile, true);
     }
+    // Not when effects are remapped within the open sequence.
+    if (automation == nullptr && !autoMap && mapFile.empty() && &se != &_sequenceElements) {
+        dlg.OfferMovingHeads(se);
+    }
     if (autoMap) {
         dlg.AutoMap();
     } else if (mapFile.empty()) {
@@ -619,6 +626,15 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
         }
     }
 
+    // Before the mapped effects: those leave what is already there alone, so the
+    // converted moves keep their rows.
+    const bool eraseExisting = dlg.CheckBox_EraseExistingEffects->GetValue();
+    const MovingHeadImport::Conversion& movingHeads = dlg.GetMovingHeads();
+    const MovingHeadImport::Applied convertedMoves = MovingHeadImport::Apply(movingHeads, *this, eraseExisting, lock);
+    auto isConverted = [&](const std::string& name) {
+        return std::any_of(movingHeads.rows.begin(), movingHeads.rows.end(), [&](const auto& row) { return row.model == name; });
+    };
+
     for (size_t i = 0; i < dlg._dataModel->GetChildCount(); ++i) {
         xLightsImportModelNode* m = dlg._dataModel->GetNthChild(i);
         std::string modelName = m->_model;
@@ -629,7 +645,7 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                 break;
             }
         }
-        if (m->_mapping != "") {
+        if (m->_mapping != "" && MovingHeadImport::CanMap(movingHeads, m->_mapping, modelName, true, *this)) {
             if (model == nullptr) {
                 model = AddModel(GetModel(modelName), _sequenceElements);
             }
@@ -652,7 +668,7 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                     }
                 }
             } else {
-                MapXLightsEffects(model, m->_mapping, se, elementMap, layerMap, mapped, dlg.CheckBox_EraseExistingEffects->GetValue(), xsqPkg, lock, mapping, convertRender, mappingModelType);
+                MapXLightsEffects(model, m->_mapping, se, elementMap, layerMap, mapped, eraseExisting && !isConverted(modelName), xsqPkg, lock, mapping, convertRender, mappingModelType);
             }
         }
 
@@ -662,7 +678,7 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
             xLightsImportModelNode* s = m->GetNthChild(j);
             int effectiveStr = s->_isStackDuplicate ? prevStr : str;
 
-            if ("" != s->_mapping) {
+            if ("" != s->_mapping && !MovingHeadImport::IsCovered(movingHeads, s->_mapping, modelName, *this)) {
                 if (model == nullptr) {
                     model = AddModel(GetModel(modelName), _sequenceElements);
                 }
@@ -687,14 +703,14 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                                 }
                             }
                         } else {
-                            MapXLightsEffects(ste, s->_mapping, se, elementMap, layerMap, mapped, dlg.CheckBox_EraseExistingEffects->GetValue(), xsqPkg, lock, mapping, convertRender, mappingModelType);
+                            MapXLightsEffects(ste, s->_mapping, se, elementMap, layerMap, mapped, eraseExisting && !isConverted(modelName), xsqPkg, lock, mapping, convertRender, mappingModelType);
                         }
                     }
                 }
             }
             for (size_t n = 0; n < s->GetChildCount(); n++) {
                 xLightsImportModelNode* ns = s->GetNthChild(n);
-                if ("" != ns->_mapping) {
+                if ("" != ns->_mapping && !MovingHeadImport::IsCovered(movingHeads, ns->_mapping, modelName, *this)) {
                     if (model == nullptr) {
                         model = AddModel(GetModel(modelName), _sequenceElements);
                     }
@@ -706,7 +722,7 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
                         if (stre != nullptr) {
                             NodeLayer* nl = stre->GetNodeLayer(n, true);
                             if (nl != nullptr) {
-                                MapXLightsStrandEffects(nl, ns->_mapping, layerMap, se, mapped, dlg.CheckBox_EraseExistingEffects->GetValue(), xsqPkg, lock, mapping, mappingModelType);
+                                MapXLightsStrandEffects(nl, ns->_mapping, layerMap, se, mapped, eraseExisting && !isConverted(modelName), xsqPkg, lock, mapping, mappingModelType);
                             }
                         }
                     }
@@ -741,6 +757,25 @@ bool xLightsFrame::ImportXLights(SequenceElements& se, const std::vector<Element
         } else {
             wxMessageBox(wxString::Format("%s %s %s\n\n%s", msgP1, msgP2, msgP3, missingAssets), "Missing Assets", wxICON_WARNING | wxOK, this);
         }
+    }
+
+    if (!movingHeads.rows.empty() && MovingHeadImportDialog::WantsReport()) {
+        wxString result;
+        for (const std::string& line : MovingHeadImport::Summary(movingHeads, convertedMoves)) {
+            result += (result.empty() ? "" : "\n") + wxString::FromUTF8(line);
+        }
+        wxRichMessageDialog report(this, result, _("Convert Moving Heads"), wxOK | wxICON_INFORMATION);
+        if (!movingHeads.notes.empty()) {
+            wxString details;
+            for (const std::string& note : movingHeads.notes) {
+                details += wxString::FromUTF8(note) + "\n";
+            }
+            report.ShowDetailedText(details);
+        }
+        report.ShowModal();
+    } else if (const int leftOut = convertedMoves.skipped + convertedMoves.beyondEnd; leftOut > 0) {
+        // Later, because the caller sets the status text when the import is done.
+        CallAfter(&xLightsFrame::SetStatusText, wxString::Format(_("Moving heads: %d effects added, %d left out because there was no room for them."), convertedMoves.added, leftOut), 0);
     }
 
     if (xsqPkg.IsPkg() && xsqPkg.ModelsChanged()) {

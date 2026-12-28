@@ -70,6 +70,7 @@
     <ClCompile Include="..\src-core\effects\EffectPresetManager.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\EffectTreeDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\sequencer\EffectWheelDialog.cpp" />
+    <ClCompile Include="..\src-ui-wx\import_export\MovingHeadImportDialog.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\ExportModelSelect.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\FileConverter.cpp" />
     <ClCompile Include="..\src-ui-wx\shared\utils\FlickerFreeBitmapButton.cpp" />
@@ -2009,6 +2010,7 @@
     <ClInclude Include="..\src-core\effects\EffectPresetManager.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\EffectTreeDialog.h" />
     <ClInclude Include="..\src-ui-wx\sequencer\EffectWheelDialog.h" />
+    <ClInclude Include="..\src-ui-wx\import_export\MovingHeadImportDialog.h" />
     <ClInclude Include="..\src-ui-wx\import_export\ExportModelSelect.h" />
     <ClInclude Include="..\src-ui-wx\import_export\FileConverter.h" />
     <ClInclude Include="..\src-ui-wx\shared\utils\FlickerFreeBitmapButton.h" />

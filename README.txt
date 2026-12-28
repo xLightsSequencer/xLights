@@ -21,6 +21,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  already has one keeps it until you choose another track (#6809)
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
+    -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
+                                 effects aimed for your own heads, with their dimmer, shutter and color rows
 
 
 2026.25  December 30, 2026
