@@ -341,6 +341,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  model, are much faster in sequences with many models
     -bug (ryanbuzzanca)          Sequencer: an expanded group did not list a new submodel of a model below it until
                                  the next row change
+    -enh (ryanbuzzanca)          Sequencer: the top row keeps its name when only later layers are in view, and row names
+                                 that are too long end in "..." instead of in the middle of a letter
+    -bug (ryanbuzzanca)          Sequencer: the lines of a timing track with many marks no longer tint the whole grid when
+                                 zoomed out, and the lines of the blue timing tracks are easier to see
     -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
                                  Nodes and in Custom Model
     -bug (getjboards)            Search Effects and Select Effects listed submodel and strand effects twice when searching or
