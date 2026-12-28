@@ -865,7 +865,20 @@ void ModelGroupPanel::OnButtonDownClick(wxCommandEvent& event)
     MoveSelectedModelsTo(unselected);
 }
 
-bool ModelGroupPanel::SaveGroupChanges()
+// Rebuilding the group's models/buffers while a render worker is reading them is
+// a use-after-free. Waiting for the render handles events, so the panel can show
+// another group afterwards: what its controls hold is then not for this one.
+// Returns null if the group must not be changed.
+ModelGroup* ModelGroupPanel::StopRenderToEdit()
+{
+    const std::string group = mGroup;
+    if (!xLightsApp::GetFrame()->AbortRender() || mGroup != group) {
+        return nullptr;
+    }
+    return dynamic_cast<ModelGroup*>(mModels[group]);
+}
+
+void ModelGroupPanel::SaveGroupChanges()
 {
     // Re-entrancy guard: this ends up calling UpdatePanel() again (via
     // LayoutPanel::ModelGroupUpdated -> SelectModelInTree), which
@@ -873,7 +886,7 @@ bool ModelGroupPanel::SaveGroupChanges()
     // SaveGroupChanges(). If one of those fires its event on a programmatic
     // set (seen on MSW for some native controls), this would otherwise
     // recurse without bound.
-    if (_savingGroupChanges) return false;
+    if (_savingGroupChanges) return;
     _savingGroupChanges = true;
     // Freeze this panel AND its ancestors up through LayoutPanel's private
     // "ModelGroupWindow"/"SettingsPaneContainer" (2 levels up - not nameable
@@ -905,13 +918,11 @@ bool ModelGroupPanel::SaveGroupChanges()
         }
     } guard{ toFreeze, _savingGroupChanges };
 
-    ModelGroup *g = (ModelGroup*)mModels[mGroup];
-
-    if (g == nullptr) return false;
-
-    // Rebuilding the group's models/buffers (SetModels below) while a render
-    // worker is reading them is a use-after-free; bail if render won't drain.
-    if (!xLightsApp::GetFrame()->AbortRender()) return false;
+    ModelGroup* g = StopRenderToEdit();
+    if (g == nullptr) {
+        UpdatePanel(mGroup); // the lists already show the edit
+        return;
+    }
 
     // Build model list from UI and update via setter method
     std::vector<std::string> modelsInGroup;
@@ -970,15 +981,14 @@ bool ModelGroupPanel::SaveGroupChanges()
     
     g->RebuildBuffers();
     layoutPanel->ModelGroupUpdated(g);
-    return true;
 }
 
 // For what neither the members nor their order depend on.
 void ModelGroupPanel::SaveGroupSetting(const std::function<void(ModelGroup*)>& change)
 {
-    ModelGroup* g = dynamic_cast<ModelGroup*>(mModels[mGroup]);
-    // As in SaveGroupChanges(): not for a control being set, nor under a render reading the group.
-    if (g == nullptr || _savingGroupChanges || !xLightsApp::GetFrame()->AbortRender()) return;
+    if (_savingGroupChanges) return; // as in SaveGroupChanges(): not for a control being set
+    ModelGroup* g = StopRenderToEdit();
+    if (g == nullptr) return;
     change(g);
     g->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW |
                    OutputModelManager::WORK_RGBEFFECTS_CHANGE |
@@ -1524,13 +1534,11 @@ void ModelGroupPanel::OnPopup(wxCommandEvent& event)
     int id = event.GetId();
     if (id == ID_MNU_CLEARALL) {
         if (wxMessageBox("Remove All Models From Group?", "Clear Group", wxYES_NO, this) == wxYES) {
-            for (int i = ListBoxModelsInGroup->GetItemCount(); i >= 0; --i) {
+            for (int i = ListBoxModelsInGroup->GetItemCount() - 1; i >= 0; --i) {
                 ListBoxModelsInGroup->SetItemState(i, 0, wxLIST_STATE_SELECTED);
                 ListBoxModelsInGroup->DeleteItem(i);
             }
-            if (!SaveGroupChanges()) {
-                UpdatePanel(mGroup);
-            }
+            SaveGroupChanges();
         }
     }
     else if (id == ID_MNU_COPY) {
@@ -1565,9 +1573,7 @@ void ModelGroupPanel::CopyModelList()
             ListBoxModelsInGroup->InsertItem(index, modelName);
             index++;
         }
-        if (!SaveGroupChanges()) {
-            UpdatePanel(mGroup);
-        }
+        SaveGroupChanges();
     }
 }
 
@@ -1586,9 +1592,7 @@ void ModelGroupPanel::SortModelsByName()
     for (int i = 0; i < (int)models.size(); ++i) {
         ListBoxModelsInGroup->InsertItem(i, models[i]);
     }
-    if (!SaveGroupChanges()) {
-        UpdatePanel(mGroup);
-    }
+    SaveGroupChanges();
 }
 
 void ModelGroupPanel::SortModelsByLocation()
@@ -1625,9 +1629,7 @@ void ModelGroupPanel::SortModelsByLocation()
     for (int i = 0; i < (int)modelPos.size(); ++i) {
         ListBoxModelsInGroup->InsertItem(i, modelPos[i].first);
     }
-    if (!SaveGroupChanges()) {
-        UpdatePanel(mGroup);
-    }
+    SaveGroupChanges();
 }
 
 wxArrayString ModelGroupPanel::getGroupList()

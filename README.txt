@@ -448,6 +448,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Layout: selecting a group that the group filter hides now clears that filter, not the one for models
     -bug (dkulp)                 Windows and Linux: when the letter search in the Layout lists started again at the top, the
                                  properties stayed those of the previous model
+    -bug (dkulp)                 Model Group Properties: selecting another group while an edit waits for a render to stop no
+                                 longer gives the edited group the models of the other one
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
     -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
                                  one too low for overlapping nodes in a group

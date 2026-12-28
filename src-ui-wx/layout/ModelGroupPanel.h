@@ -208,7 +208,8 @@ private:
 	bool MayChangePreview(const Model* member);
 	void SaveGroupSetting(const std::function<void(ModelGroup*)>& change);
 	std::string WildcardToRegex(const std::string& wildcard);
-	bool SaveGroupChanges(); // false if nothing was saved
+	ModelGroup* StopRenderToEdit();
+	void SaveGroupChanges();
 	void SaveCentreOffset();
 	void AddSelectedModels(int index);
 	void RemoveSelectedModels();
