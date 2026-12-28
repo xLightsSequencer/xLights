@@ -435,11 +435,12 @@ void xLightsFrame::LogRenderStatus()
 
 void xLightsFrame::RenderGridToSeqData(bool clear, std::function<void(bool)>&& done)
 {
-    std::function<void(bool)> callback = [this, render = ++_wholeRenders, done = std::move(done)](bool aborted) {
+    std::function<void(bool)> callback = [this, render = ++_wholeRenders, layoutEdits = _seqData.LayoutEdits(), done = std::move(done)](bool aborted) {
         // A render that finished before the next one started says nothing about the frames of that one.
         if (render == _wholeRenders) {
             _wholeRenderPending = false;
             _lastFullRenderIncomplete = aborted;
+            if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
             _framesIncomplete = aborted && _lastBatchStopped;
             if (!_framesIncomplete) {
                 _fseqLoadProblem.clear();

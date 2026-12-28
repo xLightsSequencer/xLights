@@ -660,6 +660,13 @@ public:
         h = (h ^ v) * 0x9E3779B97F4A7C15ULL;
         return h ^ (h >> 32);
     }
+    // The groups have just taken their copies of this model, new or not: a RecalcChannels that finds it as it is
+    // now leaves them alone.
+    void NoteGroupsHaveCopied();
+    // Whether a group gets the same nodes in the same place from this model (or submodel; a model's submodels are
+    // compared by themselves) as from `other`. That leaves out what HashForGroups leaves out, which only matters to
+    // a group that holds copies of the nodes: wholeNodes says whether they are the same in every way.
+    [[nodiscard]] bool LooksToGroupsLike(const Model& other, bool& wholeNodes) const;
     void Setup() override;
     // Take on another model's size, position and rotation. Used when a
     // replacement model has to keep the geometry of the model it replaces.

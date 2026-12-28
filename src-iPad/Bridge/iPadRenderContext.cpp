@@ -3071,6 +3071,7 @@ bool iPadRenderContext::RenderAll() {
 
     auto models = _renderEngine->GetRenderTree().GetModels();
     std::list<Model*> empty;
+    const uint32_t layoutEdits = _seqData.LayoutEdits();
 
     const bool clear = !_sequenceFile->IsCanvasMode();
     if (clear) {
@@ -3080,7 +3081,7 @@ bool iPadRenderContext::RenderAll() {
                            models, empty,
                            0, (int)numFrames - 1,
                            nullptr, clear,
-                           [this, clear](bool aborted) {
+                           [this, clear, layoutEdits](bool aborted) {
                                _fullRenderIncomplete = aborted;
                                // Not when it only left rows out: rendering again may leave them out too.
                                _fullRenderStopped = aborted && _lastBatchStopped;
@@ -3089,6 +3090,7 @@ bool iPadRenderContext::RenderAll() {
                                } else if (clear) {
                                    _canvasFramesLost = false; // _fullRenderIncomplete tells if rows were left out
                                }
+                               if (!aborted) _seqData.RenderedLayoutEdits(layoutEdits);
                            });
 
     spdlog::info("iPadRenderContext: RenderAll started for {} frames, {} channels",

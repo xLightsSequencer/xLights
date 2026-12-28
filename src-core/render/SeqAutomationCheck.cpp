@@ -198,7 +198,7 @@ SeqAutomationResult CmdGetSequenceIssues(ISeqAutomationHost& host, const nlohman
     body["issues"] = issues;
     if (!off.empty()) body["checksOff"] = off;
     // Some checks look at the rendered channels.
-    body["rendered"] = RenderIdle(host);
+    body["rendered"] = FramesAreCurrent(host);
     return Ok(body);
 }
 

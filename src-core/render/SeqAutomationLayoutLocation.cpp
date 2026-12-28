@@ -322,7 +322,14 @@ SeqAutomationResult CmdGetLayout(ISeqAutomationHost& host, const json& args) {
     auto names = GetStringList(args, "names", err);
     const std::string group = StringOr(args, "layoutGroup", "", err);
     const bool bounds = BoolOr(args, "bounds", true, err);
+    const bool namesOnly = BoolOr(args, "namesOnly", false, err);
+    const std::string kindText = StringOr(args, "kind", "", err);
     if (!err.empty()) return BadArgs(err);
+    std::optional<LayoutKind> kind;
+    if (!kindText.empty()) {
+        kind = ParseLayoutKind(kindText);
+        if (!kind) return BadArgs("'kind' must be \"model\", \"group\" or \"object\".");
+    }
     std::set<std::string> want;
     if (names) want.insert(names->begin(), names->end());
     std::set<std::string> seen;
@@ -358,12 +365,19 @@ SeqAutomationResult CmdGetLayout(ISeqAutomationHost& host, const json& args) {
         if (!want.empty() && !want.count(m->GetName())) continue;
         groups.insert(m->GetLayoutGroup());
         if (!group.empty() && m->GetLayoutGroup() != group && m->GetLayoutGroup() != "All Previews") continue;
+        ModelGroup* g = dynamic_cast<ModelGroup*>(m);
+        if (kind && *kind != (g != nullptr ? LayoutKind::Group : LayoutKind::Model)) continue;
         seen.insert(m->GetName());
         json j = json::object();
         j["name"] = m->GetName();
+        if (namesOnly) {
+            j["kind"] = g != nullptr ? "group" : "model";
+            items.push_back(j);
+            continue;
+        }
         j["type"] = m->GetDisplayAsString();
         j["layoutGroup"] = m->GetLayoutGroup();
-        if (ModelGroup* g = dynamic_cast<ModelGroup*>(m)) {
+        if (g != nullptr) {
             j["kind"] = "group";
             json members = json::array();
             for (const auto& n : g->ModelNames()) members.push_back(n);
@@ -387,10 +401,15 @@ SeqAutomationResult CmdGetLayout(ISeqAutomationHost& host, const json& args) {
         if (o == nullptr) continue;
         if (!want.empty() && !want.count(o->GetName())) continue;
         if (!group.empty() && o->GetLayoutGroup() != group) continue;
+        if (kind && *kind != LayoutKind::Object) continue;
         seen.insert(o->GetName());
         json j = json::object();
         j["name"] = o->GetName();
         j["kind"] = "object";
+        if (namesOnly) {
+            items.push_back(j);
+            continue;
+        }
         j["type"] = o->GetDisplayAsString();
         j["layoutGroup"] = o->GetLayoutGroup();
         const ModelScreenLocation& loc = o->GetBaseObjectScreenLocation();
@@ -405,7 +424,7 @@ SeqAutomationResult CmdGetLayout(ISeqAutomationHost& host, const json& args) {
     if (!missing.empty() && group.empty()) {
         std::string list;
         for (const auto& n : missing) list += (list.empty() ? "" : ", ") + n;
-        return NotFound("No model, group or view object named: " + list + ".");
+        return NotFound("No " + std::string(kind ? LayoutKindName(*kind) : "model, group or view object") + " named: " + list + ".");
     }
     out["layoutGroups"] = json(std::vector<std::string>(groups.begin(), groups.end()));
     out["items"] = items;
@@ -713,6 +732,7 @@ SeqAutomationResult CmdSetModelLocation(ISeqAutomationHost& host, const json& ar
     }
     const json changes = args["changes"];
     return RunLayoutEdit(host, LabelOr(args, "Move layout items"), [&](pugi::xml_node root) -> SeqAutomationResult {
+        const NoAppWork quiet(host);
         json results = json::array();
         std::set<std::string> done;
         for (size_t i = 0; i < changes.size(); ++i) {
@@ -850,12 +870,14 @@ void RegisterLayoutLocationCommands(std::vector<SeqAutomationCommand>& out) {
                     "(world positions in order), scale, and center (the middle of the box the points span). \"terrain\" is "
                     "a boxed view object. Models also have bounds (the extent of their lights now, in world units; "
                     "pass bounds:false to skip). Groups only list their members. locked says the model can't be moved "
-                    "until unlocked. Optional names / layoutGroup narrow the list. \"scale\" says how big world units are in the real world, "
+                    "until unlocked. Optional names / layoutGroup / kind narrow the list; namesOnly gives just names and kinds. \"scale\" says how big world units are in the real world, "
                     "from the layout's ruler view object: world units per foot / inch / metre / centimetre and the ruler's name; with no "
                     "ruler it says so and how to add one (addViewObject type Ruler).",
                     json::parse(R"({"type":"object","properties":{
                         "names":{"description":"Only these models, groups or view objects (a name or an array of names).","anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]},
                         "layoutGroup":{"type":"string","description":"Only items in this layout group (preview)."},
+                        "kind":{"type":"string","enum":["model","group","object"],"description":"Only items of this kind."},
+                        "namesOnly":{"type":"boolean","description":"Give only the name and kind of each item: much shorter for a big layout."},
                         "bounds":{"type":"boolean","description":"Include each model's bounds (default true; false is faster for big layouts)."}}})"),
                     &CmdGetLayout, false, false, false });
     SeqAutomationCommand set{ "setModelLocation",

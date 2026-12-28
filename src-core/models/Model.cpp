@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <spdlog/fmt/fmt.h>
 #include <string_view>
+#include <typeinfo>
 #include <regex>
 #include <pugixml.hpp>
 
@@ -1535,6 +1536,50 @@ void Model::RecalcChannels()
     }
     _recalcHash = hash;
     _recalcChangeCounts = GetOwnChangeCounts();
+}
+
+void Model::NoteGroupsHaveCopied()
+{
+    _recalcHash = HashForGroups();
+    const std::vector<unsigned long> counts = GetOwnChangeCounts();
+    if (counts != _recalcChangeCounts) {
+        _rebuildInputs = 0; // changed since its nodes were last made: the next RecalcChannels makes them again
+    }
+    _recalcChangeCounts = counts;
+}
+
+bool Model::LooksToGroupsLike(const Model& other, bool& wholeNodes) const
+{
+    wholeNodes = true;
+    if (GetGroupHeadCount() > 0 || other.GetGroupHeadCount() > 0) {
+        return false; // a group gets nodes such a model makes for it from its settings, not these
+    }
+    if (DisplayAs != other.DisplayAs || IsActive() != other.IsActive() || BufferWi != other.BufferWi || BufferHt != other.BufferHt ||
+        Nodes.size() != other.Nodes.size() || GetModelScreenLocation().Hash2DPlacement() != other.GetModelScreenLocation().Hash2DPlacement()) {
+        return false;
+    }
+    for (size_t i = 0; i < Nodes.size(); ++i) {
+        const NodeBaseClass* a = Nodes[i].get();
+        const NodeBaseClass* b = other.Nodes[i].get();
+        if (a == nullptr || b == nullptr) {
+            if (a != b) return false;
+            continue;
+        }
+        if (typeid(*a) != typeid(*b) || a->ActChan != b->ActChan || a->StringNum != b->StringNum || a->GetChanCount() != b->GetChanCount() ||
+            !std::equal(a->GetChannelOffsets(), a->GetChannelOffsets() + 3, b->GetChannelOffsets()) || a->GetName() != b->GetName() ||
+            (a->model == this) != (b->model == &other) || a->Coords.size() != b->Coords.size()) {
+            return false;
+        }
+        for (uint32_t c = 0; c < a->Coords.size(); ++c) {
+            const auto& ca = a->Coords[c];
+            const auto& cb = b->Coords[c];
+            if (ca.bufX != cb.bufX || ca.bufY != cb.bufY || ca.screenX != cb.screenX || ca.screenY != cb.screenY || ca.screenZ != cb.screenZ) {
+                return false;
+            }
+        }
+        wholeNodes &= typeid(*a) == typeid(NodeBaseClass);
+    }
+    return true;
 }
 
 void Model::CopyGeometryFrom(const Model& other)

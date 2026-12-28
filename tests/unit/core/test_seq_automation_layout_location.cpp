@@ -426,3 +426,23 @@ TEST_CASE("A scale or size too small to be written is refused", "[automation][la
     CHECK(f.Loc("Floor")["scale"] == before["scale"]);
     CHECK(f.SetLoc("Floor", { { "scale", { { "x", 0.01 } } } }).code == 200);
 }
+
+TEST_CASE("getLayout can give one kind, or just the names", "[automation][layout][location]") {
+    AutoFixture f;
+    auto r = f.Run("getLayout", { { "namesOnly", true }, { "kind", "model" } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    bool grid = false;
+    for (const auto& i : r.body["items"]) {
+        CHECK(i.size() == 2);
+        CHECK(i["kind"] == "model");
+        grid |= i["name"] == "Grid";
+    }
+    CHECK(grid);
+    r = f.Run("getLayout", { { "kind", "group" } });
+    REQUIRE(r.code == 200);
+    REQUIRE(r.body["items"].size() >= 1);
+    CHECK(r.body["items"][0].contains("members"));
+    CHECK(f.Run("getLayout", { { "kind", "group" }, { "names", "Grid" } }).code == 404);
+    CHECK(f.Run("getLayout", { { "kind", "tree" } }).code == 400);
+}

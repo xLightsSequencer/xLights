@@ -420,6 +420,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
+    -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
+    -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
+    -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
+    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
+    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
+    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
+    -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
 
 2026.24  December 24, 2026
 

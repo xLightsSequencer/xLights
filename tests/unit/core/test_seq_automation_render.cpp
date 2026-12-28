@@ -717,3 +717,116 @@ TEST_CASE("Render: reply text survives names that aren't UTF-8", "[automation]")
     REQUIRE_NOTHROW(text = AutomationJsonText(j));
     CHECK(text.find("caf") != std::string::npos);
 }
+
+TEST_CASE("Render: a view object changes nothing about what is rendered", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    REQUIRE(f.Run("getRenderStatus").body["msg"] == "Everything is rendered.");
+    REQUIRE(f.Run("addViewObject", { { "type", "Gridlines" }, { "name", "Ground" } }).code == 200);
+    REQUIRE(f.Run("setLayoutAttributes", { { "changes", json::array({ { { "name", "Ground" }, { "attributes", { { "GridLineSpacing", 30 } } } } }) } }).code == 200);
+    auto status = f.Run("getRenderStatus");
+    INFO(status.body.dump());
+    CHECK(status.body["idle"] == true);
+    CHECK(status.body["msg"] == "Everything is rendered.");
+}
+
+TEST_CASE("Render: status doesn't say all is rendered after a layout edit", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    // How the lights look in the previews only, not a model.
+    REQUIRE(f.Run("setLayoutSettings", { { "backgroundBrightness", 60 } }).code == 200);
+    CHECK_FALSE(f.Run("getRenderStatus").body.contains("layoutChanged"));
+
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    auto status = f.Run("getRenderStatus");
+    INFO(status.body.dump());
+    CHECK(status.body["idle"] == true);
+    CHECK(status.body["layoutChanged"] == true);
+    CHECK(status.body["msg"] != "Everything is rendered.");
+
+    f.host.lastRenderIncomplete = true;
+    status = f.Run("getRenderStatus");
+    CHECK(status.body["incomplete"] == true);
+    CHECK(status.body["layoutChanged"] == true);
+}
+
+TEST_CASE("Render: pictures and pixels don't say rendered after a layout edit", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    auto rendered = [&](const char* cmd, const json& args) {
+        auto r = f.Run(cmd, args);
+        INFO(cmd << " " << r.body.dump().substr(0, 500));
+        REQUIRE(r.code == 200);
+        return r.body["rendered"].get<bool>();
+    };
+    const json frame = { { "time", 0 }, { "preview", "All Models" }, { "width", 64 }, { "renderer", "cpu" } };
+    const json clip = { { "start", 0 }, { "end", 1000 }, { "frames", 2 }, { "preview", "All Models" }, { "width", 64 }, { "renderer", "cpu" } };
+    const json pixels = { { "model", "Line" }, { "time", 0 } };
+    CHECK(rendered("exportFrame", frame));
+    CHECK(rendered("exportClip", clip));
+    CHECK(rendered("getModelPixels", pixels));
+
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    CHECK_FALSE(rendered("exportFrame", frame));
+    CHECK_FALSE(rendered("exportClip", clip));
+    CHECK_FALSE(rendered("getModelPixels", pixels));
+}
+
+TEST_CASE("Render: undoing a layout edit makes the frames older than the layout", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    SequenceData& sd = f.ctx.GetSeqData();
+    REQUIRE(f.Run("setGroup", { { "name", "All" }, { "removeMembers", json::array({ "Line" }) } }).code == 200);
+    CHECK(sd.LayoutIsNewer());
+    sd.SetLayoutIsNewer(false); // rendered with the edit
+    REQUIRE(f.host.UndoLayout());
+    CHECK(sd.LayoutIsNewer());
+}
+
+TEST_CASE("Render: only layout edits that can change the frames make them older", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    SequenceData& sd = f.ctx.GetSeqData();
+    auto set = [&](const json& attributes) {
+        auto r = f.Run("setLayoutAttributes", { { "changes", json::array({ { { "name", "Grid" }, { "attributes", attributes } } }) } });
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+    };
+    set({ { "Description", "by the door" }, { "TagColour", "#ff0000" }, { "PixelSize", 4 } });
+    CHECK_FALSE(sd.LayoutIsNewer());
+    set({ { "Description", "by the tree" }, { "StartSide", "T" } });
+    CHECK(sd.LayoutIsNewer());
+
+    // Faces and states count once an effect can show them.
+    const json face = { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } };
+    const json state = { { "model", "Grid" }, { "name", "S" }, { "type", "NodeRange" }, { "states", json::array({ { { "name", "on" }, { "nodes", "1" } } }) } };
+    sd.SetLayoutIsNewer(false);
+    REQUIRE(f.Run("setFace", face).code == 200);
+    REQUIRE(f.Run("setState", state).code == 200);
+    f.Seed("Line", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=F");
+    REQUIRE(f.Run("deleteFace", { { "model", "Grid" }, { "name", "F" } }).code == 200);
+    CHECK_FALSE(sd.LayoutIsNewer());
+    // Another name than the effect asks for: it shows the model's first then.
+    f.Seed("Grid", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=Other");
+    REQUIRE(f.Run("setFace", face).code == 200);
+    CHECK(sd.LayoutIsNewer());
+}
+
+TEST_CASE("Render: a face used through a group counts", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    f.AddModelRow("All");
+    f.Seed("All", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=F");
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    CHECK(f.ctx.GetSeqData().LayoutIsNewer());
+}
+
+TEST_CASE("Render: a face shown by a Duplicate counts", "[automation][render][layout]") {
+    RenderFixture f;
+    f.InitData();
+    // Line's Faces effect drawn on Grid, with Grid's faces.
+    f.Seed("Line", 0, "Faces", 0, 1000, "E_CHOICE_Faces_FaceDefinition=F");
+    f.Seed("Grid", 0, "Duplicate", 0, 1000, "E_CHOICE_Duplicate_Model=Line,E_SPINCTRL_Duplicate_Layer=1");
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "F" }, { "type", "NodeRange" }, { "nodes", { { "FaceOutline", "1-3" } } } }).code == 200);
+    CHECK(f.ctx.GetSeqData().LayoutIsNewer());
+}
