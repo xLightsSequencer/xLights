@@ -678,3 +678,70 @@ TEST_CASE("Capitals cover the alphabets the dictionary editors do", "[phoneme]")
     CHECK(Break(d, "straße").size() == 1);
     CHECK(d.ContainsPhoneme("STRASSE"));
 }
+
+static std::string WordsOf(const std::string& text)
+{
+    std::string out;
+    for (const auto& w : ReadUserDictionary(text)) {
+        out += w.word + ":";
+        for (const auto& phoneme : w.phonemes) {
+            out += " " + phoneme;
+        }
+        out += "|";
+    }
+    return out;
+}
+
+TEST_CASE("The user dictionary is read as the lyric breakdown reads it", "[phoneme][userdict]") {
+    const std::string text = "## note\n# note\n;; note\n  # note\n\n \t\nWOWZA  W AW1 Z AH0\nSLEIGH\tS L\tEY1 \r\n  ELF  EH1 L F\nEMPTY\n";
+    CHECK(WordsOf(text) == "WOWZA: W AW1 Z AH0|SLEIGH: S L EY1|ELF: EH1 L F|EMPTY:|");
+    CHECK(WordsOf("") == "");
+    CHECK(WordsOf("\xEF\xBB\xBF## note\nELF EH1") == "ELF: EH1|");
+    CHECK(WordsOf("\xEF\xBB\xBF" "ELF EH1") == "ELF: EH1|");
+
+    TempDir dir;
+    WriteStandardFiles(dir);
+    dir.Write("extended_dictionary", "#HASH-MARK HH AE1\n");
+    dir.Write("user_dictionary", text);
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(d.GetPhoneme("SLEIGH") == std::vector<std::string>{ "SLEIGH", "S", "L", "EY1" });
+    CHECK_FALSE(d.ContainsPhoneme("#"));
+    CHECK_FALSE(d.ContainsPhoneme("##"));
+    // A word of the extended dictionary, not a comment.
+    CHECK(d.ContainsPhoneme("#HASH-MARK"));
+}
+
+TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][userdict]") {
+    const std::string text = "## my words\n\n# family\nZOE  Z OW1 IY0\nANN\tAE1 N\n;; places\nOSLO AA1 Z L OW0\n";
+    auto words = ReadUserDictionary(text);
+    REQUIRE(words.size() == 3);
+
+    SECTION("nothing changed") {
+        CHECK(UpdateUserDictionary(text, words) == text);
+    }
+    SECTION("one word changed") {
+        words[1].phonemes = { "AE2", "N" };
+        CHECK(UpdateUserDictionary(text, words) == "## my words\n\n# family\nZOE  Z OW1 IY0\nANN  AE2 N\n;; places\nOSLO AA1 Z L OW0\n");
+    }
+    SECTION("one removed, one added, listed in another order") {
+        const std::vector<UserDictionaryWord> now = { words[2], { "BOB", { "B", "AA1", "B" } }, words[0] };
+        CHECK(UpdateUserDictionary(text, now) == "## my words\n\n# family\nZOE  Z OW1 IY0\n;; places\nOSLO AA1 Z L OW0\nBOB  B AA1 B\n");
+    }
+    SECTION("all removed") {
+        CHECK(UpdateUserDictionary(text, {}) == "## my words\n\n# family\n;; places\n");
+    }
+    SECTION("a word in the capitals the editors use") {
+        CHECK(UpdateUserDictionary("zoe Z OW1\nann ae1\n", { { "ZOE", { "Z", "OW1" } }, { "ANN", { "AE1" } } }) == "zoe Z OW1\nANN  AE1\n");
+    }
+    SECTION("a word that is there twice") {
+        const std::string twice = "ANN AE1\n# again\nANN AE2 N\n";
+        CHECK(UpdateUserDictionary(twice, ReadUserDictionary(twice)) == twice);
+        CHECK(UpdateUserDictionary(twice, { { "ANN", { "AE2", "N" } } }) == "ANN  AE2 N\n# again\n");
+    }
+    SECTION("line ends") {
+        CHECK(UpdateUserDictionary("# a\r\nANN AE1\r\n", { { "ANN", { "N" } }, { "BOB", { "B" } } }) == "# a\r\nANN  N\r\nBOB  B\r\n");
+        CHECK(UpdateUserDictionary("# a", { { "BOB", { "B" } } }) == "# a\nBOB  B\n");
+        CHECK(UpdateUserDictionary("", { { "BOB", { "B" } }, { "ANN", {} } }) == "BOB  B\nANN\n");
+    }
+}
