@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
+#include "render/GPURenderUtils.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/PixelBuffer.h"
 #include "render/RenderBuffer.h"
@@ -65,8 +67,8 @@ struct Scene {
     int startMs;
     int endMs;
     bool allowAlpha = false;
-    // Called before each frame is drawn or advanced; may resize the buffer.
-    std::function<void(RenderBuffer&, int)> beforeFrame = [](RenderBuffer&, int) {};
+    // Called before each frame is drawn or advanced; may Resize the layer.
+    std::function<void(PixelBufferClass&, int)> beforeFrame = [](PixelBufferClass&, int) {};
 
     Scene(const std::string& modelXml, const std::string& name, const std::string& effectSettings, const std::string& palette,
           int startMs_ = 0, int endMs_ = 2000) :
@@ -99,10 +101,19 @@ struct Scene {
         return pb;
     }
 
-    void Begin(RenderBuffer& rb, int frame, bool reset) {
+    // As a sub-buffer value curve does it. The GPU has to hear of the new size: the
+    // pixels may be in its memory, which InitBuffer alone leaves at the old one.
+    static void Resize(PixelBufferClass& layer, int height, int width) {
+        RenderBuffer& rb = layer.BufferForLayer(0, -1);
+        rb.InitBuffer(height, width, "None");
+        GPURenderUtils::setupRenderBuffer(&layer, &rb, 0);
+    }
+
+    void Begin(PixelBufferClass& layer, int frame, bool reset) {
+        RenderBuffer& rb = layer.BufferForLayer(0, -1);
         rb.SetState(frame, reset);
         rb.Clear();
-        beforeFrame(rb, frame);
+        beforeFrame(layer, frame);
     }
 
     void Draw(RenderBuffer& rb, const EffectFrameState* snapshot) {
@@ -120,7 +131,7 @@ Pictures DrawDirect(Scene& s, int frames) {
     RenderBuffer& rb = layer->BufferForLayer(0, -1);
     Pictures out;
     for (int i = 0; i < frames; ++i) {
-        s.Begin(rb, s.FirstFrame() + i, i == 0);
+        s.Begin(*layer, s.FirstFrame() + i, i == 0);
         s.Draw(rb, nullptr);
         out.push_back(Scene::Pixels(rb));
     }
@@ -133,7 +144,7 @@ Pictures DrawSerial(Scene& s, int frames) {
     RenderBuffer& rb = layer->BufferForLayer(0, -1);
     Pictures out;
     for (int i = 0; i < frames; ++i) {
-        s.Begin(rb, s.FirstFrame() + i, i == 0);
+        s.Begin(*layer, s.FirstFrame() + i, i == 0);
         auto snap = s.fx->AdvanceState(s.effect, s.settings, rb);
         REQUIRE(snap != nullptr);
         s.Draw(rb, snap.get());
@@ -150,7 +161,7 @@ Pictures DrawWithWindow(Scene& s, int frames, int winA, int winE) {
     Pictures out(frames);
     std::vector<std::unique_ptr<EffectFrameState>> snaps(frames);
     for (int i = 0; i < frames; ++i) {
-        s.Begin(rb, s.FirstFrame() + i, i == 0);
+        s.Begin(*layer, s.FirstFrame() + i, i == 0);
         snaps[i] = s.fx->AdvanceState(s.effect, s.settings, rb);
         REQUIRE(snaps[i] != nullptr);
         if (i < winA || i > winE) {
@@ -161,7 +172,7 @@ Pictures DrawWithWindow(Scene& s, int frames, int winA, int winE) {
     for (int i = winE; i >= winA; --i) {
         auto clone = s.NewLayer();
         RenderBuffer& crb = clone->BufferForLayer(0, -1);
-        s.Begin(crb, s.FirstFrame() + i, true);
+        s.Begin(*clone, s.FirstFrame() + i, true);
         s.Draw(crb, snaps[i].get());
         out[i] = Scene::Pixels(crb);
     }
@@ -178,7 +189,7 @@ void CheckSnapshotIsReadOnly(Scene& s, const Pictures& expected) {
     int same = 0;
     for (size_t i = 0; i < expected.size(); ++i) {
         const int frame = s.FirstFrame() + (int)i;
-        s.Begin(rb, frame, i == 0);
+        s.Begin(*layer, frame, i == 0);
         const Picture before = Scene::Pixels(rb);
         auto snap = s.fx->AdvanceState(s.effect, s.settings, rb);
         undrawn += Same({ before }, { Scene::Pixels(rb) });
@@ -186,12 +197,59 @@ void CheckSnapshotIsReadOnly(Scene& s, const Pictures& expected) {
         same += Same({ expected[i] }, { Scene::Pixels(rb) });
         if (first == nullptr) first = std::move(snap);
         // The first frame's snapshot again, between two frames.
-        s.Begin(rb, s.FirstFrame(), false);
+        s.Begin(*layer, s.FirstFrame(), false);
         s.Draw(rb, first.get());
         same += Same({ expected[0] }, { Scene::Pixels(rb) });
     }
     CHECK(undrawn == (int)expected.size());
     CHECK(same == 2 * (int)expected.size());
+}
+
+// Keeps every GPU stage on the CPU while it exists, and sees whether a row was
+// drawn on more than its own buffer: only a frame-parallel window makes clones.
+class CloneWatchGPU : public GPURenderUtils {
+public:
+    static GPURenderUtils* Current() { return INSTANCE; }
+    static void Restore(GPURenderUtils* gpu) { INSTANCE = gpu; }
+    bool SawClone() {
+        std::unique_lock<std::mutex> l(lock);
+        return clone;
+    }
+
+protected:
+    bool enabled() override { return true; }
+    void enable(bool) override {}
+    void doCleanUp(PixelBufferClass*) override {}
+    void doCleanUp(RenderBuffer*) override {}
+    void doSetupRenderBuffer(PixelBufferClass* pb, RenderBuffer*, int) override {
+        std::unique_lock<std::mutex> l(lock);
+        if (row == nullptr) row = pb;
+        clone |= pb != row;
+    }
+    void doCommitRenderBuffer(RenderBuffer*) override {}
+    void doWaitForRenderCompletion(RenderBuffer*) override {}
+    bool doBlur(RenderBuffer*, int) override { return false; }
+    bool doRotoZoom(RenderBuffer*, RotoZoomSettings&) override { return false; }
+    bool doTransitions(PixelBufferClass*, int, RenderBuffer*) override { return false; }
+    bool doBlendLayers(PixelBufferClass*, int, const std::vector<bool>&, int, bool) override { return false; }
+    void setPrioritizeGraphics(bool) override {}
+
+private:
+    std::mutex lock;
+    const PixelBufferClass* row = nullptr;
+    bool clone = false;
+};
+
+// Whether the engine drew the show's row in frame-parallel windows.
+bool RendersInWindows(const ShowSpec& spec) {
+    // Puts the real backend back once the fake's destructor has cleared it.
+    struct RestoreGPU {
+        GPURenderUtils* saved = CloneWatchGPU::Current();
+        ~RestoreGPU() { CloneWatchGPU::Restore(saved); }
+    } restore;
+    CloneWatchGPU gpu;
+    REQUIRE(Render(spec).rendered);
+    return gpu.SawClone();
 }
 
 // The same row rendered by the engine in frame-parallel windows and serially: a
@@ -201,8 +259,10 @@ void CheckEngineSerialAndParallel(const std::string& models, const std::string& 
     spec.models = models;
     spec.durationMs = 3000;
     spec.effects = { Eff("M", 0, effect, 0, 2000, palette, settings) };
+    CHECK(RendersInWindows(spec));
     const Rendered windows = Render(spec);
     spec.effects.push_back(Eff("M", 0, "Kaleidoscope", 2500, 3000, palette, "T_CHECKBOX_Canvas=1"));
+    CHECK_FALSE(RendersInWindows(spec));
     const Rendered serial = Render(spec);
     REQUIRE(windows.rendered);
     REQUIRE(serial.rendered);
@@ -309,7 +369,7 @@ Pictures CandleReference(Scene& s, const CandleParams& p, int frames) {
 
     Pictures out;
     for (int i = 0; i < frames; ++i) {
-        s.Begin(rb, s.FirstFrame() + i, i == 0);
+        s.Begin(*layer, s.FirstFrame() + i, i == 0);
         if (i == 0) {
             for (Flame& f : flames) {
                 f.red = rb.rand01() * 255;
@@ -371,8 +431,9 @@ void CheckCandleSharedFlames(int size) {
         const xlSize flames = s.NewLayer()->BufferForLayer(0, -1).GetMaxBuffer(s.settings);
         REQUIRE(flames.width >= size);
         REQUIRE(flames.height >= size);
-        s.beforeFrame = [flames](RenderBuffer& rb, int frame) {
-            if (frame >= 4) rb.InitBuffer(flames.height + 2, flames.width + 10, "None");
+        s.beforeFrame = [flames](PixelBufferClass& layer, int frame) {
+            if (frame >= 4) Scene::Resize(layer, flames.height + 2, flames.width + 10);
+            RenderBuffer& rb = layer.BufferForLayer(0, -1);
             std::fill_n(rb.GetPixels(), rb.GetPixelCount(), xlColor(1, 2, 3, 4));
         };
         CheckCandlePaths(s, p, 12);
@@ -421,10 +482,10 @@ TEST_CASE("Twinkle draws the same frames when the buffer changes size in mid-eff
     for (const std::string& settings : TwinkleSettings()) {
         INFO(settings);
         Scene s(Matrix("M", 1, 12, 12), "Twinkle", settings, kThreeColors);
-        s.beforeFrame = [](RenderBuffer& rb, int frame) {
+        s.beforeFrame = [](PixelBufferClass& layer, int frame) {
             const int size = frame < 4 ? 12 : frame < 9 ? 16 : frame < 15 ? 30 : 9;
-            rb.InitBuffer(size, size, "None");
-            rb.Clear();
+            Scene::Resize(layer, size, size);
+            layer.BufferForLayer(0, -1).Clear();
         };
         const int frames = 20;
         const Pictures direct = DrawDirect(s, frames);
@@ -549,6 +610,8 @@ TEST_CASE("Candle shares flames between rows in order when the buffer outgrows t
 }
 
 TEST_CASE("Candle shares flames between rows in order in a large buffer too", "[effects][advanceonce]") {
+    // 92 rows of 100 pixels: enough for a graphics card, which must not run them at once.
+    CheckCandleSharedFlames(30);
     // 212 rows of 220 pixels: from 20000 pixels on, rows that do not share flames run in parallel.
     CheckCandleSharedFlames(70);
 }
