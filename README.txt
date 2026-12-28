@@ -466,6 +466,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
+    -bug (ryanbuzzanca)          iPad - Effect menu: creating a symbol from an effect, and linking or unlinking one, was missing
 
 2026.24  December 24, 2026
 
