@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "media/VideoReader.h"
 #include "media/VideoTranscoder.h"
 #include "media/VideoWriter.h"
 #include "../support/TempDir.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -18,6 +20,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/pixdesc.h>
 }
 
 // The video writer asks for exactly the frames it was told to write, and the
@@ -443,3 +446,122 @@ TEST_CASE("Video transcoder: stops where the decoder runs out", "[media][video]"
     REQUIRE(err.empty());
     CHECK(TrackSamples(output)["vide"] == (uint32_t)frames);
 }
+
+#ifdef __APPLE__
+namespace {
+
+struct DecodedFrame {
+    bool ok = false;
+    int range = AVCOL_RANGE_UNSPECIFIED;
+    int transfer = AVCOL_TRC_UNSPECIFIED;
+    int matrix = AVCOL_SPC_UNSPECIFIED;
+    std::vector<int> luma; // at the middle of each bar, scaled to 8 bits
+};
+
+// First frame of `file` as the decoder gives it: no range or colour conversion.
+DecodedFrame DecodeFirst(const std::string& file, int bars) {
+    DecodedFrame out;
+    AVFormatContext* ic = nullptr;
+    if (avformat_open_input(&ic, file.c_str(), nullptr, nullptr) < 0) {
+        return out;
+    }
+    avformat_find_stream_info(ic, nullptr);
+    const AVCodec* codec = nullptr;
+    const int stream = av_find_best_stream(ic, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
+    AVCodecContext* dec = stream >= 0 && codec != nullptr ? avcodec_alloc_context3(codec) : nullptr;
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* frame = av_frame_alloc();
+    if (dec != nullptr && avcodec_parameters_to_context(dec, ic->streams[stream]->codecpar) >= 0 && avcodec_open2(dec, codec, nullptr) >= 0) {
+        bool got = false;
+        while (!got && av_read_frame(ic, pkt) >= 0) {
+            if (pkt->stream_index == stream) {
+                avcodec_send_packet(dec, pkt);
+                got = avcodec_receive_frame(dec, frame) >= 0;
+            }
+            av_packet_unref(pkt);
+        }
+        if (!got) {
+            avcodec_send_packet(dec, nullptr);
+            got = avcodec_receive_frame(dec, frame) >= 0;
+        }
+        if (got) {
+            out.ok = true;
+            out.range = frame->color_range;
+            out.transfer = frame->color_trc;
+            out.matrix = frame->colorspace;
+            const int depth = av_pix_fmt_desc_get((AVPixelFormat)frame->format)->comp[0].depth;
+            const uint8_t* row = frame->data[0] + (frame->height / 2) * frame->linesize[0];
+            for (int i = 0; i < bars; ++i) {
+                const int x = (2 * i + 1) * frame->width / (2 * bars);
+                out.luma.push_back(depth > 8 ? reinterpret_cast<const uint16_t*>(row)[x] >> (depth - 8) : row[x]);
+            }
+        }
+    }
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    avcodec_free_context(&dec);
+    avformat_close_input(&ic);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Video writer: AVFoundation keeps the midtones and the range asked for", "[media][video]") {
+    using Range = VideoWriterParams::ColorRange;
+    const std::string codec = GENERATE("H.264", "H.265", "ProRes");
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    CAPTURE(codec, (int)range);
+    const bool proRes = codec == "ProRes";
+    const bool limited = proRes || range == Range::Limited; // ProRes is always limited
+    const std::vector<int> greys = { 0, 64, 128, 192, 255 };
+
+    VideoWriterParams params;
+    params.width = 320;
+    params.height = 64;
+    params.fps = 20;
+    params.cpuFrames = true;
+    params.videoCodec = codec;
+    params.colorRange = range;
+
+    // The writer only picks AVFoundation while hardware video is on.
+    struct HardwareVideo {
+        bool was = VideoReader::IsHardwareAcceleratedVideo();
+        HardwareVideo() { VideoReader::SetHardwareAcceleratedVideo(true); }
+        ~HardwareVideo() { VideoReader::SetHardwareAcceleratedVideo(was); }
+    } hardwareVideo;
+
+    TempDir dir;
+    const std::string file = dir.File(proRes ? "clip.mov" : "clip.mp4");
+    {
+        VideoWriter writer(file, params, true);
+        writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned) {
+            for (int i = 0; i < vf.width * vf.height; ++i) {
+                const int bar = (i % vf.width) * (int)greys.size() / vf.width;
+                std::fill_n(vf.rgbBuffer + i * 3, 3, (uint8_t)greys[bar]);
+            }
+            return true;
+        });
+        writer.initialize();
+        REQUIRE(writer.usingAVFoundation());
+        REQUIRE(writer.exportFrames(5));
+        writer.completeExport();
+    }
+
+    const DecodedFrame f = DecodeFirst(file, (int)greys.size());
+    REQUIRE(f.ok);
+    CHECK(f.matrix == AVCOL_SPC_BT709);
+    if (!proRes) {
+        CHECK(f.range == (limited ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG));
+        if (__builtin_available(macOS 15.0, *)) {
+            CHECK(f.transfer == AVCOL_TRC_IEC61966_2_1);
+        } else {
+            CHECK(f.transfer == AVCOL_TRC_BT709);
+        }
+    }
+    for (size_t i = 0; i < greys.size(); ++i) {
+        const int expected = limited ? 16 + (greys[i] * 219 + 127) / 255 : greys[i];
+        CAPTURE(greys[i], expected, f.luma[i]);
+        CHECK(std::abs(f.luma[i] - expected) <= 2);
+    }
+}
+#endif
