@@ -46,12 +46,12 @@ void DDPOutput::OpenDatagram() {
 
     _datagram = new sockets::UDPSocket();
     if (_datagram == nullptr) {
-        spdlog::error("Error creating DDP datagram object for {}.", _ip);
+        spdlog::error("Error creating DDP datagram object for {}.", UrlForLog(_ip));
         _ok = false;
     }
 
     if (!_datagram->Bind(GetForceLocalIPToUse(), 0, false)) {
-        spdlog::error("Error initialising DDP datagram for {}: {}", _ip, _datagram->LastError());
+        spdlog::error("Error initialising DDP datagram for {}: {}", UrlForLog(_ip), _datagram->LastError());
         delete _datagram;
         _datagram = nullptr;
         _ok = false;
@@ -399,7 +399,7 @@ bool DDPOutput::Open() {
     if (_fulldata != nullptr) free(_fulldata);
     _fulldata = (uint8_t*)malloc(_channels);
     if (_fulldata == nullptr) {
-        spdlog::error("Problem allocating {} memory for DDP output '{}'.", _channels, GetIP());
+        spdlog::error("Problem allocating {} memory for DDP output '{}'.", _channels, UrlForLog(GetIP()));
         _ok = false;
         return false;
     }
@@ -554,7 +554,7 @@ void DDPOutput::SetChannels(int32_t channels) {
         free(_fulldata);
         _fulldata = (uint8_t*)calloc(std::max(_channels, (int32_t)1), 1);
         if (_fulldata == nullptr) {
-            spdlog::error("Problem allocating {} memory for DDP output '{}'.", _channels, GetIP());
+            spdlog::error("Problem allocating {} memory for DDP output '{}'.", _channels, UrlForLog(GetIP()));
             _ok = false;
         }
         _changed = true;

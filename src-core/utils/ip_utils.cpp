@@ -196,7 +196,7 @@ namespace ip_utils
         bool resolved = ResolveHostnameToIP(ip, r);
         auto resolveMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - resolveStart).count();
         if (resolveMs > 250) {
-            spdlog::info("ResolveIP: '{}' took {} ms ({})", ip, resolveMs, resolved ? "resolved to " + r : "failed");
+            spdlog::info("ResolveIP: '{}' took {} ms ({})", UrlForLog(ip), resolveMs, resolved ? "resolved to " + r : "failed");
         }
         if (!resolved) {
             r = ip;

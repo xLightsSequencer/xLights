@@ -67,7 +67,7 @@ std::string Experience::PostJSONToURL(std::string const& url, nlohmann::json con
 bool Experience::UploadSequence(std::string const& seq, std::string const& file, std::function<bool(int, std::string)> progress) {
     std::string const baseIP = _fppProxy.empty() ? _ip : _fppProxy;
     std::string const url = "http://" + baseIP + _baseUrl + "/upload";
-    spdlog::debug("Uploading to URL: {}", url);
+    spdlog::debug("Uploading to URL: {}", UrlForLog(url));
 
     std::filesystem::path fn(file);
     return CurlManager::HTTPUploadFile(url, seq, fn.filename().string(), progress);
@@ -166,14 +166,14 @@ Experience::Experience(std::string const& ip, std::string const& proxy) :
 
     // Get Controller Info
     if (!GetJSONData(GetStateURL(), data)) {
-        spdlog::error("Error connecting to Genius controller on {}.", _ip);
+        spdlog::error("Error connecting to Genius controller on {}.", UrlForLog(_ip));
         return;
     }
 
     nlohmann::json config;
 
     if (!GetJSONData(GetConfigURL(), config)) {
-        spdlog::error("Error connecting to Genius controller on {}.", _ip);
+        spdlog::error("Error connecting to Genius controller on {}.", UrlForLog(_ip));
         return;
     }
 
@@ -196,7 +196,7 @@ Experience::Experience(std::string const& ip, std::string const& proxy) :
         spdlog::debug("Connected to Genius controller model {} v{}.", controller_model, GetVersionStr());
     } else {
         _connected = false;
-        spdlog::error("Error connecting to Genius controller on {}.", _ip);
+        spdlog::error("Error connecting to Genius controller on {}.", UrlForLog(_ip));
         DisplayError(fmt::format("Error connecting to Genius controller on {}.", _ip));
     }
 
@@ -211,7 +211,7 @@ Experience::Experience(std::string const& ip, std::string const& proxy) :
 
 int32_t Experience::SetInputUniverses(nlohmann::json& data, Controller* controller) {
     
-    spdlog::debug("Experience Inputs Upload: Uploading to {}", _ip);
+    spdlog::debug("Experience Inputs Upload: Uploading to {}", UrlForLog(_ip));
     int32_t startChannel{ -1 };
     auto eth = dynamic_cast<ControllerEthernet*>(controller);
     if (eth == nullptr) {
@@ -288,7 +288,7 @@ bool Experience::SetOutputs(ModelManager* allmodels, OutputManager* outputManage
     }
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
-    spdlog::debug("Experience Outputs Upload: Uploading to {}", _ip);
+    spdlog::debug("Experience Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     ui->UpdateProgress(progressTk, 0, "Scanning models");
     spdlog::info("Scanning models.");
@@ -322,7 +322,7 @@ bool Experience::SetOutputs(ModelManager* allmodels, OutputManager* outputManage
 
     // get controller data from API
     if (!GetJSONData(GetConfigURL(), stringData)) {
-        spdlog::error("Error connecting to Genius controller on {}.", _ip);
+        spdlog::error("Error connecting to Genius controller on {}.", UrlForLog(_ip));
         return false;
     }
 

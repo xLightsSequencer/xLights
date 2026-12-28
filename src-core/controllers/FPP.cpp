@@ -339,7 +339,7 @@ void FPP::MarkUnreachable(const std::string& fullUrl, const std::string& error) 
     }
     unreachable = true;
     unreachableError = error.empty() ? std::string("no response") : error;
-    spdlog::error("FPPConnect {} is not responding ({}: {}); skipping everything else for it", ipAddress, fullUrl, unreachableError);
+    spdlog::error("FPPConnect {} is not responding ({}: {}); skipping everything else for it", UrlForLog(ipAddress), UrlForLog(fullUrl), unreachableError);
     messages.push_back("ERROR - Not responding: " + unreachableError + " (" + fullUrl + "). Nothing more was sent to it; check that it is powered on and on the network, then upload again.");
 }
 
@@ -361,7 +361,7 @@ bool FPP::ProbeWebPort() {
     // it with an fppd on this machine), and stop at the first answer from target.
     sockets::UDPSocket sock;
     if (!sock.Open(true) || !sock.Bind("", FPP_CTRL_PORT, true)) {
-        spdlog::info("FPPConnect {}: cannot listen for its ping ({})", ipAddress, sock.LastError());
+        spdlog::info("FPPConnect {}: cannot listen for its ping ({})", UrlForLog(ipAddress), sock.LastError());
         return false;
     }
     sock.JoinMulticast("239.70.80.80");
@@ -420,7 +420,7 @@ int FPP::SendRequest(const std::string& method, const std::string& url, const st
         }
         if (rc == 0 && ProbeWebPort()) {
             fullUrl = MakeFullURL(url, ipAddForGet);
-            spdlog::info("FPPConnect {} serves its web UI on port {}; sending {} again", ipAddress, WebPort(), method);
+            spdlog::info("FPPConnect {} serves its web UI on port {}; sending {} again", UrlForLog(ipAddress), WebPort(), method);
             continue;
         }
         if (!retry || !IsRetryableResponse(rc) || attempt >= retryDelaysMs.size()
@@ -428,7 +428,7 @@ int FPP::SendRequest(const std::string& method, const std::string& url, const st
             break;
         }
         int const delay = retryDelaysMs[attempt++];
-        spdlog::warn("FPPConnect {} {} - {}; trying again in {}ms", method, fullUrl,
+        spdlog::warn("FPPConnect {} {} - {}; trying again in {}ms", method, UrlForLog(fullUrl),
                      rc == 0 ? "no response (" + resp + ")" : "Response Code: " + std::to_string(rc), delay);
         PumpFor(delay);
     }
@@ -472,9 +472,9 @@ bool FPP::GetURLAsString(const std::string& url, std::string& val, bool recordEr
         if (recordError && response_code != 0) {
             messages.push_back("ERROR - Error on GET \"" + fullUrl + "\"    Response Code: " + std::to_string(response_code));
         }
-        spdlog::info("FPPConnect GET {}  - Return: RC: {}  - {}", fullUrl.c_str(), response_code, val.c_str());
+        spdlog::info("FPPConnect GET {}  - Return: RC: {}  - {}", UrlForLog(fullUrl), response_code, val.c_str());
     } else {
-        spdlog::info("FPPConnect GET {}  - Return: RC: {}", fullUrl.c_str(), response_code);
+        spdlog::info("FPPConnect GET {}  - Return: RC: {}", UrlForLog(fullUrl), response_code);
     }
     return response_code == 200;
 }
@@ -566,7 +566,7 @@ bool FPP::AuthenticateAndUpdateVersions() {
         bool loaded = load();
         // FPP's web UI may be off 80 because something else answers there
         if (!loaded && !unreachable && ProbeWebPort()) {
-            spdlog::info("FPPConnect {} serves its web UI on port {}", ipAddress, WebPort());
+            spdlog::info("FPPConnect {} serves its web UI on port {}", UrlForLog(ipAddress), WebPort());
             loaded = load();
             if (loaded) {
                 messages.resize(messageCount);
@@ -967,7 +967,7 @@ void FPP::SendClockToESPixelStick(std::function<void(ClockResult)>&& done, size_
             return;
         }
         if (rc != 200) {
-            spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); the uploaded file will have no date", ipAddress, fullUrl, rc);
+            spdlog::warn("FPPConnect {} did not take the time ({} - Response Code: {}); the uploaded file will have no date", UrlForLog(ipAddress), UrlForLog(fullUrl), rc);
         }
         done(ClockResult::Upload);
     }, true, delay);
@@ -1075,7 +1075,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
         fullUrl = "/api/file/uploads/" + URLEncode(filename);
     }
     if (!std::ifstream(fullFileName, std::ios::binary)) {
-        spdlog::warn("Could not read {} to upload it to {}.", fullFileName, ipAddress);
+        spdlog::warn("Could not read {} to upload it to {}.", fullFileName, UrlForLog(ipAddress));
         messages.push_back("ERROR Uploading file: " + utfFilename + "     Could not read the file.");
         removeFile();
         faileduploads.push_back(filename);
@@ -1141,7 +1141,7 @@ bool FPP::uploadFile(const std::string &utfFilename, const std::string &file, bo
                     spdlog::debug("Renaming done.");
                 }
             }
-            spdlog::debug(utfFilename + " upload complete to " + this->hostName + " (" + this->ipAddress + "). Bytes sent:" + std::to_string(data->totalWritten) + ".");
+            spdlog::debug(utfFilename + " upload complete to " + UrlForLog(this->hostName) + " (" + UrlForLog(this->ipAddress) + "). Bytes sent:" + std::to_string(data->totalWritten) + ".");
         } else if (!forceStore && !rawFileForRetry.empty()) {
             // The deflated zip may have been produced by a minizip build whose output this
             // device's minimal on-device unzip can't parse; retry once with an uncompressed
@@ -1308,14 +1308,14 @@ void prepareCurlForMulti(V7ProgressStruct *ps, int delayMs = 0) {
     curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, (long)remaining);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, cpd->req->data());
     
-    logger->info("FPPConnect Adding CURL - URL: {}    Method: PATCH    Start: {}   Length: {}   Total: {}", ps->fullUrl, ps->offset, remaining, ps->length);
+    logger->info("FPPConnect Adding CURL - URL: {}    Method: PATCH    Start: {}   Length: {}   Total: {}", UrlForLog(ps->fullUrl), ps->offset, remaining, ps->length);
     
     CurlManager::INSTANCE.addCURL(ps->fullUrl, curl, [headers, remaining, ps] (CURL *c) {
 
         curl_slist_free_all(headers);
         long response_code = 0;
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &response_code);
-        spdlog::info("    FPPConnect CURL Callback - URL: {}    Response: {}", ps->fullUrl, response_code);
+        spdlog::info("    FPPConnect CURL Callback - URL: {}    Response: {}", UrlForLog(ps->fullUrl), response_code);
         bool cancelled = false;
         int retryDelay = 0;
         auto const& delays = ps->instance->retryDelaysMs;
@@ -1328,7 +1328,7 @@ void prepareCurlForMulti(V7ProgressStruct *ps, int delayMs = 0) {
             ps->in.seekg(ps->offset);
             CurlManager::CurlPrivateData* cpd = nullptr;
             curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
-            spdlog::warn("FPPConnect upload of {} to {}: no response at offset {} ({}); trying again in {}ms", ps->filename, ps->instance->ipAddress,
+            spdlog::warn("FPPConnect upload of {} to {}: no response at offset {} ({}); trying again in {}ms", ps->filename, UrlForLog(ps->instance->ipAddress),
                          ps->offset, cpd ? cpd->errorResp : "", retryDelay);
         } else if (response_code == 0) {
             if (!userCancelled) {
@@ -1355,7 +1355,7 @@ void prepareCurlForMulti(V7ProgressStruct *ps, int delayMs = 0) {
         uint64_t pct = ps->length > 0 ? (ps->offset * 1000) / ps->length : 1000;
         cancelled |= ps->instance->updateProgress(pct, false);
         if (cancelled || ps->offset >= ps->length) {
-            spdlog::debug(ps->filename + " upload complete to " + ps->instance->hostName + " (" + ps->instance->ipAddress + "). Bytes sent:" + std::to_string(ps->length) + ".");
+            spdlog::debug(ps->filename + " upload complete to " + UrlForLog(ps->instance->hostName) + " (" + UrlForLog(ps->instance->ipAddress) + "). Bytes sent:" + std::to_string(ps->length) + ".");
             --ps->instance->pendingV7Uploads;
             delete ps;
         } else {
@@ -1524,7 +1524,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
         }
         if (!doMediaUpload) {
             lastUploadMediaState = MediaUploadState::UpToDate;
-            spdlog::info("FPPConnect media {} already on {} ({}) with the same size ({} bytes), not uploading.", mediaBaseName, hostName, ipAddress, mfnSize);
+            spdlog::info("FPPConnect media {} already on {} ({}) with the same size ({} bytes), not uploading.", mediaBaseName, UrlForLog(hostName), UrlForLog(ipAddress), mfnSize);
         } else {
             if (!FileExists(mfn.string())) {
                 lastUploadMediaState = MediaUploadState::NotFound;
@@ -1542,7 +1542,7 @@ bool FPP::CheckUploadMedia(const std::string &media, std::string &mediaBaseName)
                     }
                 }
                 spdlog::info("FPPConnect uploading media {} ({} bytes) to {} ({}) {} folder. Media check RC: {}  Source: {}",
-                             mediaBaseName, lastUploadMediaSize, hostName, ipAddress, dir, rc, mediaFile);
+                             mediaBaseName, lastUploadMediaSize, UrlForLog(hostName), UrlForLog(ipAddress), dir, rc, mediaFile);
                 uploadOrCopyFile(mediaBaseName, mediaFile, dir);
             }
         }
@@ -1620,7 +1620,7 @@ void FPP::PrefetchSequenceMeta(const std::string &seq) {
     CurlManager::INSTANCE.addGet(fullUrl, [this, fullUrl](int rc, const std::string &resp) {
         _prefetchedMetaRC = rc;
         _prefetchedMeta = resp;
-        spdlog::info("FPPConnect GET {}  - Return: RC: {}", fullUrl, rc);
+        spdlog::info("FPPConnect GET {}  - Return: RC: {}", UrlForLog(fullUrl), rc);
     }, true);
 }
 
@@ -1920,7 +1920,7 @@ bool FPP::FinalizeUploadSequence() {
         }
         outputFile = nullptr;
         if (!uploadProblem.empty()) {
-            spdlog::error("FPP::FinalizeUploadSequence - {} was not uploaded to {}. {}", baseSeqName, ipAddress, uploadProblem);
+            spdlog::error("FPP::FinalizeUploadSequence - {} was not uploaded to {}. {}", baseSeqName, UrlForLog(ipAddress), uploadProblem);
             messages.push_back("ERROR Uploading file: " + baseSeqName + "    " + uploadProblem);
             faileduploads.push_back(baseSeqName);
             removeTempFile();
@@ -2849,7 +2849,7 @@ bool FPP::SerialPortUsable(const UDControllerPort* port, const Controller* contr
     }
     auto const* first = port->GetFirstModel();
     std::string const msg = "Serial port " + std::to_string(port->GetPort()) + " on " + ipAddress + " was not uploaded. Model " + first->GetName() + " is at DMX channel " + std::to_string(first->GetDMXChannelOffset()) + " but its start channel is only " + std::to_string(first->GetStartChannel()) + ", so the port would start at channel " + std::to_string(port->GetStartChannel()) + ", before the controller's first channel " + std::to_string(controller->GetStartChannel()) + ". Change the model's start channel or its DMX channel.";
-    spdlog::warn(msg);
+    spdlog::warn(TextForLog(msg));
     if (_ui) {
         _ui->ShowMessage(msg, "Serial Port");
     }
@@ -3199,7 +3199,7 @@ nlohmann::json FPP::CreateUniverseFile(const std::list<Controller*>& selected, b
 
 bool FPP::SetRestartFlag(bool forceOn9, const std::string& why) {
     if (forceOn9 || !IsVersionAtLeast(9, 0)) {
-        spdlog::info("FPPConnect {}: fppd restart needed{}{}", ipAddress, why.empty() ? "" : ": ", why);
+        spdlog::info("FPPConnect {}: fppd restart needed{}{}", UrlForLog(ipAddress), why.empty() ? "" : ": ", why);
         restartNeeded = true;
         return PutToURL("/api/settings/restartFlag", "2", "text/plain");
     }
@@ -3230,7 +3230,7 @@ bool FPP::Restart( bool ifNeeded) {
         }
         return true;
     }
-    spdlog::info("FPPConnect {}: fppd restarting", ipAddress);
+    spdlog::info("FPPConnect {}: fppd restarting", UrlForLog(ipAddress));
     PutToURL("/api/settings/restartFlag", "0", "text/plain");
     restartNeeded = false;
     restartPending = true;
@@ -3261,7 +3261,7 @@ void FPP::WaitForRestartedFPPD() {
         int const rc = SendRequest("GET", "/api/fppd/status", nullptr, "", resp, false);
         if (rc == 200) {
             if (sawDown || sinceRestart() >= SHUTDOWN_GRACE_MS) {
-                spdlog::info("FPPConnect {}: fppd back after {}ms", ipAddress, sinceRestart());
+                spdlog::info("FPPConnect {}: fppd back after {}ms", UrlForLog(ipAddress), sinceRestart());
                 return;
             }
         } else if (IsRetryableResponse(rc)) {
@@ -3275,7 +3275,7 @@ void FPP::WaitForRestartedFPPD() {
         }
         PumpFor(250);
     }
-    spdlog::warn("FPPConnect {}: fppd not back {}ms after the restart", ipAddress, sinceRestart());
+    spdlog::warn("FPPConnect {}: fppd not back {}ms after the restart", UrlForLog(ipAddress), sinceRestart());
     messages.push_back("WARNING - fppd had not finished restarting after " + std::to_string(restartWaitMs / 1000) + " seconds.");
 }
 
@@ -3733,7 +3733,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
             id = x + 1;
         }
         if (!matrixIdToIndex.emplace(id, x).second) {
-            spdlog::warn("FPP Panel Outputs Upload: {} has more than one panel matrix claiming id {}; using the first.", ipAddress, id);
+            spdlog::warn("FPP Panel Outputs Upload: {} has more than one panel matrix claiming id {}; using the first.", UrlForLog(ipAddress), id);
         }
     }
 
@@ -3750,7 +3750,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
                 std::string msg = "Models are assigned to LED Panel Matrix port " + std::to_string(port) +
                                   " but " + ipAddress + " has no panel matrix " + std::to_string(port) +
                                   " configured. Add it on the controller's LED Panels page first.";
-                spdlog::error("FPP Panel Outputs Upload: {}", msg);
+                spdlog::error("FPP Panel Outputs Upload: {}", TextForLog(msg));
                 if (_ui) {
                     _ui->ShowMessage(msg, "LED Panel Matrix");
                 }
@@ -3769,7 +3769,7 @@ bool FPP::UploadPanelOutputs(ModelManager* allmodels,
                 std::string msg = "LED Panel Matrix port " + std::to_string(port) + " is set to '" + protocol +
                                   "' but panel matrix " + std::to_string(port) + " on " + ipAddress +
                                   " is a '" + subType + "' matrix. Nothing was uploaded to it.";
-                spdlog::error("FPP Panel Outputs Upload: {}", msg);
+                spdlog::error("FPP Panel Outputs Upload: {}", TextForLog(msg));
                 if (_ui) {
                     _ui->ShowMessage(msg, "LED Panel Matrix");
                 }
@@ -3956,7 +3956,7 @@ bool FPP::UploadSerialOutputs(ModelManager* allmodels,
 
     std::map<int, int> rngs;
     FillRanges(rngs);
-    spdlog::debug("FPP Serial Outputs Upload: Uploading to {}", ipAddress);
+    spdlog::debug("FPP Serial Outputs Upload: Uploading to {}", UrlForLog(ipAddress));
 
     UDController cud(controller, outputManager, allmodels, false);
     if (cud.GetMaxSerialPort() == 0) {
@@ -4225,7 +4225,7 @@ bool FPP::CheckPixelProtocols(const ControllerCaps* rules,
         return true;
     }
 
-    spdlog::warn("FPP Pixel Outputs Upload: {} pixel protocol problems:\n{}", ipAddress, issues);
+    spdlog::warn("FPP Pixel Outputs Upload: {} pixel protocol problems:\n{}", UrlForLog(ipAddress), issues);
     // Note: If _ui is null (headless mode), this check is skipped and we continue with the configuration
     return _ui == nullptr ||
            _ui->PromptYesNo("The pixel protocols configured for " + ipAddress + " will not all work:\n\n" + issues + "\nUpload anyway?", "Confirm");
@@ -4247,7 +4247,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
 
     std::map<int, int> rngs;
     FillRanges(rngs);
-    spdlog::debug("FPP Pixel Outputs Upload: Uploading to {}", ipAddress);
+    spdlog::debug("FPP Pixel Outputs Upload: Uploading to {}", UrlForLog(ipAddress));
 
     UDController cud(controller, outputManager, allmodels, false);
 
@@ -4668,7 +4668,7 @@ bool FPP::UploadPixelOutputs(ModelManager* allmodels,
                         // the numbering changed since the other port was set up, and this
                         // port's tty is now the adapter that one was written for
                         std::string const msg = "The serial adapters on " + ipAddress + " have been renumbered: " + portType + " is now the adapter " + owner->second + " was set up on (" + device + "), so the models on " + portType + " were not uploaded. Move them to another adapter port.";
-                        spdlog::warn(msg);
+                        spdlog::warn(TextForLog(msg));
                         if (_ui) {
                             _ui->ShowMessage(msg, "Serial Adapter");
                         }
@@ -5139,7 +5139,7 @@ static void ProcessFPPProxies(Discovery &discovery, const std::string &ip, const
                 std::string i = ip;
                 inst->extraData["httpConnected"] = true;
 
-                spdlog::info("Found proxied instance ip: {}     proxyip: {}", proxy.c_str(), ip.c_str());
+                spdlog::info("Found proxied instance ip: {}     proxyip: {}", UrlForLog(proxy), UrlForLog(ip));
                 discovery.AddCurl(ip, "/proxy/" + ip_utils::WebHost(proxy) + "/api/system/info", [&discovery, p, i](int rc, const std::string &buffer, const std::string &err) {
                     if (rc == 200) {
                         ProcessFPPSysinfo(discovery, p, i, buffer);
@@ -5216,7 +5216,7 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     }
     if (val.is_discarded()) {
         
-        spdlog::info("Could not parse sysinfo for {}({})", ip.c_str(), proxy.c_str());
+        spdlog::info("Could not parse sysinfo for {}({})", UrlForLog(ip), UrlForLog(proxy));
         DiscoveredData* inst = discovery.FindByIp(ip, "", true);
         inst->extraData["httpConnected"] = false;
         if (proxy != "") {
@@ -5234,7 +5234,7 @@ static void ProcessFPPSysinfo(Discovery &discovery, const std::string &ip, const
     // nullptr, falling through to the IP-based lookup/create below, so there's no
     // need to discard an otherwise-valid sysinfo response just for lacking one.
     if (uuid.empty()) {
-        spdlog::debug("No UUID in sysinfo for {}({}); falling back to IP-based identity.", ip.c_str(), proxy.c_str());
+        spdlog::debug("No UUID in sysinfo for {}({}); falling back to IP-based identity.", UrlForLog(ip), UrlForLog(proxy));
     }
 
     DiscoveredData *inst = discovery.FindByUUID(uuid, ip);
@@ -5707,7 +5707,7 @@ static bool supportedForFPPConnect(DiscoveredData* res, OutputManager* outputMan
             // genuine FPP instance and able to connect via http
             return true;
         } else {
-            spdlog::info("FPP Discovery - Skipping {} no http connection", res->ip);
+            spdlog::info("FPP Discovery - Skipping {} no http connection", UrlForLog(res->ip));
             return false;
         }
     }
@@ -5785,7 +5785,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
     spdlog::info("----------- FPP Discovery Results ------------");
     for (auto res : discovery.GetResults()) {
         bool http = (res->extraData.contains("httpConnected") && res->extraData["httpConnected"].get<bool>() == true);
-        spdlog::info("   Instance: {} (uuid: {})(hn: {})(proxy: {})(ver: {})(http: {})(t: {:X})", res->ip.c_str(), res->uuid.c_str(), res->hostname.c_str(), res->proxy.c_str(), res->version.c_str(), http ? "true" : "false", res->typeId);
+        spdlog::info("   Instance: {} (uuid: {})(hn: {})(proxy: {})(ver: {})(http: {})(t: {:X})", UrlForLog(res->ip), res->uuid.c_str(), UrlForLog(res->hostname), UrlForLog(res->proxy), res->version.c_str(), http ? "true" : "false", res->typeId);
     }
     spdlog::info("----------------------------------------------");
     // Results sharing a UUID are one device and only the first one seen is kept
@@ -5802,7 +5802,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
         }
         for (auto other : results) {
             if (other != res && other->typeId != 0 && other->uuid == res->uuid) {
-                spdlog::info("FPP Discovery - {} has no type, using {:X} from {} (same uuid {})", res->ip.c_str(), other->typeId, other->ip.c_str(), res->uuid.c_str());
+                spdlog::info("FPP Discovery - {} has no type, using {:X} from {} (same uuid {})", UrlForLog(res->ip), other->typeId, UrlForLog(other->ip), res->uuid.c_str());
                 res->typeId = other->typeId;
                 break;
             }
@@ -5813,7 +5813,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
     });
     for (auto res : results) {
         if (::supportedForFPPConnect(res, outputManager)) {
-            spdlog::info("FPP Discovery - Found Supported FPP Instance: {} (u: {})(h: {})(p: {})(r: {})", res->ip.c_str(), res->uuid.c_str(), res->hostname.c_str(), res->proxy.c_str(), res->ranges.c_str());
+            spdlog::info("FPP Discovery - Found Supported FPP Instance: {} (u: {})(h: {})(p: {})(r: {})", UrlForLog(res->ip), res->uuid.c_str(), UrlForLog(res->hostname), UrlForLog(res->proxy), res->ranges.c_str());
             FPP *fpp = nullptr;
             bool skipit = false;
 
@@ -5823,7 +5823,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                 }
                 if (!res->uuid.empty() && f->uuid == res->uuid) {
                     if (configuredIPs.count(res->ip) > 0) {
-                        spdlog::info("FPP Discovery - Found Configured IP - {} for the same UUID - {}. Going to use this instead.", res->ip.c_str(), res->uuid.c_str());
+                        spdlog::info("FPP Discovery - Found Configured IP - {} for the same UUID - {}. Going to use this instead.", UrlForLog(res->ip), res->uuid.c_str());
                         fpp = f;
                     } else {
                         skipit = true;
@@ -5912,7 +5912,7 @@ void FPP::MapToFPPInstances(Discovery& discovery, std::list<FPP*>& instances, Ou
                 }
             }
         } else {
-            spdlog::info("FPP Discovery - {} is not a supported FPP Instance", res->ip.c_str());
+            spdlog::info("FPP Discovery - {} is not a supported FPP Instance", UrlForLog(res->ip));
         }
     }
     for (auto f : instances) {
@@ -5954,10 +5954,10 @@ std::vector<std::tuple<std::string, std::string>> FPP::GetProxies() {
         if (GetURLAsJSON("/api/proxies", val)) {
             for (int x = 0; x < (int)val.size(); x++) {
                 if (val[x].is_string()) {
-                    spdlog::debug("FPP {} proxies {}.", (const char*)ipAddress.c_str(), (const char*)val[x].get<std::string>().c_str());
+                    spdlog::debug("FPP {} proxies {}.", UrlForLog(ipAddress), (const char*)val[x].get<std::string>().c_str());
                     res.push_back({ (val[x].get<std::string>()), std::string() });
                 } else if (val[x].is_object() && val[x].contains("host") && val[x]["host"].is_string()) { // FPP 8 change
-                    spdlog::debug("FPP {} proxies {}.", (const char*)ipAddress.c_str(), (const char*)val[x]["host"].get<std::string>().c_str());
+                    spdlog::debug("FPP {} proxies {}.", UrlForLog(ipAddress), (const char*)val[x]["host"].get<std::string>().c_str());
                     res.push_back({ (val[x]["host"].get<std::string>()), GetJSONStringValue(val[x], "description") });
                 }
             }

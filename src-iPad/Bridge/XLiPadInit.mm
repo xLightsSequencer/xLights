@@ -394,7 +394,7 @@ static void LogMachineConfig() {
                     : std::string("unknown error");
                 auto curl_logger = spdlog::get("curl");
                 if (curl_logger) {
-                    curl_logger->error("URLSession fetch '{}' failed: {}", url, desc);
+                    curl_logger->error("URLSession fetch '{}' failed: {}", UrlForLog(url), desc);
                 }
                 return false;
             }
@@ -402,7 +402,7 @@ static void LogMachineConfig() {
                 auto curl_logger = spdlog::get("curl");
                 if (curl_logger) {
                     curl_logger->error("URLSession fetch '{}' returned HTTP {}",
-                                       url, (long)statusCode);
+                                       UrlForLog(url), (long)statusCode);
                 }
                 return false;
             }

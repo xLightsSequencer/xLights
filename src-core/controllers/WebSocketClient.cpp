@@ -9,6 +9,7 @@
  **************************************************************/
 
 #include "WebSocketClient.h"
+#include "utils/string_utils.h"
 #include <chrono>
 #include <cstdlib>
 #include <spdlog/fmt/fmt.h>
@@ -23,7 +24,7 @@ WebSocketClient::WebSocketClient()
 
 bool WebSocketClient::Connect(std::string ip, std::string url)
 {
-    spdlog::debug("Connecting to websocket {} {}.", ip, url);
+    spdlog::debug("Connecting to websocket {} {}.", UrlForLog(ip), url);
 
     if (!_socket.Connect(ip, 80, "", false)) {
         spdlog::error("    Failed to connect.");

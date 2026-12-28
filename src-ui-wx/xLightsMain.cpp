@@ -5380,7 +5380,7 @@ std::string xLightsFrame::PackageDebugFiles(bool showDialog)
             break;
         }
 
-        spdlog::debug("      '{}' ({}) ='{}'", (const char*)key.c_str(), (const char*)type.c_str(), (const char*)value.c_str());
+        spdlog::debug("      '{}' ({}) ='{}'", (const char*)key.c_str(), (const char*)type.c_str(), TextForLog(value));
 
         ce = config->GetNextEntry(key, index);
     }

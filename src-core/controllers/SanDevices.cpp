@@ -89,7 +89,7 @@ bool SanDevices::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMana
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
-    spdlog::debug("SanDevices Outputs Upload: Uploading to {}", _ip);
+    spdlog::debug("SanDevices Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     // Get universes based on IP
     std::list<Output*> outputs = controller->GetOutputs();
@@ -197,7 +197,7 @@ bool SanDevices::SetOutputsV5(ModelManager* allmodels, OutputManager* outputMana
 
     //bool success = true;
 
-    spdlog::debug("SanDevices Outputs Upload: Uploading to {}", _ip);
+    spdlog::debug("SanDevices Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     // Get universes based on IP
     std::list<Output*> outputs = controller->GetOutputs();
@@ -424,10 +424,10 @@ bool SanDevices::ParseV5OutputWebpage(const std::string& page) {
 
 std::string SanDevices::SDGetURL(const std::string& url, bool logresult) {
     std::string res = GetURL(url);
-    spdlog::debug("Making request to SanDevices {} '{}'", _ip, url);
+    spdlog::debug("Making request to SanDevices {} '{}'", UrlForLog(_ip), url);
 
     if (res.empty()) {
-        spdlog::error("Unable to connect to SanDevices {} '{}'.", _ip, url);
+        spdlog::error("Unable to connect to SanDevices {} '{}'.", UrlForLog(_ip), url);
         DisplayError(fmt::format("Unable to connect to SanDevices {}.", _ip));
     } else if (logresult) {
         spdlog::debug("Response from SanDevices '{}'.", res);
@@ -1111,7 +1111,7 @@ SanDevices::SanDevices(const std::string& ip, const std::string& proxy) : BaseCo
         }
         else {
             _connected = false;
-            spdlog::error("Error connecting to SanDevices controller on {}.", _ip);
+            spdlog::error("Error connecting to SanDevices controller on {}.", UrlForLog(_ip));
             break;
         }
     }

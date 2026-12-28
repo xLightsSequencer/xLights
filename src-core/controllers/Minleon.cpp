@@ -635,7 +635,7 @@ Minleon::Minleon(const std::string& ip, const std::string& proxy, const std::str
         return 0;
     };
 
-    spdlog::debug("Connecting to Minleon on {}.", (const char*)_ip.c_str());
+    spdlog::debug("Connecting to Minleon on {}.", UrlForLog(_ip));
 
     spdlog::debug("Getting minleon status.");
 
@@ -829,7 +829,7 @@ bool Minleon::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
     
-    spdlog::debug("Minleon Outputs Upload: Uploading to {}", (const char*)_ip.c_str());
+    spdlog::debug("Minleon Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     ui->UpdateProgress(progressTk,0, "Scanning models");
     spdlog::info("Scanning models.");

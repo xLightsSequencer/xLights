@@ -88,7 +88,8 @@ public:
         // are expected to happen frequently (e.g. periodic controller pings),
         // so they don't drown out other curl activity in the log. Failures
         // are still logged regardless of this flag. The query of the URL is
-        // never logged, so set this when it holds a password.
+        // not logged, so set this when it holds a password. Requests made any
+        // other way than doRequest and HTTPSGet always have theirs logged.
         bool quiet = false;
         // Set to curl's description of the failure when the transfer failed
         // (connection refused, timeout, dropped connection ...), even if a

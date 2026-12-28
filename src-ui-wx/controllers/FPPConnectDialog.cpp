@@ -2146,7 +2146,7 @@ void FPPConnectDialog::doUpload(FPPUploadProgressDialog *prgs, std::vector<bool>
     const bool stayOpen = KeepWinOpen->Get3StateValue() == wxCHK_CHECKED && !_closeRequestedDuringUpload;
     if (messages != "") {
         xlframe->SetStatusText("FPP Connect Upload had errors or warnings", 0);
-        spdlog::warn("FPP Connect Upload had errors or warnings:\n" + messages);
+        spdlog::warn("FPP Connect Upload had errors or warnings:\n" + TextForLog(messages));
         if (stayOpen) {
             prgs->finishStep(ToUTF8(_("Controller messages")),
                              ToUTF8(wxString::Format(wxPLURAL("%d controller reported problems", "%d controllers reported problems", (int)messageResults.size()), (int)messageResults.size())),

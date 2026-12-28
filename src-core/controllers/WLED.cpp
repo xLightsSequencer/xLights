@@ -105,11 +105,11 @@ static void ProcessWLEDInfo(Discovery& discovery, const std::string& ip, const s
     const std::string ver = getStr("ver");
     if (Lower(brand) != "wled" || name.empty() || arch.empty() || ver.empty()) {
         spdlog::debug("WLED discovery: ignoring {} (brand='{}' name='{}' arch='{}' ver='{}')",
-                      ip, brand, name, arch, ver);
+                      UrlForLog(ip), brand, name, arch, ver);
         return;
     }
     spdlog::debug("WLED discovery: identified WLED at {} (name='{}' arch='{}' ver='{}')",
-                  ip, name, arch, ver);
+                  UrlForLog(ip), name, arch, ver);
 
     DiscoveredData* cd = discovery.FindByIp(ip);
     ControllerEthernet* ce = cd ? cd->controller : nullptr;
@@ -170,7 +170,7 @@ WLED::WLED(const std::string& ip, const std::string &proxy) : BaseController(ip,
         nlohmann::json jsonVal = nlohmann::json::parse(json, nullptr, false);
 
         if (jsonVal.is_discarded()) {
-            spdlog::error("Non-JSON response from WLED controller on {}.", _ip);
+            spdlog::error("Non-JSON response from WLED controller on {}.", UrlForLog(_ip));
             _connected = false;
         } else if (jsonVal.is_object() && jsonVal.contains("ver") && jsonVal["ver"].is_string() && jsonVal.contains("vid") && jsonVal["vid"].is_number_integer() &&
                    jsonVal.contains("arch") && jsonVal["arch"].is_string() && jsonVal.contains("name")) {
@@ -188,7 +188,7 @@ WLED::WLED(const std::string& ip, const std::string &proxy) : BaseController(ip,
         }
     } else {
         _connected = false;
-        spdlog::error("Error connecting to WLED controller on {}.", _ip);
+        spdlog::error("Error connecting to WLED controller on {}.", UrlForLog(_ip));
     }
 }
 
@@ -500,7 +500,7 @@ bool WLED::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Con
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
-    spdlog::debug("WLED Outputs Upload: Uploading to {}", _ip);
+    spdlog::debug("WLED Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     //2105110 added json config
     //2105200 added per string null pixel to GUI but older builds have it in the JSON

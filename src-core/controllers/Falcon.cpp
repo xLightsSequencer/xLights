@@ -1303,7 +1303,7 @@ bool Falcon::V4_PopulateStrings(std::vector<FALCON_V4_STRING>& uploadStrings, co
 
 bool Falcon::V4_SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui, bool doProgress) {
     
-    spdlog::debug("Falcon Outputs Upload: Uploading to {}", (const char*)_ip.c_str());
+    spdlog::debug("Falcon Outputs Upload: Uploading to {}", UrlForLog(_ip));
 
     bool success = true;
 
@@ -2257,7 +2257,7 @@ Falcon::Falcon(const std::string& ip, const std::string& proxy) :
     _minorFirmwareVersion = 0;
     _usingAbsolute = false;
 
-    spdlog::debug("Connecting to Falcon on {}.", (const char*)_ip.c_str());
+    spdlog::debug("Connecting to Falcon on {}.", UrlForLog(_ip));
 
     _connected = true;
     int p = 0;
@@ -2343,7 +2343,7 @@ Falcon::Falcon(const std::string& ip, const std::string& proxy) :
 
     if (_versionnum == 0 || _modelnum == 0) {
         _connected = false;
-        spdlog::error("Error connecting to falcon controller on {}. Unable to determine model/version.", (const char*)_ip.c_str());
+        spdlog::error("Error connecting to falcon controller on {}. Unable to determine model/version.", UrlForLog(_ip));
     }
 }
 #pragma endregion
@@ -2515,7 +2515,7 @@ bool Falcon::UploadSequence(const std::string& seq, const std::string& file, con
     try {
         std::string const baseIP = _fppProxy.empty() ? _ip : _fppProxy;
         std::string url = "http://" + baseIP + _baseUrl + "/upload.cgi";
-        spdlog::debug("Uploading to URL: {}", (const char*)url.c_str());
+        spdlog::debug("Uploading to URL: {}", UrlForLog(url));
 
         if (media != "") {
             std::filesystem::path fn(media);
@@ -2751,7 +2751,7 @@ bool Falcon::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, C
     int const defaultBrightness = controller->GetDefaultBrightnessUnderFullControl();
     float const defaultGamma = controller->GetDefaultGammaUnderFullControl();
 
-    spdlog::debug("Falcon Outputs Upload: Uploading to {} Brightness={} Gamma={:.1f}", (const char*)_ip.c_str(), defaultBrightness, defaultGamma);
+    spdlog::debug("Falcon Outputs Upload: Uploading to {} Brightness={} Gamma={:.1f}", UrlForLog(_ip), defaultBrightness, defaultGamma);
 
     if (doProgress) {
         ui->UpdateProgress(progressTk, 0, "Scanning models");

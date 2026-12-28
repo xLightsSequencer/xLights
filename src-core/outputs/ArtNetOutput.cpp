@@ -41,13 +41,13 @@ void ArtNetOutput::OpenDatagram() {
 
     _datagram = new sockets::UDPSocket();
     if (_datagram == nullptr) {
-        spdlog::error("Error creating Artnet datagram object for {} {}:{}:{}.", _ip, GetArtNetNet(), GetArtNetSubnet(), GetArtNetUniverse());
+        spdlog::error("Error creating Artnet datagram object for {} {}:{}:{}.", UrlForLog(_ip), GetArtNetNet(), GetArtNetSubnet(), GetArtNetUniverse());
         _ok = false;
     }
 
     const uint16_t localPort = _forceSourcePort ? ARTNET_PORT : 0;
     if (!_datagram->Bind(GetForceLocalIPToUse(), localPort, _forceSourcePort)) {
-        spdlog::error("Error initialising Artnet datagram for {} {}:{}:{}. {}", _ip, GetArtNetNet(), GetArtNetSubnet(), GetArtNetUniverse(), _datagram->LastError());
+        spdlog::error("Error initialising Artnet datagram for {} {}:{}:{}. {}", UrlForLog(_ip), GetArtNetNet(), GetArtNetSubnet(), GetArtNetUniverse(), _datagram->LastError());
         delete _datagram;
         _datagram = nullptr;
         _ok = false;
