@@ -192,6 +192,38 @@ std::string PhonemeDictionary::Key(const std::string& word)
     return UpperLyricWord(PlainApostrophes(word));
 }
 
+std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text)
+{
+    std::vector<UserDictionaryWord> words;
+    for (auto line : Split(text, '\n')) {
+        StripTrailingCR(line);
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+        auto parts = Split(line, ' ');
+        const std::string word = parts[0];
+        parts.erase(parts.begin());
+        if (!parts.empty() && parts[0].empty()) {
+            parts.erase(parts.begin());
+        }
+        words.push_back({ word, parts });
+    }
+    return words;
+}
+
+std::string UpdateUserDictionary(const std::string&, const std::vector<UserDictionaryWord>& words)
+{
+    std::string out;
+    for (const auto& w : words) {
+        out += w.word + " ";
+        for (const auto& phoneme : w.phonemes) {
+            out += " " + phoneme;
+        }
+        out += "\n";
+    }
+    return out;
+}
+
 void PhonemeDictionary::LoadDictionaries(const std::vector<std::string>& searchDirs,
                                          const ProgressCallback& progress, bool showErrors)
 {
