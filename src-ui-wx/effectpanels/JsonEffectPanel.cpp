@@ -920,6 +920,7 @@ void JsonEffectPanel::AddChoice(wxSizer* sizer, wxChoice* choice, int border, bo
     }
 
     // A tooltip has the entry in full when it is cut off, unless there is another tooltip.
+    // Bind() copies this once for each event, so the text is shared between the copies.
     auto updateToolTip = [choice, shown = std::make_shared<wxString>()](wxEvent& event) {
         event.Skip();
         if (choice->GetToolTipText() != *shown) return;
