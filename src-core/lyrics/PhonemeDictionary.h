@@ -26,13 +26,14 @@ std::string CleanLyricWord(const std::string& text);
 // Capitals including accented Latin, Greek and Cyrillic; Upper() only handles ASCII.
 std::string UpperLyricWord(const std::string& word);
 
-// The words of a user_dictionary file, in UTF-8.
 struct UserDictionaryWord {
     std::string word;
     std::vector<std::string> phonemes;
 };
+// The words in the text of a user_dictionary file.
 std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text);
-// The text of the file with these words instead of the ones it has.
+// The text with these words instead of the ones it has. Comments, blank lines and
+// the lines of words that stay as they are are kept; new words go at the end.
 std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words);
 
 class PhonemeDictionary

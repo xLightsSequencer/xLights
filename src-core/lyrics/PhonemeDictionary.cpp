@@ -11,8 +11,10 @@
 #include "PhonemeDictionary.h"
 
 #include <algorithm>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string_view>
 
 #include <log.h>
@@ -192,34 +194,75 @@ std::string PhonemeDictionary::Key(const std::string& word)
     return UpperLyricWord(PlainApostrophes(word));
 }
 
+// The word and its phonemes; nothing for a blank line or a comment. One # is a comment in
+// the user's own file only, the extended dictionary has words such as #HASH-MARK.
+static std::vector<std::string> SplitDictionaryLine(std::string line, bool userFile)
+{
+    if (userFile && StartsWith(line, "\xEF\xBB\xBF")) {
+        line.erase(0, 3);
+    }
+    StripTrailingCR(line);
+    line = Trim(line);
+    if (StartsWith(line, userFile ? "#" : "##") || StartsWith(line, ";;")) {
+        return {};
+    }
+    return SplitWhitespace(line);
+}
+
 std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text)
 {
     std::vector<UserDictionaryWord> words;
-    for (auto line : Split(text, '\n')) {
-        StripTrailingCR(line);
-        if (line.empty() || line[0] == '#') {
-            continue;
+    std::istringstream input(text);
+    std::string line;
+    while (std::getline(input, line)) {
+        const auto parts = SplitDictionaryLine(line, true);
+        if (!parts.empty()) {
+            words.push_back({ parts[0], { parts.begin() + 1, parts.end() } });
         }
-        auto parts = Split(line, ' ');
-        const std::string word = parts[0];
-        parts.erase(parts.begin());
-        if (!parts.empty() && parts[0].empty()) {
-            parts.erase(parts.begin());
-        }
-        words.push_back({ word, parts });
     }
     return words;
 }
 
-std::string UpdateUserDictionary(const std::string&, const std::vector<UserDictionaryWord>& words)
+std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words)
 {
-    std::string out;
-    for (const auto& w : words) {
-        out += w.word + " ";
-        for (const auto& phoneme : w.phonemes) {
-            out += " " + phoneme;
+    const std::string eol = text.find("\r\n") == std::string::npos ? "\n" : "\r\n";
+    auto lineOf = [&eol](const UserDictionaryWord& word) {
+        std::string line = word.word;
+        for (size_t i = 0; i < word.phonemes.size(); ++i) {
+            line += (i == 0 ? "  " : " ") + word.phonemes[i];
         }
-        out += "\n";
+        return line + eol;
+    };
+    std::map<std::string, std::deque<const UserDictionaryWord*>> left;
+    for (const auto& word : words) {
+        left[PhonemeDictionary::Key(word.word)].push_back(&word);
+    }
+
+    std::string out;
+    std::istringstream input(text);
+    std::string line;
+    while (std::getline(input, line)) {
+        const std::string asIs = line + (input.eof() ? eol : "\n");
+        const auto parts = SplitDictionaryLine(line, true);
+        if (parts.empty()) {
+            out += asIs;
+            continue;
+        }
+        auto it = left.find(PhonemeDictionary::Key(parts[0]));
+        if (it == left.end() || it->second.empty()) {
+            continue;
+        }
+        const UserDictionaryWord& word = *it->second.front();
+        it->second.pop_front();
+        const bool same = std::equal(parts.begin() + 1, parts.end(), word.phonemes.begin(), word.phonemes.end());
+        out += same ? asIs : lineOf(word);
+    }
+    for (const auto& word : words) {
+        auto& same = left[PhonemeDictionary::Key(word.word)];
+        if (!same.empty() && same.front() == &word) {
+            same.pop_front();
+            out += lineOf(word);
+        }
     }
     return out;
 }
@@ -395,7 +438,8 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
         totalSize = 0;
     }
 
-    WordMap& words = filename == "user_dictionary" ? user_dict : phoneme_dict;
+    const bool userFile = filename == "user_dictionary";
+    WordMap& words = userFile ? user_dict : phoneme_dict;
     std::ifstream input(path);
     if (!input) {
         spdlog::warn("Failed to read phoneme dictionary. '{}'", path);
@@ -405,12 +449,10 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
     std::string line;
     long linenum = 0;
     while (std::getline(input, line)) {
-        StripTrailingCR(line);
-        line = Trim(line);
-        if (line.empty() || StartsWith(line, "##") || StartsWith(line, ";;")) {
+        auto strList = SplitDictionaryLine(line, userFile);
+        if (strList.empty()) {
             continue;
         }
-        auto strList = SplitWhitespace(line);
         if (strList.size() > 1) {
             words[Key(strList[0])] = strList;
         }

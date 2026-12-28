@@ -20,8 +20,8 @@
 #include <wx/string.h>
 
 #include "lyrics/PhonemeDictionary.h"
-#include <wx/txtstrm.h>
-#include <wx/wfstream.h>
+#include <wx/convauto.h>
+#include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 #include <wx/msgdlg.h>
@@ -37,16 +37,6 @@ wxArrayString ToWxArrayString(const std::vector<std::string>& v)
     out.Alloc(v.size());
     for (const auto& s : v) {
         out.Add(wxString::FromUTF8(s));
-    }
-    return out;
-}
-
-std::vector<std::string> ToStdVector(const wxArrayString& a)
-{
-    std::vector<std::string> out;
-    out.reserve(a.size());
-    for (const auto& s : a) {
-        out.push_back(s.ToStdString());
     }
     return out;
 }
@@ -156,7 +146,7 @@ LyricUserDictDialog::LyricUserDictDialog(PhonemeDictionary* dictionary, const wx
     ButtonLyricOK->Bind(wxEVT_BUTTON, &LyricUserDictDialog::OnButtonLyricOKClick, this);
 
     TextCtrlOldLyric->AutoComplete(ToWxArrayString(m_dictionary->GetPhonemeList()));
-    ReadUserDictionary();
+    LoadUserDictionary();
     ShowNewPhonemes(wxEmptyString);
     ValidateWindow();
     TextCtrlNewLyric->SetFocus();
@@ -248,7 +238,7 @@ void LyricUserDictDialog::OnButtonLyricOKClick(wxCommandEvent& event)
     EndDialog(wxID_OK);
 }
 
-void LyricUserDictDialog::ReadUserDictionary() const
+void LyricUserDictDialog::LoadUserDictionary()
 {
     
     const wxString filename = "user_dictionary";
@@ -267,18 +257,18 @@ void LyricUserDictDialog::ReadUserDictionary() const
         return;
     }
 
-    wxFileInputStream input(phonemeFile.GetFullPath());
-    wxTextInputStream text(input);
+    wxFile f(phonemeFile.GetFullPath());
+    wxString text;
+    if (!f.IsOpened() || !f.ReadAll(&text, wxConvAuto())) {
+        spdlog::error("Could Not Read user_dictionary file");
+        return;
+    }
+    m_fileText = text.utf8_string();
 
-    while (input.IsOk() && !input.Eof()) {
-        wxString line = text.ReadLine();
-        line = line.Trim();
-        if (line.Left(1) == "#" || line.Length() == 0) {
-            continue; // skip comments
-        }
-
-        wxArrayString strList = wxSplit(line, ' ');
-        InsertRow(strList[0], { ToStdVector(strList) });
+    for (const auto& word : ReadUserDictionary(m_fileText)) {
+        std::vector<std::string> entry = { word.word };
+        entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
+        InsertRow(wxString::FromUTF8(word.word), { entry });
     }
 }
 
@@ -292,14 +282,20 @@ void LyricUserDictDialog::WriteUserDictionary() const
     wxFile f(phonemeFile.GetFullPath(), wxFile::write);
 
     if (f.IsOpened()) {
+        std::vector<UserDictionaryWord> words;
         for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
-            wxArrayString str_list = wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ');
-            str_list.Insert("", 0);
-            str_list.Insert(GridUserLyricDict->GetCellValue(i, 0).Upper(), 0);
-            f.Write(wxJoin(str_list, ' '));
-            f.Write('\n');
-            m_dictionary->InsertPhoneme(ToStdVector(str_list));
+            UserDictionaryWord word;
+            word.word = GridUserLyricDict->GetCellValue(i, 0).Upper().utf8_string();
+            for (const auto& phoneme : wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ')) {
+                word.phonemes.push_back(phoneme.utf8_string());
+            }
+            std::vector<std::string> entry = { word.word };
+            entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
+            m_dictionary->InsertPhoneme(entry);
+            words.push_back(std::move(word));
         }
+        const std::string text = UpdateUserDictionary(m_fileText, words);
+        f.Write(text.data(), text.size());
         f.Close();
     }
     else {

@@ -3326,7 +3326,8 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 
 // Persist `entries` (same @{"word","phonemes"} shape) to the show
 // folder's `user_dictionary` in the desktop line format
-// (`WORD phoneme1 phoneme2 …`) and refresh the live PhonemeDictionary
+// (`WORD  phoneme1 phoneme2 …`), keeping the file's comments and
+// order, and refresh the live PhonemeDictionary
 // so the next lyric breakdown picks the edits up. Returns NO when
 // there's no show folder or the write fails.
 - (BOOL)saveUserLyricDictionaryEntries:(nonnull NSArray<NSDictionary<NSString*, NSString*>*>*)entries;

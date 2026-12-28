@@ -16734,25 +16734,18 @@ void appendLayerMatches(EffectLayer* layer,
     if (showDir.empty()) return out;
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(path, /*enforceWritable=*/false);
-    std::ifstream in(path);
+    std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) return out;
-    std::string line;
-    while (std::getline(in, line)) {
-        // Strip trailing CR (files authored on the desktop may be CRLF).
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        std::istringstream iss(line);
-        std::string word;
-        if (!(iss >> word)) continue;
-        std::string rest, tok;
-        bool first = true;
-        while (iss >> tok) {
-            if (!first) rest += " ";
-            rest += tok;
-            first = false;
+    std::stringstream text;
+    text << in.rdbuf();
+    for (const UserDictionaryWord& entry : ReadUserDictionary(text.str())) {
+        std::string rest;
+        for (const std::string& phoneme : entry.phonemes) {
+            if (!rest.empty()) rest += " ";
+            rest += phoneme;
         }
         [out addObject:@{
-            @"word": [NSString stringWithUTF8String:word.c_str()],
+            @"word": [NSString stringWithUTF8String:entry.word.c_str()],
             @"phonemes": [NSString stringWithUTF8String:rest.c_str()]
         }];
     }
@@ -16766,8 +16759,14 @@ void appendLayerMatches(EffectLayer* layer,
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(showDir, /*enforceWritable=*/true);
     ObtainAccessToURL(path, /*enforceWritable=*/true);
-    std::ofstream f(path, std::ios::trunc);
-    if (!f.is_open()) return NO;
+    // The comments and the order of the file are kept.
+    std::stringstream old;
+    if (FileExists(path)) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in.is_open()) return NO;
+        old << in.rdbuf();
+    }
+    std::vector<UserDictionaryWord> words;
     for (NSDictionary<NSString*, NSString*>* e in entries) {
         NSString* w = e[@"word"];
         NSString* p = e[@"phonemes"];
@@ -16775,12 +16774,16 @@ void appendLayerMatches(EffectLayer* layer,
         // Desktop LyricUserDictDialog uppercases both the word and the
         // phoneme list before writing; the core lookup uppercases the
         // query word, so the entries must be stored uppercase to match.
-        std::string word = std::string([[w uppercaseString] UTF8String]);
-        std::string phon = p ? std::string([[p uppercaseString] UTF8String]) : "";
-        f << word;
-        if (!phon.empty()) f << " " << phon;
-        f << "\n";
+        UserDictionaryWord word;
+        word.word = std::string([[w uppercaseString] UTF8String]);
+        std::istringstream phonemes(p ? std::string([[p uppercaseString] UTF8String]) : std::string());
+        std::string phoneme;
+        while (phonemes >> phoneme) word.phonemes.push_back(phoneme);
+        words.push_back(std::move(word));
     }
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    if (!f.is_open()) return NO;
+    f << UpdateUserDictionary(old.str(), words);
     f.close();
     // Force the live dictionary to re-read on next use so the edits
     // affect lyric breakdown immediately.
