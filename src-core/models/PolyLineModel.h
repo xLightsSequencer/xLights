@@ -94,6 +94,7 @@ protected:
     [[nodiscard]] virtual int PlacedStringLength(int x) const override;
     static std::vector<std::string> POLYLINE_BUFFER_STYLES;
     virtual void InitModel() override;
+    [[nodiscard]] virtual uint64_t HashUnsavedInputs() const override;
 
     struct xlPolyPoint {
         float x;

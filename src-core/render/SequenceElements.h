@@ -83,6 +83,8 @@ public:
     Element* AddElement(const std::string &name, const std::string &type, bool visible, bool collapsed, bool active, bool selected, bool renderDisabled);
     Element* AddElement(int index, const std::string &name, const std::string &type, bool visible, bool collapsed, bool active, bool selected, bool renderDisabled);
     Element* GetElement(const std::string &name) const;
+    // All of them: a submodel can have the same full name as a strand of its model.
+    std::vector<Element*> GetElementsByFullName(const std::string& name) const;
     // Same scope as GetElement(name): master-view elements plus the
     // submodels/strands of model elements.
     Element* GetElementFromUid(SeqObjectId uid) const;
@@ -133,6 +135,21 @@ public:
     void MoveElementUp(const std::string &name, int view);
     void MoveElementDown(const std::string &name, int view);
     int SetFirstVisibleModelRow(int row);
+    // The row in the visible row information of an index in the row information. A model row
+    // scrolled off the top gets a number below -1, which keeps its place among the model rows.
+    int GetVisibleRow(int row) const;
+    // Call after scrolling: where a row that was at visibleRow is now. by is what SetFirstVisibleModelRow returned.
+    int ScrollVisibleRow(int visibleRow, int by) const;
+    // The opposite of GetVisibleRow: the index in the row information
+    int GetRowFromVisibleRow(int visibleRow) const;
+    // What a row shows, to find it again after the row information was rebuilt
+    struct RowId {
+        SeqObjectId layer;
+        std::vector<SeqObjectId> parents; // the elements it is nested under, such as an expanded group
+    };
+    std::vector<RowId> GetRowIds(int firstRow, int lastRow) const;
+    // The index of the first of these rows, -1 if they are not all shown one after the other
+    int FindRows(const std::vector<RowId>& ids) const;
     void SetCurrentView(int view);
     void AddMissingModelsToSequence(const std::string &models, bool visible = true);
     int GetCurrentView() const { return mCurrentView; }
@@ -349,6 +366,7 @@ private:
 
     int mSequenceEndMS;
     bool supportsModelBlending;
+    bool mCorrectNodeNames = false; // the file being loaded is from a version that saved wrong node names
 
     // mFirstVisibleModelRow=0 is first model row not the row in Row_Information struct.
     int mFirstVisibleModelRow;

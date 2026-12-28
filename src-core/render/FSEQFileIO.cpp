@@ -19,6 +19,8 @@
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/SubModel.h"
+#include "utils/FileUtils.h"
+#include "utils/ShowFileGuard.h"
 #include "utils/UtilFunctions.h"
 #include "utils/ExternalHooks.h"
 
@@ -27,6 +29,7 @@
 
 #include <climits>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -193,24 +196,12 @@ std::vector<std::pair<uint32_t, uint32_t>> ComputeModelSparseRanges(Model* model
     return mergeRanges(ranges);
 }
 
-bool Write(const std::string& path,
-           SequenceData& seqData,
-           SequenceElements* elements,
-           RenderContext* ctx,
-           const WriteOptions& options) {
-    if (path.empty()) return false;
-    if (seqData.NumChannels() == 0 || seqData.NumFrames() == 0) {
-        spdlog::warn("FSEQFileIO::Write: sequence data is empty (no render run yet?)");
-        return false;
-    }
-
-    std::unique_ptr<FSEQFile> file(
-        FSEQFile::createFSEQFile(path, options.version, options.compression, options.compressionLevel));
-    if (!file) {
-        spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", path);
-        return false;
-    }
-
+static bool WriteContents(FSEQFile* file,
+                          const std::string& path,
+                          SequenceData& seqData,
+                          SequenceElements* elements,
+                          RenderContext* ctx,
+                          const WriteOptions& options) {
     if (options.version >= 2) {
         file->enableMinorVersionFeatures(3);
     }
@@ -244,11 +235,11 @@ bool Write(const std::string& path,
     }
 
     if (options.version >= 2 && !options.sparseRanges.empty()) {
-        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file.get())) {
+        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file)) {
             v2->m_sparseRanges = options.sparseRanges;
         }
     } else if (options.version >= 2 && options.sparse && elements != nullptr && ctx != nullptr) {
-        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file.get())) {
+        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file)) {
             for (auto& r : ComputeSparseRanges(*elements, *ctx)) {
                 v2->m_sparseRanges.push_back(r);
             }
@@ -303,13 +294,53 @@ bool Write(const std::string& path,
         file->addFrame(fr - startFrame, &seqData[fr][0]);
     }
     file->finalize();
-    if (file->writeFailed()) {
-        spdlog::error("FSEQFileIO::Write: could not write {}", path);
+    return !file->writeFailed() && file->close();
+}
+
+bool Write(const std::string& path,
+           SequenceData& seqData,
+           SequenceElements* elements,
+           RenderContext* ctx,
+           const WriteOptions& options) {
+    if (path.empty()) return false;
+    if (seqData.NumChannels() == 0 || seqData.NumFrames() == 0) {
+        spdlog::warn("FSEQFileIO::Write: sequence data is empty (no render run yet?)");
         return false;
     }
 
+    // The FSEQ folder can be one that nothing else sweeps.
+    if (const auto slash = path.find_last_of("/\\"); slash != std::string::npos && slash > 0) {
+        ShowFileGuard::RemoveStaleTempFiles(path.substr(0, slash));
+    }
+    const bool existed = FileUtils::FileExistsNoDownload(path);
+    bool cutOff = false;
+    // A file already there stays as it is until the new one is complete.
+    const bool written = ShowFileGuard::WriteFileAtomically(path, ShowFileGuard::Writer([&](const std::string& writePath) {
+        std::unique_ptr<FSEQFile> file(
+            FSEQFile::createFSEQFile(writePath, options.version, options.compression, options.compressionLevel));
+        if (!file) {
+            spdlog::error("FSEQFileIO::Write: createFSEQFile failed for {}", writePath);
+            return false;
+        }
+        if (WriteContents(file.get(), path, seqData, elements, ctx, options)) {
+            return true;
+        }
+        std::error_code ec;
+        cutOff = std::filesystem::equivalent(writePath, path, ec);
+        return false;
+    }));
+    if (!written) {
+        spdlog::error("FSEQFileIO::Write: could not write {}", path);
+        if (cutOff && !existed) {
+            // Only writing in place worked. The start of a new file would count as the saved
+            // render, which a canvas mode sequence draws on.
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+        return false;
+    }
     spdlog::info("FSEQFileIO::Write: wrote {} frames x {} channels to {}",
-                 numFrames, seqData.NumChannels(), path);
+                 std::min(options.endFrame, static_cast<uint32_t>(seqData.NumFrames())) - options.startFrame, seqData.NumChannels(), path);
     return true;
 }
 
@@ -380,6 +411,11 @@ bool ReadFrames(const std::string& path, SequenceData& seqData) {
             zero();
             return false;
         }
+    }
+    if (file->readFailed()) {
+        spdlog::error("FSEQFileIO::ReadFrames: some frames of {} could not be read", path);
+        zero();
+        return false;
     }
     seqData.MarkChanged();
     return true;

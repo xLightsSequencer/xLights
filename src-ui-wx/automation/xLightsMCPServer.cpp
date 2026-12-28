@@ -128,7 +128,7 @@ namespace {
               })") },
             { "batchRender", "Open, render and save the FSEQ of several sequences, one after the other; the reply comes when all are done, which can take "
               "many minutes. It closes the open sequence, so it is refused while that has unsaved changes unless force is true, which "
-              "DISCARDS them. incomplete lists sequences saved with models missing (skippedRows): render those again.", "batchRender",
+              "DISCARDS them. incomplete lists sequences saved with something missing: why (problem), and the models left out (skippedRows).", "batchRender",
               Schema(R"({
                 "type": "object",
                 "properties": {

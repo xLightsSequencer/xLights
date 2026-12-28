@@ -25,7 +25,9 @@
 #include "render/SequenceData.h"
 #include <list>
 #include <map>
+#include <optional>
 #include <string>
+#include <vector>
 
 class wxSearchCtrl;
 
@@ -70,6 +72,22 @@ class ViewsModelsPanel : public wxPanel
     bool _dragRowNonModel = false;
     std::list<std::string> _undo;
 
+    // What PopulateModels fills the two model lists from
+    struct ListSource {
+        const Element* element = nullptr; // the lists hold these pointers
+        std::string name;
+        bool visible = false;
+        bool inView = false;
+        bool isGroup = false;
+        bool operator==(const ListSource&) const = default;
+    };
+    // As of the last fill. Empty when a check box or a row was changed since, so the next row change fills the lists again
+    std::optional<std::vector<ListSource>> _listSources;
+
+    std::vector<ListSource> GetListSources() const;
+    bool AreViewsUpToDate() const;
+    void StoreModelsOfSelectedView();
+    void ApplyView(const std::string& view);
     void PopulateViews();
     void SortNonModels();
     void PopulateModels(const std::string& selectModels = "");
@@ -141,6 +159,9 @@ public:
     void OnViewSelect(wxCommandEvent& event);
     void OnListCtrlItemCheck(wxCommandEvent& event);
     void UpdateModelsForSelectedView();
+    // Like Initialize, but fills the lists again only if something in them changed and leaves the refresh of the
+    // sequencer rows to the caller
+    void RowsChanged();
     void RemoveModelFromLists(const std::string& modelName);
     void DoMakeMaster();
 

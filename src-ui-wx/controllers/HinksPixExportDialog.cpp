@@ -37,6 +37,7 @@
 #include <memory>
 #include <wx/zipstrm.h>
 #include <chrono>
+#include <filesystem>
 #include <future>
 #include <thread>
 #include <fstream>
@@ -1472,8 +1473,11 @@ void HinksPixExportDialog::OnButton_ExportClick(wxCommandEvent& /*event*/) {
                 prgs.Update(++count, "Generating HSEQ File " + shortHseqName);
 
                 if (std::find(filesDone.begin(), filesDone.end(), play.FSEQ) == filesDone.end()) {
-                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, DriveFile(drive, shortHseqName).ToStdString(), hix, slave1, slave2, errorMsg);
-                    filesDone.push_back(play.FSEQ);
+                    if (Create_HinksPix_HSEQ_File(play.FSEQ, DriveFile(drive, shortHseqName).ToStdString(), hix, slave1, slave2, errorMsg)) {
+                        filesDone.push_back(play.FSEQ);
+                    } else {
+                        worked = false;
+                    }
                 }
                 if (worked && !play.Audio.empty() && uploadMedia) {
                     std::string auName = shortName + ".au";
@@ -1649,8 +1653,8 @@ void HinksPixExportDialog::OnButtonUploadClick(wxCommandEvent& /*event*/) {
                 auto tempFileName = ToStdString(wxFileName::CreateTempFileName(ToWXString(shortName)));
                 if (std::find(filesDone.begin(), filesDone.end(), play.FSEQ) == filesDone.end()) {
                     wxDateTime fseqtime = wxFileName(play.FSEQ).GetModificationTime();
-                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, tempFileName, hix, slave1, slave2, errorMsg);
-                    worked &= hixpix->UploadFileToController(tempFileName, shortHseqName, updateProg, ToSystemClock(fseqtime));
+                    worked &= Create_HinksPix_HSEQ_File(play.FSEQ, tempFileName, hix, slave1, slave2, errorMsg) &&
+                              hixpix->UploadFileToController(tempFileName, shortHseqName, updateProg, ToSystemClock(fseqtime));
                     if (!worked) {
                         break;
                     }
@@ -1956,7 +1960,7 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
 
     // read file ready -- do write file
     std::unique_ptr<FSEQFile> ef(new HSEQFile(shortHSEQName, hix, slave1, slave2, ogNumChannels));
-    if (!ef) {
+    if (ef->writeFailed()) {
         errorMsg = fmt::format("HinksPix Failed Write opening FSEQ {}", shortHSEQName);
         spdlog::error(errorMsg);
         return false;
@@ -1996,21 +2000,16 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     };
 
     uint32_t frame = 0;
-    bool loggedBadFrame = false;
+    bool damaged = false;
 
     //mostly copied from Joe's pull request(#1441) in Jan 2019
     while (frame < ogNumber_of_Frames) {
         FSEQFile::FrameData* data = xf->getFrame(frame);
 
-        // a corrupt/truncated FSEQ returns no frame data; export that frame as off
-        if (data == nullptr) {
-            if (!loggedBadFrame) {
-                spdlog::warn("HinksPix HSEQ {}: could not read frame {} from {}; unreadable frames export as off.", shortHSEQName, frame, fseqFile);
-                loggedBadFrame = true;
-            }
+        // a corrupt/truncated FSEQ returns no frame data
+        if (data == nullptr || !data->readFrame(tmpBuf.data(), (uint32_t)tmpBuf.size())) {
+            damaged = true;
             std::fill(tmpBuf.begin(), tmpBuf.end(), 0);
-        } else {
-            data->readFrame(tmpBuf.data(), (uint32_t)tmpBuf.size()); // we have a read frame
         }
 
         int64_t dest = 0;
@@ -2035,6 +2034,20 @@ bool HinksPixExportDialog::Create_HinksPix_HSEQ_File(std::string const& fseqFile
     }
 
     ef->finalize();
+
+    damaged |= xf->readFailed();
+    const bool written = ef->close();
+    if (damaged) {
+        errorMsg = fmt::format("Some frames of {} could not be read. Render the sequence again.", fseqFile);
+    } else if (!written) {
+        errorMsg = fmt::format("Unable to write {}. Check the free space on its drive.", shortHSEQName);
+    }
+    if (damaged || !written) {
+        spdlog::error("HinksPix HSEQ {}: {}", shortHSEQName, errorMsg);
+        std::error_code ec;
+        std::filesystem::remove(shortHSEQName, ec); // the player would play it
+        return false;
+    }
 
     spdlog::debug("HinksPix Completed HSEQ {}", shortHSEQName);
     return true;

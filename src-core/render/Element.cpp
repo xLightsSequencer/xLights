@@ -42,6 +42,32 @@ Element::~Element() {
     listener = nullptr; // dont delete it ... as it was a passed in sequence elements pointer ... but explicitly forget it so someone doesnt delete it later
 }
 
+void Element::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    for (auto* layer : mEffectLayers) {
+        fn(this, layer);
+    }
+}
+
+void StrandElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* layer : mNodeLayers) {
+        fn(this, layer);
+    }
+}
+
+void ModelElement::ForEachEffectLayer(const EffectLayerVisitor& fn)
+{
+    Element::ForEachEffectLayer(fn);
+    for (auto* sub : mSubModels) {
+        sub->ForEachEffectLayer(fn);
+    }
+    for (auto* strand : mStrands) {
+        strand->ForEachEffectLayer(fn);
+    }
+}
+
 std::string Element::GetTypeDescription() const
 {
     switch (GetType()) {
@@ -444,11 +470,11 @@ int StrandElement::GetNodeNumber(NodeLayer* nl)
 void StrandElement::InitFromModel(Model &model) {
     int nc = model.GetStrandLength(mStrand);
     mName = model.GetStrandName(mStrand);
-    for (size_t x = 0; x < mNodeLayers.size(); x++) {
-        mNodeLayers[x]->SetNodeName(model.GetNodeName(x));
+    for (int x = 0; x < static_cast<int>(mNodeLayers.size()); x++) {
+        mNodeLayers[x]->SetNodeName(model.GetStrandNodeName(mStrand, x));
     }
     while (mNodeLayers.size() < static_cast<size_t>(nc)) {
-        NodeLayer *nl = new NodeLayer(this, model.GetNodeName(mNodeLayers.size()));
+        NodeLayer *nl = new NodeLayer(this, model.GetStrandNodeName(mStrand, static_cast<int>(mNodeLayers.size())));
         mNodeLayers.push_back(nl);
     }
 }
@@ -860,18 +886,20 @@ void ModelElement::Init(Model &model) {
         //no strands for a model group
         return;
     }
+    // Runs for each model whenever the rows are built. The order is nearly always
+    // the same as in the model, so look at the next one before searching.
+    size_t next = 0;
     for (const auto& sm : model.GetSubModels()) {
-        bool found = false;
-        for (const auto& sm2 : mSubModels) {
-            if (sm2->GetName() == sm->Name())
-            {
-                found = true;
-                break;
+        if (next >= mSubModels.size() || mSubModels[next]->GetName() != sm->Name()) {
+            next = 0;
+            while (next < mSubModels.size() && mSubModels[next]->GetName() != sm->Name()) {
+                ++next;
+            }
+            if (next == mSubModels.size()) {
+                mSubModels.push_back(new SubModelElement(this, sm->Name()));
             }
         }
-        if (!found) {
-            mSubModels.push_back(new SubModelElement(this, sm->Name()));
-        }
+        ++next;
     }
     int ns = model.GetNumStrands();
     for (int x = 0; x < ns; x++) {

@@ -71,7 +71,7 @@ RenderProgressDialog::RenderProgressDialog(wxWindow* parent)
     sz.DecTo(wxDisplay(this).GetClientArea().GetSize());
     SetSize(sz);
     Layout();
-    EnsureWindowHeaderIsOnScreen(this);
+    EnsureWindowIsOnScreen(this);
 }
 
 RenderProgressDialog::~RenderProgressDialog()
