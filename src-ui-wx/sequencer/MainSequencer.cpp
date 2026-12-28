@@ -985,6 +985,12 @@ void MainSequencer::OnCharHook(wxKeyEvent& event)
 
     wxChar uc = event.GetKeyCode();
 
+    // Before the key bindings: Escape is bound to cancelling a render.
+    if (uc == WXK_ESCAPE && PanelEffectGrid->CancelEffectMove()) {
+        event.StopPropagation();
+        return;
+    }
+
     if (mSequenceElements != nullptr && xLightsApp::GetFrame() != nullptr && xLightsApp::GetFrame()->IsACActive())
     {
         if (PanelEffectGrid->HandleACKey(uc, event.ShiftDown()))

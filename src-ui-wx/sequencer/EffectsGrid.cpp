@@ -747,15 +747,16 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
     }
 }
 
-void EffectsGrid::keyReleased(wxKeyEvent& event) {
-}
-void EffectsGrid::keyPressed(wxKeyEvent& event) {
-    if (event.GetKeyCode() == WXK_ESCAPE && mEffectMoveDragging) {
-        CancelMouseOperations();
-        mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
-        mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
-        Draw();
+bool EffectsGrid::CancelEffectMove() {
+    if (!mEffectMoveDragging) {
+        return false;
     }
+    CancelMouseOperations();
+    mIgnoreNextRelease = true;
+    mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
+    mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
+    Draw();
+    return true;
 }
 
 void EffectsGrid::sendRenderDirtyEvent() {
@@ -2348,6 +2349,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
 
     mPartialCellSelected = false;
     mMouseOperationsCancelled = false;
+    mIgnoreNextRelease = false;
     DropMarquee();
     ForgetFilteredSelection();
 
@@ -4191,6 +4193,12 @@ bool EffectsGrid::DoACDraw(bool keyboard, ACTYPE typeOverride, ACSTYLE styleOver
 void EffectsGrid::mouseReleased(wxMouseEvent& event) {
     if (mSequenceElements == nullptr)
         return;
+
+    // The end of a cancelled drag is not a click on the cell under the mouse.
+    if (mIgnoreNextRelease) {
+        mIgnoreNextRelease = false;
+        return;
+    }
 
     if (mDragging && xlights->IsACActive()) {
         ReleaseMouse();
