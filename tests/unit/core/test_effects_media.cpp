@@ -37,6 +37,7 @@
 #include "effects/ServoEffect.h"
 #include "effects/VideoEffect.h"
 #include "media/FFmpegVideoReader.h"
+#include "media/MediaCompatibility.h"
 #include "media/VideoDecodeSizeRegistry.h"
 #include "media/VideoReader.h"
 #include "media/VideoReaderImpl.h"
@@ -3034,6 +3035,45 @@ TEST_CASE("The FFmpeg length of a video follows its edit list", "[effects][media
     REQUIRE(duration != std::string::npos);
     unknown.replace(duration, 2, "\xEC\x89");
     CHECK(length("unknown.mkv", unknown) >= 0);
+}
+
+TEST_CASE("A video reader opened for its length and size alone gives the same ones", "[effects][media]") {
+    const bool hardware = GENERATE(false, true);
+    // The second and third have an edit list, for which a hardware reader reads a frame.
+    const char* data = GENERATE(kTenGreysMp4, kBFramesMp4, kDelayedMp4);
+    INFO("hardware " << hardware);
+    TempDir d;
+    const std::string file = d.File("clip.mp4");
+    WriteBytes(file, Mp4(data));
+    HardwareVideoScope scope(hardware);
+    const auto info = [&](bool infoOnly) {
+        std::tuple<int, int, int> found;
+        OnWorker([&] {
+            VideoReader r(file, 100, 100, false, true, true, false, false, infoOnly);
+            found = { r.GetLengthMS(), r.GetWidth(), r.GetHeight() };
+        });
+        return found;
+    };
+    CHECK(std::get<0>(info(true)) > 0);
+    CHECK(info(true) == info(false));
+}
+
+TEST_CASE("The compatibility of a video is looked at again when the file changes", "[effects][media][compat]") {
+    TempDir d;
+    const std::string file = d.File("clip.mp4");
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+    WriteBytes(file, std::string(4096, 'z'));
+    CHECK_FALSE(MediaCompatibility::CheckVideoFile(file).empty());
+    WriteBytes(file, Mp4(kTenGreysMp4));
+    CHECK(MediaCompatibility::CheckVideoFile(file).empty());
+
+    // with the time and size it had
+    const auto time = std::filesystem::last_write_time(file);
+    WriteBytes(file, std::string(Mp4(kTenGreysMp4).size(), 'z'));
+    std::filesystem::last_write_time(file, time);
+    CHECK_FALSE(MediaCompatibility::CheckVideoFile(file).empty());
 }
 
 TEST_CASE("Video check settings takes the start time off the clip's length", "[effects][media]") {

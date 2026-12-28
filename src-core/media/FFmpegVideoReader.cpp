@@ -726,7 +726,7 @@ static bool MediaFoundationMistimes(const std::string& filename)
 #endif
 
 FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, int maxheight, bool keepaspectratio, bool usenativeresolution,
-                         bool wantAlpha, bool bgr, bool wantsHWType)
+                         bool wantAlpha, bool bgr, bool wantsHWType, [[maybe_unused]] bool infoOnly)
 {
     EnsureFFmpegLogRedirect();
     _wantsHWType = wantsHWType;
@@ -765,7 +765,7 @@ FFmpegVideoReader::FFmpegVideoReader(const std::string& filename, int maxwidth, 
     if (HW_ACCELERATION_ENABLED && ::IsWindows8OrGreater() && HW_ACCELERATION_TYPE == WINHARDWARERENDERTYPE::DIRECX11_API &&
         !IsAviFile(filename) && !MediaFoundationRejected(filename) && !WindowsHardwareVideoReader::MediaFoundationInCooldown() &&
         !IsUnsupportedProfile(filename) && !MediaFoundationMistimes(filename)) {
-        _windowsHardwareVideoReader = new WindowsHardwareVideoReader(filename, _wantAlpha, usenativeresolution, keepaspectratio, maxwidth, maxheight, _pixelFmt);
+        _windowsHardwareVideoReader = new WindowsHardwareVideoReader(filename, _wantAlpha, usenativeresolution, keepaspectratio, maxwidth, maxheight, _pixelFmt, infoOnly);
         if (_windowsHardwareVideoReader->IsOk()) {
             _frames = _windowsHardwareVideoReader->GetFrames();
             _lengthMS = _windowsHardwareVideoReader->GetDuration();

@@ -555,7 +555,7 @@ public:
 
 WVHRStatic WindowsHardwareVideoReader::_init; // this initialises and de-initialises the framework
 
-WindowsHardwareVideoReader::WindowsHardwareVideoReader(const std::string& filename, bool wantAlpha, bool usenativeresolution, bool keepaspectratio, uint32_t maxwidth, uint32_t maxheight, AVPixelFormat pixelFormat)
+WindowsHardwareVideoReader::WindowsHardwareVideoReader(const std::string& filename, bool wantAlpha, bool usenativeresolution, bool keepaspectratio, uint32_t maxwidth, uint32_t maxheight, AVPixelFormat pixelFormat, bool infoOnly)
 {
     
 
@@ -673,7 +673,9 @@ WindowsHardwareVideoReader::WindowsHardwareVideoReader(const std::string& filena
         assert(_reader != nullptr);
         assert(_deviceManager != nullptr);
 
-        ApplyEditList();
+        if (!infoOnly) {
+            ApplyEditList(); // waits for the first frame
+        }
         if (_reader == nullptr) {
             return; // the first read never came back
         }

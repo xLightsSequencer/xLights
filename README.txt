@@ -419,6 +419,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
+    -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
 
 2026.24  December 24, 2026
 

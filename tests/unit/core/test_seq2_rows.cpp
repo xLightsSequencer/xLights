@@ -407,6 +407,8 @@ TEST_CASE("A visible row converts back to its row", "[seq2][rows]") {
     for (int row = -1; row < f.se.GetRowInformationSize(); ++row) {
         CHECK(f.se.GetRowFromVisibleRow(f.se.GetVisibleRow(row)) == row);
     }
+}
+
 TEST_CASE("A group lists a new submodel of a model below it at once", "[seq2][rows]") {
     RowFixture f;
     f.Add("<model name=\"Prop\" DisplayAs=\"Single Line\" NumStrings=\"1\" NodesPerString=\"10\" StringType=\"RGB Nodes\" StartChannel=\"200\"/>");
