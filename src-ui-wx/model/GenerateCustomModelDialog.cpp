@@ -1556,7 +1556,8 @@ public:
             wxLogNull logNo; // the dialog reports a file that can't be read
             wxImage image(_filename);
             if (image.IsOk()) {
-                _firstFrame = new GCMVideoFrame(new ProcessedImage(image, ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR), 0, false);
+                ProcessedImage photo(image, ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR);
+                _firstFrame = new GCMVideoFrame(&photo, 0, false);
                 return true;
             }
         }
@@ -3427,6 +3428,7 @@ void GenerateCustomModelDialog::OnButton_CV_NextClick(wxCommandEvent& event)
     // the name may have been typed or changed since the last file was loaded
     if (!LoadChosenFile()) {
         EnableChooseVideo(true);
+        TextCtrl_GCM_Filename->SetFocus(); // disabling the controls took the keyboard focus away
         ValidateWindow();
         return;
     }
