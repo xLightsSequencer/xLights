@@ -1285,6 +1285,7 @@ void TimeLine::SetFitZoom()
     mFitTimePerMajorTickMS = niceFitTickMS(idealTickMS);
     mZoomLevel = GetMaxZoomLevel();  // keep Waveform using overview-level audio data
     mInFitZoom = true;
+    mFitZoomWidth = w;
     mStartTimeMS = 0;
     mStartPixelOffset = 0;
     mEndTimeMS = GetMaxViewableTimeMS();  // may be slightly > mTimeLength due to rounding up
@@ -1379,6 +1380,7 @@ void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_
 void TimeLine::SetTimeLength(int ms)
 {
     mTimeLength = ms;
+    mFitZoomWidth = 0;
 }
 
 int TimeLine::GetTimeLength() const
@@ -1487,7 +1489,9 @@ void TimeLine::OnResize(wxSizeEvent& event)
     // which can happen through several different code paths that don't all
     // funnel through one place.
     spdlog::debug("TimeLine::OnResize: new size {}x{}, mInFitZoom={}", event.GetSize().GetWidth(), event.GetSize().GetHeight(), mInFitZoom);
-    if (mInFitZoom) {
+    // The fit depends on the width only, and working it out again redraws the
+    // waveform and the grid, so a panel dragged up or down leaves it alone.
+    if (mInFitZoom && GetSize().x != mFitZoomWidth) {
         SetFitZoom();
     }
     Refresh();

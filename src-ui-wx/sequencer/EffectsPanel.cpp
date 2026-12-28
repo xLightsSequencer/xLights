@@ -46,6 +46,14 @@ BEGIN_EVENT_TABLE(EffectsPanel,wxPanel)
     //*)
 END_EVENT_TABLE()
 
+void EffectBook::DoSize()
+{
+    Layout();
+    if (wxWindow* page = GetCurrentPage(); page != nullptr) {
+        page->SetSize(GetPageRect());
+    }
+}
+
 
 EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanelManager *panelMgr, wxTimer *timer) : effectManager(manager), effectPanelManager(panelMgr), effectChangeTimer(timer)
 {
@@ -56,7 +64,7 @@ EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanel
     FlexGridSizer1 = new wxFlexGridSizer(1, 1, 0, 0);
     FlexGridSizer1->AddGrowableCol(0);
     FlexGridSizer1->AddGrowableRow(0);
-    EffectChoicebook = new wxChoicebook(this, ID_CHOICEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_CHOICEBOOK1"));
+    EffectChoicebook = new EffectBook(this, ID_CHOICEBOOK1, wxDefaultPosition, wxDefaultSize, 0, _T("ID_CHOICEBOOK1"));
     FlexGridSizer1->Add(EffectChoicebook, 1, wxRIGHT|wxEXPAND, 2);
     SetSizer(FlexGridSizer1);
     FlexGridSizer1->SetSizeHints(this);
