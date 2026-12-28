@@ -138,8 +138,9 @@ jobs:
       working-directory: build-cov
       run: |
         export XL_TEST_DATA="$GITHUB_WORKSPACE/xLights-test-data"
-        ./xlights_unit_tests "~[gpu]" --reporter console::out=-::colour-mode=none
-        XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]" --reporter console::out=-::colour-mode=none
+        # Catch2 mixes the order by default since 3.9
+        ./xlights_unit_tests "~[gpu]" --order decl --reporter console::out=-::colour-mode=none
+        XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]" --order decl --reporter console::out=-::colour-mode=none
 
     - name: Coverage report
       if: steps.test.outcome == 'success'

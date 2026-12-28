@@ -28,9 +28,11 @@ include(CTest)
 find_package(Catch2 3 QUIET)
 if(NOT Catch2_FOUND)
     include(FetchContent)
+    # Fetch 3.15.3 or newer: before it, catch_discover_tests read the whole
+    # list of tests again for every test, which took minutes with 9000 of them.
     FetchContent_Declare(Catch2
         GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-        GIT_TAG v3.8.1)
+        GIT_TAG v3.16.1)
     FetchContent_MakeAvailable(Catch2)
     list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
     # Under the root build, wx's directory-wide _UNICODE makes Catch2 define wmain,
