@@ -466,6 +466,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
+    -enh (MrPierreB)             House Preview video export: colour range choice (Standard/TV by default) so videos look the
+                                 same in every player, an optional Showcase look (glow, exposure, saturation), light size
+                                 and 2D background brightness options, and a live preview in the export dialog
 
 2026.24  December 24, 2026
 
