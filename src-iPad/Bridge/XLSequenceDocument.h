@@ -3329,7 +3329,7 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // (`WORD  phoneme1 phoneme2 …`), keeping the file's comments and
 // order, and refresh the live PhonemeDictionary
 // so the next lyric breakdown picks the edits up. Returns NO when
-// there's no show folder or the write fails.
+// there's no show folder, the existing file can't be read or the write fails.
 - (BOOL)saveUserLyricDictionaryEntries:(nonnull NSArray<NSDictionary<NSString*, NSString*>*>*)entries;
 
 // Ensure a preview-frame bundle exists for `path` at the requested

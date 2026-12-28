@@ -259,8 +259,10 @@ void LyricUserDictDialog::LoadUserDictionary()
 
     wxFile f(phonemeFile.GetFullPath());
     wxString text;
-    if (!f.IsOpened() || !f.ReadAll(&text, wxConvAuto())) {
+    // Text that can't be converted comes back empty.
+    if (!f.IsOpened() || !f.ReadAll(&text, wxConvAuto()) || (text.empty() && f.Length() > 3)) {
         spdlog::error("Could Not Read user_dictionary file");
+        m_unreadable = true;
         return;
     }
     m_fileText = text.utf8_string();
@@ -278,6 +280,12 @@ void LyricUserDictDialog::WriteUserDictionary() const
     const wxString filename = "user_dictionary";
     wxFileName phonemeFile = wxFileName::DirName(m_showDirectory);
     phonemeFile.SetFullName(filename);
+
+    // Its words are not in the list, so they would be lost.
+    if (m_unreadable && FileExists(phonemeFile.GetFullPath())) {
+        DisplayError(wxString::Format(_("%s could not be read, so it was not changed."), phonemeFile.GetFullPath()));
+        return;
+    }
 
     wxFile f(phonemeFile.GetFullPath(), wxFile::write);
 
