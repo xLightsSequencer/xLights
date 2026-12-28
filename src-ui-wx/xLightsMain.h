@@ -131,6 +131,7 @@ class DesktopAutomationConsent;
 class AutomationAgentBar;
 namespace ShowFileLiveMerge { class Incoming; struct LocalFile; struct Applied; }
 namespace Collab { struct LayoutFiles; struct LayoutApplied; }
+namespace ModelEditors { struct SubModelNameChanges; }
 class CopyFormat1;
 class Controller;
 class ControllerCaps;
@@ -2083,6 +2084,7 @@ public:
     std::vector<std::string> GetPresets() const;
     void RenameModelInViews(const std::string old_name, const std::string& new_name);
     bool RenameModel(const std::string old_name, const std::string& new_name);
+    void RenameSubModels(const std::string& model, const ModelEditors::SubModelNameChanges& changes);
     bool RenameObject(const std::string old_name, const std::string& new_name);
     void ReplaceModelWithModelFixGroups(const std::string& oldModel, const std::string& newModel);
     bool EnsureSequenceElementsAreOrderedCorrectly(const std::string ModelName, std::vector<std::string>& submodelOrder);

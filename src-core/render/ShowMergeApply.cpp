@@ -28,6 +28,7 @@
 #include "utils/LayoutObjectId.h"
 #include "utils/LayoutRecords.h"
 #include "utils/LayoutRenameLog.h"
+#include "utils/ModelEditorHelpers.h"
 #include "utils/ShowFileMerge.h"
 
 #include <algorithm>
@@ -99,20 +100,23 @@ bool HasEffects(xLightsShowContext& ctx, const std::string& name) {
     return false;
 }
 
-// The submodels of a model record that `result` renamed: the same layout id
-// under another name. Old name -> new name.
-std::vector<std::pair<std::string, std::string>> SubModelRenames(pugi::xml_node mine, pugi::xml_node result) {
-    std::vector<std::pair<std::string, std::string>> out;
+// The submodels of a model record that `result` renamed (the same layout id
+// under another name) and removed.
+ModelEditors::SubModelNameChanges SubModelChanges(pugi::xml_node mine, pugi::xml_node result) {
+    ModelEditors::SubModelNameChanges out;
     for (pugi::xml_node s : mine.children("subModel")) {
         const std::string id = LayoutObjectId::Read(s);
         if (id.empty()) continue;
+        const std::string from = s.attribute("name").as_string();
+        bool found = false;
         for (pugi::xml_node r : result.children("subModel")) {
             if (LayoutObjectId::Read(r) != id) continue;
-            const std::string from = s.attribute("name").as_string();
             const std::string to = r.attribute("name").as_string();
-            if (from != to && !to.empty()) out.emplace_back(from, to);
+            if (from != to && !to.empty()) out.renamed.emplace_back(from, to);
+            found = true;
             break;
         }
+        if (!found) out.removed.push_back(from);
     }
     return out;
 }
@@ -120,11 +124,10 @@ std::vector<std::pair<std::string, std::string>> SubModelRenames(pugi::xml_node 
 // A sequence row is found by its name, so a renamed submodel's row is renamed
 // with it or its effects stay behind on a row no submodel has. This follows
 // the layout (layout undo and collaborators apply the reverse the same way).
-void RenameSubModelRows(xLightsShowContext& ctx, const std::string& model, const std::vector<std::pair<std::string, std::string>>& renames,
-                        LayoutChanges& changes) {
-    for (const auto& [from, to] : ElementEdits::RenameSubModelRows(ctx.GetSequenceElements(), model, renames)) {
-        changes.subModelsRenamed.emplace_back(model + "/" + from, model + "/" + to);
-    }
+void RenameSubModelRows(xLightsShowContext& ctx, const std::string& model, const ModelEditors::SubModelNameChanges& submodels, LayoutChanges& changes) {
+    const auto rows = ElementEdits::RenameSubModelRows(ctx.GetSequenceElements(), model, submodels);
+    for (const auto& [from, to] : rows.renamed) changes.subModelsRenamed.emplace_back(model + "/" + from, model + "/" + to);
+    for (const auto& name : rows.removedWithEffects) changes.removedWithEffects.push_back(model + "/" + name);
 }
 
 // Whether the open sequence has effects that can show a face or state of
@@ -240,7 +243,7 @@ bool ApplyModels(xLightsShowContext& ctx, const std::vector<Rec>& mine, const st
                 replacements.Replace(m.name, nm);
                 changes.modelsChanged.push_back(r.name);
                 framesChange = framesChange || ChangesFrames(ctx, m.node, r.node);
-                if (!groups) RenameSubModelRows(ctx, r.name, SubModelRenames(m.node, r.node), changes);
+                if (!groups) RenameSubModelRows(ctx, r.name, SubModelChanges(m.node, r.node), changes);
                 it = pending.erase(it);
                 progress = true;
             }

@@ -32,6 +32,7 @@ struct ReplacedMember;
 using ReplacedMembers = std::unordered_map<const Model*, ReplacedMember>;
 class OutputManager;
 class RenderContext;
+namespace ModelEditors { struct SubModelNameChanges; }
 class UICallbacks;
 
 // How a replaced model's group memberships are reconciled against the source
@@ -73,6 +74,9 @@ class ModelManager : public ObjectManager
 
         bool Rename(const std::string &oldName, const std::string &newName);
         bool RenameSubModel(const std::string &oldName, const std::string &newName);
+        // Everything outside a model that names its submodels follows one edit of them in one step: groups, start channels,
+        // and in the open sequence the rows and Duplicate effects. The model itself has the new names already.
+        bool RenameSubModels(const std::string& model, const ModelEditors::SubModelNameChanges& changes);
         bool RenameInListOnly(const std::string &oldName, const std::string &newName);
         bool IsModelOverlapping(const Model* model) const;
         bool IsModelShadowing(const Model* m) const;

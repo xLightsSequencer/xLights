@@ -673,6 +673,9 @@ public:
     // Callers still own Setup() / IncrementChangeCount().
     void CopyGeometryFrom(const Model& other);
     virtual bool ModelRenamed(const std::string& oldName, const std::string& newName);
+    // Submodels of some model were renamed, all at once: "Model/old" -> "Model/new", or "" for a removed one whose name
+    // is another one's now (see ModelEditors::SubModelNameChanges). Returns whether this model named one of them.
+    virtual bool SubModelsRenamed(const std::map<std::string, std::string>& names);
     // A group makes its nodes when this is called, so ask before using Nodes.
     [[nodiscard]] virtual uint32_t GetNodeCount() const;
     // The same count for a caller that only wants the number: a group does not

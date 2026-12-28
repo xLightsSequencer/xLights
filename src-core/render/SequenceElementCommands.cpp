@@ -31,6 +31,7 @@
 #include "UndoManager.h"
 #include "../effects/EffectManager.h"
 #include "../effects/RenderableEffect.h"
+#include "../utils/ModelEditorHelpers.h"
 #include "../utils/UtilClasses.h"
 
 using nlohmann::json;
@@ -1790,46 +1791,76 @@ bool SetRenderDisabled(SequenceElements& seq, Element* element, bool disabled, b
     return seq.GetCommandExecutor().ExecuteInStep(std::make_unique<SetElementRenderDisabledCommand>(element->GetUid(), disabled), recordUndo).Ok();
 }
 
-std::vector<std::pair<std::string, std::string>> RenameSubModelRows(SequenceElements& seq, const std::string& model,
-                                                                    const std::vector<std::pair<std::string, std::string>>& renames) {
-    std::vector<std::pair<std::string, std::string>> done;
-    if (renames.empty()) return done;
-    auto* me = dynamic_cast<ModelElement*>(seq.GetElement(model));
-    if (me == nullptr) return done;
-    auto rowNamed = [&](const std::string& name) -> SubModelElement* {
-        for (int i = 0; i < me->GetSubModelCount(); ++i) {
-            SubModelElement* s = me->GetSubModel(i);
-            if (s != nullptr && s->GetName() == name) return s;
+namespace {
+// Not commands: collaborators follow the layout change the same way.
+void FollowDuplicateSources(SequenceElements& seq, const std::map<std::string, std::string>& names) {
+    // Found first and then changed, as effects of one symbol change together.
+    std::vector<std::pair<Effect*, std::string>> todo;
+    seq.ForEachModelEffectLayer([&](EffectLayer* layer, const std::string&) {
+        for (int i = 0; layer != nullptr && i < layer->GetEffectCount(); ++i) {
+            Effect* e = layer->GetEffect(i);
+            if (e->GetEffectName() != "Duplicate") continue;
+            if (auto it = names.find(e->GetSetting("E_CHOICE_Duplicate_Model")); it != names.end()) todo.emplace_back(e, it->second);
         }
-        return nullptr;
-    };
-    std::vector<std::pair<SubModelElement*, std::string>> todo;
-    for (const auto& [from, to] : renames) {
-        if (from == to) continue;
-        if (SubModelElement* row = rowNamed(from)) todo.emplace_back(row, to);
+    });
+    for (const auto& [effect, source] : todo) {
+        if (source.empty()) {
+            spdlog::info("RenameSubModelRows: the Duplicate effect at {} ms on '{}' copied '{}', which is gone, and has no source now", effect->GetStartTimeMS(),
+                         effect->GetParentEffectLayer()->GetParentElement()->GetFullName(), effect->GetSetting("E_CHOICE_Duplicate_Model"));
+        }
+        effect->SetSetting("E_CHOICE_Duplicate_Model", source);
     }
-    if (todo.empty()) return done;
-    auto renamed = [&](const SubModelElement* s) {
-        return std::any_of(todo.begin(), todo.end(), [&](const auto& t) { return t.first == s; });
-    };
+}
+} // namespace
+
+SubModelRowChanges RenameSubModelRows(SequenceElements& seq, const std::string& model, const ModelEditors::SubModelNameChanges& changes) {
+    SubModelRowChanges done;
+    if (changes.renamed.empty() || seq.GetElementCount() == 0) return done;
     // Render threads look rows up by name.
     if (RenderContext* rc = seq.GetRenderContext()) {
         rc->AbortRender();
     }
     SeqMutationGuard::Scope followsLayout;
-    for (const auto& [row, to] : todo) {
-        SubModelElement* other = rowNamed(to);
-        if (other != nullptr && other != row && !renamed(other)) {
-            if (other->HasEffects()) {
-                spdlog::warn("RenameSubModelRows: cannot rename the row '{}/{}' to '{}': a row with effects has that name", model, row->GetName(), to);
-                continue;
+    if (auto* me = dynamic_cast<ModelElement*>(seq.GetElement(model)); me != nullptr) {
+        auto rowNamed = [&](const std::string& name) -> SubModelElement* {
+            for (int i = 0; i < me->GetSubModelCount(); ++i) {
+                SubModelElement* s = me->GetSubModel(i);
+                if (s != nullptr && s->GetName() == name) return s;
             }
-            me->RemoveSubModel(to);
+            return nullptr;
+        };
+        auto isRenamed = [&](const std::string& name) {
+            return std::any_of(changes.renamed.begin(), changes.renamed.end(), [&](const auto& r) { return r.first == name; });
+        };
+        auto isRemoved = [&](const std::string& name) {
+            return std::find(changes.removed.begin(), changes.removed.end(), name) != changes.removed.end();
+        };
+        // The rows in the way go first, while each name is still on one row.
+        std::vector<std::pair<SubModelElement*, std::string>> todo;
+        for (const auto& [from, to] : changes.renamed) {
+            if (from == to) continue;
+            SubModelElement* row = rowNamed(from);
+            const bool hasEffects = row != nullptr && row->HasEffects();
+            if (SubModelElement* other = rowNamed(to); other != nullptr && !isRenamed(to)) {
+                if (!isRemoved(to) && other->HasEffects() && !hasEffects) {
+                    if (row != nullptr) me->RemoveSubModel(from);
+                    continue;
+                }
+                if (other->HasEffects()) {
+                    spdlog::info("RenameSubModelRows: '{}/{}' is '{}' now, the effects of the submodel that had this name are removed", model, from, to);
+                    done.removedWithEffects.push_back(to);
+                }
+                me->RemoveSubModel(to);
+            }
+            if (row != nullptr) todo.emplace_back(row, to);
         }
-        done.emplace_back(row->GetName(), to);
-        row->SetName(to);
+        for (const auto& [row, to] : todo) {
+            done.renamed.emplace_back(row->GetName(), to);
+            row->SetName(to);
+        }
     }
-    if (!done.empty()) seq.PopulateRowInformation();
+    FollowDuplicateSources(seq, changes.FullNames(model));
+    seq.PopulateRowInformation();
     return done;
 }
 

@@ -34,8 +34,9 @@ struct LayoutChanges {
     // Submodels renamed (matched by layout id), "Model/Old" -> "Model/New";
     // their sequence rows were renamed with them.
     std::vector<std::pair<std::string, std::string>> subModelsRenamed;
-    // Of the removed models, those the open sequence had effects on (the
-    // effects went with the model).
+    // Models that were removed, and submodels ("Model/Sub") whose name a
+    // renamed one took over, that the open sequence had effects on. The
+    // effects went with them.
     std::vector<std::string> removedWithEffects;
     std::vector<std::string> objectsChanged; // added, replaced or renamed
     std::vector<std::string> objectsRemoved;

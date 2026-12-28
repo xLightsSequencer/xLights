@@ -53,7 +53,7 @@ class ModelGroup : public ModelWithScreenLocation<BoxedScreenLocation>
         bool ListsModelOrSubmodelOf(const std::string& name) const;
         void ModelRemoved(const std::string &name);
         virtual bool ModelRenamed(const std::string &oldName, const std::string &newName) override;
-        bool SubModelRenamed(const std::string &oldName, const std::string &newName);
+        virtual bool SubModelsRenamed(const std::map<std::string, std::string>& names) override;
         void AddModel(const std::string &name);
         int GetGridSize() const;
         float GetXCentreOffset() const;

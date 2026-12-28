@@ -33,6 +33,7 @@
 #include <glm/glm.hpp>
 
 #include "models/SubModelOps.h"
+#include "utils/ModelEditorHelpers.h"
 
 // Forward declaration for XmlSerialize namespace
 namespace XmlSerialize {
@@ -72,13 +73,13 @@ public:
 class SubModelsPanel : public wxPanel {
     struct SubModelInfo {
         SubModelInfo() {}
-        SubModelInfo(const wxString& n) : name(n), oldName(n) {}
-        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName),
+        SubModelInfo(const wxString& n) : name(n) {}
+        SubModelInfo(const SubModelInfo& n) : name(n.name), identity(n.identity),
             vertical(n.vertical), isRanges(n.isRanges), subBuffer(n.subBuffer),
             bufferStyle(n.bufferStyle), strands(n.strands) {}
 
         bool operator==(const SubModelInfo& n) const {
-            return (name == n.name && oldName == n.oldName && vertical == n.vertical &&
+            return (name == n.name && identity.openedAs == n.identity.openedAs && vertical == n.vertical &&
                 isRanges == n.isRanges && subBuffer == n.subBuffer &&
                 strands == n.strands && bufferStyle == n.bufferStyle);
         }
@@ -87,7 +88,7 @@ class SubModelsPanel : public wxPanel {
         }
 
         wxString name;
-        wxString oldName;
+        ModelEditors::SubModelIdentity identity;
         bool vertical{ false };
         bool isRanges{ true };
         wxString subBuffer;

@@ -64,6 +64,7 @@
 #include "utils/ShowPresence.h"
 #include "utils/string_utils.h"
 #include "utils/LayoutObjectId.h"
+#include "utils/ModelEditorHelpers.h"
 #include "sequencer/BufferPanel.h"
 #include "sequencer/EffectIconPanel.h"
 #include "media/JukeboxPanel.h"
@@ -1264,6 +1265,7 @@ void xLightsFrame::ApplyMergedShowFiles(const ShowSaveMerge::Plan& plan, ShowSav
                 layoutPanel->UnSelectAllModels();
             }
             auto changes = ShowMergeApply::ApplyLayout(*this, mine, result);
+            ClearEffectSelectionIfRemoved();
             ReloadMergedLayoutSections(result.document_element(), changes.otherSections);
             if (changes.viewsReloaded) {
                 displayElementsPanel->SetSequenceElementsModelsViews(&_seqData, &_sequenceElements, &_sequenceViewManager);
@@ -1894,6 +1896,24 @@ bool xLightsFrame::RenameModel(const std::string OldName, const std::string& New
     UnsavedRgbEffectsChanges = true;
     UpdateLayoutSave();
     return internalsChanged;
+}
+
+// The model has the new names already.
+void xLightsFrame::RenameSubModels(const std::string& model, const ModelEditors::SubModelNameChanges& changes)
+{
+    if (changes.renamed.empty() || RefuseIfLayoutLocked()) {
+        return;
+    }
+    AbortRender();
+
+    AllModels.RenameSubModels(model, changes);
+    _sequenceViewManager.SubModelsRenamed(changes.FullNames(model));
+    displayElementsPanel->UpdateModelsForSelectedView();
+    ClearEffectSelectionIfRemoved();
+    ReloadSelectedEffectPanels(); // or a selected Duplicate effect gets its old source back with the next edit
+
+    UnsavedRgbEffectsChanges = true;
+    UpdateLayoutSave();
 }
 
 void xLightsFrame::RenameModelInViews(const std::string old_name, const std::string& new_name)

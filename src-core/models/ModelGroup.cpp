@@ -1342,17 +1342,18 @@ bool ModelGroup::ModelRenamed(const std::string &oldName, const std::string &new
     return changed;
 }
 
-bool ModelGroup::SubModelRenamed(const std::string &oldName, const std::string &newName) {
+bool ModelGroup::SubModelsRenamed(const std::map<std::string, std::string>& names)
+{
     bool changed = false;
-    
-    for (int x = 0; x < (int)modelNames.size(); x++) {
-        if (modelNames[x] == oldName) {
-            modelNames[x] = newName;
+    for (auto& member : modelNames) {
+        if (auto it = names.find(member); it != names.end()) {
+            member = it->second;
             changed = true;
         }
     }
-    
     if (changed) {
+        std::erase(modelNames, "");
+        RemoveDuplicates();
         ResetModels();
     }
     return changed;

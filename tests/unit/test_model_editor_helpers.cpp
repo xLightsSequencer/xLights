@@ -58,3 +58,50 @@ TEST_CASE("Edited definitions count as changed", "[model_editors]") {
     CHECK_FALSE(SameDefinitions(original, edited));
     CHECK_FALSE(SameDefinitions(original, {}));
 }
+
+namespace {
+using Names = std::vector<std::string>;
+using Renames = std::vector<std::pair<std::string, std::string>>;
+
+ModelEditors::SubModelEntry Entry(const std::string& name, const std::string& openedAs) {
+    return { name, { openedAs, {} } };
+}
+} // namespace
+
+TEST_CASE("Submodels keep their identity when names change places or are taken over", "[model_editors][submodels]") {
+    // Leg is deleted, Arm is called Leg, Tail is called Arm, and Hand is new.
+    const std::vector<ModelEditors::SubModelEntry> entries{ Entry("Leg", "Arm"), Entry("Arm", "Tail"), Entry("Hand", "") };
+    const Names names{ "Arm", "Leg", "Tail" };
+    const auto save = ModelEditors::PlanSubModelSave("M", entries, names, names);
+    CHECK(save.standsFor == Names{ "Arm", "Tail", "" });
+    CHECK(save.changes.renamed == Renames{ { "Arm", "Leg" }, { "Tail", "Arm" } });
+    CHECK(save.changes.removed == Names{ "Leg" });
+    CHECK(save.changes.FullNames("M") == std::map<std::string, std::string>{ { "M/Arm", "M/Leg" }, { "M/Tail", "M/Arm" }, { "M/Leg", "" } });
+}
+
+TEST_CASE("Each model remembers the submodel names of its last save", "[model_editors][submodels]") {
+    std::vector<ModelEditors::SubModelEntry> entries{ Entry("Leg", "Arm"), Entry("Arm", "Leg") };
+    const Names names{ "Arm", "Leg" };
+    for (auto& e : entries) e.identity.savedAs["M"] = e.name;
+    CHECK(ModelEditors::PlanSubModelSave("M", entries, names, names).changes.renamed.empty());
+    CHECK(ModelEditors::PlanSubModelSave("Other", entries, names, names).changes.renamed == Renames{ { "Arm", "Leg" }, { "Leg", "Arm" } });
+}
+
+TEST_CASE("Submodels put into a model with other submodels", "[model_editors][submodels]") {
+    const std::vector<ModelEditors::SubModelEntry> entries{ Entry("Hand", "Arm") };
+    // Without the old name it is the one with the same name.
+    auto save = ModelEditors::PlanSubModelSave("Other", entries, { "Hand" }, { "Arm" });
+    CHECK(save.standsFor == Names{ "Hand" });
+    CHECK(save.changes.renamed.empty());
+    // With both, nobody has deleted the one with the new name.
+    save = ModelEditors::PlanSubModelSave("Other", entries, { "Arm", "Hand" }, { "Arm" });
+    CHECK(save.standsFor == Names{ "Arm" });
+    CHECK(save.changes.renamed == Renames{ { "Arm", "Hand" } });
+    CHECK(save.changes.removed.empty());
+}
+
+TEST_CASE("The name of a deleted submodel is left alone when nothing takes it", "[model_editors][submodels]") {
+    const auto save = ModelEditors::PlanSubModelSave("M", { Entry("Hand", "Arm") }, { "Arm", "Leg" }, { "Arm", "Leg" });
+    CHECK(save.changes.removed == Names{ "Leg" });
+    CHECK(save.changes.FullNames("M") == std::map<std::string, std::string>{ { "M/Arm", "M/Hand" } });
+}
