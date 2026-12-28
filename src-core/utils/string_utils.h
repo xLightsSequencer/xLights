@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -251,67 +250,6 @@ std::string GenerateGuid();
             // Get the next occurrence from the current position
             pos = in.find(what, pos + with.size());
         }
-    }
-
-    // An address for the log: a user:password@ in it is replaced by ***@, and with
-    // hideQuery the query too, for a caller that has a password in there. The address
-    // can be a bare host. A password typed with an unescaped / ? or # hides where it
-    // ends, so when in doubt everything up to the last @ goes.
-    inline std::string UrlForLog(const std::string& url, bool hideQuery = false)
-    {
-        const auto npos = std::string::npos;
-        size_t start = 0;
-        size_t end = url.find_first_of("/?#");
-        if (end != npos && end > 0 && url[end] == '/' && url[end - 1] == ':') {
-            start = url.find_first_not_of('/', end);
-            if (start == npos) {
-                return url;
-            }
-            end = url.find_first_of("/?#", start);
-        }
-
-        const std::string host = url.substr(start, end == npos ? npos : end - start);
-        const size_t bracket = StartsWith(host, "[") ? host.find(']') : npos;
-        const size_t colon = host.find(':', bracket == npos ? 0 : bracket);
-        bool plain = host.find('@') == npos;
-        if (plain && colon != npos) {
-            const std::string port = host.substr(colon + 1);
-            plain = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == npos &&
-                    std::strtol(port.c_str(), nullptr, 10) <= 65535 && (end == npos || url[end] == '/');
-        }
-
-        const std::string proxy = "/proxy/";
-        if (plain && end != npos && url.compare(end, proxy.size(), proxy) == 0) {
-            const size_t target = end + proxy.size();
-            return url.substr(0, target) + UrlForLog(url.substr(target), hideQuery);
-        }
-
-        const size_t query = hideQuery ? url.find('?', start) : npos;
-        std::string res = url.substr(0, query);
-        const size_t at = url.rfind('@');
-        if (!plain && at != npos && at >= start) {
-            res.replace(start, at < res.size() ? at - start : npos, "***");
-        }
-        return query == npos ? res : res + "?***";
-    }
-
-    // A text for the log that can have addresses in it, see UrlForLog.
-    inline std::string TextForLog(const std::string& text)
-    {
-        std::string res;
-        for (size_t pos = 0; pos < text.size();) {
-            size_t end = text.find_first_of(" \t\r\n", pos);
-            if (end == std::string::npos) {
-                end = text.size();
-            }
-            const std::string word = text.substr(pos, end - pos);
-            res += word.find(':') < word.find('@') ? UrlForLog(word) : word;
-            if (end < text.size()) {
-                res += text[end];
-            }
-            pos = end + 1;
-        }
-        return res;
     }
 
     inline std::string Capitalise(const std::string& input) noexcept

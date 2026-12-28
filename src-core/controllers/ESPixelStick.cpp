@@ -61,13 +61,13 @@ static std::map<std::string, std::string> EspsV4ColorOrders = {
 ESPixelStick::ESPixelStick(const std::string& ip, const std::string &proxy) : BaseController(ip, proxy) {
 
     
-    spdlog::debug("connecting to ESPixelStick controller on {}.", UrlForLog(_ip));
+    spdlog::debug("connecting to ESPixelStick controller on {}.", _ip);
 
     if (!CheckHTTPconnection()) 
     {
         if (!CheckWsConnection()) {
             _connected = false;
-            spdlog::error("Error connecting to ESPixelStick controller on {}.", UrlForLog(_ip));
+            spdlog::error("Error connecting to ESPixelStick controller on {}.", _ip);
         }
     }
 }
@@ -98,7 +98,7 @@ bool ESPixelStick::CheckWsConnection()
 bool ESPixelStick::CheckHTTPconnection()
 {
     
-    spdlog::debug("CheckHTTPconnection ", UrlForLog(_ip));
+    spdlog::debug("CheckHTTPconnection ", (const char*)_ip.c_str());
 
     // open HTTP connection to get admininfo
     nlohmann::json HttpResponse;
@@ -356,7 +356,7 @@ int EspsV4Protocol::WriteConfigToJson(nlohmann::json& JsonConfig)
 bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
     
     if (_version.empty()) {
-        spdlog::error("ESPixelStick Inputs Upload: no firmware version from {}.", UrlForLog(_ip));
+        spdlog::error("ESPixelStick Inputs Upload: no firmware version from {}.", _ip);
         ui->ShowMessage("ESPixelStick: could not read the firmware version from " + _ip + ".", "Error");
         return false;
     }
@@ -372,7 +372,7 @@ bool ESPixelStick::SetInputUniverses(Controller* controller, UICallbacks* ui) {
         if (!GetInputConfig(inputConfig) || !inputConfig.is_object() || !inputConfig.contains("channels") ||
             !inputConfig["channels"].contains("0") || !inputConfig["channels"]["0"].contains("type") ||
             !inputConfig["channels"]["0"]["type"].is_number_integer()) {
-            spdlog::warn("ESPixelStick Inputs Upload: could not read the input configuration from {}.", UrlForLog(_ip));
+            spdlog::warn("ESPixelStick Inputs Upload: could not read the input configuration from {}.", _ip);
             ui->ShowMessage("ESPixelStick: could not read the input configuration from " + _ip + ".", "Error");
             return false;
         }
@@ -776,7 +776,7 @@ bool ESPixelStick::ParseV4Config(nlohmann::json& outputConfig) {
 
 bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui)
 {
-    spdlog::debug("ESPixelStick Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("ESPixelStick Outputs Upload: Uploading to {}", _ip);
 
     std::string check;
     UDController cud(controller, outputManager, allmodels, false);
@@ -990,7 +990,7 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
 
 bool ESPixelStick::SetOutputsV3(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
     
-    spdlog::debug("ESPixelStick Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("ESPixelStick Outputs Upload: Uploading to {}", _ip);
 
     std::string check;
     UDController cud(controller, outputManager, allmodels, false);

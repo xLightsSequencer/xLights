@@ -971,9 +971,9 @@ bool Pixlite16::GetConfig(const std::string& localIp, std::string ip, const std:
     } else {
         uint8_t discoveryData[12];
         Pixlite16::CreateDiscovery(discoveryData);
-        spdlog::debug("Sending discovery to pixlite: {}:{}.", UrlForLog(ip), PIXLITE_PORT);
+        spdlog::debug("Sending discovery to pixlite: {}:{}.", ip, PIXLITE_PORT);
         if (!discovery.SendTo(ip, PIXLITE_PORT, discoveryData, sizeof(discoveryData))) {
-            spdlog::error("PixLite/PixCon error sending to {} => {}.", UrlForLog(ip), discovery.LastError());
+            spdlog::error("PixLite/PixCon error sending to {} => {}.", ip, discovery.LastError());
         } else {
             uint32_t count = 0;
 #define SLP_TIME 100
@@ -1044,7 +1044,7 @@ bool Pixlite16::GetConfig(const std::string& localIp, std::string ip, const std:
                             res = true;
                             break;
                         } else {
-                            spdlog::error("Unable to download PixLite/PixCon controller configuration from {}.", UrlForLog(ip));
+                            spdlog::error("Unable to download PixLite/PixCon controller configuration from {}.", ip);
                         }
                     }
                     if (bytesRead > 0 && data[10] == 0x01) {
@@ -1559,7 +1559,7 @@ bool Pixlite16::SendConfig(bool logresult) const
         return false;
     }
 
-    spdlog::debug("PixLite/PixCon sending config to {}.", UrlForLog(_ip));
+    spdlog::debug("PixLite/PixCon sending config to {}.", _ip);
 
     uint8_t data[1500];
     memset(data, 0x00, sizeof(data));
@@ -1651,7 +1651,7 @@ Pixlite16::Pixlite16(const std::string& ip) : BaseController(ip, "")
     _connected = false;
     spdlog::debug("Requesting pixlite configuration.");
     if (GetConfig()) {
-        spdlog::debug("*** Success connecting to PixLite/PixCon controller on {}.", UrlForLog(_ip));
+        spdlog::debug("*** Success connecting to PixLite/PixCon controller on {}.", _ip);
         _protocolVersion = _config._protocolVersion;
         _model = _config._modelName;
         _version = _config._firmwareVersion;
@@ -1670,7 +1670,7 @@ Pixlite16::Pixlite16(const std::string& ip) : BaseController(ip, "")
     }
 
     if (!_connected) {
-        spdlog::error("Error connecting to PixLite/PixCon controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to PixLite/PixCon controller on {}.", _ip);
     }
 
     if (_connected) {
@@ -1686,7 +1686,7 @@ bool Pixlite16::SetOutputs(ModelManager* allmodels, OutputManager* outputManager
     //ResetStringOutputs(); // this shouldnt be used normally
 
     
-    spdlog::debug("PixLite/PixCon Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("PixLite/PixCon Outputs Upload: Uploading to {}", _ip);
 
     std::string check;
     UDController cud(controller, outputManager, allmodels, false);

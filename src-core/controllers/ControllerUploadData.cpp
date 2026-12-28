@@ -1965,9 +1965,9 @@ void UDController::Dump() const {
 
     spdlog::debug("UDController Dump");
 
-    spdlog::debug("   IP Address {}.", UrlForLog(_ipAddress));
+    spdlog::debug("   IP Address {}.", _ipAddress);
     if (_hostName != "" && _hostName != _ipAddress) {
-        spdlog::debug("   HostName {}.", UrlForLog(_hostName));
+        spdlog::debug("   HostName {}.", _hostName);
     }
     spdlog::debug("   Outputs:");
     auto outputs = _controller->GetOutputs();

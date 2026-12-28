@@ -9,7 +9,6 @@
  **************************************************************/
 
 #include "AppCallbacks.h"
-#include "string_utils.h"
 
 #include <cstdlib>
 #include <mutex>
@@ -67,13 +66,13 @@ void SetDisplayMessageCallback(DisplayMessageCallback cb) {
 static void DoDisplayMessage(DisplayMessageLevel level, const std::string& msg) {
     switch (level) {
     case DisplayMessageLevel::Error:
-        spdlog::error("DisplayError: {}", TextForLog(msg));
+        spdlog::error("DisplayError: {}", msg);
         break;
     case DisplayMessageLevel::Warning:
-        spdlog::warn("DisplayWarning: {}", TextForLog(msg));
+        spdlog::warn("DisplayWarning: {}", msg);
         break;
     case DisplayMessageLevel::Info:
-        spdlog::info("DisplayInfo: {}", TextForLog(msg));
+        spdlog::info("DisplayInfo: {}", msg);
         break;
     }
     DisplayMessageCallback cb;

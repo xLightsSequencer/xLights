@@ -158,7 +158,7 @@ AlphaPix::AlphaPix(const std::string& ip, const std::string &proxy) : BaseContro
     }
     else {
         _connected = false;
-        spdlog::error("Error connecting to AlphaPix controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to AlphaPix controller on {}.", _ip);
     }
 }
 
@@ -546,7 +546,7 @@ std::string AlphaPix::APGetURL(const std::string& url) const
     CURL* curl = curl_easy_init();
     if (curl) {
         auto u = std::string("http://" + baseIP + _baseUrl + url);
-        spdlog::debug("Curl GET: {}", UrlForLog(u));
+        spdlog::debug("Curl GET: {}", u);
         curl_easy_setopt(curl, CURLOPT_URL, u.c_str());
         curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15);
         curl_easy_setopt(curl, CURLOPT_HTTP09_ALLOWED, 1L);
@@ -581,7 +581,7 @@ std::string AlphaPix::APPutURL(const std::string& url, const std::string& reques
     if (curl != nullptr) {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, "POST");
         auto const u = std::string("http://" + baseIP + _baseUrl + url);
-        spdlog::debug("Curl POST: {}", UrlForLog(u));
+        spdlog::debug("Curl POST: {}", u);
         curl_easy_setopt(curl, CURLOPT_URL, u.c_str());
         curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 
@@ -617,7 +617,7 @@ bool AlphaPix::SetOutputs(ModelManager* allmodels, OutputManager* outputManager,
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
-    spdlog::debug("AlphaPix Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("AlphaPix Outputs Upload: Uploading to {}", _ip);
 
     ui->UpdateProgress(progressTk, 0, "Scanning models");
     spdlog::info("Scanning models.");

@@ -508,7 +508,7 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, 10000L);
 
     std::string hostDesc = DescribeHost(host);
-    logger->info("Discovery Adding CURL - URL: {}  Host: {}    Method: GET", UrlForLog(furl), UrlForLog(hostDesc));
+    logger->info("Discovery Adding CURL - URL: {}  Host: {}    Method: GET", furl.c_str(), hostDesc.c_str());
 
     int authStatus = data->authStatus;
     CurlManager::INSTANCE.addCURL(furl, curl, [this, url, furl, host, hostDesc, callback, authStatus, data, logger](CURL* c) {
@@ -520,7 +520,7 @@ void Discovery::AddCurl(const std::string &host, const std::string &url, std::fu
         curl_easy_getinfo(c, CURLINFO_PRIVATE, &cpd);
         curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &rc);
 
-        logger->info("    Discovery CURL Callback - URL: {}  Host: {}  RC: {}    Size: {}", UrlForLog(furl), UrlForLog(hostDesc), rc, cpd ? cpd->resp.size() : -1);
+        logger->info("    Discovery CURL Callback - URL: {}  Host: {}  RC: {}    Size: {}", furl.c_str(), hostDesc.c_str(), rc, cpd ? cpd->resp.size() : -1);
         if (rc == 401) {
             if (HandleAuth(host, c, authStatus) || (authStatus != data->authStatus && data->authStatus != 3)) {
                 data->urls.erase(furl);
@@ -807,8 +807,8 @@ void Discovery::MergeDeviceAddresses(std::function<bool(const DiscoveredData&)> 
         }
         for (auto r : found) {
             if (keep.count(r->ip) == 0) {
-                spdlog::info("Discovery: ignoring {} ({}): {}", UrlForLog(r->ip), UrlForLog(r->hostname),
-                             keep.empty() ? "none of the device's addresses is reachable" : "the device is also at " + UrlForLog(*keep.begin()));
+                spdlog::info("Discovery: ignoring {} ({}): {}", r->ip, r->hostname,
+                             keep.empty() ? "none of the device's addresses is reachable" : "the device is also at " + *keep.begin());
                 dropped.insert(r);
             }
         }
@@ -857,7 +857,7 @@ ControllerEthernet *Discovery::MatchConfiguredController(DiscoveredData *discove
             continue;
         }
         if (!ip_utils::IsValidHostname(eth->GetIP()) && eth->GetIP() != found->GetIP()) {
-            spdlog::info("Discovery: {} ({}) moved from {} to {}", eth->GetName(), uuid, UrlForLog(eth->GetIP()), UrlForLog(found->GetIP()));
+            spdlog::info("Discovery: {} ({}) moved from {} to {}", eth->GetName(), uuid, eth->GetIP(), found->GetIP());
             eth->SetIP(found->GetIP());
             if (configuredChanged != nullptr) {
                 *configuredChanged = true;

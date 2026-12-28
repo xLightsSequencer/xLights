@@ -20,6 +20,7 @@
 #include <wx/app.h>
 
 #include "../src-ui-wx/automation/automation.h"
+#include "../src-core/utils/LogFormat.h"
 
 #include "spdlog/spdlog.h"
 #include "spdlog/common.h"
@@ -43,6 +44,7 @@ int main(int argc, char **argv)
     spdlog::register_logger(curl_logger);
     spdlog::initialize_logger(console_logger);
     spdlog::set_default_logger(console_logger);
+    spdlog::set_formatter(MakeLogFormatter());
     spdlog::flush_on(spdlog::level::info);
 
     #ifdef __WXMSW__

@@ -58,7 +58,7 @@ std::string PowerDMX::PostJSONToURL(std::string const& url, nlohmann::json const
 bool PowerDMX::UploadSequence(std::string const& seq, std::string const& file, std::function<bool(int, std::string)> progress) {
     std::string const baseIP = _fppProxy.empty() ? _ip : _fppProxy;
     std::string const url = "http://" + baseIP + _baseUrl + GetUploadURL();
-    spdlog::debug("Uploading to URL: {}", UrlForLog(url));
+    spdlog::debug("Uploading to URL: {}", url);
     std::filesystem::path fn(file);
     return CurlManager::HTTPUploadFile(url, seq, fn.filename().string(), progress);
 }
@@ -108,7 +108,7 @@ PowerDMX::PowerDMX(std::string const& ip, std::string const& proxy) :
 
     // Get Controller Info
     if (!GetJSONData(GetStatusURL(), status)) {
-        spdlog::error("Error connecting to PowerDMX controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to PowerDMX controller on {}.", _ip);
         return;
     }
 
@@ -167,7 +167,7 @@ PowerDMX::PowerDMX(std::string const& ip, std::string const& proxy) :
         spdlog::debug("Connected to PowerDMX controller model {} v{}.", _model, _version);
     } else {
         _connected = false;
-        spdlog::error("Error connecting to PowerDMX controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to PowerDMX controller on {}.", _ip);
         DisplayError(fmt::format("Error connecting to PowerDMX controller on {}.", _ip));
     }
 }
@@ -177,7 +177,7 @@ PowerDMX::PowerDMX(std::string const& ip, std::string const& proxy) :
 #pragma region Getters and Setters
 
 int32_t PowerDMX::SetInputUniverses(nlohmann::json& data, Controller* controller) {
-    spdlog::debug("PowerDMX Inputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("PowerDMX Inputs Upload: Uploading to {}", _ip);
     int32_t startChannel{ -1 };
     auto eth = dynamic_cast<ControllerEthernet*>(controller);
     if (eth == nullptr) {
@@ -262,7 +262,7 @@ bool PowerDMX::SetOutputs(ModelManager* allmodels, OutputManager* outputManager,
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
-    spdlog::debug("PowerDMX Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("PowerDMX Outputs Upload: Uploading to {}", _ip);
 
     ui->UpdateProgress(progressTk, 0, "Scanning models");
     spdlog::info("Scanning models.");

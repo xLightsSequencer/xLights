@@ -329,7 +329,7 @@ void TwinklyOutput::AllOff()
 bool TwinklyOutput::MakeCall(const std::string& method, const std::string& path, nlohmann::json& result, const char* body)
 {
     
-    spdlog::debug("Twinkly: Invoke " + method + " http://" + UrlForLog(_ip) + (_httpPort == 80
+    spdlog::debug("Twinkly: Invoke " + method + " http://" + _ip + (_httpPort == 80
                           ? ""
                           : std::to_string(_httpPort)) + path);
     if (body != nullptr)

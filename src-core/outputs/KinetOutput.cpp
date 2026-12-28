@@ -16,7 +16,6 @@
 #include "OutputManager.h"
 #include "ControllerEthernet.h"
 #include "../utils/ip_utils.h"
-#include "../utils/string_utils.h"
 
 #include <log.h>
 
@@ -32,13 +31,13 @@ void KinetOutput::OpenDatagram() {
 
     _datagram = new sockets::UDPSocket();
     if (_datagram == nullptr) {
-        spdlog::error("Error creating Kinet datagram object for {} {}.", UrlForLog(_ip), GetUniverse());
+        spdlog::error("Error creating Kinet datagram object for {} {}.", _ip, GetUniverse());
         _ok = false;
     }
 
     const std::string localIp = GetForceLocalIPToUse();
     if (!_datagram->Bind(localIp, 0, false)) {
-        spdlog::error("Error initialising Kinet datagram for {} {}. {}", UrlForLog(_ip), GetUniverse(), _datagram->LastError());
+        spdlog::error("Error initialising Kinet datagram for {} {}. {}", _ip, GetUniverse(), _datagram->LastError());
         delete _datagram;
         _datagram = nullptr;
         _ok = false;

@@ -300,7 +300,7 @@ J1Sys::J1Sys(const std::string& ip, const std::string& proxy) : BaseController(i
     }
     else {
         _connected = false;
-        spdlog::error("Error connecting to J1Sys controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to J1Sys controller on {}.", (const char*)_ip.c_str());
     }
 }
 #pragma endregion
@@ -374,7 +374,7 @@ bool J1Sys::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Co
     //ResetSerialOutputs(); // this shouldnt be used normally
 
     
-    spdlog::debug("J1Sys Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("J1Sys Outputs Upload: Uploading to {}", (const char*)_ip.c_str());
 
     std::string check;
     UDController cud(controller, outputManager, allmodels, false);

@@ -42,7 +42,7 @@ ILightThat::ILightThat(const std::string& ip, const std::string& proxy) :
         spdlog::debug("Connected to ILightThat controller model {}.", (const char*)GetFullName().c_str());
     } else {
         _connected = false;
-        spdlog::error("Error connecting to ILightThat controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to ILightThat controller on {}.", (const char*)_ip.c_str());
     }
 }
 
@@ -80,7 +80,7 @@ bool ILightThat::GetBoardCapabilities(BoardCapabilities& caps, std::string& erro
 
     if (rc == 404) {
         // Firmware from before the endpoint, which applies none of these settings
-        spdlog::debug("ILightThat Outputs Upload: {} has no /turnip_api/board/info.", UrlForLog(_ip));
+        spdlog::debug("ILightThat Outputs Upload: {} has no /turnip_api/board/info.", (const char*)_ip.c_str());
         return true;
     }
     if (rc != 200) {
@@ -117,7 +117,7 @@ bool ILightThat::GetBoardCapabilities(BoardCapabilities& caps, std::string& erro
 bool ILightThat::SetOutputs(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui)
 {
     
-    spdlog::debug("ILightThat Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("ILightThat Outputs Upload: Uploading to {}", (const char*)_ip.c_str());
 
     std::unordered_map<std::string, int> model_test_cols = {};
     nlohmann::json jsonVal;

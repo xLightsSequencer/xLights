@@ -9,11 +9,15 @@
 #include <utility>
 #include <vector>
 
-// Everything the given loggers write while this is alive, at every level.
+// Everything the given loggers write while this is alive, at every level, in spdlog's
+// own format or the given one.
 class LogCapture {
 public:
-    explicit LogCapture(const std::vector<std::shared_ptr<spdlog::logger>>& loggers) {
+    explicit LogCapture(const std::vector<std::shared_ptr<spdlog::logger>>& loggers, std::unique_ptr<spdlog::formatter> formatter = nullptr) {
         auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(_out);
+        if (formatter) {
+            sink->set_formatter(std::move(formatter));
+        }
         for (const auto& l : loggers) {
             _saved.push_back({ l, l->level(), l->sinks() });
             l->sinks() = { sink };

@@ -131,22 +131,22 @@ std::vector<xlImage> wxImagesToXlImages(const std::vector<wxImage>& images) {
 }
 
 void DisplayError(const std::string& err, wxWindow* win) {
-    spdlog::error("DisplayError: {}", TextForLog(err));
+    spdlog::error("DisplayError: {}", err);
     wxMessageBox(err, "Error", wxICON_ERROR | wxOK, win);
 }
 
 void DisplayWarning(const std::string& warn, wxWindow* win) {
-    spdlog::warn("DisplayWarning: {}", TextForLog(warn));
+    spdlog::warn("DisplayWarning: {}", warn);
     wxMessageBox(warn, "Warning", wxICON_WARNING | wxOK, win);
 }
 
 void DisplayInfo(const std::string& info, wxWindow* win) {
-    spdlog::info("DisplayInfo: {}", TextForLog(info));
+    spdlog::info("DisplayInfo: {}", info);
     wxMessageBox(info, "Information", wxICON_INFORMATION | wxOK, win);
 }
 
 void DisplayCrit(const std::string& crit, wxWindow* win) {
-    spdlog::critical("DisplayCrit: {}", TextForLog(crit));
+    spdlog::critical("DisplayCrit: {}", crit);
     wxMessageBox(crit, "CRITICAL", wxICON_ERROR | wxOK, win);
 }
 

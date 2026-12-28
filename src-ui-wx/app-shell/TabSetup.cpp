@@ -1545,7 +1545,7 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
 
     for (int x = 0; x < (int)discovery.GetResults().size(); x++) {
         auto discovered = discovery.GetResults()[x];
-        spdlog::debug("[Discovery] Processing: {}  IP: {}", UrlForLog(discovered->hostname), UrlForLog(discovered->ip));
+        spdlog::debug("[Discovery] Processing: {}  IP: {}", discovered->hostname.c_str(), discovered->ip.c_str());
         SetStatusText("Processing controller " + discovered->hostname + " IP:" + discovered->ip + " ...");
 
         if (!discovered->controller) {
@@ -1650,7 +1650,7 @@ void xLightsFrame::OnButtonDiscoverClick(wxCommandEvent& event) {
             it->EnsureUniqueName();
 
             std::string hostName = d->hostname;
-            spdlog::debug("[Discovery] Adding: {} at: {}", UrlForLog(hostName), UrlForLog(it->GetIP()));
+            spdlog::debug("[Discovery] Adding: {} at: {}", hostName.c_str(), it->GetIP().c_str());
             if (!hostName.empty()) {
                 if (ip_utils::ResolveIP(hostName + ".local") != hostName + ".local") {
                     it->SetIP(::Lower(hostName) + ".local");

@@ -355,7 +355,7 @@ int DoXLDoCommands(int argc, char **argv) {
 
             if (parser.Found("i", &ip)) {
                 if (verbose) {
-                    spdlog::info("Connecting to xLights on ip: {}.", UrlForLog(ip.ToStdString()));
+                    spdlog::info("Connecting to xLights on ip: {}.", ip.ToStdString());
                     //fprintf(stderr, "\u001b[36;1mConnecting to xLights on ip: %s.\u001b[0m\n", (const char*)ip.c_str());
                 }
             }

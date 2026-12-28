@@ -351,7 +351,7 @@ std::unique_ptr<HinksPixSerial> HinksPix::InitSerialData(bool fullControl) {
 }
 
 bool HinksPix::UploadInputUniverses(Controller* controller, std::vector<HinksPixInputUniverse> const& inputUniverses) const {
-    spdlog::debug("HinksPix Inputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("HinksPix Inputs Upload: Uploading to {}", _ip);
 
     if (_controllerType == "E")
     {
@@ -550,7 +550,7 @@ bool HinksPix::UploadUnPack(bool& worked, std::vector<std::unique_ptr<UnPack>> c
 
 bool HinksPix::UploadInputUniversesEasyLights(Controller* controller, std::vector<HinksPixInputUniverse> const& inputUniverses) const
 {
-    spdlog::debug("HinksPix Inputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("HinksPix Inputs Upload: Uploading to {}", _ip);
 
     auto const data = GetControllerData(902);
     if (data.empty()) {
@@ -1200,7 +1200,7 @@ HinksPix::HinksPix(const std::string& ip, const std::string& proxy) :
         spdlog::debug("Connected to HinksPix controller model {}.", GetFullName());
     } else {
         _connected = false;
-        spdlog::error("Error connecting to HinksPix controller on {}.", UrlForLog(_ip));
+        spdlog::error("Error connecting to HinksPix controller on {}.", _ip);
         DisplayError(fmt::format("Error connecting to HinksPix controller on {}.", _ip));
     }
 }
@@ -1252,7 +1252,7 @@ bool HinksPix::SetOutputs(ModelManager* allmodels, OutputManager* outputManager,
 
     auto progressTk = ui->BeginProgress("Uploading ...", 100);
 
-    spdlog::debug("HinksPix Outputs Upload: Uploading to {}", UrlForLog(_ip));
+    spdlog::debug("HinksPix Outputs Upload: Uploading to {}", _ip);
 
     // Get universes based on IP
     std::list<Output*> outputs = controller->GetOutputs();
@@ -1653,7 +1653,7 @@ bool HinksPix::UploadFileToController(const std::string& localpathname, const st
 
     sockets::TCPSocket sock;
     if (!sock.Connect(_ip, 80, "", false)) {
-        spdlog::error("Could not connect to {}", UrlForLog(_ip));
+        spdlog::error("Could not connect to {}", _ip);
         return false;
     }
 
@@ -1789,7 +1789,7 @@ bool HinksPix::UploadTimeToController() const {
 
     sockets::TCPSocket sock;
     if (!sock.Connect(_ip, 80, "", false)) {
-        spdlog::error("Could not connect to {}", UrlForLog(_ip));
+        spdlog::error("Could not connect to {}", _ip);
         return false;
     }
     const auto now = std::chrono::system_clock::now();
@@ -1835,7 +1835,7 @@ bool HinksPix::UploadModeToController(unsigned char mode) const {
 
     sockets::TCPSocket sock;
     if (!sock.Connect(_ip, 80, "", false)) {
-        spdlog::error("Could not connect to {}", UrlForLog(_ip));
+        spdlog::error("Could not connect to {}", _ip);
         return false;
     }
 
@@ -1879,7 +1879,7 @@ std::vector<HinksPixFileData> HinksPix::GetFileInfoFromSDCard(uint8_t cmd) const
     CMD[3] = 0;
 
     if (!sock.Connect(_ip, 80, "", false)) {
-        spdlog::error("Could not connect to {}", UrlForLog(_ip));
+        spdlog::error("Could not connect to {}", _ip);
         return files;
     }
 

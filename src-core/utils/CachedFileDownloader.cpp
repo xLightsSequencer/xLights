@@ -11,7 +11,6 @@
 #include "CurlManager.h"
 #include "CachedFileDownloader.h"
 #include "utils/ExternalHooks.h"
-#include "utils/string_utils.h"
 
 #include <log.h>
 #include <atomic>
@@ -67,7 +66,7 @@ void FileCacheItem::Delete() const
 
     if (Exists())
     {
-        spdlog::debug("Removing cached URL {}.", UrlForLog(_url));
+        spdlog::debug("Removing cached URL {}.", _url);
         std::error_code ec;
         std::filesystem::remove(_fileName, ec);
     }
@@ -139,7 +138,7 @@ static std::string EncodeURL(const std::string& url) {
 bool FileCacheItem::DownloadURL(const std::string& url, const std::string& filename, std::function<bool(int)> progressCallback, int low, int high, bool keepProgress)
 {
     const std::string encodedUrl = EncodeURL(url);
-    spdlog::debug("Making request to '{}' -> {}.", UrlForLog(encodedUrl), filename);
+    spdlog::debug("Making request to '{}' -> {}.", encodedUrl, filename);
     // Platform override (iPad: NSURLSession). The override skips
     // the curl progress callback because iPad consumers don't
     // surface per-file progress for catalog fetches; the
@@ -218,7 +217,7 @@ void FileCacheItem::PurgeIfAged() const
             // Purge if more than 24 hours old (approximation of "not today")
             if (ageHours >= 24)
             {
-                spdlog::debug("{} purged from file cache because it was not created today.", UrlForLog(_url));
+                spdlog::debug("{} purged from file cache because it was not created today.", _url);
                 Delete();
             }
         }
@@ -231,7 +230,7 @@ void FileCacheItem::PurgeIfAged() const
             auto ageDays = ageHours / 24;
             if (ageDays > LONGCACHEDAYS)
             {
-                spdlog::debug("{} purged from file cache because it was more than {} days old: {}.", UrlForLog(_url), LONGCACHEDAYS, ageDays);
+                spdlog::debug("{} purged from file cache because it was more than {} days old: {}.", _url, LONGCACHEDAYS, ageDays);
                 Delete();
             }
         }
@@ -446,7 +445,7 @@ std::string CachedFileDownloader::GetFile(const std::string& url, CACHEFOR cache
         // Not under the lock: a stalled transfer would block every other user of
         // the cache, the UI thread included. Two callers may fetch the same URL
         // at once; the first to finish is kept.
-        spdlog::debug("File Cache {} file {}.", known ? "re-downloading" : "downloading", UrlForLog(url));
+        spdlog::debug("File Cache {} file {}.", known ? "re-downloading" : "downloading", url);
         const std::string downloaded = FileCacheItem::DownloadURLToTemp(url, forceType, progressCallback, low, high, keepProgress);
 
         std::lock_guard<std::recursive_mutex> lock(_cacheItemsLock);
@@ -480,7 +479,7 @@ std::string CachedFileDownloader::GetFile(const std::string& url, CACHEFOR cache
 
     if (fileName.empty())
     {
-        spdlog::debug("File Cache file {} could not be retrieved.", UrlForLog(url));
+        spdlog::debug("File Cache file {} could not be retrieved.", url);
     }
 
     if (progressCallback != nullptr)

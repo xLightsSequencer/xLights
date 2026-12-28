@@ -27,6 +27,7 @@
 #include "render/SequenceMedia.h"
 #include "utils/CachedFileDownloader.h"
 #include "utils/FileUtils.h"
+#include "utils/LogFormat.h"
 #include "utils/ShowAutosave.h"
 #include "utils/ShowPresence.h"
 #include "utils/UtilFunctions.h"
@@ -245,7 +246,7 @@ static void LogMachineConfig() {
         auto default_logger = std::make_shared<spdlog::logger>("xLights", sinks.begin(), sinks.end());
         spdlog::initialize_logger(default_logger);
         spdlog::set_default_logger(default_logger);
-        spdlog::set_pattern("%Y-%m-%d %H:%M:%S.%e [%n %l] %v");
+        spdlog::set_formatter(MakeLogFormatter("%Y-%m-%d %H:%M:%S.%e [%n %l] %v"));
         spdlog::flush_on(spdlog::level::info);
 
         // Create named loggers that core code expects
@@ -394,7 +395,7 @@ static void LogMachineConfig() {
                     : std::string("unknown error");
                 auto curl_logger = spdlog::get("curl");
                 if (curl_logger) {
-                    curl_logger->error("URLSession fetch '{}' failed: {}", UrlForLog(url), desc);
+                    curl_logger->error("URLSession fetch '{}' failed: {}", url, desc);
                 }
                 return false;
             }
@@ -402,7 +403,7 @@ static void LogMachineConfig() {
                 auto curl_logger = spdlog::get("curl");
                 if (curl_logger) {
                     curl_logger->error("URLSession fetch '{}' returned HTTP {}",
-                                       UrlForLog(url), (long)statusCode);
+                                       url, (long)statusCode);
                 }
                 return false;
             }

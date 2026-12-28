@@ -38,7 +38,6 @@
 #include "Experience.h"
 #include "PowerDMX.h"
 #include "utils/CurlManager.h"
-#include "utils/string_utils.h"
 
 #pragma region Constructors and Destructors
 BaseController::BaseController(const std::string& ip, const std::string &proxy) : _fppProxy(proxy), _ip(ip), _baseUrl("") {
@@ -124,7 +123,7 @@ std::string BaseController::GetURL(const std::string& url, const std::string& us
     int rc = 0;
     std::string res = CurlManager::INSTANCE.doGet(furl, rc);
     if (rc == 0 && !needsHTTP_0_9()) {
-        spdlog::error("Failure to access {}: {}.", UrlForLog(furl), res.c_str());
+        spdlog::error("Failure to access {}: {}.", (const char*)furl.c_str(), res.c_str());
         return "";
     }
     return res;
@@ -150,7 +149,7 @@ std::string BaseController::PutURL(const std::string& url, const std::string& re
     int rc = 0;
     std::string res = CurlManager::INSTANCE.doPost(furl, contentType, request, rc);
     if (rc == 0 && !needsHTTP_0_9()) {
-        spdlog::error("Failure to post to {}: {}.", UrlForLog(furl), res.c_str());
+        spdlog::error("Failure to post to {}: {}.", (const char*)furl.c_str(), res.c_str());
         try {
             spdlog::error("    Content-Type '{}'.", contentType.c_str());
             spdlog::error("    With data '{}'.", (const char*)request.c_str());
