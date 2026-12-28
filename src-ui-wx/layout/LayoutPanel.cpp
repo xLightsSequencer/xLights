@@ -399,8 +399,6 @@ public:
 #define ENDCHANCOLNAME "End Chan"
 #define CONTCONNCOLNAME "Ctrlr Conn"
 
-wxTreeListItem lastFoundItem = nullptr;
-
 //(*IdInit(LayoutPanel)
 const wxWindowID LayoutPanel::ID_PANEL4 = wxNewId();
 const wxWindowID LayoutPanel::ID_PANEL_Objects = wxNewId();
@@ -2289,14 +2287,14 @@ void LayoutPanel::refreshModelList() {
     spdlog::debug("        refreshModelList.");
     wxStopWatch sw;
 
-    refreshOneModelList(TreeListViewModels, TreeListMiewInternalModel, modelsTreeCols);
-    refreshOneModelList(TreeListViewGroups, TreeListGroupsInternalModel, groupsTreeCols);
+    refreshOneModelList(TreeListViewModels, TreeListMiewInternalModel);
+    refreshOneModelList(TreeListViewGroups, TreeListGroupsInternalModel);
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::refreshModelList took {}ms", sw.Time());
 }
 
-void LayoutPanel::refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols) {
+void LayoutPanel::refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel) {
     std::list<wxTreeListItem> toExpand;
     TreeSortState sortState;
     FreezeTreeListView(tree, internalModel, sortState);
@@ -2310,31 +2308,8 @@ void LayoutPanel::refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* int
 
         if (model != nullptr ) {
 
-            if( model->GetDisplayAs() != DisplayAsType::ModelGroup ) {
-                wxString cv = tree->GetItemText(item, cols.startChan);
-                wxString startStr = model->GetStartChannelInDisplayFormat(xlights->GetOutputManager());
-                if (cv != startStr) {
-                    data->startingChannel = model->GetNumberFromChannelString(model->ModelStartChannel);
-                    if (model->GetDisplayAs() == DisplayAsType::SubModel || (model->CouldComputeStartChannel && model->IsValidStartChannelString())) {
-                        SetTreeListViewItemText(tree, item, cols.startChan, startStr);
-                    } else {
-                        SetTreeListViewItemText(tree, item, cols.startChan, "*** " + model->ModelStartChannel);
-                    }
-                }
-                cv = tree->GetItemText(item, cols.endChan);
-                wxString endStr = model->GetLastChannelInStartChannelFormat(xlights->GetOutputManager());
-                if (cv != endStr) {
-                    data->endingChannel = model->GetLastChannel()+1;
-
-                    SetTreeListViewItemText(tree, item, cols.endChan, endStr);
-                }
-                cv = tree->GetItemText(item, cols.contConn);
-
-                std::string cc = model->GetControllerConnectionRangeString();
-                if (cv != cc) {
-                    SetTreeListViewItemText(tree, item, cols.contConn, cc);
-                }
-            }
+            data->SetChannels(model);
+            SetModelRowText(tree, item, GetModelRowText(model));
         }
     }
     ThawTreeListView(tree, internalModel, toExpand, sortState);
@@ -2352,6 +2327,11 @@ void LayoutPanel::RenameModelInTree(Model *model, const std::string& new_name)
                     SetTreeListViewItemText(tree, item, 0, new_name);
                 } else {
                     SetTreeListViewItemText(tree, item, 0, "<" + new_name + ">");
+                }
+            } else if (data != nullptr && data->HeldModel() == model && data->fullname) {
+                if (const Model* sm = data->GetModel(); sm != nullptr) { // a submodel in a group
+                    const std::string name = new_name + "/" + sm->GetName();
+                    SetTreeListViewItemText(tree, item, 0, sm->IsActive() ? name : "<" + name + ">");
                 }
             }
         }
@@ -2462,6 +2442,9 @@ wxTreeListItem LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, Model *model, w
 bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
     if (grp == nullptr) return false;
 
+    const std::vector<Model*> listed = GetListedGroups();
+    if (std::find(listed.begin(), listed.end(), grp) == listed.end()) return false; // moved to another preview
+
     wxTreeListCtrl* tree = TreeListViewGroups;
     wxTreeListItems groupItems; // its own row, and those in the groups it is a member of
     bool found = false;
@@ -2529,9 +2512,6 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
 
         for (size_t i = 0; i < after; i++) {
             rowData[rows.size() - 1 - i]->nativeOrder = (int)(members.size() - 1 - i);
-        }
-        if (removed > 0) {
-            lastFoundItem = nullptr;
         }
         for (size_t i = before; i < before + removed; i++) {
             tree->DeleteItem(rows[i]);
@@ -2787,7 +2767,6 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         // left both the original and the clone highlighted).
         TreeListViewModels->UnselectAll();
         TreeListViewGroups->UnselectAll();
-        lastFoundItem = nullptr;
         TreeListViewModels->DeleteAllItems();
         TreeListViewGroups->DeleteAllItems();
 
@@ -4370,12 +4349,12 @@ void LayoutPanel::CreateModelGroupFromSelected()
         // save selections so they can be added after create/reload
         // add selected groups
         for (const auto& group : selectedTreeGroups) {
-            newGroupModels.Add(ActiveModelTree()->GetItemText(group));
+            newGroupModels.Add(GetModelNameFromTreeItem(group));
         }
 
         // add selected models
         for (const auto& model : selectedTreeModels) {
-            newGroupModels.Add(ActiveModelTree()->GetItemText(model));
+            newGroupModels.Add(GetModelNameFromTreeItem(model));
         }
 
         // add selected submodels
@@ -4431,12 +4410,12 @@ void LayoutPanel::AddSelectedToExistingGroups() {
 
     // add selected groups
     for (const auto& group : selectedTreeGroups) {
-        selectedModels.Add(ActiveModelTree()->GetItemText(group));
+        selectedModels.Add(GetModelNameFromTreeItem(group));
     }
 
     // add selected models
     for (const auto& model : selectedTreeModels) {
-        selectedModels.Add(ActiveModelTree()->GetItemText(model));
+        selectedModels.Add(GetModelNameFromTreeItem(model));
     }
 
     // add selected submodels
@@ -4650,9 +4629,10 @@ void LayoutPanel::UnSelectModelsOnly()
     selectedTreeModels.clear();
     selectedTreeSubModels.clear();
     _selectionHiddenByFilter.clear();
-    // Programmatic, so no selection event comes back through
-    // HandleSelectionChanged, which would clear the view objects as well.
+    // Not through HandleSelectionChanged, which would clear the view objects as well.
+    _ignoreTreeSelection = true;
     ActiveModelTree()->UnselectAll();
+    _ignoreTreeSelection = false;
 
     for (const auto& m : modelPreview->GetModels()) {
         if (m == nullptr || (!xlights->AllModels.IsModelValid(m) && m != _newModel)) {
@@ -6870,7 +6850,11 @@ void LayoutPanel::OnPreviewLeftUp(wxMouseEvent& event)
             m_3d_lasso_shift_continuous = event.ShiftDown();
             if (m_3d_lasso_fresh_start) {
                 // Fresh-start lasso: clear tree so only the new box items end up selected.
-                ActiveModelTree()->UnselectAll();
+                if (editing_models) {
+                    UnSelectAllModelsInTree();
+                } else {
+                    ActiveModelTree()->UnselectAll();
+                }
             }
         } else {
             glm::vec3 ray_origin;
@@ -10624,6 +10608,12 @@ Model* LayoutPanel::GetModelFromTreeItem(wxTreeListItem treeItem) {
     return model;
 }
 
+// The text of a row is not always the name: an inactive model is shown as "<name>".
+wxString LayoutPanel::GetModelNameFromTreeItem(wxTreeListItem treeItem) {
+    const Model* model = GetModelFromTreeItem(treeItem);
+    return model != nullptr ? wxString(model->GetFullName()) : ActiveModelTree()->GetItemText(treeItem);
+}
+
 // A plain preview click on a model while the Controllers page is active hands
 // the model over to the Models/Groups page so it can be edited there.
 void LayoutPanel::SwitchToModelsPageAndSelect(Model* model) {
@@ -10704,9 +10694,13 @@ void LayoutPanel::SelectModelInTree(Model* modelToSelect, bool preserveFilter) {
     if (modelToSelect != nullptr) {
         ShowPageHolding(modelToSelect);
     }
-    if (!preserveFilter && modelToSelect != nullptr && !_filterString.IsEmpty() && !ModelMatchesFilter(modelToSelect)) {
+    if (!preserveFilter && modelToSelect != nullptr) {
         wxCommandEvent dummy;
-        OnModelFilterCancelBtn(dummy);
+        if (modelToSelect->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (!GroupMatchesFilter(modelToSelect)) OnGroupFilterCancelBtn(dummy);
+        } else if (!ModelMatchesFilter(modelToSelect)) {
+            OnModelFilterCancelBtn(dummy);
+        }
     }
     for ( wxTreeListItem item = ActiveModelTree()->GetFirstItem();
           item.IsOk();
@@ -10745,7 +10739,9 @@ void LayoutPanel::UnSelectModelInTree(Model* modelToUnSelect) {
         {
             ModelTreeData *mitem = dynamic_cast<ModelTreeData*>(ActiveModelTree()->GetItemData(item));
             if (mitem != nullptr && mitem->GetModel() == modelToUnSelect) {
+                _ignoreTreeSelection = true;
                 ActiveModelTree()->Unselect(item);
+                _ignoreTreeSelection = false;
                 PlatformHandleSelectionChanged();
                 break;
             }
@@ -11803,16 +11799,16 @@ void LayoutPanel::RemoveSelectedModelsFromGroup() {
         wxString parentGroup = "";
         for (const auto& item : selectedTreeModels) {
             if (item.IsOk()) {
-                parentGroup = ActiveModelTree()->GetItemText(ActiveModelTree()->GetItemParent(item));
-                wxString modelName = ActiveModelTree()->GetItemText(item);
+                parentGroup = GetModelNameFromTreeItem(ActiveModelTree()->GetItemParent(item));
+                wxString modelName = GetModelNameFromTreeItem(item);
                 modelsToRemove.Add(modelName);
                 modelsToConfirm = modelsToConfirm + wxString::Format("%s- %s\n", "    ", modelName);
             }
         }
         for (const auto& item : selectedTreeSubModels) {
             if (item.IsOk()) {
-                parentGroup = ActiveModelTree()->GetItemText(ActiveModelTree()->GetItemParent(item));
-                wxString modelName = ActiveModelTree()->GetItemText(item);
+                parentGroup = GetModelNameFromTreeItem(ActiveModelTree()->GetItemParent(item));
+                wxString modelName = GetModelNameFromTreeItem(item);
                 modelsToRemove.Add(modelName);
                 modelsToConfirm = modelsToConfirm + wxString::Format("%s- %s\n", "    ", modelName);
             }
@@ -11930,7 +11926,7 @@ void LayoutPanel::DeleteSelectedGroups()
 	wxString groupsToConfirm = "";
 	for (const auto& item : selectedTreeGroups) {
 		if (item.IsOk()) {
-			wxString groupName = ActiveModelTree()->GetItemText(item);
+			wxString groupName = GetModelNameFromTreeItem(item);
 			groupsToDelete.Add(groupName);
 			groupsToConfirm = groupsToConfirm + wxString::Format("%s- %s\n", "    ", groupName);
 		}
@@ -13324,7 +13320,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
     } else if (id == ID_MNU_RENAME_MODEL_GROUP) {
         spdlog::debug("LayoutPanel::OnModelsPopup RENAME_MODEL_GROUP");
         if (selectedTreeGroups[0].IsOk()) {
-            wxString sel = ActiveModelTree()->GetItemText(selectedTreeGroups[0]);
+            wxString sel = GetModelNameFromTreeItem(selectedTreeGroups[0]);
             wxTextEntryDialog dlg(this, "Enter new name for group " + sel, "Rename " + sel, sel);
             OptimiseDialogPosition(&dlg);
             if (dlg.ShowModal() == wxID_OK) {
@@ -13385,7 +13381,7 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
     } else if (id == ID_MNU_CLONE_MODEL_GROUP) {
         spdlog::debug("LayoutPanel::OnModelsPopup CLONE_MODEL_GROUP");
 
-        wxString sel = ActiveModelTree()->GetItemText(selectedTreeGroups[0]);
+        wxString sel = GetModelNameFromTreeItem(selectedTreeGroups[0]);
         ModelGroup* mg = dynamic_cast<ModelGroup*>(xlights->AllModels.GetModel(sel));
         if (mg == nullptr)
             return;
@@ -14970,8 +14966,12 @@ void LayoutPanel::ModelGroupUpdated(ModelGroup *grp) {
     // github issue #7049's full-rebuild hazard (a stale selection surviving
     // onto the wrong row) doesn't apply when nothing but this one node's
     // children were torn down and rebuilt.
-    if (!RefreshGroupTreeNode(grp)) {
-        std::vector<Model *> models;
+    UnSelectAllModels(false); // while the previews still have the models that are leaving them
+    std::vector<Model*> models;
+    UpdatePreviewModels(models);
+    // The preview and the Models list also show the members that belong to another preview.
+    if (models != xlights->PreviewModels || !RefreshGroupTreeNode(grp)) {
+        models.clear();
         UpdateModelList(true, models);
     }
 
@@ -15142,7 +15142,16 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
             return ActiveModelTree()->GetNextItem(item);
         };
 
-        wxTreeListItem startItem = lastFoundItem.IsOk() ? lastFoundItem : currentItems[0];
+        auto selectFound = [this](wxTreeListItem item) {
+            _ignoreTreeSelection = true;
+            ActiveModelTree()->UnselectAll();
+            ActiveModelTree()->Select(item);
+            _ignoreTreeSelection = false;
+            ActiveModelTree()->EnsureVisible(item);
+            HandleSelectionChanged();
+        };
+
+        wxTreeListItem startItem = currentItems[0]; // the last one found, unless something else was selected since
         wxTreeListItem nextItem = getNextItem(startItem);
         bool found = false;
 
@@ -15150,12 +15159,8 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
             if (ActiveModelTree()->GetItemParent(nextItem) == ActiveModelTree()->GetRootItem() || ctrlshiftFPressed) {
                 wxString itemName = ActiveModelTree()->GetItemText(nextItem, 0);
                 if (wxToupper(itemName.GetChar(0)) == wxToupper(letter)) {
-                    ActiveModelTree()->UnselectAll();
-                    ActiveModelTree()->Select(nextItem);
-                    ActiveModelTree()->EnsureVisible(nextItem);
-                    lastFoundItem = nextItem;
+                    selectFound(nextItem);
                     found = true;
-                    HandleSelectionChanged();
                     break;
                 }
             }
@@ -15167,10 +15172,7 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
                 if (ActiveModelTree()->GetItemParent(nextItem) == ActiveModelTree()->GetRootItem() || ctrlshiftFPressed) {
                     wxString itemName = ActiveModelTree()->GetItemText(nextItem, 0);
                     if (wxToupper(itemName.GetChar(0)) == wxToupper(letter)) {
-                        ActiveModelTree()->UnselectAll();
-                        ActiveModelTree()->Select(nextItem);
-                        ActiveModelTree()->EnsureVisible(nextItem);
-                        lastFoundItem = nextItem;
+                        selectFound(nextItem);
                         break;
                     }
                 }
@@ -15487,7 +15489,6 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
     TreeSortState sortState;
     FreezeTreeListView(tree, internalModel, sortState);
     tree->UnselectAll();
-    lastFoundItem = nullptr;
     tree->DeleteAllItems();
     std::list<wxTreeListItem> toExpand;
     if (isGroups) {

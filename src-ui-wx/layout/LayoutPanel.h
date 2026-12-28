@@ -654,6 +654,7 @@ class LayoutPanel: public wxPanel
         int ViewObjectsSelectedCount() const;
         int GetSelectedModelIndex() const;
         Model* GetModelFromTreeItem(wxTreeListItem treeItem);
+        wxString GetModelNameFromTreeItem(wxTreeListItem treeItem);
         std::vector<Model*> GetSelectedModelsFromGroup(wxTreeListItem groupItem, bool nested = true);
         std::vector<Model*> GetSelectedModelsForEdit(bool incSubModels = false);
         void SetTreeModelSelected(Model* model, bool isPrimary);
@@ -944,7 +945,7 @@ class LayoutPanel: public wxPanel
         void AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
         void AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand);
         bool RefreshGroupTreeNode(ModelGroup* grp);
-        void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel, const TreeChanColumns& cols);
+        void refreshOneModelList(wxTreeListCtrl* tree, wxDataViewModel* internalModel);
         wxTreeListCtrl* ActiveModelTree() const;
         void RenameModelInTree(Model* model, const std::string& new_name);
         void DisplayAddObjectPopup();

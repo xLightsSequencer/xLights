@@ -441,6 +441,13 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Layout tab: the Models and Groups lists and Model Group Properties are much faster in large
                                  shows, and keep their selection, open rows and scroll position when only the channels or
                                  controllers in them change
+    -bug (dkulp)                 Layout: deleting, renaming or cloning an inactive group did nothing, nor did removing an inactive
+                                 model from a group or adding one to a group
+    -bug (dkulp)                 Layout: a group moved to another preview stayed in the list, and members from another preview
+                                 were not shown or hidden when added to or removed from a group
+    -bug (dkulp)                 Layout: selecting a group that the group filter hides now clears that filter, not the one for models
+    -bug (dkulp)                 Windows and Linux: when the letter search in the Layout lists started again at the top, the
+                                 properties stayed those of the previous model
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
     -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
                                  one too low for overlapping nodes in a group
