@@ -782,6 +782,8 @@
 		<Unit filename="../src-core/media/VideoReader.cpp" />
 		<Unit filename="../src-core/media/VideoReader.h" />
 		<Unit filename="../src-core/media/VideoReaderImpl.h" />
+		<Unit filename="../src-core/media/VideoShowcase.cpp" />
+		<Unit filename="../src-core/media/VideoShowcase.h" />
 		<Unit filename="../src-core/media/VideoWriter.cpp" />
 		<Unit filename="../src-core/media/VideoWriter.h" />
 		<Unit filename="../src-core/media/VideoWriterImpl.h" />

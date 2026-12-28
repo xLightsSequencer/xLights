@@ -166,6 +166,7 @@
     <ClCompile Include="..\src-core\media\FFmpegVideoWriter.cpp" />
     <ClCompile Include="..\src-core\media\VideoDecodeSizeRegistry.cpp" />
     <ClCompile Include="..\src-core\media\VideoReader.cpp" />
+    <ClCompile Include="..\src-core\media\VideoShowcase.cpp" />
     <ClCompile Include="..\src-core\media\VideoWriter.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ViewsModelsPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\import_export\VSAFile.cpp" />
@@ -2092,6 +2093,7 @@
     <ClInclude Include="..\src-core\media\VideoPixelConvert.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
+    <ClInclude Include="..\src-core\media\VideoShowcase.h" />
     <ClInclude Include="..\src-core\media\VideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoWriterImpl.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewsModelsPanel.h" />

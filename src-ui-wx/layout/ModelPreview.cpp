@@ -1931,7 +1931,7 @@ void ModelPreview::SetPointSize(wxDouble pointSize)
 }
 
 double ModelPreview::calcPixelSize(double i) {
-    double d = mapLogicalToAbsolute(i * currentPixelScaleFactor);
+    double d = mapLogicalToAbsolute(i * currentPixelScaleFactor * mExportPointScale);
     if (d < 1.0) {
         d = 1.0;
     }

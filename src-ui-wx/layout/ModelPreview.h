@@ -122,9 +122,13 @@ public:
 	void SetbackgroundImage(wxString image);
     const wxString &GetBackgroundImage() const { return mBackgroundImage;}
 	void SetBackgroundBrightness(int brightness, int alpha);
-/*
-    int GetBackgroundBrightness() const { return mBackgroundBrightness;}
-     */
+    int GetBackgroundBrightness() const { return mBackgroundBrightness; }
+    int GetBackgroundAlpha() const { return mBackgroundAlpha; }
+    // Multiplies the drawn size of point-style (Square/Smooth) lights. Video
+    // export uses it so lights keep their on-screen size at a larger output
+    // resolution; circle styles are sized in world units and scale already.
+    void SetExportPointScale(double s) { mExportPointScale = s > 0.0 ? s : 1.0; }
+    double GetExportPointScale() const { return mExportPointScale; }
     void SetScaleBackgroundImage(bool b);
     bool GetScaleBackgroundImage() const { return scaleImage; }
 
@@ -407,6 +411,7 @@ private:
     static const long ID_VIEWPOINT3D;
     static const long ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE;
     double currentPixelScaleFactor = 1.0;
+    double mExportPointScale = 1.0;
     float currentScale2d = 1.0f;
 
 

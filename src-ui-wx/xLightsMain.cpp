@@ -4243,12 +4243,20 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
         return;
     }
 
+    HousePreviewFrameGrabber grabber = [this](int frame, double lightScale, int bg, std::vector<uint8_t>& rgb, int& w, int& h) {
+        return GrabHousePreviewFrame(frame, lightScale, bg, rgb, w, h);
+    };
+    const int frameTime = _seqData.FrameTime() > 0 ? _seqData.FrameTime() : 50;
+    const int startFrame = std::max(0, mainSequencer->PanelTimeLine->GetCurrentPlayMarkerMS()) / frameTime;
     // The export is sized in pixels, not in the window's logical units.
     const double sizeScale = housePreview->GetContentScaleFactor();
-    HousePreviewExportOptionsDialog optionsDlg(this, std::lround(housePreview->getWidth() * sizeScale), std::lround(housePreview->getHeight() * sizeScale));
+    HousePreviewExportOptionsDialog optionsDlg(this, std::lround(housePreview->getWidth() * sizeScale), std::lround(housePreview->getHeight() * sizeScale),
+                                               housePreview->GetBackgroundBrightness(), grabber,
+                                               (int)_seqData.NumFrames(), frameTime, startFrame);
     if (optionsDlg.ShowModal() != wxID_OK) {
         return;
     }
+    const HousePreviewExportOptions options = optionsDlg.GetOptions();
 
     const char wildcard[] = "MP4 files (*.mp4)|*.mp4";
     std::string path = CurrentSeqXmlFile->GetName() + ".mp4";
@@ -4259,10 +4267,60 @@ void xLightsFrame::OnMenuItem_File_Export_VideoSelected(wxCommandEvent& event)
         return;
     }
 
-    ExportVideoPreview(pExportDlg.GetPath(), optionsDlg.GetExportWidth(), optionsDlg.GetExportHeight());
+    ExportVideoPreview(pExportDlg.GetPath(), options.width, options.height, 0, -1, nullptr, false, &options);
 }
 
-bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error, bool wholeLayout)
+bool xLightsFrame::GrabHousePreviewFrame(int requestedFrame, double lightScale, int backgroundBrightness, std::vector<uint8_t>& rgb, int& width, int& height)
+{
+    ModelPreview* housePreview = _housePreviewPanel->GetModelPreview();
+    if (housePreview == nullptr || CurrentSeqXmlFile == nullptr || _seqData.NumFrames() == 0 || _seqData.FrameTime() <= 0) {
+        return false;
+    }
+    // Same pixel size as the pane, drawn offscreen the way the export is.
+    const double scale = housePreview->GetContentScaleFactor();
+    width = std::lround(housePreview->getWidth() * scale);
+    height = std::lround(housePreview->getHeight() * scale);
+    if (width < 16 || height < 16) {
+        housePreview->GetVirtualCanvasSize(width, height);
+    }
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    const unsigned frame = std::min<unsigned>((unsigned)std::max(0, requestedFrame), _seqData.NumFrames() - 1);
+
+    const double oldScale = housePreview->GetExportPointScale();
+    const int oldBg = housePreview->GetBackgroundBrightness();
+    const int oldAlpha = housePreview->GetBackgroundAlpha();
+    const PreviewCamera oldCamera = housePreview->GetActiveCamera();
+    housePreview->SetExportPointScale(lightScale);
+    if (backgroundBrightness >= 0) {
+        housePreview->SetBackgroundBrightness(backgroundBrightness, oldAlpha);
+    }
+    if (!housePreview->Is3D()) {
+        housePreview->Fit2DViewToWindow();
+    }
+
+    rgb.assign((size_t)width * height * 3, 0);
+    VideoWriterFrame vf;
+    vf.width = width;
+    vf.height = height;
+    vf.rgbBuffer = rgb.data();
+    vf.rgbBufferSize = (int)rgb.size();
+    bool ok = housePreview->renderOffscreen(width, height, [&]() {
+        housePreview->Render(frame * _seqData.FrameTime(), _seqData, (int)frame, false);
+    });
+    ok = ok && housePreview->getFrameForExport(vf);
+    housePreview->releaseCapture();
+
+    housePreview->SetActiveCamera(oldCamera);
+    housePreview->SetExportPointScale(oldScale);
+    housePreview->SetBackgroundBrightness(oldBg, oldAlpha);
+    housePreview->Refresh();
+    return ok;
+}
+
+bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, int desiredHeight, int startFrame, int frameCount, std::string* error, bool wholeLayout,
+                                      const HousePreviewExportOptions* options)
 {
     // With `error` (automation) a failure is reported there; nobody may be
     // around to close a message box, and the request waits until it closes.
@@ -4312,12 +4370,13 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
 
     // Rendered straight into an offscreen target of the video's size, in pixels;
     // the pane keeps its size and need not be on screen.
+    const double paneScale = housePreview->GetContentScaleFactor();
+    const int paneHeight = (int)std::lround(housePreview->getHeight() * paneScale);
     int width = desiredWidth;
     int height = desiredHeight;
     if (width <= 0 || height <= 0) {
-        const double scale = housePreview->GetContentScaleFactor();
-        width = std::lround(housePreview->getWidth() * scale);
-        height = std::lround(housePreview->getHeight() * scale);
+        width = std::lround(housePreview->getWidth() * paneScale);
+        height = paneHeight;
         if (width < 16 || height < 16) {
             // A pane that was never shown has no size of its own.
             housePreview->GetVirtualCanvasSize(width, height);
@@ -4328,6 +4387,24 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     height = std::max(16, height + height % 2);
     spdlog::info("ExportVideoPreview: desired {}x{}, rendering {}x{}, House Preview pane currently {}x{}",
                  desiredWidth, desiredHeight, width, height, housePreview->getWidth(), housePreview->getHeight());
+
+    // In 3D, Square/Smooth lights are a fixed number of pixels, so at a larger
+    // export size they shrink relative to the house; scale them by the size
+    // change so the video matches the pane, times the user's light size. (2D
+    // offscreen rendering already scales them.)
+    const double oldPointScale = housePreview->GetExportPointScale();
+    const int oldBackgroundBrightness = housePreview->GetBackgroundBrightness();
+    const int oldBackgroundAlpha = housePreview->GetBackgroundAlpha();
+    if (options != nullptr) {
+        double pointScale = options->lightScale;
+        if (housePreview->Is3D() && paneHeight >= 16) {
+            pointScale *= (double)height / paneHeight;
+        }
+        housePreview->SetExportPointScale(pointScale);
+        if (options->backgroundBrightness >= 0) {
+            housePreview->SetBackgroundBrightness(options->backgroundBrightness, oldBackgroundAlpha);
+        }
+    }
 
     int audioChannelCount = 0;
     int audioSampleRate = 0;
@@ -4341,9 +4418,26 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     bool exportStatus = false;
     bool canceled = false;
     std::string emsg;
+    VideoShowcase showcase;
+    const bool useShowcase = options != nullptr && options->look.enabled && !options->look.IsNeutral();
+    if (useShowcase) {
+        showcase.SetSettings(options->look);
+    }
+    VideoWriterParams::ColorRange colorRange = VideoWriterParams::ColorRange::Default;
+    if (options != nullptr) {
+        colorRange = options->limitedRange ? VideoWriterParams::ColorRange::Limited : VideoWriterParams::ColorRange::Full;
+    }
+    // The grade works on the CPU RGB frame; on macOS that means giving up the
+    // zero-copy GPU surface path. Other platforms always read back to the CPU.
+#ifdef __APPLE__
+    const bool cpuFrames = useShowcase;
+#else
+    const bool cpuFrames = false;
+#endif
     try {
         VideoExporter videoExporter(this, width, height, 1.0, _seqData.FrameTime(), frameCount,
-                                    audioChannelCount, audioSampleRate, path, _videoExportCodec, _videoExportBitrate);
+                                    audioChannelCount, audioSampleRate, path, _videoExportCodec, _videoExportBitrate,
+                                    colorRange, cpuFrames);
 
         auto audioLambda = [audioMgr, &audioFrameIndex](float* leftCh, float* rightCh, int frameSize) {
             int trackSize = audioMgr->GetTrackSize();
@@ -4378,7 +4472,7 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             return std::make_tuple(LayoutGeneration(), PreviewModelsGeneration, housePreview->Is3D(), housePreview->IsOrthographic());
         };
         std::optional<std::pair<decltype(layoutState()), PreviewCamera>> wholeCamera;
-        auto videoLambda = [=, this, &wholeCamera](VideoWriterFrame& frame, unsigned frameIndex) {
+        auto videoLambda = [=, this, &wholeCamera, &showcase](VideoWriterFrame& frame, unsigned frameIndex) {
             const unsigned seqFrame = (unsigned)startFrame + frameIndex;
             // Per frame: the pane can repaint itself between frames.
             struct RestoreCamera {
@@ -4411,7 +4505,12 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
             if (!drawn) {
                 throw std::runtime_error("The House Preview could not be rendered.");
             }
-            return housePreview->getFrameForExport(frame);
+            const bool cpuFilled = housePreview->getFrameForExport(frame);
+            if (cpuFilled && useShowcase && frame.rgbBuffer != nullptr &&
+                (size_t)frame.rgbBufferSize >= (size_t)frame.width * frame.height * 3) {
+                showcase.Process(frame.rgbBuffer, frame.width, frame.height);
+            }
+            return cpuFilled;
         };
         videoExporter.setGetVideoCallback(videoLambda);
 
@@ -4425,6 +4524,9 @@ bool xLightsFrame::ExportVideoPreview(wxString const& path, int desiredWidth, in
     housePreview->releaseCapture();
 
     SetPlayStatus(playStatus);
+
+    housePreview->SetExportPointScale(oldPointScale);
+    housePreview->SetBackgroundBrightness(oldBackgroundBrightness, oldBackgroundAlpha);
 
     if (exportStatus) {
         spdlog::debug("Finished writing house-preview video.");

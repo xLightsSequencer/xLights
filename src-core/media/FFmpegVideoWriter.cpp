@@ -364,6 +364,22 @@ void FFmpegVideoWriter::initialize()
     _ptsIncrement = av_rescale_q(1, _videoCodecContext->time_base, _formatContext->streams[0]->time_base);
 }
 
+bool FFmpegVideoWriter::UseFullRange(const AVCodec* codec) const
+{
+    // VideoToolbox rejects a full-range *software* YUV420P frame ("Could not
+    // get pixel format ... range 'pc'") and silently downgrades to mpeg4, so
+    // CPU-frame callers stay limited there whatever was asked for.
+    const bool vtSoftware = _outParams.cpuFrames && xlCodecPrefersVideoToolbox(codec);
+    switch (_outParams.colorRange) {
+    case VideoWriterParams::ColorRange::Limited:
+        return false;
+    case VideoWriterParams::ColorRange::Full:
+        return !vtSoftware;
+    default:
+        return !_outParams.cpuFrames;
+    }
+}
+
 bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
 {
     _videoCodecContext = ::avcodec_alloc_context3(codec);
@@ -392,12 +408,7 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
     }
 
     if (codec->id == AV_CODEC_ID_H264 || codec->id == AV_CODEC_ID_H265) {
-        // Full-range (JPEG) output matches the GPU house-preview's full-range
-        // sRGB pixels — but VideoToolbox rejects a full-range *software* YUV420P
-        // frame ("Could not get pixel format ... range 'pc'") and silently
-        // downgrades to mpeg4. CPU-frame callers therefore use limited (MPEG)
-        // range, matching the legacy WriteVideoModelFile behaviour.
-        _videoCodecContext->color_range     = _outParams.cpuFrames ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG;
+        _videoCodecContext->color_range     = UseFullRange(codec) ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
         _videoCodecContext->color_primaries = AVCOL_PRI_BT709;
         _videoCodecContext->color_trc       = AVCOL_TRC_BT709;
         _videoCodecContext->colorspace      = AVCOL_SPC_BT709;
@@ -769,17 +780,15 @@ void FFmpegVideoWriter::initializeFrames()
         if (_swsContext == nullptr) {
             throw std::runtime_error("VideoWriter - Error initializing color-converter");
         }
-        // Output full-range BT.709 YUV (Y: 0-255) to match the source sRGB pixels.
-        // Without this, sws_scale squeezes Y to 16-235 (studio swing) and the
-        // exported video looks dark on players that treat it as full range.
-        // Only meaningful for YUV outputs (H.264/H.265/ProRes), not rawvideo RGB.
-        // CPU-frame callers tag the stream limited-range (above, to keep the
-        // VideoToolbox software encoder happy), so they keep sws's default
-        // limited-range conversion — the two must agree or colours shift.
-        if (!_outParams.cpuFrames && outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24) {
+        // BT.709 coefficients in the range the stream is tagged with (see
+        // initializeVideo); sws's defaults are BT.601 limited, which shifts
+        // colours against a BT.709 tag. Only meaningful for YUV outputs
+        // (H.264/H.265/ProRes), not rawvideo RGB.
+        if (outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24) {
+            const int dstFull = (_videoCodecContext != nullptr && _videoCodecContext->color_range == AVCOL_RANGE_JPEG) ? 1 : 0;
             if (::sws_setColorspaceDetails(_swsContext,
                     ::sws_getCoefficients(SWS_CS_ITU709), 1,
-                    ::sws_getCoefficients(SWS_CS_ITU709), 1,
+                    ::sws_getCoefficients(SWS_CS_ITU709), dstFull,
                     0, 1 << 16, 1 << 16) < 0) {
                 spdlog::warn("VideoWriter - sws_setColorspaceDetails failed; export may have limited-range color");
             }

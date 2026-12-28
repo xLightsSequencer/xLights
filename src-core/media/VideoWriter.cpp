@@ -40,7 +40,10 @@ VideoWriterImpl* createPrimaryImpl(const std::string& outPath, const VideoWriter
     }
     return new AVFoundationVideoWriter(outPath, params, videoOnly);
 #elif defined(__APPLE__)
-    if (VideoReader::IsHardwareAcceleratedVideo() && AVFoundationVideoWriter::CanExport(outPath, params)) {
+    // The AVFoundation writer always encodes full-range YUV; a caller that asks
+    // for limited range gets the FFmpeg writer, which honours colorRange.
+    const bool wantsLimited = params.colorRange == VideoWriterParams::ColorRange::Limited;
+    if (!wantsLimited && VideoReader::IsHardwareAcceleratedVideo() && AVFoundationVideoWriter::CanExport(outPath, params)) {
         return new AVFoundationVideoWriter(outPath, params, videoOnly);
     }
     if (!AVFoundationVideoWriter::CanExport(outPath, params)) {

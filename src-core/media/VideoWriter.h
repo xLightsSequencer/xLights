@@ -58,8 +58,9 @@ struct VideoWriterParams {
     bool lossless = false;         // request lossless / near-lossless encoding where the codec supports it
     int inputChannels = 3;         // bytes per pixel the GetVideoFrameCb fills into rgbBuffer (3=RGB24, 4=RGBA)
     bool cpuFrames = false;        // true: GetVideoFrameCb fills the CPU rgbBuffer (no GPU nativeSurface)
-    // YUV range for H.264/H.265. Default is each writer's own choice (full for
-    // AVFoundation). Only the AVFoundation writer honours this so far.
+    // YUV range for H.264/H.265, honoured by both writers. Default is each
+    // writer's own choice: AVFoundation uses full; FFmpeg uses full for GPU
+    // frames and limited for CPU frames.
     enum class ColorRange { Default, Limited, Full };
     ColorRange colorRange = ColorRange::Default;
 };
