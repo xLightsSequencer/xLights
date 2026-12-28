@@ -16734,6 +16734,7 @@ void appendLayerMatches(EffectLayer* layer,
     if (showDir.empty()) return out;
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(path, /*enforceWritable=*/false);
+    if (!FileExists(path)) return out;
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) return out;
     std::stringstream text;

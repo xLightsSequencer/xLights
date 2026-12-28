@@ -19,6 +19,7 @@ struct UserLyricDictionarySheet: View {
     @State private var entries: [Entry] = []
     @State private var editing: Entry?
     @State private var dirty = false
+    @State private var saveFailed = false
 
     var body: some View {
         NavigationStack {
@@ -80,6 +81,9 @@ struct UserLyricDictionarySheet: View {
             }
         }
         .onAppear(perform: load)
+        .alert("The dictionary could not be saved.", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func load() {
@@ -102,7 +106,10 @@ struct UserLyricDictionarySheet: View {
         let payload: [[String: String]] = entries
             .filter { !$0.word.trimmingCharacters(in: .whitespaces).isEmpty }
             .map { ["word": $0.word, "phonemes": $0.phonemes] }
-        _ = viewModel.document.saveUserLyricDictionaryEntries(payload)
+        guard viewModel.document.saveUserLyricDictionaryEntries(payload) else {
+            saveFailed = true
+            return
+        }
         dismiss()
     }
 }
