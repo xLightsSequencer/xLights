@@ -46,14 +46,6 @@ BEGIN_EVENT_TABLE(EffectsPanel,wxPanel)
     //*)
 END_EVENT_TABLE()
 
-void EffectBook::DoSize()
-{
-    Layout();
-    if (wxWindow* page = GetCurrentPage(); page != nullptr) {
-        page->SetSize(GetPageRect());
-    }
-}
-
 
 EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanelManager *panelMgr, wxTimer *timer) : effectManager(manager), effectPanelManager(panelMgr), effectChangeTimer(timer)
 {
@@ -106,6 +98,14 @@ EffectsPanel::EffectsPanel(wxWindow *parent, EffectManager *manager, EffectPanel
     FlexGridSizer1->SetSizeHints(this);
 
     SetMinSize(wxSize(50, 50));
+}
+
+void EffectBook::DoSize()
+{
+    Layout();
+    if (wxWindow* page = GetCurrentPage(); page != nullptr) {
+        page->SetSize(GetPageRect());
+    }
 }
 
 EffectsPanel::~EffectsPanel()

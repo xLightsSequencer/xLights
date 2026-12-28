@@ -31,7 +31,8 @@ class wxStaticText;
 // The list of effects with one page of settings each. A size change goes to the
 // page on show only: wxWidgets sizes every page, and laying out the hidden ones
 // takes longer than all other work when a docked panel is resized. A hidden page
-// gets its size when it is shown (wxBookCtrlBase::DoSetSelection).
+// gets its size when it is shown (wxBookCtrlBase::DoSetSelection), so until then
+// the size it reports can be out of date.
 class EffectBook : public wxChoicebook
 {
 public:

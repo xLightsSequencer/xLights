@@ -169,7 +169,9 @@ void xLightsFrame::CreateSequencer()
     effectsPnl->MainSizer->SetSizeHints(effectsPnl);
     // Size the effect settings together with their panel. Doing it later, from
     // WindowResized, lays them out and paints them a second time for every step
-    // when the edge of a panel is dragged.
+    // when the edge of a panel is dragged. Runs before TopEffectsPanel::OnResize,
+    // and possibly while the panes are being laid out: nothing in here may call
+    // wxAuiManager::Update().
     effectsPnl->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
         ResizeAndMakeEffectsScroll();
         event.Skip();
@@ -1442,8 +1444,9 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     EffectsPanel1->EffectChoicebook->SetMinSize(s);
     EffectsPanel1->EffectChoicebook->SetMaxSize(s);
 
-    // TopEffectsPanel::OnResize does not skip the size event, so nothing else
-    // places the row of buttons again once the panel has its real size.
+    // Places the row of buttons again, now that the effect settings below it have
+    // their size. Nothing else does: TopEffectsPanel::OnResize does not skip the
+    // size event.
     effectsPnl->Layout();
 
     EffectsPanel1->Refresh();

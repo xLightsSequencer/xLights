@@ -1380,7 +1380,7 @@ void TimeLine::GetPositionsFromTimeRange(int startTimeMS, int endTimeMS, EFFECT_
 void TimeLine::SetTimeLength(int ms)
 {
     mTimeLength = ms;
-    mFitZoomWidth = 0;
+    mFitZoomWidth = 0; // the fit depends on the length too, so the next resize works it out again
 }
 
 int TimeLine::GetTimeLength() const

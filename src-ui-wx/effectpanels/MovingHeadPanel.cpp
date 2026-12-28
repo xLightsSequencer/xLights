@@ -914,8 +914,10 @@ void MovingHeadPanel::OnResize(wxSizeEvent& event)
             if (pane.IsOk()) {
                 wxSize best = FlexGridSizer_Main->CalcMin();
                 pane.MinSize(wxSize(std::max(best.GetWidth(), FromDIP(350)), best.GetHeight()));
-                mgr->Update();
                 m_minSizeSet = true;
+                // This event can arrive while the manager is still laying out the
+                // panes. Update() would then free the sizer that is in use.
+                frame->CallAfter([mgr] { mgr->Update(); });
             }
         }
     }
