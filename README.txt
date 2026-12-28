@@ -438,6 +438,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  those names need the corrected ones
     -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
                                  the change affects are rebuilt
+    -enh (ryanbuzzanca)          Layout tab: the Models and Groups lists and Model Group Properties are much faster in large
+                                 shows, and keep their selection, open rows and scroll position when only the channels or
+                                 controllers in them change
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
     -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
                                  one too low for overlapping nodes in a group

@@ -151,6 +151,7 @@ inline wxCursor CursorTypeToWx(CursorType ct) {
 }
 
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 
 // Layout sizing constants (DIP)
@@ -587,8 +588,7 @@ public:
             model = s->GetParent();
             subModel = s->GetName();
         }
-        startingChannel = m->GetNumberFromChannelString(m->ModelStartChannel);
-        endingChannel = m->GetLastChannel();
+        SetChannels(m);
     };
     virtual ~ModelTreeData() {};
 
@@ -599,10 +599,20 @@ public:
         }
         return model;
     }
+    void SetChannels(Model* m)
+    {
+        startingChannel = m->GetNumberFromChannelString(m->ModelStartChannel);
+        endingChannel = m->GetLastChannel();
+    }
     // The model pointer this item holds, never dereferenced (it may have
     // been freed until the list reloads).
     Model* HeldModel() const { return model; }
     bool IsSubModel() const { return !subModel.empty(); }
+    bool IsFor(const Model* m) const
+    {
+        const SubModel* s = dynamic_cast<const SubModel*>(m);
+        return s != nullptr ? model == s->GetParent() && subModel == s->GetName() : model == m && subModel.empty();
+    }
 
     int startingChannel;
     int endingChannel;
@@ -1266,6 +1276,10 @@ wxTreeListCtrl* LayoutPanel::CreateTreeListCtrl(long style, wxPanel* panel, long
                                   wxDefaultPosition, wxDefaultSize,
                                   style, windowName);
     SetTreeImages(tree, m_imageList);
+    tree->Bind(wxEVT_TREELIST_ITEM_EXPANDING, [this, tree](wxTreeListEvent& event) {
+        AddSubModelRows(tree, event.GetItem());
+        event.Skip();
+    });
 
     tree->AppendColumn(nameColTitle,
                        wxCOL_WIDTH_AUTOSIZE,
@@ -1980,7 +1994,7 @@ void LayoutPanel::ClearSelectedModelGroup()
     if (model_grp_panel != nullptr) model_grp_panel->UpdatePanel("");
 }
 
-void LayoutPanel::resetPropertyGrid(bool showBackground) {
+void LayoutPanel::resetPropertyGrid() {
     spdlog::debug("        resetPropertyGrid.");
 
     // On the Controllers page the equivalent refresh is the controller pane -
@@ -1992,7 +2006,9 @@ void LayoutPanel::resetPropertyGrid(bool showBackground) {
         return;
     }
 
-    if (selectedBaseObject == nullptr && showBackground) {
+    // as HandleSelectionChanged does with several selected
+    const bool several = editing_models && selectedTreeModels.size() + selectedTreeGroups.size() + selectedTreeSubModels.size() > 1;
+    if (selectedBaseObject == nullptr || several) {
         showBackgroundProperties();
         return;
     }
@@ -2004,6 +2020,8 @@ void LayoutPanel::resetPropertyGrid(bool showBackground) {
     else
     {
         ShowPropGrid(true);
+        wxWindow* focus = wxWindow::FindFocus();
+        const bool hadFocus = focus != nullptr && (focus == propertyEditor || propertyEditor->IsDescendant(focus));
         propertyEditor->Freeze();
         auto save = propertyEditor->SaveEditableState();
         //auto scroll = propertyEditor->GetScrollPos(wxVERTICAL);
@@ -2032,6 +2050,14 @@ void LayoutPanel::resetPropertyGrid(bool showBackground) {
             }
         }
         propertyEditor->Thaw();
+        if (hadFocus) {
+            wxPGProperty* selected = propertyEditor->GetSelection();
+            if (selected != nullptr) {
+                propertyEditor->SelectProperty(selected, true);
+            } else {
+                propertyEditor->SetFocus();
+            }
+        }
     }
 }
 
@@ -2332,9 +2358,67 @@ void LayoutPanel::RenameModelInTree(Model *model, const std::string& new_name)
     }
 }
 
-int LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& cols, Model *model, wxTreeListItem* parent, bool expanded,
+LayoutPanel::ModelRowText LayoutPanel::GetModelRowText(Model* model) const {
+    ModelRowText text;
+    if (model->GetDisplayAs() != DisplayAsType::ModelGroup) {
+        if (model->GetDisplayAs() != DisplayAsType::SubModel) {
+            wxString startStr = model->GetStartChannelInDisplayFormat(xlights->GetOutputManager());
+            text.end = ((startStr[0] == '@' && model->HasIndividualStartChannels()) ? "" : model->GetLastChannelInStartChannelFormat(xlights->GetOutputManager()));
+            if ((model->CouldComputeStartChannel || startStr[0] == '@') && model->IsValidStartChannelString()) {
+                text.start = startStr;
+            } else {
+                text.start = "*** " + model->ModelStartChannel;
+            }
+        }
+        text.connection = model->GetControllerConnectionRangeString();
+    }
+    return text;
+}
+
+void LayoutPanel::SetModelRowText(wxTreeListCtrl* tree, wxTreeListItem& item, const ModelRowText& text) {
+    const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
+    SetTreeListViewItemText(tree, item, cols.startChan, text.start);
+    SetTreeListViewItemText(tree, item, cols.endChan, text.end);
+    SetTreeListViewItemText(tree, item, cols.contConn, text.connection);
+}
+
+std::vector<Model*> LayoutPanel::GetGroupMembers(ModelGroup* grp) const {
+    std::vector<Model*> members;
+    for (const auto& it : grp->ModelNames()) {
+        Model *m = xlights->AllModels[it];
+        if (m == nullptr) {
+            spdlog::error("Model group {} thought it contained model. '{}' but it didnt. This would have crashed.", grp->GetName(), it);
+        } else if (m == grp) {
+            spdlog::error("Model group contains itself. '{}'", grp->GetName());
+        } else {
+            members.push_back(m);
+        }
+    }
+    return members;
+}
+
+// A model is added with one empty row (without data) below it, which makes it
+// expandable. Its submodels take the place of that row when they are needed.
+void LayoutPanel::AddSubModelRows(wxTreeListCtrl* tree, wxTreeListItem item) {
+    wxTreeListItem placeholder = tree->GetFirstChild(item);
+    if (!placeholder.IsOk() || tree->GetItemData(placeholder) != nullptr) {
+        return;
+    }
+    auto* data = dynamic_cast<ModelTreeData*>(tree->GetItemData(item));
+    if (data == nullptr || !xlights->AllModels.IsModelValid(data->HeldModel())) {
+        return;
+    }
+    std::list<wxTreeListItem> dummyExpand;
+    Model* model = data->HeldModel();
+    for (int x = 0; x < model->GetNumSubModels(); x++) {
+        AddModelToTree(tree, model->GetSubModel(x), item, false, dummyExpand, x);
+    }
+    tree->DeleteItem(placeholder); // last, as macOS may be asking whether the row can open
+}
+
+wxTreeListItem LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, Model *model, wxTreeListItem parent, bool expanded,
                                 std::list<wxTreeListItem> &toExpand,
-                                int nativeOrder, bool fullName) {
+                                int nativeOrder, bool fullName, wxTreeListItem previous) {
     
 
     if (model == nullptr) {
@@ -2342,53 +2426,34 @@ int LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& col
         wxASSERT(false);
     }
 
-    wxTreeListItem item = tree->AppendItem(*parent, TreeModelName(model, fullName),
+    wxTreeListItem item = tree->InsertItem(parent, previous, TreeModelName(model, fullName),
                                                          LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(model->GetDisplayAs()), LayoutUtils::GroupMode::Closed),
                                                          LayoutUtils::GetModelTreeIcon(DisplayAsTypeToString(model->GetDisplayAs()), LayoutUtils::GroupMode::Opened),
                                                          new ModelTreeData(model, nativeOrder, fullName));
+    SetModelRowText(tree, item, GetModelRowText(model));
 
-    if (model->GetDisplayAs() != DisplayAsType::ModelGroup) {
-        wxString startStr = model->GetStartChannelInDisplayFormat(xlights->GetOutputManager());
-        wxString endStr = ((startStr[0] == '@' && model->HasIndividualStartChannels()) ? "" : model->GetLastChannelInStartChannelFormat(xlights->GetOutputManager()));
-        if (model->GetDisplayAs() != DisplayAsType::SubModel) {
-            if ((model->CouldComputeStartChannel || startStr[0] == '@') && model->IsValidStartChannelString()) {
-                SetTreeListViewItemText(tree, item, cols.startChan, startStr);
-            } else {
-                SetTreeListViewItemText(tree, item, cols.startChan, "*** " + model->ModelStartChannel);
-            }
-            SetTreeListViewItemText(tree, item, cols.endChan, endStr);
+    if (model->GetNumSubModels() > 0) {
+        tree->AppendItem(item, "...");
+        if (expanded) {
+            AddSubModelRows(tree, item);
         }
-        std::string cc = model->GetControllerConnectionRangeString();
-        SetTreeListViewItemText(tree, item, cols.contConn, cc);
-    }
-
-    for (int x = 0; x < model->GetNumSubModels(); x++) {
-        AddModelToTree(tree, cols, model->GetSubModel(x), &item, false, toExpand, x);
     }
 
     if( model->GetDisplayAs() == DisplayAsType::ModelGroup ) {
-        ModelGroup *grp = (ModelGroup*)model;
         int i = 0;
-        for (const auto& it : grp->ModelNames()) {
-            Model *m = xlights->AllModels[it];
-            if (m == nullptr) {
-                spdlog::error("Model group {} thought it contained model. '{}' but it didnt. This would have crashed.", grp->GetName(), it);
-            } else if (m == grp) {
-                spdlog::error("Model group contains itself. '{}'", grp->GetName());
-            } else {
-                AddModelToTree(tree, cols, m, &item, false, toExpand, i, true);
-                i++;
-            }
+        for (Model* m : GetGroupMembers((ModelGroup*)model)) {
+            AddModelToTree(tree, m, item, false, toExpand, i++, true);
         }
     }
     if (expanded) {
         toExpand.push_back(item);
     }
-    return 0;
+    return item;
 }
 
 // A group edit (reorder/add/remove member) only ever changes that group's
-// own children in the Groups tree - nothing else in either tree depends on
+// own children in the Groups tree, below its own row and wherever it is a
+// member of another group - nothing else in either tree depends on
 // a ModelGroup's member list or order, so there's no need for
 // UpdateModelList(true, ...)'s full teardown/rebuild of every model and
 // group in the show. Returns false (caller should fall back to the full
@@ -2397,47 +2462,96 @@ int LayoutPanel::AddModelToTree(wxTreeListCtrl* tree, const TreeChanColumns& col
 bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
     if (grp == nullptr) return false;
 
-    wxTreeListItem groupItem;
-    for (wxTreeListItem item = TreeListViewGroups->GetFirstItem();
-         item.IsOk();
-         item = TreeListViewGroups->GetNextSibling(item))
-    {
-        auto* data = dynamic_cast<ModelTreeData*>(TreeListViewGroups->GetItemData(item));
-        if (data != nullptr && data->GetModel() == grp) {
-            groupItem = item;
-            break;
+    wxTreeListCtrl* tree = TreeListViewGroups;
+    wxTreeListItems groupItems; // its own row, and those in the groups it is a member of
+    bool found = false;
+    std::function<void(wxTreeListItem)> findGroup = [&](wxTreeListItem parent) {
+        for (wxTreeListItem item = tree->GetFirstChild(parent); item.IsOk(); item = tree->GetNextSibling(item)) {
+            auto* data = dynamic_cast<ModelTreeData*>(tree->GetItemData(item));
+            if (data != nullptr && data->HeldModel() == grp) {
+                groupItems.push_back(item);
+                found = found || parent == tree->GetRootItem();
+            } else if (parent == tree->GetRootItem() || tree->GetFirstChild(item).IsOk()) {
+                findGroup(item);
+            }
         }
-    }
-    if (!groupItem.IsOk()) return false;
+    };
+    findGroup(tree->GetRootItem());
+    if (!found) return false;
 
-    TreeSortState sortState;
-    FreezeTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, sortState);
+    const std::vector<Model*> members = GetGroupMembers(grp);
+    for (auto& groupItem : groupItems) {
+        // Most edits touch one or two members, so leave the rows before and after them.
+        wxTreeListItems rows;
+        std::vector<ModelTreeData*> rowData;
+        for (wxTreeListItem child = tree->GetFirstChild(groupItem); child.IsOk(); child = tree->GetNextSibling(child)) {
+            rows.push_back(child);
+            rowData.push_back(dynamic_cast<ModelTreeData*>(tree->GetItemData(child)));
+        }
+        auto sameRow = [&](size_t row, size_t member) {
+            return rowData[row] != nullptr && rowData[row]->IsFor(members[member]);
+        };
+        size_t before = 0;
+        while (before < rows.size() && before < members.size() && sameRow(before, before)) {
+            before++;
+        }
+        size_t after = 0;
+        while (after < rows.size() - before && after < members.size() - before && sameRow(rows.size() - 1 - after, members.size() - 1 - after)) {
+            after++;
+        }
+        const size_t removed = rows.size() - before - after;
+        const size_t added = members.size() - before - after;
 
-    bool wasExpanded = TreeListViewGroups->IsExpanded(groupItem);
+        size_t changes = removed + added;
+        for (size_t i = before; i < before + added; i++) {
+            if (members[i]->GetDisplayAs() == DisplayAsType::ModelGroup) {
+                changes += static_cast<ModelGroup*>(members[i])->ModelNames().size();
+            }
+        }
 
-    wxTreeListItem child = TreeListViewGroups->GetFirstChild(groupItem);
-    while (child.IsOk()) {
-        TreeListViewGroups->DeleteItem(child);
-        child = TreeListViewGroups->GetFirstChild(groupItem);
-    }
-
-    std::list<wxTreeListItem> dummyExpand;
-    int i = 0;
-    for (const auto& it : grp->ModelNames()) {
-        Model* m = xlights->AllModels[it];
-        if (m == nullptr) {
-            spdlog::error("Model group {} thought it contained model '{}' but it didn't. This would have crashed.", grp->GetName(), it);
-        } else if (m == grp) {
-            spdlog::error("Model group contains itself. '{}'", grp->GetName());
+        // Freezing the list properly costs macOS all the expanded rows and the scroll position,
+        // so only do it for more rows than fit on a screen.
+        const bool many = changes > 40;
+        std::list<wxTreeListItem> toExpand;
+        std::vector<wxString> rowsInView;
+        TreeSortState sortState;
+        if (many) {
+            rowsInView = LayoutUtils::GetTreeRowsInView(tree);
+            for (wxTreeListItem item = tree->GetFirstItem(); item.IsOk(); item = tree->GetNextSibling(item)) {
+                if (tree->IsExpanded(item)) {
+                    toExpand.push_back(item);
+                }
+            }
+            FreezeTreeListView(tree, TreeListGroupsInternalModel, sortState);
         } else {
-            AddModelToTree(TreeListViewGroups, groupsTreeCols, m, &groupItem, false, dummyExpand, i, true);
-            i++;
+            tree->Freeze();
+        }
+
+        for (size_t i = 0; i < after; i++) {
+            rowData[rows.size() - 1 - i]->nativeOrder = (int)(members.size() - 1 - i);
+        }
+        if (removed > 0) {
+            lastFoundItem = nullptr;
+        }
+        for (size_t i = before; i < before + removed; i++) {
+            tree->DeleteItem(rows[i]);
+        }
+        std::list<wxTreeListItem> dummyExpand;
+        wxTreeListItem previous = before > 0 ? rows[before - 1] : wxTLI_FIRST;
+        for (size_t i = before; i < before + added; i++) {
+            previous = AddModelToTree(tree, members[i], groupItem, false, dummyExpand, (int)i, true, previous);
+        }
+
+        if (many) {
+            ThawTreeListView(tree, TreeListGroupsInternalModel, toExpand, sortState);
+            LayoutUtils::ShowTreeRows(tree, rowsInView);
+        } else {
+            tree->Thaw();
+            if (added > 0 && tree->IsExpanded(groupItem)) {
+                MeasureTreeColumns(tree);
+            }
         }
     }
-
-    std::list<wxTreeListItem> toExpand;
-    if (wasExpanded) toExpand.push_back(groupItem);
-    ThawTreeListView(TreeListViewGroups, TreeListGroupsInternalModel, toExpand, sortState);
     UpdateCollabBadges(TreeListViewGroups);
 
     return true;
@@ -2445,6 +2559,174 @@ bool LayoutPanel::RefreshGroupTreeNode(ModelGroup* grp) {
 
 void LayoutPanel::ReloadModelList() {
     UpdateModelList(true);
+}
+
+static inline void SetToolTipForTreeList(wxTreeListCtrl *tv, const std::string &tip) {
+#ifdef __WXMSW__
+    if (tip == "") {
+        tv->GetView()->UnsetToolTip();
+    } else {
+        tv->GetView()->SetToolTip(tip);
+    }
+#else
+    if (tip == "") {
+        tv->UnsetToolTip();
+    } else {
+        tv->SetToolTip(tip);
+    }
+#endif
+}
+
+// Whether the rows below parent are the ones a rebuild would add for these models.
+// Never uses the model a row holds, which may have been freed.
+bool LayoutPanel::CollectModelRows(wxTreeListCtrl* tree, wxTreeListItem parent, const std::vector<Model*>& models, bool fullName, std::vector<std::pair<wxTreeListItem, Model*>>& rows) {
+    wxTreeListItem item = tree->GetFirstChild(parent);
+    for (Model* model : models) {
+        auto* data = item.IsOk() ? dynamic_cast<ModelTreeData*>(tree->GetItemData(item)) : nullptr;
+        if (data == nullptr || !data->IsFor(model) || tree->GetItemText(item) != TreeModelName(model, fullName)) {
+            return false;
+        }
+        rows.push_back({ item, model });
+        if (model->GetDisplayAs() == DisplayAsType::ModelGroup) {
+            if (!CollectModelRows(tree, item, GetGroupMembers((ModelGroup*)model), true, rows)) {
+                return false;
+            }
+        } else {
+            wxTreeListItem child = tree->GetFirstChild(item);
+            if (!child.IsOk() || tree->GetItemData(child) == nullptr) {
+                if (child.IsOk() != (model->GetNumSubModels() > 0)) {
+                    return false;
+                }
+            } else {
+                const auto& subModels = model->GetSubModels();
+                if (!CollectModelRows(tree, item, std::vector<Model*>(subModels.begin(), subModels.end()), false, rows)) {
+                    return false;
+                }
+            }
+        }
+        item = tree->GetNextSibling(item);
+    }
+    return !item.IsOk();
+}
+
+// Most changes to a model leave the lists as they are but for some channel
+// numbers. That is quick to show, and keeps the selection, the expanded rows and
+// the scroll position. Returns false if the lists need rebuilding.
+bool LayoutPanel::UpdateModelRows(const std::string& select) {
+    if (!editing_models || (selectedBaseObject != nullptr && !IsSelectedBaseObjectValid())) {
+        return false;
+    }
+    if ((!selectedTreeGroups.empty() || !selectedTreeSubModels.empty()) && _treeModelsGeneration != xlights->AllModels.GetModelGeneration()) {
+        return false; // submodels made anew are not marked as selected
+    }
+    wxTreeListItems selected;
+    ActiveModelTree()->GetSelections(selected);
+    if (selected.size() != selectedTreeModels.size() + selectedTreeGroups.size() + selectedTreeSubModels.size()) {
+        return false; // UnSelectAllModels() was called, which leaves the rows selected
+    }
+    if (!select.empty() && (selectedBaseObject == nullptr || selectedBaseObject->GetName() != select)) {
+        const bool isSelected = std::any_of(selected.begin(), selected.end(), [&](const wxTreeListItem& item) {
+            const Model* model = GetModelFromTreeItem(item);
+            return model != nullptr && model->GetName() == select;
+        });
+        if (!selected.empty() && !isSelected) {
+            return false; // the rebuild leaves only this one selected
+        }
+    }
+
+    wxStopWatch sw;
+    std::vector<Model*> models;
+    UpdatePreviewModels(models);
+
+    std::unordered_map<Model*, ModelRowText> texts;
+    std::vector<std::pair<wxTreeListItem, Model*>> rows[2];
+    wxTreeListCtrl* const trees[2] = { TreeListViewModels, TreeListViewGroups };
+    bool changed[2] = {};
+    bool moved[2] = {}; // channels, which the text does not always show
+    for (int t = 0; t < 2; t++) {
+        wxTreeListCtrl* tree = trees[t];
+        const TreeChanColumns& cols = tree == TreeListViewGroups ? groupsTreeCols : modelsTreeCols;
+        if (!CollectModelRows(tree, tree->GetRootItem(), tree == TreeListViewGroups ? GetListedGroups() : GetListedModels(models), false, rows[t])) {
+            return false;
+        }
+        for (auto& [item, model] : rows[t]) {
+            auto [it, isNew] = texts.try_emplace(model);
+            if (isNew) {
+                it->second = GetModelRowText(model);
+            }
+            const ModelRowText& text = it->second;
+            changed[t] = changed[t] || tree->GetItemText(item, cols.startChan) != text.start || tree->GetItemText(item, cols.endChan) != text.end ||
+                         tree->GetItemText(item, cols.contConn) != text.connection;
+
+            auto* data = static_cast<ModelTreeData*>(tree->GetItemData(item));
+            const int start = data->startingChannel;
+            const int end = data->endingChannel;
+            data->SetChannels(model); // for sorting later
+            moved[t] = moved[t] || data->startingChannel != start || data->endingChannel != end;
+        }
+        TreeSortState sort;
+        if (tree->GetSortColumn(&sort.col, &sort.ascending) && sort.col != 0 && (changed[t] || moved[t] || (int)sort.col == cols.contConn)) {
+            return false; // the rows may have to change places
+        }
+    }
+
+    for (int t = 0; t < 2; t++) {
+        if (!changed[t]) {
+            continue;
+        }
+        trees[t]->Freeze();
+        for (auto& [item, model] : rows[t]) {
+            SetModelRowText(trees[t], item, texts[model]);
+        }
+        trees[t]->Thaw();
+        MeasureTreeColumns(trees[t]);
+    }
+    _treeModelsGeneration = xlights->AllModels.GetModelGeneration();
+    xlights->PreviewModels = models;
+
+    if (selectedTreeModels.size() == 1 && selectedTreeGroups.empty() && selectedTreeSubModels.empty() && CheckBoxOverlap->GetValue()) {
+        CheckModelForOverlaps(GetModelFromTreeItem(selectedTreeModels[0]));
+    }
+    RefreshCollabBadges(); // also takes the tooltips away
+    if (!selectedTreeModels.empty() || !selectedTreeGroups.empty() || !selectedTreeSubModels.empty()) {
+        SetToolTipForTreeList(ActiveModelTree(), GetSelectionToolTip());
+    }
+    if (selectedTreeGroups.size() == 1) {
+        model_grp_panel->ValidateWindow(); // the group may be from the base show folder now
+    }
+    objects_panel->UpdateObjectList(true, currentLayoutGroup);
+    uint32_t work = OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW;
+    if (selectedTreeGroups.empty() && selectedTreeModels.size() + selectedTreeSubModels.size() == 1) {
+        work |= OutputModelManager::WORK_RELOAD_PROPERTYGRID; // the selection stays, so nothing else shows the new values
+    }
+    xlights->GetOutputModelManager()->AddASAPWork(work, "LayoutPanel::UpdateModelRows");
+    QueueStartHintsUpdate();
+
+    if (sw.Time() > 500)
+        spdlog::debug("        LayoutPanel::UpdateModelRows took {}ms", sw.Time());
+    return true;
+}
+
+// The models the layout and the custom previews show.
+void LayoutPanel::UpdatePreviewModels(std::vector<Model*>& models) {
+    std::vector<Model *> dummy_models;
+
+    // Update all the custom previews
+    for (const auto& [gname, grp] : xlights->LayoutGroups) {
+        dummy_models.clear();
+        if (gname == currentLayoutGroup) {
+            UpdateModelsForPreview(currentLayoutGroup, grp.get(), models, false);
+        } else {
+            UpdateModelsForPreview(gname, grp.get(), dummy_models, false);
+        }
+    }
+
+    // update the Layout tab preview for default options
+    if (currentLayoutGroup == "Default" || currentLayoutGroup == "All Models" || currentLayoutGroup == "Unassigned") {
+        UpdateModelsForPreview(currentLayoutGroup, nullptr, models, false);
+    }
+
+    //spdlog::debug("Layout tab preview models updated.");
 }
 
 void LayoutPanel::UpdateModelList(bool full_refresh) {
@@ -2490,24 +2772,7 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         UnSelectAllModels();
     }
 
-    std::vector<Model *> dummy_models;
-
-    // Update all the custom previews
-    for (const auto& [gname, grp] : xlights->LayoutGroups) {
-        dummy_models.clear();
-        if (gname == currentLayoutGroup) {
-            UpdateModelsForPreview(currentLayoutGroup, grp.get(), models, true);
-        } else {
-            UpdateModelsForPreview(gname, grp.get(), dummy_models, false);
-        }
-    }
-
-    // update the Layout tab preview for default options
-    if (currentLayoutGroup == "Default" || currentLayoutGroup == "All Models" || currentLayoutGroup == "Unassigned") {
-        UpdateModelsForPreview(currentLayoutGroup, nullptr, models, true);
-    }
-
-    //spdlog::debug("Layout tab preview models updated.");
+    UpdatePreviewModels(models);
     xlights->PreviewModels = models;
 
     if (full_refresh) {
@@ -2522,11 +2787,13 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         // left both the original and the clone highlighted).
         TreeListViewModels->UnselectAll();
         TreeListViewGroups->UnselectAll();
+        lastFoundItem = nullptr;
         TreeListViewModels->DeleteAllItems();
         TreeListViewGroups->DeleteAllItems();
 
         AddGroupsToTree(expandedGroups, toExpandGroups);
         AddModelsToTree(models, expanded, toExpand);
+        _treeModelsGeneration = xlights->AllModels.GetModelGeneration();
     }
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::UpdateModelList");
 
@@ -2539,29 +2806,41 @@ void LayoutPanel::UpdateModelList(bool full_refresh, std::vector<Model*> &models
         spdlog::debug("        LayoutPanel::UpdateModelList took {}ms", sw.Time());
 }
 
-void LayoutPanel::AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand) {
-    wxTreeListItem root = TreeListViewGroups->GetRootItem();
+std::vector<Model*> LayoutPanel::GetListedGroups() const {
+    std::vector<Model*> groups;
     for (const auto& it : xlights->AllModels) {
         Model *model = it.second;
         if (model->GetDisplayAs() == DisplayAsType::ModelGroup) {
             if (currentLayoutGroup == "All Models" || model->GetLayoutGroup() == currentLayoutGroup
                 || (model->GetLayoutGroup() == "All Previews" && currentLayoutGroup != "Unassigned")) {
-                if (!GroupMatchesFilter(model)) continue;
-                bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
-                AddModelToTree(TreeListViewGroups, groupsTreeCols, model, &root, expand, toExpand, 0);
+                if (GroupMatchesFilter(model)) groups.push_back(model);
             }
         }
+    }
+    return groups;
+}
+
+std::vector<Model*> LayoutPanel::GetListedModels(const std::vector<Model*>& models) const {
+    std::vector<Model*> listed;
+    for (Model* model : models) {
+        if (model->GetDisplayAs() != DisplayAsType::ModelGroup && model->GetDisplayAs() != DisplayAsType::SubModel) {
+            if (ModelMatchesFilter(model)) listed.push_back(model);
+        }
+    }
+    return listed;
+}
+
+void LayoutPanel::AddGroupsToTree(const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand) {
+    for (Model* model : GetListedGroups()) {
+        bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
+        AddModelToTree(TreeListViewGroups, model, TreeListViewGroups->GetRootItem(), expand, toExpand, 0);
     }
 }
 
 void LayoutPanel::AddModelsToTree(const std::vector<Model*>& models, const std::list<std::string>& expanded, std::list<wxTreeListItem>& toExpand) {
-    wxTreeListItem root = TreeListViewModels->GetRootItem();
-    for (Model* model : models) {
-        if (model->GetDisplayAs() != DisplayAsType::ModelGroup && model->GetDisplayAs() != DisplayAsType::SubModel) {
-            if (!ModelMatchesFilter(model)) continue;
-            bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
-            AddModelToTree(TreeListViewModels, modelsTreeCols, model, &root, expand, toExpand, 0);
-        }
+    for (Model* model : GetListedModels(models)) {
+        bool expand = (std::find(expanded.begin(), expanded.end(), model->GetName()) != expanded.end());
+        AddModelToTree(TreeListViewModels, model, TreeListViewModels->GetRootItem(), expand, toExpand, 0);
     }
 }
 
@@ -4736,7 +5015,7 @@ void LayoutPanel::UpdateStartHints()
 
 void LayoutPanel::showBackgroundProperties()
 {
-    // With nothing selected, the bottom pane shows the global layout/background
+    // With nothing or several selected, the bottom pane shows the global layout/background
     // properties for whichever page is active (Models, Groups, 3D Objects).
     // The Controllers page manages its own pane entirely.
     const ObjectsPage page = CurrentObjectsPage();
@@ -4744,19 +5023,21 @@ void LayoutPanel::showBackgroundProperties()
         return;
     }
 
-    // Ensure ModelSettings is visible. Nothing is selected on any of these
-    // pages, so the pane always shows the global background/layout
+    // Ensure ModelSettings is visible. There is no single selection on any of
+    // these pages, so the pane always shows the global background/layout
     // properties — caption it accordingly rather than per-page.
     if (layout_mgr != nullptr) {
-        bool needUpdate = false;
+        wxString caption = "Background Properties";
+        const int selected = (int)(selectedTreeGroups.size() + selectedTreeModels.size() + selectedTreeSubModels.size());
+        if (selected > 1) {
+            caption += wxString::Format(selectedTreeModels.size() == (size_t)selected ? " (%d models selected)" : " (%d items selected)", selected);
+        }
         wxAuiPaneInfo& ms = layout_mgr->GetPane("ModelSettings");
         if (ms.IsOk()) {
-            ms.Caption("Background Properties");
-            if (!ms.IsShown()) { ms.Show(); needUpdate = true; }
-            else needUpdate = true; // caption change still needs Update()
-        }
-        if (needUpdate) {
-            layout_mgr->Update();
+            if (!ms.IsShown() || ms.caption != caption) {
+                ms.Caption(caption).Show();
+                layout_mgr->Update();
+            }
             // Ensure the splitter is restored if LeftPanel was unsplit while
             // all panes were floating — now that ModelSettings is shown (docked),
             // the left panel needs to be re-split to become visible.
@@ -4846,13 +5127,7 @@ void LayoutPanel::SelectAllModels()
     selectionLatched = false;
 
     if (editing_models) {
-        auto& models = modelPreview->GetModels();
-        for (size_t i = 0; i < models.size(); i++)
-        {
-            Model* m = models[i];
-
-            SelectModelInTree(m);
-        }
+        SelectModelsInTree(std::vector<Model*>(modelPreview->GetModels()));
     }
     else {
         for (const auto& it : xlights->AllObjects) {
@@ -5314,6 +5589,10 @@ int LayoutPanel::ModelListComparator::SortElementsFunction(wxTreeListCtrl* treel
     ModelTreeData* data1 = dynamic_cast<ModelTreeData*>(treelist->GetItemData(item1));
     ModelTreeData* data2 = dynamic_cast<ModelTreeData*>(treelist->GetItemData(item2));
 
+    if (data1 == nullptr || data2 == nullptr) {
+        return (data1 != nullptr) - (data2 != nullptr); // the empty row that makes a model expandable
+    }
+
     Model* a = data1->GetModel();
     Model* b = data2->GetModel();
 
@@ -5540,22 +5819,21 @@ void LayoutPanel::SelectAllInBoundingRect(bool models_and_objects)
             depths.reserve(candidates.size());
             for (const auto& [m, d] : candidates) depths.push_back(d);
             const float cutoff = Lasso3DDepthCutoff(depths);
-            int count = 0;
+            std::vector<Model*> inside;
             for (auto& [m, d] : candidates) {
-                if (d <= cutoff) { SelectModelInTree(m); ++count; }
+                if (d <= cutoff) inside.push_back(m);
             }
-            if (count > 1) showBackgroundProperties();
+            SelectModelsInTree(inside);
         } else {
-            int count = 0;
+            std::vector<Model*> inside;
             for (const auto& it : modelPreview->GetModels()) {
                 if (xlights->AllModels.IsModelValid(it) || it == _newModel) {
                     if (it->IsContained(modelPreview, m_bound_start_x, m_bound_start_y, m_bound_end_x, m_bound_end_y)) {
-                        SelectModelInTree(it);
-                        count++;
+                        inside.push_back(it);
                     }
                 }
             }
-            if (count > 1) showBackgroundProperties();
+            SelectModelsInTree(inside);
         }
     }
     if (!editing_models || models_and_objects) {
@@ -10367,25 +10645,64 @@ void LayoutPanel::SwitchToModelsPageAndSelect(Model* model) {
     SelectModelInTree(model);
 }
 
+void LayoutPanel::ShowPageHolding(const Model* modelToSelect) {
+    // a preview click can select a model/group while another notebook page is
+    // active — jump to the page that actually holds it (Models or Groups) so
+    // the selection is visible there. The Controllers page is exempt: it
+    // has its own way of showing/moving a model (the controller/port tree
+    // and its "models on this controller" yellow highlight), and jumping
+    // away from it would both lose that context and wipe the highlight
+    // (UpdateSettingsPaneForPage() clears it for every non-Controllers page).
+    if (CurrentObjectsPage() != ObjectsPage::Controllers) {
+        const ObjectsPage targetPageKind = (modelToSelect->GetDisplayAs() == DisplayAsType::ModelGroup) ? ObjectsPage::Groups : ObjectsPage::Models;
+        const int targetPage = FindNotebookPage(targetPageKind);
+        if (targetPage >= 0 && Notebook_Objects->GetSelection() != targetPage) {
+            Notebook_Objects->ChangeSelection(targetPage);
+            editing_models = true;
+            UpdateSettingsPaneForPage();
+        }
+    }
+}
+
+// Select these models in the tree as well, which is much quicker than one by one.
+// The first one becomes the primary selection if there is none yet.
+void LayoutPanel::SelectModelsInTree(const std::vector<Model*>& models) {
+    if (models.empty()) {
+        return;
+    }
+    if (models.size() == 1 || !IsSelectedBaseObjectValid()) {
+        SelectModelInTree(models.front());
+        if (models.size() == 1) {
+            return;
+        }
+    }
+    ShowPageHolding(models.front());
+    if (!_filterString.IsEmpty() && !std::all_of(models.begin(), models.end(), [this](Model* m) { return ModelMatchesFilter(m); })) {
+        wxCommandEvent dummy;
+        OnModelFilterCancelBtn(dummy);
+    }
+    const std::unordered_set<Model*> wanted(models.begin(), models.end());
+    wxTreeListCtrl* tree = ActiveModelTree();
+    wxTreeListItem last;
+    _ignoreTreeSelection = true;
+    for (wxTreeListItem item = tree->GetFirstItem(); item.IsOk(); item = tree->GetNextSibling(item)) {
+        auto* data = dynamic_cast<ModelTreeData*>(tree->GetItemData(item));
+        if (data != nullptr && wanted.count(data->HeldModel()) != 0) {
+            tree->Select(item);
+            last = item;
+        }
+    }
+    _ignoreTreeSelection = false;
+    PlatformHandleSelectionChanged();
+    if (last.IsOk()) {
+        tree->EnsureVisible(last);
+    }
+}
+
 // Select a Model in the tree, currently only selects top level model if found
 void LayoutPanel::SelectModelInTree(Model* modelToSelect, bool preserveFilter) {
     if (modelToSelect != nullptr) {
-        // a preview click can select a model/group while another notebook page is
-        // active — jump to the page that actually holds it (Models or Groups) so
-        // the selection is visible there. The Controllers page is exempt: it
-        // has its own way of showing/moving a model (the controller/port tree
-        // and its "models on this controller" yellow highlight), and jumping
-        // away from it would both lose that context and wipe the highlight
-        // (UpdateSettingsPaneForPage() clears it for every non-Controllers page).
-        if (CurrentObjectsPage() != ObjectsPage::Controllers) {
-            const ObjectsPage targetPageKind = (modelToSelect->GetDisplayAs() == DisplayAsType::ModelGroup) ? ObjectsPage::Groups : ObjectsPage::Models;
-            const int targetPage = FindNotebookPage(targetPageKind);
-            if (targetPage >= 0 && Notebook_Objects->GetSelection() != targetPage) {
-                Notebook_Objects->ChangeSelection(targetPage);
-                editing_models = true;
-                UpdateSettingsPaneForPage();
-            }
-        }
+        ShowPageHolding(modelToSelect);
     }
     if (!preserveFilter && modelToSelect != nullptr && !_filterString.IsEmpty() && !ModelMatchesFilter(modelToSelect)) {
         wxCommandEvent dummy;
@@ -10399,7 +10716,9 @@ void LayoutPanel::SelectModelInTree(Model* modelToSelect, bool preserveFilter) {
         {
             ModelTreeData *mitem = dynamic_cast<ModelTreeData*>(ActiveModelTree()->GetItemData(item));
             if (mitem != nullptr && mitem->GetModel() == modelToSelect) {
+                _ignoreTreeSelection = true;
                 ActiveModelTree()->Select(item);
+                _ignoreTreeSelection = false;
 
                 PlatformHandleSelectionChanged();
                 ActiveModelTree()->EnsureVisible(item);
@@ -10446,24 +10765,10 @@ void LayoutPanel::UnSelectBaseObjectInTree(BaseObject* baseObjectToUnSelect) {
     UnSelectModelInTree(modelToUnSelect);
 }
 
-// Get first tree item for a model, 'first' is the key word as a model pointer could exist in numerous
-// places in model tree.
-wxTreeListItem LayoutPanel::GetTreeItemFromModel(Model* model) {
-    wxTreeListItem modelTreeItem = nullptr;
-    for (wxTreeListItem item = ActiveModelTree()->GetFirstItem(); item.IsOk(); item = ActiveModelTree()->GetNextItem(item)) {
-        ModelTreeData *data = (ModelTreeData*)ActiveModelTree()->GetItemData(item);
-        Model* itemModel = ((data != nullptr) ? data->GetModel() : nullptr);
-        if (model == itemModel) {
-            modelTreeItem = item;
-            break;
-        }
-    }
-
-    return modelTreeItem;
-}
-
 void LayoutPanel::UnSelectAllModelsInTree() {
+    _ignoreTreeSelection = true;
     ActiveModelTree()->UnselectAll();
+    _ignoreTreeSelection = false;
     PlatformHandleSelectionChanged();
 }
 
@@ -10591,13 +10896,13 @@ void LayoutPanel::SetTreeModelSelected(Model* model, bool isPrimary) {
     }
 }
 
-void LayoutPanel::SetTreeGroupModelsSelected(Model* model, bool isPrimary) {
+void LayoutPanel::SetTreeGroupModelsSelected(wxTreeListItem groupItem, Model* model, bool isPrimary) {
     if (isPrimary) {
         selectedBaseObject = model;
         selectionLatched = true;
     }
 
-    std::vector<Model *> groupModels = GetSelectedModelsFromGroup(GetTreeItemFromModel(model), true);
+    std::vector<Model *> groupModels = GetSelectedModelsFromGroup(groupItem, true);
 
     for (const auto& m : groupModels) {
         m->GroupSelected(true);
@@ -10696,6 +11001,7 @@ std::list<std::string> LayoutPanel::GetTreeItemPath(wxTreeListItem item) {
 }
 
 wxTreeListItem LayoutPanel::GetTreeItemBranch(wxTreeListItem parent, std::string branchName) {
+    AddSubModelRows(ActiveModelTree(), parent);
     wxTreeListItem branch = ActiveModelTree()->GetFirstChild(parent);
     bool branchFound = false;
     while(branch.IsOk() && !branchFound) {
@@ -10710,8 +11016,8 @@ wxTreeListItem LayoutPanel::GetTreeItemBranch(wxTreeListItem parent, std::string
 }
 
 void LayoutPanel::ReselectTreeModels(std::vector<std::list<std::string>> modelPaths) {
-    
-
+    bool selected = false;
+    _ignoreTreeSelection = true;
     for (auto path : modelPaths) {
         // model name is last string in path
         std::string modelName = path.back();
@@ -10722,17 +11028,25 @@ void LayoutPanel::ReselectTreeModels(std::vector<std::list<std::string>> modelPa
         }
 
         if (branch != nullptr && branch.IsOk()) {
+            AddSubModelRows(ActiveModelTree(), branch);
             for (wxTreeListItem child = ActiveModelTree()->GetFirstChild(branch); child.IsOk(); child = ActiveModelTree()->GetNextSibling(child)) {
                 std::string childName = ActiveModelTree()->GetItemText(child);
                 if (ActiveModelTree()->GetItemText(child) == modelName) {
                     ActiveModelTree()->Select(child);
-                    PlatformHandleSelectionChanged();
+                    selected = true;
+                    if (!IsSelectedBaseObjectValid()) {
+                        PlatformHandleSelectionChanged(); // makes this one the primary selection
+                    }
                     break;
                 }
             }
         } else {
             spdlog::critical("LayoutPanel::ReselectTreeModels branch could not be found in tree... this shouldn't happen.");
         }
+    }
+    _ignoreTreeSelection = false;
+    if (selected) {
+        PlatformHandleSelectionChanged();
     }
 }
 
@@ -14382,22 +14696,6 @@ void LayoutPanel::OnItemContextMenu(wxTreeListEvent& event)
     PopupMenu(&mnuContext);
 }
 
-static inline void SetToolTipForTreeList(wxTreeListCtrl *tv, const std::string &tip) {
-#ifdef __WXMSW__
-    if (tip == "") {
-        tv->GetView()->UnsetToolTip();
-    } else {
-        tv->GetView()->SetToolTip(tip);
-    }
-#else
-    if (tip == "") {
-        tv->UnsetToolTip();
-    } else {
-        tv->SetToolTip(tip);
-    }
-#endif
-}
-
 void LayoutPanel::ClearViewObjects()
 {
     if (objects_panel != nullptr) {
@@ -14413,8 +14711,8 @@ void LayoutPanel::ClearViewObjects()
 
 void LayoutPanel::OnSelectionChanged(wxTreeListEvent& event)
 {
-    if (_applyingTreeFilter) {
-        // ApplyTreeFilter() deals with the selection itself.
+    if (_ignoreTreeSelection) {
+        // The code changing the selection deals with it itself, once.
         return;
     }
     if (editing_models) {
@@ -14433,6 +14731,51 @@ void LayoutPanel::OnSelectionChanged(wxTreeListEvent& event)
         ShowPropGrid(show_prop_grid);
         selectedBaseObject = view_object;
     }
+}
+
+std::string LayoutPanel::GetSelectionToolTip() {
+    const int mSize = selectedTreeModels.size();
+    const int gSize = selectedTreeGroups.size();
+    const int smSize = selectedTreeSubModels.size();
+    std::string tooltip;
+    if (mSize + smSize + gSize > 1) {
+        tooltip = wxString::Format("Selected Items:\n -Groups: %d\n -Models: %d\n -SubModels: %d\n\nTotal Nodes: %d", gSize, mSize, smSize, calculateNodeCountOfSelected());
+    } else if (gSize == 1) {
+        Model* model = GetModelFromTreeItem(selectedTreeGroups[0]);
+        if (model != nullptr && model->IsFromBase()) {
+            tooltip = "From Base Show Folder";
+        } else {
+            tooltip = wxString::Format("Total Nodes in Group: %d", calculateNodeCountOfSelected());
+        }
+    } else if (mSize == 1) {
+        Model* model = GetModelFromTreeItem(selectedTreeModels[0]);
+        if (model != nullptr) {
+            tooltip = xlights->GetChannelToControllerMapping(model->GetNumberFromChannelString(model->ModelStartChannel)) + "Nodes: " + wxString::Format("%d", (int)model->GetNodeCount()).ToStdString();
+            if (model->IsFromBase()) {
+                tooltip += "\nFrom Base Show Folder";
+            }
+        }
+        if (selectedBaseObject != nullptr && selectedBaseObject->GetBaseObjectScreenLocation().hasX2()) {
+            const TwoPointScreenLocation& screenLoc = dynamic_cast<const TwoPointScreenLocation&>(selectedBaseObject->GetBaseObjectScreenLocation());
+            switch (screenLoc.GetFlipDirection()) {
+            case TwoPointScreenLocation::FlipDirection::LeftRight:
+                if (!tooltip.empty()) {
+                    tooltip += "\n";
+                }
+                tooltip += "Warning: Model is perhaps flipped left to right.";
+                break;
+            case TwoPointScreenLocation::FlipDirection::TopBottom:
+                if (!tooltip.empty()) {
+                    tooltip += "\n";
+                }
+                tooltip += "Warning: Model is perhaps flipped top to bottom.";
+                break;
+            case TwoPointScreenLocation::FlipDirection::None:
+                break;
+            }
+        }
+    }
+    return tooltip;
 }
 
 void LayoutPanel::HandleSelectionChanged() {
@@ -14468,7 +14811,13 @@ void LayoutPanel::HandleSelectionChanged() {
     ActiveModelTree()->GetSelections(selectedItems);
 
     UnSelectAllModels(false);
-    resetPropertyGrid(false); // filled for the new selection below
+    if (CurrentObjectsPage() == ObjectsPage::Controllers) {
+        resetPropertyGrid();
+    } else {
+        propertyEditor->Freeze();
+        clearPropGrid(); // filled for the new selection below
+        propertyEditor->Thaw();
+    }
 
     if (sw.Time() > 500)
         spdlog::debug("        LayoutPanel::HandleSelectionChanged after reset of property grid {}ms", sw.Time());
@@ -14493,7 +14842,7 @@ void LayoutPanel::HandleSelectionChanged() {
                 }
                 if (model->GetDisplayAs() == DisplayAsType::ModelGroup) {
                     selectedTreeGroups.push_back(item);
-                    SetTreeGroupModelsSelected(model, isPrimary);
+                    SetTreeGroupModelsSelected(item, model, isPrimary);
                 } else if (model->GetDisplayAs() == DisplayAsType::SubModel) {
                     selectedTreeSubModels.push_back(item);
                     SetTreeSubModelSelected(model, isPrimary);
@@ -14524,10 +14873,10 @@ void LayoutPanel::HandleSelectionChanged() {
                 if (model != nullptr) {
                     SetTreeSubModelSelected(model, true);
                 }
-            } else if (selectedTreeGroups.size() > 0){
+            } else if (selectedTreeGroups.size() > 0 && selectedBaseObject == nullptr) {
                 Model* model = GetModelFromTreeItem(selectedTreeGroups[0]);
                 if (model != nullptr) {
-                    SetTreeGroupModelsSelected(model, true);
+                    SetTreeGroupModelsSelected(selectedTreeGroups[0], model, true);
                 }
             }
         }
@@ -14541,18 +14890,10 @@ void LayoutPanel::HandleSelectionChanged() {
         int smSize = selectedTreeSubModels.size();
         int totalSelections = mSize + smSize + gSize;
 
-        std::string tooltip = "";
-
         if (totalSelections > 1) {
-            tooltip = wxString::Format("Selected Items:\n -Groups: %d\n -Models: %d\n -SubModels: %d\n\nTotal Nodes: %d", gSize, mSize, smSize, calculateNodeCountOfSelected());
             showBackgroundProperties();
         } else if (gSize == 1) {
             Model* model = GetModelFromTreeItem(selectedTreeGroups[0]);
-            if (model != nullptr && model->IsFromBase()) {
-                tooltip = "From Base Show Folder";
-            } else {
-                tooltip = wxString::Format("Total Nodes in Group: %d", calculateNodeCountOfSelected());
-            }
             ShowPropGrid(false);
             // The tree text is a display label (it can differ from the stored name), so
             // look the group up by the model the tree item already resolved to.
@@ -14568,32 +14909,8 @@ void LayoutPanel::HandleSelectionChanged() {
             }
         } else if (mSize == 1) {
             Model* model = GetModelFromTreeItem(selectedTreeModels[0]);
-            if (model != nullptr) {
-                tooltip = xlights->GetChannelToControllerMapping(model->GetNumberFromChannelString(model->ModelStartChannel)) + "Nodes: " + wxString::Format("%d", (int)model->GetNodeCount()).ToStdString();
-                if (model->IsFromBase()) {
-                    tooltip += "\nFrom Base Show Folder";
-                }
-            } else {
+            if (model == nullptr) {
                 spdlog::critical("LayoutPanel::HandleSelectionChanged Model was selected and now is null, this should not have happened.");
-            }
-            if (selectedBaseObject != nullptr && selectedBaseObject->GetBaseObjectScreenLocation().hasX2()) {
-                const TwoPointScreenLocation& screenLoc = dynamic_cast<const TwoPointScreenLocation&>(selectedBaseObject->GetBaseObjectScreenLocation());
-                switch (screenLoc.GetFlipDirection()) {
-                case TwoPointScreenLocation::FlipDirection::LeftRight:
-                    if (!tooltip.empty()) {
-                        tooltip += "\n";
-                    }
-                    tooltip += "Warning: Model is perhaps flipped left to right.";
-                    break;
-                case TwoPointScreenLocation::FlipDirection::TopBottom:
-                    if (!tooltip.empty()) {
-                        tooltip += "\n";
-                    }
-                    tooltip += "Warning: Model is perhaps flipped top to bottom.";
-                    break;
-                case TwoPointScreenLocation::FlipDirection::None:
-                    break;
-                }
             }
             SetupPropGrid(model);
             ShowPropGrid(true);
@@ -14602,7 +14919,7 @@ void LayoutPanel::HandleSelectionChanged() {
             showBackgroundProperties();
         }
 
-        SetToolTipForTreeList(ActiveModelTree(), tooltip);
+        SetToolTipForTreeList(ActiveModelTree(), GetSelectionToolTip());
 
         if (sw.Time() > 500)
             spdlog::debug("        LayoutPanel::HandleSelectionChanged after tooltip {}ms", sw.Time());
@@ -14630,7 +14947,7 @@ void LayoutPanel::HandleSelectionChanged() {
 
     } else {
         selectedBaseObject = nullptr;
-        UnSelectAllModels(true);
+        UnSelectAllModels(false);
         showBackgroundProperties();
         SetToolTipForTreeList(ActiveModelTree(), "");
         xlights->SetStatusText("");
@@ -14667,6 +14984,20 @@ void LayoutPanel::ModelGroupUpdated(ModelGroup *grp) {
     // deselects both trees, so the full-rebuild path needs it to restore the
     // group's own selection too; RefreshGroupTreeNode doesn't touch selection,
     // but the ModelGroupPanel reselect is still required either way).
+    wxTreeListItems selected;
+    ActiveModelTree()->GetSelections(selected);
+    if (selected.size() == 1 && GetModelFromTreeItem(selected[0]) == grp) {
+        // This may be its row inside another group: selecting its own row as
+        // well would make it two items, and close the group panel.
+        PlatformHandleSelectionChanged();
+        return;
+    }
+    if (!selected.empty()) {
+        // some platforms keep the selection by row, and rows have come or gone
+        _ignoreTreeSelection = true;
+        ActiveModelTree()->UnselectAll();
+        _ignoreTreeSelection = false;
+    }
     SelectModelInTree(grp);
 }
 
@@ -14797,8 +15128,22 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
         wxChar letter = event.GetUnicodeKey();
         if (!wxIsalpha(letter)) return false;
 
+        // Submodels are only added to the list when needed, so add those that could match.
+        auto getNextItem = [&](wxTreeListItem item) {
+            auto* data = ctrlshiftFPressed ? dynamic_cast<ModelTreeData*>(ActiveModelTree()->GetItemData(item)) : nullptr;
+            if (data != nullptr && !data->IsSubModel() && xlights->AllModels.IsModelValid(data->HeldModel())) {
+                for (const Model* sm : data->HeldModel()->GetSubModels()) {
+                    if (wxToupper(wxString(TreeModelName(sm, false)).GetChar(0)) == wxToupper(letter)) {
+                        AddSubModelRows(ActiveModelTree(), item);
+                        break;
+                    }
+                }
+            }
+            return ActiveModelTree()->GetNextItem(item);
+        };
+
         wxTreeListItem startItem = lastFoundItem.IsOk() ? lastFoundItem : currentItems[0];
-        wxTreeListItem nextItem = ActiveModelTree()->GetNextItem(startItem);
+        wxTreeListItem nextItem = getNextItem(startItem);
         bool found = false;
 
         while (nextItem.IsOk() && !found) {
@@ -14814,7 +15159,7 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
                     break;
                 }
             }
-            nextItem = ActiveModelTree()->GetNextItem(nextItem);
+            nextItem = getNextItem(nextItem);
         }
         if (!found) {       // If not found, wrap around to start
             nextItem = ActiveModelTree()->GetFirstItem();
@@ -14829,7 +15174,7 @@ bool LayoutPanel::HandleLayoutKeyBinding(wxKeyEvent& event) {
                         break;
                     }
                 }
-                nextItem = ActiveModelTree()->GetNextItem(nextItem);
+                nextItem = getNextItem(nextItem);
             }
         }
         ctrlFPressed = ctrlshiftFPressed = false;
@@ -15137,11 +15482,12 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
     }
     expanded.splice(expanded.end(), state.hiddenExpanded);
 
-    _applyingTreeFilter = true;
+    _ignoreTreeSelection = true;
     wxDataViewModel* internalModel = isGroups ? TreeListGroupsInternalModel : TreeListMiewInternalModel;
     TreeSortState sortState;
     FreezeTreeListView(tree, internalModel, sortState);
     tree->UnselectAll();
+    lastFoundItem = nullptr;
     tree->DeleteAllItems();
     std::list<wxTreeListItem> toExpand;
     if (isGroups) {
@@ -15185,7 +15531,7 @@ void LayoutPanel::ApplyTreeFilter(wxTreeListCtrl* tree, const wxString& text) {
             }
         }
     }
-    _applyingTreeFilter = false;
+    _ignoreTreeSelection = false;
 
     if (!selection.empty()) {
         // The lists of selected tree items still name the deleted rows.

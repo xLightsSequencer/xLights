@@ -1282,9 +1282,12 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
         OutputModelManager::WORK_RELOAD_PROPERTYGRID |
         OutputModelManager::WORK_SAVE_NETWORKS
     );
+    bool modelListsOutdated = false;
     if (work & OutputModelManager::WORK_RELOAD_ALLMODELS) {
         logger_work->debug("    WORK_RELOAD_ALLMODELS.");
-        UpdateModelsList();
+        // WORK_RELOAD_MODELLIST fills the lists on the layout tab again below, with the final channel numbers
+        modelListsOutdated = (work & OutputModelManager::WORK_RELOAD_MODELLIST) && !layoutPanel->IsNewModel(nullptr);
+        UpdateModelsList(!modelListsOutdated);
         //layoutPanel->RefreshLayout();
     }
     work = _outputModelManager.ClearWork(type, work,
@@ -1367,7 +1370,7 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
     if (work & OutputModelManager::WORK_RELOAD_MODELLIST) {
 
         // if we are drawing a new model
-        if (layoutPanel->IsNewModel(nullptr)) {
+        if (!modelListsOutdated && layoutPanel->IsNewModel(nullptr)) {
             logger_work->debug("    WORK_RELOAD_MODELLIST - model being added.");
             // reload the models list on the layout panel
             layoutPanel->refreshModelList();
@@ -1375,7 +1378,9 @@ void xLightsFrame::DoWork(uint32_t work, const std::string& type, BaseObject* m,
         else {
             logger_work->debug("    WORK_RELOAD_MODELLIST - model NOT being added.");
             // need to reload the modelPreview model lists or bad things will happen
-            layoutPanel->ReloadModelList();
+            if (modelListsOutdated || !layoutPanel->UpdateModelRows(selectedModel)) {
+                layoutPanel->ReloadModelList();
+            }
         }
     }
     work = _outputModelManager.ClearWork(type, work,

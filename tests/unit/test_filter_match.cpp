@@ -63,3 +63,27 @@ TEST_CASE("AsRegexPattern", "[filter]") {
     CHECK_FALSE(xl::AsRegexPattern("abc", p));
     CHECK_FALSE(xl::AsRegexPattern("/abc", p));
 }
+
+TEST_CASE("FilterQuery takes the punctuation in names as it is", "[filter]") {
+    // The filter of the models to add to a group finds these, by any part of the name.
+    CHECK(M("(left)", "Arch (Left) 2"));
+    CHECK(M("arch (", "Arch (Left) 2"));
+    CHECK(M("tree/top", "Mega Tree/Top Half"));
+    CHECK(M("a+b", "Star A+B"));
+    CHECK(M("[1]", "Star [1]"));
+    CHECK(M("star.*1", "Star.x1"));
+    CHECK_FALSE(M("a.c", "abc"));
+    CHECK_FALSE(M("star$", "star"));
+}
+
+TEST_CASE("FilterQuery regex anchored at one end of the name", "[filter]") {
+    // The patterns the filter of a group makes of "^arch (" and "/half$".
+    xl::FilterQuery start("/^arch \\(.*/");
+    REQUIRE(start.IsRegex());
+    CHECK(start.Matches("Arch (Left)"));
+    CHECK_FALSE(start.Matches("Big Arch (Left)"));
+    xl::FilterQuery end("/.*\\/half$/");
+    REQUIRE(end.IsRegex());
+    CHECK(end.Matches("Mega Tree/Half"));
+    CHECK_FALSE(end.Matches("Mega Tree/Half 2"));
+}

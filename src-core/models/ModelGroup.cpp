@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <set>
+#include <unordered_set>
 #include <vector>
 
 #include "ModelGroup.h"
@@ -667,6 +668,30 @@ bool ModelGroup::MemberWouldCreateLoop(const std::string& name)
         return false;
     }
     return m == this || static_cast<ModelGroup*>(m)->ContainsModelGroup(this);
+}
+
+std::vector<Model*> ModelGroup::GetAddableModels(const AddableModels& which)
+{
+    const std::unordered_set<std::string> members(modelNames.begin(), modelNames.end());
+    std::vector<Model*> addable;
+    for (const auto& [name, m] : modelManager) {
+        if (!which.inactive && !m->IsActive()) continue;
+        if (!which.layoutGroup.empty() && m->GetLayoutGroup() != which.layoutGroup) continue;
+
+        // dont allow any group that contains this group to be added as that would create a loop
+        const bool isGroup = m->GetDisplayAs() == DisplayAsType::ModelGroup;
+        if (m != this && members.count(name) == 0 && (!isGroup || (which.groups && !static_cast<ModelGroup*>(m)->ContainsModelGroup(this)))) {
+            addable.push_back(m);
+        }
+        if (which.subModels) {
+            for (Model* sm : m->GetSubModels()) {
+                if (members.count(sm->GetFullName()) == 0) {
+                    addable.push_back(sm);
+                }
+            }
+        }
+    }
+    return addable;
 }
 
 void ModelGroup::SetModels(const std::vector<std::string>& models)
