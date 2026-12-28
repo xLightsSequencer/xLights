@@ -1,9 +1,13 @@
 #include "test_seq_automation_common.h"
+#include <catch2/generators/catch_generators.hpp>
 
 #include "render/EffectSymbolManager.h"
 #include "render/SequenceFaces.h"
 
 #include <filesystem>
+#include <map>
+#include <utility>
+#include <vector>
 
 // Symbols, sequence faces, tags, row render-disable and timing fixed interval.
 
@@ -16,6 +20,13 @@ void RequireOneUndoStep(AutoFixture& f, const std::string& before, const std::st
     REQUIRE(f.Undo().GetUndoString() == "Undo: " + label);
     REQUIRE(f.Undo().UndoLastStep());
     REQUIRE(f.Describe() == before);
+}
+
+using Times = std::vector<std::pair<int, int>>;
+Times MarkTimes(TimingElement* t) {
+    Times out;
+    for (const Effect* e : t->GetEffectLayer(0)->GetEffects()) out.emplace_back(e->GetStartTimeMS(), e->GetEndTimeMS());
+    return out;
 }
 
 struct MiscFixture : AutoFixture {
@@ -493,6 +504,77 @@ TEST_CASE("Misc: setTimingFixed won't silently drop marks", "[automation][misc]"
     CHECK(t->GetFixedTiming() == 500);
     f.AddTimingRow("Empty");
     CHECK(f.Run("setTimingFixed", { { "track", "Empty" }, { "ms", 50 } }).code == 200);
+}
+
+TEST_CASE("Misc: setTimingFixed makes the marks at once", "[automation][misc]") {
+    AutoFixture f;
+    auto* t = f.AddTimingRow("Words", 3);
+    f.Seed("Words", 0, "hello world", 0, 1000);
+    f.Seed("Words", 1, "hello", 0, 500, "X_Effect_Locked=True");
+    f.Seed("Words", 2, "etc", 0, 100);
+    f.host.durationMS = 2010;
+    const std::string before = f.Describe();
+
+    auto r = f.Run("setTimingFixed", { { "track", "Words" }, { "ms", 500 }, { "discardMarks", true } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.host.lastRowsChanged);
+    REQUIRE(t->GetEffectLayerCount() == 1);
+    CHECK(MarkTimes(t) == Times{ { 0, 500 }, { 500, 1000 }, { 1000, 1500 }, { 1500, 2000 } });
+    for (const Effect* e : t->GetEffectLayer(0)->GetEffects()) {
+        CHECK(e->GetEffectName().empty());
+        CHECK_FALSE(e->IsLocked());
+    }
+    RequireOneUndoStep(f, before, "Set Timing Interval");
+    REQUIRE(f.Undo().RedoLastStep());
+    CHECK(t->GetFixedTiming() == 500);
+    CHECK(MarkTimes(t).size() == 4);
+
+    // Another interval makes them again.
+    const std::string half = f.Describe();
+    REQUIRE(f.Run("setTimingFixed", { { "track", "Words" }, { "ms", 750 } }).code == 200);
+    CHECK_FALSE(f.host.lastRowsChanged);
+    CHECK(MarkTimes(t) == Times{ { 0, 750 }, { 750, 1500 }, { 1500, 2250 } });
+    RequireOneUndoStep(f, half, "Set Timing Interval");
+
+    // The same one changes nothing, and a variable track keeps its marks.
+    const auto undoable = f.Undoable();
+    REQUIRE(f.Run("setTimingFixed", { { "track", "Words" }, { "ms", 500 } }).code == 200);
+    CHECK(f.Describe() == half);
+    CHECK(f.Undoable() == undoable);
+    REQUIRE(f.Run("setTimingFixed", { { "track", "Words" }, { "ms", 0 } }).code == 200);
+    CHECK(MarkTimes(t).size() == 4);
+}
+
+TEST_CASE("Misc: setTimingFixed gives the marks the track has when it is opened again", "[automation][misc]") {
+    const int ms = GENERATE(25, 60, 300, 5000);
+    AutoShow show;
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(show.dir.path.string()));
+    REQUIRE(ctx.OpenSequence(show.dir.Write("seq.xsq",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+        "<head><version>2026.24</version><mediaFile></mediaFile><sequenceTiming>25 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>1.010</sequenceDuration></head>"
+        "<DisplayElements><Element collapsed=\"0\" type=\"timing\" name=\"Saved\" visible=\"1\" active=\"1\" views=\"\"/>"
+        "<Element collapsed=\"0\" type=\"timing\" name=\"Made\" visible=\"1\" active=\"0\" views=\"\"/></DisplayElements>"
+        "<EffectDB/><ColorPalettes/><ElementEffects><Element type=\"timing\" name=\"Saved\" fixed=\"" + std::to_string(ms) + "\"><EffectLayer/></Element>"
+        "<Element type=\"timing\" name=\"Made\"><EffectLayer/></Element></ElementEffects></xsequence>")));
+    auto* saved = dynamic_cast<TimingElement*>(ctx.GetSequenceElements().GetElement("Saved"));
+    auto* made = dynamic_cast<TimingElement*>(ctx.GetSequenceElements().GetElement("Made"));
+    REQUIRE(saved != nullptr);
+    REQUIRE(made != nullptr);
+    const std::map<int, size_t> marks = { { 25, 40 }, { 60, 20 }, { 300, 4 }, { 5000, 1 } };
+    CHECK(MarkTimes(saved).size() == marks.at(ms));
+    CHECK(saved->GetFixedTiming() == (ms == 60 ? 50 : ms));
+
+    TestHost host(ctx);
+    host.durationMS = 1010;
+    auto r = RunSeqAutomation(host, "setTimingFixed", { { "track", "Made" }, { "ms", ms } });
+    REQUIRE(r.has_value());
+    INFO(r->body.dump());
+    REQUIRE(r->code == 200);
+    CHECK(r->body["ms"] == saved->GetFixedTiming());
+    CHECK(made->GetFixedTiming() == saved->GetFixedTiming());
+    CHECK(MarkTimes(made) == MarkTimes(saved));
 }
 
 TEST_CASE("Misc: symbols don't change locked effects", "[automation][misc]") {
