@@ -139,6 +139,30 @@ TEST_CASE("addModel puts a new model in the Default preview unless another is gi
     CHECK(f.Attr("S3", "LayoutGroup") == "Unassigned");
 }
 
+TEST_CASE("addModel makes the light bar fixtures the Add menus offer", "[automation][layout][models]") {
+    ModelsFixture f;
+    struct Preset {
+        const char* type;
+        const char* columns;
+        const char* rows;
+        const char* cell;
+        const char* before;
+    };
+    for (const Preset& p : { Preset{ "DmxLightBar", "8", "1", "RGB", "DS" }, Preset{ "DmxBlinder", "2", "2", "W", "DS" },
+                             Preset{ "DmxStrobeBar", "8", "1", "W", "DS" }, Preset{ "DmxMovingBar", "8", "1", "RGBW", "TFDS" } }) {
+        INFO(p.type);
+        auto r = f.Run("addModel", { { "type", p.type }, { "name", p.type } });
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+        CHECK(f.ctx.AllModels[p.type]->GetDisplayAs() == DisplayAsType::DmxLightBar);
+        CHECK(f.Attr(p.type, "LightBarColumns") == p.columns);
+        CHECK(f.Attr(p.type, "LightBarRows") == p.rows);
+        CHECK(f.Attr(p.type, "LightBarCellChannels") == p.cell);
+        CHECK(f.Attr(p.type, "LightBarChannelsBefore") == p.before);
+        CHECK(f.Run("describeModelType", { { "type", p.type } }).code == 200);
+    }
+}
+
 TEST_CASE("addModel adds several models as one undo step, all or nothing", "[automation][layout][models]") {
     ModelsFixture f;
     const std::string before = f.host.LayoutText();
