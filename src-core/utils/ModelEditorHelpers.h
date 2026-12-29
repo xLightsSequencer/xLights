@@ -77,17 +77,27 @@ namespace ModelEditors {
 
     // For each entry the submodel in `names` whose aliases and layout id it takes over, or "" for none, when the
     // entries replace those submodels. `sameModel`: they are of the model the window was opened for, where the old name
-    // says which one it is. In another model it is the one with the same name, and only then the one with the first name.
+    // says which one it is, or for one imported, copied or added since, the first name. In another model it is the one
+    // with the same name, and only then the one with the first name.
     inline std::vector<std::string> MatchSubModels(const std::vector<SubModelEntry>& entries, const std::vector<std::string>& names, bool sameModel) {
         std::vector<std::string> matches(entries.size());
         std::unordered_set<std::string> left(names.begin(), names.end());
-        for (const bool byName : { !sameModel, sameModel }) {
+        auto match = [&](auto nameOf) {
             for (size_t i = 0; i < entries.size(); ++i) {
-                const std::string& name = byName ? entries[i].name : sameModel ? entries[i].oldName : entries[i].firstName;
+                const std::string name = nameOf(entries[i]);
                 if (matches[i].empty() && !name.empty() && left.erase(name) > 0) {
                     matches[i] = name;
                 }
             }
+        };
+        if (sameModel) {
+            match([](const SubModelEntry& e) { return e.oldName; });
+            // Of two with one first name, the one renamed since came first. The one that still has the name is matched below.
+            match([](const SubModelEntry& e) { return e.oldName.empty() && e.firstName != e.name ? e.firstName : std::string(); });
+        }
+        match([](const SubModelEntry& e) { return e.name; });
+        if (!sameModel) {
+            match([](const SubModelEntry& e) { return e.firstName; });
         }
         return matches;
     }

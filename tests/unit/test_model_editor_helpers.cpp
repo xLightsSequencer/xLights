@@ -174,10 +174,16 @@ TEST_CASE("ModelEditors: which submodel keeps its aliases and layout id", "[mode
         // renamed, and a new one got the name that became free
         CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "SubModel-1" }, { "SubModel-1", "" } }, one, true) == Names{ "SubModel-1", "" });
         CHECK(ModelEditors::MatchSubModels(Entries{ { "SubModel-1", "" }, { "Ring", "SubModel-1" } }, one, true) == Names{ "", "SubModel-1" });
-        // deleted, and a new one added and renamed
-        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "" } }, one, true) == Names{ "" });
+        // deleted, and a new one with another name
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "", "Ring" } }, one, true) == Names{ "" });
         // imported over the one that was there
         CHECK(ModelEditors::MatchSubModels(Entries{ { "SubModel-1", "" } }, one, true) == one);
+        // imported over the one that was there, or added after it was deleted, and renamed
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "", "SubModel-1" } }, one, true) == one);
+        // the one that was there is still there under another name
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Star", "", "SubModel-1" }, { "Ring", "SubModel-1", "SubModel-1" } }, one, true) == Names{ "", "SubModel-1" });
+        // imported, renamed and imported again
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "SubModel-1", "", "SubModel-1" }, { "Ring", "", "SubModel-1" } }, one, true) == Names{ "", "SubModel-1" });
         // two that swap their names
         CHECK(ModelEditors::MatchSubModels(Entries{ { "B", "A" }, { "A", "B" } }, { "A", "B" }, true) == Names{ "A", "B" });
     }
@@ -189,6 +195,8 @@ TEST_CASE("ModelEditors: which submodel keeps its aliases and layout id", "[mode
         // Aliases has saved the new name to the model the window was opened for
         CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arms", "Arm" } }, { "Arm" }, false) == Names{ "Arm" });
         CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "", "Ring" } }, one, false) == Names{ "" });
+        // added and renamed: it takes over the one with its first name, aliases too
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "", "SubModel-1" } }, one, false) == one);
     }
 }
 
@@ -203,7 +211,9 @@ TEST_CASE("ModelEditors: which submodel's sequence row a renamed one takes over"
         CHECK(from({ "Hand", "Arm", "Arm" }, { "Arm" }, true) == "Arm");
         CHECK(from({ "Arm", "Arm", "Arm" }, { "Arm" }, true) == "");
         CHECK(from({ "Hand", "Hand", "Arm" }, { "Hand" }, true) == ""); // Aliases has saved the new name
-        CHECK(from({ "Hand", "", "Arm" }, { "Arm" }, true) == "");      // added since
+        CHECK(from({ "Hand", "", "Hand" }, { "Arm" }, true) == "");     // added since
+        // imported over Arm, or added after it was deleted, and renamed
+        CHECK(from({ "Hand", "", "Arm" }, { "Arm" }, true) == "Arm");
     }
 
     SECTION("another model they are exported to") {

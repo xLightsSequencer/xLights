@@ -173,6 +173,42 @@ TEST_CASE("Effects ending on the last frame are not past the sequence end", "[di
     CHECK_FALSE(ExtendsBeyond(230000, 230000, 40));
 }
 
+TEST_CASE("An issue with an effect on a node names that node", "[diagnostics][checksequence]") {
+    CheckerFixture f;
+    pugi::xml_document doc;
+    REQUIRE(doc.load_string(
+        "<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"201\" NumStrings=\"1\" NodesPerString=\"6\" "
+        "StrandsPerString=\"2\" StringType=\"RGB Nodes\" StrandNames=\"Top\"/>"));
+    REQUIRE(f.ctx.AllModels.createAndAddModel(doc.first_child(), 100, 100) != nullptr);
+    f.ctx.AllModels.RecalcStartChannels();
+    auto* m = dynamic_cast<ModelElement*>(f.ctx._sequenceElements.AddElement("M", "model", true, false, true, false, false));
+    REQUIRE(m != nullptr);
+    REQUIRE(m->GetStrandCount() == 2);
+    f.seqFile.SetSequenceDurationMS(1000);
+    for (int s = 0; s < 2; ++s) {
+        NodeLayer* node = m->GetStrand(s)->GetNodeLayer(2);
+        REQUIRE(node != nullptr);
+        REQUIRE(node->AddEffect(0, "On", "", "", 2000, 3000, 0, false) != nullptr);
+        REQUIRE(node->AddEffect(0, "On", "", "", 4000, 5000, 0, false) != nullptr);
+    }
+
+    CheckSequenceReport report;
+    for (const auto& s : CheckSequenceReport::REPORT_SECTIONS) {
+        report.AddSection(s);
+    }
+    SequenceChecker checker(f.ctx._sequenceElements, f.ctx.AllModels, *f.ctx.GetOutputManager(), &f.seqFile, "", nullptr);
+    checker.RunSequenceChecks(report);
+
+    std::vector<std::string> named;
+    for (const auto& i : CheckerFixture::Issues(report, "timing")) {
+        if (i.modelName != "M") continue;
+        CHECK(i.layerIndex == -1);
+        const size_t from = i.message.find("Model: '") + 8;
+        named.push_back(i.message.substr(from, i.message.find('\'', from) - from));
+    }
+    CHECK(named == std::vector<std::string>{ "M/Top/Node 3", "M/Top/Node 3", "M/Strand 2/Node 3", "M/Strand 2/Node 3" });
+}
+
 // Check Sequence is where these are reported: a window that edits the model need not repeat them.
 TEST_CASE("Model checks list the missing and the duplicate nodes of a custom model", "[diagnostics][checksequence][model_editors]") {
     CheckerFixture f;

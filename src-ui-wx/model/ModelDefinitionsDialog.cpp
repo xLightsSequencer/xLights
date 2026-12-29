@@ -27,6 +27,7 @@
 #include <algorithm>
 #include "shared/utils/wxUtilities.h"
 #include "utils/ModelEditorHelpers.h"
+#include "render/SequenceElements.h"
 #include "xLightsApp.h"
 #include "xLightsMain.h"
 
@@ -119,6 +120,16 @@ void ModelDefinitionsDialog::LoadTab(int tab)
             _facesPanel->SetSubModelCallbacks([this] { return GetSubModelNames(); },
                                               [this](const std::string& n) { return GetSubModelRanges(n); });
             _facesPanel->SetStateInfoCallback([this] { return GetStateInfo(); });
+            _facesPanel->SetStateImportCallback([this](std::map<std::string, std::string>& face, const FaceStateData& sourceStates) {
+                FaceStateData states = GetStateInfo();
+                const size_t count = states.size();
+                FacesEffect::ImportStateOutline(face, sourceStates, states);
+                if (states.size() != count) {
+                    LoadTab(TAB_STATES);
+                    _statesPanel->SetStateInfo(_model, states);
+                    _facesPanel->RefreshStateOutlineChoice(states);
+                }
+            });
             _facesPanel->SetFaceInfo(_model, _model->GetFaceInfo());
             _originalFaceInfo = _facesPanel->GetFaceInfo();
             _facesPanel->SetChangeCallback([this] { NotifyDirty(); });
@@ -133,6 +144,12 @@ void ModelDefinitionsDialog::LoadTab(int tab)
             _statesPanel->SetStateInfo(_model, _model->GetStateInfo());
             _originalStateInfo = _statesPanel->GetStateInfo();
             _statesPanel->SetChangeCallback([this] { NotifyDirty(); });
+            _statesPanel->SetRenameCallback([this](const std::string& from, const std::string& to) {
+                // A face can name the state as its outline, so its tab is needed too.
+                LoadTab(TAB_FACES);
+                _facesPanel->OnStateRenamed(from, to);
+                _renamedStates.emplace_back(from, to);
+            });
             page->GetSizer()->Add(_statesPanel, 1, wxEXPAND);
             break;
         case TAB_SUBMODELS:
@@ -283,10 +300,15 @@ bool ModelDefinitionsDialog::SubModelsChanged() const
 
 bool ModelDefinitionsDialog::CommitAllChanges()
 {
-    const bool faces = FacesChanged();
+    bool faces = FacesChanged();
     const bool states = StatesChanged();
     const bool subModels = SubModelsChanged();
     if (!faces && !states && !subModels) return true;
+
+    FaceStateData newFaces = _facesPanel != nullptr ? _facesPanel->GetFaceInfo() : _model->GetFaceInfo();
+    const FaceStateData unpruned = newFaces;
+    FacesEffect::PruneStateOutlines(newFaces, GetStateInfo());
+    faces = faces || newFaces != unpruned;
 
     // A render may be reading what is replaced here, and the effect settings show the old names.
     if (!SubModelsPanel::StopRender()) return false;
@@ -300,8 +322,12 @@ bool ModelDefinitionsDialog::CommitAllChanges()
         _subModelListChanged = namesChanged;
     }
     _contentChanged = true;
-    if (faces) _model->SetFaceInfo(_facesPanel->GetFaceInfo());
+    if (faces) _model->SetFaceInfo(newFaces);
     if (states) _model->SetStateInfo(_statesPanel->GetStateInfo());
+    // done here, not by the callers: every way of opening the dialog can rename
+    for (const auto& [from, to] : _renamedStates) {
+        xLightsApp::GetFrame()->GetSequenceElements().RenameModelStateOutlineReferences(_model->GetName(), from, to);
+    }
     return true;
 }
 
