@@ -477,6 +477,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writing a wrong frame
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
+    -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102 or gs8208
     -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
                                  because its type was missing and the suggested names were wrong
 
