@@ -1290,6 +1290,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\media\VideoDecodeSizeRegistry.cpp" />
     <ClCompile Include="..\src-core\media\LiveCameraCapture.cpp" />
     <ClCompile Include="..\src-core\media\VideoReader.cpp" />
+    <ClCompile Include="..\src-core\media\VideoShowcase.cpp" />
     <ClCompile Include="..\src-core\media\VideoWriter.cpp" />
     <ClCompile Include="..\src-ui-wx\layout\ViewObjectPanel.cpp" />
     <ClCompile Include="..\src-ui-wx\model\ViewpointDialog.cpp" />
@@ -1975,6 +1976,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h" />
     <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h" />
     <ClInclude Include="..\src-core\render\AutomationCaller.h" />
+    <ClInclude Include="..\src-core\render\ExportLightSize.h" />
     <ClInclude Include="..\src-core\render\ExportTimeRange.h" />
     <ClInclude Include="..\src-core\render\AutomationHttp.h" />
     <ClInclude Include="..\src-core\render\AutomationReply.h" />
@@ -2075,6 +2077,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\media\LiveCameraCapture.h" />
     <ClInclude Include="..\src-core\media\VideoReader.h" />
     <ClInclude Include="..\src-core\media\VideoReaderImpl.h" />
+    <ClInclude Include="..\src-core\media\VideoShowcase.h" />
     <ClInclude Include="..\src-core\media\VideoWriter.h" />
     <ClInclude Include="..\src-core\media\VideoWriterImpl.h" />
     <ClInclude Include="..\src-ui-wx\layout\ViewObjectPanel.h" />

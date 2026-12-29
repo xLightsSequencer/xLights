@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "media/VideoFrame.h"
 #include "media/VideoReader.h"
 #include "media/VideoTranscoder.h"
 #include "media/VideoWriter.h"
 #include "../support/TempDir.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -363,6 +365,124 @@ TEST_CASE("Video writer: writes exactly the frames asked for", "[media][video]")
     }
 }
 
+namespace {
+
+// When the last frame is shown, and when it ends, in seconds from the first.
+std::pair<double, double> LastFrameSeconds(const std::string& file) {
+    AVFormatContext* ic = nullptr;
+    if (avformat_open_input(&ic, file.c_str(), nullptr, nullptr) < 0) {
+        return { -1, -1 };
+    }
+    avformat_find_stream_info(ic, nullptr);
+    double first = 1e9;
+    double last = -1;
+    double length = 0;
+    AVPacket* pkt = av_packet_alloc();
+    while (pkt != nullptr && av_read_frame(ic, pkt) >= 0) {
+        const AVStream* st = ic->streams[pkt->stream_index];
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            const double t = (double)pkt->pts * av_q2d(st->time_base);
+            first = std::min(first, t);
+            last = std::max(last, t);
+            length = (double)st->duration * av_q2d(st->time_base);
+        }
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    avformat_close_input(&ic);
+    return { last - first, length };
+}
+
+struct WriterCase {
+    const char* codec;
+    bool hardware; // Apple: AVFoundation, except for MPEG-4
+};
+
+struct HardwareVideoSetting {
+    bool was = VideoReader::IsHardwareAcceleratedVideo();
+    explicit HardwareVideoSetting(bool on) { VideoReader::SetHardwareAcceleratedVideo(on); }
+    ~HardwareVideoSetting() { VideoReader::SetHardwareAcceleratedVideo(was); }
+};
+
+} // namespace
+
+TEST_CASE("Video writer: frame durations give an exact rate", "[media][video]") {
+    VideoWriterParams p;
+    p.SetFrameDuration(50);
+    CHECK(p.fps == 20);
+    CHECK(p.fpsDen == 1);
+    p.SetFrameDuration(25);
+    CHECK(p.fps == 40);
+    CHECK(p.fpsDen == 1);
+    p.SetFrameDuration(33);
+    CHECK(p.fps == 1000);
+    CHECK(p.fpsDen == 33);
+    p.SetFrameDuration(75);
+    CHECK(p.fps == 40);
+    CHECK(p.fpsDen == 3);
+}
+
+TEST_CASE("Video writer: every frame is shown at its own time", "[media][video]") {
+    // 1000 / 33 isn't whole: at 30 fps the last of these frames would come 66 ms late.
+    const unsigned frameMS = GENERATE(50u, 33u, 75u);
+    const WriterCase c = GENERATE(WriterCase{ "H.264", true }, WriterCase{ "H.264", false }, WriterCase{ "MPEG-4", false });
+    CAPTURE(frameMS, c.codec, c.hardware);
+    const HardwareVideoSetting hardware(c.hardware);
+    const int frames = 200;
+
+    VideoWriterParams params;
+    params.width = 64;
+    params.height = 48;
+    params.SetFrameDuration(frameMS);
+    params.audioSampleRate = 48000;
+    params.cpuFrames = true;
+    params.videoCodec = c.codec;
+    TempDir dir;
+    const std::string file = dir.File("clip.mp4");
+    long long audioSamples = 0;
+    VideoWriter writer(file, params, false);
+    writer.setGetVideoCallback([](VideoWriterFrame& vf, unsigned index) {
+        std::fill_n(vf.rgbBuffer, vf.width * vf.height * 3, (uint8_t)index);
+        return true;
+    });
+    writer.setGetAudioCallback([&](float* l, float* r, int n) {
+        std::fill_n(l, n, 0.0f);
+        std::fill_n(r, n, 0.0f);
+        audioSamples += n;
+        return true;
+    });
+    writer.initialize();
+    REQUIRE(writer.exportFrames(frames));
+    writer.completeExport();
+
+    const double seconds = frames * frameMS / 1000.0;
+    CHECK(TrackSamples(file)["vide"] == (uint32_t)frames);
+    const auto [last, length] = LastFrameSeconds(file);
+    CHECK(std::abs(last - (frames - 1) * frameMS / 1000.0) < 0.002);
+    CHECK(std::abs(length - seconds) < 0.002);
+    CHECK(std::abs(audioSamples / 48000.0 - seconds) < 0.05);
+}
+
+TEST_CASE("Video writer: a frame that isn't filled fails the export", "[media][video]") {
+    const bool hardware = GENERATE(true, false);
+    CAPTURE(hardware);
+    const HardwareVideoSetting setting(hardware);
+    VideoWriterParams params;
+    params.width = 64;
+    params.height = 48;
+    params.fps = 20;
+    params.cpuFrames = true;
+    params.videoCodec = "H.264";
+    TempDir dir;
+    VideoWriter writer(dir.File("clip.mp4"), params, true);
+    writer.setGetVideoCallback([](VideoWriterFrame& vf, unsigned index) {
+        std::fill_n(vf.rgbBuffer, vf.width * vf.height * 3, (uint8_t)index);
+        return index != 5;
+    });
+    writer.initialize();
+    CHECK_THROWS(writer.exportFrames(20));
+}
+
 TEST_CASE("Video transcoder: keeps every frame of a file with no frame count", "[media][video]") {
     // Matroska has no frame count in its header. At 30 fps its millisecond
     // timestamps make the duration a little short of frames / fps (36.99 frames
@@ -447,7 +567,6 @@ TEST_CASE("Video transcoder: stops where the decoder runs out", "[media][video]"
     CHECK(TrackSamples(output)["vide"] == (uint32_t)frames);
 }
 
-#ifdef __APPLE__
 namespace {
 
 struct DecodedFrame {
@@ -504,8 +623,121 @@ DecodedFrame DecodeFirst(const std::string& file, int bars) {
     return out;
 }
 
+// Writes `frames` frames of vertical bars, one colour each, and returns the file.
+std::string WriteBars(TempDir& dir, const std::string& codec, VideoWriterParams::ColorRange range, bool cpuFrames,
+                      const std::vector<std::array<uint8_t, 3>>& bars, int frames = 5) {
+    VideoWriterParams params;
+    params.width = 320;
+    params.height = 64;
+    params.fps = 20;
+    params.cpuFrames = cpuFrames;
+    params.videoCodec = codec;
+    params.colorRange = range;
+    const std::string file = dir.File(codec == "ProRes" ? "clip.mov" : "clip.mp4");
+    VideoWriter writer(file, params, true);
+    writer.setGetVideoCallback([&](VideoWriterFrame& vf, unsigned) {
+        for (int i = 0; i < vf.width * vf.height; ++i) {
+            const auto& c = bars[(i % vf.width) * bars.size() / vf.width];
+            std::copy(c.begin(), c.end(), vf.rgbBuffer + i * 3);
+        }
+        return true;
+    });
+    writer.initialize();
+    if (!writer.exportFrames(frames)) {
+        return {};
+    }
+    writer.completeExport();
+    return file;
+}
+
 } // namespace
 
+TEST_CASE("Video writer: MPEG-4 is written and tagged in the range asked for", "[media][video]") {
+    // FFmpeg writes MPEG-4 on every platform.
+    using Range = VideoWriterParams::ColorRange;
+    const Range range = GENERATE(Range::Limited, Range::Full);
+    const bool cpuFrames = GENERATE(false, true);
+    CAPTURE((int)range, cpuFrames);
+    const std::vector<int> greys = { 0, 64, 128, 192, 255 };
+    std::vector<std::array<uint8_t, 3>> bars;
+    for (int g : greys) {
+        bars.push_back({ (uint8_t)g, (uint8_t)g, (uint8_t)g });
+    }
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, "MPEG-4", range, cpuFrames, bars);
+    REQUIRE(!file.empty());
+    const DecodedFrame f = DecodeFirst(file, (int)greys.size());
+    REQUIRE(f.ok);
+    CHECK(f.matrix == AVCOL_SPC_BT709);
+    CHECK(f.range == (range == Range::Limited ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG));
+    for (size_t i = 0; i < greys.size(); ++i) {
+        const int expected = range == Range::Limited ? 16 + (greys[i] * 219 + 127) / 255 : greys[i];
+        CAPTURE(greys[i], expected, f.luma[i]);
+        CHECK(std::abs(f.luma[i] - expected) <= 3);
+    }
+}
+
+#ifndef __APPLE__
+TEST_CASE("Video writer: FFmpeg tags and converts the range asked for", "[media][video]") {
+    using Range = VideoWriterParams::ColorRange;
+    const std::string codec = GENERATE("H.264", "H.265");
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    const bool cpuFrames = GENERATE(false, true);
+    CAPTURE(codec, (int)range, cpuFrames);
+    // Default keeps the writer's old choice: full for GPU frames, limited for CPU frames.
+    const bool limited = range == Range::Limited || (range == Range::Default && cpuFrames);
+    const std::vector<int> greys = { 0, 64, 128, 192, 255 };
+    std::vector<std::array<uint8_t, 3>> bars;
+    for (int g : greys) {
+        bars.push_back({ (uint8_t)g, (uint8_t)g, (uint8_t)g });
+    }
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, codec, range, cpuFrames, bars);
+    REQUIRE(!file.empty());
+    const DecodedFrame f = DecodeFirst(file, (int)greys.size());
+    REQUIRE(f.ok);
+    CHECK(f.matrix == AVCOL_SPC_BT709);
+    CHECK(f.range == (limited ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG));
+    for (size_t i = 0; i < greys.size(); ++i) {
+        const int expected = limited ? 16 + (greys[i] * 219 + 127) / 255 : greys[i];
+        CAPTURE(greys[i], expected, f.luma[i]);
+        CHECK(std::abs(f.luma[i] - expected) <= 2);
+    }
+}
+
+TEST_CASE("Video writer: colours read back the way they were written", "[media][video]") {
+    // Grey can't tell BT.601 from BT.709; saturated colours can. A video 64
+    // pixels high with no colour tags is read as BT.601, so ProRes, which the
+    // FFmpeg writer only tags when a range is asked for, must match either way.
+    using Range = VideoWriterParams::ColorRange;
+    const std::string codec = GENERATE("H.264", "ProRes");
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    CAPTURE(codec, (int)range);
+    const std::vector<std::array<uint8_t, 3>> bars = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 0 }, { 128, 128, 128 } };
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, codec, range, true, bars);
+    REQUIRE(!file.empty());
+    VideoReader reader(file, 320, 64, false, true);
+    REQUIRE(reader.IsValid());
+    VideoFrame* frame = reader.GetNextFrame(0);
+    REQUIRE(frame != nullptr);
+    REQUIRE(frame->data != nullptr);
+    REQUIRE(frame->format == VideoPixelFormat::RGB24);
+    for (size_t i = 0; i < bars.size(); ++i) {
+        const int x = (int)((2 * i + 1) * frame->width / (2 * bars.size()));
+        const uint8_t* px = frame->data + (frame->height / 2) * frame->linesize + x * 3;
+        for (int ch = 0; ch < 3; ++ch) {
+            CAPTURE(i, ch, (int)bars[i][ch], (int)px[ch]);
+            CHECK(std::abs((int)px[ch] - (int)bars[i][ch]) <= 12);
+        }
+    }
+}
+#endif
+
+#ifdef __APPLE__
 TEST_CASE("Video writer: AVFoundation keeps the midtones and the range asked for", "[media][video]") {
     using Range = VideoWriterParams::ColorRange;
     const std::string codec = GENERATE("H.264", "H.265", "ProRes");
