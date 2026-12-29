@@ -86,13 +86,13 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
+                <Protocol>ws2811</Protocol>
                 <Protocol>apa102</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>tm1814</Protocol>
                 <Protocol>ucs1903</Protocol>
                 <Protocol>ucs8903</Protocol>
                 <Protocol>ws2801</Protocol>
-                <Protocol>ws2811</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gece</Protocol>
             </PixelProtocols>
@@ -109,11 +109,11 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
+                <Protocol>ws2811</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>tm1814</Protocol>
                 <Protocol>ucs1903</Protocol>
                 <Protocol>ucs8903</Protocol>
-                <Protocol>ws2811</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gece</Protocol>
             </PixelProtocols>
@@ -130,11 +130,11 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
+				<Protocol>ws2811</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>tm1814</Protocol>
 				<Protocol>ucs1903</Protocol>
 				<Protocol>ucs8903</Protocol>
-				<Protocol>ws2811</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gece</Protocol>
 			</PixelProtocols>
@@ -172,8 +172,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -195,8 +195,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -218,8 +218,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -241,8 +241,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -264,8 +264,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -379,8 +379,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -402,8 +402,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -425,8 +425,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -654,8 +654,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -677,8 +677,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -700,8 +700,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -723,8 +723,8 @@
 			<MaxSerialPortChannels>512</MaxSerialPortChannels>
 			<MaxPixelPortChannels>3000</MaxPixelPortChannels>
 			<PixelProtocols>
-				<Protocol>apa102</Protocol>
 				<Protocol>ws2811</Protocol>
+				<Protocol>apa102</Protocol>
 				<Protocol>tls3001</Protocol>
 				<Protocol>gs8208</Protocol>
 				<Protocol>gece</Protocol>
@@ -815,11 +815,11 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
+                <Protocol>ws2811</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>tm1814</Protocol>
                 <Protocol>ucs1903</Protocol>
                 <Protocol>ucs8903</Protocol>
-                <Protocol>ws2811</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gece</Protocol>
             </PixelProtocols>
@@ -853,8 +853,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -876,8 +876,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>
@@ -899,8 +899,8 @@
             <MaxSerialPortChannels>512</MaxSerialPortChannels>
             <MaxPixelPortChannels>3000</MaxPixelPortChannels>
             <PixelProtocols>
-                <Protocol>apa102</Protocol>
                 <Protocol>ws2811</Protocol>
+                <Protocol>apa102</Protocol>
                 <Protocol>tls3001</Protocol>
                 <Protocol>gs8208</Protocol>
                 <Protocol>gece</Protocol>

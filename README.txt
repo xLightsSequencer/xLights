@@ -477,6 +477,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writing a wrong frame
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
+    -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102 or gs8208
     -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey, and their shortcuts did nothing.
                                  The zoom out button could leave an empty grid, scrolled past the end of the sequence
 
