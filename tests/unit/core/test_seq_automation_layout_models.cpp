@@ -139,6 +139,27 @@ TEST_CASE("addModel puts a new model in the Default preview unless another is gi
     CHECK(f.Attr("S3", "LayoutGroup") == "Unassigned");
 }
 
+TEST_CASE("listModelTypes and describeModelType report the preview addModel puts a model in", "[automation][layout][models]") {
+    ModelsFixture f;
+    auto list = f.Run("listModelTypes", json::object());
+    REQUIRE(list.code == 200);
+    for (const auto& t : list.body["types"]) {
+        const std::string type = t["type"];
+        INFO(type);
+        REQUIRE(f.Run("addModel", { { "type", type }, { "name", "New " + type } }).code == 200);
+        const std::string made = f.Attr("New " + type, "LayoutGroup");
+        CHECK(t["defaults"].value("LayoutGroup", "missing") == made);
+
+        auto d = f.Run("describeModelType", { { "type", type } });
+        REQUIRE(d.code == 200);
+        std::string described = "missing";
+        for (const auto& a : d.body["common"]) {
+            if (a["key"] == "LayoutGroup") described = a.value("default", "missing");
+        }
+        CHECK(described == made);
+    }
+}
+
 TEST_CASE("addModel makes the light bar fixtures the Add menus offer", "[automation][layout][models]") {
     ModelsFixture f;
     struct Preset {
