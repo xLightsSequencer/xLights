@@ -32,7 +32,9 @@ public:
                   unsigned int frameDuration, unsigned int frameCount,
                   int audioChannelCount, int audioSampleRate,
                   const std::string& outPath, const std::string& codec,
-                  int videoBitrate);
+                  int videoBitrate,
+                  VideoWriterParams::ColorRange colorRange = VideoWriterParams::ColorRange::Default,
+                  bool cpuFrames = false);
     ~VideoExporter();
 
     void setGetVideoCallback(GetVideoFrameCb fn);
