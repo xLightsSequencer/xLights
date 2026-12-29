@@ -82,12 +82,33 @@
 
 - (double)parameter1 { return (double)_vc->GetParameter1(); }
 - (double)parameter2 { return (double)_vc->GetParameter2(); }
-- (double)parameter3 { return (double)_vc->GetParameter3(); }
-- (double)parameter4 { return (double)_vc->GetParameter4(); }
+// Parabolic, Logarithmic and Exponential curves ignore their start and end
+// level (parameters 3 and 4) until the levels are active, and then run over
+// the whole range.
+- (BOOL)hasUnusedStartEndLevel {
+    const std::string type = _vc->GetType();
+    return !_vc->IsStartEndLevelActive() &&
+           (type.starts_with("Parabolic") || type.starts_with("Logarithmic") || type.starts_with("Exponential"));
+}
+- (void)activateStartEndLevel {
+    if (![self hasUnusedStartEndLevel]) return;
+    _vc->SetParameter3(_vc->GetMin());
+    _vc->SetParameter4(_vc->GetMax());
+    _vc->SetStartEndLevelActive(true);
+}
+
+- (double)parameter3 { return [self hasUnusedStartEndLevel] ? (double)_vc->GetMin() : (double)_vc->GetParameter3(); }
+- (double)parameter4 { return [self hasUnusedStartEndLevel] ? (double)_vc->GetMax() : (double)_vc->GetParameter4(); }
 - (void)setParameter1:(double)v { _vc->SetParameter1((float)v); }
 - (void)setParameter2:(double)v { _vc->SetParameter2((float)v); }
-- (void)setParameter3:(double)v { _vc->SetParameter3((float)v); }
-- (void)setParameter4:(double)v { _vc->SetParameter4((float)v); }
+- (void)setParameter3:(double)v {
+    [self activateStartEndLevel];
+    _vc->SetParameter3((float)v);
+}
+- (void)setParameter4:(double)v {
+    [self activateStartEndLevel];
+    _vc->SetParameter4((float)v);
+}
 
 // MARK: - Optional fields
 

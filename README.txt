@@ -18,6 +18,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  jumped to the lowest or highest value
     -bug (ryanbuzzanca)          iPad - Value curve editor: parameters have the desktop's names and only those the type uses are
                                  shown; Time Offset is a percentage, not milliseconds
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the start and end level of Parabolic, Logarithmic and Exponential curves
+                                 did nothing
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
