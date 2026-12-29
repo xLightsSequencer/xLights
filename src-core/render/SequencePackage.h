@@ -23,6 +23,7 @@
 #include "render/Element.h"
 #include "render/Effect.h"
 
+class Model;
 class ModelManager;
 class ViewObjectManager;
 class SequenceMedia;
@@ -143,6 +144,13 @@ class SequencePackage {
         // target model comes from the base show folder (its local copy is
         // replaced by the base one on load, so a face added to it is lost).
         bool ImportsFacesToSequence(EffectLayer* target) const;
+        // A prop with faces of its own, none of them pictures (singing bulbs,
+        // node ranges), keeps them: no picture face is brought in for it.
+        static bool KeepsOwnFaces(const Model* model);
+        // The face an effect imported onto a prop that keeps its own faces names:
+        // the one the renderer falls back to when the prop has no faceName, so
+        // that a picture face of that name in the sequence is not used instead.
+        static std::string OwnFaceFor(const Model* model, const std::string& faceName);
         // Import the source model's Matrix face definition named faceName ("Default"
         // or empty resolves to the model's first Matrix face) into the target
         // sequence, embedding each referenced image. Returns true when a Matrix

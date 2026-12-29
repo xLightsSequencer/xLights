@@ -592,3 +592,167 @@ TEST_CASE("Model Faces onto a base show folder model go into the sequence", "[se
     ImportFixture h(true, true);
     CHECK_FALSE(h.pkg->ImportsFacesToSequence(h.tgtLayer));
 }
+
+namespace {
+using Face = std::map<std::string, std::string>;
+Face NodeFace(const std::string& name) { return { { "Name", name }, { "Type", "NodeRange" }, { "Mouth-AI", "1-4" } }; }
+
+// What an import leaves for the Faces effect: the name it uses and the picture faces in the sequence.
+struct ImportedFace {
+    std::string name;
+    std::set<std::string> pictures;
+};
+ImportedFace MapFace(ImportFixture& f, const std::string& faceName, EffectLayer* from, bool media = true) {
+    f.pkg->GetImportOptions()->SetImportActive(media);
+    f.SrcEffect("Faces", "E_CHOICE_Faces_Phoneme=AI" + (faceName.empty() ? "" : ",E_CHOICE_Faces_FaceDefinition=" + faceName), from);
+    std::vector<EffectLayer*> mapped;
+    MapXLightsEffects(f.tgtLayer, from, mapped, true, *f.pkg, false, { { "Src", "Tgt" } }, false, {});
+    REQUIRE(f.tgtLayer->GetEffectCount() == 1);
+    ImportedFace r;
+    r.name = f.tgtLayer->GetEffect(0)->GetSettings().Get("E_CHOICE_Faces_FaceDefinition", "");
+    for (const auto& [name, def] : f.tgtCtx.GetSequenceElements().GetSequenceFaces().GetFaces()) r.pictures.insert(name);
+    return r;
+}
+} // namespace
+
+TEST_CASE("ImportFaceInfo adds no picture face to a prop with only node faces", "[seq2][package][faces]") {
+    for (const char* type : { "NodeRange", "SingleNode", "Coro" }) {
+        INFO(type);
+        ImportFixture f(true, true);
+        Face own = NodeFace("Teeth");
+        own["Type"] = type;
+        f.tgtModel->AddFace(own);
+        for (const char* wanted : { "Happy", "Lost", "Default" }) {
+            f.pkg->ImportFaceInfo(f.SrcEffect("Faces", ""), f.tgtLayer, wanted);
+        }
+        CHECK(f.tgtModel->GetFaceInfo().size() == 1);
+        CHECK_FALSE(f.pkg->ModelsChanged());
+        CHECK_FALSE(f.pkg->HasMissingMedia());
+        CHECK_FALSE(fs::exists(f.show.path / "DownloadedFaces"));
+    }
+}
+
+TEST_CASE("ImportFaceInfo still adds a picture face next to another one", "[seq2][package][faces]") {
+    ImportFixture f(true, true);
+    f.tgtModel->AddFace(NodeFace("Teeth"));
+    f.tgtModel->AddFace({ { "Name", "Mine" }, { "Type", "Matrix" }, { "Mouth-AI-EyesOpen", "x.png" } });
+    f.pkg->ImportFaceInfo(f.SrcEffect("Faces", ""), f.tgtLayer, "Happy");
+    CHECK(f.tgtModel->GetFaceInfo().count("Happy") == 1);
+}
+
+TEST_CASE("ImportSequenceFaceInfo brings in no picture face for a prop with only node faces", "[seq2][package][faces]") {
+    ImportFixture f(true, true);
+    f.tgtModel->AddFace(NodeFace("Teeth"));
+    f.srcCtx.GetSequenceElements().GetSequenceFaces().SetFace("Seq", { { "Type", "Matrix" }, { "Eyes-Open", "faces/e.png" } });
+    auto* e = f.SrcEffect("Faces", "", f.plainLayer);
+    for (const char* wanted : { "Seq", "Default" }) {
+        INFO(wanted);
+        // true: the layout import has nothing to do either
+        CHECK(f.pkg->ImportSequenceFaceInfo(e, f.tgtLayer, wanted));
+    }
+    CHECK(f.tgtCtx.GetSequenceElements().GetSequenceFaces().empty());
+    CHECK_FALSE(fs::exists(f.show.path / "DownloadedFaces"));
+}
+
+TEST_CASE("ImportModelFaceToSequence brings in no picture face for a prop with only node faces", "[seq2][package][faces]") {
+    ImportFixture f(true, true);
+    f.tgtModel->AddFace(NodeFace("Teeth"));
+    auto* e = f.SrcEffect("Faces", "");
+    CHECK(f.pkg->ImportModelFaceToSequence(e, f.tgtLayer, "Happy"));
+    CHECK(f.pkg->ImportModelFaceToSequence(e, f.tgtLayer, "Default"));
+    CHECK(f.tgtCtx.GetSequenceElements().GetSequenceFaces().empty());
+    CHECK_FALSE(f.tgtCtx.GetSequenceElements().GetSequenceMedia().HasImage("faces/m.png"));
+
+    // the redirect for a base show folder model is the same
+    f.tgtModel->SetFromBase(true);
+    f.pkg->ImportFaceInfo(e, f.tgtLayer, "Happy");
+    CHECK(f.tgtCtx.GetSequenceElements().GetSequenceFaces().empty());
+}
+
+TEST_CASE("Mapping a singing face onto a prop with node faces uses the prop's own face", "[seq2][package][mapper][faces]") {
+    for (bool media : { true, false }) {
+        for (bool toSequence : { true, false }) {
+            INFO("media " << media << ", faces to sequence " << toSequence);
+            // a picture face of the source model
+            ImportFixture f(true, true);
+            f.tgtModel->AddFace(NodeFace("Teeth"));
+            f.tgtModel->AddFace(NodeFace("Without teeth"));
+            f.pkg->SetImportFacesToSequence(toSequence);
+            auto r = MapFace(f, "Happy", f.srcLayer, media);
+            CHECK(r.name == "Teeth");
+            CHECK(r.pictures.empty());
+            CHECK(f.tgtModel->GetFaceInfo().size() == 2);
+
+            // a picture face of the source sequence, by name and as Default
+            for (const char* wanted : { "Abel", "Default", "" }) {
+                INFO(wanted);
+                ImportFixture g(true, true);
+                g.tgtModel->AddFace(NodeFace("Teeth"));
+                g.pkg->SetImportFacesToSequence(toSequence);
+                g.srcCtx.GetSequenceElements().GetSequenceFaces().SetFace("Abel", { { "Type", "Matrix" } });
+                r = MapFace(g, wanted, g.plainLayer, media);
+                CHECK(r.name == (std::string(wanted) == "Abel" ? "Teeth" : wanted));
+                CHECK(r.pictures.empty());
+            }
+        }
+    }
+}
+
+TEST_CASE("A picture face already in the sequence is not used for a prop with node faces", "[seq2][package][mapper][faces]") {
+    // the same source mapped onto a matrix brought it in
+    ImportFixture f(true, true);
+    f.tgtModel->AddFace(NodeFace("Teeth"));
+    f.tgtCtx.GetSequenceElements().GetSequenceFaces().SetFace("Happy", { { "Type", "Matrix" } });
+    CHECK(MapFace(f, "Happy", f.srcLayer).name == "Teeth");
+}
+
+TEST_CASE("Mapping a singing face onto a submodel uses the faces of its model", "[seq2][package][mapper][faces]") {
+    ImportFixture f(true, true);
+    f.tgtModel->AddFace(NodeFace("Teeth"));
+    f.pkg->SetImportFacesToSequence(true);
+    auto* sub = dynamic_cast<ModelElement*>(f.tgtLayer->GetParentElement())->GetSubModel("Mouth", true);
+    REQUIRE(sub != nullptr);
+    f.tgtLayer = sub->GetEffectLayer(0);
+    REQUIRE(f.tgtLayer != nullptr);
+    auto r = MapFace(f, "Happy", f.srcLayer);
+    CHECK(r.name == "Teeth");
+    CHECK(r.pictures.empty());
+}
+
+TEST_CASE("Mapping a singing face keeps names the target can use", "[seq2][package][mapper][faces]") {
+    struct Case { const char* own; const char* wanted; const char* used; };
+    for (const auto& c : { Case{ "Teeth", "Teeth", "Teeth" }, Case{ "Teeth", "Rendered", "Rendered" },
+                           Case{ "SingleNode", "Coro", "SingleNode" }, Case{ "Coro", "SingleNode", "Coro" } }) {
+        INFO(c.wanted);
+        ImportFixture f(true, true);
+        f.tgtModel->AddFace(NodeFace("A first one"));
+        f.tgtModel->AddFace(NodeFace(c.own));
+        CHECK(MapFace(f, c.wanted, f.srcLayer).name == c.used);
+    }
+}
+
+TEST_CASE("Mapping a singing face onto a prop without node faces still brings in the picture face", "[seq2][package][mapper][faces]") {
+    ImportFixture f(true, true);
+    f.pkg->SetImportFacesToSequence(true);
+    auto r = MapFace(f, "Happy", f.srcLayer);
+    CHECK(r.name == "Happy");
+    CHECK(r.pictures == std::set<std::string>{ "Happy" });
+
+    ImportFixture g(true, true);
+    g.pkg->SetImportFacesToSequence(true);
+    g.tgtModel->AddFace({ { "Name", "Mine" }, { "Type", "Matrix" }, { "Mouth-AI-EyesOpen", "x.png" } });
+    r = MapFace(g, "Happy", g.srcLayer);
+    CHECK(r.name == "Happy");
+    CHECK(r.pictures == std::set<std::string>{ "Happy" });
+}
+
+TEST_CASE("A choice of faces lists the prop's own faces before the sequence's", "[seq2][faces]") {
+    SequenceFaces seq;
+    seq.SetFace("Abel", {});
+    seq.SetFace("Teeth", {});
+    seq.SetFace("Zoe", {});
+    const SequenceFaces::FaceMap own{ { "Fang", {} }, { "Teeth", {} } };
+    CHECK(SequenceFaces::GetFaceNames(own, &seq) == std::vector<std::string>{ "Fang", "Teeth", "Abel", "Zoe" });
+    CHECK(SequenceFaces::GetFaceNames({}, &seq) == std::vector<std::string>{ "Abel", "Teeth", "Zoe" });
+    CHECK(SequenceFaces::GetFaceNames(own, nullptr) == std::vector<std::string>{ "Fang", "Teeth" });
+}

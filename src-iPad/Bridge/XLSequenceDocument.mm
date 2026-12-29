@@ -13681,11 +13681,12 @@ std::string buildXccDocument(const std::string& serialised) {
     (void)effectIndex;
     Model* m = [self _targetModelForRow:rowIndex];
     // sequence-level face definitions are usable by any model; model
-    // definitions win on a name clash (map::insert keeps existing keys)
-    FaceStateData defs = m ? m->GetFaceInfo() : FaceStateData();
-    const auto& seqFaces = _context->GetSequenceElements().GetSequenceFaces().GetFaces();
-    defs.insert(seqFaces.begin(), seqFaces.end());
-    return [self _keysOfFaceStateData:defs];
+    // definitions win on a name clash and are listed first
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& name : SequenceFaces::GetFaceNames(m ? m->GetFaceInfo() : FaceStateData(), &_context->GetSequenceElements().GetSequenceFaces())) {
+        [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+    }
+    return out;
 }
 
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex {

@@ -111,7 +111,7 @@ void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
                     const auto* srcDef = face.empty() ? nullptr : srcSE->GetSequenceFaces().GetFace(face);
                     if (srcDef != nullptr && tgtSE->GetSequenceFaces().GetFace(face) == nullptr) {
                         Model* tgtModel = tgtSE->GetRenderContext() != nullptr ? tgtSE->GetRenderContext()->GetModel(target->GetParentElement()->GetModelName()) : nullptr;
-                        if (tgtModel == nullptr || tgtModel->GetFaceInfo().find(face) == tgtModel->GetFaceInfo().end()) {
+                        if (tgtModel == nullptr || (tgtModel->GetFaceInfo().find(face) == tgtModel->GetFaceInfo().end() && !SequencePackage::KeepsOwnFaces(tgtModel))) {
                             auto& sm = srcSE->GetSequenceMedia();
                             auto& tm = tgtSE->GetSequenceMedia();
                             for (const auto& [key, value] : *srcDef) {
@@ -137,6 +137,12 @@ void MapXLightsEffects(EffectLayer* target, EffectLayer* src,
                 // or a node/Coro face; idempotent across effects.
                 if (xsqPkg.ImportsFacesToSequence(target)) {
                     xsqPkg.ImportModelFaceToSequence(ef, target, settings.Get("E_CHOICE_Faces_FaceDefinition", ""));
+                }
+                // The sequence can have a picture face of the same name, from another
+                // prop, so name the prop's own face.
+                if (tgtSE != nullptr && tgtSE->GetRenderContext() != nullptr && settings.Contains("E_CHOICE_Faces_FaceDefinition")) {
+                    settings["E_CHOICE_Faces_FaceDefinition"] = SequencePackage::OwnFaceFor(tgtSE->GetRenderContext()->GetModel(target->GetParentElement()->GetModelName()),
+                                                                                            settings.Get("E_CHOICE_Faces_FaceDefinition", ""));
                 }
             }
 

@@ -13,6 +13,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <vector>
 
 class SequenceMedia;
 namespace pugi { class xml_node; }
@@ -37,6 +38,10 @@ public:
     bool empty() const { return _faces.empty(); }
     const FaceMap& GetFaces() const { return _faces; }
     const FaceDefinition* GetFace(const std::string& name) const;
+    // Names to choose from for a prop with these faces of its own: its own come
+    // first, because the first name stands in for a face the prop doesn't have.
+    // `sequenceFaces` may be null.
+    static std::vector<std::string> GetFaceNames(const FaceMap& modelFaces, const SequenceFaces* sequenceFaces);
     void SetFace(const std::string& name, const FaceDefinition& def);
     bool RemoveFace(const std::string& name);
     bool RenameFace(const std::string& oldName, const std::string& newName);

@@ -649,6 +649,45 @@ bool SequencePackage::ImportsFacesToSequence(EffectLayer* target) const
     return _importFacesToSequence || IsTargetFromBase(target);
 }
 
+bool SequencePackage::KeepsOwnFaces(const Model* model)
+{
+    if (model == nullptr || model->GetFaceInfo().empty()) {
+        return false;
+    }
+    for (const auto& [name, def] : model->GetFaceInfo()) {
+        auto type = def.find("Type");
+        if (type != def.end() && type->second == "Matrix") {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string SequencePackage::OwnFaceFor(const Model* model, const std::string& faceName)
+{
+    // "Default" is the prop's first face already, "Rendered" needs no definition
+    if (!KeepsOwnFaces(model) || faceName.empty() || faceName == "Default" || faceName == "Rendered") {
+        return faceName;
+    }
+    const auto& faces = model->GetFaceInfo();
+    if (faces.contains(faceName)) {
+        return faceName;
+    }
+    // the same order as FacesEffect::RenderFaces
+    if (faceName == "Coro" && faces.contains("SingleNode")) {
+        return "SingleNode";
+    }
+    if (faceName == "SingleNode" && faces.contains("Coro")) {
+        return "Coro";
+    }
+    for (const auto& [name, def] : faces) {
+        if (!name.empty()) {
+            return name;
+        }
+    }
+    return faceName;
+}
+
 void SequencePackage::ImportFaceInfo(Effect* mappedEffect, EffectLayer* target, const std::string& faceName)
 {
     if (_modelManager == nullptr)
@@ -675,6 +714,9 @@ void SequencePackage::ImportFaceInfo(Effect* mappedEffect, EffectLayer* target, 
     const auto& faceInfo = targetModel->GetFaceInfo().find(faceName);
     if (faceInfo != targetModel->GetFaceInfo().end()) {
         // face already defined don't overwrite it
+        return;
+    }
+    if (KeepsOwnFaces(targetModel)) {
         return;
     }
 
@@ -802,10 +844,11 @@ bool SequencePackage::ImportSequenceFaceInfo(Effect* mappedEffect, EffectLayer* 
         return false; // not a sequence-level definition in the source
     }
 
-    // model-level definitions win on the target - don't shadow one
+    // model-level definitions win on the target - don't shadow one, and
+    // don't bring in a picture face for a prop that keeps its own
     if (_modelManager != nullptr) {
         Model* targetModel = (*_modelManager)[target->GetParentElement()->GetModelName()];
-        if (targetModel != nullptr && targetModel->GetFaceInfo().find(resolved) != targetModel->GetFaceInfo().end()) {
+        if (targetModel != nullptr && (targetModel->GetFaceInfo().find(resolved) != targetModel->GetFaceInfo().end() || KeepsOwnFaces(targetModel))) {
             return true;
         }
     }
@@ -891,10 +934,11 @@ bool SequencePackage::ImportModelFaceToSequence(Effect* mappedEffect, EffectLaye
         return false;
     }
 
-    // model-level definitions win on the target - don't shadow one
+    // model-level definitions win on the target - don't shadow one, and
+    // don't bring in a picture face for a prop that keeps its own
     if (_modelManager != nullptr) {
         Model* targetModel = (*_modelManager)[target->GetParentElement()->GetModelName()];
-        if (targetModel != nullptr && targetModel->GetFaceInfo().find(resolved) != targetModel->GetFaceInfo().end()) {
+        if (targetModel != nullptr && (targetModel->GetFaceInfo().find(resolved) != targetModel->GetFaceInfo().end() || KeepsOwnFaces(targetModel))) {
             return true;
         }
     }

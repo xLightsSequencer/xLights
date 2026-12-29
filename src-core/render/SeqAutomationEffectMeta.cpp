@@ -174,12 +174,7 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
         return out;
     }
     if (source == "faces") {
-        FaceStateData defs = ctx.model->GetFaceInfo();
-        if (ctx.host.HasOpenSequence()) {
-            const auto& seqFaces = Seq(ctx.host).GetSequenceFaces().GetFaces();
-            defs.insert(seqFaces.begin(), seqFaces.end());
-        }
-        for (const auto& it : defs) out.push_back(it.first);
+        out = SequenceFaces::GetFaceNames(ctx.model->GetFaceInfo(), ctx.host.HasOpenSequence() ? &Seq(ctx.host).GetSequenceFaces() : nullptr);
         if (std::find(out.begin(), out.end(), "Default") == out.end()) out.push_back("Default");
         return out;
     }

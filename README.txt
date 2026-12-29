@@ -151,6 +151,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Remap Custom Model: pixels in different places were also reported as no difference
     -bug (ryanbuzzanca)          VSA import: answering No to a mapping file with a different number of tracks froze the grid
     -bug (ryanbuzzanca)          Import effects: models added in Edit Display Elements were missing unless Update was pressed
+    -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own face, not a picture face
+                                 (#7359, #7630, #7716)
     -bug (ryanbuzzanca)          Sequence Settings: importing a LOR file as a data layer could not be cancelled at its options
     -enh (ryanbuzzanca)          Model editors (custom model, wiring, faces, states, submodels, 2D path, print layout):
                                  clearer layouts that fit small screens and high scaling, and work in dark mode
