@@ -1852,6 +1852,20 @@ int SequenceElements::TimingRowsChange::VisibleRow(int row) const
     return modelRow < firstModelRow ? -2 - modelRow : modelRow - firstModelRow + timingRowsBefore + modelRows;
 }
 
+int SequenceElements::GetSelectedRow(const TimingRowsChange& change, int row, const Effect* selected) const
+{
+    row = change.Row(row);
+    if (row != -1 || selected == nullptr) return row;
+    // Compared by pointer only, as the effect may be deleted by now
+    for (int i = 0; i < mTimingRowCount; ++i) {
+        const EffectLayer* layer = GetEffectLayer(&mRowInformation[i]);
+        for (int j = 0; layer != nullptr && j < layer->GetEffectCount(); ++j) {
+            if (layer->GetEffect(j) == selected) return i;
+        }
+    }
+    return -1;
+}
+
 void SequenceElements::NotifyTimingRowsChanged(int firstModelRow)
 {
     std::vector<std::pair<SeqObjectId, int>> rows;
@@ -2273,13 +2287,11 @@ void SequenceElements::SelectAllEffectsInRow(int row)
 
 void SequenceElements::UnSelectAllEffects()
 {
-    for (int i = 0; i < GetAllRowInformationSize(); i++)
-    {
-        EffectLayer* effectLayer = GetEffectLayer(GetAllRowInformation(i));
-        if (effectLayer != nullptr)
-        {
-            effectLayer->UnSelectAllEffects();
-        }
+    // Not just the displayed rows: an effect left selected on a collapsed or
+    // filtered row would be picked up by the next edit once its row is shown.
+    if (mAllViews.empty()) return;
+    for (auto* element : mAllViews[MASTER_VIEW]) {
+        element->ForEachEffectLayer([](Element*, EffectLayer* layer) { layer->UnSelectAllEffects(); });
     }
 }
 

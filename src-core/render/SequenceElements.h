@@ -244,6 +244,9 @@ public:
     };
     // Called whenever the shown timing rows change, for those who keep row numbers
     void SetTimingRowsChanged(std::function<void(const TimingRowsChange&)> changed) { _timingRowsChanged = std::move(changed); }
+    // The row of the selected effect after that change. A timing mark stays selected while its
+    // row is not shown, so it gets its row back when that is shown again.
+    int GetSelectedRow(const TimingRowsChange& change, int row, const Effect* selected) const;
     int GetNumberOfTimingElements();
     int GetNumberOfActiveTimingEffects();
     bool ElementExists(const std::string &elementName, int view = MASTER_VIEW);

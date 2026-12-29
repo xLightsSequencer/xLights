@@ -56,6 +56,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  as long as its audio file
     -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
                                  longest is one hour
+    -enh (ryanbuzzanca)          Sequencer: many timing tracks no longer push the models out of
+                                 reach. They scroll on their own, and can be resized with the line
+                                 under them or folded away with the bar above them (#1552)
+    -bug (ryanbuzzanca)          Sequencer: the rows and their scroll bar follow a new window size
+                                 when the Effect panel is closed or floating
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
 
@@ -120,79 +125,34 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  there, in Select Nodes and in Custom Model
     -enh (ryanbuzzanca)          Sequencer: each panel has the same name in View > Windows, in the
                                  toolbar and in its title
-    -enh (ryanbuzzanca)          Layout: the filters for models, groups and controllers work while you
-                                 type and keep the selection
-    -bug (ryanbuzzanca)          Sequencer: Enter in the prop filter goes to the first match in the full
-                                 list; Escape goes back to where you were
-    -enh (ryanbuzzanca)          Layout, Controllers: Add, Discover and FPP Connect are above the list, and
-                                 a show without controllers says how to find or add one
-    -bug (ryanbuzzanca)          Layout, Controllers: in a low or narrow panel the buttons no longer cover
-                                 each other; the list and the properties scroll instead
-    -bug (ryanbuzzanca)          View > Perspectives: Save Current and Save As New save only the
-                                 perspectives. They no longer save unsaved layout changes along with
-                                 them, and Save As New no longer asks a second question
-    -bug (ryanbuzzanca)          Status bar: coordinates from the Layout tab no longer stay on the
-                                 Sequencer tab, and changing tabs keeps the text of a running render
-    -bug (ryanbuzzanca)          Sequencer: Escape cancels Render All also when a tab, toolbar or
-                                 panel has the focus
-    -bug (ryanbuzzanca)          Dark mode: disabled toolbar buttons are now dimmed instead of looking
-                                 brighter than the enabled ones
-    -bug (ryanbuzzanca)          macOS: the titles of docked panels on the Sequencer and Layout tabs
-                                 are readable in light mode
-    -bug (ryanbuzzanca)          Windows: Sequencer rows, names, time display and grab areas follow the screen scaling
-    -bug (ryanbuzzanca)          Dark mode: the click line on the ruler and the click and play lines on the waveform
-                                 could hardly be seen
-    -bug (ryanbuzzanca)          Sequencer: long row names ran under the icon and the first time on the ruler was cut off
-    -bug (ryanbuzzanca)          Sequencer: shortened labels in timing tracks ran past their box, and the red name of
-                                 a row with rendering disabled was hard to read on light rows
-    -bug (ryanbuzzanca)          Selecting an effect in AC mode or Render All emptied its settings
-    -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into the
-                                 next one, doubling in size until the iPad ran out of storage (#7760)
-    -bug (ryanbuzzanca)          Effect Assist could copy one effect's settings into another
-    -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
-                                 big matrices
-    -enh (ryanbuzzanca)          Shape effect draws circles much faster
-    -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
-    -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
-    -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
-    -bug (ryanbuzzanca)          The lock button of some sliders was ignored by Randomize
-    -bug (ryanbuzzanca)          Windows: icons and small buttons in the Sequencer's settings panels are no longer cut off
-                                 or left at the old size when the screen scaling is above 100% or changes
-    -bug (ryanbuzzanca)          Dark mode: padlocks, dice and arrows in the settings panels, and the Single Line, Channel
-                                 Block and Sphere model icons, are readable and have no white box
-    -bug (ryanbuzzanca)          Windows, dark mode: disabled sliders in the settings panels are grey instead of blue
-    -bug (ryanbuzzanca)          Sequencer: in a narrow Colors panel the palette menu button is no longer cut off
-    -bug (ryanbuzzanca)          macOS: narrow Layer Blending and Layer Settings panels no longer cut off buttons or
-                                 need a horizontal scroll bar
-    -bug (ryanbuzzanca)          Layout tab: the model buttons, status dot and controller columns follow the screen
-                                 scaling, also after moving xLights to another screen
-    -bug (ryanbuzzanca)          Layout tab: Model Group Properties fits its pane instead of being cut
-                                 off at the right
-    -bug (ryanbuzzanca)          Layout tab: the padlock of a model another person has locked never showed in the list
-    -bug (ryanbuzzanca)          Layout tab: submodel names, inactive controllers, a temporary show
-                                 folder and the Save button are readable in light and dark mode
-    -enh (ryanbuzzanca)          The Guitar effect icon has a white background, like the icons beside it
-    -bug (dkulp)                 Moving Head: a preset or effect setting with a missing value could crash
-    -bug (dkulp)                 macOS and Linux: changing Color Palette Size left the old pictures in the palette buttons
-    -bug (dkulp)                 Windows: the buttons in the Colours and Value Curves panels and the color button of Bulk
-                                 Edit Colour follow the screen scaling
-    -enh (ryanbuzzanca)          Sequencer: many timing tracks no longer push the models out of reach. They scroll on their own,
-                                 and can be resized with the line under them or folded away with the bar above them (#1552)
-    -bug (ryanbuzzanca)          Sequencer: the rows and their scroll bar follow a new window size when the Effect panel is closed
-                                 or floating
-    -bug (ryanbuzzanca)          Windows: docked toolbars and panels keep the right size when the window moves to a screen
-                                 with another scaling, or when a saved layout or perspective is from one
-    -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
-    -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
-    -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
-    -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
-    -bug (dkulp)                 Display Elements no longer opens taller than a small screen
-    -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
-    -bug (dkulp)                 Sequencer: in a collaboration session, long row names no longer run under the name
-                                 of the person the row is assigned to
-    -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
-    -enh (ryanbuzzanca)          macOS: larger text on the Sequencer ruler, and a new search button there, in Select
-                                 Nodes and in Custom Model
+    -enh (ryanbuzzanca)          The window buttons in the toolbar show which panels are open. The
+                                 AC toolbar shows only the AC button until AC mode is on
+    -enh (ryanbuzzanca)          Save in the main toolbar saves the tab in front, as Ctrl+S does. A
+                                 dot before a tab's name shows edits that are not saved yet
+    -enh (ryanbuzzanca)          Help menu: Find a Command searches every menu command and effect by
+                                 name, and shows the shortcut that opens it
+    -enh (ryanbuzzanca)          Song region colors can be chosen with the keyboard and are named
+    -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
+    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much
+                                 less time, and the Models and Groups lists and Model Group
+                                 Properties are much faster and keep their selection, open rows and
+                                 scroll position
+    -enh (ryanbuzzanca)          Layout: a narrower model list by default, with Start Chan and End
+                                 Chan in sight beside long names
+    -enh (ryanbuzzanca)          Layout: a show without models offers its first three steps in the
+                                 preview, and a line above the preview explains the active model
+                                 tool
+    -enh (ryanbuzzanca)          Layout: the filters for models, groups and controllers work while
+                                 you type and keep the selection
+    -enh (ryanbuzzanca)          Layout, Controllers: Add, Discover and FPP Connect are above the
+                                 list, and a show without controllers says how to find or add one
+    -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each
+                                 row of a 2D matrix. Rows must be the same length, with no gaps or
+                                 zigzag (#7600)
+    -enh (cybercop23,dkulp)      Discover lists a controller that answers on several IP addresses
+                                 once and prefers its local network address over a VPN one. On macOS
+                                 and Linux, and through an FPP proxy, such a controller was never
+                                 offered
     -enh (jkriegshauser)         FPP Connect: an ESPixelStick is given the time before an upload, so
                                  the files on its card get a date
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many

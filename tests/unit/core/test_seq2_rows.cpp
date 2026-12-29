@@ -820,6 +820,50 @@ TEST_CASE("Stored row numbers follow when the shown timing rows change", "[seq2]
     CHECK(calls > 4);
 }
 
+TEST_CASE("A selected timing mark gets its row back when its track is shown again", "[seq2][rows]") {
+    RowFixture f;
+    for (int i = 3; i <= 8; ++i) {
+        auto* t = f.se.AddElement("T" + std::to_string(i), "timing", true, true, false, false, false);
+        if (t->GetEffectLayerCount() == 0) t->AddEffectLayer();
+    }
+    Effect* mark = Add(f.se.GetTimingElement("T3")->GetEffectLayer(0), "", 0, 100);
+    Effect* onModel = Add(f.mat->GetEffectLayer(0), "On", 0, 100);
+    f.t1->SetActive(false);
+    f.se.PopulateRowInformation();
+    f.se.SetMaxRowsDisplayed(12);
+    f.se.SetTimingRowsDisplayed(3);
+    REQUIRE(f.se.GetNumberOfTimingRows() == 3);
+
+    const Effect* selected = mark;
+    int row = 2; // of T3
+    f.se.SetTimingRowsChanged([&](const SequenceElements::TimingRowsChange& change) { row = f.se.GetSelectedRow(change, row, selected); });
+
+    f.se.SetFirstVisibleTimingRow(1);
+    CHECK(row == 1);
+    f.se.SetFirstVisibleTimingRow(4);
+    CHECK(row == -1);
+    f.se.SetFirstVisibleTimingRow(5);
+    CHECK(row == -1);
+    f.se.SetFirstVisibleTimingRow(2);
+    CHECK(row == 0);
+    f.se.SetTimingRowsFolded(true); // to T1
+    CHECK(row == -1);
+    f.se.SetTimingRowsFolded(false);
+    CHECK(row == 0);
+
+    // Without a selected effect there is nothing to find again
+    selected = nullptr;
+    f.se.SetFirstVisibleTimingRow(5);
+    f.se.SetFirstVisibleTimingRow(2);
+    CHECK(row == -1);
+
+    // The row of an effect on a model moves along
+    selected = onModel;
+    row = f.se.GetNumberOfTimingRows();
+    f.se.SetTimingRowsDisplayed(5);
+    CHECK(row == 5);
+}
+
 TEST_CASE("A timing track can be scrolled into view", "[seq2][rows]") {
     RowFixture f;
     std::vector<Element*> tracks;

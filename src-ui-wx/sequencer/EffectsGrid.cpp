@@ -7930,8 +7930,9 @@ void EffectsGrid::TimingRowsChanged(const SequenceElements::TimingRowsChange& ch
         // The rows moved away under a drag
         CancelMouseOperations();
     }
-    mSelectedRow = change.Row(mSelectedRow);
+    mSelectedRow = mSequenceElements->GetSelectedRow(change, mSelectedRow, mSelectedEffect);
 
+    const int oldRangeStartRow = mRangeStartRow;
     const bool hadRange = mRangeStartRow >= 0;
     mRangeStartRow = change.Row(mRangeStartRow);
     mRangeEndRow = change.Row(mRangeEndRow);
@@ -7940,6 +7941,8 @@ void EffectsGrid::TimingRowsChanged(const SequenceElements::TimingRowsChange& ch
         mCellRangeSelected = false;
         mRangeStartCol = mRangeEndCol = mRangeStartRow = mRangeEndRow = -1;
         mDragStartX = -1; // shift-click starts a new range
+    } else {
+        mDragStartRow += mRangeStartRow - oldRangeStartRow; // where a shift-drag goes on from
     }
 
     const bool hadDropRow = mDropRow != -1;
