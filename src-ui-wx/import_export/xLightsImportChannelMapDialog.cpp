@@ -1920,6 +1920,15 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         if (mapToW > FromDIP(60))
             TreeListCtrl_Mapping->GetColumn(2)->SetWidth(mapToW);
     };
+    // Long model names would leave "Map To" too narrow to read.
+    auto limitModelCol = [this, fixedColumnsWidth]() {
+        if (TreeListCtrl_Mapping == nullptr || TreeListCtrl_Mapping->GetColumnCount() < 4) return;
+        const int missing = FromDIP(250) - (TreeListCtrl_Mapping->GetClientSize().GetWidth() - fixedColumnsWidth() - 4);
+        if (missing > 0) {
+            wxDataViewColumn* model = TreeListCtrl_Mapping->GetColumn(0);
+            model->SetWidth(std::max(FromDIP(150), model->GetWidth() - missing));
+        }
+    };
     TreeListCtrl_Mapping->Bind(wxEVT_SIZE, [stretchMapToCol](wxSizeEvent& evt) {
         evt.Skip();
         stretchMapToCol();
@@ -1937,7 +1946,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
     // widths and panel sizes reflect the actual rendered dimensions.
     // Goal: give Map To and the Available name column equal visible width —
     // Map To values are model names sourced from that column.
-    CallAfter([this, stretchMapToCol, fixedColumnsWidth]() {
+    CallAfter([this, stretchMapToCol, limitModelCol, fixedColumnsWidth]() {
         if (SplitterWindow1 == nullptr || ListCtrl_Available == nullptr ||
             TreeListCtrl_Mapping == nullptr) return;
         int totalW = SplitterWindow1->GetClientSize().GetWidth();
@@ -1965,6 +1974,7 @@ bool xLightsImportChannelMapDialog::InitImport(std::string checkboxText, std::st
         SplitterWindow1->SetSashPosition(mappingFixed + sharedW);
         if (_comparePanel != nullptr)
             FitComparePane();
+        limitModelCol();
         stretchMapToCol();
     });
     stretchMapToCol();

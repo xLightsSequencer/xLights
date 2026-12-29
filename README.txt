@@ -23,6 +23,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
                                  effects aimed for your own heads, with their dimmer, shutter and color rows
+    -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
 
 
 2026.25  December 30, 2026
