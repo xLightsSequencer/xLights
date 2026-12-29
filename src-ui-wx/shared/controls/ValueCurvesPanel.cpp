@@ -129,9 +129,9 @@ void ValueCurvesPanel::UpdateValueCurveButtons(bool reload) {
         DragValueCurveBitmapButton* bmb = new DragValueCurveBitmapButton(ScrolledWindow1, wxID_ANY, wxNullBitmap, wxDefaultPosition, FromDIP(wxSize(30, 30)),
             wxBU_AUTODRAW | wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_0"));
         bmb->SetLabel("VALUECURVE_CLEAR");
-        bmb->UnsetToolTip();
+        bmb->SetToolTip(_("Drag onto a value curve button to turn its value curve off."));
         bmb->SetValueCurve("VALUECURVE_CLEAR");
-        bmb->SetBitmap(wxArtProvider::GetBitmapBundle("xlART_colorpanel_delete_xpm", wxART_BUTTON));
+        bmb->SetBitmap(wxArtProvider::GetBitmapBundle(wxART_DELETE, wxART_BUTTON));
         added++;
     }
 
