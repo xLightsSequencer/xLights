@@ -157,7 +157,7 @@ bool WriteModelVideo(const std::string& filename, SequenceData* dataBuf,
     VideoWriterParams params;
     params.width = outW;
     params.height = outH;
-    params.fps = std::max(1u, 1000u / dataBuf->FrameTime());
+    params.SetFrameDuration(dataBuf->FrameTime());
     params.audioSampleRate = 0;       // video only
     params.inputChannels = 3;         // RGB24 extracted from the RGBA xlImage
     params.cpuFrames = true;          // frames are produced on the CPU

@@ -466,6 +466,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
+    -enh (MrPierreB)             House Preview video export: colour range, an optional Showcase look (glow and colour), light
+                                 size, background brightness and a live preview. Automation and AI tools can set them too
+    -bug (MrPierreB)             Windows and Linux: colours were slightly off in exported model videos and converted media
+    -bug (dkulp)                 Mac: a House Preview video at the current size came out twice as large as the preview on
+                                 a Retina display
+    -bug (dkulp)                 Exported videos slowly fell behind the music when the frame time does not divide a second
+                                 evenly (33 ms, for example)
+    -bug (dkulp)                 A video export in which a frame could not be drawn now fails with a message instead of
+                                 writing a wrong frame
+    -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
+                                 of down, so some come in 1 different from before and closer to the original
     -bug (ryanbuzzanca)          iPad - Edit menu: Find / Replace, Color Replace, Shift Effects, Effect Presets and Command Palette
                                  were missing, and their shortcuts did nothing
 
