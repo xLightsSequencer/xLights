@@ -241,6 +241,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  fail to start when the FPP is set by host name
     -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
                                  nodes for them
+    -bug (ryanbuzzanca)          Windows: the first time Test was opened, three of its four pages had no function selected
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
