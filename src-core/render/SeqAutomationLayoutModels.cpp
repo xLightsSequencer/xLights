@@ -62,6 +62,8 @@ namespace {
 
 // What CreateDefaultModel builds. It reports anything else through a dialog,
 // so the types are checked here first.
+constexpr const char* kNewModelLayoutGroup = "Default";
+
 struct ModelTypeInfo {
     const char* type;
     const char* description;
@@ -239,6 +241,19 @@ bool ReadNames(const nlohmann::json& args, const char* key, std::vector<std::str
     return true;
 }
 
+// What addModel gives a new model, without its name and type.
+std::map<std::string, std::string> NewModelAttributes(Model* m) {
+    std::map<std::string, std::string> out;
+    pugi::xml_document doc = XmlSerializer().SerializeModel(m);
+    for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
+        const std::string n = a.name();
+        if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
+        out[n] = a.value();
+    }
+    out["LayoutGroup"] = kNewModelLayoutGroup;
+    return out;
+}
+
 // ---- listModelTypes ------------------------------------------------------
 
 SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::json& args) {
@@ -252,14 +267,7 @@ SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::
         j["description"] = t.description;
         Model* m = mm.CreateDefaultModel(t.type);
         if (m != nullptr) {
-            pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-            nlohmann::json attrs = nlohmann::json::object();
-            for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-                const std::string n = a.name();
-                if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-                attrs[n] = a.value();
-            }
-            j["defaults"] = attrs;
+            j["defaults"] = NewModelAttributes(m);
             delete m;
         }
         types.push_back(j);
@@ -341,12 +349,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     nlohmann::json subModels = nlohmann::json::array();
     const NoAppWork quiet(host);
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
-        pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-        for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-            const std::string n = a.name();
-            if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-            defaults[n] = a.value();
-        }
+        defaults = NewModelAttributes(m);
         styles = m->GetBufferStyles();
         for (const auto& d : m->GetDefaultSubModels()) subModels.push_back({ { "name", d.name }, { "lines", d.lines }, { "bufferStyle", d.bufferStyle } });
         delete m;
@@ -402,7 +405,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     const std::string type = StringOr(spec, "type", "", err);
     const std::string wanted = StringOr(spec, "name", "", err);
     std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
-    if (layoutGroup.empty()) layoutGroup = "Default";
+    if (layoutGroup.empty()) layoutGroup = kNewModelLayoutGroup;
     if (!err.empty()) return BadArgs(at + err);
     if (type.empty()) return BadArgs(at + "'type' is required (see listModelTypes).");
     if (!KnownModelType(type)) return BadArgs(at + "'" + type + "' is not a model type addModel makes; see listModelTypes. Nothing was changed.");
