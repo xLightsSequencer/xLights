@@ -15,6 +15,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
