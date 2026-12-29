@@ -88,7 +88,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  not show its timing track, label filter or audio track, and Reverse and Flip stayed on
                                  when Cycles of a Custom curve went above 1
     -bug (ryanbuzzanca)          The clear button in the Value Curves window and the save and delete palette buttons of the
-                                 Pictures effect assist had no picture
+                                 Pictures effect assist had no picture, and the clear button lay over the first curve
     -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
                                  picked when the new color was left alone
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box

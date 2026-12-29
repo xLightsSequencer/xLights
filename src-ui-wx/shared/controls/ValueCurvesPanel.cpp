@@ -132,6 +132,7 @@ void ValueCurvesPanel::UpdateValueCurveButtons(bool reload) {
         bmb->SetToolTip(_("Drag onto a value curve button to turn its value curve off."));
         bmb->SetValueCurve("VALUECURVE_CLEAR");
         bmb->SetBitmap(wxArtProvider::GetBitmapBundle(wxART_DELETE, wxART_BUTTON));
+        GridSizer1->Add(bmb);
         added++;
     }
 
