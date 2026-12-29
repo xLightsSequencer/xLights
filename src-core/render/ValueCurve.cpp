@@ -104,6 +104,8 @@ void ValueCurve::GetParameterRange(int parm, float& low, float& high) const
     low = 0;
     high = 100;
     GetRangeParm(parm, _type, low, high);
+    if (low == MINVOID) low = _min;
+    if (high == MAXVOID) high = _max;
 }
 
 float ValueCurve::Denormalise(int parm, float value) const

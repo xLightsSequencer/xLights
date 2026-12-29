@@ -67,10 +67,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)deleteCustomPointAtX:(double)x
     NS_SWIFT_NAME(deleteCustomPoint(x:));
 
-// Per-type parameter range lookup. `parm` is 1..4. Returns 0..100 default
-// if the type doesn't override the range.
-+ (void)rangeForParameter:(int)parm
-                     type:(nonnull NSString*)type
+// The range parameter `parm` (1..4) of this curve can take. A level goes
+// from the curve's min to its max.
+- (void)rangeForParameter:(int)parm
                   outLow:(nonnull double*)low
                  outHigh:(nonnull double*)high;
 

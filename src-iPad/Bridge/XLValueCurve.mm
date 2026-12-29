@@ -175,17 +175,16 @@
     _vc->DeletePoint((float)x);
 }
 
-// MARK: - Class methods
-
-+ (void)rangeForParameter:(int)parm
-                     type:(NSString*)type
+- (void)rangeForParameter:(int)parm
                   outLow:(double*)low
                  outHigh:(double*)high {
     float lo = 0, hi = 100;
-    ValueCurve::GetRangeParm(parm, std::string([type UTF8String]), lo, hi);
+    _vc->GetParameterRange(parm, lo, hi);
     if (low) *low = (double)lo;
     if (high) *high = (double)hi;
 }
+
+// MARK: - Class methods
 
 + (NSArray<NSString*>*)availableTypes {
     // Exact strings accepted by ValueCurve::SetType / emitted by

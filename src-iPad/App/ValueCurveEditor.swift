@@ -378,13 +378,13 @@ struct ValueCurveEditorSheet: View {
 
                 Section("Parameters") {
                     parameterRow(label: parameterLabel(type: vc.type, index: 1),
-                                 value: $vc.parameter1, type: vc.type, parm: 1)
+                                 value: $vc.parameter1, vc: vc, parm: 1)
                     parameterRow(label: parameterLabel(type: vc.type, index: 2),
-                                 value: $vc.parameter2, type: vc.type, parm: 2)
+                                 value: $vc.parameter2, vc: vc, parm: 2)
                     parameterRow(label: parameterLabel(type: vc.type, index: 3),
-                                 value: $vc.parameter3, type: vc.type, parm: 3)
+                                 value: $vc.parameter3, vc: vc, parm: 3)
                     parameterRow(label: parameterLabel(type: vc.type, index: 4),
-                                 value: $vc.parameter4, type: vc.type, parm: 4)
+                                 value: $vc.parameter4, vc: vc, parm: 4)
                 }
 
                 // Read-only, as on desktop (`ValueCurveDialog` shows Min
@@ -548,23 +548,23 @@ struct ValueCurveEditorSheet: View {
         }
     }
 
-    /// Per-type parameter range via core. Returned as a tuple so the
+    /// The parameter's range via core. Returned as a tuple so the
     /// ViewBuilder'd parameterRow can consume it inline (a ViewBuilder
     /// body can't contain a void call, which is what the C pointer-out
     /// signature produces).
-    private func parameterRange(type: String, parm: Int32) -> (Double, Double) {
+    private func parameterRange(vc: EditableValueCurve, parm: Int32) -> (Double, Double) {
         var low: Double = 0
         var high: Double = 100
-        XLValueCurve.range(forParameter: parm, type: type, outLow: &low, outHigh: &high)
+        vc.core.range(forParameter: parm, outLow: &low, outHigh: &high)
         return (low, high)
     }
 
     @ViewBuilder
     private func parameterRow(label: String,
                                value: Binding<Double>,
-                               type: String,
+                               vc: EditableValueCurve,
                                parm: Int32) -> some View {
-        let (low, high) = parameterRange(type: type, parm: parm)
+        let (low, high) = parameterRange(vc: vc, parm: parm)
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(label)
