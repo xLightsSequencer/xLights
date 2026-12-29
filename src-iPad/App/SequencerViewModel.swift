@@ -4908,6 +4908,8 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "elementsWithEffects":
+            return document.elementNamesWithEffects(forRow: row)
         case "goboSlots1", "goboSlots2":
             // the Moving Head Beam tab's gobo choice: slot names of that wheel
             return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)

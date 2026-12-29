@@ -13703,6 +13703,17 @@ std::string buildXccDocument(const std::string& serialised) {
     return out;
 }
 
+- (NSArray<NSString*>*)elementNamesWithEffectsForRow:(int)rowIndex {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    EffectLayer* layer = [self effectLayerForRow:rowIndex];
+    if (!layer || !layer->GetParentElement()) return out;
+    const std::string own = layer->GetParentElement()->GetFullName();
+    for (const auto& name : _context->GetSequenceElements().GetAllElementNamesWithEffectsExtended()) {
+        if (name != own) [out addObject:[NSString stringWithUTF8String:name.c_str()]];
+    }
+    return out;
+}
+
 - (NSArray<NSString*>*)effectSettingOptionsForRow:(int)rowIndex
                                           atIndex:(int)effectIndex
                                          settingId:(NSString*)settingId {

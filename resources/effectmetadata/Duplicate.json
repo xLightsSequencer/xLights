@@ -9,6 +9,7 @@
             "type": "enum",
             "controlType": "choice",
             "options": [],
+            "dynamicOptions": "elementsWithEffects",
             "default": ""
         },
         {

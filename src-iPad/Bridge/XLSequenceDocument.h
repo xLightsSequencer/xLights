@@ -1449,6 +1449,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(seedSettings(forEffect:onRow:));
 - (NSArray<NSString*>*)facesForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// The models, submodels and strands with effects, except the row's own: what
+// a Duplicate effect on the row can copy (DuplicatePanel::SetPanelStatus).
+- (NSArray<NSString*>*)elementNamesWithEffectsForRow:(int)rowIndex
+    NS_SWIFT_NAME(elementNamesWithEffects(forRow:));
 
 // Effect-scoped: RenderableEffect::GetSettingOptions(settingId). Returns
 // {} for most effects; SingleStrand overrides it to return the WLED FX /
