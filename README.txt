@@ -471,6 +471,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (MrPierreB)             Windows and Linux: colours were slightly off in exported model videos and converted media
     -bug (dkulp)                 Mac: a House Preview video at the current size came out twice as large as the preview on
                                  a Retina display
+    -bug (dkulp)                 Exported videos slowly fell behind the music when the frame time does not divide a second
+                                 evenly (33 ms, for example)
+    -bug (dkulp)                 A video export in which a frame could not be drawn now fails with a message instead of
+                                 writing a wrong frame
 
 2026.24  December 24, 2026
 

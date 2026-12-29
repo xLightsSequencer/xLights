@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <numeric>
 #include <string>
 
 // A frame the renderer is asked to fill. Exactly one of the two targets
@@ -50,7 +51,8 @@ struct VideoWriterFrame {
 struct VideoWriterParams {
     int width = 0;
     int height = 0;
-    int fps = 0;                   // constant-rate input/output only
+    int fps = 0;                   // constant-rate input/output only: fps / fpsDen frames a second
+    int fpsDen = 1;
     int audioSampleRate = 0;       // 0 == no audio; assumes stereo otherwise
     std::string videoCodec;        // "H.264", "H.265", "MPEG-4", "ProRes", "rawvideo", "auto"
     int videoBitrate = 0;          // kbps; 0 lets the encoder choose / use constant quality
@@ -64,11 +66,23 @@ struct VideoWriterParams {
     // leaves MPEG-4 and ProRes untagged.
     enum class ColorRange { Default, Limited, Full };
     ColorRange colorRange = ColorRange::Default;
+
+    // The exact rate of frames `ms` milliseconds long. A rounded fps would let
+    // the video drift from its audio when 1000 / ms isn't whole.
+    void SetFrameDuration(unsigned ms) {
+        if (ms == 0) {
+            ms = 1;
+        }
+        const unsigned g = std::gcd(1000u, ms);
+        fps = (int)(1000u / g);
+        fpsDen = (int)(ms / g);
+    }
 };
 
 // Fill `frame` for the given output frame index. Return true if the
-// active target (rgbBuffer or nativeSurface) was filled; return false if it
-// was not and the frame should be left as-is.
+// active target (rgbBuffer or nativeSurface) was filled. Returning false
+// without setting endOfInput fails the export: the file would otherwise hold
+// whatever the buffer had in it.
 typedef std::function<bool(VideoWriterFrame& frame, unsigned frameIndex)> GetVideoFrameCb;
 
 // Provide one encoder frame of stereo audio (planar float L/R).

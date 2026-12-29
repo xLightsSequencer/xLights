@@ -365,6 +365,124 @@ TEST_CASE("Video writer: writes exactly the frames asked for", "[media][video]")
     }
 }
 
+namespace {
+
+// When the last frame is shown, and when it ends, in seconds from the first.
+std::pair<double, double> LastFrameSeconds(const std::string& file) {
+    AVFormatContext* ic = nullptr;
+    if (avformat_open_input(&ic, file.c_str(), nullptr, nullptr) < 0) {
+        return { -1, -1 };
+    }
+    avformat_find_stream_info(ic, nullptr);
+    double first = 1e9;
+    double last = -1;
+    double length = 0;
+    AVPacket* pkt = av_packet_alloc();
+    while (pkt != nullptr && av_read_frame(ic, pkt) >= 0) {
+        const AVStream* st = ic->streams[pkt->stream_index];
+        if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            const double t = (double)pkt->pts * av_q2d(st->time_base);
+            first = std::min(first, t);
+            last = std::max(last, t);
+            length = (double)st->duration * av_q2d(st->time_base);
+        }
+        av_packet_unref(pkt);
+    }
+    av_packet_free(&pkt);
+    avformat_close_input(&ic);
+    return { last - first, length };
+}
+
+struct WriterCase {
+    const char* codec;
+    bool hardware; // Apple: AVFoundation, except for MPEG-4
+};
+
+struct HardwareVideoSetting {
+    bool was = VideoReader::IsHardwareAcceleratedVideo();
+    explicit HardwareVideoSetting(bool on) { VideoReader::SetHardwareAcceleratedVideo(on); }
+    ~HardwareVideoSetting() { VideoReader::SetHardwareAcceleratedVideo(was); }
+};
+
+} // namespace
+
+TEST_CASE("Video writer: frame durations give an exact rate", "[media][video]") {
+    VideoWriterParams p;
+    p.SetFrameDuration(50);
+    CHECK(p.fps == 20);
+    CHECK(p.fpsDen == 1);
+    p.SetFrameDuration(25);
+    CHECK(p.fps == 40);
+    CHECK(p.fpsDen == 1);
+    p.SetFrameDuration(33);
+    CHECK(p.fps == 1000);
+    CHECK(p.fpsDen == 33);
+    p.SetFrameDuration(75);
+    CHECK(p.fps == 40);
+    CHECK(p.fpsDen == 3);
+}
+
+TEST_CASE("Video writer: every frame is shown at its own time", "[media][video]") {
+    // 1000 / 33 isn't whole: at 30 fps the last of these frames would come 66 ms late.
+    const unsigned frameMS = GENERATE(50u, 33u, 75u);
+    const WriterCase c = GENERATE(WriterCase{ "H.264", true }, WriterCase{ "H.264", false }, WriterCase{ "MPEG-4", false });
+    CAPTURE(frameMS, c.codec, c.hardware);
+    const HardwareVideoSetting hardware(c.hardware);
+    const int frames = 200;
+
+    VideoWriterParams params;
+    params.width = 64;
+    params.height = 48;
+    params.SetFrameDuration(frameMS);
+    params.audioSampleRate = 48000;
+    params.cpuFrames = true;
+    params.videoCodec = c.codec;
+    TempDir dir;
+    const std::string file = dir.File("clip.mp4");
+    long long audioSamples = 0;
+    VideoWriter writer(file, params, false);
+    writer.setGetVideoCallback([](VideoWriterFrame& vf, unsigned index) {
+        std::fill_n(vf.rgbBuffer, vf.width * vf.height * 3, (uint8_t)index);
+        return true;
+    });
+    writer.setGetAudioCallback([&](float* l, float* r, int n) {
+        std::fill_n(l, n, 0.0f);
+        std::fill_n(r, n, 0.0f);
+        audioSamples += n;
+        return true;
+    });
+    writer.initialize();
+    REQUIRE(writer.exportFrames(frames));
+    writer.completeExport();
+
+    const double seconds = frames * frameMS / 1000.0;
+    CHECK(TrackSamples(file)["vide"] == (uint32_t)frames);
+    const auto [last, length] = LastFrameSeconds(file);
+    CHECK(std::abs(last - (frames - 1) * frameMS / 1000.0) < 0.002);
+    CHECK(std::abs(length - seconds) < 0.002);
+    CHECK(std::abs(audioSamples / 48000.0 - seconds) < 0.05);
+}
+
+TEST_CASE("Video writer: a frame that isn't filled fails the export", "[media][video]") {
+    const bool hardware = GENERATE(true, false);
+    CAPTURE(hardware);
+    const HardwareVideoSetting setting(hardware);
+    VideoWriterParams params;
+    params.width = 64;
+    params.height = 48;
+    params.fps = 20;
+    params.cpuFrames = true;
+    params.videoCodec = "H.264";
+    TempDir dir;
+    VideoWriter writer(dir.File("clip.mp4"), params, true);
+    writer.setGetVideoCallback([](VideoWriterFrame& vf, unsigned index) {
+        std::fill_n(vf.rgbBuffer, vf.width * vf.height * 3, (uint8_t)index);
+        return index != 5;
+    });
+    writer.initialize();
+    CHECK_THROWS(writer.exportFrames(20));
+}
+
 TEST_CASE("Video transcoder: keeps every frame of a file with no frame count", "[media][video]") {
     // Matroska has no frame count in its header. At 30 fps its millisecond
     // timestamps make the duration a little short of frames / fps (36.99 frames

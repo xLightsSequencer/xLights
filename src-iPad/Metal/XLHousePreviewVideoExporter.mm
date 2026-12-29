@@ -102,7 +102,6 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
     SequenceData& seqData = ctx->GetSequenceData();
     if (seqData.NumFrames() == 0 || seqData.NumChannels() == 0) return NO;
     const int frameTime = seqData.FrameTime() > 0 ? seqData.FrameTime() : 50;
-    const int fps = std::max(1, 1000 / frameTime);
 
     // Snapshot of the live house-preview camera (pan / rotation / 2D-3D mode +
     // the pane's drawable size). Published by the on-screen bridge on each draw;
@@ -174,7 +173,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
     VideoWriterParams params;
     params.width = width;
     params.height = height;
-    params.fps = fps;
+    params.SetFrameDuration(frameTime);
     params.audioSampleRate = hasAudio ? audioRate : 0;
     params.cpuFrames = false;     // GPU path: fill the encoder's CVPixelBuffer directly
     // Pick the codec only; leave videoQuality/bitrate at 0 so the writer's "Auto"
@@ -220,7 +219,10 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 }
 
-                if (preview.StartDrawing(2.0)) {
+                if (!preview.StartDrawing(2.0)) {
+                    return false;
+                }
+                {
                     xlGraphicsContext* gctx = preview.getCurrentGraphicsContext();
                     xlGraphicsProgram* solid = preview.getCurrentSolidProgram();
                     xlGraphicsProgram* transp = preview.getCurrentTransparentProgram();
@@ -347,7 +349,7 @@ static std::unique_ptr<xlImage> LoadBackgroundImageFile(const std::string& path,
 
         if (hasAudio) {
             // Pull stereo float samples aligned to the export's start frame.
-            long audioOffset = (long)startFrame * audioRate / fps;
+            long audioOffset = (long)startFrame * frameTime * audioRate / 1000;
             writer.setGetAudioCallback([audioMgr, audioOffset](float* left, float* right, int frameSize) mutable -> bool {
                 const long trackSize = audioMgr->GetTrackSize();
                 const int n = (int)std::min<long>(frameSize, trackSize - audioOffset);

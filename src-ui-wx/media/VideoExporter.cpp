@@ -19,7 +19,7 @@
 
 namespace
 {
-    VideoWriterParams makeParams(int width, int height, int fps, int audioSampleRate,
+    VideoWriterParams makeParams(int width, int height, unsigned int frameDuration, int audioSampleRate,
                                  const std::string& codec, int videoBitrate,
                                  VideoWriterParams::ColorRange colorRange, bool cpuFrames)
     {
@@ -28,7 +28,7 @@ namespace
         p.cpuFrames = cpuFrames;
         p.width = width;
         p.height = height;
-        p.fps = fps;
+        p.SetFrameDuration(frameDuration);
         p.audioSampleRate = audioSampleRate;
         p.videoCodec = codec;
         p.videoBitrate = videoBitrate;
@@ -50,7 +50,7 @@ VideoExporter::VideoExporter(wxWindow* parent,
 
     _writer = new VideoWriter(outPath,
                               makeParams(width * scaleFactor, height * scaleFactor,
-                                         1000u / frameDuration, audioSampleRate, codec, videoBitrate,
+                                         frameDuration, audioSampleRate, codec, videoBitrate,
                                          colorRange, cpuFrames),
                               audioSampleRate == 0);
 }

@@ -82,6 +82,19 @@ std::string LowerExt(const std::string& path)
 }
 bool CodecIsProRes(const std::string& c) { return c.find("ProRes") != std::string::npos || c.find("prores") != std::string::npos; }
 bool CodecIsRaw(const std::string& c) { return c.find("rawvideo") != std::string::npos; }
+
+// The length of a frame. The MP4 muxer wants a denominator of 10000 or more
+// (it scales a smaller one up) and MPEG-4 takes 65535 at most.
+AVRational FrameTimeBase(const VideoWriterParams& p)
+{
+    const int scale = p.fpsDen == 1 ? 1000 : std::max(1, (10000 + p.fps - 1) / p.fps);
+    return AVRational{ p.fpsDen * scale, p.fps * scale };
+}
+
+int64_t AudioSamplesFor(int64_t frames, const VideoWriterParams& p)
+{
+    return frames * p.audioSampleRate * p.fpsDen / p.fps;
+}
 }
 
 // Log messages from libav*
@@ -384,8 +397,7 @@ bool FFmpegVideoWriter::UseFullRange(const AVCodec* codec) const
 bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
 {
     _videoCodecContext = ::avcodec_alloc_context3(codec);
-    _videoCodecContext->time_base.num = 1000;
-    _videoCodecContext->time_base.den = _outParams.fps * 1000;
+    _videoCodecContext->time_base = FrameTimeBase(_outParams);
     _videoCodecContext->gop_size = 40 /*12*/; // aka keyframe interval
     _videoCodecContext->max_b_frames = 0;
     _videoCodecContext->width = _outParams.width;
@@ -691,8 +703,7 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
 
     AVStream* video_st = ::avformat_new_stream(_formatContext, nullptr);
     video_st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
-    video_st->time_base.num = 1000;
-    video_st->time_base.den = _outParams.fps * 1000;
+    video_st->time_base = FrameTimeBase(_outParams);
     video_st->id = _formatContext->nb_streams - 1;
     status = ::avcodec_parameters_from_context(video_st->codecpar, _videoCodecContext);
     if (status != 0)
@@ -843,6 +854,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
     int status = 0;
     if (gotPacket) {
         _videoPacket->stream_index = 0;
+        _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
         status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
         if (status < 0)
             throw std::runtime_error("VideoWriter - error writing initial compressed video packet");
@@ -850,7 +862,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
     // We'll need to push a bunch of audio packets through in order to "catch up" to the video
     if (!_videoOnly) {
-        int64_t numAudioSamplesToPush = endFrameIndex * _outParams.audioSampleRate / _outParams.fps;
+        int64_t numAudioSamplesToPush = AudioSamplesFor(endFrameIndex, _outParams);
         for (int64_t numAudioSamplesPushed = 0; numAudioSamplesPushed < numAudioSamplesToPush;) {
             // For AAC, first packet will be 2048 samples; always 1024 after that
             _audioFrame->nb_samples = 0;
@@ -886,6 +898,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
         if (gotPacket) {
             _videoPacket->stream_index = 0;
+            _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
             status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
             if (status < 0)
                 throw std::runtime_error("VideoWriter - error writing compressed video packet");
@@ -893,7 +906,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
         // Process and write some (typically 1 to 3) packets of audio to keep roughly in sync with video
         if (!_videoOnly) {
-            int64_t numAudioSamplesToPush = endFrameIndex * _outParams.audioSampleRate / _outParams.fps - _audioFrame->pts;
+            int64_t numAudioSamplesToPush = AudioSamplesFor(endFrameIndex, _outParams) - _audioFrame->pts;
             int64_t numAudioFramesToPush = numAudioSamplesToPush / _audioCodecContext->frame_size;
             for (int64_t i = 0; i < numAudioFramesToPush; ++i) {
                 _audioFrame->nb_samples = 0;
@@ -917,6 +930,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
             break;
         if (status == 0) {
             _videoPacket->stream_index = 0;
+            _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
             status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
             if (status < 0)
                 throw std::runtime_error("VideoWriter - error writing cached video frame data");
@@ -1039,10 +1053,13 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool&
             }
             // The renderer fills the pool CVPixelBuffer (data[3]) directly.
             vf.nativeSurface = _videoFrames[_curVideoFrame]->data[3];
-            _getVideo(vf, index);
+            const bool filled = _getVideo(vf, index);
             if (vf.endOfInput) {
                 _inputEnded = true;
                 break;
+            }
+            if (!filled) {
+                throw FrameNotFilled(index);
             }
             ++index;
         } else {
@@ -1053,12 +1070,13 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool&
                 _inputEnded = true;
                 break;
             }
+            if (!filled) {
+                throw FrameNotFilled(index);
+            }
             ++index;
-            if (filled) {
-                int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
-                if (height != _videoCodecContext->height) {
-                    throw std::runtime_error("VideoWriter - color conversion error");
-                }
+            int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
+            if (height != _videoCodecContext->height) {
+                throw std::runtime_error("VideoWriter - color conversion error");
             }
             if (_vaapiUpload) {
                 // sws_scale just filled a software NV12 frame above; upload it into
