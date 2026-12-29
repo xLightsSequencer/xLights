@@ -10541,8 +10541,10 @@ class SequencerViewModel {
                                            settings: before.settings,
                                            palette: before.palette,
                                            symbolId: before.symbolId)
+            vm.renderEffectAndTrack(rowIndex: Int(before.row), effectIndex: Int(before.idx))
             vm.reloadRows()
             vm.refreshSelectedEffectSettings()
+            vm.inspectorRevision &+= 1
         }
     }
 
@@ -10573,16 +10575,24 @@ class SequencerViewModel {
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            if performCoreUndoableEdit(actionName, {
+            let render: (SequencerViewModel) -> Void = {
+                $0.renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+            }
+            if performCoreUndoableEdit(actionName, refresh: render, {
                 document.linkEffect(inRow: Int32(sel.rowIndex),
                                     at: Int32(sel.effectIndex),
                                     toSymbolId: symbolId)
             }) {
+                render(self)
                 n += 1
             }
         }
         undoManager.endUndoGrouping()
-        if n > 0 { reloadRows(); refreshSelectedEffectSettings() }
+        if n > 0 {
+            reloadRows()
+            refreshSelectedEffectSettings()
+            inspectorRevision &+= 1
+        }
         return n
     }
 
