@@ -75,7 +75,7 @@ void DmxEmitterPropertyAdapter::AddTypeProperties(wxPropertyGridInterface* grid,
     if (_emitter.IsFireMachine()) {
         p = grid->Append(new wxBoolProperty("Allow Pixel Effects To Fire", "EmitterAllowPixelFire", _emitter.GetAllowPixelFire()));
         p->SetEditor("CheckBox");
-        p->SetHelpString("Off: only the DMX effect fires this machine. On: any lit pixel from an effect on the model (Per Head) "
+        p->SetHelpString("Off: only the DMX and SFX effects fire this machine. On: any lit pixel from an effect on the model (Per Head) "
                          "or on a group it is in fires it, so a whole-house effect can set it off.");
         if (_emitter.HasArmChannel()) {
             const wxString arm = _emitter.GetArmLabel();
