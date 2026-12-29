@@ -930,7 +930,6 @@ struct SequencerGridV2View: View {
                 }
             }
             .onAppear {
-                timeline.viewportWidthPx = max(0, geo.size.width - metrics.rowHeaderWidth)
                 fitIfNeeded(durationMS: durationMS, availableWidth: geo.size.width)
                 viewModel.refreshWaveformForZoom(pixelsPerMS: timeline.pixelsPerMS)
             }
@@ -938,7 +937,6 @@ struct SequencerGridV2View: View {
                 fitIfNeeded(durationMS: newDuration, availableWidth: geo.size.width)
             }
             .onChange(of: geo.size.width) { _, newWidth in
-                timeline.viewportWidthPx = max(0, newWidth - metrics.rowHeaderWidth)
                 // If the view is laid out after the sequence loaded with
                 // zero width, retry the fit once a real width is known.
                 if fitDurationMS != durationMS {
@@ -3018,6 +3016,10 @@ private struct AutoFollowPlayhead: View {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
+            // The row headers can be resized too, so not only with the window.
+            .onChange(of: availableContentWidth, initial: true) { _, newWidth in
+                timeline.viewportWidthPx = newWidth
+            }
             .onChange(of: viewModel.playPositionMS) { _, newMS in
                 guard viewModel.isPlaying else { return }
                 if viewModel.isScrubbing { return }
