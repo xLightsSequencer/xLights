@@ -183,9 +183,37 @@ TEST_CASE("ModelEditors: which submodel keeps its aliases and layout id", "[mode
     }
 
     SECTION("another model they are exported to") {
-        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arms" }, false) == Names{ "Arms" });
-        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arm", "Arms" }, false) == Names{ "Arms" });
-        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm" } }, { "Arm" }, false) == Names{ "Arm" });
-        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "" } }, one, false) == Names{ "" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm", "Arm" } }, { "Arms" }, false) == Names{ "Arms" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm", "Arm" } }, { "Arm", "Arms" }, false) == Names{ "Arms" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arm", "Arm" } }, { "Arm" }, false) == Names{ "Arm" });
+        // Aliases has saved the new name to the model the window was opened for
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Arms", "Arms", "Arm" } }, { "Arm" }, false) == Names{ "Arm" });
+        CHECK(ModelEditors::MatchSubModels(Entries{ { "Ring", "", "Ring" } }, one, false) == Names{ "" });
+    }
+}
+
+// Rows that no entry has the name of are deleted with their effects after this.
+TEST_CASE("ModelEditors: which submodel's sequence row a renamed one takes over", "[model_editors]") {
+    using Entry = ModelEditors::SubModelEntry;
+    const auto from = [](const Entry& entry, const std::vector<std::string>& names, bool sameModel) {
+        return ModelEditors::RenamedFrom(entry, ModelEditors::MatchSubModels({ entry }, names, sameModel).front(), sameModel);
+    };
+
+    SECTION("the model the window was opened for") {
+        CHECK(from({ "Hand", "Arm", "Arm" }, { "Arm" }, true) == "Arm");
+        CHECK(from({ "Arm", "Arm", "Arm" }, { "Arm" }, true) == "");
+        CHECK(from({ "Hand", "Hand", "Arm" }, { "Hand" }, true) == ""); // Aliases has saved the new name
+        CHECK(from({ "Hand", "", "Arm" }, { "Arm" }, true) == "");      // added since
+    }
+
+    SECTION("another model they are exported to") {
+        CHECK(from({ "Hand", "Arm", "Arm" }, { "Arm" }, false) == "Arm");
+        // Aliases has saved the new name to the model the window was opened for
+        CHECK(from({ "Hand", "Hand", "Arm" }, { "Arm" }, false) == "Arm");
+        // it has both, and the row of Hand may be empty
+        CHECK(from({ "Hand", "Arm", "Arm" }, { "Arm", "Hand" }, false) == "Arm");
+        // only a row or a group member can be left
+        CHECK(from({ "Hand", "Arm", "Arm" }, {}, false) == "Arm");
+        CHECK(from({ "Arm", "Arm", "Arm" }, { "Arm" }, false) == "");
     }
 }

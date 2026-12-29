@@ -74,8 +74,8 @@ public:
 class SubModelsPanel : public wxPanel {
     struct SubModelInfo {
         SubModelInfo() {}
-        SubModelInfo(const wxString& n) : name(n), oldName(n) {}
-        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName), inModel(n.inModel),
+        SubModelInfo(const wxString& n) : name(n), oldName(n), firstName(n) {}
+        SubModelInfo(const SubModelInfo& n) : name(n.name), oldName(n.oldName), firstName(n.firstName), inModel(n.inModel),
             vertical(n.vertical), isRanges(n.isRanges), subBuffer(n.subBuffer),
             bufferStyle(n.bufferStyle), strands(n.strands) {}
 
@@ -90,6 +90,7 @@ class SubModelsPanel : public wxPanel {
 
         wxString name;
         wxString oldName;
+        wxString firstName;    // when the window opened or it was added
         bool inModel{ false }; // the model has it, as oldName
         bool vertical{ false };
         bool isRanges{ true };

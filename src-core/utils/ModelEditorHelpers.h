@@ -71,24 +71,33 @@ namespace ModelEditors {
     // A submodel in the window that edits them.
     struct SubModelEntry {
         std::string name;
-        std::string oldName; // its name in the model when the window opened, empty for one added since
+        std::string oldName;   // its name in the model the window was opened for, empty when that doesn't have it
+        std::string firstName; // when the window opened or it was added. A save before OK (Aliases) changes only oldName
     };
 
     // For each entry the submodel in `names` whose aliases and layout id it takes over, or "" for none, when the
     // entries replace those submodels. `sameModel`: they are of the model the window was opened for, where the old name
-    // says which one it is. In another model it is the one with the same name, and only then the one with the old name.
+    // says which one it is. In another model it is the one with the same name, and only then the one with the first name.
     inline std::vector<std::string> MatchSubModels(const std::vector<SubModelEntry>& entries, const std::vector<std::string>& names, bool sameModel) {
         std::vector<std::string> matches(entries.size());
         std::unordered_set<std::string> left(names.begin(), names.end());
         for (const bool byName : { !sameModel, sameModel }) {
             for (size_t i = 0; i < entries.size(); ++i) {
-                const std::string& name = byName ? entries[i].name : entries[i].oldName;
+                const std::string& name = byName ? entries[i].name : sameModel ? entries[i].oldName : entries[i].firstName;
                 if (matches[i].empty() && !name.empty() && left.erase(name) > 0) {
                     matches[i] = name;
                 }
             }
         }
         return matches;
+    }
+
+    // The submodel whose sequence row and places in groups the entry takes over under its own name, or "" when it has them
+    // already. In another model that is always the one with the first name: also when `match` is one with the new name,
+    // whose row may be empty, or when there is only a row or a group member left.
+    inline std::string RenamedFrom(const SubModelEntry& entry, const std::string& match, bool sameModel) {
+        const std::string& from = sameModel ? match : entry.firstName;
+        return from == entry.name ? std::string() : from;
     }
 
     // The new number of each node when the unused numbers between the used ones are closed up.

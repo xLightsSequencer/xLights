@@ -730,7 +730,7 @@ bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
     }
     std::vector<ModelEditors::SubModelEntry> entries;
     for (const auto* info : _subModels) {
-        entries.push_back({ info->name.ToStdString(), info->inModel ? info->oldName.ToStdString() : std::string() });
+        entries.push_back({ info->name.ToStdString(), info->inModel ? info->oldName.ToStdString() : std::string(), info->firstName.ToStdString() });
     }
     const std::vector<std::string> matches = ModelEditors::MatchSubModels(entries, names, m == model);
 
@@ -767,10 +767,12 @@ bool SubModelsPanel::SaveSubModelInfoIntoThisModel(Model *m)
             for (const auto& alias : current[match].first) {
                 sm->AddAlias(wxString(alias).Lower());
             }
-            // If the submodel name has changed ... we need to rename the model
-            if (match != (*a)->name.ToStdString()) {
-                xlights->RenameModel(m->GetName() + "/" + match, m->GetName() + "/" + (*a)->name.ToStdString());
-            }
+        }
+
+        // If the submodel name has changed ... we need to rename the model
+        const std::string from = ModelEditors::RenamedFrom(entries[a - _subModels.begin()], match, m == model);
+        if (!from.empty()) {
+            xlights->RenameModel(m->GetName() + "/" + from, m->GetName() + "/" + (*a)->name.ToStdString());
         }
     }
 
@@ -847,6 +849,7 @@ void SubModelsPanel::OnButton_Sub_CopyClick(wxCommandEvent& event)
 
     sm->name = name;
     sm->oldName = name;
+    sm->firstName = name;
     sm->inModel = false;
     _subModels.push_back(sm);
 
@@ -3202,7 +3205,7 @@ void SubModelsPanel::ImportSubModels(const std::vector<XmlSerialize::SubModelImp
                 RemoveSubModelFromList(name);
             } else {
                 // Rename and add if not override
-                sm->oldName = sm->name = GenerateSubModelName(name);
+                sm->firstName = sm->oldName = sm->name = GenerateSubModelName(name);
             }
         }
         
