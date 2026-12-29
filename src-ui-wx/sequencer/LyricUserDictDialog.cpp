@@ -230,13 +230,10 @@ void LyricUserDictDialog::OnButtonLyricOKClick(wxCommandEvent& event)
             return;
         }
     }
-    //Remove Old Phoneme
-    for (const auto& str : m_removeList) {
-        m_dictionary->RemovePhoneme(str.ToStdString());
+    // Stays open when it could not be saved, so the words aren't lost.
+    if (WriteUserDictionary()) {
+        EndDialog(wxID_OK);
     }
-    //save and insert
-    WriteUserDictionary();
-    EndDialog(wxID_OK);
 }
 
 void LyricUserDictDialog::LoadUserDictionary()
@@ -275,7 +272,7 @@ void LyricUserDictDialog::LoadUserDictionary()
     }
 }
 
-void LyricUserDictDialog::WriteUserDictionary() const
+bool LyricUserDictDialog::WriteUserDictionary()
 {
     
     const wxString filename = "user_dictionary";
@@ -284,8 +281,8 @@ void LyricUserDictDialog::WriteUserDictionary() const
 
     // Its words are not in the list, so they would be lost.
     if (m_unreadable && FileExists(phonemeFile.GetFullPath())) {
-        DisplayError(wxString::Format(_("%s could not be read, so it was not changed."), phonemeFile.GetFullPath()));
-        return;
+        DisplayError(wxString::Format(_("%s could not be read, so it was not changed."), phonemeFile.GetFullPath()), this);
+        return false;
     }
 
     std::vector<UserDictionaryWord> words;
@@ -302,14 +299,18 @@ void LyricUserDictDialog::WriteUserDictionary() const
     wxFile f(phonemeFile.GetFullPath(), wxFile::write);
     if (!f.IsOpened() || f.Write(text.data(), text.size()) != text.size() || !f.Close()) {
         spdlog::error("Could Not Save user_dictionary file");
-        DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()));
-        return;
+        DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()), this);
+        return false;
+    }
+    for (const auto& str : m_removeList) {
+        m_dictionary->RemovePhoneme(str.ToStdString());
     }
     for (const auto& word : words) {
         std::vector<std::string> entry = { word.word };
         entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
         m_dictionary->InsertPhoneme(entry);
     }
+    return true;
 }
 
 void LyricUserDictDialog::InsertRow(const wxString & text, std::vector<std::vector<std::string>> phonemeList) const

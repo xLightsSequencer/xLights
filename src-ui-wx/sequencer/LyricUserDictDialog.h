@@ -48,7 +48,7 @@ class LyricUserDictDialog: public wxDialog
         wxStaticText* m_message;
 
         void LoadUserDictionary();
-        void WriteUserDictionary() const;
+        bool WriteUserDictionary();
         void InsertRow(const wxString& text, std::vector<std::vector<std::string>> phonemeList) const;
         bool DoesGridContain(const wxString& text) const;
         bool IsValidPhoneme(const wxString& text) const;
