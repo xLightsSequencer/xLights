@@ -103,7 +103,7 @@ ControllerConnectionDialog::ControllerConnectionDialog(wxWindow* parent, control
         break;
     case controller_connection_bulkedit::CEBE_CONTROLLERCOLOURORDER:
         ColorOrder = new wxChoice(page, wxID_ANY);
-        for (const char* order : { "RGB", "RBG", "GBR", "GRB", "BGR", "BRG", "RGBW", "RBGW", "GBRW", "GRBW", "BGRW", "BRGW", "WRGB", "WRBG", "WGBR", "WGRB", "WBGR", "WBRG" }) {
+        for (const char* order : { "RGB", "RBG", "GBR", "GRB", "BGR", "BRG", "RGBW", "RBGW", "GBRW", "GRBW", "BGRW", "BRGW", "WRGB", "WRBG", "WGBR", "WGRB", "WBGR", "WBRG", "RGBWW", "RBGWW", "GBRWW", "GRBWW", "BGRWW", "BRGWW", "WWRGB", "WWRBG", "WWGBR", "WWGRB", "WWBGR", "WWBRG"  }) {
             ColorOrder->AppendString(order);
         }
         ColorOrder->SetSelection(0);

@@ -77,9 +77,11 @@ static const std::vector<std::string> PIXEL_STYLES = { "Square", "Smooth", "Soli
 static const char* CONTROLLER_COLORORDER_VALUES[] = {
     "RGB", "RBG", "GBR", "GRB", "BRG", "BGR",
     "RGBW", "RBGW", "GBRW", "GRBW", "BRGW", "BGRW",
-    "WRGB", "WRBG", "WGBR", "WGRB", "WBRG", "WBGR"
+    "RGBWW", "RBGWW", "GBRWW", "GRBWW", "BRGWW", "BGRWW",
+    "WRGB", "WRBG", "WGBR", "WGRB", "WBRG", "WBGR",
+    "WWRGB", "WWRBG", "WWGBR", "WWGRB", "WWBRG", "WWBGR"
 };
-std::vector<std::string> Model::CONTROLLER_COLORORDER(CONTROLLER_COLORORDER_VALUES, CONTROLLER_COLORORDER_VALUES + 18);
+std::vector<std::string> Model::CONTROLLER_COLORORDER(std::begin(CONTROLLER_COLORORDER_VALUES), std::end(CONTROLLER_COLORORDER_VALUES));
 
 static const std::string DEFAULT("Default");
 static const std::string PER_PREVIEW("Per Preview");
@@ -1635,6 +1637,8 @@ void Model::Setup()
         rgbOrder = "RGB";
     } else if (ncc == 4 && StringType[0] == 'W') {
         rgbOrder = StringType.substr(1, 4);
+    } else if (ncc == 5 && StringType[0] == 'W') {
+        rgbOrder = StringType.substr(2, 5);
     } else {
         rgbOrder = StringType.substr(0, 3);
     }
@@ -2916,14 +2920,29 @@ std::string Model::GetNextName()
 
 bool Model::FiveChannelNodes() const
 {
-    return Contains(StringType, "RGBWW");
+    // true if string contains WWRGB or any variant thereof
+    // do the WW search first to try to abort quickly for strings unlikely to be 5 channel
+    return (Contains(StringType, "WW") &&
+            (Contains(StringType, "RGBWW") ||
+             Contains(StringType, "WWRGB") ||
+             Contains(StringType, "WWRBG") ||
+             Contains(StringType, "RBGWW") ||
+             Contains(StringType, "WWGRB") ||
+             Contains(StringType, "GRBWW") ||
+             Contains(StringType, "WWGBR") ||
+             Contains(StringType, "GBRWW") ||
+             Contains(StringType, "WWBRG") ||
+             Contains(StringType, "BRGWW") ||
+             Contains(StringType, "WWBGR") ||
+             Contains(StringType, "BGRWW")));
 }
 
 bool Model::FourChannelNodes() const
 {
     // true if string contains WRGB or any variant thereof
-    // I do the W search first to try to abort quickly for strings unlikely to be 4 channel
-    return (Contains(StringType, "W") &&
+    // Check the WW first to ensure this is not a five channel pixel
+    // then do the W search first to try to abort quickly for strings unlikely to be 4 channel
+    return (!Contains(StringType, "WW") && Contains(StringType, "W") &&
             (Contains(StringType, "RGBW") ||
              Contains(StringType, "WRGB") ||
              Contains(StringType, "WRBG") ||
@@ -2999,6 +3018,16 @@ void Model::SetNodeCount(size_t NumStrings, size_t NodesPerString, const std::st
                 Nodes.push_back(NodeBaseClassPtr(new NodeClassRGBW(n, NodesPerString, "RGB", false, rgbwHandlingType, GetNextName())));
                 Nodes.back()->model = this;
             }
+        } else if (StringType == "5 Channel RGBWW") {
+            for (n = 0; n < NumStrings; ++n) {
+                Nodes.push_back(NodeBaseClassPtr(new NodeClassRGBWW(n, NodesPerString, "RGB", rgbwHandlingType, GetNextName())));
+                Nodes.back()->model = this;
+            }
+        } else if (StringType == "5 Channel WWRGB") {
+            for (n = 0; n < NumStrings; ++n) {
+                Nodes.push_back(NodeBaseClassPtr(new NodeClassRGBWW(n, NodesPerString, "RGB", rgbwHandlingType, GetNextName())));
+                Nodes.back()->model = this;
+            }
         } else {
             // 3 Channel RGB
             for (n = 0; n < NumStrings; ++n) {
@@ -3033,6 +3062,12 @@ void Model::SetNodeCount(size_t NumStrings, size_t NodesPerString, const std::st
             Nodes.push_back(NodeBaseClassPtr(new NodeClassCustom(n / NodesPerString, 1, customColor, GetNextName())));
             Nodes.back()->model = this;
         }
+    } else if (5 == GetNodeChannelCount(StringType)) {
+        size_t numnodes = NumStrings * NodesPerString;
+        for (n = 0; n < numnodes; ++n) {
+            Nodes.push_back(NodeBaseClassPtr(new NodeClassRGBWW(n / NodesPerString, 1, rgbOrder, rgbwHandlingType, GetNextName())));
+            Nodes.back()->model = this;
+        }
     } else if (StringType == "RGBWW Nodes") {
         size_t numnodes = NumStrings * NodesPerString;
         for (n = 0; n < numnodes; ++n) {
@@ -3062,6 +3097,9 @@ size_t Model::GetNodeChannelCount(const std::string& nodeType) const
     } else if (nodeType == "4 Channel WRGB") {
         return 4;
     } else if (nodeType == "RGBWW Nodes") {
+        return 5;
+    } else if (nodeType[1] == 'W' || nodeType[4] == 'W') {
+        // various WWRGB and RGBWW types
         return 5;
     } else if (nodeType[0] == 'W' || nodeType[3] == 'W') {
         // various WRGB and RGBW types

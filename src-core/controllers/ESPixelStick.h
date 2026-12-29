@@ -97,6 +97,8 @@ private:
     bool SetOutputsV3(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui);
     bool SetOutputsV4(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui);
 
+    void UpdatePixelPortConfig(UDControllerPort* port, EspsV4Protocol& Protocol, Controller* controller, UDControllerPortModel* model, EspsPort& CurrentEspsPort, UICallbacks* ui);
+
     bool ParseV4Config(nlohmann::json& outputConfig);
     std::string GetWSResponse();
 

@@ -50,8 +50,21 @@ static std::map<std::string, std::string> EspsV4ColorOrders = {
     { "grbw",       "grbw" },
     { "brgw",       "brgw" },
     { "bgrw",       "bgrw" },
-    { "undefined",  "rgb"  },
-    { "undefinedw", "rgbw" }
+    { "rgbww",      "rgbcc" },
+    { "rbgww",      "rbgcc" },
+    { "grbww",      "grbcc" },
+    { "gbrww",      "gbrcc" },
+    { "brgww",      "brgcc" },
+    { "bgrww",      "bgrcc" },
+    { "wwrgb",      "ccrgb" },
+    { "wwrbg",      "ccrbg" },
+    { "wwgbr",      "ccgbr" },
+    { "wwgrb",      "ccgrb" },
+    { "wwbrg",      "ccbrg" },
+    { "wwbgr",      "ccbgr" },
+    { "undefined",  "rgb"   },
+    { "undefinedw", "rgbw"  },
+    { "undefinedww","rgbcc" }
 };
 
 #pragma endregion
@@ -311,8 +324,6 @@ bool EspsPort::WriteConfigToJson(nlohmann::json& JsonConfig) {
 
 int EspsV4Protocol::WriteConfigToJson(nlohmann::json& JsonConfig)
 {
-    
-
     for (auto const& [ElementName, ElementValue] : Settings)
     {
         if (ElementName == "type")
@@ -549,7 +560,7 @@ bool EspsV4Protocol::PutSetting(std::string const& Name, int value, int DefaultV
     {
         if (!Settings.contains(Name))
         {
-            DisplayError(std::string("EspsV4Protocol::PutSetting: Could not update '") + Name + "' No such setting in target data set.");
+            spdlog::debug("EspsV4Protocol:PutSetting: Name: '" + Name + "' Is not found in the config");
             break;
         }
 
@@ -809,161 +820,154 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
         bool const fullControl = controller->IsFullxLightsControl();
 
         // Pixel and serial ports can map onto the same ESPS output channel
-        // (e.g. pixel port 1 and serial port 1 are both channel "0"). Track
-        // the channels bound by the pixel pass so the serial pass does not
-        // disable them again when no serial model is assigned.
-        std::set<std::string> boundPorts;
+        // (e.g. pixel port 1 and serial port 1 are both channel "0").
+        // For V4, every port is both a pixel and a serial port.
 
-        int const maxPixelPorts = fullControl ? rules->GetMaxPixelPort() : cud.GetMaxPixelPort();
+        int const NumOutputPorts = fullControl ? rules->GetMaxPixelPort() : cud.GetMaxPixelPort();
 
-        for (int currentPortId = 0; currentPortId < maxPixelPorts; currentPortId++)
+        for (int currentPortId = 0; currentPortId < NumOutputPorts; currentPortId++)
         {
             auto const s_currentPortId = std::to_string(currentPortId);
-
-            if (!cud.HasPixelPort(currentPortId + 1))
-            {
-                // no model assigned to this port — disable it when in full control
-                if (fullControl && EspsConfig.contains(s_currentPortId))
-                {
-                    EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
-                    CurrentEspsPort.Disable();
-                    changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
-                }
-                continue;
-            }
 
             if (!EspsConfig.contains(s_currentPortId))
             {
                 // not a valid ESPS port
-                continue;
-            }
-
-            EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
-            UDControllerPort* port = cud.GetControllerPixelPort(currentPortId + 1);
-
-            auto const targetProtocolName = Lower(port->GetProtocol());
-            auto const type = port->GetType();
-
-            if (!CurrentEspsPort.ProtocolsByName.contains(targetProtocolName))
-            {
-                // not a supported protocol. Use disabled
-                CurrentEspsPort.Disable();
-                ui->ShowMessage("ESPixelStick Outputs Upload: Protocol '" + targetProtocolName + "' not supported by ESPS V4", "Error");
-                continue;
-            }
-
-            EspsV4Protocol & Protocol = CurrentEspsPort.ProtocolsByName[targetProtocolName];
-            if (!Protocol.IsPixel())
-            {
-                // not a pixel protocol
-                CurrentEspsPort.Disable();
-                continue;
-            }
-            Protocol.SetIsFullxLightsControl(fullControl);
-
-            // bind protocol to the port
-            CurrentEspsPort.CurrentProtocolId = Protocol.Id();
-            CurrentEspsPort.CurrentProtocolName = Protocol.Name();
-            boundPorts.insert(s_currentPortId);
-
-            int const numberOfChannels = port->Channels();
-
-            UDControllerPortModel* model = port->GetModels().front();
-            if (model)
-            {
-                int const channelsPerPixel = model->GetChannelsPerPixel();
-                Protocol.PutSetting("pixel_count", INTROUNDUPDIV(numberOfChannels, channelsPerPixel), 0);
-
-                auto colorOrder = Lower(model->GetColourOrder(channelsPerPixel > 3 ? "undefinedw" : "undefined"));
-                if (!EspsV4ColorOrders.contains(colorOrder))
-                {
-                    // unsupported color order
-                    CurrentEspsPort.Disable();
-                    std::string const msg = "ESPixelStick Outputs Upload: Color Order '" + colorOrder + "' not supported by ESPS V4";
-                    ui->ShowMessage(msg, "Error");
-                    return false;
-                }
-
-                Protocol.PutSetting("color_order", EspsV4ColorOrders[colorOrder], "rgb");
-                Protocol.PutSetting("brightness", model->GetBrightness(-1), controller->GetDefaultBrightnessUnderFullControl());
-                Protocol.PutSetting("gamma", model->GetGamma(-1.0F), controller->GetDefaultGammaUnderFullControl());
-                Protocol.PutSetting("group_size", model->GetGroupCount(-1), 1);
-                Protocol.PutSetting("prependnullcount", model->GetStartNullPixels(-1), 0);
-                Protocol.PutSetting("appendnullcount", model->GetEndNullPixels(-1), 0);
-                Protocol.PutSetting("zig_size", model->GetZigZag(-1), 1);
-
-            } // end have a model
-
-            changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
-        } // end for each xLights pixel port on this controller
-
-        int const maxSerialPorts = fullControl ? rules->GetMaxSerialPort() : cud.GetMaxSerialPort();
-
-        for (int currentPortId = 0; currentPortId < maxSerialPorts; currentPortId++)
-        {
-            auto const s_currentPortId = std::to_string(currentPortId);
-
-            if (!cud.HasSerialPort(currentPortId + 1))
-            {
-                // no model assigned to this port — disable it when in full control,
-                // unless the pixel pass already bound this channel to a pixel protocol
-                if (fullControl && EspsConfig.contains(s_currentPortId) && !boundPorts.contains(s_currentPortId))
-                {
-                    EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
-                    CurrentEspsPort.Disable();
-                    changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
-                }
-                continue;
-            }
-
-            if (!EspsConfig.contains(s_currentPortId))
-            {
-                // not a valid ESPS port
+                spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' is not supported by this device");
                 continue;
             }
 
             EspsPort& CurrentEspsPort = EspsConfig[s_currentPortId];
 
-            UDControllerPort* port = cud.GetControllerSerialPort(currentPortId + 1);
-            UDControllerPortModel* model = port->GetModels().front();
-
-            if (!model) {
-                // no model then ignore the port
-                CurrentEspsPort.Disable();
-                continue;
-            }
-            auto targetProtocolName = Lower(port->GetProtocol());
-            if (targetProtocolName == "genericserial")
+            bool PixelIsValid = false;
+            do // once
             {
-                targetProtocolName = "serial";
-            }
+                // Set up everything we know about a pixel port
+                if (!cud.HasPixelPort(currentPortId + 1))
+                {
+                    spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Pixel Port Defined");
+                    break;
+                }
 
-            if (!CurrentEspsPort.ProtocolsByName.contains(targetProtocolName))
+                UDControllerPort* PixelPort = cud.GetControllerPixelPort(currentPortId + 1);
+                if (nullptr == PixelPort)
+                {
+                    spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Pixel Port Found");
+                    break;
+                }
+
+                std::string targetPixelProtocolName = Lower(PixelPort->GetProtocol());
+                if (targetPixelProtocolName.empty())
+                {
+                    spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' Protocol Name empty");
+                    break;
+                }
+
+                if (!CurrentEspsPort.ProtocolsByName.contains(targetPixelProtocolName))
+                {
+                    ui->ShowMessage("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' Protocol '" + targetPixelProtocolName + "' is not supported by ESPS V4", "Error");
+                    break;
+                }
+
+                EspsV4Protocol& PixelProtocol = CurrentEspsPort.ProtocolsByName[targetPixelProtocolName];
+                PixelProtocol.SetIsFullxLightsControl(fullControl);
+
+                UDControllerPortModel* PixelModel = PixelPort->GetModels().front();
+                if (nullptr == PixelModel)
+                {
+                    spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Pixel Model Found");
+                    break;
+                }
+
+                // bind protocol to the port
+                CurrentEspsPort.CurrentProtocolId = PixelProtocol.Id();
+                CurrentEspsPort.CurrentProtocolName = PixelProtocol.Name();
+
+                UpdatePixelPortConfig(PixelPort, PixelProtocol, controller, PixelModel, CurrentEspsPort, ui);
+
+                changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
+
+                PixelIsValid = true;
+
+            } while (false);
+
+            bool SerialPortIsValid = false;
+            if (!PixelIsValid)
             {
-                // not a supported protocol. Use disabled
-                CurrentEspsPort.Disable();
-                ui->ShowMessage("ESPixelStick Outputs Upload: Protocol '" + targetProtocolName + "' not supported by ESPS V4", "Error");
-                continue;
+                do // once
+                {
+                    // Set up everything to know about a serial port
+                    if (!cud.HasSerialPort(currentPortId + 1))
+                    {
+                        spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Serial Port Defined");
+                        break;
+                    }
+
+                    UDControllerPort* SerialPort = cud.GetControllerSerialPort(currentPortId + 1);
+                    if (nullptr == SerialPort)
+                    {
+                        spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Serial Port Found");
+                        break;
+                    }
+
+                    std::string targetSerialProtocolName = Lower(SerialPort->GetProtocol());
+                    if (targetSerialProtocolName.empty())
+                    {
+                        spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Serial Protocol Name Found");
+                        break;
+                    }
+
+                    // normalize the name
+                    if (targetSerialProtocolName == "genericserial") {
+                        targetSerialProtocolName = "serial";
+                    }
+
+                    if (!CurrentEspsPort.ProtocolsByName.contains(targetSerialProtocolName))
+                    {
+                        ui->ShowMessage("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' Protocol '" + targetSerialProtocolName + "' is not supported by ESPS V4", "Error");
+                        break;
+                    }
+
+                    EspsV4Protocol& SerialProtocol = CurrentEspsPort.ProtocolsByName[targetSerialProtocolName];
+                    SerialProtocol.SetIsFullxLightsControl(fullControl);
+
+                    UDControllerPortModel* SerialModel = SerialPort->GetModels().front();
+                    if (nullptr == SerialModel)
+                    {
+                        spdlog::debug("ESPixelStick Outputs Upload: Port '" + s_currentPortId + "' No Model on Serial Port");
+                        break;
+                    }
+
+                    int const numberOfChannels = SerialPort->Channels();
+
+                    // bind protocol to the port
+                    CurrentEspsPort.CurrentProtocolId = SerialProtocol.Id();
+                    CurrentEspsPort.CurrentProtocolName = SerialProtocol.Name();
+
+                    if ("grinch" == targetSerialProtocolName)
+                    {
+                        int NumberOfGrinchControllers = std::min(4, ((numberOfChannels % 64) + 1));
+                        SerialProtocol.PutSetting("count", NumberOfGrinchControllers, 1);
+                    }
+                    else
+                    {
+                        SerialProtocol.PutSetting("num_chan", numberOfChannels, 0);
+                        SerialProtocol.PutSetting("baudrate", SerialModel->GetModel()->GetControllerProtocolSpeed(), 57600);
+                    }
+
+                    changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
+
+                    SerialPortIsValid = true;
+
+                } while (false);
             }
 
-            EspsV4Protocol & Protocol = CurrentEspsPort.ProtocolsByName[targetProtocolName];
-            if (Protocol.IsPixel())
+            if (!PixelIsValid && !SerialPortIsValid && fullControl)
             {
-                // not a serial protocol
                 CurrentEspsPort.Disable();
-                continue;
+                changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
             }
 
-            // bind protocol to the port
-            CurrentEspsPort.CurrentProtocolId = Protocol.Id();
-            CurrentEspsPort.CurrentProtocolName = Protocol.Name();
-
-            Protocol.PutSetting("num_chan", port->Channels(), 0);
-            Protocol.PutSetting("baudrate", model->GetModel()->GetControllerProtocolSpeed(), 57600);
-
-            changed |= (CurrentEspsPort.WriteConfigToJson(outputConfig) != 0);
-
-        } // end for each serial port on this controller
+        } // for (int currentPortId = 0; currentPortId < maxPixelPorts; currentPortId++)
 
         if (changed)
         {
@@ -983,10 +987,49 @@ bool ESPixelStick::SetOutputsV4(ModelManager* allmodels, OutputManager* outputMa
             spdlog::debug("ESPixelStick Outputs Upload: No Changes to upload");
             success = true;
         }
+
     } while (false);
 
     return success;
-}
+} // SetOutputsV4
+
+void ESPixelStick::UpdatePixelPortConfig(UDControllerPort * port, EspsV4Protocol & Protocol, Controller * controller, UDControllerPortModel * model, EspsPort & CurrentEspsPort, UICallbacks* ui)
+{
+    do // once
+    {
+        int const numberOfChannels = port->Channels();
+        int const channelsPerPixel = model->GetChannelsPerPixel();
+
+        Protocol.PutSetting("pixel_count", INTROUNDUPDIV(numberOfChannels, channelsPerPixel), 0);
+        std::string UnKownColorOrder = "undefined";
+        if (4 == channelsPerPixel) {
+            UnKownColorOrder = "undefinedw";
+        }
+
+        if (5 == channelsPerPixel)
+        {
+            UnKownColorOrder = "undefinedww";
+        }
+
+        auto colorOrder = Lower(model->GetColourOrder(UnKownColorOrder));
+        if (!EspsV4ColorOrders.contains(colorOrder))
+        {
+            // unsupported color order
+            std::string const msg = "ESPixelStick Outputs Upload: Color Order '" + colorOrder + "' not supported by ESPS V4. Using the default for this pixel Type";
+            ui->ShowMessage(msg, "Error");
+            colorOrder = UnKownColorOrder;
+        }
+
+        Protocol.PutSetting("color_order", EspsV4ColorOrders[colorOrder], "rgb");
+        Protocol.PutSetting("brightness", model->GetBrightness(-1), controller->GetDefaultBrightnessUnderFullControl());
+        Protocol.PutSetting("gamma", model->GetGamma(-1.0F), controller->GetDefaultGammaUnderFullControl());
+        Protocol.PutSetting("group_size", model->GetGroupCount(-1), 1);
+        Protocol.PutSetting("prependnullcount", model->GetStartNullPixels(-1), 0);
+        Protocol.PutSetting("appendnullcount", model->GetEndNullPixels(-1), 0);
+        Protocol.PutSetting("zig_size", model->GetZigZag(-1), 1);
+
+    } while (false);
+} // UpdatePixelPortConfig
 
 bool ESPixelStick::SetOutputsV3(ModelManager* allmodels, OutputManager* outputManager, Controller* controller, UICallbacks* ui) {
     
