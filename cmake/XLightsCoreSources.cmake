@@ -99,6 +99,7 @@ file(GLOB_RECURSE SRC_CORE
     ${XL_SRC_ROOT}/src-core/media/VideoDecodeSizeRegistry.cpp
     ${XL_SRC_ROOT}/src-core/media/VideoReader.cpp
     ${XL_SRC_ROOT}/src-core/media/VideoTranscoder.cpp
+    ${XL_SRC_ROOT}/src-core/media/VideoShowcase.cpp
     ${XL_SRC_ROOT}/src-core/media/VideoWriter.cpp
     ${XL_SRC_ROOT}/src-core/media/kiss_fft/kiss_fft.c
     ${XL_SRC_ROOT}/src-core/media/kiss_fft/tools/kiss_fftr.c

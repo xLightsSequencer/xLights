@@ -57,6 +57,8 @@ class xlGLCanvas
     
         int getWidth() const { return mWindowWidth; }
         int getHeight() const { return mWindowHeight; }
+        // In device pixels, on every platform and canvas.
+        wxSize GetPixelSize() const { return wxSize(wxRound(mWindowWidth * GetContentScaleFactor()), wxRound(mWindowHeight * GetContentScaleFactor())); }
 
         double translateToBacking(double x) const;
         double mapLogicalToAbsolute(double x) const;

@@ -459,12 +459,12 @@ std::string LOREditEffect::RescaleWithRangeI(const std::string& r, const std::st
             "|P1=" + fmt::format("{:.2f}", Rescale(loreAtof(rr[1]), sourceMin, sourceMax, targetMin, targetMax)) +
             "|P2=" + fmt::format("{:.2f}", Rescale(loreAtof(rr[2]), sourceMin, sourceMax, targetMin, targetMax)) +
             "|RV=TRUE|";
-        return fmt::format("{}", (int)Rescale(loreAtof(rr[1]), sourceMin, sourceMax, targetMin, targetMax));
+        return fmt::format("{}", std::lround(Rescale(loreAtof(rr[1]), sourceMin, sourceMax, targetMin, targetMax)));
     }
     else
     {
         vc = "";
-        return fmt::format("{}", (int)Rescale(loreAtof(r), sourceMin, sourceMax, targetMin, targetMax));
+        return fmt::format("{}", std::lround(Rescale(loreAtof(r), sourceMin, sourceMax, targetMin, targetMax)));
     }
 }
 

@@ -80,7 +80,7 @@ void AVFoundationVideoWriter::initialize()
 {
     const bool hasAudio = !_videoOnly && _outParams.audioSampleRate > 0;
     _bridge = Bridge::CreateWriter(_path, _outParams.videoCodec,
-                                   _outParams.width, _outParams.height, _outParams.fps,
+                                   _outParams.width, _outParams.height, _outParams.fps, _outParams.fpsDen,
                                    _outParams.videoBitrate, _outParams.videoQuality,
                                    hasAudio, _outParams.audioSampleRate,
                                    _outParams.cpuFrames, _outParams.inputChannels,
@@ -113,7 +113,7 @@ bool AVFoundationVideoWriter::exportFrames(int videoFrameCount)
                                    getAudio(left, right, numSamples);
                                }
                            },
-                           static_cast<long long>(videoFrameCount) * sampleRate / fps);
+                           static_cast<long long>(videoFrameCount) * sampleRate * _outParams.fpsDen / fps);
     }
 
     int progressReported = 0;
@@ -134,9 +134,12 @@ bool AVFoundationVideoWriter::exportFrames(int videoFrameCount)
             _cpuBuf.resize(static_cast<size_t>(_outParams.width) * _outParams.height * channels);
             vf.rgbBuffer = _cpuBuf.data();
             vf.rgbBufferSize = static_cast<int>(_cpuBuf.size());
-            _getVideo(vf, static_cast<unsigned>(idx));
+            const bool filled = _getVideo(vf, static_cast<unsigned>(idx));
             if (vf.endOfInput) {
                 break;
+            }
+            if (!filled) {
+                throw FrameNotFilled(idx);
             }
 
             void* pb = Bridge::RequestPixelBuffer(_bridge);
@@ -155,9 +158,13 @@ bool AVFoundationVideoWriter::exportFrames(int videoFrameCount)
                 throw std::runtime_error("VideoWriter - failed to obtain a pixel buffer");
             }
             vf.nativeSurface = pb;
-            _getVideo(vf, static_cast<unsigned>(idx));
+            const bool filled = _getVideo(vf, static_cast<unsigned>(idx));
             if (!Bridge::AppendVideoFrame(_bridge, pb, idx)) {
                 throw std::runtime_error("VideoWriter - failed to append video frame");
+            }
+            // Appending took back the buffer, so only now.
+            if (!filled) {
+                throw FrameNotFilled(idx);
             }
         }
 
