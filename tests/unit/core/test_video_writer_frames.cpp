@@ -534,6 +534,32 @@ std::string WriteBars(TempDir& dir, const std::string& codec, VideoWriterParams:
 
 } // namespace
 
+TEST_CASE("Video writer: MPEG-4 is written and tagged in the range asked for", "[media][video]") {
+    // FFmpeg writes MPEG-4 on every platform.
+    using Range = VideoWriterParams::ColorRange;
+    const Range range = GENERATE(Range::Limited, Range::Full);
+    const bool cpuFrames = GENERATE(false, true);
+    CAPTURE((int)range, cpuFrames);
+    const std::vector<int> greys = { 0, 64, 128, 192, 255 };
+    std::vector<std::array<uint8_t, 3>> bars;
+    for (int g : greys) {
+        bars.push_back({ (uint8_t)g, (uint8_t)g, (uint8_t)g });
+    }
+
+    TempDir dir;
+    const std::string file = WriteBars(dir, "MPEG-4", range, cpuFrames, bars);
+    REQUIRE(!file.empty());
+    const DecodedFrame f = DecodeFirst(file, (int)greys.size());
+    REQUIRE(f.ok);
+    CHECK(f.matrix == AVCOL_SPC_BT709);
+    CHECK(f.range == (range == Range::Limited ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG));
+    for (size_t i = 0; i < greys.size(); ++i) {
+        const int expected = range == Range::Limited ? 16 + (greys[i] * 219 + 127) / 255 : greys[i];
+        CAPTURE(greys[i], expected, f.luma[i]);
+        CHECK(std::abs(f.luma[i] - expected) <= 3);
+    }
+}
+
 #ifndef __APPLE__
 TEST_CASE("Video writer: FFmpeg tags and converts the range asked for", "[media][video]") {
     using Range = VideoWriterParams::ColorRange;
@@ -566,7 +592,7 @@ TEST_CASE("Video writer: FFmpeg tags and converts the range asked for", "[media]
 TEST_CASE("Video writer: colours read back the way they were written", "[media][video]") {
     // Grey can't tell BT.601 from BT.709; saturated colours can. A video 64
     // pixels high with no colour tags is read as BT.601, so ProRes, which the
-    // FFmpeg writer doesn't tag, must be written that way too.
+    // FFmpeg writer only tags when a range is asked for, must match either way.
     using Range = VideoWriterParams::ColorRange;
     const std::string codec = GENERATE("H.264", "ProRes");
     const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);

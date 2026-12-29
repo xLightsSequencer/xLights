@@ -124,12 +124,19 @@ public:
 	void SetBackgroundBrightness(int brightness, int alpha);
     int GetBackgroundBrightness() const { return mBackgroundBrightness; }
     int GetBackgroundAlpha() const { return mBackgroundAlpha; }
-    // Multiplies the drawn size of point-style (Square/Smooth) lights only
-    // (calcPixelSize, not calcWorldPixelSize). Video export uses it so they keep
-    // their on-screen size at a larger output resolution; circle styles are
+    bool HasBackgroundImage() const { return mBackgroundImageExists; }
+    // Time of the last sequence frame drawn on the pane itself, -1 if none.
+    int GetShownFrameMS() const { return mShownFrameMS; }
+    // Sizes of points (calcPixelSize, not calcWorldPixelSize) in a video export,
+    // so they keep their on-screen size at another resolution; circle styles are
     // sized in world units and scale already.
-    void SetExportPointScale(double s) { mExportPointScale = s > 0.0 ? s : 1.0; }
-    double GetExportPointScale() const { return mExportPointScale; }
+    struct ExportPointScale {
+        double display = 1.0; // the pane's display scale, which offscreen drawing leaves out
+        double size = 1.0;    // video size / pane size
+        double light = 1.0;   // the user's light size: Square/Smooth lights only
+    };
+    void SetExportPointScale(const ExportPointScale& s) { mExportPointScale = s; }
+    const ExportPointScale& GetExportPointScale() const { return mExportPointScale; }
     void SetScaleBackgroundImage(bool b);
     bool GetScaleBackgroundImage() const { return scaleImage; }
 
@@ -181,6 +188,7 @@ public:
     xlColor ClearBackgroundColor() const override { return _hasClearColor ? _clearColor : GRAPHICS_BASE_CLASS::ClearBackgroundColor(); }
 
     double calcPixelSize(double i) override;
+    double calcParticlePixelSize(double i) override;
     double calcWorldPixelSize(double i) override;
     double getViewScale() const override;
     double getBackingScaleFactor() const override;
@@ -412,7 +420,9 @@ private:
     static const long ID_VIEWPOINT3D;
     static const long ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE;
     double currentPixelScaleFactor = 1.0;
-    double mExportPointScale = 1.0;
+    double exportPixelSize(double i, double scale) const;
+    ExportPointScale mExportPointScale;
+    int mShownFrameMS = -1;
     float currentScale2d = 1.0f;
 
 

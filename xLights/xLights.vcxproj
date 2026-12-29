@@ -1976,6 +1976,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\render\SeqAutomationInternal.h" />
     <ClInclude Include="..\src-core\render\SeqAutomationModelMeta.h" />
     <ClInclude Include="..\src-core\render\AutomationCaller.h" />
+    <ClInclude Include="..\src-core\render\ExportLightSize.h" />
     <ClInclude Include="..\src-core\render\ExportTimeRange.h" />
     <ClInclude Include="..\src-core\render\AutomationHttp.h" />
     <ClInclude Include="..\src-core\render\AutomationReply.h" />

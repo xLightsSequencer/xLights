@@ -35,6 +35,7 @@ struct HousePreviewExportOptions {
     VideoShowcaseSettings look;
     bool limitedRange = true;      // tag/convert as TV-range BT.709 (plays the same everywhere)
     double lightScale = 1.0;       // extra size for Square/Smooth lights
+    bool matchPaneLightSize = true; // in 3D, Square/Smooth lights keep the size they have in the pane
     int backgroundBrightness = -1; // 0..100, -1 leaves the layout's setting alone
 };
 

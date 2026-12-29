@@ -446,6 +446,10 @@ void HousePreviewExportOptionsDialog::UpdatePreview()
 
     int maxW = _previewW;
     int maxH = _previewH;
+    // In the display's own pixels, so it isn't stretched on a high-DPI Mac.
+    const double displayScale = GetContentScaleFactor();
+    maxW = (int)std::lround(maxW * displayScale);
+    maxH = (int)std::lround(maxH * displayScale);
     double k = std::min((double)maxW / _grabbedWidth, (double)maxH / _grabbedHeight);
     int pw = std::max(1, (int)(_grabbedWidth * k));
     int ph = std::max(1, (int)(_grabbedHeight * k));
@@ -454,7 +458,7 @@ void HousePreviewExportOptionsDialog::UpdatePreview()
     // Letterbox into the fixed-size preview so the dialog layout doesn't jump.
     wxImage framed(maxW, maxH, true);
     framed.Paste(img, (maxW - pw) / 2, (maxH - ph) / 2);
-    _previewBitmap->SetBitmap(wxBitmap(framed));
+    _previewBitmap->SetBitmap(wxBitmap(framed, wxBITMAP_SCREEN_DEPTH, displayScale));
     _previewNote->SetLabel(wxString::Format(_("Frame %d x %d"), _grabbedWidth, _grabbedHeight));
 }
 

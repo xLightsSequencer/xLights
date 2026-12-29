@@ -369,12 +369,13 @@ bool FFmpegVideoWriter::UseFullRange(const AVCodec* codec) const
     // VideoToolbox rejects a full-range *software* YUV420P frame ("Could not
     // get pixel format ... range 'pc'") and silently downgrades to mpeg4, so
     // CPU-frame callers stay limited there whatever was asked for.
-    const bool vtSoftware = _outParams.cpuFrames && xlCodecPrefersVideoToolbox(codec);
+    // ProRes has no range flag, and players take it for limited.
+    const bool limitedOnly = (_outParams.cpuFrames && xlCodecPrefersVideoToolbox(codec)) || codec->id == AV_CODEC_ID_PRORES;
     switch (_outParams.colorRange) {
     case VideoWriterParams::ColorRange::Limited:
         return false;
     case VideoWriterParams::ColorRange::Full:
-        return !vtSoftware;
+        return !limitedOnly;
     default:
         return !_outParams.cpuFrames;
     }
@@ -407,16 +408,17 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
         _videoCodecContext->rc_max_rate = _outParams.videoBitrate * 1000;
     }
 
-    if (codec->id == AV_CODEC_ID_H264 || codec->id == AV_CODEC_ID_H265) {
+    // The other YUV codecs are only tagged when a range is asked for; Default
+    // leaves them as they always were (see initializeFrames).
+    const bool rangeAsked = _outParams.colorRange != VideoWriterParams::ColorRange::Default && codec->id != AV_CODEC_ID_RAWVIDEO;
+    if (codec->id == AV_CODEC_ID_H264 || codec->id == AV_CODEC_ID_H265 || rangeAsked) {
         _videoCodecContext->color_range     = UseFullRange(codec) ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
         _videoCodecContext->color_primaries = AVCOL_PRI_BT709;
         _videoCodecContext->color_trc       = AVCOL_TRC_BT709;
         _videoCodecContext->colorspace      = AVCOL_SPC_BT709;
         if (_outParams.colorRange == VideoWriterParams::ColorRange::Full && _videoCodecContext->color_range != AVCOL_RANGE_JPEG) {
-            spdlog::warn("VideoWriter - full range was asked for, but the software VideoToolbox encoder only takes limited range; writing limited");
+            spdlog::warn("VideoWriter - full range was asked for, but {} only takes limited range here; writing limited", codec->name);
         }
-    } else if (_outParams.colorRange == VideoWriterParams::ColorRange::Full) {
-        spdlog::warn("VideoWriter - full range is only written for H.264 and H.265; {} is written as before", codec->name);
     }
 
     if (xlCodecPrefersVideoToolbox(codec)) {
@@ -785,12 +787,13 @@ void FFmpegVideoWriter::initializeFrames()
         if (_swsContext == nullptr) {
             throw std::runtime_error("VideoWriter - Error initializing color-converter");
         }
-        // A stream tagged BT.709 (H.264/H.265, see initializeVideo) is converted
-        // with BT.709 in the range it is tagged with; sws's default is BT.601
-        // limited, which shifts colours against that tag. Untagged streams
-        // (ProRes, MPEG-4) keep what they always had: full-range BT.709 for GPU
-        // frames, and sws's BT.601 default for CPU frames, which is what
-        // FFmpegVideoReader assumes for untagged video 576 pixels high or less.
+        // A stream tagged BT.709 (H.264/H.265, or any YUV codec when a range was
+        // asked for, see initializeVideo) is converted with BT.709 in the range
+        // it is tagged with; sws's default is BT.601 limited, which shifts
+        // colours against that tag. Untagged streams (ProRes, MPEG-4) keep what
+        // they always had: full-range BT.709 for GPU frames, and sws's BT.601
+        // default for CPU frames, which is what FFmpegVideoReader assumes for
+        // untagged video 576 pixels high or less.
         // Only meaningful for YUV outputs, not rawvideo RGB.
         const bool tagged709 = _videoCodecContext != nullptr && _videoCodecContext->colorspace == AVCOL_SPC_BT709;
         if (outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24 && (tagged709 || !_outParams.cpuFrames)) {

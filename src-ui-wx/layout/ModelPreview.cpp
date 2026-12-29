@@ -31,6 +31,7 @@
 #endif
 
 #include "layout/ModelPreview.h"
+#include "render/ExportLightSize.h"
 #include "models/Model.h"
 #include "models/ViewObject.h"
 #include "models/ControllerObject.h"
@@ -1577,6 +1578,9 @@ bool ModelPreview::ShouldDrawViewObject(const ViewObject* view_object) const
 
 void ModelPreview::Render(uint32_t frameTime, const SequenceData& seqData, int frame, bool swapBuffers/*=true*/) {
     currentFrameTime = frameTime;
+    if (swapBuffers) {
+        mShownFrameMS = (int)frameTime;
+    }
     if (StartDrawing(mPointSize)) {
         const std::vector<Model*> &models = GetModels();
         std::map<int32_t, std::list<Model*>> sortedModels;
@@ -1930,12 +1934,17 @@ void ModelPreview::SetPointSize(wxDouble pointSize)
     mPointSize = pointSize;
 }
 
+double ModelPreview::exportPixelSize(double i, double scale) const {
+    const double d = std::max(1.0, mapLogicalToAbsolute(i * currentPixelScaleFactor * mExportPointScale.display));
+    return ExportPointSize(d, scale);
+}
+
 double ModelPreview::calcPixelSize(double i) {
-    double d = mapLogicalToAbsolute(i * currentPixelScaleFactor * mExportPointScale);
-    if (d < 1.0) {
-        d = 1.0;
-    }
-    return d;
+    return exportPixelSize(i, mExportPointScale.size * mExportPointScale.light);
+}
+
+double ModelPreview::calcParticlePixelSize(double i) {
+    return exportPixelSize(i, mExportPointScale.size);
 }
 
 double ModelPreview::calcWorldPixelSize(double i) {

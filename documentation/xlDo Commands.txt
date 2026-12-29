@@ -405,8 +405,7 @@ Export Video Preview
     House Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
     with res 400.
     "range" is the video's colour range, as in the export dialog: "limited" (TV range, the default, which plays the same
-    in nearly every player) or "full". Any other value is refused with res 400. As in the dialog, Square/Smooth lights in
-    3D keep their on-screen size at the video's resolution.
+    in nearly every player) or "full". Any other value is refused with res 400.
 Response
     {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
     "start"/"end" are the times the video covers, rounded out to whole frames.

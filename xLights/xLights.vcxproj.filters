@@ -2919,6 +2919,9 @@
     <ClInclude Include="..\src-core\render\AutomationCaller.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\ExportLightSize.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\ExportTimeRange.h">
       <Filter>render</Filter>
     </ClInclude>
