@@ -730,12 +730,12 @@ struct SequencerView: View {
             // block, reading the timeline via `@FocusedValue`.
             HStack(spacing: 4) {
                 Button(action: {
-                    timeline.pixelsPerMS = TimelineState.clampedZoom(timeline.pixelsPerMS / 1.5)
+                    timeline.zoom(to: timeline.pixelsPerMS / 1.5)
                 }) {
                     Image(systemName: "minus.magnifyingglass")
                 }
                 Button(action: {
-                    timeline.pixelsPerMS = TimelineState.clampedZoom(timeline.pixelsPerMS * 1.5)
+                    timeline.zoom(to: timeline.pixelsPerMS * 1.5)
                 }) {
                     Image(systemName: "plus.magnifyingglass")
                 }

@@ -38,6 +38,26 @@ final class TimelineState {
     func timeMS(atX x: CGFloat) -> Int { Int(x / pixelsPerMS) }
     func x(forTimeMS ms: Int) -> CGFloat { CGFloat(ms) * pixelsPerMS }
 
+    /// Width of the visible part of the timeline, without the row headers.
+    @ObservationIgnored var viewportWidthPx: CGFloat = 0
+
+    /// Zoom, keeping `ms` at its place on screen when it is visible, or
+    /// else the time at the left edge. Keeping the pixel offset instead
+    /// would scroll past the end of the sequence when zooming out.
+    func zoom(to ppms: CGFloat, keepingMS ms: Int? = nil) {
+        var anchorMS = hScrollOffsetPx / pixelsPerMS
+        var anchorScreenX: CGFloat = 0
+        if let ms {
+            let screenX = x(forTimeMS: ms) - hScrollOffsetPx
+            if screenX >= 0 && screenX <= viewportWidthPx {
+                anchorMS = CGFloat(ms)
+                anchorScreenX = screenX
+            }
+        }
+        pixelsPerMS = Self.clampedZoom(ppms)
+        hScrollOffsetPx = max(0, anchorMS * pixelsPerMS - anchorScreenX)
+    }
+
     func noteUserInteraction() {
         lastUserInteractionAt = CACurrentMediaTime()
     }

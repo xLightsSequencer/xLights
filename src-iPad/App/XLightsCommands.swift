@@ -878,21 +878,12 @@ private struct XLZoomCommands: View {
     let viewModel: SequencerViewModel
     @FocusedValue(\.timeline) private var timeline
     // Desktop View ▸ "Timeline Zooming" (`ViewSettingsPanel.cpp:97`):
-    // when ON, zoom keeps the play marker pixel-anchored; when OFF it
-    // anchors to the viewport's left edge (the prior behavior).
+    // when ON, zoom keeps the play marker pixel-anchored while it is on
+    // screen; otherwise it anchors to the viewport's left edge.
     @AppStorage("zoomToPlayMarker") private var zoomToPlayMarker: Bool = true
 
-    /// Re-derive the scroll offset after a pixels-per-ms change so the
-    /// play marker stays at the same on-screen pixel (when enabled).
     private func applyZoom(_ t: TimelineState, newPPMS: CGFloat) {
-        guard zoomToPlayMarker else {
-            t.pixelsPerMS = newPPMS
-            return
-        }
-        let playMS = viewModel.playPositionMS
-        let oldScreenX = t.x(forTimeMS: playMS) - t.hScrollOffsetPx
-        t.pixelsPerMS = newPPMS
-        t.hScrollOffsetPx = max(0, t.x(forTimeMS: playMS) - oldScreenX)
+        t.zoom(to: newPPMS, keepingMS: zoomToPlayMarker ? viewModel.playPositionMS : nil)
     }
 
     /// B38 — zoom preset stops. Each label describes the rough span
@@ -915,7 +906,7 @@ private struct XLZoomCommands: View {
     var body: some View {
         Button("Zoom Out") {
             if let t = timeline {
-                applyZoom(t, newPPMS: TimelineState.clampedZoom(t.pixelsPerMS / 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS / 1.5)
             }
         }
         .keyboardShortcut("-", modifiers: [.command])
@@ -923,7 +914,7 @@ private struct XLZoomCommands: View {
 
         Button("Zoom In") {
             if let t = timeline {
-                applyZoom(t, newPPMS: TimelineState.clampedZoom(t.pixelsPerMS * 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS * 1.5)
             }
         }
         .keyboardShortcut("=", modifiers: [.command])

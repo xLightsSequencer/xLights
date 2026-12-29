@@ -477,7 +477,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writing a wrong frame
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
-    -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey, and their shortcuts did nothing
+    -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey, and their shortcuts did nothing.
+                                 The zoom out button could leave an empty grid, scrolled past the end of the sequence
 
 2026.24  December 24, 2026
 
