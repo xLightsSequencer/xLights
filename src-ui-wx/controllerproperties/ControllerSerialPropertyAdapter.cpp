@@ -20,6 +20,7 @@
 #include "outputs/OutputManager.h"
 #include "outputs/SerialOutput.h"
 #include "outputs/DDPOutput.h"
+#include "outputs/LOROptimisedOutput.h"
 #include "models/OutputModelManager.h"
 #include "controllers/ControllerCaps.h"
 #include "UtilFunctions.h"
@@ -207,6 +208,27 @@ void ControllerSerialPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid
         auto adapter = OutputPropertyAdapter::Create(*serialOutput);
         adapter->AddProperties(propertyGrid, p, &_serial, true, expandProperties);
     }
+
+    _rowsKey = GetRowsKey();
+}
+
+std::string ControllerSerialPropertyAdapter::GetRowsKey() const {
+    std::string key = _serial.GetProtocol() + "|" + _serial.GetVMV() + "|" + (_serial.IsAutoSize() ? "auto" : "fixed");
+    if (_serial.GetModel() == "FPP") {
+        // a tty, i2c or spidev port each has its own kind of speed row
+        std::string const port = _serial.GetPort();
+        key += "|" + port.substr(port.find(':') + 1, 3);
+    }
+    if (auto* lor = dynamic_cast<LOROptimisedOutput*>(_serial.GetSerialOutput())) {
+        for (const auto& it : lor->GetControllers().GetControllers()) {
+            key += "|" + it->GetType() + ":" + std::to_string(it->GetUnitId());
+        }
+    }
+    return key;
+}
+
+bool ControllerSerialPropertyAdapter::NeedsRebuild() const {
+    return _rowsKey != GetRowsKey();
 }
 
 bool ControllerSerialPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager) {
@@ -264,24 +286,8 @@ bool ControllerSerialPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& e
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "ControllerSerial::HandlePropertyEvent::Postfix");
         return true;
     } else if (name == "Protocol") {
-
-        auto const& outputs = _serial.GetOutputs();
-        if (outputs.size() > 0) {
-            wxPropertyGrid* grid = dynamic_cast<wxPropertyGrid*>(event.GetEventObject());
-            auto adapter = OutputPropertyAdapter::Create(*outputs.front());
-            adapter->RemoveProperties(grid);
-        }
-
         auto protocols = GetSerialProtocols(_serial);
         _serial.SetProtocol(DecodeChoices(protocols, event.GetValue().GetLong()));
-
-        if (outputs.size() > 0) {
-            wxPropertyGrid* grid = dynamic_cast<wxPropertyGrid*>(event.GetEventObject());
-            std::list<wxPGProperty*> expandProperties;
-            auto before = grid->GetProperty("Models");
-            auto adapter = OutputPropertyAdapter::Create(*outputs.front());
-            adapter->AddProperties(grid, before, &_serial, true, expandProperties);
-        }
 
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CONFIG_CHANGE, "ControllerSerial::HandlePropertyEvent::Protocol");
         outputModelManager->AddLayoutTabWork(OutputModelManager::WORK_CALCULATE_START_CHANNELS, "ControllerSerial::HandlePropertyEvent::Protocol", nullptr);

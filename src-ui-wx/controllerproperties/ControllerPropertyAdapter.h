@@ -34,6 +34,8 @@ public:
     virtual bool HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager);
     virtual void ValidateProperties(OutputManager* om, wxPropertyGrid* propGrid) const;
     virtual void HandleExpanded(wxPropertyGridEvent& event, bool expanded);
+    // True when AddProperties would now add other rows than the ones shown
+    virtual bool NeedsRebuild() const { return false; }
 
     // Helpers
     static int EncodeChoices(const wxPGChoices& choices, const std::string& choice);
