@@ -477,6 +477,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writing a wrong frame
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
+    -bug (ryanbuzzanca)          Layout: clicking a point of a Poly Line or MultiPoint in 2D did not select it, so Delete Point
+                                 was missing from the right-click menu
 
 2026.24  December 24, 2026
 
