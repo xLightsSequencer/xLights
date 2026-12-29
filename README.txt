@@ -237,6 +237,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Update From Base: a global FPP Proxy or Force Local IP it brought in could be lost on closing
     -bug (dkulp)                 Generic Serial lost its prefix and postfix after a base show update or a protocol change
     -bug (ryanbuzzanca)          Serial port on an FPP: an FPP Proxy typed in the controller settings was not kept
+    -bug (ryanbuzzanca)          Serial controllers: Port, and for some vendors Speed, could be blank with nothing to choose,
+                                 and a port plugged in later was not listed
     -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
     -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
                                  fail to start when the FPP is set by host name

@@ -31,8 +31,6 @@
 #endif
 
 static wxPGChoices __serialTypes;
-static wxPGChoices __serialPorts;
-static wxPGChoices __serialSpeeds;
 
 static void InitialiseSerialTypes(bool forceXXX) {
     if (__serialTypes.GetCount() == 0) {
@@ -54,12 +52,6 @@ static void InitialiseSerialTypes(bool forceXXX) {
             if (__serialTypes.GetLabel(i) == OUTPUT_xxxSERIAL) { found = true; break; }
         }
         if (!found) __serialTypes.Add(OUTPUT_xxxSERIAL);
-    }
-    if (__serialSpeeds.GetCount() == 0) {
-        for (const auto& it : SerialOutput::GetPossibleBaudRates()) __serialSpeeds.Add(it);
-    }
-    if (__serialPorts.GetCount() == 0) {
-        for (const auto& it : SerialOutput::GetPossibleSerialPorts()) __serialPorts.Add(it);
     }
 }
 
@@ -162,14 +154,17 @@ void ControllerSerialPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid
             p->SetAttribute("Max", 999999);
         }
     } else {
-        auto portChoices = __serialPorts;
+        wxPGChoices portChoices;
+        for (const auto& it : SerialOutput::GetPossibleSerialPorts()) portChoices.Add(it);
+        if (!port.empty() && EncodeChoices(portChoices, port) < 0) portChoices.Add(port); // not plugged in now
         p = propertyGrid->Append(new wxEnumProperty("Port", "Port", portChoices, EncodeChoices(portChoices, port)));
         p->SetHelpString("This must be unique across all controllers.");
 
         auto protocols = GetSerialProtocols(_serial);
         propertyGrid->Append(new wxEnumProperty("Protocol", "Protocol", protocols, EncodeChoices(protocols, protocol)));
 
-        auto speedChoices = __serialSpeeds;
+        wxPGChoices speedChoices;
+        for (const auto& it : SerialOutput::GetPossibleBaudRates()) speedChoices.Add(it);
         p = propertyGrid->Append(new wxEnumProperty("Speed", "Speed", speedChoices, EncodeChoices(speedChoices, wxString::Format("%d", speed))));
         if (serialOutput) {
             if (!serialOutput->AllowsBaudRateSetting()) {
