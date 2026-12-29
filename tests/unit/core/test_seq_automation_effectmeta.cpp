@@ -437,6 +437,34 @@ TEST_CASE("describeEffect: dynamic choices", "[automation][effectmeta]") {
     CHECK((*style)["options"] == json(grid->GetBufferStyles()));
 }
 
+TEST_CASE("describeEffect Duplicate lists the rows with effects, without the effect's own", "[automation][effectmeta]") {
+    AutoFixture f;
+    f.Seed("Grid", 0, "On", 0, 1000);
+    f.Seed("Line", 0, "On", 0, 1000);
+    {
+        SeqMutationGuard::Scope setup;
+        auto* grid = dynamic_cast<ModelElement*>(f.se.GetElement("Grid"));
+        REQUIRE(grid != nullptr);
+        SubModelElement* top = grid->GetSubModel("Top", true);
+        REQUIRE(top != nullptr);
+        if (top->GetEffectLayerCount() == 0) top->AddEffectLayer();
+        top->GetEffectLayer(0)->AddEffect(0, "On", "", "", 0, 1000, 0, false);
+    }
+    auto models = [&](const json& args) {
+        auto r = f.Run("describeEffect", args);
+        REQUIRE(r.code == 200);
+        const json* m = FindSetting(r.body, "E_CHOICE_Duplicate_Model");
+        REQUIRE(m != nullptr);
+        std::vector<std::string> names = (*m)["options"].get<std::vector<std::string>>();
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    CHECK(models({ { "name", "Duplicate" } }) == std::vector<std::string>{ "Grid", "Grid/Top", "Line" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Line" } }) == std::vector<std::string>{ "Grid", "Grid/Top" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Grid" } }) == std::vector<std::string>{ "Grid/Top", "Line" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Grid/Top" } }) == std::vector<std::string>{ "Grid", "Line" });
+}
+
 TEST_CASE("describeEffect: the value-curve and colour-curve examples parse", "[automation][effectmeta]") {
     AutoFixture f;
     // The value-curve example, read the way RenderableEffect::GetValueCurveDouble does.
