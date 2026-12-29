@@ -163,13 +163,11 @@ bool xLightsFrame::NewSequence(const std::string& media, uint32_t durationMS, ui
     }
 
     if (wizardactive) {
-        auto* cfg = GetXLightsConfig();
         CurrentSeqXmlFile->SetSequenceDuration(GetDefaultSeqDurationSeconds());
         // Timing becomes the frame interval and is divided by, so a stored 0
         // would be worse than a bad duration.
-        std::string savedTiming = cfg->Read("DefaultSeqTiming", std::string(""));
-        if (!savedTiming.empty() && wxAtoi(savedTiming) > 0) {
-            CurrentSeqXmlFile->SetSequenceTiming(savedTiming);
+        if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
+            CurrentSeqXmlFile->SetSequenceTiming(std::to_string(ms) + " ms");
         }
     }
 

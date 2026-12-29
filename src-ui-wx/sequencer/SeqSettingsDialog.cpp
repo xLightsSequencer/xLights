@@ -139,6 +139,7 @@ const long SeqSettingsDialog::ID_BITMAPBUTTON_Wiz_Effect = wxNewId();
 const long SeqSettingsDialog::ID_BITMAPBUTTON_25ms = wxNewId();
 const long SeqSettingsDialog::ID_BITMAPBUTTON_50ms = wxNewId();
 const long SeqSettingsDialog::ID_BITMAPBUTTON_Custom = wxNewId();
+const long SeqSettingsDialog::ID_BUTTON_DefaultTiming = wxNewId();
 const long SeqSettingsDialog::ID_PANEL_Wizard = wxNewId();
 
 const long SeqSettingsDialog::ID_BITMAPBUTTON_lor = wxNewId();
@@ -872,6 +873,14 @@ void SeqSettingsDialog::WizardPage2()
     GridBagSizerWizard->Clear(true);
     GridBagSizerWizard->Add(0, 0, wxGBPosition(0, 0), wxDefaultSpan, wxEXPAND, 0);
     GridSizerWizButtons = new wxGridSizer(0, 1, 10, 0);
+    wxButton* defaultTiming = nullptr;
+    if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
+        defaultTiming = new wxButton(Panel_Wizard, ID_BUTTON_DefaultTiming, wxString::Format(_("Default (%d ms / %d fps)"), ms, 1000 / ms));
+        defaultTiming->SetFont(wxFont(16, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
+        defaultTiming->SetToolTip(_("The frame interval saved with Set Default in Sequence Settings"));
+        GridSizerWizButtons->Add(defaultTiming, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
+        Connect(ID_BUTTON_DefaultTiming, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&SeqSettingsDialog::OnButton_DefaultTimingClick);
+    }
     BitmapButton_25ms = new FlickerFreeBitmapButton(Panel_Wizard, ID_BITMAPBUTTON_25ms, time_25ms, wxDefaultPosition, wxDefaultSize, wxNO_BORDER, wxDefaultValidator, _T("ID_BITMAPBUTTON_25ms"));
     BitmapButton_25ms->SetBitmapPressed(time_25ms_pressed);
     GridSizerWizButtons->Add(BitmapButton_25ms, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
@@ -894,6 +903,7 @@ void SeqSettingsDialog::WizardPage2()
     StaticText_Info->Show();
     Fit();
     Refresh();
+    if (defaultTiming != nullptr) defaultTiming->SetFocus();
 }
 
 void SeqSettingsDialog::WizardPage3()
@@ -2070,38 +2080,41 @@ void SeqSettingsDialog::OnBitmapButton_Wiz_EffectClick(wxCommandEvent& event)
 
 void SeqSettingsDialog::OnBitmapButton_25msClick(wxCommandEvent& event)
 {
-    xml_file->SetSequenceTiming("25 ms");
-    if (xml_file->HasAudioMedia()) {
-        xml_file->GetMedia()->SetFrameInterval(25);
-    }
-    SetTimingDisplay("25 ms");
-    AdvanceAfterTiming();
+    ChooseWizardTiming(25);
 }
 
 void SeqSettingsDialog::OnBitmapButton_50msClick(wxCommandEvent& event)
 {
-    xml_file->SetSequenceTiming("50 ms");
-    if (xml_file->HasAudioMedia()) {
-        xml_file->GetMedia()->SetFrameInterval(50);
-    }
-    SetTimingDisplay("50 ms");
-    AdvanceAfterTiming();
+    ChooseWizardTiming(50);
 }
 
 void SeqSettingsDialog::OnBitmapButton_CustomClick(wxCommandEvent& event)
 {
     CustomTimingDialog dialog(this);
+    if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
+        dialog.SetTiming(ms);
+    }
 
     if (dialog.ShowModal() != wxID_OK) {
         return;
     }
 
-    xml_file->SetSequenceTiming(dialog.GetTiming());
-    if (xml_file->HasAudioMedia()) {
-        xml_file->GetMedia()->SetFrameInterval(wxAtoi(dialog.GetTiming()));
-    }
+    ChooseWizardTiming(dialog.GetValue());
+}
 
-    SetTimingDisplay(dialog.GetTiming());
+void SeqSettingsDialog::OnButton_DefaultTimingClick(wxCommandEvent& event)
+{
+    ChooseWizardTiming(GetDefaultSeqTimingMS());
+}
+
+void SeqSettingsDialog::ChooseWizardTiming(int ms)
+{
+    const std::string timing = std::to_string(ms) + " ms";
+    xml_file->SetSequenceTiming(timing);
+    if (xml_file->HasAudioMedia()) {
+        xml_file->GetMedia()->SetFrameInterval(ms);
+    }
+    SetTimingDisplay(timing);
     AdvanceAfterTiming();
 }
 

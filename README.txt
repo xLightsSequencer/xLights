@@ -189,6 +189,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequence Settings: a data layer between two others could not be moved down, Re-Import and
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
+    -bug (ryanbuzzanca)          New sequence wizard: the frame interval saved with Set Default was not offered on the frame rate
+                                 page, so it had no effect. It is now the first choice there
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -enh (ryanbuzzanca)          The sequencer's small windows (Batch Render, Sub-Buffer, Canvas Layers, Bulk Edit, Jukebox links
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
