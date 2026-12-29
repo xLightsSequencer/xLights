@@ -1883,11 +1883,7 @@ bool xLightsFrame::RenameModel(const std::string OldName, const std::string& New
 
     spdlog::debug("Renaming model '{}' to '{}'.", (const char*)OldName.c_str(), (const char*)NewName.c_str());
 
-    if (std::find(OldName.begin(), OldName.end(), '/') != OldName.end()) {
-        internalsChanged = AllModels.RenameSubModel(OldName, NewName);
-    } else {
-        internalsChanged = AllModels.Rename(OldName, NewName);
-    }
+    internalsChanged = AllModels.Rename(OldName, NewName);
 
     RenameModelInViews(OldName, NewName);
     _sequenceElements.RenameModelInViews(OldName, NewName);
