@@ -64,7 +64,7 @@ if [ -z "${XL_SKIP_UNIT:-}" ]; then
     if [ -x "$UBIN" ]; then
         log "running $UBIN"
         [ -n "$DATA_OK" ] && export XL_TEST_DATA="$OUT/test-data"
-        (cd "$REPO" && limit 900 "$UBIN" -r junit -o "$RES/results-unit-$PLAT/unit-$PLAT.xml") >"$OUT/unit.log" 2>&1
+        (cd "$REPO" && limit 900 "$UBIN" --order decl -r junit -o "$RES/results-unit-$PLAT/unit-$PLAT.xml") >"$OUT/unit.log" 2>&1
         tail -3 "$OUT/unit.log"
     else
         log "no unit-test executable was built (see unit-build.log):"; tail -15 "$OUT/unit-build.log"
