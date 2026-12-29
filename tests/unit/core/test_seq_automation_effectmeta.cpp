@@ -278,6 +278,16 @@ TEST_CASE("describeEffect Bars: keys, ranges, divisor, choices, value curves, ru
     CHECK(Describe(f, "Color Wash")["name"] == "Color Wash");
 }
 
+TEST_CASE("Liquid Warm Up Time is set in the hundredths of a second that the effect reads", "[automation][effectmeta]") {
+    AutoFixture f;
+    const json body = Describe(f, "Liquid");
+    const json* s = FindSetting(body, "E_TEXTCTRL_WarmUpTime");
+    REQUIRE(s != nullptr);
+    CHECK_FALSE(s->value("decimal", false));
+    CHECK((*s)["min"] == 0);
+    CHECK((*s)["max"] == 2500);
+}
+
 TEST_CASE("describeEffect: shared panels and their compound rows", "[automation][effectmeta]") {
     AutoFixture f;
 
