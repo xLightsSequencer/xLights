@@ -293,17 +293,20 @@ LOR_CASE("curtain swag ramp", "curtain", "center,open,R0R10,once_at_speed,12,", 
 LOR_CASE("curtain speed ramp", "curtain", "center,open,0,once_at_speed,R0R50,", HAS(c, "E_VALUECURVE_Curtain_Speed=Active=TRUE"); HAS(c, "Max=10.00");)
 
 LOR_CASE("fire", "fire", "50,0", CHECK(c.name == "Fire"); HAS(c, "E_SLIDER_Fire_Height=44"); HAS(c, "E_SLIDER_Fire_HueShift=0");)
+LOR_CASE("fire rounds to the nearest", "fire", "60,0", HAS(c, "E_SLIDER_Fire_Height=56,");)
+LOR_CASE("fire ramp start rounds to the nearest", "fire", "R60R100,0", HAS(c, "E_SLIDER_Fire_Height=56,"); HAS(c, "P1=55.56"); HAS(c, "P2=100.00");)
+LOR_CASE("countdown position rounds negatives away from zero", "countdown", "5,Arial,75,-7.2", HAS(c, "E_SLIDER_Text_XStart=-29");)
 LOR_CASE("fire extremes", "fire", "500,500", HAS(c, "E_SLIDER_Fire_Height=100"); HAS(c, "E_SLIDER_Fire_HueShift=100");)
 LOR_CASE("fire low extremes", "fire", "-5,-5", HAS(c, "E_SLIDER_Fire_Height=0"); HAS(c, "E_SLIDER_Fire_HueShift=0");)
 LOR_CASE("fire non numeric", "fire", "abc,def", HAS(c, "E_SLIDER_Fire_Height=0");)
 
 LOR_CASE("fireworks", "fireworks", "10,50,2,30,normal,continuous",
-         CHECK(c.name == "Fireworks"); HAS(c, "E_SLIDER_Fireworks_Explosions=5"); HAS(c, "E_SLIDER_Fireworks_Count=50");
+         CHECK(c.name == "Fireworks"); HAS(c, "E_SLIDER_Fireworks_Explosions=6"); HAS(c, "E_SLIDER_Fireworks_Count=50");
          HAS(c, "E_SLIDER_Fireworks_Velocity=2"); HAS(c, "E_SLIDER_Fireworks_Fade=30");)
 LOR_CASE("fireworks extremes", "fireworks", "999,999,999,999", HAS(c, "Explosions=50"); HAS(c, "Count=100"); HAS(c, "Velocity=10"); HAS(c, "Fade=100");)
 
 LOR_CASE("garland repeat", "garland", "3,34,repeat_at_speed,12,left_to_right",
-         CHECK(c.name == "Garlands"); HAS(c, "E_SLIDER_Garlands_Type=3"); HAS(c, "E_CHOICE_Garlands_Direction=Right"); HAS(c, "E_SLIDER_Garlands_Spacing=34");
+         CHECK(c.name == "Garlands"); HAS(c, "E_SLIDER_Garlands_Type=3"); HAS(c, "E_CHOICE_Garlands_Direction=Right"); HAS(c, "E_SLIDER_Garlands_Spacing=35");
          HAS(c, "E_TEXTCTRL_Garlands_Cycles=4.8");)
 LOR_CASE("garland once", "garland", "3,34,once_at_speed,12,bottom_to_top", HAS(c, "Garlands_Direction=Up"); HAS(c, "E_TEXTCTRL_Garlands_Cycles=1.0");)
 LOR_CASE("garland fit", "garland", "3,34,once_fit_to_duration,12,top_to_bottom", HAS(c, "Garlands_Direction=Down"); HAS(c, "E_TEXTCTRL_Garlands_Cycles=1.0");)
