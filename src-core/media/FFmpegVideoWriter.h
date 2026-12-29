@@ -51,6 +51,7 @@ public:
 
 protected:
     bool initializeVideo(const AVCodec* codec);
+    bool UseFullRange(const AVCodec* codec) const;
     void initializeAudio(const AVCodec* codec);
     void initializeFrames();
     void initializePackets();

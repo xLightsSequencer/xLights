@@ -64,6 +64,8 @@ public:
 
     // --- Utilities ---
     virtual double calcPixelSize(double i) = 0;
+    // calcPixelSize(i) for effect particles, which a video export's light size setting leaves alone.
+    virtual double calcParticlePixelSize(double i) { return calcPixelSize(i); }
     // calcPixelSize(i) in world units, for geometry that is drawn through the view transform
     // (circle pixel styles): leaves out the window-to-virtual-canvas scale the view matrix
     // applies anyway. It only follows the window size while calcPixelSize's 1-pixel minimum
