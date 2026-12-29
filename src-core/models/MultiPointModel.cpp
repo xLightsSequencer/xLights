@@ -8,6 +8,7 @@
  * License: https://github.com/xLightsSequencer/xLights/blob/master/License.txt
  **************************************************************/
 
+#include <algorithm>
 #include <spdlog/fmt/fmt.h>
 
 #include "MultiPointModel.h"
@@ -179,20 +180,25 @@ int MultiPointModel::PackedStringOffset(int x) const
     int points = screenLocation.num_points;
     std::vector<int> startNodes = GetStringStartNodes();
     int first = StringFirstNode(startNodes, x);
-    return IsLtoR ? first - 1 : points - (first + StringNodeCount(startNodes, x, points) - 1);
+    // a start node past the last point has no points; it must not look like strings that aren't split
+    return IsLtoR ? first - 1 : std::max(points - (first + StringNodeCount(startNodes, x, points) - 1), 0);
 }
 
 // Every point is on string 0, so without individual start channels the strings' start channels only say where
 // each string begins (controller upload, visualiser): at its start node, or the even split, as NodesPerString(int)
-// counts them. The base class would put a string with neither one node after the previous. The points are counted
-// on from where the base class put String1, as they always were.
+// counts them. The base class would put a string with neither one node after the previous, and String1 at its own
+// start node, which would shift the whole model off its start channel.
 void MultiPointModel::SetStringStartChannels(int NumberOfStrings, int StartChannel, int ChannelsPerString)
 {
     Model::SetStringStartChannels(NumberOfStrings, StartChannel, ChannelsPerString);
-    if (stringStartChan.empty() || PackedStringOffset(0) < 0) {
+    if (stringStartChan.empty() || _hasIndivChans) {
         return;
     }
-    int first = stringStartChan[0];
+    int first = StartChannel - 1;
+    stringStartChan[0] = first;
+    if (PackedStringOffset(0) < 0) {
+        return;
+    }
     int cpn = GetNodeChannelCount(StringType);
     for (int i = 0; i < (int)stringStartChan.size() && i < _strings; ++i) {
         stringStartChan[i] = first + PackedStringOffset(i) * cpn;
