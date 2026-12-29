@@ -130,6 +130,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing
+    -bug (getjboards)            Test Lights: ticking a group, selecting several rows at once, loading a preset or turning
+                                 Output to lights back on lit only the first controller, or none
     -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset and invert, and could stop early
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
