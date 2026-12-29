@@ -8654,7 +8654,9 @@ void LayoutPanel::AddSingleModelOptionsToBaseMenu(wxMenu &menu) {
             Model* model = dynamic_cast<Model*>(selectedBaseObject);
             int sel_seg = model->GetSelectedSegment();
             if( sel_seg != -1 ) {
-                menu.Append(ID_PREVIEW_MODEL_SET_SEGMENTS,"Enter Segment Size");
+                if (dynamic_cast<PolyLineModel*>(model) != nullptr) {
+                    menu.Append(ID_PREVIEW_MODEL_SET_SEGMENTS,"Enter Segment Size");
+                }
                 if( !model->HasCurve(sel_seg) ) {
                     menu.Append(ID_PREVIEW_MODEL_ADDPOINT,"Add Point");
                     if( model->SupportsCurves() ) {
