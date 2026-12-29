@@ -232,10 +232,10 @@ bool ControllerSerialPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& e
         _serial.SetPort(ip);
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_SETTING_CHANGE, "ControllerSerial::HandlePropertyEvent::Port");
         return true;
-    } else if (name == "FPPProxyIP") {
-        std::string ip = event.GetValue().GetString();
+    } else if (name == "FPPProxy") {
+        std::string ip = event.GetValue().GetString().Trim(true).Trim(false).ToStdString();
         _serial.SetFPPProxy(ip);
-        outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_SETTING_CHANGE, "ControllerSerial::HandlePropertyEvent::Port");
+        outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_SETTING_CHANGE, "ControllerSerial::HandlePropertyEvent::FPPProxy");
         return true;
     } else if (name == "Port") {
         std::string port = DecodeChoices(event.GetProperty()->GetChoices(), event.GetValue().GetLong());
