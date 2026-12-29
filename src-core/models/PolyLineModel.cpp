@@ -416,6 +416,11 @@ void PolyLineModel::InitModel()
     float deltay = maxY - minY;
     float deltaz = maxZ - minZ;
 
+    const glm::vec3 worldScale = screenLocation.GetScaleMatrix();
+    const float worldHeight = deltay * std::abs(worldScale.y);
+    const float worldSpan = std::max(deltax * std::abs(worldScale.x), deltaz * std::abs(worldScale.z));
+    const bool nearlyLevel = std::abs(deltay) < 0.1f && (_maxH > 1 || worldHeight < 0.1f || worldHeight < worldSpan * 0.01f);
+
     // normalize all points from 0.0 to 1.0 and create
     // a matrix for each line segment
     for (int i = 0; i < screenLocation.num_points - 1; ++i) {
@@ -428,7 +433,7 @@ void PolyLineModel::InitModel()
             x1p = (pPos[i].x - minX) / deltax;
             x2p = (pPos[i + 1].x - minX) / deltax;
         }
-        if (std::abs(deltay) < 0.1f) {
+        if (nearlyLevel) {
             y1p = 0.0f;
             y2p = 0.0f;
         } else {

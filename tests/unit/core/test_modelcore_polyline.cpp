@@ -356,6 +356,44 @@ TEST_CASE("Poly line straight two point line follows its slope", "[modelcore][po
     }
 }
 
+TEST_CASE("Poly line stored in small units keeps its shape once scaled up", "[modelcore][polyline]") {
+    ShowFixture f;
+    const std::string gable = "NumPoints=\"3\" PointData=\"0.0,0.0,0.0,0.05,0.09,0.0,0.10,0.0,0.0\" Seg1=\"2\" Seg2=\"2\"";
+    auto* p = f.Add(gable + " ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\"");
+    REQUIRE(p->GetNodeCount() == 4);
+    const float y[] = { 0.25f, 0.75f, 0.75f, 0.25f };
+    for (int i = 0; i < 4; ++i) {
+        INFO(i);
+        CHECK(Screen(p, i).x == Approx(0.125f + 0.25f * i).margin(1e-4));
+        CHECK(Screen(p, i).y == Approx(y[i]).margin(1e-4));
+    }
+}
+
+TEST_CASE("Poly line that is nearly level is drawn flat", "[modelcore][polyline]") {
+    ShowFixture f;
+    const std::string eave = "NumPoints=\"3\" PointData=\"0.0,0.0,0.0,150.0,0.05,0.0,300.0,0.0,0.0\" Seg1=\"2\" Seg2=\"2\"";
+    for (const char* scale : { "1", "3", "0.5" }) {
+        INFO(scale);
+        auto* p = f.Add(eave + " ScaleX=\"" + scale + "\" ScaleY=\"" + scale + "\" ScaleZ=\"" + scale + "\"");
+        REQUIRE(p->GetNodeCount() == 4);
+        for (int i = 0; i < 4; ++i) {
+            CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+        }
+    }
+}
+
+TEST_CASE("Poly line with drops stored in small units keeps its drops level", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,0.05,0.09,0.0,0.10,0.0,0.0\" Seg1=\"2\" Seg2=\"2\" DropPattern=\"3\" ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\"");
+    REQUIRE(p->GetNodeCount() == 12);
+    for (int drop = 1; drop < 4; ++drop) {
+        for (int i = 0; i < 3; ++i) {
+            INFO(drop << " " << i);
+            CHECK(Screen(p, drop * 3 + i).y == Approx(Screen(p, i).y).margin(1e-6));
+        }
+    }
+}
+
 TEST_CASE("Poly line upward drops grow from the bottom", "[modelcore][polyline]") {
     ShowFixture f;
     auto* p = f.Add("NumPoints=\"2\" PointData=\"0.0,0.0,0.0,10.0,0.0,0.0\" NodesPerString=\"5\" DropPattern=\"-3,2\"");

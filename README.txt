@@ -64,6 +64,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Layout: a change from automation or a collaboration session to the selected model could crash
                                  or leave it deselected
     -bug (dkulp)                 Layout: moving the mouse after deleting a model could crash if a drag of it had not ended
+    -bug (getjboards)            Poly Line: a sloped line saved in small units and scaled up was drawn flat
     -bug (dkulp)                 Export Effects crashed when the sequence had a model that is no longer in the layout
     -bug (dkulp)                 DDP: adding channels to an auto sized controller while Output to Lights was on could crash
                                  xLights, sometimes much later
