@@ -390,7 +390,7 @@ Response
     {"res":200, "output": "xLightsProblem.zip"}
 
 Export Video Preview
-    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)", "wholeLayout":"Optional true|false"}
+    {"cmd":"exportVideoPreview", "filename":"Export File Name", "width":"Optional Export Width", "height":"Optional Export Height", "start":"Optional Start (ms)", "end":"Optional End (ms)", "wholeLayout":"Optional true|false", "range":"Optional limited|full", "look":"Optional none|subtle|showcase|vivid", "lightSize":"Optional 0.5-4", "backgroundBrightness":"Optional 0-100"}
     "width"/"height" are optional, but give both or neither (16-7680 and 16-4320 pixels, as in the export dialog);
     when omitted, the export uses the House Preview pane's current on-screen size.
     "start"/"end" are optional times in milliseconds; when omitted, the export starts at the start of the sequence
@@ -404,6 +404,14 @@ Export Video Preview
     as a house mesh are not fitted, and parts moved by a servo and water or flame jets can reach out of the picture. The
     House Preview's own zoom and pan stay as they are. The default is false; a value that isn't true or false is refused
     with res 400.
+    "range" is the video's colour range, as in the export dialog: "limited" (TV range, the default, which plays the same
+    in nearly every player) or "full". Any other value is refused with res 400.
+    "look" is the export dialog's Showcase look, a glow around the lights and a colour grade: "none" (the default),
+    "subtle", "showcase" or "vivid". Each of these replaces one of its settings, or adds to "none": "glowStrength" (0 to
+    3), "glowSize" (0.2 to 6, % of the height), "glowThreshold" (0 to 0.9), "exposure" (-1.5 to 1.5 stops), "saturation"
+    (0 to 2, 1 is unchanged), "vibrance" (0 to 1) and "softHighlights" (true or false). "lightSize" (0.5 to 4, default 1)
+    makes Square/Smooth lights smaller or larger. "backgroundBrightness" (0 to 100 %) needs the House Preview in 2D with a
+    background image. A value outside these limits is refused with res 400.
 Response
     {"res":200, "msg":"Export Video Preview.", "output":"Filename.mp4", "start":2000, "end":5000, "frames":60}
     "start"/"end" are the times the video covers, rounded out to whole frames.

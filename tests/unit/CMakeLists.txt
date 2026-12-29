@@ -25,19 +25,16 @@ set(CMAKE_CXX_EXTENSIONS ON)
 
 include(CTest)
 
-find_package(Catch2 3 QUIET)
-if(NOT Catch2_FOUND)
-    include(FetchContent)
-    FetchContent_Declare(Catch2
-        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-        GIT_TAG v3.8.1)
-    FetchContent_MakeAvailable(Catch2)
-    list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
-    # Under the root build, wx's directory-wide _UNICODE makes Catch2 define wmain,
-    # which a /subsystem:console exe doesn't link against.
-    if(WIN32)
-        target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)
-    endif()
+# The same submodule the Xcode target builds, so every platform tests with one version.
+if(NOT EXISTS "${XL_REPO_ROOT}/dependencies/Catch2/CMakeLists.txt")
+    message(FATAL_ERROR "dependencies/Catch2 is empty: run git submodule update --init dependencies/Catch2")
+endif()
+add_subdirectory(${XL_REPO_ROOT}/dependencies/Catch2 catch2-build)
+list(APPEND CMAKE_MODULE_PATH ${XL_REPO_ROOT}/dependencies/Catch2/extras)
+# Under the root build, wx's directory-wide _UNICODE makes Catch2 define wmain,
+# which a /subsystem:console exe doesn't link against.
+if(WIN32)
+    target_compile_definitions(Catch2WithMain PRIVATE DO_NOT_USE_WMAIN)
 endif()
 
 # Two ways to get src-core under test:
@@ -101,21 +98,29 @@ include(Catch)
 # Discovery binds with SO_REUSEADDR, so two of them on the same port steal each other's
 # replies. They pick their port from the kernel, and the lock keeps them from overlapping.
 set(XL_NOT_LOCKED "")
+# SDL's ALSA driver has a thread that looks for new sound cards, and each process waits up
+# to 0.1 s for it on exit. The dummy driver has no such thread.
+set(XL_TEST_ENV "")
+if(XL_TEST_FULL_CORE AND NOT WIN32 AND NOT APPLE)
+    set(XL_TEST_ENV ENVIRONMENT_MODIFICATION "SDL_AUDIODRIVER=set:dummy")
+endif()
 if(XL_TEST_FULL_CORE AND NOT WIN32)
     catch_discover_tests(xlights_unit_tests TEST_SPEC "[pixlite3]" TEST_LIST xlights_unit_tests_PIXLITE
-        PROPERTIES RESOURCE_LOCK pixlite_udp_port)
+        PROPERTIES RESOURCE_LOCK pixlite_udp_port ${XL_TEST_ENV})
     catch_discover_tests(xlights_unit_tests TEST_SPEC "[loopback_udp]" TEST_LIST xlights_unit_tests_LOOPBACK_UDP
-        PROPERTIES RESOURCE_LOCK loopback_udp_port)
+        PROPERTIES RESOURCE_LOCK loopback_udp_port ${XL_TEST_ENV})
     set(XL_NOT_LOCKED "~[pixlite3]~[loopback_udp]")
 endif()
 if(XL_TEST_VULKAN)
-    catch_discover_tests(xlights_unit_tests TEST_SPEC "~[gpu]${XL_NOT_LOCKED}")
+    catch_discover_tests(xlights_unit_tests TEST_SPEC "~[gpu]${XL_NOT_LOCKED}"
+        PROPERTIES ${XL_TEST_ENV})
     # A software Vulkan device (lavapipe on CI) only takes compute work with
     # XL_VULKAN_ALLOW_CPU set. Only these tests get it: the rest keep their CPU paths.
     catch_discover_tests(xlights_unit_tests TEST_SPEC "[gpu]" TEST_LIST xlights_unit_tests_GPU
-        PROPERTIES ENVIRONMENT "XL_VULKAN_ALLOW_CPU=1")
+        PROPERTIES ENVIRONMENT "XL_VULKAN_ALLOW_CPU=1" ${XL_TEST_ENV})
 elseif(XL_NOT_LOCKED)
-    catch_discover_tests(xlights_unit_tests TEST_SPEC "${XL_NOT_LOCKED}")
+    catch_discover_tests(xlights_unit_tests TEST_SPEC "${XL_NOT_LOCKED}"
+        PROPERTIES ${XL_TEST_ENV})
 else()
     catch_discover_tests(xlights_unit_tests)
 endif()

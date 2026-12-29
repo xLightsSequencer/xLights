@@ -19,13 +19,16 @@
 
 namespace
 {
-    VideoWriterParams makeParams(int width, int height, int fps, int audioSampleRate,
-                                 const std::string& codec, int videoBitrate)
+    VideoWriterParams makeParams(int width, int height, unsigned int frameDuration, int audioSampleRate,
+                                 const std::string& codec, int videoBitrate,
+                                 VideoWriterParams::ColorRange colorRange, bool cpuFrames)
     {
         VideoWriterParams p;
+        p.colorRange = colorRange;
+        p.cpuFrames = cpuFrames;
         p.width = width;
         p.height = height;
-        p.fps = fps;
+        p.SetFrameDuration(frameDuration);
         p.audioSampleRate = audioSampleRate;
         p.videoCodec = codec;
         p.videoBitrate = videoBitrate;
@@ -38,7 +41,8 @@ VideoExporter::VideoExporter(wxWindow* parent,
                              unsigned int frameDuration, unsigned int frameCount,
                              int audioChannelCount, int audioSampleRate,
                              const std::string& outPath, const std::string& codec,
-                             int videoBitrate) :
+                             int videoBitrate, VideoWriterParams::ColorRange colorRange,
+                             bool cpuFrames) :
     _parent(parent), _frameCount(frameCount)
 {
     if (audioChannelCount != 2 && audioChannelCount != 0 && audioChannelCount != 1)
@@ -46,7 +50,8 @@ VideoExporter::VideoExporter(wxWindow* parent,
 
     _writer = new VideoWriter(outPath,
                               makeParams(width * scaleFactor, height * scaleFactor,
-                                         1000u / frameDuration, audioSampleRate, codec, videoBitrate),
+                                         frameDuration, audioSampleRate, codec, videoBitrate,
+                                         colorRange, cpuFrames),
                               audioSampleRate == 0);
 }
 
