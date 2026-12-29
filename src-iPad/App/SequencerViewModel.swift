@@ -4654,7 +4654,10 @@ class SequencerViewModel {
     /// write happens outside the usual per-setting `setSettingValue`
     /// path — e.g. applying a saved palette file replaces all 8
     /// `C_BUTTON_Palette*` at once on the native side.
+    /// The effect may also have another type now (linked to a symbol,
+    /// converted, or either undone), so the names and the panel follow too.
     func refreshSelectedEffectSettings() {
+        refreshSelectedEffectTypes()
         guard let sel = selectedEffect else { return }
         var merged: [String: String] = [:]
         let settings = document.effectSettings(forRow: Int32(sel.rowIndex),
@@ -4665,6 +4668,24 @@ class SequencerViewModel {
         for (k, v) in palette { merged[k] = v }
         selectedEffectSettings = merged
         renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+    }
+
+    private func refreshSelectedEffectTypes() {
+        func current(_ s: EffectSelection) -> EffectSelection {
+            let name = document.effectName(forRow: Int32(s.rowIndex), at: Int32(s.effectIndex))
+            guard !name.isEmpty, name != s.name else { return s }
+            return EffectSelection(rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+                                   name: name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
+        }
+        let all = Set(selectedEffects.map(current))
+        if all != selectedEffects { selectedEffects = all }
+        if let sel = selectedEffect {
+            let now = current(sel)
+            if now != sel {
+                selectedEffect = now
+                selectedEffectMetadata = loadEffectMetadata(now.name)
+            }
+        }
     }
 
     /// Reset the selected effect's settings panel back to the effect's
@@ -4840,7 +4861,7 @@ class SequencerViewModel {
 
     // MARK: - Metadata Loading
 
-    private func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
+    func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
         if let cached = metadataCache[effectName] { return cached }
         let json = document.metadataJson(forEffectNamed: effectName)
         guard let md = parseEffectMetadata(json) else { return nil }
