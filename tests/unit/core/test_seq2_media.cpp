@@ -371,6 +371,66 @@ TEST_CASE("WebP data goes through the registered loader", "[seq2][media]") {
     CHECK(e->GetPreviewFrame(0) == first);
 }
 
+TEST_CASE("xlImage reads WebP data through the registered loader", "[seq2][media]") {
+    struct Restore {
+        ~Restore() { ImageCacheEntry::SetWebPLoader(nullptr); }
+    } restore;
+    const std::string webp = std::string("RIFF\x10\x00\x00\x00WEBPVP8 ", 16) + "payload";
+    const auto* data = reinterpret_cast<const uint8_t*>(webp.data());
+
+    ImageCacheEntry::SetWebPLoader(nullptr);
+    xlImage none;
+    CHECK_FALSE(none.LoadFromMemory(data, webp.size()));
+
+    int calls = 0;
+    bool transparent = false;
+    bool broken = false;
+    ImageCacheEntry::SetWebPLoader([&](const uint8_t*, size_t len, const std::string&) {
+        ++calls;
+        CHECK(len == webp.size());
+        AnimatedImageData d;
+        if (broken) return d;
+        d.width = 3;
+        d.height = 2;
+        for (int i = 0; i < 2; ++i) {
+            d.frames.emplace_back(3, 2);
+            d.frames.back().SetRGBA(0, 0, 10 + i, 20, 30, 255);
+            d.frameTimes.push_back(100);
+        }
+        if (transparent) {
+            d.framesNoBG.emplace_back(3, 2);
+            d.framesNoBG.back().SetRGBA(0, 0, 10, 20, 30, 40);
+        }
+        return d;
+    });
+
+    // the first frame
+    xlImage img;
+    REQUIRE(img.LoadFromMemory(data, webp.size()));
+    CHECK(calls == 1);
+    CHECK(img.GetWidth() == 3);
+    CHECK(img.GetHeight() == 2);
+    CHECK(img.GetRed(0, 0) == 10);
+    CHECK(img.GetAlpha(0, 0) == 255);
+
+    // and with its transparency when the loader keeps that apart
+    transparent = true;
+    TempDir td;
+    REQUIRE(img.LoadFromFile(td.Write("a.webp", webp)));
+    CHECK(img.GetAlpha(0, 0) == 40);
+
+    broken = true;
+    xlImage bad;
+    CHECK_FALSE(bad.LoadFromMemory(data, webp.size()));
+
+    // other formats don't go through it
+    calls = 0;
+    const std::string png = Png(4, 5);
+    REQUIRE(img.LoadFromMemory(reinterpret_cast<const uint8_t*>(png.data()), png.size()));
+    CHECK(img.GetWidth() == 4);
+    CHECK(calls == 0);
+}
+
 TEST_CASE("A single frame animation has no running time", "[seq2][media]") {
     struct Restore {
         ~Restore() { ImageCacheEntry::SetWebPLoader(nullptr); }
