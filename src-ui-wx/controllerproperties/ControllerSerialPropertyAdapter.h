@@ -19,13 +19,13 @@ public:
     explicit ControllerSerialPropertyAdapter(Controller& controller);
 
     void AddProperties(wxPropertyGrid* propertyGrid, ModelManager* modelManager, std::list<wxPGProperty*>& expandProperties) override;
+    void UpdateProperties(wxPropertyGrid* propertyGrid, ModelManager* modelManager, std::list<wxPGProperty*>& expandProperties, OutputModelManager* outputModelManager) override;
     bool HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager) override;
     void ValidateProperties(OutputManager* om, wxPropertyGrid* propGrid) const override;
-    bool NeedsRebuild() const override;
+
+protected:
+    std::string GetRowsKey() const override;
 
 private:
-    std::string GetRowsKey() const;
-
-    std::string _rowsKey; // what the rows shown were made for
     ControllerSerial& _serial;
 };

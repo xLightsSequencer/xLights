@@ -241,6 +241,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and a port plugged in later was not listed
     -bug (ryanbuzzanca)          Serial controllers: the settings listed are now right at once after a change of protocol, vendor,
                                  model, Auto Size or LOR devices, not only when the controller is selected again
+    -bug (ryanbuzzanca)          Kulp controllers: PWM Frequency did not appear or go away after a change of model or variant
+                                 until the controller was selected again
     -bug (dkulp)                 Changing a controller's protocol to E1.31, ArtNet, KiNET or OPC lost its FPP Proxy until reload
     -bug (dkulp)                 Serial port on an FPP: a changed global FPP Proxy was ignored until reload, and output could
                                  fail to start when the FPP is set by host name

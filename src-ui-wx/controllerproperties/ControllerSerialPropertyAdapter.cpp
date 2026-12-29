@@ -208,12 +208,23 @@ void ControllerSerialPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid
         auto adapter = OutputPropertyAdapter::Create(*serialOutput);
         adapter->AddProperties(propertyGrid, p, &_serial, true, expandProperties);
     }
+}
 
-    _rowsKey = GetRowsKey();
+void ControllerSerialPropertyAdapter::UpdateProperties(wxPropertyGrid* propertyGrid, ModelManager* modelManager, std::list<wxPGProperty*>& expandProperties, OutputModelManager* outputModelManager) {
+    ControllerPropertyAdapter::UpdateProperties(propertyGrid, modelManager, expandProperties, outputModelManager);
+
+    // Auto Size changes the channels after the rows were made
+    if (auto p = propertyGrid->GetPropertyByName("Channels")) {
+        p->SetValue((int)_serial.GetFirstOutput()->GetChannels());
+    }
+    if (auto p = propertyGrid->GetPropertyByName("Models")) {
+        p->SetValue(modelManager->GetModelsOnChannels(_serial.GetStartChannel(), _serial.GetEndChannel(), -1));
+        p->SetHelpString(modelManager->GetModelsOnChannels(_serial.GetStartChannel(), _serial.GetEndChannel(), 4));
+    }
 }
 
 std::string ControllerSerialPropertyAdapter::GetRowsKey() const {
-    std::string key = _serial.GetProtocol() + "|" + _serial.GetVMV() + "|" + (_serial.IsAutoSize() ? "auto" : "fixed");
+    std::string key = ControllerPropertyAdapter::GetRowsKey() + "|" + _serial.GetProtocol() + "|" + _serial.GetVMV() + "|" + (_serial.IsAutoSize() ? "auto" : "fixed");
     if (_serial.GetModel() == "FPP") {
         // a tty, i2c or spidev port each has its own kind of speed row
         std::string const port = _serial.GetPort();
@@ -221,14 +232,10 @@ std::string ControllerSerialPropertyAdapter::GetRowsKey() const {
     }
     if (auto* lor = dynamic_cast<LOROptimisedOutput*>(_serial.GetSerialOutput())) {
         for (const auto& it : lor->GetControllers().GetControllers()) {
-            key += "|" + it->GetType() + ":" + std::to_string(it->GetUnitId());
+            key += "|" + it->GetType();
         }
     }
     return key;
-}
-
-bool ControllerSerialPropertyAdapter::NeedsRebuild() const {
-    return _rowsKey != GetRowsKey();
 }
 
 bool ControllerSerialPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager) {
