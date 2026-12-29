@@ -1178,7 +1178,7 @@ void DmxEmitter::DrawModel(IModelPreview* preview, xlGraphicsProgram* sprogram, 
     if (procedural) {
         BuildProceduralQuads(heads, now, quads);
     }
-    const float pointSize = std::max(1.5f, (float)(preview->calcPixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
+    const float pointSize = std::max(1.5f, (float)(preview->calcParticlePixelSize(pixelSize) * preview->getViewScale()) * GetPointScale());
     if (pEnd > pStart || !quads.empty()) {
         tprogram->addStep([=](xlGraphicsContext* ctx) {
             bool supported = procedural;

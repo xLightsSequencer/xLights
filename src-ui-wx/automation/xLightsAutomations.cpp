@@ -28,6 +28,7 @@
 #include "outputs/Controller.h"
 #include "outputs/ControllerEthernet.h"
 #include "collab/CollabLayout.h"
+#include "layout/HousePreviewExportOptionsDialog.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
 #include "controllers/ControllerCaps.h"
@@ -54,6 +55,8 @@
 #include "setup/DiscoveryAuthDialog.h"
 
 #include <log.h>
+
+#include <cmath>
 
 std::string xLightsFrame::FindSequence(const std::string& seq)
 {
@@ -1401,7 +1404,36 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wholeLayout) {
             return reply({ { "msg", error } }, 400);
         }
-        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout)) {
+        auto const limitedRange = ReadExportLimitedRange(params["range"], error);
+        if (!limitedRange) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const look = ReadVideoShowcaseLook(params, error);
+        if (!look) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const lightSize = ReadExportNumber(params["lightSize"], "lightSize", 0.5, 4.0, 1.0, error);
+        if (!lightSize) {
+            return reply({ { "msg", error } }, 400);
+        }
+        auto const brightness = ReadExportNumber(params["backgroundBrightness"], "backgroundBrightness", 0, 100, -1, error);
+        if (!brightness) {
+            return reply({ { "msg", error } }, 400);
+        }
+        if (ModelPreview* preview = GetHousePreviewModelPreview(); *brightness >= 0 && preview != nullptr && (preview->Is3D() || !preview->HasBackgroundImage())) {
+            return reply({ { "msg", "'backgroundBrightness' needs the House Preview in 2D with a background image." } }, 400);
+        }
+        // The same request must give the same video whatever the size of the pane, so the
+        // lights aren't matched to it.
+        HousePreviewExportOptions options;
+        options.width = width;
+        options.height = height;
+        options.limitedRange = *limitedRange;
+        options.look = *look;
+        options.lightScale = *lightSize;
+        options.backgroundBrightness = (int)std::lround(*brightness);
+        options.matchPaneLightSize = false;
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout, &options)) {
             const int frameMS = (int)_seqData.FrameTime();
             nlohmann::json response = { { "msg", "Export Video Preview." },
                                          { "output", filename },
