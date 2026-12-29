@@ -39,6 +39,9 @@ class DmxColorAbilityWheel : public DmxColorAbility
         std::list<std::string> CheckModelSettings(Model *m) const override;
         bool IsValidModelSettings(Model* m) const override;
         xlColor GetBeamColor(const std::vector<NodeBaseClassPtr>& Nodes) const override;
+        [[nodiscard]] bool DimsBeamFrom(uint32_t channel) const override {
+            return channel > 0 && channel == dimmer_channel && wheel_channel > 0 && !colors.empty();
+        }
         void GetColor(xlColor &color, int transparency, int blackTransparency,
                       bool allowSelected, const xlColor *c, const std::vector<NodeBaseClassPtr> &Nodes) const override;
         [[nodiscard]] xlColor GetColorPixels(xlColorVector const& pixelVector ) const override;
