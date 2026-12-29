@@ -902,7 +902,7 @@ private struct XLZoomCommands: View {
     /// 19-step ladder is overkill on touch; these 8 cover the same
     /// range.
     private static let zoomPresets: [(label: String, ppms: CGFloat)] = [
-        ("Fit ~10 min",    0.0017),
+        ("Fit ~10 min",    TimelineState.minPixelsPerMS),
         ("Fit ~3 min",     0.0055),
         ("Fit ~1 min",     0.0167),
         ("Fit ~30 s",      0.0333),
@@ -915,7 +915,7 @@ private struct XLZoomCommands: View {
     var body: some View {
         Button("Zoom Out") {
             if let t = timeline {
-                applyZoom(t, newPPMS: max(0.005, t.pixelsPerMS / 1.5))
+                applyZoom(t, newPPMS: TimelineState.clampedZoom(t.pixelsPerMS / 1.5))
             }
         }
         .keyboardShortcut("-", modifiers: [.command])
@@ -923,7 +923,7 @@ private struct XLZoomCommands: View {
 
         Button("Zoom In") {
             if let t = timeline {
-                applyZoom(t, newPPMS: min(2.0, t.pixelsPerMS * 1.5))
+                applyZoom(t, newPPMS: TimelineState.clampedZoom(t.pixelsPerMS * 1.5))
             }
         }
         .keyboardShortcut("=", modifiers: [.command])

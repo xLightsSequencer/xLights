@@ -14,6 +14,15 @@ final class TimelineState {
     var hScrollOffsetPx: CGFloat = 0
     var pixelsPerMS: CGFloat = 0.1
 
+    /// Zoom limits, shared by every way to zoom. The minimum is the
+    /// farthest out "Zoom To" preset ("Fit ~10 min").
+    static let minPixelsPerMS: CGFloat = 0.0017
+    static let maxPixelsPerMS: CGFloat = 2.0
+
+    static func clampedZoom(_ ppms: CGFloat) -> CGFloat {
+        min(max(ppms, minPixelsPerMS), maxPixelsPerMS)
+    }
+
     /// Mach-time stamp of the most recent user pan/pinch on any of the
     /// grid canvases. Follow-playhead auto-scroll (B93) suppresses itself
     /// for a short grace window after the last interaction so a user who

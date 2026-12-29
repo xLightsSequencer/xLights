@@ -2278,7 +2278,7 @@ struct SequencerGridV2View: View {
     private var pinchZoomAction: (CGFloat, CGFloat) -> Void {
         { scaleDelta, anchorX in
             let oldPPMS = timeline.pixelsPerMS
-            let newPPMS = min(max(oldPPMS * scaleDelta, 0.005), 2.0)
+            let newPPMS = TimelineState.clampedZoom(oldPPMS * scaleDelta)
             if abs(newPPMS - oldPPMS) < 1e-6 { return }
             let anchorMS = oldPPMS > 0 ? anchorX / oldPPMS : 0
             let newAnchorX = anchorMS * newPPMS
@@ -2370,7 +2370,7 @@ struct SequencerGridV2View: View {
         guard contentAvail > 1 else { return }
         if fitDurationMS == durationMS { return }
         let ppms = contentAvail / CGFloat(durationMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         timeline.hScrollOffsetPx = 0
         fitDurationMS = durationMS
     }
@@ -2383,7 +2383,7 @@ struct SequencerGridV2View: View {
         let contentAvail = availableWidth - metrics.rowHeaderWidth
         guard contentAvail > 1 else { return }
         let ppms = contentAvail / CGFloat(durationMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         timeline.hScrollOffsetPx = 0
     }
 
@@ -2412,7 +2412,7 @@ struct SequencerGridV2View: View {
         let margin: CGFloat = 0.15
         let targetPx = contentAvail * (1 - margin)
         let ppms = targetPx / CGFloat(rangeMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         let selCenterMS = CGFloat(minStart + rangeMS / 2)
         let viewCenterPx = contentAvail / 2
         timeline.hScrollOffsetPx = max(0,
