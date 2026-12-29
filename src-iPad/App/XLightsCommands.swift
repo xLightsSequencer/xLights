@@ -860,7 +860,7 @@ private struct XLFindAndPresetCommands: View {
             viewModel.shiftEffectsInitialScope = .selectedOnly
             viewModel.shiftEffectsPresented = true
         }
-        .disabled(!viewModel.canShiftSelectedEffects)
+        .disabled(!viewModel.isSequenceLoaded || !viewModel.canShiftSelectedEffects)
 
         // PRE-1 — persistent effect preset library.
         Button("Effect Presets…") {
@@ -875,6 +875,7 @@ private struct XLFindAndPresetCommands: View {
             viewModel.commandPalettePresented = true
         }
         .keyboardShortcut("k", modifiers: [.command, .shift])
+        .disabled(!viewModel.isSequenceLoaded)
     }
 }
 
