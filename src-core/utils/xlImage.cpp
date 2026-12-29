@@ -381,7 +381,25 @@ bool xlImage::ProbeMemory(const uint8_t* data, size_t len, int& width, int& heig
     return true;
 }
 
+static AnimationLoaderFunc webpImageLoader;
+
+void SetWebPImageLoader(AnimationLoaderFunc loader) {
+    webpImageLoader = std::move(loader);
+}
+
 bool xlImage::LoadFromMemory(const uint8_t* data, size_t len) {
+    if (len >= 12 && std::memcmp(data, "RIFF", 4) == 0 && std::memcmp(data + 8, "WEBP", 4) == 0) {
+        if (!webpImageLoader) {
+            return false;
+        }
+        AnimatedImageData webp = webpImageLoader(data, len, "");
+        std::vector<xlImage>& frames = webp.framesNoBG.empty() ? webp.frames : webp.framesNoBG;
+        if (frames.empty() || !frames.front().IsOk()) {
+            return false;
+        }
+        *this = std::move(frames.front());
+        return true;
+    }
     int w = 0, h = 0, channels = 0;
     // Request 4 channels (RGBA) regardless of source format
     uint8_t* pixels = stbi_load_from_memory(data, static_cast<int>(len), &w, &h, &channels, 4);

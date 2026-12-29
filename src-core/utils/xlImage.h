@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -160,6 +161,12 @@ struct AnimatedImageData {
     int width = 0;
     int height = 0;
 };
+
+// Decodes an image format that stb_image can't read (WebP).
+using AnimationLoaderFunc = std::function<AnimatedImageData(const uint8_t* data, size_t len, const std::string& filename)>;
+
+// Sets the decoder xlImage uses for WebP data. Without one, WebP data doesn't load.
+void SetWebPImageLoader(AnimationLoaderFunc loader);
 
 // Upper bound on canvas pixels x frames for a decoded animated image.
 constexpr long long kMaxAnimatedImagePixels = 64LL * 1024 * 1024;

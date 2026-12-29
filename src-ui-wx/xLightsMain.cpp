@@ -2282,6 +2282,32 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         _serviceManager = std::make_unique<ServiceManager>(_serviceSettingsStore.get(), pluginDir);
     }
 
+    // Helper lambda: convert wxImage to xlImage (handles both alpha and mask transparency)
+    auto wxToXl = [](const wxImage& img) -> xlImage {
+        return wxImageToXlImage(img);
+    };
+
+    // Register WebP animation loader (GIF loading is handled by the core stb_image loader).
+    // Before the show folder is loaded, since a model remembers whether its background picture loaded.
+    ImageCacheEntry::SetWebPLoader([wxToXl](const uint8_t* data, size_t len, const std::string&) -> AnimatedImageData {
+        AnimatedImageData result;
+        wxMemoryInputStream stream(data, len);
+        std::vector<wxWebPAnimationFrame> frames;
+        wxWEBPHandler handler;
+        if (handler.LoadAnimation(frames, stream)) {
+            for (const auto& frame : frames) {
+                result.frames.push_back(wxToXl(frame.image));
+                result.frameTimes.push_back(frame.duration);
+            }
+            if (!frames.empty()) {
+                result.width = frames[0].image.GetWidth();
+                result.height = frames[0].image.GetHeight();
+                result.backgroundColor = xlColor(frames[0].bgColour.Red(), frames[0].bgColour.Green(), frames[0].bgColour.Blue());
+            }
+        }
+        return result;
+    });
+
     starttime = wxDateTime::UNow();
     ResetEffectsXml();
     EnableSequenceControls(true);
@@ -2379,31 +2405,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     wxImage::AddHandler(new wxGIFHandler);
     wxImage::AddHandler(new wxWEBPHandler);
-
-    // Helper lambda: convert wxImage to xlImage (handles both alpha and mask transparency)
-    auto wxToXl = [](const wxImage& img) -> xlImage {
-        return wxImageToXlImage(img);
-    };
-
-    // Register WebP animation loader (GIF loading is handled by the core stb_image loader)
-    ImageCacheEntry::SetWebPLoader([wxToXl](const uint8_t* data, size_t len, const std::string&) -> AnimatedImageData {
-        AnimatedImageData result;
-        wxMemoryInputStream stream(data, len);
-        std::vector<wxWebPAnimationFrame> frames;
-        wxWEBPHandler handler;
-        if (handler.LoadAnimation(frames, stream)) {
-            for (const auto& frame : frames) {
-                result.frames.push_back(wxToXl(frame.image));
-                result.frameTimes.push_back(frame.duration);
-            }
-            if (!frames.empty()) {
-                result.width = frames[0].image.GetWidth();
-                result.height = frames[0].image.GetHeight();
-                result.backgroundColor = xlColor(frames[0].bgColour.Red(), frames[0].bgColour.Green(), frames[0].bgColour.Blue());
-            }
-        }
-        return result;
-    });
 
     config->Read("xLightse131Sync", &me131Sync, false);
     _outputManager.SetSyncEnabled(me131Sync);
