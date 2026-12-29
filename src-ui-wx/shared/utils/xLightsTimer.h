@@ -24,7 +24,6 @@ protected:
     std::string _name;
     xLightsTimerDataImpl* data = nullptr;
     std::atomic<bool> _running{ false };
-    std::atomic<bool> _pending{ false };
 
 public:
     xLightsTimer();
@@ -40,8 +39,8 @@ public:
     // the Windows and macOS backends drive their own timer instead.
     bool IsRunning() const { return _running; }
 
-    // Delivers a tick that arrived on a worker thread. Public only because it is
-    // the target of a CallAfter.
+    // Delivers a tick that arrived on a worker thread. Public only because the
+    // Windows backend calls it.
     void DoSendTimer();
 
 #ifdef __WXOSX__
