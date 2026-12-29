@@ -442,11 +442,13 @@ Vulkan (Linux). A quiet CPU fallback fails them: each case checks that the backe
 `MetalRenderBufferComputeData::encodeEffect`. `test_vulkan.cpp` holds GLSL→SPIR-V tests that
 need no device. The `[gpu]` tests skip without a GPU compute backend. A software Vulkan
 device (lavapipe) only takes compute work with `XL_VULKAN_ALLOW_CPU=1`, so on Linux run
-them as `XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]"` (ctest sets it for them; CI
+them as `XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]" --order decl` (ctest sets the variable; CI
 installs `mesa-vulkan-drivers`). Don't set it for the other tests, which expect CPU paths.
-`test_float_checks.cpp` is compiled with `-ffast-math` on purpose (see §6). Catch2
-3.8.1 is used from the system if present, else fetched. Render regressions are
-covered by the harness above, not here.
+`test_float_checks.cpp` is compiled with `-ffast-math` on purpose (see §6). Xcode and
+CMake both build Catch2 from the `dependencies/Catch2` submodule. When you move it, bring
+`tests/unit/catch_config/catch2/catch_user_config.hpp` (Xcode only) in line with its
+`catch_user_config.hpp.in`. The test program runs the tests in random order unless you pass
+`--order decl`. Render regressions are covered by the harness above, not here.
 
 ### Linux
 
