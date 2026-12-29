@@ -981,10 +981,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         }
         Layout();
         FitToolbarPanes();
-        // The text can need a little more than the scaled height
+        // The text and the buttons can need a little more than the scaled height
         wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
         if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
-            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+            const int height = GetStatusBarMinHeight();
+            statusBar.best_size.y = std::max(statusBar.best_size.y, height);
+            statusBar.min_size.y = std::max(statusBar.min_size.y, height);
         }
         MainAuiManager->Update();
     });
@@ -1683,6 +1685,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
     StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
     StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
+    // The bar is higher than the text, to have room for the notices' buttons.
+    StatusBarSizer->GetItem(StatusText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
+    StatusBarSizer->GetItem(FileNameText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
 
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
@@ -2031,13 +2036,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     FileUtils::SetFixFileDirectories(mediaDirectories);
     wxString tbData = wxString(config->Read("ToolbarLocations"));
+    const int statusBarHeight = std::max(AUIStatusBar->GetSize().GetHeight(), GetStatusBarMinHeight());
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
-        const int size = AUIStatusBar->GetSize().GetHeight();
         MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
-        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
-        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
-        MainAuiManager->Update();
     }
+    wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+    statusBar.MinSize(-1, statusBarHeight).BestSize(statusBar.best_size.x, statusBarHeight);
+    MainAuiManager->Update();
     UpdateToolbarsMenu();
     spdlog::debug("Perspectives loaded.");
 
@@ -7554,6 +7559,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     }
     MainAuiManager->Update();
     UpdateToolbarsMenu();
+}
+
+int xLightsFrame::GetStatusBarMinHeight() const
+{
+    int height = StatusBarSizer->CalcMin().y;
+    if (_showFileBanner != nullptr) {
+        // The notices are hidden until there is something to say, and the pane does
+        // not grow when one is shown. They all have the same buttons and border.
+        height = std::max(height, _showFileBanner->GetSizer()->CalcMin().y + 2 * StatusBarSizer->GetItem(_showFileBanner)->GetBorder());
+    }
+    return height;
 }
 
 void xLightsFrame::FitToolbarPanes()
