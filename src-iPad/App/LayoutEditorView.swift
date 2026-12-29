@@ -5425,7 +5425,7 @@ private struct LayoutEditorPropertiesView: View {
                 if mode == "single" {
                     row("Color") { stringColorRow }
                 } else if mode == "superstring" {
-                    row("Colours") {
+                    row("Colors") {
                         LayoutEditorIntSpin(
                             id: "\(modelName).superStringCount.\(token)",
                             initial: (summary["superStringCount"] as? NSNumber)?.intValue ?? 1,
@@ -5436,7 +5436,7 @@ private struct LayoutEditorPropertiesView: View {
                     }
                     let colours = (summary["superStringColours"] as? [String]) ?? []
                     ForEach(Array(colours.enumerated()), id: \.offset) { idx, hex in
-                        row("Colour \(idx + 1)") {
+                        row("Color \(idx + 1)") {
                             // J-21 — Editable Superstring colour via
                             // the new per-index bridge setter. sRGB
                             // round-trip via the shared helpers.
@@ -6998,11 +6998,11 @@ private struct LayoutEditorPropertiesView: View {
             // J-30 — DmxColorAbilityWheel custom-colour list.
             let entries = (d["value"] as? NSArray) ?? []
             HStack(spacing: 6) {
-                Text("\(entries.count) colour\(entries.count == 1 ? "" : "s")")
+                Text("\(entries.count) color\(entries.count == 1 ? "" : "s")")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    openLocked("DMX wheel colours") {
+                    openLocked("DMX wheel colors") {
                         dmxWheelColorEditorPayload = DmxWheelColorListPayload(entries: entries)
                     }
                 } label: {
@@ -7011,7 +7011,7 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Edit wheel colours")
+                .accessibilityLabel("Edit wheel colors")
             }
         case "positionZoneList":
             // J-30 — DmxMovingHeadAdv collision-avoidance zones.
@@ -10903,7 +10903,7 @@ private struct DmxWheelColorListEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(footer: Text("Each entry maps a colour wheel slot to a DMX value (0–255). Max 25 entries.")
+                Section(footer: Text("Each entry maps a color wheel slot to a DMX value (0–255). Max 25 entries.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)) {
                     ForEach($rows) { $row in
@@ -10932,11 +10932,11 @@ private struct DmxWheelColorListEditorSheet: View {
                         rows.append(DmxWheelColorListEntry(
                             colorHex: "#FFFFFF", dmxValue: 0))
                     } label: {
-                        Label("Add Colour", systemImage: "plus.circle")
+                        Label("Add Color", systemImage: "plus.circle")
                     }
                 }
             }
-            .navigationTitle("Wheel Colours")
+            .navigationTitle("Wheel Colors")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

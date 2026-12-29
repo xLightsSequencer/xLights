@@ -6130,8 +6130,8 @@ class SequencerViewModel {
         }
         undoManager.endUndoGrouping()
         undoManager.setActionName(targets.count > 1
-                                   ? "Randomise \(targets.count) Effects"
-                                   : "Randomise Effect")
+                                   ? "Randomize \(targets.count) Effects"
+                                   : "Randomize Effect")
         refreshSelectedEffectSettings()
     }
 
@@ -6573,7 +6573,7 @@ class SequencerViewModel {
     /// Desktop composes the random effect from its wx panels
     /// (`CreateEffectStringRandom`), which don't exist here; the
     /// equivalent is this app's own metadata-driven randomiser, already
-    /// proven by the Randomise Settings command.
+    /// proven by the Randomize Settings command.
     @discardableResult
     func createRandomEffectsInCellRange() -> Int {
         guard let range = cellRange else { return 0 }

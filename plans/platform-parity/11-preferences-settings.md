@@ -102,7 +102,7 @@ All eight flags round-trip through `xLightsFrame::SetCheckSequenceOptionDisable`
 
 | # | Page / Setting | Desktop evidence | iPad status | iPad evidence / gap |
 |---|---|---|---|---|
-| 55 | Per-effect checkbox list selecting which effects "Generate Random" may pick (one checkbox per registered effect, built from `EffectManager`) | `RandomEffectsSettingsPanel.cpp:32-48`; saved `:63-72` → `xLightsMain.cpp:1628` (`xLightsRandomEffects`) | ❌ | grep `randomEffect`, `Random Effect`, `random effects`, `RandomEffectsToUse` over `src-iPad/` → only a "Random" button label (`EffectPaletteView.swift:28`) and "Randomise Settings" (`SequencerGridV2View.swift:991`), which randomise an already-chosen effect's parameters — not the effect-type allowlist |
+| 55 | Per-effect checkbox list selecting which effects "Generate Random" may pick (one checkbox per registered effect, built from `EffectManager`) | `RandomEffectsSettingsPanel.cpp:32-48`; saved `:63-72` → `xLightsMain.cpp:1628` (`xLightsRandomEffects`) | ❌ | grep `randomEffect`, `Random Effect`, `random effects`, `RandomEffectsToUse` over `src-iPad/` → only a "Random" button label (`EffectPaletteView.swift:28`) and "Randomize Settings" (`SequencerGridV2View.swift:991`), which randomise an already-chosen effect's parameters — not the effect-type allowlist |
 
 ### Page: Colors / Color Manager (`src-ui-wx/preferences/ColorManagerSettingsPanel.cpp`, model in `src-ui-wx/color/ColorManager.h:119-162`)
 

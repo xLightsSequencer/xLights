@@ -1022,7 +1022,7 @@ struct SequencerGridV2View: View {
                 Button("Disable / Enable \(n) Effects") {
                     viewModel.toggleDisableSelectedEffects()
                 }
-                Button("Randomise \(n) Effects") {
+                Button("Randomize \(n) Effects") {
                     viewModel.randomizeSelectedEffects()
                 }
                 Button("Reset \(n) Effects", role: .destructive) {
@@ -1119,7 +1119,7 @@ struct SequencerGridV2View: View {
                     viewModel.toggleDisable(rowIndex: target.rowIndex,
                                             effectIndex: target.effectIndex)
                 }
-                Button("Randomise Settings") {
+                Button("Randomize Settings") {
                     viewModel.randomizeSelectedEffects()
                 }
                 Button("Reset to Defaults", role: .destructive) {
