@@ -288,28 +288,27 @@ void LyricUserDictDialog::WriteUserDictionary() const
         return;
     }
 
-    wxFile f(phonemeFile.GetFullPath(), wxFile::write);
-
-    if (f.IsOpened()) {
-        std::vector<UserDictionaryWord> words;
-        for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
-            UserDictionaryWord word;
-            word.word = GridUserLyricDict->GetCellValue(i, 0).Upper().utf8_string();
-            for (const auto& phoneme : wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ')) {
-                word.phonemes.push_back(phoneme.utf8_string());
-            }
-            std::vector<std::string> entry = { word.word };
-            entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
-            m_dictionary->InsertPhoneme(entry);
-            words.push_back(std::move(word));
+    std::vector<UserDictionaryWord> words;
+    for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
+        UserDictionaryWord word;
+        word.word = GridUserLyricDict->GetCellValue(i, 0).Upper().utf8_string();
+        for (const auto& phoneme : wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ')) {
+            word.phonemes.push_back(phoneme.utf8_string());
         }
-        const std::string text = UpdateUserDictionary(m_fileText, words);
-        f.Write(text.data(), text.size());
-        f.Close();
+        words.push_back(std::move(word));
     }
-    else {
+    const std::string text = UpdateUserDictionary(m_fileText, words);
+
+    wxFile f(phonemeFile.GetFullPath(), wxFile::write);
+    if (!f.IsOpened() || f.Write(text.data(), text.size()) != text.size() || !f.Close()) {
         spdlog::error("Could Not Save user_dictionary file");
         DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()));
+        return;
+    }
+    for (const auto& word : words) {
+        std::vector<std::string> entry = { word.word };
+        entry.insert(entry.end(), word.phonemes.begin(), word.phonemes.end());
+        m_dictionary->InsertPhoneme(entry);
     }
 }
 

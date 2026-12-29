@@ -16786,6 +16786,7 @@ void appendLayerMatches(EffectLayer* layer,
     if (!f.is_open()) return NO;
     f << UpdateUserDictionary(old.str(), words);
     f.close();
+    if (!f) return NO;
     // Force the live dictionary to re-read on next use so the edits
     // affect lyric breakdown immediately.
     _context->ReloadPhonemeDictionary();
