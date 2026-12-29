@@ -64,7 +64,7 @@ void LyricUserDictDialog::ValidateWindow()
     {
         ButtonDeleteRow->Enable();
     }
-    if (TextCtrlNewLyric->GetValue() == "")
+    if (UserDictionarySpelling(TextCtrlNewLyric->GetValue().utf8_string()).empty())
     {
         ButtonAddLyric->Disable();
     }
@@ -159,22 +159,23 @@ LyricUserDictDialog::~LyricUserDictDialog()
 
 void LyricUserDictDialog::OnButtonAddLyricClick(wxCommandEvent& event)
 {
-    if (TextCtrlNewLyric->GetValue().IsEmpty()) { 
-        return; 
-    }
-
-    //check if word is "marked" to be removed from main dictionary
-    const bool found = (std::find(m_removeList.begin(), m_removeList.end(), TextCtrlNewLyric->GetValue().Upper()) != m_removeList.end());
-
-    //only error if word is in main dictionary and not marked to be deleted on close
-    // or its already populated in the dialog
-    if (DoesGridContain(TextCtrlNewLyric->GetValue().Upper())) {
-        DisplayError(wxString::Format(_("\"%s\" is already in your words."), TextCtrlNewLyric->GetValue()), this);
+    const wxString word = wxString::FromUTF8(UserDictionarySpelling(TextCtrlNewLyric->GetValue().Upper().utf8_string()));
+    if (word.IsEmpty()) {
         return;
     }
 
-    if (m_dictionary->ContainsPhoneme(TextCtrlNewLyric->GetValue().Upper().ToStdString()) && !found) {
-        if (wxMessageBox(wxString::Format(_("xLights already knows the word \"%s\". Use your own phonemes instead?"), TextCtrlNewLyric->GetValue()), _("Add Word"), wxYES_NO | wxICON_QUESTION, this) == wxNO) {
+    //check if word is "marked" to be removed from main dictionary
+    const bool found = (std::find(m_removeList.begin(), m_removeList.end(), word) != m_removeList.end());
+
+    //only error if word is in main dictionary and not marked to be deleted on close
+    // or its already populated in the dialog
+    if (DoesGridContain(word)) {
+        DisplayError(wxString::Format(_("\"%s\" is already in your words."), word), this);
+        return;
+    }
+
+    if (m_dictionary->ContainsPhoneme(word.ToStdString()) && !found) {
+        if (wxMessageBox(wxString::Format(_("xLights already knows the word \"%s\". Use your own phonemes instead?"), word), _("Add Word"), wxYES_NO | wxICON_QUESTION, this) == wxNO) {
             return;
         }
     }
@@ -185,7 +186,7 @@ void LyricUserDictDialog::OnButtonAddLyricClick(wxCommandEvent& event)
         phonemeList.push_back(m_dictionary->GetPhoneme(str.ToStdString()));
     }
 
-    InsertRow(TextCtrlNewLyric->GetValue().Upper(), phonemeList);
+    InsertRow(word, phonemeList);
     GridUserLyricDict->SelectRow(GridUserLyricDict->GetNumberRows() - 1);
     GridUserLyricDict->GoToCell(GridUserLyricDict->GetNumberRows() - 1, 1);
     TextCtrlNewLyric->Clear();

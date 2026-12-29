@@ -223,8 +223,24 @@ std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text)
     return words;
 }
 
-std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words)
+std::string UserDictionarySpelling(const std::string& typed)
 {
+    std::string word = Trim(typed);
+    while (StartsWith(word, "#") || StartsWith(word, ";;")) {
+        word = Trim(word.substr(word[0] == '#' ? 1 : 2));
+    }
+    return word;
+}
+
+std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& wanted)
+{
+    std::vector<UserDictionaryWord> words;
+    for (const auto& word : wanted) {
+        const std::string spelling = UserDictionarySpelling(word.word);
+        if (!spelling.empty()) {
+            words.push_back({ spelling, word.phonemes });
+        }
+    }
     const std::string eol = text.find("\r\n") == std::string::npos ? "\n" : "\r\n";
     auto lineOf = [&eol](const UserDictionaryWord& word) {
         std::string line = word.word;

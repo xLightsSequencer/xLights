@@ -32,6 +32,8 @@ struct UserDictionaryWord {
 };
 // The words in the text of a user_dictionary file.
 std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text);
+// A typed word without the # or ;; in front that would make its line a comment.
+std::string UserDictionarySpelling(const std::string& typed);
 // The text with these words instead of the ones it has. Comments, blank lines and
 // the lines of words that stay as they are are kept; new words go at the end.
 std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words);
