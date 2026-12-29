@@ -56,6 +56,8 @@ public:
     static int sStartNoteDefault;
     static int sEndNoteDefault;
     static int sXOffsetDefault;
+    static int sXOffsetMin;
+    static int sXOffsetMax;
     static int sYOffsetDefault;
     static int sYOffsetMin;
     static int sYOffsetMax;

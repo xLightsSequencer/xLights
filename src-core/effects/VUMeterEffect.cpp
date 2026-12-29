@@ -128,6 +128,8 @@ int VUMeterEffect::sGainMax = 100;
 int VUMeterEffect::sStartNoteDefault = 36;
 int VUMeterEffect::sEndNoteDefault = 84;
 int VUMeterEffect::sXOffsetDefault = 0;
+int VUMeterEffect::sXOffsetMin = -100;
+int VUMeterEffect::sXOffsetMax = 100;
 int VUMeterEffect::sYOffsetDefault = 0;
 int VUMeterEffect::sYOffsetMin = -100;
 int VUMeterEffect::sYOffsetMax = 100;
@@ -162,6 +164,8 @@ void VUMeterEffect::OnMetadataLoaded()
     sStartNoteDefault = GetIntDefault("VUMeter_StartNote", sStartNoteDefault);
     sEndNoteDefault = GetIntDefault("VUMeter_EndNote", sEndNoteDefault);
     sXOffsetDefault = GetIntDefault("VUMeter_XOffset", sXOffsetDefault);
+    sXOffsetMin = (int)GetMinFromMetadata("VUMeter_XOffset", sXOffsetMin);
+    sXOffsetMax = (int)GetMaxFromMetadata("VUMeter_XOffset", sXOffsetMax);
     sYOffsetDefault = GetIntDefault("VUMeter_YOffset", sYOffsetDefault);
     sYOffsetMin = (int)GetMinFromMetadata("VUMeter_YOffset", sYOffsetMin);
     sYOffsetMax = (int)GetMaxFromMetadata("VUMeter_YOffset", sYOffsetMax);
@@ -413,7 +417,7 @@ void VUMeterEffect::Render(Effect* effect, const SettingsMap& SettingsMap, Rende
            SettingsMap.GetBool("CHECKBOX_VUMeter_SlowDownFalls", sSlowDownFallsDefault),
            SettingsMap.GetInt("SLIDER_VUMeter_StartNote", sStartNoteDefault),
            SettingsMap.GetInt("SLIDER_VUMeter_EndNote", sEndNoteDefault),
-           SettingsMap.GetInt("SLIDER_VUMeter_XOffset", sXOffsetDefault),
+           GetValueCurveInt("VUMeter_XOffset", sXOffsetDefault, SettingsMap, oset, sXOffsetMin, sXOffsetMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
            GetValueCurveInt("VUMeter_YOffset", sYOffsetDefault, SettingsMap, oset, sYOffsetMin, sYOffsetMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
            GetValueCurveInt("VUMeter_Gain", sGainDefault, SettingsMap, oset, sGainMin, sGainMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
            SettingsMap.GetBool("CHECKBOX_VUMeter_LogarithmicX", sLogarithmicXDefault),
