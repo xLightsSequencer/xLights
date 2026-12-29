@@ -3322,7 +3322,7 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // as an array of @{"word": NSString, "phonemes": NSString} where
 // `phonemes` is the space-joined phoneme list. Returns an empty array
 // when no show folder / file exists, and nil when the file is there but
-// can't be read; saving would then lose its words.
+// can't be read or isn't UTF-8; saving would then lose its words.
 - (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries;
 
 // Persist `entries` (same @{"word","phonemes"} shape) to the show
