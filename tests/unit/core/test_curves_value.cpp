@@ -305,6 +305,30 @@ TEST_CASE("ValueCurve GetRangeParm reports per type ranges", "[curves][valuecurv
     CHECK(hi == 100);
 }
 
+TEST_CASE("ValueCurve parameter ranges are the curve's own limits", "[curves][valuecurve]") {
+    float lo = 0, hi = 0;
+    ValueCurve ramp("ID_X", 5, 50, "Ramp", 10, 40);
+    ramp.GetParameterRange(1, lo, hi);
+    CHECK(lo == 5);
+    CHECK(hi == 50);
+
+    for (const char* type : { "Flat", "Ramp", "Ramp Up/Down", "Ramp Up/Down Hold", "Saw Tooth", "Square", "Parabolic Down", "Parabolic Up",
+                              "Logarithmic Up", "Logarithmic Down", "Exponential Up", "Exponential Down", "Sine", "Abs Sine",
+                              "Decaying Sine", "Random", "Custom", "Music", "Inverted Music", "Music Trigger Fade",
+                              "Timing Track Toggle", "Timing Track Fade Fixed", "Timing Track Fade Proportional" }) {
+        INFO(type);
+        ValueCurve vc("ID_X", -20, 300, type);
+        for (int parm = 1; parm <= 4; ++parm) {
+            INFO(parm);
+            float rawLo = 0, rawHi = 0;
+            ValueCurve::GetRangeParm(parm, type, rawLo, rawHi);
+            vc.GetParameterRange(parm, lo, hi);
+            CHECK(lo == (rawLo == MINVOID ? -20 : rawLo));
+            CHECK(hi == (rawHi == MAXVOID ? 300 : rawHi));
+        }
+    }
+}
+
 TEST_CASE("ValueCurve Custom points are evaluated by interpolation", "[curves][valuecurve]") {
     ValueCurve vc("ID_X", 0, 100, "Custom", 1);
     vc.SetValueAt(0.0f, 0.0f);

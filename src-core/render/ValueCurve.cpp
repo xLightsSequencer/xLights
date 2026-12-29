@@ -99,6 +99,13 @@ void ValueCurve::GetRangeParm(int parm, const std::string& type, float& low, flo
     }
 }
 
+void ValueCurve::GetParameterRange(int parm, float& low, float& high) const
+{
+    low = 0;
+    high = 100;
+    GetRangeParm(parm, _type, low, high);
+}
+
 float ValueCurve::Denormalise(int parm, float value) const
 {
     float low;
