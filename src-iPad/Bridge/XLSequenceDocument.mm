@@ -16732,12 +16732,10 @@ void appendLayerMatches(EffectLayer* layer,
 static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
     text.clear();
     if (!FileExists(path)) return true;
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return false;
-    std::stringstream buffer;
-    buffer << in.rdbuf();
-    text = buffer.str();
-    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding] != nil;
+    NSData* data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]];
+    if (data == nil) return false;
+    if (data.length > 0) text.assign(static_cast<const char*>(data.bytes), data.length);
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] != nil;
 }
 
 - (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {
@@ -16788,11 +16786,10 @@ static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
         while (phonemes >> phoneme) word.phonemes.push_back(phoneme);
         words.push_back(std::move(word));
     }
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f.is_open()) return NO;
-    f << UpdateUserDictionary(old, words);
-    f.close();
-    if (!f) return NO;
+    // Atomic: a failed write leaves the old file, which the next try reads again.
+    const std::string text = UpdateUserDictionary(old, words);
+    NSData* data = [NSData dataWithBytes:text.data() length:text.size()];
+    if (![data writeToFile:[NSString stringWithUTF8String:path.c_str()] options:NSDataWritingAtomic error:nil]) return NO;
     // Force the live dictionary to re-read on next use so the edits
     // affect lyric breakdown immediately.
     _context->ReloadPhonemeDictionary();
