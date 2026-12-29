@@ -466,8 +466,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
                                  colour
-    -enh (MrPierreB)             House Preview video export: colour range (also for automation), an optional Showcase look
-                                 (glow and colour), light size, background brightness and a live preview
+    -enh (MrPierreB)             House Preview video export: colour range, an optional Showcase look (glow and colour), light
+                                 size, background brightness and a live preview. Automation and AI tools can set them too
     -bug (MrPierreB)             Windows and Linux: colours were slightly off in exported model videos and converted media
     -bug (dkulp)                 Mac: a House Preview video at the current size came out twice as large as the preview on
                                  a Retina display

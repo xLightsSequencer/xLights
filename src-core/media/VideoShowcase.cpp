@@ -9,10 +9,12 @@
  **************************************************************/
 
 #include "VideoShowcase.h"
+#include "render/ExportTimeRange.h"
 
 #include "utils/Parallel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace
@@ -92,6 +94,99 @@ namespace
 bool VideoShowcaseSettings::IsNeutral() const
 {
     return exposure == 0.0f && glowStrength <= 0.0f && saturation == 1.0f && vibrance == 0.0f && !softHighlights;
+}
+
+VideoShowcaseSettings VideoShowcaseSettings::Neutral()
+{
+    VideoShowcaseSettings s;
+    s.enabled = true;
+    s.exposure = 0.0f;
+    s.glowStrength = 0.0f;
+    s.saturation = 1.0f;
+    s.vibrance = 0.0f;
+    s.softHighlights = false;
+    return s;
+}
+
+const std::vector<VideoShowcasePreset>& VideoShowcasePresets()
+{
+    auto look = [](float strength, float size, float threshold, float exposure, float saturation, float vibrance) {
+        VideoShowcaseSettings s;
+        s.enabled = true;
+        s.glowStrength = strength;
+        s.glowSize = size;
+        s.glowThreshold = threshold;
+        s.exposure = exposure;
+        s.saturation = saturation;
+        s.vibrance = vibrance;
+        s.softHighlights = true;
+        return s;
+    };
+    static const std::vector<VideoShowcasePreset> presets = {
+        { "Subtle", look(0.5f, 1.0f, 0.30f, 0.0f, 1.05f, 0.15f) },
+        { "Showcase", look(0.9f, 1.8f, 0.20f, 0.15f, 1.15f, 0.30f) },
+        { "Vivid", look(1.4f, 2.5f, 0.12f, 0.30f, 1.25f, 0.45f) },
+    };
+    return presets;
+}
+
+std::optional<VideoShowcaseSettings> ReadVideoShowcaseLook(const std::map<std::string, std::string>& args, std::string& error)
+{
+    error.clear();
+    auto arg = [&args](const char* name) {
+        auto it = args.find(name);
+        return it == args.end() || it->second == "null" ? std::string() : it->second;
+    };
+    auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return s;
+    };
+
+    VideoShowcaseSettings look = VideoShowcaseSettings::Neutral();
+    if (const std::string name = lower(arg("look")); !name.empty() && name != "none") {
+        const auto& presets = VideoShowcasePresets();
+        auto it = std::find_if(presets.begin(), presets.end(), [&](const VideoShowcasePreset& p) { return lower(p.name) == name; });
+        if (it == presets.end()) {
+            error = "'look' must be none";
+            for (const auto& p : presets) {
+                error += ", " + lower(p.name);
+            }
+            error += ", not \"" + arg("look") + "\".";
+            return std::nullopt;
+        }
+        look = it->look;
+    }
+    // The limits of the export dialog's sliders.
+    struct Number {
+        const char* name;
+        float VideoShowcaseSettings::*field;
+        double min;
+        double max;
+    };
+    static constexpr Number numbers[] = {
+        { "glowStrength", &VideoShowcaseSettings::glowStrength, 0.0, 3.0 },
+        { "glowSize", &VideoShowcaseSettings::glowSize, 0.2, 6.0 },
+        { "glowThreshold", &VideoShowcaseSettings::glowThreshold, 0.0, 0.9 },
+        { "exposure", &VideoShowcaseSettings::exposure, -1.5, 1.5 },
+        { "saturation", &VideoShowcaseSettings::saturation, 0.0, 2.0 },
+        { "vibrance", &VideoShowcaseSettings::vibrance, 0.0, 1.0 },
+    };
+    for (const auto& n : numbers) {
+        const auto v = ReadExportNumber(arg(n.name), n.name, n.min, n.max, look.*n.field, error);
+        if (!v) {
+            return std::nullopt;
+        }
+        look.*n.field = (float)*v;
+    }
+    if (const std::string soft = arg("softHighlights"); !soft.empty()) {
+        const auto v = ReadExportFlag(soft, "softHighlights", error);
+        if (!v) {
+            return std::nullopt;
+        }
+        look.softHighlights = *v;
+    }
+    look.enabled = !look.IsNeutral();
+    return look;
 }
 
 VideoShowcase::VideoShowcase()

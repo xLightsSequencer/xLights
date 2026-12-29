@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <locale>
+#include <sstream>
 #include <utility>
 
 namespace {
@@ -119,6 +121,22 @@ std::optional<bool> ReadExportFlag(const std::string& value, const char* name, s
     if (s.empty() || s == "null" || s == "false" || n == "0") return false;
     if (s == "true" || n == "1") return true;
     error = std::string("'") + name + "' must be true or false, not \"" + s + "\".";
+    return std::nullopt;
+}
+
+std::optional<double> ReadExportNumber(const std::string& value, const char* name, double min, double max, double fallback, std::string& error) {
+    error.clear();
+    const std::string s = Trim(value);
+    if (s.empty() || s == "null") return fallback;
+    // Not strtod, which follows the locale's decimal separator.
+    std::istringstream in(s);
+    in.imbue(std::locale::classic());
+    double v = 0;
+    if ((in >> v) && in.peek() == std::istringstream::traits_type::eof() && v >= min && v <= max) return v;
+    std::ostringstream msg;
+    msg.imbue(std::locale::classic());
+    msg << "'" << name << "' must be a number from " << min << " to " << max << ", not \"" << s << "\".";
+    error = msg.str();
     return std::nullopt;
 }
 

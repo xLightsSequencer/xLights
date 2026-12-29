@@ -175,6 +175,21 @@ analysis, belong in the PR description.
 When unsure, err toward matching — cheaper to add a parallel UI entry than to
 ship a behavior gap users discover when switching clients.
 
+### Automation / MCP
+
+A new or changed feature that edits the show or sequence, produces output, or
+reports state must be callable through automation and MCP in the **same PR**,
+with the same options as the UI. Extend an existing command before adding a new
+one; every extra tool makes it harder for an AI to pick the right one. Keep the
+logic in `src-core/`, and update the command's tool schema and description, its
+tests, and `documentation/xlDo Commands.txt` if it is listed there. Sequence and
+layout commands live in `src-core/render/SeqAutomation*.cpp` (shared with the
+iPad); the older desktop commands are in `src-ui-wx/automation/`
+(`xLightsAutomations.cpp`, with their MCP schemas in `xLightsMCPServer.cpp`).
+
+Purely interactive UI (dialogs, pane layout, hover, view state) is exempt. If
+you leave something else out, say why in the PR description.
+
 ### Parity plan docs
 
 Start at [`plans/platform-parity/README.md`](plans/platform-parity/README.md). The
@@ -854,6 +869,9 @@ the two platforms stand relative to each other.
 
 Any change to `src-core/` also adds or updates a unit test in `tests/unit/` and runs
 the `xLights-unit-tests` scheme (see §4, *Unit tests*).
+
+A feature that edits, outputs or reports something is also callable through
+automation and MCP (see §3, *Automation / MCP*).
 
 ### Common pitfalls
 

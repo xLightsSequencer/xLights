@@ -53,35 +53,6 @@ namespace
     constexpr int PREVIEW_MAX_W = 640; // DIP, 16:9
     constexpr int PREVIEW_MIN_W = 320;
     constexpr int UPDATE_INTERVAL_MS = 80;
-
-    struct LookPreset {
-        const char* name;
-        VideoShowcaseSettings look;
-    };
-
-    VideoShowcaseSettings MakeLook(float strength, float size, float threshold, float exposure, float saturation, float vibrance)
-    {
-        VideoShowcaseSettings s;
-        s.enabled = true;
-        s.glowStrength = strength;
-        s.glowSize = size;
-        s.glowThreshold = threshold;
-        s.exposure = exposure;
-        s.saturation = saturation;
-        s.vibrance = vibrance;
-        s.softHighlights = true;
-        return s;
-    }
-
-    const std::vector<LookPreset>& LookPresets()
-    {
-        static const std::vector<LookPreset> presets = {
-            { "Subtle", MakeLook(0.5f, 1.0f, 0.30f, 0.0f, 1.05f, 0.15f) },
-            { "Showcase", MakeLook(0.9f, 1.8f, 0.20f, 0.15f, 1.15f, 0.30f) },
-            { "Vivid", MakeLook(1.4f, 2.5f, 0.12f, 0.30f, 1.25f, 0.45f) },
-        };
-        return presets;
-    }
 }
 
 HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* parent, int currentWidth, int currentHeight,
@@ -154,7 +125,7 @@ HousePreviewExportOptionsDialog::HousePreviewExportOptionsDialog(wxWindow* paren
 
     _showcaseCheck = new wxCheckBox(page, wxID_ANY, _("Add glow and colour grade"));
     _presetChoice = new wxChoice(page, wxID_ANY);
-    for (auto const& p : LookPresets()) {
+    for (auto const& p : VideoShowcasePresets()) {
         _presetChoice->Append(wxString(p.name));
     }
     _presetChoice->Append(_("Custom"));
@@ -350,7 +321,7 @@ void HousePreviewExportOptionsDialog::UpdateLookEnables()
 void HousePreviewExportOptionsDialog::OnPresetChoice(wxCommandEvent& event)
 {
     int idx = _presetChoice->GetSelection();
-    auto const& presets = LookPresets();
+    auto const& presets = VideoShowcasePresets();
     if (idx < 0 || (size_t)idx >= presets.size()) {
         return;
     }
@@ -365,7 +336,7 @@ void HousePreviewExportOptionsDialog::OnLookChanged(wxCommandEvent& event)
         return;
     }
     if (event.GetEventObject() != _showcaseCheck) {
-        _presetChoice->SetSelection((int)LookPresets().size()); // Custom
+        _presetChoice->SetSelection((int)VideoShowcasePresets().size()); // Custom
     }
     UpdateLookEnables();
     UpdateValueLabels();
@@ -480,9 +451,9 @@ void HousePreviewExportOptionsDialog::LoadSettings()
 
     // Show the preset name when the saved values are exactly one of them.
     VideoShowcaseSettings cur = LookFromControls();
-    int sel = (int)LookPresets().size();
-    for (size_t i = 0; i < LookPresets().size(); ++i) {
-        const auto& p = LookPresets()[i].look;
+    int sel = (int)VideoShowcasePresets().size();
+    for (size_t i = 0; i < VideoShowcasePresets().size(); ++i) {
+        const auto& p = VideoShowcasePresets()[i].look;
         auto same = [](float a, float b) { return std::fabs(a - b) < 0.005f; };
         if (same(p.glowStrength, cur.glowStrength) && same(p.glowSize, cur.glowSize) && same(p.glowThreshold, cur.glowThreshold) &&
             same(p.exposure, cur.exposure) && same(p.saturation, cur.saturation) && same(p.vibrance, cur.vibrance) &&

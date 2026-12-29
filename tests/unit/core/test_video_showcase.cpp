@@ -235,3 +235,45 @@ TEST_CASE("VideoShowcase glow keeps its size relative to the frame", "[video][sh
         }
     }
 }
+
+TEST_CASE("Showcase: the look an automation request asks for", "[media][showcase]") {
+    std::string error;
+    auto none = ReadVideoShowcaseLook({}, error);
+    REQUIRE(none);
+    CHECK_FALSE(none->enabled);
+    CHECK(none->IsNeutral());
+    none = ReadVideoShowcaseLook({ { "look", "none" }, { "exposure", "null" } }, error);
+    REQUIRE(none);
+    CHECK_FALSE(none->enabled);
+
+    for (const auto& p : VideoShowcasePresets()) {
+        CAPTURE(p.name);
+        const auto look = ReadVideoShowcaseLook({ { "look", p.name } }, error);
+        REQUIRE(look);
+        CHECK(look->enabled);
+        CHECK(look->glowStrength == p.look.glowStrength);
+        CHECK(look->glowSize == p.look.glowSize);
+        CHECK(look->softHighlights == p.look.softHighlights);
+    }
+
+    auto look = ReadVideoShowcaseLook({ { "look", "vivid" }, { "glowSize", "4.5" }, { "softHighlights", "false" } }, error);
+    REQUIRE(look);
+    CHECK(look->glowSize == 4.5f);
+    CHECK_FALSE(look->softHighlights);
+    CHECK(look->glowStrength == VideoShowcasePresets().back().look.glowStrength);
+
+    // A setting alone changes only that.
+    look = ReadVideoShowcaseLook({ { "exposure", "-0.5" } }, error);
+    REQUIRE(look);
+    CHECK(look->enabled);
+    CHECK(look->exposure == -0.5f);
+    CHECK(look->glowStrength == 0.0f);
+    CHECK(look->saturation == 1.0f);
+
+    CHECK_FALSE(ReadVideoShowcaseLook({ { "look", "bright" } }, error));
+    CHECK(error == "'look' must be none, subtle, showcase, vivid, not \"bright\".");
+    CHECK_FALSE(ReadVideoShowcaseLook({ { "glowStrength", "3.5" } }, error));
+    CHECK(error == "'glowStrength' must be a number from 0 to 3, not \"3.5\".");
+    CHECK_FALSE(ReadVideoShowcaseLook({ { "softHighlights", "maybe" } }, error));
+    CHECK_FALSE(error.empty());
+}

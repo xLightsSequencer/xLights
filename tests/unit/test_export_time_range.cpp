@@ -201,3 +201,16 @@ TEST_CASE("Export colour range: limited by default, or full", "[export][flag]") 
     CHECK(ReadExportLimitedRange("full", error));
     CHECK(error.empty());
 }
+
+TEST_CASE("Export number: a value within its limits", "[export]") {
+    std::string error;
+    CHECK(ReadExportNumber("", "size", 0.5, 4.0, 1.0, error) == 1.0);
+    CHECK(ReadExportNumber("null", "size", 0.5, 4.0, 1.0, error) == 1.0);
+    CHECK(ReadExportNumber(" 2.500000 ", "size", 0.5, 4.0, 1.0, error) == 2.5);
+    CHECK(error.empty());
+    for (const char* bad : { "0.4", "5", "big", "2x", "1,5", "nan", "inf" }) {
+        CAPTURE(bad);
+        CHECK_FALSE(ReadExportNumber(bad, "size", 0.5, 4.0, 1.0, error));
+        CHECK_FALSE(error.empty());
+    }
+}

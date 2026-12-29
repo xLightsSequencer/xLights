@@ -22,6 +22,9 @@
 // adds light the way overlapping bulbs do rather than greying the colours.
 
 #include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
 #include <vector>
 
 struct VideoShowcaseSettings {
@@ -37,7 +40,22 @@ struct VideoShowcaseSettings {
     // True when every control is at its neutral value, so Process would leave
     // the frame byte-identical.
     bool IsNeutral() const;
+
+    static VideoShowcaseSettings Neutral();
 };
+
+struct VideoShowcasePreset {
+    const char* name;
+    VideoShowcaseSettings look;
+};
+const std::vector<VideoShowcasePreset>& VideoShowcasePresets();
+
+// The look an automation request asks for: "look" is "none" (the default) or
+// a preset's name in any case, and "glowStrength", "glowSize", "glowThreshold",
+// "exposure", "saturation", "vibrance" and "softHighlights" each replace one of
+// its settings, within the export dialog's limits. nullopt with a message in
+// `error` when one of them is refused.
+std::optional<VideoShowcaseSettings> ReadVideoShowcaseLook(const std::map<std::string, std::string>& args, std::string& error);
 
 class VideoShowcase {
 public:
