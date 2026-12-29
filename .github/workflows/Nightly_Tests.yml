@@ -136,6 +136,8 @@ jobs:
       id: test
       continue-on-error: true
       working-directory: build-cov
+      env:
+        SDL_AUDIODRIVER: dummy    # as ctest sets it (tests/unit/CMakeLists.txt)
       run: |
         export XL_TEST_DATA="$GITHUB_WORKSPACE/xLights-test-data"
         # Catch2 mixes the order by default since 3.9
