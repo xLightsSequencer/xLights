@@ -131,6 +131,14 @@ test_check_sequence_keeps_the_edits() {
     call checkSequence seq=effect_bars.xsq force=true; expect 200 "another one, forced"
 }
 
+test_export_video_preview_refuses_bad_options() {
+    call openSequence seq=effect_on.xsq; expect 200 "open" || return 1
+    call exportVideoPreview look=bright; expect 400 "an unknown look" || return 1
+    call exportVideoPreview look=vivid glowSize=50; expect 400 "a glow that is too large" || return 1
+    call exportVideoPreview lightSize=big; expect 400 "a light size that isn't a number" || return 1
+    call exportVideoPreview range=wide; expect 400 "an unknown range"
+}
+
 test_check_sequence_does_not_ask_to_save() {
     # A row under the model's old name is renamed on opening, which marks the sequence changed.
     call checkSequence seq=renamed.xsq promptIssues=true; expect 200 "renamed model"

@@ -82,6 +82,19 @@ std::string LowerExt(const std::string& path)
 }
 bool CodecIsProRes(const std::string& c) { return c.find("ProRes") != std::string::npos || c.find("prores") != std::string::npos; }
 bool CodecIsRaw(const std::string& c) { return c.find("rawvideo") != std::string::npos; }
+
+// The length of a frame. The MP4 muxer wants a denominator of 10000 or more
+// (it scales a smaller one up) and MPEG-4 takes 65535 at most.
+AVRational FrameTimeBase(const VideoWriterParams& p)
+{
+    const int scale = p.fpsDen == 1 ? 1000 : std::max(1, (10000 + p.fps - 1) / p.fps);
+    return AVRational{ p.fpsDen * scale, p.fps * scale };
+}
+
+int64_t AudioSamplesFor(int64_t frames, const VideoWriterParams& p)
+{
+    return frames * p.audioSampleRate * p.fpsDen / p.fps;
+}
 }
 
 // Log messages from libav*
@@ -364,11 +377,27 @@ void FFmpegVideoWriter::initialize()
     _ptsIncrement = av_rescale_q(1, _videoCodecContext->time_base, _formatContext->streams[0]->time_base);
 }
 
+bool FFmpegVideoWriter::UseFullRange(const AVCodec* codec) const
+{
+    // VideoToolbox rejects a full-range *software* YUV420P frame ("Could not
+    // get pixel format ... range 'pc'") and silently downgrades to mpeg4, so
+    // CPU-frame callers stay limited there whatever was asked for.
+    // ProRes has no range flag, and players take it for limited.
+    const bool limitedOnly = (_outParams.cpuFrames && xlCodecPrefersVideoToolbox(codec)) || codec->id == AV_CODEC_ID_PRORES;
+    switch (_outParams.colorRange) {
+    case VideoWriterParams::ColorRange::Limited:
+        return false;
+    case VideoWriterParams::ColorRange::Full:
+        return !limitedOnly;
+    default:
+        return !_outParams.cpuFrames;
+    }
+}
+
 bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
 {
     _videoCodecContext = ::avcodec_alloc_context3(codec);
-    _videoCodecContext->time_base.num = 1000;
-    _videoCodecContext->time_base.den = _outParams.fps * 1000;
+    _videoCodecContext->time_base = FrameTimeBase(_outParams);
     _videoCodecContext->gop_size = 40 /*12*/; // aka keyframe interval
     _videoCodecContext->max_b_frames = 0;
     _videoCodecContext->width = _outParams.width;
@@ -391,16 +420,17 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
         _videoCodecContext->rc_max_rate = _outParams.videoBitrate * 1000;
     }
 
-    if (codec->id == AV_CODEC_ID_H264 || codec->id == AV_CODEC_ID_H265) {
-        // Full-range (JPEG) output matches the GPU house-preview's full-range
-        // sRGB pixels — but VideoToolbox rejects a full-range *software* YUV420P
-        // frame ("Could not get pixel format ... range 'pc'") and silently
-        // downgrades to mpeg4. CPU-frame callers therefore use limited (MPEG)
-        // range, matching the legacy WriteVideoModelFile behaviour.
-        _videoCodecContext->color_range     = _outParams.cpuFrames ? AVCOL_RANGE_MPEG : AVCOL_RANGE_JPEG;
+    // The other YUV codecs are only tagged when a range is asked for; Default
+    // leaves them as they always were (see initializeFrames).
+    const bool rangeAsked = _outParams.colorRange != VideoWriterParams::ColorRange::Default && codec->id != AV_CODEC_ID_RAWVIDEO;
+    if (codec->id == AV_CODEC_ID_H264 || codec->id == AV_CODEC_ID_H265 || rangeAsked) {
+        _videoCodecContext->color_range     = UseFullRange(codec) ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
         _videoCodecContext->color_primaries = AVCOL_PRI_BT709;
         _videoCodecContext->color_trc       = AVCOL_TRC_BT709;
         _videoCodecContext->colorspace      = AVCOL_SPC_BT709;
+        if (_outParams.colorRange == VideoWriterParams::ColorRange::Full && _videoCodecContext->color_range != AVCOL_RANGE_JPEG) {
+            spdlog::warn("VideoWriter - full range was asked for, but {} only takes limited range here; writing limited", codec->name);
+        }
     }
 
     if (xlCodecPrefersVideoToolbox(codec)) {
@@ -673,8 +703,7 @@ bool FFmpegVideoWriter::initializeVideo(const AVCodec* codec)
 
     AVStream* video_st = ::avformat_new_stream(_formatContext, nullptr);
     video_st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
-    video_st->time_base.num = 1000;
-    video_st->time_base.den = _outParams.fps * 1000;
+    video_st->time_base = FrameTimeBase(_outParams);
     video_st->id = _formatContext->nb_streams - 1;
     status = ::avcodec_parameters_from_context(video_st->codecpar, _videoCodecContext);
     if (status != 0)
@@ -769,17 +798,20 @@ void FFmpegVideoWriter::initializeFrames()
         if (_swsContext == nullptr) {
             throw std::runtime_error("VideoWriter - Error initializing color-converter");
         }
-        // Output full-range BT.709 YUV (Y: 0-255) to match the source sRGB pixels.
-        // Without this, sws_scale squeezes Y to 16-235 (studio swing) and the
-        // exported video looks dark on players that treat it as full range.
-        // Only meaningful for YUV outputs (H.264/H.265/ProRes), not rawvideo RGB.
-        // CPU-frame callers tag the stream limited-range (above, to keep the
-        // VideoToolbox software encoder happy), so they keep sws's default
-        // limited-range conversion — the two must agree or colours shift.
-        if (!_outParams.cpuFrames && outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24) {
+        // A stream tagged BT.709 (H.264/H.265, or any YUV codec when a range was
+        // asked for, see initializeVideo) is converted with BT.709 in the range
+        // it is tagged with; sws's default is BT.601 limited, which shifts
+        // colours against that tag. Untagged streams (ProRes, MPEG-4) keep what
+        // they always had: full-range BT.709 for GPU frames, and sws's BT.601
+        // default for CPU frames, which is what FFmpegVideoReader assumes for
+        // untagged video 576 pixels high or less.
+        // Only meaningful for YUV outputs, not rawvideo RGB.
+        const bool tagged709 = _videoCodecContext != nullptr && _videoCodecContext->colorspace == AVCOL_SPC_BT709;
+        if (outPfmt != AV_PIX_FMT_RGB24 && outPfmt != AV_PIX_FMT_BGR24 && (tagged709 || !_outParams.cpuFrames)) {
+            const int dstFull = tagged709 ? (_videoCodecContext->color_range == AVCOL_RANGE_JPEG ? 1 : 0) : 1;
             if (::sws_setColorspaceDetails(_swsContext,
                     ::sws_getCoefficients(SWS_CS_ITU709), 1,
-                    ::sws_getCoefficients(SWS_CS_ITU709), 1,
+                    ::sws_getCoefficients(SWS_CS_ITU709), dstFull,
                     0, 1 << 16, 1 << 16) < 0) {
                 spdlog::warn("VideoWriter - sws_setColorspaceDetails failed; export may have limited-range color");
             }
@@ -822,6 +854,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
     int status = 0;
     if (gotPacket) {
         _videoPacket->stream_index = 0;
+        _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
         status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
         if (status < 0)
             throw std::runtime_error("VideoWriter - error writing initial compressed video packet");
@@ -829,7 +862,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
     // We'll need to push a bunch of audio packets through in order to "catch up" to the video
     if (!_videoOnly) {
-        int64_t numAudioSamplesToPush = endFrameIndex * _outParams.audioSampleRate / _outParams.fps;
+        int64_t numAudioSamplesToPush = AudioSamplesFor(endFrameIndex, _outParams);
         for (int64_t numAudioSamplesPushed = 0; numAudioSamplesPushed < numAudioSamplesToPush;) {
             // For AAC, first packet will be 2048 samples; always 1024 after that
             _audioFrame->nb_samples = 0;
@@ -865,6 +898,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
         if (gotPacket) {
             _videoPacket->stream_index = 0;
+            _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
             status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
             if (status < 0)
                 throw std::runtime_error("VideoWriter - error writing compressed video packet");
@@ -872,7 +906,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
 
         // Process and write some (typically 1 to 3) packets of audio to keep roughly in sync with video
         if (!_videoOnly) {
-            int64_t numAudioSamplesToPush = endFrameIndex * _outParams.audioSampleRate / _outParams.fps - _audioFrame->pts;
+            int64_t numAudioSamplesToPush = AudioSamplesFor(endFrameIndex, _outParams) - _audioFrame->pts;
             int64_t numAudioFramesToPush = numAudioSamplesToPush / _audioCodecContext->frame_size;
             for (int64_t i = 0; i < numAudioFramesToPush; ++i) {
                 _audioFrame->nb_samples = 0;
@@ -896,6 +930,7 @@ bool FFmpegVideoWriter::exportFrames(int videoFrameCount)
             break;
         if (status == 0) {
             _videoPacket->stream_index = 0;
+            _videoPacket->duration = _ptsIncrement; // or the last frame has none, and readers can drop it
             status = ::av_interleaved_write_frame(_formatContext, _videoPacket);
             if (status < 0)
                 throw std::runtime_error("VideoWriter - error writing cached video frame data");
@@ -1018,10 +1053,13 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool&
             }
             // The renderer fills the pool CVPixelBuffer (data[3]) directly.
             vf.nativeSurface = _videoFrames[_curVideoFrame]->data[3];
-            _getVideo(vf, index);
+            const bool filled = _getVideo(vf, index);
             if (vf.endOfInput) {
                 _inputEnded = true;
                 break;
+            }
+            if (!filled) {
+                throw FrameNotFilled(index);
             }
             ++index;
         } else {
@@ -1032,12 +1070,13 @@ int FFmpegVideoWriter::pushVideoUntilPacketFilled(int index, int endIndex, bool&
                 _inputEnded = true;
                 break;
             }
+            if (!filled) {
+                throw FrameNotFilled(index);
+            }
             ++index;
-            if (filled) {
-                int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
-                if (height != _videoCodecContext->height) {
-                    throw std::runtime_error("VideoWriter - color conversion error");
-                }
+            int height = ::sws_scale(_swsContext, data, stride, 0, frameHeight, _videoFrames[_curVideoFrame]->data, _videoFrames[_curVideoFrame]->linesize);
+            if (height != _videoCodecContext->height) {
+                throw std::runtime_error("VideoWriter - color conversion error");
             }
             if (_vaapiUpload) {
                 // sws_scale just filled a software NV12 frame above; upload it into

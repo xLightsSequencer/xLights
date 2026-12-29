@@ -175,6 +175,21 @@ analysis, belong in the PR description.
 When unsure, err toward matching — cheaper to add a parallel UI entry than to
 ship a behavior gap users discover when switching clients.
 
+### Automation / MCP
+
+A new or changed feature that edits the show or sequence, produces output, or
+reports state must be callable through automation and MCP in the **same PR**,
+with the same options as the UI. Extend an existing command before adding a new
+one; every extra tool makes it harder for an AI to pick the right one. Keep the
+logic in `src-core/`, and update the command's tool schema and description, its
+tests, and `documentation/xlDo Commands.txt` if it is listed there. Sequence and
+layout commands live in `src-core/render/SeqAutomation*.cpp` (shared with the
+iPad); the older desktop commands are in `src-ui-wx/automation/`
+(`xLightsAutomations.cpp`, with their MCP schemas in `xLightsMCPServer.cpp`).
+
+Purely interactive UI (dialogs, pane layout, hover, view state) is exempt. If
+you leave something else out, say why in the PR description.
+
 ### Parity plan docs
 
 Start at [`plans/platform-parity/README.md`](plans/platform-parity/README.md). The
@@ -427,11 +442,13 @@ Vulkan (Linux). A quiet CPU fallback fails them: each case checks that the backe
 `MetalRenderBufferComputeData::encodeEffect`. `test_vulkan.cpp` holds GLSL→SPIR-V tests that
 need no device. The `[gpu]` tests skip without a GPU compute backend. A software Vulkan
 device (lavapipe) only takes compute work with `XL_VULKAN_ALLOW_CPU=1`, so on Linux run
-them as `XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]"` (ctest sets it for them; CI
+them as `XL_VULKAN_ALLOW_CPU=1 ./xlights_unit_tests "[gpu]" --order decl` (ctest sets the variable; CI
 installs `mesa-vulkan-drivers`). Don't set it for the other tests, which expect CPU paths.
-`test_float_checks.cpp` is compiled with `-ffast-math` on purpose (see §6). Catch2
-3.8.1 is used from the system if present, else fetched. Render regressions are
-covered by the harness above, not here.
+`test_float_checks.cpp` is compiled with `-ffast-math` on purpose (see §6). Xcode and
+CMake both build Catch2 from the `dependencies/Catch2` submodule. When you move it, bring
+`tests/unit/catch_config/catch2/catch_user_config.hpp` (Xcode only) in line with its
+`catch_user_config.hpp.in`. The test program runs the tests in random order unless you pass
+`--order decl`. Render regressions are covered by the harness above, not here.
 
 ### Linux
 
@@ -854,6 +871,9 @@ the two platforms stand relative to each other.
 
 Any change to `src-core/` also adds or updates a unit test in `tests/unit/` and runs
 the `xLights-unit-tests` scheme (see §4, *Unit tests*).
+
+A feature that edits, outputs or reports something is also callable through
+automation and MCP (see §3, *Automation / MCP*).
 
 ### Common pitfalls
 
