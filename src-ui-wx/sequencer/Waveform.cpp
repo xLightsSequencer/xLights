@@ -37,6 +37,7 @@
 #include "media/PitchDetector.h"
 #include "media/Spectrogram.h"
 #include "media/AIModelStore.h"
+#include "utils/SequencerMouse.h"
 #ifdef __APPLE__
 #include "media/SoundClassifier.h"
 #include <wx/zipstrm.h>
@@ -712,14 +713,10 @@ void Waveform::mouseWheelMoved(wxMouseEvent& event)
             wxPostEvent(mParent, eventZoom);
         }
     } else if (event.ShiftDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto scroll = SequencerMouse::ShiftWheelScroll(event.GetWheelRotation(), event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL);
+        if (scroll != SequencerMouse::Scroll::None) {
             wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_RIGHT);
-            wxPostEvent(mParent, eventScroll);
-        } else {
-            wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_LEFT);
+            eventScroll.SetInt(scroll == SequencerMouse::Scroll::Right ? SCROLL_RIGHT : SCROLL_LEFT);
             wxPostEvent(mParent, eventScroll);
         }
     } else {

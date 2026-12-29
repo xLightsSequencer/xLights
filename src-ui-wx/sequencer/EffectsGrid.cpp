@@ -48,6 +48,7 @@
 #include "diagnostics/FindDataPanel.h"
 #include "sequencer/RenderCommandEvent.h"
 #include "UtilFunctions.h"
+#include "utils/SequencerMouse.h"
 #include "shared/utils/wxUtilities.h"
 #include "shared/dialogs/CheckboxSelectDialog.h"
 #include "media/VideoReader.h"
@@ -1925,6 +1926,17 @@ bool EffectsGrid::IsMouseOverTiming(int y) {
 
 void EffectsGrid::mouseMoved(wxMouseEvent& event) {
     if (!mIsInitialized || mSequenceElements == nullptr || mTimeline == nullptr) {
+        return;
+    }
+
+    if ((mDragging || mResizing || mEffectMoveDragging) && event.Moving()) {
+        // No button is down any more: a message box that opened during the click got its release.
+        // Windows and Linux report the capture as lost then, macOS does not.
+        wxMouseCaptureLostEvent lost;
+        OnLostMouseCapture(lost);
+        mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
+        mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
+        Draw();
         return;
     }
 
@@ -8731,14 +8743,10 @@ void EffectsGrid::mouseWheelMoved(wxMouseEvent& event) {
             wxPostEvent(mParent, eventZoom);
         }
     } else if (event.ShiftDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto scroll = SequencerMouse::ShiftWheelScroll(event.GetWheelRotation(), event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL);
+        if (scroll != SequencerMouse::Scroll::None) {
             wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_RIGHT);
-            wxPostEvent(mParent, eventScroll);
-        } else {
-            wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_LEFT);
+            eventScroll.SetInt(scroll == SequencerMouse::Scroll::Right ? SCROLL_RIGHT : SCROLL_LEFT);
             wxPostEvent(mParent, eventScroll);
         }
     } else {
