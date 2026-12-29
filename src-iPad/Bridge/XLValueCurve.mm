@@ -68,6 +68,7 @@
 }
 - (void)setType:(NSString*)type {
     _vc->SetType(std::string([type UTF8String]));
+    if (![self typeHasStartEndLevel]) _vc->SetStartEndLevelActive(false);
 }
 
 - (double)minValue { return (double)_vc->GetMin(); }
@@ -85,10 +86,12 @@
 // Parabolic, Logarithmic and Exponential curves ignore their start and end
 // level (parameters 3 and 4) until the levels are active, and then run over
 // the whole range.
-- (BOOL)hasUnusedStartEndLevel {
+- (BOOL)typeHasStartEndLevel {
     const std::string type = _vc->GetType();
-    return !_vc->IsStartEndLevelActive() &&
-           (type.starts_with("Parabolic") || type.starts_with("Logarithmic") || type.starts_with("Exponential"));
+    return type.starts_with("Parabolic") || type.starts_with("Logarithmic") || type.starts_with("Exponential");
+}
+- (BOOL)hasUnusedStartEndLevel {
+    return [self typeHasStartEndLevel] && !_vc->IsStartEndLevelActive();
 }
 - (void)activateStartEndLevel {
     if (![self hasUnusedStartEndLevel]) return;
