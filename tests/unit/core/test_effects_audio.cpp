@@ -609,6 +609,25 @@ TEST_CASE("VU Meter Level Shape: louder is bigger and every shape draws", "[effe
     CHECK(slow.lit(5) > fast.lit(5));
 }
 
+TEST_CASE("VU Meter Horizontal Offset follows its value curve", "[effects][audiofx]") {
+    AudioFixture fx;
+    auto v = Silence(2.0);
+    AddTone(v, 440.0, 0.0, 2.0);
+    fx.LoadAudio(v);
+    const std::string shape = "E_CHOICE_VUMeter_Shape=Filled Square,E_SLIDER_VUMeter_Sensitivity=20,E_CHECKBOX_VUMeter_SlowDownFalls=0,";
+    const std::string curve = "E_VALUECURVE_VUMeter_XOffset=Active=TRUE|Id=ID_VALUECURVE_VUMeter_XOffset|Type=Ramp|Min=-100|Max=100|P1=-60|P2=60|RV=TRUE|";
+    Frames ramp = fx.Render("VU Meter", VU("Level Shape", shape + curve), kRedBlue, 40, 20, { 2, 20, 37 });
+    REQUIRE(LeftmostLit(ramp, 0) >= 0);
+    CHECK(LeftmostLit(ramp, 0) < LeftmostLit(ramp, 1));
+    CHECK(LeftmostLit(ramp, 1) < LeftmostLit(ramp, 2));
+
+    // without a curve the slider still sets it
+    Frames left = fx.Render("VU Meter", VU("Level Shape", shape + "E_SLIDER_VUMeter_XOffset=-60"), kRedBlue, 40, 20, { 2, 37 });
+    Frames right = fx.Render("VU Meter", VU("Level Shape", shape + "E_SLIDER_VUMeter_XOffset=60"), kRedBlue, 40, 20, { 2, 37 });
+    CHECK(LeftmostLit(left, 0) == LeftmostLit(left, 1));
+    CHECK(LeftmostLit(left, 0) < LeftmostLit(right, 0));
+}
+
 TEST_CASE("VU Meter timing bars advance on each mark, bounce and honour the filter", "[effects][audiofx]") {
     AudioFixture fx;
     fx.AddTiming("T", kMarks); // marks at frames 20, 25, 30, 35, labels a b a b
