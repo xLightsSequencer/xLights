@@ -121,3 +121,12 @@ std::optional<bool> ReadExportFlag(const std::string& value, const char* name, s
     error = std::string("'") + name + "' must be true or false, not \"" + s + "\".";
     return std::nullopt;
 }
+
+std::optional<bool> ReadExportLimitedRange(const std::string& value, std::string& error) {
+    error.clear();
+    const std::string s = Trim(value);
+    if (s.empty() || s == "null" || s == "limited") return true;
+    if (s == "full") return false;
+    error = "'range' must be \"limited\" or \"full\", not \"" + s + "\".";
+    return std::nullopt;
+}

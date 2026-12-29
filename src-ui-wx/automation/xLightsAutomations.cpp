@@ -28,6 +28,7 @@
 #include "outputs/Controller.h"
 #include "outputs/ControllerEthernet.h"
 #include "collab/CollabLayout.h"
+#include "layout/HousePreviewExportOptionsDialog.h"
 #include "layout/LayoutPanel.h"
 #include "layout/ViewsModelsPanel.h"
 #include "controllers/ControllerCaps.h"
@@ -1401,7 +1402,19 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         if (!wholeLayout) {
             return reply({ { "msg", error } }, 400);
         }
-        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout)) {
+        auto const limitedRange = ReadExportLimitedRange(params["range"], error);
+        if (!limitedRange) {
+            return reply({ { "msg", error } }, 400);
+        }
+        // No Showcase look, light size x1, the layout's own background. The same
+        // request must give the same video whatever the size of the pane, so the
+        // lights aren't matched to it.
+        HousePreviewExportOptions options;
+        options.width = width;
+        options.height = height;
+        options.limitedRange = *limitedRange;
+        options.matchPaneLightSize = false;
+        if (ExportVideoPreview(filename, width, height, range->startFrame, range->frameCount, &error, *wholeLayout, &options)) {
             const int frameMS = (int)_seqData.FrameTime();
             nlohmann::json response = { { "msg", "Export Video Preview." },
                                          { "output", filename },
