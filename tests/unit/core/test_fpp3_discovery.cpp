@@ -9,7 +9,10 @@
 
 #include "test_fpp3_common.h"
 
+#include <cstdlib>
 #include <cstring>
+
+#include "utils/ip_utils.h"
 
 using namespace fpp3;
 
@@ -212,6 +215,173 @@ TEST_CASE("FPP discovery reads the FSEQ compressions a controller converts itsel
     REQUIRE(r != nullptr);
     CHECK(r->sysInfoRead);
     CHECK(r->canUploadZstdFseq == expected);
+}
+
+TEST_CASE("Discovery asks a controller that is there for its system info again", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Drop("GET", "/api/system/info");
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.MarkHostAlive(srv.Address()); // as its ping reply does
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 2);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->description == "porch");
+    CHECK(r->canUploadZstdFseq);
+}
+
+TEST_CASE("Discovery asks an address that has answered nothing only once", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Drop("GET", "/api/system/info", 10);
+    srv.Drop("GET", "/", 10);
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+}
+
+TEST_CASE("Discovery does not ask a known ESPixelStick for its home page", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/system/info", "not here", 404);
+    OutputManager om;
+    Discovery d(&om);
+    d.FindByIp(srv.Address(), "", true)->typeId = 0xC3; // as its ping reply sets it
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+    CHECK_FALSE(srv.Has("GET", "/"));
+}
+
+TEST_CASE("Discovery asks again for system info on another web port", "[fpp3][discovery]") {
+    bool viaPort = GENERATE(false, true);
+    CAPTURE(viaPort);
+    InitLoggers();
+    FppServer srv;
+    std::string addr = srv.Address();
+    auto const colon = addr.find(':');
+    REQUIRE(colon != std::string::npos);
+    std::string const hostOnly = addr.substr(0, colon);
+    if (viaPort) {
+        // the address has no port; the port is what the controller was found to use
+        ip_utils::SetWebPort(hostOnly, std::atoi(addr.substr(colon + 1).c_str()));
+        addr = hostOnly;
+    }
+    srv.Drop("GET", "/api/system/info");
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, addr);
+    d.MarkHostAlive(addr);
+    d.Discover();
+    d.Close(true);
+    ip_utils::SetWebPort(hostOnly, 80);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 2);
+}
+
+TEST_CASE("Discovery asks again for system info once the host answers something else", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    // the refusal comes before the host has answered anything; its home page answers later
+    srv.Drop("GET", "/api/system/info");
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 2);
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->canUploadZstdFseq);
+}
+
+TEST_CASE("Discovery asks an address for its home page only after its system info is in", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    OutputManager om;
+    Discovery d(&om);
+    SECTION("an ESPixelStick is not asked at all") {
+        srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+        SECTION("a single address") {
+            StartSingle(d, srv.Address());
+        }
+        SECTION("a forced address") {
+            StartSingle(d, srv.Address());
+            FPP::PrepareControllerTypeProbes(d, { srv.Address() });
+        }
+        d.Discover();
+        d.Close(true);
+        INFO(srv.All());
+        CHECK(srv.Count("GET", "/api/system/info") == 1);
+        CHECK_FALSE(srv.Has("GET", "/"));
+    }
+    SECTION("another device is asked after the system info answer") {
+        // no system info here: the answer is a 404
+        StartSingle(d, srv.Address());
+        d.Discover();
+        d.Close(true);
+        INFO(srv.All());
+        auto reqs = srv.Requests();
+        size_t info = reqs.size();
+        size_t home = reqs.size();
+        for (size_t i = 0; i < reqs.size(); i++) {
+            if (reqs[i].path == "/api/system/info" && info == reqs.size()) {
+                info = i;
+            }
+            if (reqs[i].path == "/" && home == reqs.size()) {
+                home = i;
+            }
+        }
+        REQUIRE(info < reqs.size());
+        REQUIRE(home < reqs.size());
+        CHECK(info < home);
+    }
+    SECTION("a device that never answers the system info request is still asked") {
+        srv.Drop("GET", "/api/system/info", 10);
+        StartSingle(d, srv.Address());
+        d.Discover();
+        d.Close(true);
+        INFO(srv.All());
+        CHECK(srv.Has("GET", "/"));
+    }
+}
+
+TEST_CASE("Discovery asks an ESPixelStick for none of the FPP routes", "[fpp3][discovery]") {
+    InitLoggers();
+    FppServer srv;
+    srv.Get("/api/system/info", R"({"HostName":"esps","HostDescription":"porch","Platform":"ESPixelStick","Variant":"ESPS_V3","Mode":"remote","Version":"4.x-dev","majorVersion":4,"minorVersion":0,"typeId":194,"UUID":"AA:BB","fseqCompression":["zstd","zlib"]})");
+    OutputManager om;
+    Discovery d(&om);
+    StartSingle(d, srv.Address());
+    d.Discover();
+    d.Close(true);
+    INFO(srv.All());
+    CHECK(srv.Count("GET", "/api/system/info") == 1);
+    for (auto& r : srv.Requests()) {
+        CHECK(r.path.rfind("/api/channel/", 0) != 0);
+        CHECK(r.path != "/api/playlists");
+        CHECK(r.path != "/api/cape");
+        CHECK(r.path != "/api/proxies");
+    }
+    auto* r = d.FindByIp(srv.Address());
+    REQUIRE(r != nullptr);
+    CHECK(r->typeId == 0xC2);
+    CHECK(r->canUploadZstdFseq);
 }
 
 TEST_CASE("FPP discovery reads whether a controller can unzip", "[fpp3][discovery]") {

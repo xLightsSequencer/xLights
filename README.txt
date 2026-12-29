@@ -14,6 +14,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
                                  shifts the image right and up, so those render differently (#7446)
 
+    -bug (jkriegshauser)         FPP Connect: an ESPixelStick that was busy when the dialog opened is no
+                                 longer listed with nothing known about it (no description, FSEQ sent
+                                 uncompressed), and an upload to one that gets no answer is sent again.
+                                 One found only by its ping is asked what files it takes
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
