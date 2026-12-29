@@ -60,10 +60,10 @@ bool ValidLayoutName(const std::string& name, std::string& why) {
 
 namespace {
 
-// What CreateDefaultModel builds. It reports anything else through a dialog,
-// so the types are checked here first.
 constexpr const char* kNewModelLayoutGroup = "Default";
 
+// What CreateDefaultModel builds. It reports anything else through a dialog,
+// so the types are checked here first.
 struct ModelTypeInfo {
     const char* type;
     const char* description;
