@@ -475,6 +475,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  evenly (33 ms, for example)
     -bug (dkulp)                 A video export in which a frame could not be drawn now fails with a message instead of
                                  writing a wrong frame
+    -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
+                                 of down, so some come in 1 different from before and closer to the original
 
 2026.24  December 24, 2026
 
