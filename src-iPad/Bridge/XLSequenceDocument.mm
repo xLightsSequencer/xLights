@@ -16727,19 +16727,28 @@ void appendLayerMatches(EffectLayer* layer,
     return out;
 }
 
-- (NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {
+// False when the file is there but can't be read; no file is an empty text.
+static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
+    text.clear();
+    if (!FileExists(path)) return true;
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    text = buffer.str();
+    return true;
+}
+
+- (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {
     NSMutableArray<NSDictionary<NSString*, NSString*>*>* out = [NSMutableArray array];
     if (!_context) return out;
     const std::string& showDir = _context->GetShowDirectory();
     if (showDir.empty()) return out;
     std::string path = showDir + "/user_dictionary";
     ObtainAccessToURL(path, /*enforceWritable=*/false);
-    if (!FileExists(path)) return out;
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) return out;
-    std::stringstream text;
-    text << in.rdbuf();
-    for (const UserDictionaryWord& entry : ReadUserDictionary(text.str())) {
+    std::string text;
+    if (!ReadUserDictionaryFile(path, text)) return nil;
+    for (const UserDictionaryWord& entry : ReadUserDictionary(text)) {
         std::string rest;
         for (const std::string& phoneme : entry.phonemes) {
             if (!rest.empty()) rest += " ";
@@ -16761,12 +16770,8 @@ void appendLayerMatches(EffectLayer* layer,
     ObtainAccessToURL(showDir, /*enforceWritable=*/true);
     ObtainAccessToURL(path, /*enforceWritable=*/true);
     // The comments and the order of the file are kept.
-    std::stringstream old;
-    if (FileExists(path)) {
-        std::ifstream in(path, std::ios::binary);
-        if (!in.is_open()) return NO;
-        old << in.rdbuf();
-    }
+    std::string old;
+    if (!ReadUserDictionaryFile(path, old)) return NO;
     std::vector<UserDictionaryWord> words;
     for (NSDictionary<NSString*, NSString*>* e in entries) {
         NSString* w = e[@"word"];
@@ -16784,7 +16789,7 @@ void appendLayerMatches(EffectLayer* layer,
     }
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f.is_open()) return NO;
-    f << UpdateUserDictionary(old.str(), words);
+    f << UpdateUserDictionary(old, words);
     f.close();
     if (!f) return NO;
     // Force the live dictionary to re-read on next use so the edits

@@ -20,11 +20,17 @@ struct UserLyricDictionarySheet: View {
     @State private var editing: Entry?
     @State private var dirty = false
     @State private var saveFailed = false
+    @State private var unreadable = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if entries.isEmpty {
+                if unreadable {
+                    ContentUnavailableView(
+                        "The Dictionary Could Not Be Read",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("The user_dictionary file in the show folder is there but can't be read, so it can't be changed here."))
+                } else if entries.isEmpty {
                     ContentUnavailableView {
                         Label("No Dictionary Entries", systemImage: "character.book.closed")
                     } description: {
@@ -68,10 +74,11 @@ struct UserLyricDictionarySheet: View {
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .disabled(unreadable)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
-                        .disabled(!dirty)
+                        .disabled(!dirty || unreadable)
                 }
             }
             .sheet(item: $editing) { e in
@@ -87,7 +94,11 @@ struct UserLyricDictionarySheet: View {
     }
 
     private func load() {
-        entries = viewModel.document.userLyricDictionaryEntries().map {
+        guard let words = viewModel.document.userLyricDictionaryEntries() else {
+            unreadable = true
+            return
+        }
+        entries = words.map {
             Entry(word: $0["word"] ?? "", phonemes: $0["phonemes"] ?? "")
         }
     }

@@ -3321,8 +3321,9 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // (the file the core PhonemeDictionary loads with highest precedence)
 // as an array of @{"word": NSString, "phonemes": NSString} where
 // `phonemes` is the space-joined phoneme list. Returns an empty array
-// when no show folder / file exists.
-- (nonnull NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries;
+// when no show folder / file exists, and nil when the file is there but
+// can't be read; saving would then lose its words.
+- (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries;
 
 // Persist `entries` (same @{"word","phonemes"} shape) to the show
 // folder's `user_dictionary` in the desktop line format
