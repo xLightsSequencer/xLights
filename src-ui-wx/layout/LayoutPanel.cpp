@@ -9196,6 +9196,31 @@ void LayoutPanel::ShowPreviewContextMenu(wxMouseEvent& event)
     modelPreview->SetFocus();
 }
 
+void LayoutPanel::SetSelectedSegmentSize()
+{
+    PolyLineModel* pmd = dynamic_cast<PolyLineModel*>(selectedBaseObject);
+    if (pmd == nullptr) return;
+    const int seg = pmd->GetSelectedSegment();
+    if (seg < 0 || seg >= pmd->GetNumSegments()) return;
+
+    wxTextEntryDialog dlg(this, "Enter New Segment Size:");
+    OptimiseDialogPosition(&dlg);
+    if (dlg.ShowModal() != wxID_OK) return;
+    const long size = std::strtol(dlg.GetValue().ToStdString().c_str(), nullptr, 10);
+    if (size < 1 || size > 100000) {
+        DisplayError("The segment size must be a number from 1 to 100000.", this);
+        return;
+    }
+    CreateUndoPoint("SingleModel", pmd->name, std::to_string(seg + 0x800));
+    pmd->SetSegmentSize(seg, (int)size);
+    pmd->Reinitialize();
+    xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_RELOAD_MODEL_CHANGE |
+                                                  OutputModelManager::WORK_CALCULATE_START_CHANNELS |
+                                                  OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS |
+                                                  OutputModelManager::WORK_RELOAD_PROPERTYGRID |
+                                                  OutputModelManager::WORK_RELOAD_MODELLIST, "LayoutPanel::SetSelectedSegmentSize");
+}
+
 void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
 {
     if (!IsViewOnlyMenuId(event.GetId()) && xlights->RefuseIfLayoutLocked(this)) {
@@ -9584,20 +9609,7 @@ void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
         md->Reinitialize();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_MODEL_DELCURVE");
     } else if (event.GetId() == ID_PREVIEW_MODEL_SET_SEGMENTS) {
-        Model* md = dynamic_cast<Model*>(selectedBaseObject);
-        PolyLineModel* pmd = dynamic_cast<PolyLineModel*>(md);
-        if (md == nullptr || pmd == nullptr)
-            return;
-        int seg = md->GetSelectedSegment();
-        CreateUndoPoint("SingleModel", md->name, std::to_string(seg + 0x2000));
-        wxTextEntryDialog dlg(this, "Enter New Segment Size:");
-        OptimiseDialogPosition(&dlg);
-        if (dlg.ShowModal() == wxID_OK) {
-            int size = (int)std::strtol(dlg.GetValue().ToStdString().c_str(), nullptr, 10);
-            pmd->SetSegmentSize(seg, size);
-            md->Reinitialize();
-            xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_MODEL_ADDCURVE");
-        }
+        SetSelectedSegmentSize();
     } else if (event.GetId() == ID_PREVIEW_VIEWPOINT_DEFAULT) {
         modelPreview->SaveDefaultCameraPosition();
     } else if (event.GetId() == ID_PREVIEW_VIEWPOINT_DEFAULT_RESTORE) {
@@ -13072,6 +13084,8 @@ void LayoutPanel::OnModelsPopup(wxCommandEvent& event) {
         md->SetCurve(seg, false);
         md->Reinitialize();
         xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "LayoutPanel::OnPreviewModelPopup::ID_PREVIEW_MODEL_DELCURVE");
+    } else if (event.GetId() == ID_PREVIEW_MODEL_SET_SEGMENTS) {
+        SetSelectedSegmentSize();
     } else if (event.GetId() == ID_PREVIEW_ALIGN_BOTTOM) {
         if (editing_models) {
             PreviewModelAlignBottoms();

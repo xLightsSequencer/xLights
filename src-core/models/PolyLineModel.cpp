@@ -184,7 +184,9 @@ int PolyLineModel::PlacedStringLength(int x) const
 
 void PolyLineModel::SetSegmentSize(int idx, int val)
 {
+    if (idx < 0 || idx >= (int)_polyLineSizes.size()) return;
     _polyLineSizes[idx] = val;
+    _autoDistributeLights = false; // evenly spread lights would overwrite the size
     IncrementChangeCount();
     AddASAPWork(OutputModelManager::WORK_RGBEFFECTS_CHANGE |
                 OutputModelManager::WORK_RELOAD_PROPERTYGRID, "PolyLineModel::SetSegmentSize");
