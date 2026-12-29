@@ -739,6 +739,13 @@ TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][
         CHECK(UpdateUserDictionary(twice, ReadUserDictionary(twice)) == twice);
         CHECK(UpdateUserDictionary(twice, { { "ANN", { "AE2", "N" } } }) == "ANN  AE2 N\n# again\n");
     }
+    SECTION("a new word that would be a comment") {
+        const std::vector<UserDictionaryWord> typed = { { "#1", { "W", "AH1", "N" } }, { ";;# ELF", { "EH1" } }, { "#", { "N" } } };
+        const std::string saved = UpdateUserDictionary("# a\n", typed);
+        CHECK(saved == "# a\n1  W AH1 N\nELF  EH1\n");
+        CHECK(WordsOf(saved) == "1: W AH1 N|ELF: EH1|");
+        CHECK(UpdateUserDictionary(saved, typed) == saved);
+    }
     SECTION("line ends") {
         CHECK(UpdateUserDictionary("# a\r\nANN AE1\r\n", { { "ANN", { "N" } }, { "BOB", { "B" } } }) == "# a\r\nANN  N\r\nBOB  B\r\n");
         CHECK(UpdateUserDictionary("# a", { { "BOB", { "B" } } }) == "# a\nBOB  B\n");
