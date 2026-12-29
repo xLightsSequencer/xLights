@@ -208,6 +208,30 @@ TEST_CASE("A canvas layer can lower a DMX effect's fire but never raise it", "[d
                                       Eff("L", 2, "DMX", 0, 1000, kWhite, DmxSliders(200, 0, 60, 0)) });
         CHECK(Channels(r) == std::vector<int>{ 120, 0, 60, 0 });
     }
+    SECTION("Over an earlier row's values") {
+        const std::string sfx = "E_CHOICE_SFX_Pattern=Steady,E_CHOICE_SFX_Heads=Odd";
+        auto rows = [&](const std::string& action) {
+            ShowSpec s;
+            s.durationMs = 1500;
+            s.models = Flame();
+            s.groups = R"(<modelGroup name="G" models="L" layout="minimalGrid" GridSize="400"/>)";
+            s.modelElements = { "G", "L" };
+            s.effects = { Eff("G", 0, "SFX", 0, 1000, kWhite, sfx) };
+            if (!action.empty()) {
+                s.effects.push_back(Eff("L", 0, "Adjust", 0, 1000, kWhite, "E_CHOICE_Action=" + action + kCanvas + ",T_LayersSelected=Blend"));
+                s.effects.push_back(Eff("L", 1, "Off", 1200, 1400, kWhite));
+            }
+            const auto r = renderhelp::Render(s);
+            REQUIRE(r.rendered);
+            return Channels(r);
+        };
+        const auto alone = rows("");
+        CHECK(alone[0] > 0);
+        CHECK(alone[2] == 0);
+        CHECK(rows("None") == alone);
+        CHECK(rows("Adjust By Value,E_SPINCTRL_Value1=50") == alone);
+        CHECK(rows("Set Maximum,E_SPINCTRL_Value1=20")[0] == 20);
+    }
     SECTION("Frozen while the DMX effect goes off") {
         const auto r = Run(Flame(), { Eff("L", 0, "Adjust", 0, 1000, kWhite, "E_CHOICE_Action=None,T_SPINCTRL_FreezeEffectAtFrame=5" + kCanvas),
                                       Eff("L", 1, "DMX", 0, 400, kWhite, DmxSliders(200, 0, 0, 0)) });
