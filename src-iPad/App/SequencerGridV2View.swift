@@ -2337,9 +2337,6 @@ struct SequencerGridV2View: View {
         }
     }
 
-    /// Zoom out so the full sequence duration fits inside the available
-    /// horizontal content width. Runs once per sequence load (tracked by
-    /// `fitDurationMS`) so later user zoom isn't clobbered.
     /// Effect Symbols entries (desktop EffectsGrid.cpp:614-633). Plain
     /// buttons: a confirmation dialog drops a nested Menu. Extracted
     /// from the effect context menu — inlining it pushed that already-large
@@ -2364,6 +2361,9 @@ struct SequencerGridV2View: View {
         }
     }
 
+    /// Zoom out so the full sequence duration fits inside the available
+    /// horizontal content width. Runs once per sequence load (tracked by
+    /// `fitDurationMS`) so later user zoom isn't clobbered.
     private func fitIfNeeded(durationMS: Int, availableWidth: CGFloat) {
         guard durationMS > 0 else { return }
         let contentAvail = availableWidth - metrics.rowHeaderWidth
