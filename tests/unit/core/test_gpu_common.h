@@ -6,7 +6,8 @@
 // These need a usable GPU compute backend: Metal on Apple, Vulkan elsewhere. A
 // software Vulkan device (lavapipe/llvmpipe) only takes compute work with
 // XL_VULKAN_ALLOW_CPU=1, so on Linux run them as
-// `XL_VULKAN_ALLOW_CPU=1 xlights_unit_tests "[gpu]"` (ctest sets it for them).
+// `XL_VULKAN_ALLOW_CPU=1 xlights_unit_tests "[gpu]" --order decl` (ctest sets
+// the variable).
 
 #include <catch2/catch_test_macros.hpp>
 
