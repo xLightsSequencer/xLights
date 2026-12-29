@@ -94,7 +94,13 @@ jobs:
         CCACHE_REMOTE_STORAGE: ${{ secrets.CCACHE_REMOTE_URL || 'http://kulplights.com/ccache|layout=flat|read-only=true|connect-timeout=1000|operation-timeout=15000' }}
       run: cmake --build build-tests -j $(nproc)
 
+    # Every test case is its own process. SDL's ALSA driver has a thread that looks
+    # for new sound cards. It only notices every 0.1 s that it should stop, and each
+    # process waits for that on exit. The dummy driver has no such thread
+    # (tests/automation/run.sh uses it too).
     - name: Test
+      env:
+        SDL_AUDIODRIVER: dummy
       run: |
         export XL_TEST_DATA="$GITHUB_WORKSPACE/xLights-test-data"
         mkdir -p results
