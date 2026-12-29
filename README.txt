@@ -477,6 +477,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  writing a wrong frame
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
+    -bug (ryanbuzzanca)          Faces, States and Generate Lyrics: double-clicking a cell in a node list did not open it for
+                                 editing
 
 2026.24  December 24, 2026
 
