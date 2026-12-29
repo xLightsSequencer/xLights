@@ -2285,7 +2285,7 @@ struct SequencerGridV2View: View {
             let anchorMS = oldPPMS > 0 ? anchorX / oldPPMS : 0
             let newAnchorX = anchorMS * newPPMS
             timeline.pixelsPerMS = newPPMS
-            timeline.hScrollOffsetPx += (newAnchorX - anchorX)
+            timeline.hScrollOffsetPx = max(0, timeline.hScrollOffsetPx + newAnchorX - anchorX)
         }
     }
 
