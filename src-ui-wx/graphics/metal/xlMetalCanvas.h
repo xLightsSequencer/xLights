@@ -27,6 +27,8 @@ public:
 
     int getWidth() const { return mWindowWidth; }
     int getHeight() const { return mWindowHeight; }
+    // In device pixels, which getWidth() / getHeight() already are here but not on xlGLCanvas.
+    wxSize GetPixelSize() const { return wxSize(mWindowWidth, mWindowHeight); }
 
     void Resized(wxSizeEvent& evt);
     void OnEraseBackGround(wxEraseEvent& event) {};

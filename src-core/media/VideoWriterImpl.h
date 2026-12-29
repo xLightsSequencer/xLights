@@ -17,6 +17,9 @@
 
 #include "VideoWriter.h"
 
+#include <stdexcept>
+#include <string>
+
 class VideoWriterImpl {
 public:
     VideoWriterImpl(const std::string& outPath, const VideoWriterParams& params, bool videoOnly)
@@ -38,6 +41,10 @@ public:
     const VideoWriterParams& outputParams() const { return _outParams; }
 
 protected:
+    static std::runtime_error FrameNotFilled(int index) {
+        return std::runtime_error("Frame " + std::to_string(index + 1) + " of the video could not be drawn.");
+    }
+
     const std::string _path;
     const bool _videoOnly;
     VideoWriterParams _inParams;
