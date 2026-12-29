@@ -108,10 +108,10 @@ std::string RescaleWithRangeI(std::string r, std::string vcName, float sourceMin
              "|P1=" + fmt::format("{:.2f}", Rescale(Atof(rr[1]), sourceMin, sourceMax, targetMin, targetMax)) +
              "|P2=" + fmt::format("{:.2f}", Rescale(Atof(rr[2]), sourceMin, sourceMax, targetMin, targetMax)) +
              "|RV=TRUE|";
-        return fmt::format("{}", (int)Rescale(Atof(rr[1]), sourceMin, sourceMax, targetMin, targetMax));
+        return fmt::format("{}", std::lround(Rescale(Atof(rr[1]), sourceMin, sourceMax, targetMin, targetMax)));
     } else {
         vc = "";
-        return fmt::format("{}", (int)Rescale(Atof(r), sourceMin, sourceMax, targetMin, targetMax));
+        return fmt::format("{}", std::lround(Rescale(Atof(r), sourceMin, sourceMax, targetMin, targetMax)));
     }
 }
 

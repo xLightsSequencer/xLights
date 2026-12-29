@@ -177,3 +177,40 @@ TEST_CASE("Export flag: anything else is refused, not taken for false", "[export
     CHECK(ReadExportFlag("false", "wholeLayout", error));
     CHECK(error.empty());
 }
+
+TEST_CASE("Export colour range: limited by default, or full", "[export][flag]") {
+    std::string error;
+    for (const char* v : { "", "null", "limited", " limited " }) {
+        CAPTURE(v);
+        auto r = ReadExportLimitedRange(v, error);
+        REQUIRE(r);
+        CHECK(*r);
+        CHECK(error.empty());
+    }
+    auto full = ReadExportLimitedRange("full", error);
+    REQUIRE(full);
+    CHECK_FALSE(*full);
+    CHECK(error.empty());
+
+    for (const char* v : { "Full", "tv", "pc", "1", "true", "limitedx" }) {
+        CAPTURE(v);
+        CHECK_FALSE(ReadExportLimitedRange(v, error));
+        CHECK(error == std::string("'range' must be \"limited\" or \"full\", not \"") + v + "\".");
+    }
+    // A good call after a refused one clears the old message.
+    CHECK(ReadExportLimitedRange("full", error));
+    CHECK(error.empty());
+}
+
+TEST_CASE("Export number: a value within its limits", "[export]") {
+    std::string error;
+    CHECK(ReadExportNumber("", "size", 0.5, 4.0, 1.0, error) == 1.0);
+    CHECK(ReadExportNumber("null", "size", 0.5, 4.0, 1.0, error) == 1.0);
+    CHECK(ReadExportNumber(" 2.500000 ", "size", 0.5, 4.0, 1.0, error) == 2.5);
+    CHECK(error.empty());
+    for (const char* bad : { "0.4", "5", "big", "2x", "1,5", "nan", "inf" }) {
+        CAPTURE(bad);
+        CHECK_FALSE(ReadExportNumber(bad, "size", 0.5, 4.0, 1.0, error));
+        CHECK_FALSE(error.empty());
+    }
+}
