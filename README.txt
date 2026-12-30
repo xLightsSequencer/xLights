@@ -36,6 +36,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  hung from the middle of the line. Such a model renders differently
                                  than in 2026.20 to 2026.25 (#7797)
     -bug (AGFazio)               Import Effects: long model names no longer squeeze the Map To column until it can't be read
+    -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences where
+                                 groups or other models are under big matrices
     -bug (AGFazio)               Moving heads with a colour wheel: the preview no longer applies the dimmer twice, which drew
                                  dimmed beams too dark
     -bug (ryanbuzzanca)          Importing a singing face onto a singing prop uses the prop's own

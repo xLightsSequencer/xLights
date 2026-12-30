@@ -253,8 +253,8 @@ std::string BigMatrix(const std::string& name, int startChannel, const std::stri
            "\" NumStrings=\"1\" NodesPerString=\"" + std::to_string(nodes) + "\" StrandsPerString=\"100\" StringType=\"RGB Nodes\">" + inner + "</model>";
 }
 
-EffectSpec BigBars(const std::string& model, int startMs = 0, int endMs = 1000) {
-    return Eff(model, 0, "Bars", startMs, endMs, Pal("#FF8020", "#10C0F0"), "E_SLIDER_Bars_BarCount=3");
+EffectSpec BigBars(const std::string& model, int startMs = 0, int endMs = 1000, const std::string& extra = "") {
+    return Eff(model, 0, "Bars", startMs, endMs, Pal("#FF8020", "#10C0F0"), "E_SLIDER_Bars_BarCount=3" + extra);
 }
 
 struct FileBacked {
@@ -325,17 +325,55 @@ TEST_CASE("A row over a directly written one blends with it", "[render2][engine]
     CHECK(DirectWritesMatchingMemory(spec) == 20);
 }
 
-TEST_CASE("Rows that share or read back their channels are not written directly", "[render2][engine][direct]") {
+TEST_CASE("A big row over other rows is written directly with the same output", "[render2][engine][direct]") {
+    ShowSpec spec;
+    const std::string curve = GENERATE("", R"(<dimmingCurve><all gamma="2.2" brightness="-10"/></dimmingCurve>)");
+    spec.modelBlending = GENERATE(true, false);
+    INFO("blending " << spec.modelBlending << " curve " << !curve.empty());
+    // A's first and last pages also hold channels of L and R.
+    spec.models = SingleLine("L", 1, 5) + BigMatrix("A", 16, curve) + SingleLine("R", 66016, 10);
+    spec.effects = { Eff("L", 0, "On", 0, 1000, Pal("#FF0000")), Eff("R", 0, "On", 0, 1000, Pal("#0000FF")) };
+    const std::string mix = "T_SLIDER_EffectLayerMix=50";
+    uint64_t least = 20;
+
+    SECTION("a model inside it") {
+        spec.models += SingleLine("S", 2000, 10);
+        spec.modelElements = { "S", "L", "R", "A" };
+        // A loads black until S starts.
+        spec.effects.push_back(Eff("S", 0, "On", 500, 1000, Pal("#00FF00")));
+        spec.effects.push_back(BigBars("A", 0, 1000, "," + mix));
+    }
+    SECTION("a group it is in") {
+        spec.groups = R"(<modelGroup name="G" models="L,A,R"/>)";
+        spec.modelElements = { "L", "R", "G", "A" };
+        spec.effects.push_back(BigBars("G"));
+        spec.effects.push_back(Eff("A", 0, "On", 200, 600, Pal("#00FF00"), mix));
+        least = 8;
+    }
+    SECTION("another matrix written directly") {
+        spec.models += BigMatrix("B", 16);
+        spec.modelElements = { "L", "R", "B", "A" };
+        spec.effects.push_back(BigBars("B"));
+        spec.effects.push_back(Eff("A", 0, "On", 200, 600, Pal("#00FF00"), mix));
+        least = 20 + 8;
+    }
+    SECTION("and under one more") {
+        spec.groups = R"(<modelGroup name="G" models="L,A,R"/>)";
+        spec.models += SingleLine("S", 40000, 10);
+        spec.modelElements = { "S", "L", "R", "A", "G" };
+        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
+        spec.effects.push_back(BigBars("A", 0, 1000, "," + mix));
+        spec.effects.push_back(Eff("G", 0, "On", 300, 800, Pal("#0000FF"), mix));
+    }
+    CHECK(DirectWritesMatchingMemory(spec) >= least);
+}
+
+TEST_CASE("Groups, small models and models with gaps are not written directly", "[render2][engine][direct]") {
     ShowSpec spec;
     spec.models = BigMatrix("A", 5);
     spec.modelElements = { "A" };
     spec.effects = { BigBars("A") };
 
-    SECTION("a row over an earlier one") {
-        spec.models = SingleLine("S", 2000, 10) + BigMatrix("A", 5);
-        spec.modelElements = { "S", "A" };
-        spec.effects.push_back(Eff("S", 0, "On", 0, 1000, Pal("#00FF00")));
-    }
     SECTION("a group") {
         spec.models += SingleLine("S", 66005, 10);
         spec.groups = R"(<modelGroup name="G" models="A,S"/>)";
