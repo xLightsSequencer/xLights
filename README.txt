@@ -559,6 +559,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Convert To left the old effect's settings on show
     -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
                                  because its type was missing and the suggested names were wrong
+    -bug (ryanbuzzanca)          Flame, cold spark and CO2 machines: with Allow Pixel Effects To Fire off, a pixel effect could still
+                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can
 
 2026.24  December 24, 2026
 
