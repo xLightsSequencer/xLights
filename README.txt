@@ -557,6 +557,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  The zoom out button could leave an empty grid, scrolled past the end of the sequence
     -bug (ryanbuzzanca)          iPad - Effect menu: creating a symbol from an effect, and linking or unlinking one, was missing.
                                  Convert To left the old effect's settings on show
+    -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
+                                 because its type was missing and the suggested names were wrong
 
 2026.24  December 24, 2026
 

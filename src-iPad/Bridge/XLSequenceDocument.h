@@ -2142,6 +2142,18 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 - (NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)
         stateInfoForModel:(NSString*)modelName;
 
+// What the definition editor writes into a new face or state definition and the
+// setting names it offers (core `ModelDefinitions`).
++ (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition;
++ (NSArray<NSString*>*)faceDefinitionKeys;
++ (NSArray<NSString*>*)dimmingDefinitionKeys;
+// NO for a name the State effect could not select, such as one with a space.
++ (BOOL)isStateName:(NSString*)name NS_SWIFT_NAME(isStateName(_:));
+// `definition` with the state `name` added, still without nodes.
++ (NSDictionary<NSString*, NSString*>*)definition:(NSDictionary<NSString*, NSString*>*)definition
+                                      addingState:(NSString*)name
+    NS_SWIFT_NAME(definition(_:addingState:));
+
 // J-23 — Custom-model grid data accessor / mutator. The editor
 // works on the 3D `_locations` vector directly: each cell holds
 // the 1-based pixel number that lights at that position, or 0
