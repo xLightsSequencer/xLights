@@ -92,8 +92,8 @@ static AnimatedImageData DecodeAnimatedImageIO(const uint8_t* data,
         maxW = std::max(maxW, w);
         maxH = std::max(maxH, h);
 
-        // Render into an RGBA byte buffer. Use kCGImageAlphaPremultipliedLast
-        // so the output matches xlImage's RGBA-interleaved layout directly.
+        // Render into an RGBA byte buffer. CoreGraphics has no 8-bit RGBA
+        // context with straight alpha, so the color comes out premultiplied.
         std::unique_ptr<uint8_t[]> rgba(new uint8_t[(size_t)w * h * 4]());
         CGContextRef ctx = CGBitmapContextCreate(rgba.get(), w, h, 8, w * 4, cs,
                                                    (uint32_t)kCGImageAlphaPremultipliedLast
@@ -108,11 +108,10 @@ static AnimatedImageData DecodeAnimatedImageIO(const uint8_t* data,
         // framesNoBG keeps alpha so transparent pixels stay transparent.
         xlImage noBG(w, h);
         std::memcpy(noBG.GetData(), rgba.get(), (size_t)w * h * 4);
+        noBG.UnpremultiplyAlpha();
 
-        // frames forces alpha to 255 so transparent pixels render as
-        // whatever RGB the decoder chose for them (typically black) —
-        // desktop's "with BG color" variant is closer to this for most
-        // non-transparent-intent GIFs.
+        // frames forces alpha to 255 on the premultiplied color, which is
+        // the picture composited onto black.
         for (int p = 0; p < w * h; p++) {
             rgba[p * 4 + 3] = 255;
         }

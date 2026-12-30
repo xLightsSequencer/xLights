@@ -164,6 +164,14 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
         if (!ctx.host.HasOpenSequence()) return std::nullopt;
         return TimingTrackNames(ctx.host, true);
     }
+    if (source == "elementsWithEffects") {
+        if (!ctx.host.HasOpenSequence()) return std::nullopt;
+        std::vector<std::string> names;
+        for (const auto& it : Seq(ctx.host).GetAllElementNamesWithEffectsExtended()) {
+            if (ctx.model == nullptr || it != ctx.model->GetFullName()) names.push_back(it);
+        }
+        return names;
+    }
     if (ctx.model == nullptr) return std::nullopt;
     std::vector<std::string> out;
     if (source == "bufferStyles") {
@@ -198,6 +206,7 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
 const char* SourceMeaning(const std::string& source) {
     if (source == "timingTracks") return "a timing track of the open sequence";
     if (source == "lyricTimingTracks") return "a lyric timing track (phrases / words / phonemes) of the open sequence";
+    if (source == "elementsWithEffects") return "a model, submodel or strand with effects in the open sequence (pass 'row' to leave out the effect's own)";
     if (source == "states") return "a state definition of the effect's model (pass 'row' to list them)";
     if (source == "stateNames") return "a state of the chosen state definition, or <ALL>";
     if (source == "faces") return "a face definition of the effect's model or the sequence (pass 'row' to list them)";

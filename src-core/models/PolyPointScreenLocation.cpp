@@ -2422,6 +2422,12 @@ std::vector<handles::Descriptor> PolyPointScreenLocation::GetHandles(
         out.reserve(static_cast<size_t>(reserveN));
     }
 
+    auto vertexWorld = [&](int i) {
+        return glm::vec3(mPos[i].x * scalex + worldPos_x,
+                         mPos[i].y * scaley + worldPos_y,
+                         mPos[i].z * scalez + worldPos_z);
+    };
+
     if (mode == handles::ViewMode::ThreeD) {
         // Centroid sphere — selectionOnly. Picking it sets
         // active_handle = CentreCycle so the whole-model axis gizmo
@@ -2466,8 +2472,10 @@ std::vector<handles::Descriptor> PolyPointScreenLocation::GetHandles(
             const bool isCurve = HasSegmentCurve(s) && mPos[s].curve != nullptr;
             if (isCurve) {
                 const int n = mPos[s].curve->GetNumPoints();
+                const auto ends = std::make_pair(vertexWorld(s), vertexWorld(s + 1));
                 for (int i = 0; i < n - 1; ++i) {
                     handles::Descriptor d;
+                    d.segmentEnds = ends;
                     d.id.role    = handles::Role::Segment;
                     d.id.index   = s;
                     d.worldPos   = glm::vec3(mPos[s].curve->get_px(i)     * scalex + worldPos_x,
@@ -2630,8 +2638,10 @@ std::vector<handles::Descriptor> PolyPointScreenLocation::GetHandles(
         const bool isCurve = HasSegmentCurve(s) && mPos[s].curve != nullptr;
         if (isCurve) {
             const int n = mPos[s].curve->GetNumPoints();
+            const auto ends = std::make_pair(vertexWorld(s), vertexWorld(s + 1));
             for (int i = 0; i < n - 1; ++i) {
                 handles::Descriptor d;
+                d.segmentEnds = ends;
                 d.id.role    = handles::Role::Segment;
                 d.id.index   = s;
                 d.worldPos   = glm::vec3(mPos[s].curve->get_px(i)     * scalex + worldPos_x,
