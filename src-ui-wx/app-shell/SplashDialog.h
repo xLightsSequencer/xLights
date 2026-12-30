@@ -25,6 +25,8 @@ class SplashDialog: public wxDialog
 		SplashDialog(wxWindow* parent,wxWindowID id=wxID_ANY,const wxPoint& pos=wxDefaultPosition,const wxSize& size=wxDefaultSize);
 		virtual ~SplashDialog();
 
+        bool Show(bool show = true) override;
+
         // Names the current startup phase and lights that share of the logo's bulbs.
         // Shows the splash again if it was hidden.
         void SetStatus(const wxString& status, int percent);
@@ -48,6 +50,7 @@ class SplashDialog: public wxDialog
         void DrawBulbs(wxGraphicsContext& gc, double dip, const wxColour& background, double unlitFade) const;
 
         bool _dark = true;
+        bool _awaitingFirstPaint = false;
         wxBitmapBundle _logo;
         wxString _status;
         int _percent = 5;

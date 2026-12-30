@@ -14,7 +14,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
                                  shifts the image right and up, so those render differently (#7446)
 
+    -bug (ryanbuzzanca)          Faces dialog: Image Placement of a Matrix face without a stored choice showed Centered, though its
+                                 pictures render scaled
+    -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
+                                 always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
@@ -38,6 +43,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -bug (ryanbuzzanca)          Lua scripts: systemscripsfolder gave the scripts folder of the show instead of the one installed
+                                 with xLights. Both folders can now also be read under their correctly spelled names
     -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
                                  scaling, and Resize Image can keep the proportions
     -change (ryanbuzzanca)       Embed All and Extract All are no longer in the media chooser of an effect, only in Sequence
@@ -87,6 +94,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Value Curve: Delete or Ctrl+Z in a text box could change the curve, and a loaded curve did
                                  not show its timing track, label filter or audio track, and Reverse and Flip stayed on
                                  when Cycles of a Custom curve went above 1
+    -bug (ryanbuzzanca)          The clear button in the Value Curves window and the save and delete palette buttons of the
+                                 Pictures effect assist had no picture, and the clear button lay over the first curve
     -bug (ryanbuzzanca)          Replace Color: color curves were not drawn in the list, and it used a color you had not
                                  picked when the new color was left alone
     -bug (ryanbuzzanca)          Color Picker: a hex color was ignored unless you pressed Enter in its box
@@ -162,7 +171,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Windows: Custom Model cut the grid to one column, row or layer when a size box was emptied
     -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
     -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
+    -bug (ryanbuzzanca)          Generate Custom Model: the capture pattern for single channel lights stayed dark after the two
+                                 flashes. It now lights them one at a time; open the video with "Nodes, marked by hand"
     -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
+    -bug (ryanbuzzanca)          Generate Custom Model: a typed file name crashed xLights or used the file chosen before, and a
+                                 file that could not be read gave no message
+    -bug (ryanbuzzanca)          Generate Custom Model: a photo always showed "Nodes: 1" instead of the number of bulbs found
     -bug (ryanbuzzanca)          Wiring View: the front view caution was dark blue on black
     -bug (ryanbuzzanca)          SubModels: clicking in the name box and then pressing Cancel asked about changes that
                                  were never made
@@ -194,6 +208,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
     -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
     -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (ryanbuzzanca)          iPad - Import Effects: the sheet is wider, and its buttons no longer break over several lines
     -bug (dkulp)                 Batch Render opened small in the corner of the screen with Ctrl held, instead of centered
     -bug (dkulp)                 A preview window saved on a monitor that is gone opened out of sight
     -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
@@ -208,6 +223,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Jukebox: OK with nothing chosen removed an existing link
     -bug (ryanbuzzanca)          Canvas Layers: OK stayed on after Deselect All, and stayed off when layers were selected again
     -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
+    -bug (ryanbuzzanca)          Effect Presets: the preview could be cut off until the panel was resized
     -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
     -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
     -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
@@ -241,6 +257,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  fail to start when the FPP is set by host name
     -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
                                  nodes for them
+    -bug (ryanbuzzanca)          Visualiser: the divider moved each time the window was opened, unless it had its default width
+    -bug (ryanbuzzanca)          Windows: the first time Test was opened, three of its four pages had no function selected
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -459,6 +477,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
     -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
     -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
+    -bug (ryanbuzzanca)          Automation: a model added without a layoutGroup was in no preview. It is now in Default
+    -bug (ryanbuzzanca)          Automation: addModel refused the DMX blinder, strobe bar and moving bar the Add menus offer
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
     -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
                                  older commands that change the layout now answer 503 while a dialog is open
@@ -478,6 +498,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
     -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102 or gs8208
+    -bug (ryanbuzzanca)          Custom Model: Copy Layer Backward did nothing
+    -bug (ryanbuzzanca)          Faces, States and Generate Lyrics: double-clicking a cell in a node list did not open it for
+                                 editing
+    -bug (ryanbuzzanca)          View menu, Previews: Show All was missing with exactly two extra previews, and stayed behind
+                                 when only one was left
     -bug (ryanbuzzanca)          Layout: clicking a point of a Poly Line or MultiPoint in 2D did not select it, so Delete Point
                                  was missing from the right-click menu
 
