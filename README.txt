@@ -503,6 +503,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  editing
     -bug (ryanbuzzanca)          View menu, Previews: Show All was missing with exactly two extra previews, and stayed behind
                                  when only one was left
+    -bug (ryanbuzzanca)          Layout: clicking a point of a Poly Line or MultiPoint in 2D did not select it, so Delete Point
+                                 was missing from the right-click menu
 
 2026.24  December 24, 2026
 
