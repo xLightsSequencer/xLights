@@ -20,6 +20,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shown; Time Offset is a percentage, not milliseconds
     -bug (ryanbuzzanca)          iPad - Value curve editor: the start and end level of Parabolic, Logarithmic and Exponential curves
                                  did nothing
+    -bug (ryanbuzzanca)          iPad - Value curve editor: another type kept the numbers of the old one, such as Slope 266 of 100.
+                                 It now starts with the desktop's values
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
