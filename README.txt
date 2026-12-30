@@ -567,7 +567,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
                                  because its type was missing and the suggested names were wrong
     -bug (ryanbuzzanca)          Flame, cold spark and CO2 machines: with Allow Pixel Effects To Fire off, a pixel effect could still
-                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can
+                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can. Servo,
+                                 State and Faces count as pixel effects: turn the setting on to fire a machine with those
     -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
                                  as on every newly drawn line, and never from the model list's menu
 

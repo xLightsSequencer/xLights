@@ -944,7 +944,7 @@ std::list<std::string> DmxEmitter::CheckModelSettings() {
         }
     }
     if (IsFireMachine() && HasArmChannel() && _armMode == ArmMode::FollowsFire && !IsArmShared() && !_allowPixelFire) {
-        res.push_back(fmt::format("    WARN: {} '{}' has its arm set to follow fire, but pixel effects can't fire it, so only the DMX effect sets the arm.", GetTypeLabel(), GetName()));
+        res.push_back(fmt::format("    WARN: {} '{}' has its arm set to follow fire, but pixel effects can't fire it, so only the DMX and SFX effects set the arm.", GetTypeLabel(), GetName()));
     }
     res.splice(res.end(), DmxModel::CheckModelSettings());
     return res;
