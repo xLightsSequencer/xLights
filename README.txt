@@ -541,6 +541,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  their colour space only for the whole file
     -bug (ryanbuzzanca)          Layout: a curved Poly Line segment could not be selected by clicking on it unless it was
                                  drawn very large
+    -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions instead of the states, so the
+                                 chosen one lit nothing
 
 2026.24  December 24, 2026
 

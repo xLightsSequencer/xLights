@@ -1423,6 +1423,13 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // model, matching desktop (JsonEffectPanel.cpp:1815-1818). Empty on
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// `statesForRow:` lists the model's state definitions. This lists the states
+// of one of them, with <ALL> first (StateEffect::StateChoices).
+- (NSArray<NSString*>*)stateNamesForRow:(int)rowIndex definition:(NSString*)definition
+    NS_SWIFT_NAME(stateNames(forRow:definition:));
+// `state` when `definition` has it, otherwise <ALL>. An empty state stays empty.
+- (NSString*)state:(NSString*)state forDefinition:(NSString*)definition onRow:(int)rowIndex
+    NS_SWIFT_NAME(state(_:forDefinition:onRow:));
 
 // Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
 // row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
