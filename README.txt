@@ -388,6 +388,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
+    -bug (ryanbuzzanca)          The buttons of a notice in the status bar, such as Review and Dismiss, are no longer cut off
     -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
     -bug (dkulp)                 Display Elements no longer opens taller than a small screen
     -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
