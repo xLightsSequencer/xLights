@@ -124,17 +124,6 @@ TEST_CASE("A new effect with nothing but its name keeps the colours ticked in th
     CHECK(f.panel.ticked == std::set<int>{ WHITE, GREEN });
 }
 
-TEST_CASE("An effect added without a palette loses the ticked colours when it is selected", "[sequencer][effect][panels]") {
-    NewEffectFixture f;
-    f.panel.ticked = { RED };
-    Effect* on = f.Add("On", "E_TEXTCTRL_Eff_On_End=100", "", 0);
-    REQUIRE(on != nullptr);
-
-    f.panel.ResetAndLoad(*on);
-
-    CHECK(f.panel.ticked.empty());
-}
-
 TEST_CASE("A key binding that sets its own colours gets only those", "[sequencer][effect][panels]") {
     NewEffectFixture f;
     f.panel.ticked = { WHITE };

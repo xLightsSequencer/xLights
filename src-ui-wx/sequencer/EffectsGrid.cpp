@@ -436,7 +436,7 @@ void EffectsGrid::mouseLeftDClick(wxMouseEvent& event) {
             if (dlg.ShowModal() == wxID_OK) {
                 const KeyBinding* selectedKb = dlg.GetSelectedKeyBinding();
                 if (selectedKb != nullptr) {
-                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime);
+                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime, true);
                     effectDropped = true;
                 }
             }
@@ -2104,7 +2104,7 @@ void EffectsGrid::PrepareEffectFiles(Effect* effect) {
     }
 }
 
-void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime) {
+void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime, bool takePanelPalette) {
     if (row < 0 || row >= (int)mSequenceElements->GetVisibleRowInformationSize()) return;
 
     EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(row);
@@ -2117,13 +2117,8 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
     el->SelectEffectsInTimeRange(startTime, endTime);
     el->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
 
-    // Before the effect is added, so that its palette is what the panels show after this.
-    xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
-    std::string panelPalette;
-    xlights->GetEffectTextFromWindows(panelPalette);
-
     auto& exec = mSequenceElements->GetCommandExecutor();
-    Effect* effect = exec.AddEffect(el, effectName, effectSettings, PaletteForNewEffect(effectSettings, panelPalette), startTime, endTime, EFFECT_SELECTED, false);
+    Effect* effect = exec.AddEffect(el, effectName, effectSettings, "", startTime, endTime, EFFECT_SELECTED, false);
 
     if (effect != nullptr) {
         if (!effectSettings.empty() &&
@@ -2137,6 +2132,16 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
         PrepareEffectFiles(effect);
 
         mDropRow = row;
+        xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
+        if (takePanelPalette) {
+            std::string panelPalette;
+            xlights->GetEffectTextFromWindows(panelPalette);
+            const std::string palette = PaletteForNewEffect(effectSettings, panelPalette);
+            if (!palette.empty()) {
+                // Part of the add, which is what undo removes.
+                exec.EditEffect(effect, [&palette](Effect& e) { e.SetPalette(palette); }, false);
+            }
+        }
         ProcessDroppedEffect(effect);
 
         if (xlights->GetBufferPanel() != nullptr) {
@@ -6204,6 +6209,11 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 }
                                                 PrepareEffectFiles(&e);
                                             });
+                                            if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
+                                                sendRenderEvent(effectLayer->GetParentElement()->GetModelName(),
+                                                                eff->GetStartTimeMS(),
+                                                                eff->GetEndTimeMS(), true);
+                                            }
                                             RaiseSelectedEffectChanged(ef, true);
                                             mSelectedEffect = ef;
                                         }
