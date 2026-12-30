@@ -474,6 +474,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
     -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
     -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
+    -bug (ryanbuzzanca)          Automation: a model added without a layoutGroup was in no preview. It is now in Default
+    -bug (ryanbuzzanca)          Automation: addModel refused the DMX blinder, strobe bar and moving bar the Add menus offer
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
     -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
                                  older commands that change the layout now answer 503 while a dialog is open
