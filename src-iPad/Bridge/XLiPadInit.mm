@@ -111,9 +111,7 @@ static AnimatedImageData DecodeAnimatedImageIO(const uint8_t* data,
         noBG.UnpremultiplyAlpha();
 
         // frames forces alpha to 255 on the premultiplied color, which is
-        // the picture composited onto black —
-        // desktop's "with BG color" variant is closer to this for most
-        // non-transparent-intent GIFs.
+        // the picture composited onto black.
         for (int p = 0; p < w * h; p++) {
             rgba[p * 4 + 3] = 255;
         }
