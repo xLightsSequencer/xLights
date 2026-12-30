@@ -638,12 +638,8 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return CreatePanelIconBundle(sz, "colorpanel_left_shift_xpm", { left_shift_xpm, left_shift_xpm }, IconArt::Lines, 0xC6);
     } else if ("xlART_colorpanel_right_shift_xpm" == id) {
         return CreatePanelIconBundle(sz, "colorpanel_right_shift_xpm", { right_shift_xpm, right_shift_xpm }, IconArt::Lines, 0xC6);
-    //} else if ("xlART_colorpanel_delete_xpm" == id) {
-      //  return CreateBitmapBundleFromXPMs(sz, "colorpanel_delete_xpm", {delete_xpm, delete_xpm});
     } else if ("xlART_colorpanel_menu_xpm" == id) {
         return CreateBitmapBundleFromXPMs(sz, "colorpanel_menu_xpm", {menu_xpm, menu_xpm});
-    //} else if ("xlART_colorpanel_save_xpm" == id) {
-      //  return CreateBitmapBundleFromXPMs(sz, "colorpanel_save_xpm", {save_xpm, save_xpm});
     } else if ("xlART_valuecurve_selected" == id) {
         return CreateBitmapBundleFromXPMs(sz, "valuecurve_selected_xpm", {valuecurveselected_24, valuecurveselected_24});
     } else if ("xlART_valuecurve_notselected" == id) {

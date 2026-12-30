@@ -1529,27 +1529,40 @@ public:
         }
     }
 
-    void SetVideo(const std::string& filename)
+    // false when the file can't be read; the first frame is then a blank picture
+    bool SetVideo(const std::string& filename)
     {
         Reset();
         _filename = filename;
         if (_filename != "") {
             _vr = new VideoReader(_filename, 800, 600, true, false, false);
-            _firstFrame = ReadFrame(_vr->GetNextFrame(0), 0, false);
-        } else {
-            _firstFrame = new GCMVideoFrame(800, 600);
+            if (_vr->IsValid()) {
+                _firstFrame = ReadFrame(_vr->GetNextFrame(0), 0, false);
+                return true;
+            }
+            delete _vr;
+            _vr = nullptr;
         }
+        _firstFrame = new GCMVideoFrame(800, 600);
+        return false;
     }
 
-    void SetImage(const std::string& filename)
+    // false when the file can't be read; the first frame is then a blank picture
+    bool SetImage(const std::string& filename)
     {
         Reset();
         _filename = filename;
         if (_filename != "") {
-            _firstFrame = new GCMVideoFrame(new ProcessedImage(wxImage(_filename), ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR), 0, false);
-        } else {
-            _firstFrame = new GCMVideoFrame(800, 600);
+            wxLogNull logNo; // the dialog reports a file that can't be read
+            wxImage image(_filename);
+            if (image.IsOk()) {
+                ProcessedImage photo(image, ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR);
+                _firstFrame = new GCMVideoFrame(&photo, 0, false);
+                return true;
+            }
         }
+        _firstFrame = new GCMVideoFrame(800, 600);
+        return false;
     }
 
     virtual ~CustomModelGenerator()
@@ -1708,7 +1721,7 @@ public:
     }
 
     // turns on the nominated bulbs using a base ... so when the bulb number has that bit set then the bulb turns on
-    void SetBulbsUsingBase3(OutputManager* outputManager, bool nodes, int count, int startch, uint32_t digit, uint32_t bits, int ms, uint8_t intensity)
+    void SetBulbsUsingBase3(OutputManager* outputManager, int count, int startch, uint32_t digit, uint32_t bits, int ms, uint8_t intensity)
     {
         wxASSERT(digit < bits);
 
@@ -1716,31 +1729,27 @@ public:
         long curtime = ts.GetMilliseconds().ToLong();
         outputManager->StartFrame(curtime);
 
-        if (nodes) {
-            for (int j = 0; j < count; ++j) {
-                auto value = convertToBase3(j + 1, bits)[digit];
-                switch (value) {
-                case '0':
-                    outputManager->SetOneChannel(startch + j * 3 + 0 - 1, intensity);
-                    outputManager->SetOneChannel(startch + j * 3 + 1 - 1, 0);
-                    outputManager->SetOneChannel(startch + j * 3 + 2 - 1, 0);
-                    break;
-                case '1':
-                    outputManager->SetOneChannel(startch + j * 3 + 0 - 1, 0);
-                    outputManager->SetOneChannel(startch + j * 3 + 1 - 1, intensity);
-                    outputManager->SetOneChannel(startch + j * 3 + 2 - 1, 0);
-                    break;
-                case '2':
-                    outputManager->SetOneChannel(startch + j * 3 + 0 - 1, 0);
-                    outputManager->SetOneChannel(startch + j * 3 + 1 - 1, 0);
-                    outputManager->SetOneChannel(startch + j * 3 + 2 - 1, intensity);
-                    break;
-                default:
-                    break;
-                }
+        for (int j = 0; j < count; ++j) {
+            auto value = convertToBase3(j + 1, bits)[digit];
+            switch (value) {
+            case '0':
+                outputManager->SetOneChannel(startch + j * 3 + 0 - 1, intensity);
+                outputManager->SetOneChannel(startch + j * 3 + 1 - 1, 0);
+                outputManager->SetOneChannel(startch + j * 3 + 2 - 1, 0);
+                break;
+            case '1':
+                outputManager->SetOneChannel(startch + j * 3 + 0 - 1, 0);
+                outputManager->SetOneChannel(startch + j * 3 + 1 - 1, intensity);
+                outputManager->SetOneChannel(startch + j * 3 + 2 - 1, 0);
+                break;
+            case '2':
+                outputManager->SetOneChannel(startch + j * 3 + 0 - 1, 0);
+                outputManager->SetOneChannel(startch + j * 3 + 1 - 1, 0);
+                outputManager->SetOneChannel(startch + j * 3 + 2 - 1, intensity);
+                break;
+            default:
+                break;
             }
-        } else {
-            wxASSERT(false);
         }
 
         outputManager->EndFrame();
@@ -1755,49 +1764,11 @@ public:
         }
     }
 
-    void RunSequence(xLightsFrame* frame, OutputManager* outputManager, bool nodes, uint32_t startChannel, uint32_t numPixels, uint8_t intensity, std::function<void(float)> progressCallback = nullptr)
+    void RunSequence(xLightsFrame* frame, OutputManager* outputManager, uint32_t startChannel, uint32_t numPixels, uint8_t intensity, std::function<void(float)> progressCallback = nullptr)
     {
         StartBulbOutput(outputManager, frame);
 
         auto totalTime = GetSequenceRunTime(numPixels);
-
-        // 3.0 seconds off 0.5 seconds on ... 0.5 seconds off ... 0.5 second on ... 0.5 seconds off
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, LEADOFF, 0);
-        if (progressCallback != nullptr)
-            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGON, intensity);
-        if (progressCallback != nullptr)
-            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGOFF, 0);
-        if (progressCallback != nullptr)
-            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGON, intensity);
-        if (progressCallback != nullptr)
-            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGOFF, 0);
-        if (progressCallback != nullptr)
-            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-
-        // then in turn each node on for 0.5 seconds
-        for (uint32_t i = 0; i < GetBits(numPixels) && !wxGetKeyState(WXK_ESCAPE); ++i) {
-            // logger_pcm.debug("%d of %d", i, count);
-            SetBulbsUsingBase3(outputManager, nodes, numPixels, startChannel, i, GetBits(numPixels), NODEON, intensity);
-            if (progressCallback != nullptr)
-                progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
-        }
-        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, 0, 0);
-
-        if (progressCallback != nullptr)
-            progressCallback(1.0);
-
-        EndBulbOutput(outputManager, frame);
-    }
-
-    void RunManualSequence(xLightsFrame* frame, OutputManager* outputManager, uint32_t startChannel, uint32_t numPixels, uint8_t intensity, std::function<void(float)> progressCallback = nullptr)
-    {
-        StartBulbOutput(outputManager, frame);
-
-        auto totalTime = GetManualSequenceRunTime(numPixels);
 
         // 3.0 seconds off 0.5 seconds on ... 0.5 seconds off ... 0.5 second on ... 0.5 seconds off
         SetBulbs(outputManager, true, numPixels, startChannel, -1, LEADOFF, 0);
@@ -1817,13 +1788,51 @@ public:
             progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
 
         // then in turn each node on for 0.5 seconds
-        for (uint32_t i = 0; i < numPixels && !wxGetKeyState(WXK_ESCAPE); ++i) {
+        for (uint32_t i = 0; i < GetBits(numPixels) && !wxGetKeyState(WXK_ESCAPE); ++i) {
             // logger_pcm.debug("%d of %d", i, count);
-            SetBulbs(outputManager, true, numPixels, startChannel, i, NODEON, intensity);
+            SetBulbsUsingBase3(outputManager, numPixels, startChannel, i, GetBits(numPixels), NODEON, intensity);
             if (progressCallback != nullptr)
                 progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
         }
         SetBulbs(outputManager, true, numPixels, startChannel, -1, 0, 0);
+
+        if (progressCallback != nullptr)
+            progressCallback(1.0);
+
+        EndBulbOutput(outputManager, frame);
+    }
+
+    void RunManualSequence(xLightsFrame* frame, OutputManager* outputManager, bool nodes, uint32_t startChannel, uint32_t numPixels, uint8_t intensity, std::function<void(float)> progressCallback = nullptr)
+    {
+        StartBulbOutput(outputManager, frame);
+
+        auto totalTime = GetManualSequenceRunTime(numPixels);
+
+        // 3.0 seconds off 0.5 seconds on ... 0.5 seconds off ... 0.5 second on ... 0.5 seconds off
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, LEADOFF, 0);
+        if (progressCallback != nullptr)
+            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGON, intensity);
+        if (progressCallback != nullptr)
+            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGOFF, 0);
+        if (progressCallback != nullptr)
+            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGON, intensity);
+        if (progressCallback != nullptr)
+            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, FLAGOFF, 0);
+        if (progressCallback != nullptr)
+            progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+
+        // then in turn each node on for 0.5 seconds
+        for (uint32_t i = 0; i < numPixels && !wxGetKeyState(WXK_ESCAPE); ++i) {
+            // logger_pcm.debug("%d of %d", i, count);
+            SetBulbs(outputManager, nodes, numPixels, startChannel, i, NODEON, intensity);
+            if (progressCallback != nullptr)
+                progressCallback((float)(wxDateTime::UNow() - _startOutputTime).GetMilliseconds().ToLong() / (float)totalTime);
+        }
+        SetBulbs(outputManager, nodes, numPixels, startChannel, -1, 0, 0);
 
         if (progressCallback != nullptr)
             progressCallback(1.0);
@@ -2529,7 +2538,7 @@ GenerateCustomModelDialog::GenerateCustomModelDialog(xLightsFrame* parent, Outpu
 	ManualNodesRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON4, _("Nodes, marked by hand"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON4"));
 	FlexGridSizer6->Add(ManualNodesRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	FlexGridSizer6->Add(-1,-1,1, wxALL|wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
-	SingleChannelRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON2, _("Single channel"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
+	SingleChannelRadioButton = new wxRadioButton(Panel_Prepare, ID_RADIOBUTTON2, _("Single channel, marked by hand"), wxDefaultPosition, wxDefaultSize, 0, wxDefaultValidator, _T("ID_RADIOBUTTON2"));
 	FlexGridSizer6->Add(SingleChannelRadioButton, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
 	StaticText5 = new wxStaticText(Panel_Prepare, wxID_ANY, _("Number of nodes or channels"), wxDefaultPosition, wxDefaultSize, 0, _T("wxID_ANY"));
 	FlexGridSizer6->Add(StaticText5, 1, wxALL|wxALIGN_LEFT|wxALIGN_CENTER_VERTICAL, 5);
@@ -3160,7 +3169,7 @@ void GenerateCustomModelDialog::UpdateProgress(float progress)
 
 void GenerateCustomModelDialog::OnButton_PCM_RunClick(wxCommandEvent& event)
 {
-    DisplayInfo("Please prepare to video the model ... press ok when ready to start.", this);
+    DisplayInfo("Point the camera at the lights and start recording. Click OK to run the test pattern.", this);
 
     spdlog::info("Running lights to be videoed.");
 
@@ -3191,10 +3200,11 @@ void GenerateCustomModelDialog::OnButton_PCM_RunClick(wxCommandEvent& event)
         spdlog::info("   Channels that will be affected {}-{} of {} channels", startch, startch + count - 1, _outputManager->GetTotalChannels());
     }
 
-    if (manual) {
-        _generator->RunManualSequence(_parent, _outputManager, startch, count, intensity, std::bind(&GenerateCustomModelDialog::UpdateProgressCallback, this, std::placeholders::_1));
+    if (nodes) {
+        _generator->RunSequence(_parent, _outputManager, startch, count, intensity, std::bind(&GenerateCustomModelDialog::UpdateProgressCallback, this, std::placeholders::_1));
     } else {
-        _generator->RunSequence(_parent, _outputManager, nodes, startch, count, intensity, std::bind(&GenerateCustomModelDialog::UpdateProgressCallback, this, std::placeholders::_1));
+        // one channel has no colors to code the bulb number in, so light the channels one at a time
+        _generator->RunManualSequence(_parent, _outputManager, manual, startch, count, intensity, std::bind(&GenerateCustomModelDialog::UpdateProgressCallback, this, std::placeholders::_1));
     }
 
     delete _pd;
@@ -3204,7 +3214,7 @@ void GenerateCustomModelDialog::OnButton_PCM_RunClick(wxCommandEvent& event)
 
     spdlog::info("   Done.");
 
-    DisplayInfo("Please stop the video.", this);
+    DisplayInfo("The test pattern is finished. Stop recording.", this);
     ValidateWindow();
 }
 
@@ -3284,16 +3294,50 @@ void GenerateCustomModelDialog::OnButton_MT_NextClick(wxCommandEvent& event)
 
 #pragma region Choose Video
 
+void GenerateCustomModelDialog::EnableChooseVideo(bool enable)
+{
+    Button_CV_Next->Enable(enable);
+    Button_CV_Back->Enable(enable);
+    Button_GCM_SelectFile->Enable(enable);
+    TextCtrl_GCM_Filename->Enable(enable);
+    SpinCtrl_ProcessNodeCount->Enable(enable);
+    CheckBox_BI_IsSteady->Enable(enable);
+    CheckBox_AdvancedStartScan->Enable(enable);
+}
+
+bool GenerateCustomModelDialog::LoadChosenFile()
+{
+    const wxString file = TextCtrl_GCM_Filename->GetValue();
+    const bool photo = SLRadioButton->GetValue();
+
+    ObtainAccessToURL(file.ToStdString());
+
+    bool loaded = false;
+    if (photo)
+    {
+        loaded = _generator->SetImage(file.ToStdString());
+    }
+    else
+    {
+        StaticBitmap_Preview->SetEraseBackground(false);
+        loaded = _generator->SetVideo(file.ToStdString());
+    }
+    ShowImage(_generator->GetFirstFrame()->GetColourImage());
+    _clip = wxRect(0, 0, _generator->GetFirstFrame()->GetWidth() - 1, _generator->GetFirstFrame()->GetHeight() - 1);
+
+    if (!loaded) {
+        spdlog::warn("Generate custom model could not read {}.", file.ToStdString());
+        wxMessageBox(photo ? _("This file could not be read as a photo.\n\nChoose another file.")
+                           : _("This file could not be read as a video.\n\nChoose another file."),
+                     _("Generate Custom Model"), wxOK | wxICON_ERROR, this);
+    }
+    return loaded;
+}
+
 void GenerateCustomModelDialog::CVTabEntry()
 {
     ClearLights();
-    Button_CV_Next->Enable();
-    Button_CV_Back->Enable();
-    Button_GCM_SelectFile->Enable();
-    TextCtrl_GCM_Filename->Enable();
-    SpinCtrl_ProcessNodeCount->Enable();
-    CheckBox_BI_IsSteady->Enable();
-    CheckBox_AdvancedStartScan->Enable();
+    EnableChooseVideo(true);
 
     if (SLRadioButton->GetValue())
     {
@@ -3316,18 +3360,7 @@ void GenerateCustomModelDialog::CVTabEntry()
     _state = VideoProcessingStates::CHOOSE_VIDEO;
     if (FileExists(std::string(TextCtrl_GCM_Filename->GetValue().c_str())))
     {
-        if (SLRadioButton->GetValue())
-        {
-            _generator->SetImage(TextCtrl_GCM_Filename->GetValue());
-            ShowImage(_generator->GetFirstFrame()->GetColourImage());
-        }
-        else
-        {
-            StaticBitmap_Preview->SetEraseBackground(false);
-            _generator->SetVideo(TextCtrl_GCM_Filename->GetValue());
-            ShowImage(_generator->GetFirstFrame()->GetColourImage());
-        }
-        _clip = wxRect(0, 0, _generator->GetFirstFrame()->GetWidth() - 1, _generator->GetFirstFrame()->GetHeight() - 1);
+        LoadChosenFile();
     }
     Panel_ChooseVideo->Layout();
 }
@@ -3384,16 +3417,18 @@ std::function<void(float)> GenerateCustomModelDialog::Progress()
 
 void GenerateCustomModelDialog::OnButton_CV_NextClick(wxCommandEvent& event)
 {
-    Button_CV_Next->Disable();
-    Button_GCM_SelectFile->Disable();
-    Button_CV_Back->Disable();
-    TextCtrl_GCM_Filename->Disable();
-    SpinCtrl_ProcessNodeCount->Disable();
-    CheckBox_BI_IsSteady->Disable();
-    CheckBox_AdvancedStartScan->Disable();
+    EnableChooseVideo(false);
     ClearLights();
 
     spdlog::info("File: {}.", (const char*)TextCtrl_GCM_Filename->GetValue().c_str());
+
+    // the name may have been typed or changed since the last file was loaded
+    if (!LoadChosenFile()) {
+        EnableChooseVideo(true);
+        TextCtrl_GCM_Filename->SetFocus(); // disabling the controls took the keyboard focus away
+        ValidateWindow();
+        return;
+    }
 
     if (SLRadioButton->GetValue()) {
         // static
@@ -3790,7 +3825,8 @@ wxString GenerateCustomModelDialog::GenerateStats()
     wxString res;
 
     int n = GetMaxNum();
-    if (n < 1) {
+    // every bulb in a photo has the number 1
+    if (SLRadioButton->GetValue() || n < 1) {
         res += "Bulbs: " + std::to_string(GetBulbCount()) + "\n";
     } else {
         res += "Nodes: " + std::to_string(n) + "\n";
