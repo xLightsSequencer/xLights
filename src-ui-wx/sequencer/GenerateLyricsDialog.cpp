@@ -239,6 +239,7 @@ void GenerateLyricsDialog::OnSingleNodeGridCellLeftClick(wxGridEvent& event)
 
 void GenerateLyricsDialog::OnSingleNodeGridCellLeftDClick(wxGridEvent& event)
 {
+    event.Skip(); // the grid opens the cell's editor
 }
 
 void GenerateLyricsDialog::OnSingleNodeGridCellChange(wxGridEvent& event)

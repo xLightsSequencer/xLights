@@ -288,6 +288,20 @@ TEST_CASE("Liquid Warm Up Time is set in the hundredths of a second that the eff
     CHECK((*s)["max"] == 2500);
 }
 
+TEST_CASE("Twinkle offers Re-Randomize only with the render method that uses it", "[automation][effectmeta]") {
+    AutoFixture f;
+    const json body = Describe(f, "Twinkle");
+    REQUIRE(FindSetting(body, "E_CHECKBOX_Twinkle_ReRandom") != nullptr);
+    bool found = false;
+    for (const auto& rule : body.value("rules", json::array())) {
+        if (rule["when"].value("key", std::string()) == "E_CHOICE_Twinkle_Style" && rule["when"].value("equals", std::string()) == "Old Render Method" &&
+            rule.value("enable", json::array()) == json::array({ "E_CHECKBOX_Twinkle_ReRandom" })) {
+            found = true;
+        }
+    }
+    CHECK(found);
+}
+
 TEST_CASE("describeEffect: shared panels and their compound rows", "[automation][effectmeta]") {
     AutoFixture f;
 
