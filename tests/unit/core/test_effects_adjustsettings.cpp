@@ -5,11 +5,15 @@
 
 #include "effects/EffectManager.h"
 #include "effects/RenderableEffect.h"
+#include "import_export/XsqImport.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
+#include "render/SequenceFile.h"
+#include "support/TempDir.h"
 #include "utils/UtilClasses.h"
+#include "xLightsVersion.h"
 
 namespace {
 
@@ -86,6 +90,73 @@ TEST_CASE("Circles migration leaves current sequences alone", "[effects][adjust]
     Effect* e = f.Migrate("Circles", "2026.06", "E_CHECKBOX_Circles_Collide=1");
     CHECK(e->GetSettings().GetBool("E_CHECKBOX_Circles_Collide", false));
     CHECK_FALSE(e->GetSettings().Contains("E_CHECKBOX_Circles_Bounce"));
+}
+
+TEST_CASE("Circles migration keeps the old bubbles in older sequences", "[effects][adjust][bubbles]") {
+    AdjustFixture f;
+    const char* key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    RenderableEffect* fx = f.Fx("Circles");
+    // "4.0" and "" are what a preset or key binding without a version gives
+    for (const char* version : { "2026.24", "2026.23.1", "2026.05", "2025.13", "2016.40", "4.0", "" }) {
+        INFO("version " << version);
+        CHECK(fx->needToAdjustSettings(version));
+        CHECK(f.Migrate("Circles", version, "E_CHECKBOX_Circles_Bubbles=1")->GetSettings().Get(key, "?") == "1");
+        CHECK(f.Migrate("Circles", version, "E_CHECKBOX_Circles_Bubbles=1,E_CHECKBOX_Circles_Plasma=1")->GetSettings().Get(key, "?") == "1");
+        CHECK_FALSE(f.Migrate("Circles", version, "E_CHECKBOX_Circles_Bubbles=0")->GetSettings().Contains(key));
+        CHECK_FALSE(f.Migrate("Circles", version, "")->GetSettings().Contains(key));
+        // The panel writes the box whenever Bubbles is on, also for a key binding that carries an old version
+        CHECK(f.Migrate("Circles", version, std::string("E_CHECKBOX_Circles_Bubbles=1,") + key + "=0")->GetSettings().Get(key, "?") == "0");
+    }
+}
+
+TEST_CASE("Circles migration leaves the bubbles of current sequences alone", "[effects][adjust][bubbles]") {
+    AdjustFixture f;
+    const char* key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    // This build's own version matters most: a bubble effect it saves must not turn into an old one when read back
+    for (const std::string& version : { xlights_version_string, std::string("2026.24.1"), std::string("2026.25"), std::string("2027.01") }) {
+        INFO("version " << version);
+        CHECK_FALSE(f.Fx("Circles")->needToAdjustSettings(version));
+        CHECK_FALSE(f.Migrate("Circles", version, "E_CHECKBOX_Circles_Bubbles=1")->GetSettings().Contains(key));
+        CHECK(f.Migrate("Circles", version, std::string("E_CHECKBOX_Circles_Bubbles=1,") + key + "=0")->GetSettings().Get(key, "?") == "0");
+        CHECK(f.Migrate("Circles", version, std::string("E_CHECKBOX_Circles_Bubbles=1,") + key + "=1")->GetSettings().Get(key, "?") == "1");
+    }
+}
+
+TEST_CASE("Old bubbles survive opening, saving and importing a sequence, new ones stay new", "[effects][adjust][bubbles]") {
+    const std::string key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    TempDir dir;
+    dir.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Networks></Networks>");
+    dir.Write("xlights_rgbeffects.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models>"
+                                        "<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"1\" StringType=\"RGB Nodes\"/>"
+                                        "</models><modelGroups></modelGroups></xrgb>");
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+    const std::string path = dir.Write("old.xsq", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+                                                  "<head><version>2026.24</version><sequenceTiming>50 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>10.000</sequenceDuration></head>"
+                                                  "<ColorPalettes></ColorPalettes><EffectDB><Effect>E_CHECKBOX_Circles_Bubbles=1</Effect></EffectDB>"
+                                                  "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"M\" visible=\"1\"/></DisplayElements>"
+                                                  "<ElementEffects><Element type=\"model\" name=\"M\"><EffectLayer>"
+                                                  "<Effect ref=\"0\" name=\"Circles\" startTime=\"0\" endTime=\"1000\"/></EffectLayer></Element></ElementEffects></xsequence>");
+
+    XsqImportSource src;
+    REQUIRE(src.Load(path, ctx).empty());
+    REQUIRE(src.elementMap.count("M") == 1);
+    CHECK(src.elementMap["M"]->GetEffectLayer(0)->GetEffect(0)->GetSettings().Get(key, "?") == "1");
+
+    REQUIRE(ctx.OpenSequence(path));
+    auto layer = [&]() { return ctx._sequenceElements.GetElement("M")->GetEffectLayer(0); };
+    REQUIRE(layer()->GetEffectCount() == 1);
+    CHECK(layer()->GetEffect(0)->GetSettings().Get(key, "?") == "1");
+
+    // as added by automation, and by the panel
+    layer()->AddEffect(0, "Circles", "E_CHECKBOX_Circles_Bubbles=1", "", 1000, 2000, 0, false);
+    layer()->AddEffect(0, "Circles", "E_CHECKBOX_Circles_Bubbles=1," + key + "=0", "", 2000, 3000, 0, false);
+    REQUIRE(ctx._sequenceFile->Save(ctx._sequenceElements));
+    REQUIRE(ctx.OpenSequence(path));
+    REQUIRE(layer()->GetEffectCount() == 3);
+    CHECK(layer()->GetEffect(0)->GetSettings().Get(key, "?") == "1");
+    CHECK(layer()->GetEffect(1)->GetSettings().Get(key, "none") == "none");
+    CHECK(layer()->GetEffect(2)->GetSettings().Get(key, "?") == "0");
 }
 
 TEST_CASE("Fan Galaxy and Shockwave pin Scale off for pre 2025.04 sequences", "[effects][adjust]") {
@@ -556,6 +627,7 @@ TEST_CASE("Migration is idempotent for effects whose migrations are rewrites", "
     };
     const std::vector<Case> cases = {
         { "Circles", "2026.01", "E_CHECKBOX_Circles_Collide=1" },
+        { "Circles", "2026.24", "E_CHECKBOX_Circles_Bubbles=1" },
         { "Fan", "2024.01", "E_CHECKBOX_Fan_Scale=1" },
         { "Fill", "2016.01", "E_SLIDER_X=1" },
         { "Fire", "2026.01", "" },

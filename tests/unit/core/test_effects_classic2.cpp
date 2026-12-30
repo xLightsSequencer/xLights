@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +7,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <sstream>
 #include <string>
@@ -17,6 +19,7 @@
 #include "test_render_common.h"
 
 #include "XmlSerializer/XmlSerializingVisitor.h"
+#include "effects/CirclesEffect.h"
 #include "effects/EffectManager.h"
 #include "effects/EffectPresetManager.h"
 #include "effects/KaleidoscopeEffect.h"
@@ -1183,6 +1186,179 @@ TEST_CASE("Circles reinitialises when the count or size changes mid effect", "[e
     }
     CHECK(f.Get("Circles")->GetFrameParallelism(radial) == RenderableEffect::FrameParallelism::Pure);
     CHECK(f.Get("Circles")->GetFrameParallelism(SettingsMap()) == RenderableEffect::FrameParallelism::Snapshottable);
+}
+
+namespace {
+
+const std::string kOldBubbles = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+
+struct Ball {
+    float x, y, dx, dy;
+};
+
+// A fresh buffer for one Circles effect starting at startMs, seeded as Fx::Render's is.
+struct CircleRun {
+    Effect* e;
+    CirclesEffect* fx;
+    RenderBuffer rb;
+    SettingsMap rs;
+    int first;
+
+    CircleRun(Fx& f, const std::string& settings, int w, int h, int startMs) :
+        e(f.layer->AddEffect(0, "Circles", settings, kRed, startMs, startMs + 2000, 0, false)),
+        fx(dynamic_cast<CirclesEffect*>(f.Get("Circles"))), rb(&f.ctx, nullptr, f.model), first(startMs / 50) {
+        REQUIRE(e != nullptr);
+        REQUIRE(fx != nullptr);
+        rb.InitBuffer(h, w, "None");
+        xlColorVector colors;
+        xlColorCurveVector curves;
+        e->CopyPalette(colors, curves);
+        rb.SetPalette(colors, curves);
+        rb.SetFrameTimeInMs(50);
+        rb.SetEffectDuration(startMs, startMs + 2000);
+        e->CopySettingsMap(rs, true);
+    }
+
+    std::vector<Ball> Next(int frame) {
+        rb.Clear();
+        rb.SetState(first + frame, frame == 0);
+        auto st = fx->AdvanceState(e, rs, rb);
+        auto& cs = static_cast<CirclesFrameState&>(*st);
+        std::vector<Ball> out;
+        for (int i = 0; i < cs.numBalls; ++i) {
+            const RgbBalls& b = cs.metaType ? (const RgbBalls&)cs.metaballs[i] : cs.balls[i];
+            out.push_back({ b._x, b._y, b._dx, b._dy });
+        }
+        rb.pendingSnapshot = st.get();
+        fx->Render(e, rs, rb);
+        rb.pendingSnapshot = nullptr;
+        return out;
+    }
+
+    Pixels Px() { return Pixels(rb.GetPixels(), rb.GetPixels() + (size_t)rb.BufferWi * rb.BufferHt); }
+};
+
+struct Centre {
+    double x = 0, y = 0;
+    int n = 0;
+};
+
+bool SamePlace(const Ball& a, const Ball& b) {
+    return std::abs(a.x - b.x) < 0.01f && std::abs(a.y - b.y) < 0.01f;
+}
+
+Centre LitCentre(const Pixels& px, int w) {
+    Centre c;
+    for (size_t i = 0; i < px.size(); ++i) {
+        if (!Lit(px[i])) continue;
+        c.x += (double)(i % w);
+        c.y += (double)(i / w);
+        ++c.n;
+    }
+    if (c.n) {
+        c.x /= c.n;
+        c.y /= c.n;
+    }
+    return c;
+}
+
+} // namespace
+
+TEST_CASE("Circles bubbles rise", "[effects][classic2][bubbles]") {
+    Fx f;
+    const int w = 300, h = 300, frames = 6;
+    const std::string plasma = GENERATE("", ",E_CHECKBOX_Circles_Plasma=1");
+    CAPTURE(plasma);
+    int seen = 0;
+    for (int seed = 0; seed < 24; ++seed) {
+        CAPTURE(seed);
+        CircleRun run(f, "E_CHECKBOX_Circles_Bubbles=1,E_SLIDER_Circles_Count=1" + plasma, w, h, seed * 3000);
+        const Ball start = run.Next(0)[0];
+        // straight up, give or take 22.5 degrees
+        CHECK(start.dy > 0.0f);
+        CHECK(std::abs(start.dx) <= start.dy * std::tan(23.0f * std::numbers::pi_v<float> / 180.0f));
+        // follow the ones that stay clear of the edges: at most 7.5 pixels a frame
+        if (start.x < 60 || start.x > w - 60 || start.y < 10 || start.y > h - 60) continue;
+        ++seen;
+        const Centre from = LitCentre(run.Px(), w);
+        REQUIRE(from.n > 0);
+        Centre last = from;
+        for (int fr = 1; fr < frames; ++fr) {
+            run.Next(fr);
+            const Centre c = LitCentre(run.Px(), w);
+            REQUIRE(c.n > 0);
+            CHECK(c.y > last.y);
+            last = c;
+        }
+        CHECK(std::abs(last.x - from.x) <= last.y - from.y);
+    }
+    CHECK(seen >= 5);
+}
+
+TEST_CASE("Circles pre v2026.25 bubbles move as they always did", "[effects][classic2][bubbles]") {
+    // The reference repeats the simulation from the released code: twice the drawn angle of
+    // 67.5 to 111.5 degrees, so 135 to 223, with the same random calls in the same order.
+    Fx f;
+    const int w = 40, h = 30, count = 5, frames = 25;
+    const std::string plasma = GENERATE("", ",E_CHECKBOX_Circles_Plasma=1");
+    CAPTURE(plasma);
+    int down = 0;
+    for (int seed = 0; seed < 4; ++seed) {
+        CAPTURE(seed);
+        const std::string settings = "E_CHECKBOX_Circles_Bubbles=1,E_SLIDER_Circles_Count=5,E_SLIDER_Circles_Size=4," + kOldBubbles + "=1" + plasma;
+        CircleRun run(f, settings, w, h, seed * 3000);
+        CircleRun ref(f, settings, w, h, seed * 3000);
+
+        std::vector<Ball> balls;
+        ref.rb.Clear();
+        ref.rb.SetState(ref.first, true);
+        for (int i = 0; i < count; ++i) {
+            const float x = (float)ref.rb.randInt(0, w - 1);
+            const float y = (float)ref.rb.randInt(0, h - 1);
+            ref.rb.randInt(0, 1);
+            ref.rb.randInt(0, 89);
+            const float speed = (float)(ref.rb.randInt(0, 2) + 1);
+            float angle = 67.5f + (float)ref.rb.randInt(0, 44);
+            angle *= 2.0f * std::numbers::pi_v<float> / 180.0f;
+            balls.push_back({ x, y, speed * std::cos(angle), speed * std::sin(angle) });
+            CHECK(balls.back().dx < 0.0f);
+            down += balls.back().dy < 0.0f ? 1 : 0;
+        }
+        for (int fr = 0; fr < frames; ++fr) {
+            CAPTURE(fr);
+            if (fr > 0) {
+                ref.rb.Clear();
+                for (Ball& b : balls) {
+                    b.x += b.dx * 2.5f;
+                    b.x = b.x > w ? 0 : b.x;
+                    b.x = b.x < 0 ? w : b.x;
+                    b.y += b.dy * 2.5f;
+                    b.y = b.y > h ? 0 : b.y;
+                    b.y = b.y < 0 ? h : b.y;
+                }
+            }
+            const std::vector<Ball> got = run.Next(fr);
+            REQUIRE(std::equal(got.begin(), got.end(), balls.begin(), balls.end(), SamePlace));
+            if (plasma.empty()) {
+                for (const Ball& b : balls) ref.rb.DrawCircle((int)b.x, (int)b.y, 4, xlColor(255, 0, 0), false, true);
+                const Pixels a = run.Px(), e = ref.Px();
+                REQUIRE(std::equal(a.begin(), a.end(), e.begin(), e.end(), SameRgba));
+            }
+        }
+    }
+    CHECK(down > 0);
+}
+
+TEST_CASE("Circles pre v2026.25 bubbles change nothing without Bubbles", "[effects][classic2][bubbles]") {
+    Fx f;
+    Opts o;
+    o.w = 20;
+    o.h = 20;
+    o.periods = Range(0, 8);
+    for (const char* s : { "E_SLIDER_Circles_Count=4", "E_CHECKBOX_Circles_Plasma=1", "E_CHECKBOX_Circles_Radial=1", "E_CHECKBOX_Circles_Radial=1,E_CHECKBOX_Circles_Bubbles=1" }) {
+        INFO(s);
+        CHECK(f.Render("Circles", s, kRedBlue, o) == f.Render("Circles", std::string(s) + "," + kOldBubbles + "=1", kRedBlue, o));
+    }
 }
 
 TEST_CASE("Circles on a DMX fixture", "[effects][classic2]") {
