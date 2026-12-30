@@ -65,7 +65,7 @@ final class EditableValueCurve {
 
     // Bump to force SwiftUI re-evaluation after mutations that don't
     // flow through an observed property (Custom-point writes).
-    private var revision: Int = 0
+    private(set) var revision: Int = 0
     private func bump() { revision &+= 1 }
 
     // MARK: Core properties

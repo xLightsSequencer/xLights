@@ -42,6 +42,9 @@ struct ValueCurvePreviewStrip: View {
                         with: .color(.accentColor),
                         lineWidth: 1.5)
         }
+        // The samples come from the ObjC core, which SwiftUI can't observe, and
+        // `vc` stays the same object, so an edit alone never redraws the Canvas.
+        .id(vc.revision)
     }
 }
 
