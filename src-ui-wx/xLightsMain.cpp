@@ -84,7 +84,6 @@
 #include "render/SequenceBulkEdits.h"
 #include "render/CameraNavigation.h"
 #include "render/CommandExecutor.h"
-#include "render/NewEffectPalette.h"
 #include "render/SequenceEditCapture.h"
 #include "render/GPURenderUtils.h"
 #include "render/SequenceMedia.h"
@@ -9411,7 +9410,7 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
             std::string effectSettings = GetEffectTextFromWindows(palette);
 
             Effect* ef = mainSequencer->PanelEffectGrid->Paste(
-                effectName + "\t" + effectSettings + "\t" + PaletteForNewEffect(effectSettings, palette) + "\n",
+                effectName + "\t" + effectSettings + "\t" + palette + "\n",
                 xlights_version_string);
             if (ef != nullptr) {
                 mainSequencer->SelectEffect(ef);

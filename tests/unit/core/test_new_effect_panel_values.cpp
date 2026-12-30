@@ -16,7 +16,8 @@
 // A new effect made by a key binding, Find Command, the effect wheel or the
 // Touch Bar takes the colours ticked in the Colors panel. The desktop resets
 // the panels when it selects an effect and loads the effect's own values back,
-// so those callers add the effect with the palette PaletteForNewEffect gives.
+// so those callers add the effect with the Colors panel's palette; for a binding,
+// PaletteForNewEffect decides whether its own settings carry the colours instead.
 // The callers are wx code: these tests cover that palette rule and what a
 // reset-and-load then leaves ticked, against a stand-in for the Colors panel.
 
