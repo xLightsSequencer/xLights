@@ -258,6 +258,16 @@ std::optional<std::string> DecodeUserDictionary(const std::string& bytes)
     if (text && text->find('\0') != std::string::npos) {
         return std::nullopt;
     }
+    if (text) {
+        // A lone CR is the line end of old Mac files; CRs in front of an LF stay.
+        for (size_t i = 0; (i = text->find('\r', i)) != std::string::npos;) {
+            const size_t end = std::min(text->find_first_not_of('\r', i), text->size());
+            if (end == text->size() || (*text)[end] != '\n') {
+                std::fill(text->begin() + i, text->begin() + end, '\n');
+            }
+            i = end;
+        }
+    }
     return text;
 }
 

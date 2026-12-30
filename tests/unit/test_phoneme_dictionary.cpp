@@ -808,3 +808,11 @@ TEST_CASE("A user dictionary is read in the encodings editors save", "[phoneme][
     CHECK(DecodeUserDictionary("") == "");
     CHECK(DecodeUserDictionary("\xFF\xFE") == "");
 }
+
+TEST_CASE("A user dictionary with the line ends of old Mac files keeps its lines", "[phoneme][userdict]") {
+    const auto text = DecodeUserDictionary("# a\rANN  AE1 N\r\rBOB  B\r");
+    REQUIRE(text == "# a\nANN  AE1 N\n\nBOB  B\n");
+    CHECK(WordsOf(*text) == "ANN: AE1 N|BOB: B|");
+    CHECK(DecodeUserDictionary(UTF16(u"ANN  AE1\rBOB  B")) == "ANN  AE1\nBOB  B");
+    CHECK(DecodeUserDictionary("ANN  AE1\r\nBOB  B\r\r\n\r\n") == "ANN  AE1\r\nBOB  B\r\r\n\r\n");
+}
