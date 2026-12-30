@@ -342,7 +342,8 @@ theme):
   Shader is GPU-only — those three are the standing exceptions.
 
 - **Two audio-adjacent effects have a production-vs-consumption split.** Piano
-  (note timing tracks) and VU Meter (alt/stem audio tracks) render and configure fine on
-  iPad, but the artifacts they consume are produced by audio tooling that is partly
-  compiled out on iOS. Their scorecard rows belong here; the *generation* side is
-  theme 03's, and the two themes should not both claim the fix.
+  (note timing tracks) and VU Meter (alt/stem audio tracks) render and choose those tracks
+  fine on iPad (VU Meter's Timing Track list is empty there, see row 54), but the artifacts
+  they consume are produced by audio tooling that is partly compiled out on iOS. Their
+  scorecard rows belong here; the *generation* side is theme 03's, and the two themes should
+  not both claim the fix.
