@@ -291,7 +291,7 @@ void RegisterImportCommands(std::vector<SeqAutomationCommand>& out) {
                         "eraseExisting":{"type":"boolean","description":"Clear each mapped target row first (default: add to it)."},
                         "lock":{"type":"boolean","description":"Lock the imported effects."},
                         "convertRender":{"type":"boolean","description":"Convert each effect's render style to suit the target model."},
-                        "importFaces":{"type":"boolean","description":"Keep a source model's face definitions in this sequence. The layout is never changed, so faces a package brings always go to the sequence's own faces; media files a package brings are copied into the show and stay after undo."},
+                        "importFaces":{"type":"boolean","description":"Keep a source model's face definitions in this sequence. The layout is never changed, so faces a package brings always go to the sequence's own faces; a model that has only node faces keeps its own and gets none; media files a package brings are copied into the show and stay after undo."},
                         "timingTracks":{"type":"array","items":{"type":"string"},"description":"Timing tracks of the source to copy too."},
                         "label":{"type":"string","description":"Undo step name."}},
                         "required":["file"]})"),

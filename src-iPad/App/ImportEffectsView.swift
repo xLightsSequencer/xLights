@@ -366,7 +366,7 @@ struct ImportEffectsView: View {
                 Toggle("Convert render style", isOn: $convertRenderStyle)
                 if sourceHasRGBEffects {
                     Toggle("Faces into sequence", isOn: $importFacesToSequence)
-                        .help("When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected.")
+                        .help("When on, Matrix (image) face definitions on the imported models are stored in this sequence (with images embedded) instead of being added to the mapped models in your layout. Node/Coro faces are unaffected, and a model that has only those keeps its own.")
                 }
                 Spacer()
             }

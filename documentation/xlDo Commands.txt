@@ -1118,8 +1118,9 @@ in a session limited to some rows)
     row": "Source row"}, with "Model/Submodel" and "Model/Strand 1" names allowed and a list of sources
     stacking them on new layers. auto maps the targets you left out by name, eraseExisting clears each
     mapped target first, lock locks the imported effects, convertRender adapts render styles to the
-    target model, importFaces keeps source face definitions, and timingTracks copies the named timing
-    tracks. Media in a package is copied into the show's media folders (an existing file is never
+    target model, importFaces keeps source face definitions (not for a model that has only node faces,
+    which keeps its own), and timingTracks copies the named timing tracks. Media in a package is copied
+    into the show's media folders (an existing file is never
     overwritten); undo removes the effects, not those copies. The layout itself is never changed: without
     importFaces, a Faces effect keeps only its face name. Both commands read a file path, so only
     programs on this computer may use them; callers on other computers get 403.
