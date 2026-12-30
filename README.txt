@@ -553,6 +553,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  drawn very large
     -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions instead of the states, so the
                                  chosen one lit nothing
+    -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey, and their shortcuts did nothing.
+                                 The zoom out button could leave an empty grid, scrolled past the end of the sequence
 
 2026.24  December 24, 2026
 
