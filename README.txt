@@ -524,6 +524,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  were missing, and their shortcuts did nothing
     -bug (dkulp)                 Windows: colours were slightly off in small ProRes videos (576 pixels high or less) that give
                                  their colour space only for the whole file
+    -bug (ryanbuzzanca)          Layout: a curved Poly Line segment could not be selected by clicking on it unless it was
+                                 drawn very large
 
 2026.24  December 24, 2026
 
