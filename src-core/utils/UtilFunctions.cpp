@@ -686,6 +686,13 @@ int GetxFadePort(int xfp) {
     return xfp + 49912;
 }
 
+int OpenxFadePort(int chosen, const std::function<bool(int xfp)>& open) {
+    if (chosen == 0) return 0;
+    if (open(chosen)) return chosen;
+    if ((chosen == 1 || chosen == 2) && open(3 - chosen)) return 3 - chosen;
+    return 0;
+}
+
 uint64_t GetPhysicalMemorySizeMB() {
     uint64_t ret = 0;
 #if defined(__APPLE__)

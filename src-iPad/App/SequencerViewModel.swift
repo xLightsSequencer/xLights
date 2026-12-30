@@ -4887,6 +4887,18 @@ class SequencerViewModel {
         return defaultValue
     }
 
+    static let stateDefinitionKey = "E_CHOICE_State_StateDefinition"
+    static let stateNameKey = "E_CHOICE_State_State"
+
+    /// The states of the definition the selected State effect uses,
+    /// with <ALL> first. The "states" dynamic source lists definitions.
+    func stateNamesForSelectedEffect() -> [String] {
+        guard let sel = selectedEffect else { return [] }
+        return document.stateNames(
+            forRow: Int32(sel.rowIndex),
+            definition: settingValue(forKey: Self.stateDefinitionKey, defaultValue: ""))
+    }
+
     /// Resolve a JSON metadata `dynamicOptions` source to an option list.
     /// Mirrors desktop's JsonEffectPanel repopulate lambdas. Returns [] if
     /// no effect is selected (state/face/node sources need the effect's
@@ -4929,6 +4941,8 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "elementsWithEffects":
+            return document.elementNamesWithEffects(forRow: row)
         case "goboSlots1", "goboSlots2":
             // the Moving Head Beam tab's gobo choice: slot names of that wheel
             return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
@@ -4984,6 +4998,15 @@ class SequencerViewModel {
         }
 
         if changed {
+            if key == Self.stateDefinitionKey && sel.name == "State" {
+                // As desktop's StatePanel::PopulateStates: a state the new
+                // definition doesn't have becomes <ALL>. Its undo lands in
+                // the same run-loop undo group.
+                let state = settingValue(forKey: Self.stateNameKey, defaultValue: "")
+                setSettingValue(document.state(state, forDefinition: value,
+                                               onRow: Int32(sel.rowIndex)),
+                                forKey: Self.stateNameKey)
+            }
             if key == "E_CHECKBOX_MHLinkToNext" && sel.name == "Moving Head" {
                 // Link is a destructive rewrite of the head settings —
                 // it strips whatever was driving Pan/Tilt — so the
@@ -5238,6 +5261,21 @@ class SequencerViewModel {
                 prevValues.append(Prev(rowIndex: sel.rowIndex,
                                         effectIndex: sel.effectIndex,
                                         key: key, value: prev))
+                if key == Self.stateDefinitionKey && sel.name == "State" {
+                    let state = document.effectSettingValue(forKey: Self.stateNameKey,
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    let kept = document.state(state, forDefinition: value,
+                                              onRow: Int32(sel.rowIndex))
+                    if kept != state,
+                       document.setEffectSettingValue(kept, forKey: Self.stateNameKey,
+                                                      inRow: Int32(sel.rowIndex),
+                                                      at: Int32(sel.effectIndex)) {
+                        prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                effectIndex: sel.effectIndex,
+                                                key: Self.stateNameKey, value: state))
+                    }
+                }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,
                                      effectIndex: sel.effectIndex)
                 changedCount += 1

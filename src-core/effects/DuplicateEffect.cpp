@@ -24,6 +24,8 @@
 #include "../../include/Duplicate_24.xpm"
 #include "../../include/Duplicate_16.xpm"
 
+int DuplicateEffect::sLayerDefault = 1;
+
 DuplicateEffect::DuplicateEffect(int i) : RenderableEffect(i, "Duplicate", Duplicate_16, Duplicate_24, Duplicate_32, Duplicate_48, Duplicate_64)
 {
     //ctor
@@ -32,6 +34,11 @@ DuplicateEffect::DuplicateEffect(int i) : RenderableEffect(i, "Duplicate", Dupli
 DuplicateEffect::~DuplicateEffect()
 {
     //dtor
+}
+
+void DuplicateEffect::OnMetadataLoaded()
+{
+    sLayerDefault = GetIntDefault("Duplicate_Layer", sLayerDefault);
 }
 
 std::list<std::string> DuplicateEffect::CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache)
@@ -52,7 +59,7 @@ std::list<std::string> DuplicateEffect::CheckEffectSettings(const SettingsMap& s
     }
     else
     {
-        auto layers = settings.GetInt("E_SPINCTRL_Duplicate_Layer", 0);
+        auto layers = settings.GetInt("E_SPINCTRL_Duplicate_Layer", sLayerDefault);
         auto ec = element->GetEffectLayer(layers - 1);
         if (layers == 0 || ec == nullptr || layers > (int)element->GetEffectLayerCount())
         {
