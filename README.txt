@@ -555,6 +555,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  chosen one lit nothing
     -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey, and their shortcuts did nothing.
                                  The zoom out button could leave an empty grid, scrolled past the end of the sequence
+    -bug (ryanbuzzanca)          iPad - Effect menu: creating a symbol from an effect, and linking or unlinking one, was missing.
+                                 Convert To left the old effect's settings on show
 
 2026.24  December 24, 2026
 

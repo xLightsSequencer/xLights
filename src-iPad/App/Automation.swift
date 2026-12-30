@@ -336,6 +336,7 @@ extension SequencerViewModel {
         // Same quiet update as a collaborator's edit: no inspector or scrub change.
         if found != selectedEffects || selectedEffect.map({ !found.contains($0) }) == true {
             if found.count == 1, let only = found.first {
+                if selectedEffect?.name != only.name { selectedEffectMetadata = loadEffectMetadata(only.name) }
                 selectedEffect = only
                 selectedEffects = found
             } else {

@@ -705,6 +705,7 @@ extension SequencerViewModel {
             clearSelection()
         } else if newSet != selectedEffects || selectedEffect.map({ !newSet.contains($0) }) == true {
             if newSet.count == 1, let only = newSet.first {
+                if selectedEffect?.name != only.name { selectedEffectMetadata = loadEffectMetadata(only.name) }
                 selectedEffect = only
                 selectedEffects = newSet
             } else {
