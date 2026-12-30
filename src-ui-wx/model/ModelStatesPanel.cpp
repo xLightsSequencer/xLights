@@ -994,6 +994,8 @@ void ModelStatesPanel::OnNodeRangeGridCellLeftDClick(wxGridEvent& event)
             NodeRangeGrid->Refresh();
             GetValue(NodeRangeGrid, event.GetRow(), event.GetCol(), stateData[name]);
         }
+    } else {
+        event.Skip(); // the grid opens the cell's editor
     }
     SelectRow(NodeRangeGrid, event.GetRow());
 }
@@ -1009,6 +1011,8 @@ void ModelStatesPanel::OnSingleNodeGridCellLeftDClick(wxGridEvent& event)
             SingleNodeGrid->Refresh();
             GetValue(SingleNodeGrid, event.GetRow(), event.GetCol(), stateData[name]);
         }
+    } else {
+        event.Skip(); // the grid opens the cell's editor
     }
     SelectRow(SingleNodeGrid, event.GetRow());
 }
