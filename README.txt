@@ -41,6 +41,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shortcuts, when xLights started again
     -bug (ryanbuzzanca)          Key bindings: closing the window without saving kept the changes until xLights was closed
     -bug (ryanbuzzanca)          Windows: Run Scripts listed every Lua script twice
+    -bug (ryanbuzzanca)          Lua scripts: systemscripsfolder gave the scripts folder of the show instead of the one installed
+                                 with xLights. Both folders can now also be read under their correctly spelled names
     -enh (ryanbuzzanca)          Show folder, media and download windows: simpler layouts that fit small screens and high
                                  scaling, and Resize Image can keep the proportions
     -change (ryanbuzzanca)       Embed All and Extract All are no longer in the media chooser of an effect, only in Sequence
