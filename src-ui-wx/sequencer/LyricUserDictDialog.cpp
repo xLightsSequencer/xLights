@@ -158,7 +158,7 @@ LyricUserDictDialog::~LyricUserDictDialog()
 
 void LyricUserDictDialog::OnButtonAddLyricClick(wxCommandEvent& event)
 {
-    const wxString word = wxString::FromUTF8(UserDictionarySpelling(TextCtrlNewLyric->GetValue().Upper().utf8_string()));
+    const wxString word = wxString::FromUTF8(UserDictionarySpelling(UpperLyricWord(TextCtrlNewLyric->GetValue().utf8_string())));
     if (word.IsEmpty()) {
         return;
     }
@@ -292,7 +292,7 @@ bool LyricUserDictDialog::WriteUserDictionary()
     std::vector<UserDictionaryWord> words;
     for (auto i = 0; i < GridUserLyricDict->GetNumberRows(); i++) {
         UserDictionaryWord word;
-        word.word = GridUserLyricDict->GetCellValue(i, 0).Upper().utf8_string();
+        word.word = UpperLyricWord(GridUserLyricDict->GetCellValue(i, 0).utf8_string());
         for (const auto& phoneme : wxSplit(GridUserLyricDict->GetCellValue(i, 1).Upper(), ' ')) {
             word.phonemes.push_back(phoneme.utf8_string());
         }

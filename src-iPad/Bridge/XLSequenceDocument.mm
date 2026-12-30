@@ -16780,10 +16780,10 @@ static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
         NSString* p = e[@"phonemes"];
         if (w.length == 0) continue;
         // Desktop LyricUserDictDialog uppercases both the word and the
-        // phoneme list before writing; the core lookup uppercases the
-        // query word, so the entries must be stored uppercase to match.
+        // phoneme list before writing. The word needs the capitals of the
+        // core lookup, or its line is not found again in the file.
         UserDictionaryWord word;
-        word.word = std::string([[w uppercaseString] UTF8String]);
+        word.word = UpperLyricWord([w UTF8String]);
         std::istringstream phonemes(p ? std::string([[p uppercaseString] UTF8String]) : std::string());
         std::string phoneme;
         while (phonemes >> phoneme) word.phonemes.push_back(phoneme);

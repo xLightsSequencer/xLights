@@ -735,6 +735,14 @@ TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][
     SECTION("a word in the capitals the editors use") {
         CHECK(UpdateUserDictionary("zoe Z OW1\nann ae1\n", { { "ZOE", { "Z", "OW1" } }, { "ANN", { "AE1" } } }) == "zoe Z OW1\nANN  AE1\n");
     }
+    SECTION("words in small letters, with the capitals of the lookup") {
+        const std::string small = "zoe Z OW1\nstra\xC3\x9F" "e S\n# Armenian and a ligature\n\xD5\xA1\xD5\xB6 AA1\n\xEF\xAC\x81r F\n";
+        auto upper = ReadUserDictionary(small);
+        for (auto& word : upper) {
+            word.word = UpperLyricWord(word.word);
+        }
+        CHECK(UpdateUserDictionary(small, upper) == small);
+    }
     SECTION("a word that is there twice") {
         const std::string twice = "ANN AE1\n# again\nANN AE2 N\n";
         CHECK(UpdateUserDictionary(twice, ReadUserDictionary(twice)) == twice);
