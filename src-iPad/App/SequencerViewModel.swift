@@ -6217,10 +6217,10 @@ class SequencerViewModel {
     /// B15: randomise the `E_*` settings on each selected effect by
     /// walking the effect's metadata and picking a random value in
     /// range per control type. Sliders / spinners pick an int in
-    /// [min, max]; choices pick a random option; checkboxes flip a
-    /// 50/50 coin. Each selected effect gets independent random
-    /// values. Preserves palette + shared panels, and settings without a
-    /// random value (text, files, fonts).
+    /// [min, max]; choices pick a random option; lockable
+    /// checkboxes flip a 50/50 coin. Each selected effect gets independent
+    /// random values. Preserves palette + shared panels, and settings without
+    /// a random value (text, files, fonts, checkboxes without a lock).
     func randomizeSelectedEffects() {
         let targets: [EffectSelection]
         if selectedEffects.count > 1 {
