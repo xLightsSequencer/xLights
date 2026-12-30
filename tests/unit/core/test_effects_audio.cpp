@@ -4,11 +4,16 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #include "effects/EffectManager.h"
 #include "effects/MusicEffect.h"
@@ -197,6 +202,18 @@ struct AudioFixture {
         REQUIRE(t != nullptr);
         EffectLayer* el = t->GetEffectLayerCount() > 0 ? t->GetEffectLayer(0) : t->AddEffectLayer();
         for (const auto& m : marks) el->AddEffect(0, m.label, "", "", m.start, m.end, 0, false);
+    }
+
+    // A timing track with the given number of layers, all holding the same marks.
+    void AddLayeredTiming(const std::string& name, size_t layers, const std::vector<Mark>& marks) {
+        Element* t = ctx._sequenceElements.AddElement(name, "timing", true, false, true, false, false);
+        REQUIRE(t != nullptr);
+        while (t->GetEffectLayerCount() > layers) t->RemoveEffectLayer(0);
+        while (t->GetEffectLayerCount() < layers) t->AddEffectLayer();
+        for (size_t l = 0; l < layers; ++l) {
+            for (const auto& m : marks) t->GetEffectLayer((int)l)->AddEffect(0, m.label, "", "", m.start, m.end, 0, false);
+        }
+        REQUIRE(t->GetEffectLayerCount() == layers);
     }
 
     Effect* lastEffect = nullptr;
@@ -660,6 +677,50 @@ TEST_CASE("VU Meter spectrogram bars ignore a Horizontal Offset curve", "[effect
             }
         }
     }
+}
+
+TEST_CASE("VU Meter: a timing track fits a type exactly when the render reacts to it", "[effects][audiofx]") {
+    // the types the panels offer
+    const auto file = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "resources" / "effectmetadata" / "VUMeter.json";
+    std::ifstream in(file);
+    REQUIRE(in.good());
+    std::vector<std::string> types;
+    const nlohmann::json metadata = nlohmann::json::parse(in);
+    for (const auto& prop : metadata["properties"]) {
+        if (prop["id"] == "VUMeter_Type") types = prop["options"].get<std::vector<std::string>>();
+    }
+    REQUIRE(types.size() == AllVuTypes().size());
+
+    AudioFixture fx;
+    fx.LoadAudio(SilentThenTone());
+    // a lyric track has a phrase, a word and a phoneme layer
+    const std::vector<std::pair<std::string, size_t>> tracks = { { "None", 0 }, { "One", 1 }, { "Two", 2 }, { "Lyrics", 3 } };
+    for (const auto& [name, layers] : tracks) fx.AddLayeredTiming(name, layers, kMarks);
+
+    std::set<std::string> anyLayers;
+    for (const auto& type : types) {
+        for (Path p : { Path::Fused, Path::Snapshot }) {
+            auto render = [&](const std::string& track) {
+                return fx.Render("VU Meter", VU(type, "E_CHOICE_VUMeter_TimingTrack=" + track), kRedBlue, 12, 10, Range(0, 39), 2000, p);
+            };
+            const Frames one = render("One");
+            const Frames missing = render("Missing");
+            const bool usesTrack = !(one == missing);
+            CHECK(VUMeterEffect::TimingTrackFits(type, 1));
+            for (const auto& [name, layers] : tracks) {
+                INFO("type " << type << ", layers " << layers);
+                const Frames r = render(name);
+                if (VUMeterEffect::TimingTrackFits(type, layers)) {
+                    CHECK(r == one);
+                } else {
+                    CHECK(usesTrack);
+                    CHECK(r == missing);
+                }
+            }
+            if (usesTrack && VUMeterEffect::TimingTrackFits(type, 3)) anyLayers.insert(type);
+        }
+    }
+    CHECK(anyLayers == std::set<std::string>{ "Pulse" });
 }
 
 TEST_CASE("VU Meter timing bars advance on each mark, bounce and honour the filter", "[effects][audiofx]") {
