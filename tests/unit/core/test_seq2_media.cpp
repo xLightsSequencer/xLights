@@ -14,6 +14,7 @@
 #include <chrono>
 #include <filesystem>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
