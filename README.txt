@@ -15,7 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Liquid effect: Warm Up Time ran for a hundredth of the time shown. It is now set in hundredths of a
-                                 second, as its description says
+                                 second, as its description says. Existing effects render as before and show the time they run for
+    -change (ryanbuzzanca)       iPad - Liquid effect: Warm Up Time is shown in hundredths of a second instead of seconds
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
