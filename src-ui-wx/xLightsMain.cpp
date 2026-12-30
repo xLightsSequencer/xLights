@@ -9071,9 +9071,9 @@ void xLightsFrame::ShowAutomationPortProblem()
     }
     const int port = ::GetxFadePort(_xFadePort);
     if (_xFadePortInUse != 0) {
-        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, another program may be using it. The API uses port %d for now."), port, ::GetxFadePort(_xFadePortInUse)));
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API uses port %d for now."), port, ::GetxFadePort(_xFadePortInUse)));
     } else {
-        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, another program may be using it. The API is off for now."), port));
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API is off for now."), port));
     }
 }
 
