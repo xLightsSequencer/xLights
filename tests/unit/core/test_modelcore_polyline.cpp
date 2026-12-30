@@ -576,10 +576,13 @@ TEST_CASE("Poly line with a small wobble is drawn level", "[modelcore][polyline]
             CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
         }
     }
-    {
-        // and with drops, where the top light of every drop stays on one line
+    for (const char* scale : { "3", "30" }) {
+        // and with drops, where the model is drawn as tall as a drop whatever the
+        // scale: the top light of every drop stays on one line
+        INFO(scale);
+        const std::string sc = scale;
         ShowFixture f;
-        auto* p = f.Add(wobble + " ScaleX=\"3\" ScaleY=\"3\" ScaleZ=\"3\" DropPattern=\"3\"");
+        auto* p = f.Add(wobble + " ScaleX=\"" + sc + "\" ScaleY=\"" + sc + "\" ScaleZ=\"" + sc + "\" DropPattern=\"3\"");
         REQUIRE(p->GetNodeCount() == 18);
         REQUIRE(p->GetDefaultBufferHt() == 3);
         int tops = 0;
@@ -603,4 +606,22 @@ TEST_CASE("Poly line with a small scale keeps the height of its points", "[model
     // the third light is five sixths of the way up the first segment
     CHECK(Screen(p, 2).y == Approx(5.0f / 6.0f).margin(1e-4));
     CHECK(Screen(p, 3).y == Approx(5.0f / 6.0f).margin(1e-4));
+}
+
+TEST_CASE("Poly line made taller by its scale gets its height at the next recalculation", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"");
+    REQUIRE(p->GetNodeCount() == 6);
+    CHECK(Screen(p, 2).y == Approx(0.0f).margin(1e-6));
+
+    // 0.05 of a unit at a scale of 30 is a unit and a half on the layout
+    p->GetModelScreenLocation().SetScaleMatrix(glm::vec3(30.0f, 30.0f, 30.0f));
+    f.mm.RecalcStartChannels();
+    REQUIRE(p->GetNodeCount() == 6);
+    CHECK(Screen(p, 2).y == Approx(5.0f / 6.0f).margin(1e-4));
+
+    // and level again once it is small
+    p->GetModelScreenLocation().SetScaleMatrix(glm::vec3(1.0f, 1.0f, 1.0f));
+    f.mm.RecalcStartChannels();
+    CHECK(Screen(p, 2).y == Approx(0.0f).margin(1e-6));
 }
