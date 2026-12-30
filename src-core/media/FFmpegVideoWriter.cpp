@@ -773,6 +773,12 @@ void FFmpegVideoWriter::initializeFrames()
         }
         _videoFrames[x]->pts = 0LL;
         _videoFrames[x]->nb_samples = 0;
+        // prores_ks writes the tags of the frame, not of the codec context, into
+        // each frame's header, and decoders believe that over the container.
+        _videoFrames[x]->color_range     = _videoCodecContext->color_range;
+        _videoFrames[x]->color_primaries = _videoCodecContext->color_primaries;
+        _videoFrames[x]->color_trc       = _videoCodecContext->color_trc;
+        _videoFrames[x]->colorspace      = _videoCodecContext->colorspace;
     }
     // Software path only: build the input (RGB24/RGBA) staging frame + sws
     // converter. The hardware path renders straight into each frame's
