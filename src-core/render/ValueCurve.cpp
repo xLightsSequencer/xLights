@@ -1885,6 +1885,14 @@ void ValueCurve::SetType(std::string type)
     RenderType();
 }
 
+void ValueCurve::ChangeType(const std::string& type)
+{
+    if (type == _type) return;
+
+    SetType(type);
+    if (!IsStartEndLevelType(type)) _hasStartEndLevel = false;
+}
+
 float ValueCurve::GetScaledValue(float offset) const
 {
     assert(_min != MINVOIDF);

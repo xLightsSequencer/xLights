@@ -658,6 +658,95 @@ TEST_CASE("ValueCurve SetType re-renders the shape", "[curves][valuecurve]") {
     CHECK(vc.GetType() == "Ramp Up/Down");
 }
 
+TEST_CASE("ValueCurve ChangeType starts the new type with the desktop's values", "[curves][valuecurve]") {
+    // From ValueCurveDialog::OnChoice1Select, for a curve from 0 to 300.
+    struct Start {
+        const char* type;
+        float p1, p2, p3, p4;
+        bool startEndLevel;
+    };
+    const Start starts[] = {
+        { "Flat", 266, 0, 0, 0, false },
+        { "Ramp Up/Down", 0, 300, 0, 0, false },
+        { "Ramp Up/Down Hold", 0, 300, 80, 0, false },
+        { "Saw Tooth", 0, 300, 2, 0, false },
+        { "Square", 0, 300, 1, 0, false },
+        { "Parabolic Down", 4, 0, 0, 300, true },
+        { "Parabolic Up", 4, 300, 0, 300, true },
+        { "Logarithmic Up", 4, 300, 0, 300, true },
+        { "Logarithmic Down", 15, 150, 0, 300, true },
+        { "Exponential Up", 100, 150, 0, 300, true },
+        { "Exponential Down", 100, 150, 0, 300, true },
+        { "Sine", 75, 300, 10, 150, false },
+        { "Abs Sine", 0, 300, 10, 150, false },
+        { "Decaying Sine", 75, 100, 10, 50, false },
+        { "Random", 0, 300, 10.95f, 0, false },
+        { "Custom", 1, 0, 0, 0, false },
+        { "Music", 0, 300, 0, 0, false },
+        { "Inverted Music", 0, 300, 0, 0, false },
+        { "Music Trigger Fade", 0, 300, 50, 10, false },
+        { "Timing Track Toggle", 0, 300, 0, 0, false },
+        { "Timing Track Fade Fixed", 0, 300, 10, 0, false },
+        { "Timing Track Fade Proportional", 0, 300, 50, 0, false },
+    };
+    for (const auto& s : starts) {
+        INFO(s.type);
+        ValueCurve vc("ID_X", 0, 300, "Ramp", 266, 40);
+        vc.ChangeType(s.type);
+        CHECK(vc.GetType() == s.type);
+        CHECK_THAT(vc.GetParameter1(), WithinAbs(s.p1, 0.001));
+        CHECK_THAT(vc.GetParameter2(), WithinAbs(s.p2, 0.001));
+        CHECK_THAT(vc.GetParameter3(), WithinAbs(s.p3, 0.001));
+        CHECK_THAT(vc.GetParameter4(), WithinAbs(s.p4, 0.001));
+        CHECK(vc.IsStartEndLevelActive() == s.startEndLevel);
+    }
+}
+
+TEST_CASE("ValueCurve ChangeType to Ramp or Flat keeps the level inside the range", "[curves][valuecurve]") {
+    ValueCurve low("ID_X", 5, 50, "Parabolic Down", 2, 5, 5, 50);
+    low.ChangeType("Ramp");
+    CHECK(low.GetParameter1() == 5);
+    CHECK(low.GetParameter2() == 50);
+
+    ValueCurve high("ID_X", 5, 50, "Exponential Up", 100, 5, 5, 50);
+    high.ChangeType("Ramp");
+    CHECK(high.GetParameter1() == 50);
+    CHECK(high.GetParameter2() == 5);
+
+    ValueCurve negative("ID_X", -100, 100, "Exponential Up", 100, 0, -100, 100);
+    negative.ChangeType("Ramp");
+    CHECK(negative.GetParameter1() == 100);
+    CHECK(negative.GetParameter2() == -100);
+
+    ValueCurve flat("ID_X", 5, 50, "Exponential Up", 100, 5, 5, 50);
+    flat.ChangeType("Flat");
+    CHECK(flat.GetParameter1() == 50);
+}
+
+TEST_CASE("ValueCurve ChangeType to Custom takes over the shape or starts flat", "[curves][valuecurve]") {
+    ValueCurve ramp("ID_X", 0, 100, "Ramp", 20, 80);
+    ramp.SetActive(true);
+    ramp.ChangeType("Custom");
+    REQUIRE(ramp.GetPointCount() == 2);
+    CHECK_THAT(ramp.GetValueAt(0.0f, 0, 1000), WithinAbs(0.2f, 0.001));
+    CHECK_THAT(ramp.GetValueAt(1.0f, 0, 1000), WithinAbs(0.8f, 0.001));
+
+    ValueCurve music("ID_X", 0, 100, "Music", 0, 100);
+    music.SetActive(true);
+    REQUIRE(music.GetPointCount() == 0);
+    music.ChangeType("Custom");
+    REQUIRE(music.GetPointCount() == 2);
+    CHECK_THAT(music.GetValueAt(0.5f, 0, 1000), WithinAbs(0.5f, 0.001));
+}
+
+TEST_CASE("ValueCurve ChangeType to the same type changes nothing", "[curves][valuecurve]") {
+    ValueCurve vc("ID_X", 0, 100, "Ramp Up/Down", 20, 80, 30);
+    vc.SetActive(true);
+    const std::string before = vc.Serialise();
+    vc.ChangeType("Ramp Up/Down");
+    CHECK(vc.Serialise() == before);
+}
+
 TEST_CASE("ValueCurve Timing Track types without a sequence fall back to min", "[curves][valuecurve]") {
     ValueCurve::SetSequenceElements(nullptr);
     ValueCurve vc("ID_X", 0, 100, "Timing Track Toggle", 10, 90, 0, 0, false, 1.0f, "Missing");

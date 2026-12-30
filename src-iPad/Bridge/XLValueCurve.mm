@@ -67,8 +67,7 @@
     return [NSString stringWithUTF8String:_vc->GetType().c_str()];
 }
 - (void)setType:(NSString*)type {
-    _vc->SetType(std::string([type UTF8String]));
-    if (![self typeHasStartEndLevel]) _vc->SetStartEndLevelActive(false);
+    _vc->ChangeType(std::string([type UTF8String]));
 }
 
 - (double)minValue { return (double)_vc->GetMin(); }
