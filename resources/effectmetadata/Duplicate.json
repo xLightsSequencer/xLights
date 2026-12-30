@@ -9,12 +9,13 @@
             "type": "enum",
             "controlType": "choice",
             "options": [],
+            "dynamicOptions": "elementsWithEffects",
             "default": ""
         },
         {
             "id": "Duplicate_Layer",
             "label": "Layer",
-            "description": "The layer number on the source model to duplicate effects from. Layer 1 is the first (bottom) layer.",
+            "description": "The layer number on the source model to duplicate effects from. Layer 1 is the top layer.",
             "type": "int",
             "controlType": "spin",
             "default": 1,

@@ -50,6 +50,7 @@ class OutputSettingsPanel: public wxPanel
         std::vector<std::string> _forceLocalIPs; // the address for each ForceLocalIPChoice entry
 
         void LoadForceLocalIPs();
+        void LabelAPIPorts();
 
 		void OnFrameSyncCheckBoxClick(wxCommandEvent& event);
 		void OnForceLocalIPChoiceSelect(wxCommandEvent& event);
