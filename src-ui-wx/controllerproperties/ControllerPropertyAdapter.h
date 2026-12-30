@@ -34,6 +34,8 @@ public:
     virtual bool HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager);
     virtual void ValidateProperties(OutputManager* om, wxPropertyGrid* propGrid) const;
     virtual void HandleExpanded(wxPropertyGridEvent& event, bool expanded);
+    // True when AddProperties would now add other rows than the ones shown
+    bool NeedsRebuild() const { return _rowsKey != GetRowsKey(); }
 
     // Helpers
     static int EncodeChoices(const wxPGChoices& choices, const std::string& choice);
@@ -45,6 +47,11 @@ public:
 protected:
     void AddModels(wxPGProperty* property, wxPGProperty* vp);
     void AddVariants(wxPGProperty* property);
+    // Everything that decides which rows AddProperties adds and that UpdateProperties does not handle
+    virtual std::string GetRowsKey() const;
 
     Controller& _controller;
+
+private:
+    std::string _rowsKey; // what the rows shown were made for
 };

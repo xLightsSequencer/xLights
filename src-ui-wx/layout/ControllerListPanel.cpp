@@ -1547,7 +1547,7 @@ void ControllerListPanel::UpdateControllerProperties() {
             _btnOpenProxy->Show(showOpenProxy);
             _btnOpenProxy->Enable(showOpenProxy);
 
-            if (!_adapter || _adapter->GetController() != controller) {
+            if (!_adapter || _adapter->GetController() != controller || _adapter->NeedsRebuild()) {
                 _propGrid->Clear();
                 _adapter = ControllerPropertyManager::CreateAdapter(*controller);
                 _adapter->AddProperties(_propGrid, &_frame->AllModels, expandProperties);
