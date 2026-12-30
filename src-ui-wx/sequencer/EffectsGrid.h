@@ -132,7 +132,6 @@ public:
     void ResetEffect();
     void SetEffectsTiming();
     void ProcessDroppedEffect(Effect* effect);
-    // takePanelPalette: the new effect gets the Colors panel's palette, as one from a key binding does.
     void DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime, bool takePanelPalette = false);
     void GenerateAIImageForPhrase(Effect* phraseEffect);
     void CutModelEffects(int row_number, bool allLayers);
