@@ -99,6 +99,15 @@ void ValueCurve::GetRangeParm(int parm, const std::string& type, float& low, flo
     }
 }
 
+void ValueCurve::GetParameterRange(int parm, float& low, float& high) const
+{
+    low = 0;
+    high = 100;
+    GetRangeParm(parm, _type, low, high);
+    if (low == MINVOID) low = _min;
+    if (high == MAXVOID) high = _max;
+}
+
 float ValueCurve::Denormalise(int parm, float value) const
 {
     float low;
@@ -1874,6 +1883,68 @@ void ValueCurve::SetType(std::string type)
     }
     _type = type;
     RenderType();
+}
+
+void ValueCurve::ChangeType(const std::string& type)
+{
+    if (type == _type) return;
+
+    SetType(type);
+    _hasStartEndLevel = IsStartEndLevelType(type);
+    if (!type.starts_with("Timing Track")) SetTimingTrack("");
+    if (type != "Music" && type != "Inverted Music" && type != "Music Trigger Fade") SetAudioTrack("");
+
+    // In percent of each parameter's range, the same values as ValueCurveDialog::OnChoice1Select.
+    struct Start {
+        const char* type;
+        float percent[4];
+    };
+    static const Start starts[] = {
+        { "Ramp Up/Down", { 0, 100, 0, 0 } },
+        { "Ramp Up/Down Hold", { 0, 100, 80, 0 } },
+        { "Saw Tooth", { 0, 100, 2, 0 } },
+        { "Square", { 0, 100, 1, 0 } },
+        { "Parabolic Down", { 4, 0, 0, 100 } },
+        { "Parabolic Up", { 4, 100, 0, 100 } },
+        { "Logarithmic Up", { 4, 100, 0, 100 } },
+        { "Logarithmic Down", { 15, 50, 0, 100 } },
+        { "Exponential Up", { 100, 50, 0, 100 } },
+        { "Exponential Down", { 100, 50, 0, 100 } },
+        { "Sine", { 75, 100, 10, 50 } },
+        { "Abs Sine", { 0, 100, 10, 50 } },
+        { "Decaying Sine", { 75, 100, 10, 50 } },
+        { "Random", { 0, 100, 5, 0 } },
+        { "Custom", { 0, 0, 0, 0 } },
+        { "Music", { 0, 100, 50, 0 } },
+        { "Inverted Music", { 0, 100, 50, 0 } },
+        { "Music Trigger Fade", { 0, 100, 50, 10 } },
+        { "Timing Track Toggle", { 0, 100, 0, 0 } },
+        { "Timing Track Fade Fixed", { 0, 100, 0, 0 } },
+        { "Timing Track Fade Proportional", { 0, 100, 0, 0 } },
+    };
+    const auto start = std::find_if(std::begin(starts), std::end(starts), [&type](const Start& s) { return type == s.type; });
+    if (start != std::end(starts)) {
+        SetParameter1(Denormalise(1, start->percent[0]));
+        SetParameter2(Denormalise(2, start->percent[1]));
+        SetParameter3(Denormalise(3, start->percent[2]));
+        SetParameter4(Denormalise(4, start->percent[3]));
+    } else {
+        SetParameter1(_parameter1);
+        SetParameter2(0);
+        SetParameter3(0);
+        SetParameter4(0);
+    }
+
+    if (type == "Ramp") {
+        SetParameter2(GetParameter1_100() < 50 ? _max : _min);
+    } else if (type == "Timing Track Fade Fixed") {
+        SetParameter3(10);
+    } else if (type == "Timing Track Fade Proportional") {
+        SetParameter3(50);
+    } else if (type == "Custom" && _values.empty()) {
+        SetValueAt(0.0f, 0.5f);
+        SetValueAt(1.0f, 0.5f);
+    }
 }
 
 float ValueCurve::GetScaledValue(float offset) const

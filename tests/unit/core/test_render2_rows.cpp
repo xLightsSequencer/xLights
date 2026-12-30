@@ -3,6 +3,8 @@
 #include <chrono>
 #include <thread>
 
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
 #include "test_render_common.h"
 
 using namespace renderhelp;
@@ -209,6 +211,24 @@ TEST_CASE("Duplicate of a missing model or layer renders nothing", "[render2][ro
         REQUIRE(show.result.rendered);
         CHECK(show.result.rgb(5, 0) == kRed);
         CHECK(show.result.rgb(5, 2) == kBlack);
+    }
+}
+
+TEST_CASE("Duplicate without a stored layer copies layer 1, as the panels show", "[render2][rows][duplicate]") {
+    for (const char* layer : { "", ",E_SPINCTRL_Duplicate_Layer=1", ",E_SPINCTRL_Duplicate_Layer=2" }) {
+        INFO(layer);
+        const bool second = std::string(layer).ends_with("2");
+        XsqBuilder b;
+        b.Element("A", "<EffectLayer>" + b.E("On", 0, 1000, "#FF0000") + "</EffectLayer><EffectLayer>" + b.E("On", 0, 1000, "#0000FF") + "</EffectLayer>");
+        b.Element("B", "<EffectLayer>" + b.E("Duplicate", 0, 1000, "#00FF00", std::string("E_CHOICE_Duplicate_Model=A") + layer) + "</EffectLayer>");
+        Show show = RenderXsq(kTwoLines, b);
+        REQUIRE(show.result.rendered);
+        for (unsigned n = 2; n < 4; ++n) CHECK(show.result.rgb(5, n) == (second ? kBlue : kRed));
+
+        Effect* dup = show.ctx->GetSequenceElements().GetElement("B")->GetEffectLayer(0)->GetEffect(0);
+        RenderableEffect* fx = show.ctx->GetEffectManager().GetEffect("Duplicate");
+        REQUIRE(fx != nullptr);
+        CHECK(fx->CheckEffectSettings(dup->GetSettings(), nullptr, show.ctx->GetModel("B"), dup, false).empty());
     }
 }
 

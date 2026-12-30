@@ -540,6 +540,31 @@ TEST_CASE("State on a submodel maps the parent's state nodes into the submodel",
     CHECK(LitNodes(s.r, 2) == NodeRange(3, 5));
 }
 
+TEST_CASE("State offers the states of the chosen definition, not the definitions", "[effects][timingdriven][state_choices]") {
+    Fixture f;
+    f.model->SetStateInfo({ { "S", { { "Type", "NodeRange" }, { "s1", "1" }, { "s1-Name", "one" }, { "s2", "2" }, { "s2-Name", "two" } } },
+                            { "Other", { { "Type", "NodeRange" }, { "s1", "1" }, { "s1-Name", "two" } } } });
+    using Choices = std::vector<std::string>;
+    CHECK(StateEffect::StateChoices(f.model.get(), "S") == Choices{ "<ALL>", "one", "two" });
+    CHECK(StateEffect::StateChoices(f.model.get(), "Other") == Choices{ "<ALL>", "two" });
+    CHECK(StateEffect::StateChoices(f.model.get(), "") == Choices{ "<ALL>" });
+    CHECK(StateEffect::StateChoices(nullptr, "S") == Choices{ "<ALL>" });
+
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "two") == "two");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "one") == "<ALL>");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "Two") == "two");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "<ALL>") == "<ALL>");
+    // no state: the effect follows a timing track
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "").empty());
+}
+
+TEST_CASE("A new State effect lights up once its definition is chosen", "[effects][timingdriven][state_choices]") {
+    EngineShow s(Line("M", 10, kStateNR), "", 300,
+                 { { "M", { { "State", 0, 300, StateSettings(StateEffect::NewEffectSettings()), Pal({ "#FF0000" }) } } } }, {});
+    REQUIRE(s.r.rendered);
+    CHECK(LitNodes(s.r, 2) == Nodes({ 0, 1, 2, 3, 4, 5, 6, 8 }));
+}
+
 TEST_CASE("States added to a new definition light their nodes", "[effects][timingdriven][model_definitions]") {
     auto def = ModelDefinitions::NewNodeRangeDefinition();
     def[ModelDefinitions::AddState(def, "open")] = "1-3";

@@ -1637,6 +1637,7 @@
 		<Unit filename="../src-core/render/SequenceElementCommands.cpp" />
 		<Unit filename="../src-core/render/SequenceElementCommands.h" />
 		<Unit filename="../src-core/render/SequenceIds.h" />
+		<Unit filename="../src-core/render/NewEffectPalette.h" />
 		<Unit filename="../src-core/render/SequenceMutationGuard.h" />
 		<Unit filename="../src-core/render/SongStructureManager.cpp" />
 		<Unit filename="../src-core/render/SongStructureManager.h" />

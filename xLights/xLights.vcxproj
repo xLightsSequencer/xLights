@@ -1969,6 +1969,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\render\SequenceCommands.h" />
     <ClInclude Include="..\src-core\render\SequenceElementCommands.h" />
     <ClInclude Include="..\src-core\render\SequenceIds.h" />
+    <ClInclude Include="..\src-core\render\NewEffectPalette.h" />
     <ClInclude Include="..\src-core\render\SequenceMutationGuard.h" />
     <ClInclude Include="..\src-core\render\CommandExecutor.h" />
     <ClInclude Include="..\src-core\render\SequenceEditCapture.h" />

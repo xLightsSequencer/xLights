@@ -110,8 +110,7 @@ struct StateStateSourceRowView: View {
     }
 
     private var stateDropdown: some View {
-        let states = viewModel.dynamicOptions(source: "states",
-                                               propertyId: "State_State")
+        let states = viewModel.stateNamesForSelectedEffect()
         let binding = Binding<String>(
             get: { currentState },
             set: { viewModel.setSettingValue($0, forKey: stateKey,
