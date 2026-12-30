@@ -20,7 +20,6 @@
 #include <wx/string.h>
 
 #include "lyrics/PhonemeDictionary.h"
-#include <wx/convauto.h>
 #include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
@@ -256,14 +255,19 @@ void LyricUserDictDialog::LoadUserDictionary()
     }
 
     wxFile f(phonemeFile.GetFullPath());
-    wxString text;
-    // Text that can't be converted comes back empty.
-    if (!f.IsOpened() || !f.ReadAll(&text, wxConvAuto()) || (text.empty() && f.Length() > 3)) {
+    std::string bytes;
+    bool read = f.IsOpened() && f.Length() >= 0;
+    if (read) {
+        bytes.resize(f.Length());
+        read = static_cast<size_t>(f.Read(bytes.data(), bytes.size())) == bytes.size();
+    }
+    const auto text = read ? DecodeUserDictionary(bytes) : std::nullopt;
+    if (!text) {
         spdlog::error("Could Not Read user_dictionary file");
         m_unreadable = true;
         return;
     }
-    m_fileText = text.utf8_string();
+    m_fileText = *text;
 
     for (const auto& word : ReadUserDictionary(m_fileText)) {
         std::vector<std::string> entry = { word.word };

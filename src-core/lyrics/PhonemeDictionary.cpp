@@ -21,6 +21,7 @@
 
 #include "../utils/AppCallbacks.h"
 #include "../utils/ExternalHooks.h"
+#include "../utils/FileUtils.h"
 #include "../utils/string_utils.h"
 
 namespace {
@@ -207,6 +208,57 @@ static std::vector<std::string> SplitDictionaryLine(std::string line, bool userF
         return {};
     }
     return SplitWhitespace(line);
+}
+
+// Nothing when a character is cut off or half of a surrogate pair is missing.
+static std::optional<std::string> UTF16ToUTF8(const std::string& bytes, bool bigEndian)
+{
+    if (bytes.size() % 2 != 0) {
+        return std::nullopt;
+    }
+    auto unitAt = [&](size_t i) -> uint32_t {
+        const auto a = static_cast<unsigned char>(bytes[i]);
+        const auto b = static_cast<unsigned char>(bytes[i + 1]);
+        return bigEndian ? (a << 8 | b) : (b << 8 | a);
+    };
+    std::string out;
+    for (size_t i = 0; i < bytes.size(); i += 2) {
+        uint32_t c = unitAt(i);
+        if (c >= 0xD800 && c <= 0xDFFF) {
+            const uint32_t low = c < 0xDC00 && i + 2 < bytes.size() ? unitAt(i + 2) : 0;
+            if (low < 0xDC00 || low > 0xDFFF) {
+                return std::nullopt;
+            }
+            c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+            i += 2;
+        }
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else {
+            const int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+            static constexpr unsigned char lead[] = { 0, 0xC0, 0xE0, 0xF0 };
+            out += static_cast<char>(lead[more] | (c >> (6 * more)));
+            for (int k = more - 1; k >= 0; --k) {
+                out += static_cast<char>(0x80 | ((c >> (6 * k)) & 0x3F));
+            }
+        }
+    }
+    return out;
+}
+
+std::optional<std::string> DecodeUserDictionary(const std::string& bytes)
+{
+    std::optional<std::string> text;
+    if (StartsWith(bytes, "\xFF\xFE") || StartsWith(bytes, "\xFE\xFF")) {
+        text = UTF16ToUTF8(bytes.substr(2), bytes[0] == '\xFE');
+    } else {
+        text = FileUtils::ToValidUTF8(bytes);
+    }
+    // Binary data, UTF-32 or UTF-16 without a mark; the editors would cut words off there.
+    if (text && text->find('\0') != std::string::npos) {
+        return std::nullopt;
+    }
+    return text;
 }
 
 std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text)

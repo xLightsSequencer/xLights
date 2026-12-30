@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <string_view>
 
 #include "lyrics/PhonemeDictionary.h"
 #include "support/TempDir.h"
@@ -751,4 +752,52 @@ TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][
         CHECK(UpdateUserDictionary("# a", { { "BOB", { "B" } } }) == "# a\nBOB  B\n");
         CHECK(UpdateUserDictionary("", { { "BOB", { "B" } }, { "ANN", {} } }) == "BOB  B\nANN\n");
     }
+}
+
+static std::string UTF16(std::u16string_view text, bool bigEndian = false)
+{
+    std::string out = bigEndian ? "\xFE\xFF" : "\xFF\xFE";
+    for (const char16_t c : text) {
+        const char high = static_cast<char>(c >> 8), low = static_cast<char>(c & 0xFF);
+        out += bigEndian ? high : low;
+        out += bigEndian ? low : high;
+    }
+    return out;
+}
+
+TEST_CASE("A user dictionary that can't be converted whole counts as unreadable", "[phoneme][userdict]") {
+    SECTION("a UTF-16 file with half a surrogate pair") {
+        for (const bool bigEndian : { false, true }) {
+            for (const char16_t half : { u'\xD800', u'\xDBFF', u'\xDC00', u'\xDFFF' }) {
+                const std::u16string h(1, half);
+                CHECK_FALSE(DecodeUserDictionary(UTF16(u"WOWZA  W AW1\r\n# star " + h + u" here\r\nREX  R\r\n", bigEndian)));
+                CHECK_FALSE(DecodeUserDictionary(UTF16(h + h, bigEndian)));
+                CHECK_FALSE(DecodeUserDictionary(UTF16(u"# a" + h, bigEndian)));
+            }
+        }
+    }
+    SECTION("a UTF-16 file cut off inside a character") {
+        const std::string whole = UTF16(u"# a\nANN  AE1\n");
+        CHECK_FALSE(DecodeUserDictionary(whole.substr(0, whole.size() - 1)));
+    }
+    SECTION("binary data, UTF-16 without a mark and UTF-32") {
+        using namespace std::string_literals;
+        CHECK_FALSE(DecodeUserDictionary("ANN  AE1\n\0\x01\x02 binary\xFF\xFE\0"s));
+        CHECK_FALSE(DecodeUserDictionary(UTF16(u"ANN  AE1\n").substr(2)));
+        CHECK_FALSE(DecodeUserDictionary("\xFF\xFE\0\0A\0\0\0"s));
+        CHECK_FALSE(DecodeUserDictionary("\0\0\xFE\xFF\0\0\0A"s));
+    }
+}
+
+TEST_CASE("A user dictionary is read in the encodings editors save", "[phoneme][userdict]") {
+    const std::string text = "# \xF0\x9F\x8E\x84 \xE2\x82\xAC\r\nNO\xC3\x8BL  N OW0\r\n";
+    CHECK(DecodeUserDictionary(UTF16(u"# \U0001F384 \u20AC\r\nNO\u00CBL  N OW0\r\n")) == text);
+    CHECK(DecodeUserDictionary(UTF16(u"# \U0001F384 \u20AC\r\nNO\u00CBL  N OW0\r\n", true)) == text);
+    CHECK(DecodeUserDictionary(text) == text);
+    CHECK(DecodeUserDictionary("\xEF\xBB\xBF" + text) == "\xEF\xBB\xBF" + text);
+    CHECK(DecodeUserDictionary("# Ann\x92s\nNO\xCBL  N OW0\n") == "# Ann\xE2\x80\x99s\nNO\xC3\x8BL  N OW0\n");
+    // One bad byte doesn't change the good UTF-8 around it.
+    CHECK(DecodeUserDictionary("NO\xC3\x8BL N\n# \xE9\n") == "NO\xC3\x8BL N\n# \xC3\xA9\n");
+    CHECK(DecodeUserDictionary("") == "");
+    CHECK(DecodeUserDictionary("\xFF\xFE") == "");
 }

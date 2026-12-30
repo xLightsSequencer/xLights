@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,10 @@ struct UserDictionaryWord {
     std::string word;
     std::vector<std::string> phonemes;
 };
+// The bytes of a user_dictionary file as UTF-8 text. They can be UTF-8, UTF-16 with a byte
+// order mark or an old Windows code page. Nothing when a part can't be converted; saving
+// would then lose it.
+std::optional<std::string> DecodeUserDictionary(const std::string& bytes);
 // The words in the text of a user_dictionary file.
 std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text);
 // A typed word without the # or ;; in front that would make its line a comment.

@@ -16727,15 +16727,18 @@ void appendLayerMatches(EffectLayer* layer,
     return out;
 }
 
-// False when the file is there but can't be read or isn't UTF-8, which NSString
-// can't take; no file is an empty text.
+// False when the file is there but its text can't be read; no file is an empty text.
 static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
     text.clear();
     if (!FileExists(path)) return true;
     NSData* data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]];
     if (data == nil) return false;
-    if (data.length > 0) text.assign(static_cast<const char*>(data.bytes), data.length);
-    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] != nil;
+    std::string bytes;
+    if (data.length > 0) bytes.assign(static_cast<const char*>(data.bytes), data.length);
+    const auto decoded = DecodeUserDictionary(bytes);
+    if (!decoded) return false;
+    text = *decoded;
+    return true;
 }
 
 - (nullable NSArray<NSDictionary<NSString*, NSString*>*>*)userLyricDictionaryEntries {

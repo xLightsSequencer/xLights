@@ -29,7 +29,7 @@ struct UserLyricDictionarySheet: View {
                     ContentUnavailableView(
                         "The Dictionary Could Not Be Read",
                         systemImage: "exclamationmark.triangle",
-                        description: Text("The user_dictionary file in the show folder is there but can't be read, or its text is not UTF-8, so it can't be changed here."))
+                        description: Text("The user_dictionary file in the show folder is there but its text can't be read, so it can't be changed here."))
                 } else if entries.isEmpty {
                     ContentUnavailableView {
                         Label("No Dictionary Entries", systemImage: "character.book.closed")
