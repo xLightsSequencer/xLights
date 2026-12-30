@@ -1891,6 +1891,8 @@ void ValueCurve::ChangeType(const std::string& type)
 
     SetType(type);
     _hasStartEndLevel = IsStartEndLevelType(type);
+    if (!type.starts_with("Timing Track")) SetTimingTrack("");
+    if (type != "Music" && type != "Inverted Music" && type != "Music Trigger Fade") SetAudioTrack("");
 
     // In percent of each parameter's range, the same values as ValueCurveDialog::OnChoice1Select.
     struct Start {

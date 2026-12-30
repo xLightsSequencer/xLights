@@ -163,7 +163,7 @@ public:
     void Deserialise(const std::string& s, bool holdminmax = false);
     void SetType(std::string type);
     // For a type picked by the user: the parameters get the new type's starting values. Flat and Ramp keep
-    // their level.
+    // their level. A timing or audio track goes when the new type has no use for it.
     void ChangeType(const std::string& type);
     void FixChangedScale(float oldmin, float oldmax, int divisor);
     void UnFixChangedScale(float newmin, float newmax);
