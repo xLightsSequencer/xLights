@@ -18,6 +18,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  images and gobos were not shown
     -bug (ryanbuzzanca)          iPad - Pictures: half-transparent parts of WebP pictures were too dark, so those render
                                  differently
+    -bug (ryanbuzzanca)          iPad - Half-transparent parts of a preview background image were too dark, also in an
+                                 exported house preview video
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)

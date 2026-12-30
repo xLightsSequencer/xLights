@@ -270,6 +270,7 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
 
     auto img = std::make_unique<xlImage>(w, h);
     std::memcpy(img->GetData(), rgba.get(), (size_t)w * h * 4);
+    img->UnpremultiplyAlpha();
     outW = w;
     outH = h;
     return img;
