@@ -19,7 +19,8 @@ std::string Instructions(const HasTool& hasTool) {
         "One sequence is open at a time and the user works in it too. Keep their work, and never discard unsaved changes "
         "without asking.";
     if (hasTool("openSequence") && hasTool("newSequence")) {
-        s += " openSequence and newSequence replace the open one.";
+        s += " openSequence replaces the open one; newSequence needs closeSequence first. Unsaved changes block both: save "
+             "them, or pass force if the user agrees to lose them.";
     }
     s +=
         "\n"
@@ -122,15 +123,16 @@ std::string PromptText(const Prompt& prompt, const std::map<std::string, std::st
         s += "2. Study the display: exportLayoutImage, then getModelInfo for the groups and for the biggest props. Note "
              "which props are dense, which are single lines, and which groups and submodels exist.\n"
              "3. Study the song: getTimingTracks, getSongStructure and getAudioFeatures for the whole song. If there are no "
-             "sections, propose them from the loudness and ask me to correct the times. Then requestEditSession, store new "
-             "sections with setSongStructure, and add missing beat or hit tracks with addAnalysisTimingTrack.\n"
+             "sections, propose them from the loudness and ask me to correct the times.\n"
              "4. Send me a short plan: per section its energy, colours, main effect and the props it uses, and which moments "
              "get a big hit. Wait for my answer.\n"
-             "5. Build one chorus and the change into it. Wait until getRenderStatus is idle; if it is incomplete, "
+             "5. Once I agree, requestEditSession, store new sections with setSongStructure, and add missing beat or hit tracks "
+             "with addAnalysisTimingTrack.\n"
+             "6. Build one chorus and the change into it. Wait until getRenderStatus is idle; if it is incomplete, "
              "renderAll once, and tell me if it stays so. Check it with exportFrame and exportClip, fix what looks wrong, and show "
              "me (exportClip can write an mp4). Then build the rest section by section the same way. Repeat a chorus "
              "with copyEffects and vary it.\n"
-             "6. Look at the whole song with exportClip sheets, section by section: dark props, long gaps, sudden cuts, too many "
+             "7. Look at the whole song with exportClip sheets, section by section: dark props, long gaps, sudden cuts, too many "
              "colours, looks that never change. Fix them, run getSequenceIssues, and ask me before saving.\n";
     } else if (prompt.name == "improve_section") {
         s = "Improve one part of the open xLights sequence.\n" + line("Section", "section") + line("Change", "change") + "\n"
@@ -147,7 +149,8 @@ std::string PromptText(const Prompt& prompt, const std::map<std::string, std::st
     } else {
         s = "Review the open xLights sequence. Change nothing.\n" + line("Focus", "focus") + "\n"
             "1. getSequenceSummary, getSongStructure, exportLayoutImage and getAudioFeatures for the whole song.\n"
-            "2. If getRenderStatus says the render is incomplete, tell me: pictures would be wrong.\n"
+            "2. Wait until getRenderStatus is idle. If it is incomplete, or the layout was edited after the render, tell me: "
+            "pictures can be wrong.\n"
             "3. Look at exportClip sheets of every section and exportFrame at the strongest musical moments. Judge what you see, "
             "not the list of effects.\n"
             "4. Run getSequenceIssues.\n"

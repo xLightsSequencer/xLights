@@ -816,9 +816,9 @@ Edit sessions
         -> status pending | approved | denied | expired; when approved, "session":"<token>".
     Then pass "session":"<token>" with each edit. Without it the edit answers 401.
     {"cmd":"endEditSession","session":"<token>"}
-    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes, the
-    client ends it, or after 30 idle minutes. A row-limited session can't change other rows (409) and
-    can't use undo / redo.
+    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes or is
+    saved under a new name, the client ends it, or after 30 idle minutes. A row-limited session can't
+    change other rows (409) and can't use undo / redo.
 
 Conventions
     Times are milliseconds and snap to the sequence's frames unless "snap":false.

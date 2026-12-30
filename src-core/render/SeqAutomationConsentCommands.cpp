@@ -99,7 +99,7 @@ SeqAutomationResult CmdGetEditSession(ISeqAutomationHost& host, const nlohmann::
     case SeqAutomationSessions::State::Approved:
         body["session"] = st.token;
         body["msg"] = "Approved. Pass \"session\" with every edit command. The session ends when the user ends it, the "
-                      "sequence closes, you call endEditSession, or it is idle for 30 minutes.";
+                      "sequence closes or is saved under a new name, you call endEditSession, or it is idle for 30 minutes.";
         body["rows"] = st.rows;
         body["layout"] = st.layout;
         break;
