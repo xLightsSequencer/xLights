@@ -24,6 +24,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, many of them downward, and now rise. Existing
                                  effects look as before, with the new option Pre v2026.25 Bubbles ticked
+    -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not brought up to date, so some
+                                 linked effects (such as Fire) could look different after saving and reopening it
     -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought up to date when applied, so
                                  some looked different than on the desktop
     -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
