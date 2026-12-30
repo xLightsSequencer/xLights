@@ -96,6 +96,8 @@ class GenerateCustomModelDialog: public wxDialog
 
 #pragma region Choose Video Tab
     void CVTabEntry();
+    void EnableChooseVideo(bool enable);
+    bool LoadChosenFile();
 #pragma endregion Choose Video Tab
 
 #pragma region Start Frame Tab

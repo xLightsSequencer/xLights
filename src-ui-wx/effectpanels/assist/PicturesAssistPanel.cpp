@@ -505,9 +505,9 @@ void PicturesAssistPanel::CreatePaintTools(wxWindow* parent, wxFlexGridSizer* co
 
     FlexGridSizer_Palette = new wxFlexGridSizer(0, 1, 0, 0);
     BoxSizer_PaletteButtons = new wxBoxSizer(wxVERTICAL);
-    BitmapButton_SavePalette = new xlSizedBitmapButton(Panel_RightSide, ID_BITMAPBUTTON_SavePalette, wxArtProvider::GetBitmapBundle("xlART_colorpanel_save_xpm", wxART_BUTTON), wxDefaultPosition, wxSize(24, 24), wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, _T("ID_BITMAPBUTTON_SavePalette"));
+    BitmapButton_SavePalette = new xlSizedBitmapButton(Panel_RightSide, ID_BITMAPBUTTON_SavePalette, wxArtProvider::GetBitmapBundle(wxART_FILE_SAVE, wxART_BUTTON), wxDefaultPosition, wxSize(24, 24), wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, _T("ID_BITMAPBUTTON_SavePalette"));
     BoxSizer_PaletteButtons->Add(BitmapButton_SavePalette, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
-    BitmapButton_DeletePalette = new xlSizedBitmapButton(Panel_RightSide, ID_BITMAPBUTTON_DeletePalette, wxArtProvider::GetBitmapBundle("xlART_colorpanel_delete_xpm", wxART_BUTTON), wxDefaultPosition, wxSize(24, 24), wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, _T("ID_BITMAPBUTTON_DeletePalette"));
+    BitmapButton_DeletePalette = new xlSizedBitmapButton(Panel_RightSide, ID_BITMAPBUTTON_DeletePalette, wxArtProvider::GetBitmapBundle(wxART_DELETE, wxART_BUTTON), wxDefaultPosition, wxSize(24, 24), wxBU_AUTODRAW | wxBORDER_NONE, wxDefaultValidator, _T("ID_BITMAPBUTTON_DeletePalette"));
     BoxSizer_PaletteButtons->Add(BitmapButton_DeletePalette, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
     FlexGridSizer_Palette->Add(BoxSizer_PaletteButtons, 1, wxALL | wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL, 5);
     container->Add(FlexGridSizer_Palette, 1, wxALL | wxALIGN_LEFT, 5);
