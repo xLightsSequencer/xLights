@@ -22,6 +22,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
                                  their start channel, over the next model
+    -bug (ryanbuzzanca)          WebP pictures of image models, custom model backgrounds, image and terrain objects and DMX
+                                 images and gobos were not shown
+    -bug (ryanbuzzanca)          iPad - Pictures: half-transparent parts of WebP pictures were too dark, so those render
+                                 differently
+    -bug (ryanbuzzanca)          iPad - Half-transparent parts of a preview background image were too dark, also in an
+                                 exported house preview video
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
