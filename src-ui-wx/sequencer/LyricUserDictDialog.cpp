@@ -28,6 +28,7 @@
 #include "UtilFunctions.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/ExternalHooks.h"
+#include "utils/ShowFileGuard.h"
 
 namespace {
 wxArrayString ToWxArrayString(const std::vector<std::string>& v)
@@ -300,10 +301,10 @@ bool LyricUserDictDialog::WriteUserDictionary()
     }
     const std::string text = UpdateUserDictionary(m_fileText, words);
 
-    // A failed save may have emptied the file, so it is written again even with the old text.
+    // A failed save can still have emptied the file where no temporary copy can be made,
+    // so it is written again even with the old text.
     if (m_saveFailed || text != m_fileText) {
-        wxFile f(phonemeFile.GetFullPath(), wxFile::write);
-        if (!f.IsOpened() || f.Write(text.data(), text.size()) != text.size() || !f.Close()) {
+        if (!ShowFileGuard::WriteFileAtomically(phonemeFile.GetFullPath().utf8_string(), text)) {
             spdlog::error("Could Not Save user_dictionary file");
             m_saveFailed = true;
             DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()), this);
