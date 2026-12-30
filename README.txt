@@ -16,6 +16,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 
     -bug (ryanbuzzanca)          Faces dialog: Image Placement of a Matrix face without a stored choice showed Centered, though its
                                  pictures render scaled
+    -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
+                                 always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
