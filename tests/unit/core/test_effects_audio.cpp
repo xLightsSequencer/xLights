@@ -628,6 +628,40 @@ TEST_CASE("VU Meter Horizontal Offset follows its value curve", "[effects][audio
     CHECK(LeftmostLit(left, 0) < LeftmostLit(right, 0));
 }
 
+TEST_CASE("VU Meter Spectrogram Circle Line moves with the Horizontal Offset curve", "[effects][audiofx]") {
+    AudioFixture fx;
+    auto v = Silence(2.0);
+    AddTone(v, 440.0, 0.0, 2.0);
+    fx.LoadAudio(v);
+    const std::string curve = "E_VALUECURVE_VUMeter_XOffset=Active=TRUE|Id=ID_VALUECURVE_VUMeter_XOffset|Type=Ramp|Min=-100|Max=100|P1=-30|P2=30|RV=TRUE|";
+    Frames fr = fx.Render("VU Meter", VU("Spectrogram Circle Line", "E_SLIDER_VUMeter_Sensitivity=0," + curve), kRedBlue, 60, 20, { 4, 20, 36 });
+    REQUIRE(LeftmostLit(fr, 0) >= 0);
+    CHECK(LeftmostLit(fr, 0) < LeftmostLit(fr, 1));
+    CHECK(LeftmostLit(fr, 1) < LeftmostLit(fr, 2));
+}
+
+// Here an offset changes the width of the bars instead of moving them, so a curve would darken them.
+TEST_CASE("VU Meter spectrogram bars ignore a Horizontal Offset curve", "[effects][audiofx]") {
+    AudioFixture fx;
+    auto v = Silence(2.0);
+    AddTone(v, 440.0, 0.0, 2.0);
+    fx.LoadAudio(v);
+    const std::string curve = ",E_VALUECURVE_VUMeter_XOffset=Active=TRUE|Id=ID_VALUECURVE_VUMeter_XOffset|Type=Ramp|Min=-100|Max=100|P1=-100|P2=100|RV=TRUE|";
+    const std::vector<int> periods = { 2, 10, 20, 30, 37 };
+    for (const char* type : { "Spectrogram", "Spectrogram Peak", "Spectrogram Line" }) {
+        for (const char* slider : { "E_SLIDER_VUMeter_XOffset=0", "E_SLIDER_VUMeter_XOffset=10" }) {
+            INFO(type << " " << slider);
+            Frames plain = fx.Render("VU Meter", VU(type, slider), kRedBlue, 40, 20, periods);
+            Frames curved = fx.Render("VU Meter", VU(type, slider + curve), kRedBlue, 40, 20, periods);
+            for (size_t f = 0; f < periods.size(); ++f) {
+                INFO("period " << periods[f]);
+                CHECK(plain.lit(f) > 0);
+                CHECK((curved.f[f] == plain.f[f]));
+            }
+        }
+    }
+}
+
 TEST_CASE("VU Meter timing bars advance on each mark, bounce and honour the filter", "[effects][audiofx]") {
     AudioFixture fx;
     fx.AddTiming("T", kMarks); // marks at frames 20, 25, 30, 35, labels a b a b
