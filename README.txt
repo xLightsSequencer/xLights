@@ -16,6 +16,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 
     -bug (ryanbuzzanca)          Faces dialog: Image Placement of a Matrix face without a stored choice showed Centered, though its
                                  pictures render scaled
+    -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
+                                 always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
                                  their start channel, over the next model
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
@@ -258,6 +260,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Visualiser: PWM ports showed the wrong universe, and the Controllers list highlighted the wrong
                                  nodes for them
     -bug (ryanbuzzanca)          Visualiser: the divider moved each time the window was opened, unless it had its default width
+    -bug (ryanbuzzanca)          Windows: the first time Test was opened, three of its four pages had no function selected
     -enh (ryanbuzzanca)          Sequencer: the default layout has taller Color, Layer Blending and
                                  Layer Settings panels and a wider Effect Settings panel
     -bug (ryanbuzzanca)          Sequencer: the buttons at the top of Effect Settings are no longer
@@ -498,6 +501,17 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  of down, so some come in 1 different from before and closer to the original
     -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102 or gs8208
     -bug (ryanbuzzanca)          Custom Model: Copy Layer Backward did nothing
+    -bug (ryanbuzzanca)          Faces, States and Generate Lyrics: double-clicking a cell in a node list did not open it for
+                                 editing
+    -bug (ryanbuzzanca)          View menu, Previews: Show All was missing with exactly two extra previews, and stayed behind
+                                 when only one was left
+    -bug (ryanbuzzanca)          Layout: clicking a point of a Poly Line or MultiPoint in 2D did not select it, so Delete Point
+                                 was missing from the right-click menu
+    -bug (ryanbuzzanca)          iPad - Copy in the Edit menu, and its shortcut, copied only one of the selected effects
+    -bug (ryanbuzzanca)          iPad - Edit menu: Find / Replace, Color Replace, Shift Effects, Effect Presets and Command Palette
+                                 were missing, and their shortcuts did nothing
+    -bug (dkulp)                 Windows: colours were slightly off in small ProRes videos (576 pixels high or less) that give
+                                 their colour space only for the whole file
 
 2026.24  December 24, 2026
 
