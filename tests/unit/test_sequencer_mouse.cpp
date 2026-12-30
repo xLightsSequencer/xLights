@@ -2,8 +2,10 @@
 
 #include "utils/SequencerMouse.h"
 
+using SequencerMouse::CmdWheelZoom;
 using SequencerMouse::Scroll;
 using SequencerMouse::ShiftWheelScroll;
+using SequencerMouse::Zoom;
 
 namespace {
     constexpr bool MACOS = true;
@@ -35,4 +37,18 @@ TEST_CASE("Shift and the wheel are unchanged on Windows and Linux", "[sequencer_
             CHECK(ShiftWheelScroll(rotation, sideways, OTHERS) == (rotation < 0 ? Scroll::Right : Scroll::Left));
         }
     }
+}
+
+TEST_CASE("Ctrl or Cmd and the wheel zoom out when the wheel turns down", "[sequencer_mouse]") {
+    for (const bool macOS : { MACOS, OTHERS }) {
+        for (int rotation = 1; rotation <= 240; ++rotation) {
+            CHECK(CmdWheelZoom(-rotation, macOS) == Zoom::Out);
+            CHECK(CmdWheelZoom(rotation, macOS) == Zoom::In);
+        }
+    }
+    CHECK(CmdWheelZoom(0, OTHERS) == Zoom::In); // as it always was
+}
+
+TEST_CASE("The end of a swipe with Cmd on macOS does not zoom", "[sequencer_mouse]") {
+    CHECK(CmdWheelZoom(0, MACOS) == Zoom::None);
 }

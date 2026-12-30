@@ -702,14 +702,10 @@ void Waveform::mouseMoved(wxMouseEvent& event)
 void Waveform::mouseWheelMoved(wxMouseEvent& event)
 {
     if(event.CmdDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto zoom = SequencerMouse::CmdWheelZoom(event.GetWheelRotation());
+        if (zoom != SequencerMouse::Zoom::None) {
             wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_OUT);
-            wxPostEvent(mParent, eventZoom);
-        } else {
-            wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_IN);
+            eventZoom.SetInt(zoom == SequencerMouse::Zoom::Out ? ZOOM_OUT : ZOOM_IN);
             wxPostEvent(mParent, eventZoom);
         }
     } else if (event.ShiftDown()) {
