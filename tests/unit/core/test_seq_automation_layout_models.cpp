@@ -123,6 +123,67 @@ TEST_CASE("addModel takes a name, attributes, layout group and center", "[automa
     CHECK(f.Attr("Roof", "LayoutGroup") == "Default");
 }
 
+TEST_CASE("addModel puts a new model in the Default preview unless another is given", "[automation][layout][models]") {
+    ModelsFixture f;
+    REQUIRE(f.Run("addModel", { { "type", "Arches" }, { "name", "Plain" } }).code == 200);
+    CHECK(f.Attr("Plain", "LayoutGroup") == "Default");
+    CHECK(f.ctx.AllModels["Plain"]->GetLayoutGroup() == "Default");
+
+    REQUIRE(f.Run("addModel", { { "models", json::array({ { { "type", "Star" }, { "name", "S1" } },
+                                                          { { "type", "Star" }, { "name", "S2" }, { "layoutGroup", "Garage" } } }) } })
+                .code == 200);
+    CHECK(f.Attr("S1", "LayoutGroup") == "Default");
+    CHECK(f.Attr("S2", "LayoutGroup") == "Garage");
+
+    REQUIRE(f.Run("addModel", { { "type", "Star" }, { "name", "S3" }, { "attributes", { { "LayoutGroup", "Unassigned" } } } }).code == 200);
+    CHECK(f.Attr("S3", "LayoutGroup") == "Unassigned");
+}
+
+TEST_CASE("listModelTypes and describeModelType report the preview addModel puts a model in", "[automation][layout][models]") {
+    ModelsFixture f;
+    auto list = f.Run("listModelTypes", json::object());
+    REQUIRE(list.code == 200);
+    for (const auto& t : list.body["types"]) {
+        const std::string type = t["type"];
+        INFO(type);
+        REQUIRE(f.Run("addModel", { { "type", type }, { "name", "New " + type } }).code == 200);
+        const std::string made = f.Attr("New " + type, "LayoutGroup");
+        CHECK(t["defaults"].value("LayoutGroup", "missing") == made);
+
+        auto d = f.Run("describeModelType", { { "type", type } });
+        REQUIRE(d.code == 200);
+        std::string described = "missing";
+        for (const auto& a : d.body["common"]) {
+            if (a["key"] == "LayoutGroup") described = a.value("default", "missing");
+        }
+        CHECK(described == made);
+    }
+}
+
+TEST_CASE("addModel makes the light bar fixtures the Add menus offer", "[automation][layout][models]") {
+    ModelsFixture f;
+    struct Preset {
+        const char* type;
+        const char* columns;
+        const char* rows;
+        const char* cell;
+        const char* before;
+    };
+    for (const Preset& p : { Preset{ "DmxLightBar", "8", "1", "RGB", "DS" }, Preset{ "DmxBlinder", "2", "2", "W", "DS" },
+                             Preset{ "DmxStrobeBar", "8", "1", "W", "DS" }, Preset{ "DmxMovingBar", "8", "1", "RGBW", "TFDS" } }) {
+        INFO(p.type);
+        auto r = f.Run("addModel", { { "type", p.type }, { "name", p.type } });
+        INFO(r.body.dump());
+        REQUIRE(r.code == 200);
+        CHECK(f.ctx.AllModels[p.type]->GetDisplayAs() == DisplayAsType::DmxLightBar);
+        CHECK(f.Attr(p.type, "LightBarColumns") == p.columns);
+        CHECK(f.Attr(p.type, "LightBarRows") == p.rows);
+        CHECK(f.Attr(p.type, "LightBarCellChannels") == p.cell);
+        CHECK(f.Attr(p.type, "LightBarChannelsBefore") == p.before);
+        CHECK(f.Run("describeModelType", { { "type", p.type } }).code == 200);
+    }
+}
+
 TEST_CASE("addModel adds several models as one undo step, all or nothing", "[automation][layout][models]") {
     ModelsFixture f;
     const std::string before = f.host.LayoutText();
