@@ -6187,9 +6187,8 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                             mSequenceElements->get_undo_mgr().CreateUndoStep();
                             for (int row4 = row1; row4 <= row2; row4++) {
                                 EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(row4);
-                                // One render for the row, not one for each cell.
-                                int renderStartMS = -1;
-                                int renderEndMS = -1;
+                                // One render for each run of new effects in the row, not one for each cell.
+                                RangeAccumulator addedRanges;
                                 for (int i = timingIndex1; i <= timingIndex2; i++) {
                                     Effect* eff = tel1->GetEffect(i);
                                     if (effectLayer != nullptr && effectLayer->GetRangeIsClearMS(eff->GetStartTimeMS(), eff->GetEndTimeMS())) {
@@ -6213,16 +6212,16 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 PrepareEffectFiles(&e);
                                             });
                                             if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
-                                                renderStartMS = renderStartMS < 0 ? eff->GetStartTimeMS() : std::min(renderStartMS, eff->GetStartTimeMS());
-                                                renderEndMS = std::max(renderEndMS, eff->GetEndTimeMS());
+                                                addedRanges.Add(eff->GetStartTimeMS(), eff->GetEndTimeMS());
                                             }
                                             RaiseSelectedEffectChanged(ef, true);
                                             mSelectedEffect = ef;
                                         }
                                     }
                                 }
-                                if (renderStartMS >= 0) {
-                                    sendRenderEvent(effectLayer->GetParentElement()->GetModelName(), renderStartMS, renderEndMS, true);
+                                addedRanges.Consolidate();
+                                for (const auto& [startMS, endMS] : addedRanges) {
+                                    sendRenderEvent(effectLayer->GetParentElement()->GetModelName(), startMS, endMS, true);
                                 }
                             }
                         }

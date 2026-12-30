@@ -1301,7 +1301,7 @@ void MainSequencer::TouchButtonEvent(wxCommandEvent &event) {
         wxString effect = ((wxWindow*)event.GetEventObject())->GetName();
         std::string panelPalette;
         xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
-        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t" + panelPalette + "\n", xlights_version_string);
+        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t" + PaletteForNewEffect("", panelPalette) + "\n", xlights_version_string);
         SelectEffect(ef);
     }
 }

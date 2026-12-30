@@ -119,7 +119,7 @@ TEST_CASE("A new effect from a key binding keeps the colour ticked in the Colors
 TEST_CASE("A new effect with nothing but its name keeps the colours ticked in the Colors panel", "[sequencer][effect][panels]") {
     NewEffectFixture f;
     f.panel.ticked = { WHITE, GREEN };
-    // The Touch Bar: nothing but the effect's name.
+    // What the Touch Bar sends: nothing but the effect's name.
     Effect* fire = f.AddFromBinding("Fire", "");
     REQUIRE(fire != nullptr);
 
