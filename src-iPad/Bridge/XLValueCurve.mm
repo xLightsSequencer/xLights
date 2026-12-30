@@ -67,7 +67,7 @@
     return [NSString stringWithUTF8String:_vc->GetType().c_str()];
 }
 - (void)setType:(NSString*)type {
-    _vc->SetType(std::string([type UTF8String]));
+    _vc->ChangeType(std::string([type UTF8String]));
 }
 
 - (double)minValue { return (double)_vc->GetMin(); }
@@ -82,12 +82,35 @@
 
 - (double)parameter1 { return (double)_vc->GetParameter1(); }
 - (double)parameter2 { return (double)_vc->GetParameter2(); }
-- (double)parameter3 { return (double)_vc->GetParameter3(); }
-- (double)parameter4 { return (double)_vc->GetParameter4(); }
+// Parabolic, Logarithmic and Exponential curves ignore their start and end
+// level (parameters 3 and 4) until the levels are active, and then run over
+// the whole range.
+- (BOOL)typeHasStartEndLevel {
+    const std::string type = _vc->GetType();
+    return type.starts_with("Parabolic") || type.starts_with("Logarithmic") || type.starts_with("Exponential");
+}
+- (BOOL)hasUnusedStartEndLevel {
+    return [self typeHasStartEndLevel] && !_vc->IsStartEndLevelActive();
+}
+- (void)activateStartEndLevel {
+    if (![self hasUnusedStartEndLevel]) return;
+    _vc->SetParameter3(_vc->GetMin());
+    _vc->SetParameter4(_vc->GetMax());
+    _vc->SetStartEndLevelActive(true);
+}
+
+- (double)parameter3 { return [self hasUnusedStartEndLevel] ? (double)_vc->GetMin() : (double)_vc->GetParameter3(); }
+- (double)parameter4 { return [self hasUnusedStartEndLevel] ? (double)_vc->GetMax() : (double)_vc->GetParameter4(); }
 - (void)setParameter1:(double)v { _vc->SetParameter1((float)v); }
 - (void)setParameter2:(double)v { _vc->SetParameter2((float)v); }
-- (void)setParameter3:(double)v { _vc->SetParameter3((float)v); }
-- (void)setParameter4:(double)v { _vc->SetParameter4((float)v); }
+- (void)setParameter3:(double)v {
+    [self activateStartEndLevel];
+    _vc->SetParameter3((float)v);
+}
+- (void)setParameter4:(double)v {
+    [self activateStartEndLevel];
+    _vc->SetParameter4((float)v);
+}
 
 // MARK: - Optional fields
 
@@ -175,17 +198,16 @@
     _vc->DeletePoint((float)x);
 }
 
-// MARK: - Class methods
-
-+ (void)rangeForParameter:(int)parm
-                     type:(NSString*)type
+- (void)rangeForParameter:(int)parm
                   outLow:(double*)low
                  outHigh:(double*)high {
     float lo = 0, hi = 100;
-    ValueCurve::GetRangeParm(parm, std::string([type UTF8String]), lo, hi);
+    _vc->GetParameterRange(parm, lo, hi);
     if (low) *low = (double)lo;
     if (high) *high = (double)hi;
 }
+
+// MARK: - Class methods
 
 + (NSArray<NSString*>*)availableTypes {
     // Exact strings accepted by ValueCurve::SetType / emitted by
