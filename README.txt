@@ -354,6 +354,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the next row change
     -bug (dkulp)                 Sequencer: expanding a group could crash when a timing track had the name of a model in it
     -bug (dkulp)                 Sequencer: rows of named nodes no longer show the number of layers of their strand
+    -bug (ryanbuzzanca)          Linux: after a render or a save, shortcuts such as Ctrl+S and Ctrl+Z could do nothing until
+                                 the grid was clicked, so later changes were not saved
     -bug (dkulp)                 Display Elements: another person's changes to the selected view are no longer undone when
                                  they are merged into your show
     -bug (dkulp)                 Display Elements: a cloned view gets the timing tracks of the view it was cloned from
