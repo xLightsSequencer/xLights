@@ -261,7 +261,9 @@ void VUMeterPanel::ValidateWindow() {
         "Spectrogram", "Spectrogram Line", "Spectrogram Circle Line", "Spectrogram Peak",
         "Level Shape"
     });
-    setRowEnabled(_xOffsetSlider, _xOffsetText, _xOffsetVC, xOff);
+    const bool xOffCurve = VUMeterEffect::UsesXOffsetCurve(type.ToStdString());
+    setRowEnabled(_xOffsetSlider, _xOffsetText, xOffCurve ? _xOffsetVC : nullptr, xOff);
+    if (_xOffsetVC) _xOffsetVC->Enable(xOffCurve);
 
     bool yOff = IsType(type, {
         "Level Shape", "Spectrogram Circle Line", "Frame Waveform", "Waveform"

@@ -14,7 +14,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
                                  shifts the image right and up, so those render differently (#7446)
 
-    -bug (ryanbuzzanca)          VU Meter effect: the value curve of Horizontal Offset did nothing
+    -bug (ryanbuzzanca)          VU Meter effect: the value curve of Horizontal Offset did nothing for the types
+                                 Level Shape and Spectrogram Circle Line
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)

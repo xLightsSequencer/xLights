@@ -399,6 +399,11 @@ RenderableEffect::FrameParallelism VUMeterEffect::ClassifyMode(const SettingsMap
     return FrameParallelism::Stateful;
 }
 
+bool VUMeterEffect::UsesXOffsetCurve(const std::string& type)
+{
+    return type == "Level Shape" || type == "Spectrogram Circle Line";
+}
+
 void VUMeterEffect::Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
     // Resolve alternate audio track override
@@ -407,17 +412,21 @@ void VUMeterEffect::Render(Effect* effect, const SettingsMap& SettingsMap, Rende
     buffer._mediaOverride = audioTrack.empty() ? nullptr : ValueCurve::GetAltAudio(audioTrack);
 
     float oset = buffer.GetEffectTimeIntervalPosition();
+    const std::string& type = SettingsMap.Get("CHOICE_VUMeter_Type", sTypeDefault);
+    const int xoffset = UsesXOffsetCurve(type)
+        ? GetValueCurveInt("VUMeter_XOffset", sXOffsetDefault, SettingsMap, oset, sXOffsetMin, sXOffsetMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS())
+        : SettingsMap.GetInt("SLIDER_VUMeter_XOffset", sXOffsetDefault);
     Render(buffer,
            effect->GetParentEffectLayer()->GetParentElement()->GetSequenceElements(),
            SettingsMap.GetInt("SLIDER_VUMeter_Bars", sBarsDefault),
-           SettingsMap.Get("CHOICE_VUMeter_Type", sTypeDefault),
+           type,
            SettingsMap.Get("CHOICE_VUMeter_TimingTrack", ""),
            SettingsMap.GetInt("SLIDER_VUMeter_Sensitivity", sSensitivityDefault),
            SettingsMap.Get("CHOICE_VUMeter_Shape", sShapeDefault),
            SettingsMap.GetBool("CHECKBOX_VUMeter_SlowDownFalls", sSlowDownFallsDefault),
            SettingsMap.GetInt("SLIDER_VUMeter_StartNote", sStartNoteDefault),
            SettingsMap.GetInt("SLIDER_VUMeter_EndNote", sEndNoteDefault),
-           GetValueCurveInt("VUMeter_XOffset", sXOffsetDefault, SettingsMap, oset, sXOffsetMin, sXOffsetMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
+           xoffset,
            GetValueCurveInt("VUMeter_YOffset", sYOffsetDefault, SettingsMap, oset, sYOffsetMin, sYOffsetMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
            GetValueCurveInt("VUMeter_Gain", sGainDefault, SettingsMap, oset, sGainMin, sGainMax, buffer.GetStartTimeMS(), buffer.GetEndTimeMS()),
            SettingsMap.GetBool("CHECKBOX_VUMeter_LogarithmicX", sLogarithmicXDefault),
