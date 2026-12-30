@@ -985,19 +985,17 @@ void CustomModelDialog::CopyLayer(bool forward, int layers)
 
     if (layers == -1) layers = 999;
 
-    if (forward)
+    const int step = forward ? 1 : -1;
+    for (int l = fromLayer + step; layers > 0 && l >= 0 && l < (int)Notebook1->GetPageCount(); l += step, layers--)
     {
-        for (int l  = fromLayer + 1; l <= fromLayer + layers && l < (int)Notebook1->GetPageCount(); l++)
+        auto toGrid = GetLayerGrid(l);
+        for (auto r = 0; r < fromGrid->GetNumberRows(); r++)
         {
-            auto toGrid = GetLayerGrid(l);
-            for (auto r = 0; r < fromGrid->GetNumberRows(); r++)
+            for (auto c = 0; c < fromGrid->GetNumberCols(); c++)
             {
-                for (auto c = 0; c < fromGrid->GetNumberCols(); c++)
+                if (fromGrid->IsInSelection(r, c) || (r == activer && c == activec))
                 {
-                    if (fromGrid->IsInSelection(r, c) || (r == activer && c == activec))
-                    {
-                        toGrid->SetCellValue(r, c, fromGrid->GetCellValue(r, c));
-                    }
+                    toGrid->SetCellValue(r, c, fromGrid->GetCellValue(r, c));
                 }
             }
         }
