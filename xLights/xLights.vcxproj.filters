@@ -2895,6 +2895,9 @@
     <ClInclude Include="..\src-core\render\SequenceIds.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\NewEffectPalette.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SequenceMutationGuard.h">
       <Filter>render</Filter>
     </ClInclude>

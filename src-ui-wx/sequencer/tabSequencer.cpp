@@ -51,6 +51,7 @@
 #include "color/ColoursPanel.h"
 #include "render/Element.h"
 #include "render/Effect.h"
+#include "render/NewEffectPalette.h"
 #include "sequencer/BufferPanel.h"
 #include "sequencer/SeqSettingsDialog.h"
 #include "layout/ViewsModelsPanel.h"
@@ -1768,20 +1769,16 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     }, false);
                     resetStrings = true;
                 }
-                // A new effect without a palette takes the colours of the Colors panel. The reset
-                // below unticks them, so hand them to the effect first and they are loaded back.
                 const bool needsPalette = effect->GetPaletteMap().empty();
-                if (NewEffectNeedsPanelPalette(event.isNew, *effect)) {
-                    const std::string panelPalette = ToStdString(colorPanel->GetColorString());
-                    _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
-                        e.SetPalette(panelPalette);
-                    }, false);
-                }
                 // Always reset first: settings at their default aren't stored, so without it the
                 // panels keep the last effect's values and they get written into this one.
-                SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
-                    effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
-                    effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
+                LoadEffectIntoPanels(*effect, event.isNew, _sequenceElements.GetCommandExecutor(),
+                    [this] { return ToStdString(colorPanel->GetColorString()); },
+                    [this, effect] {
+                        SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
+                            effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
+                            effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
+                    });
                 NoteSelectedEffectText();
                 selectedEffect = effect;
                 NoteTextOfSettledPanels(effect);
