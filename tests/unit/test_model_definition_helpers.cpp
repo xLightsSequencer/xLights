@@ -22,6 +22,16 @@ TEST_CASE("A new state takes the first number that is free", "[model_definitions
     CHECK(gaps.at("s004-Name") == "four");
 }
 
+TEST_CASE("Adding a state gives a definition without a type the node range type", "[model_definitions]") {
+    Definition old{ { "s1", "1" }, { "s1-Name", "one" } };
+    AddState(old, "two");
+    CHECK(old.at("Type") == "NodeRange");
+
+    Definition single{ { "Type", "SingleNode" } };
+    AddState(single, "one");
+    CHECK(single.at("Type") == "SingleNode");
+}
+
 TEST_CASE("State names the State effect would split into words are refused", "[model_definitions]") {
     for (const char* good : { "open", "Open-2", "a_b", "x/y\\z|1#" }) {
         INFO(good);

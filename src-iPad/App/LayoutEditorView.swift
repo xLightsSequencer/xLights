@@ -5406,7 +5406,7 @@ private struct LayoutEditorPropertiesView: View {
                     onClearDimmingCurve()
                 }
             } message: {
-                Text("Removes the dimming curve from \(modelName). Editing curves isn't yet available on iPad — you'll need the desktop to add one back.")
+                Text("Removes the dimming curve from \(modelName).")
             }
 
             section($expandedControllerConnection, title: "Controller Connection") {
@@ -10498,7 +10498,7 @@ private struct FaceStatePayload: Identifiable {
         var newEntry: [String: String] {
             switch self {
             case .faces, .states: return XLSequenceDocument.nodeRangeDefinition()
-            case .dimming:        return [:]
+            case .dimming:        return XLSequenceDocument.neutralDimmingDefinition()
             }
         }
     }
