@@ -270,6 +270,7 @@ static std::unique_ptr<xlImage> LoadImageFile(const std::string& path, int& outW
 
     auto img = std::make_unique<xlImage>(w, h);
     std::memcpy(img->GetData(), rgba.get(), (size_t)w * h * 4);
+    img->UnpremultiplyAlpha();
     outW = w;
     outH = h;
     return img;
@@ -1620,7 +1621,7 @@ float ReadAlignReference(Model* model, const std::string& edge) {
     if (!rctx) return NO;
     Model* leaderModel = rctx->GetModelManager()[leader.UTF8String];
     if (!leaderModel) return NO;
-    rctx->AbortRender(5000);
+    const bool renderStopped = rctx->AbortRender(5000);
     auto& leaderLoc = leaderModel->GetModelScreenLocation();
     const float tw = leaderLoc.GetMWidth();
     const float th = leaderLoc.GetMHeight();
@@ -1642,10 +1643,17 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         if (loc.IsLocked() || m->IsFromBase()) continue;
         bool changed = false;
         if (wantW && std::fabs(loc.GetMWidth() - tw)  > 1e-4f) { loc.SetMWidth(tw);  changed = true; }
-        if (wantH && std::fabs(loc.GetMHeight() - th) > 1e-4f) { loc.SetMHeight(th); changed = true; }
+        bool heightChanged = false;
+        if (wantH && std::fabs(loc.GetMHeight() - th) > 1e-4f) { loc.SetMHeight(th); changed = true; heightChanged = true; }
         if (wantD && std::fabs(loc.GetMDepth() - td)  > 1e-4f) { loc.SetMDepth(td);  changed = true; }
         if (changed) {
             rctx->MarkLayoutModelDirty(nm);
+            // A Poly Line places its lights from its height on the layout. A
+            // render that is still running reads the lights, so then they
+            // follow at the next start channel recalculation.
+            if (heightChanged && renderStopped && dynamic_cast<PolyLineModel*>(m)) {
+                m->Reinitialize();
+            }
             anyResized = YES;
         }
     }
@@ -1816,6 +1824,10 @@ float ReadAlignReference(Model* model, const std::string& edge) {
             // so a locked clone still copies, sizes before centring, and copies
             // scale rather than M-dimensions - the clone has no render size yet.
             clone->CopyGeometryFrom(*target);
+            // A Poly Line places its lights from its height on the layout.
+            if (dynamic_cast<PolyLineModel*>(clone)) {
+                clone->Reinitialize();
+            }
         }
 
         // Atomic name swap: park the old target under a trash name,
@@ -3525,7 +3537,7 @@ public:
     if (!_pinchScaleActive || !doc || _pinchScaleModelName.empty()) return NO;
     iPadRenderContext* rctx = ContextFromDoc(doc);
     if (!rctx) return NO;
-    rctx->AbortRender(5000);
+    const bool renderStopped = rctx->AbortRender(5000);
     ModelScreenLocation* locPtr = nullptr;
     if (_pinchScaleTargetIsVO) {
         if (!rctx->HasViewObjectManager()) return NO;
@@ -3545,6 +3557,13 @@ public:
         rctx->MarkLayoutViewObjectDirty(_pinchScaleModelName);
     } else {
         rctx->MarkLayoutModelDirty(_pinchScaleModelName);
+        // A Poly Line places its lights from its height on the layout, which
+        // the scale changes. A render that is still running reads the lights,
+        // so then they follow at the next start channel recalculation.
+        auto* poly = dynamic_cast<PolyLineModel*>(rctx->GetModelManager()[_pinchScaleModelName]);
+        if (poly && renderStopped) {
+            poly->Reinitialize();
+        }
     }
     return YES;
 }

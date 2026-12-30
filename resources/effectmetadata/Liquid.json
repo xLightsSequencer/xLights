@@ -99,7 +99,6 @@
             "controlType": "slider",
             "settingPrefix": "TEXTCTRL",
             "default": 0,
-            "divisor": 100,
             "min": 0,
             "max": 2500,
             "description": "How long to run the simulation before the first visible frame, in hundredths of seconds (e.g. 100 = 1 second, 500 = 5 seconds). This lets particles settle into a natural state before the effect begins. Frame-rate independent."

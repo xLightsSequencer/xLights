@@ -6,9 +6,11 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "models/Node.h"
 #include "models/PolyPointScreenLocation.h"
+#include "models/handles/HitTest.h"
 #include "support/NonFinite.h"
 #include "test_screenloc_common.h"
 
@@ -542,6 +544,59 @@ TEST_CASE("Poly point 2D handles are vertices segments controls and resize corne
     p.Lock();
     hs = p.GetHandles(handles::ViewMode::TwoD, handles::Tool::Translate);
     for (const auto& d : hs) CHECK_FALSE(d.editable);
+}
+
+TEST_CASE("Poly point curved segment can be clicked along its whole length", "[screenloc]") {
+    const bool is3d = GENERATE(false, true);
+    const float tolerance = GENERATE(8.0f, 28.0f);
+    CAPTURE(is3d, tolerance);
+
+    // a 200 wide arch on segment 0, peaking 112.5 above its ends; segment 1 is straight
+    Poly x(glm::vec3(100, 100, 0), glm::vec3(1.0f), "0,0,0,200,0,0,400,0,0", 3, is3d);
+    x.p.SetCurve(0);
+    x.p.SetCurveCp0(0, glm::vec3(100, 250, 0));
+    x.p.SetCurveCp1(0, glm::vec3(300, 250, 0));
+    x.Refresh(is3d);
+
+    FakePreview pv;
+    const handles::ScreenProjection proj{ pv.projView, pv.w, pv.h };
+    handles::HitTestOptions opts;
+    opts.handleTolerance = tolerance;
+    const auto all = x.p.GetHandles(is3d ? handles::ViewMode::ThreeD : handles::ViewMode::TwoD, handles::Tool::Translate);
+    std::vector<handles::Descriptor> segments, line;
+    for (const auto& d : all) {
+        if (d.id.role == Role::Segment) segments.push_back(d);
+        if (d.id.role == Role::Segment || d.id.role == Role::Vertex) line.push_back(d);
+    }
+    auto pick = [&](const std::vector<handles::Descriptor>& hs, float wx, float wy) {
+        return handles::HitTest(hs, proj, glm::vec2(wx, pv.h - wy), opts);
+    };
+    auto onCurve = [](float t) {
+        const float u = 1.0f - t;
+        return glm::vec2(100.0f + 200.0f * (3.0f * u * t * t + t * t * t), 100.0f + 450.0f * u * t);
+    };
+
+    for (float t : { 0.2f, 0.35f, 0.5f, 0.65f, 0.8f }) {
+        CAPTURE(t);
+        const auto hit = pick(all, onCurve(t).x, onCurve(t).y);
+        REQUIRE(hit);
+        CHECK(hit->id == MakeId(Role::Segment, 0));
+        CHECK(hit->selectionOnly);
+    }
+    CHECK_FALSE(pick(segments, 200, 150));
+
+    // close to a vertex the click still goes to the vertex
+    const auto first = pick(line, 100, 100 + tolerance * 0.5f);
+    REQUIRE(first);
+    CHECK(first->id == MakeId(Role::Vertex, 0));
+    const auto middle = pick(line, 300, 100 + tolerance * 0.5f);
+    REQUIRE(middle);
+    CHECK(middle->id == MakeId(Role::Vertex, 1));
+
+    CHECK_FALSE(pick(segments, 300 + tolerance * 0.5f, 100));
+    const auto straight = pick(all, 400, 100);
+    REQUIRE(straight);
+    CHECK(straight->id == MakeId(Role::Segment, 1));
 }
 
 TEST_CASE("Poly point 3D handles and per handle gizmos", "[screenloc]") {

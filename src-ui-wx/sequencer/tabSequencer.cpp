@@ -1582,10 +1582,9 @@ void xLightsFrame::ReloadAndSettleSelectedEffectPanels() {
         return;
     }
     ReloadSelectedEffectPanels();
-    // Both of these are otherwise only posted. The panels must settle before
-    // their text is taken as the baseline: validating can clear or disable
-    // controls, and the settings timer would save that as an edit.
-    SetEffectControlsApplyLast(selectedEffect->GetSettings());
+    // This is otherwise only posted. The panels must settle before their text
+    // is taken as the baseline: validating can clear or disable controls, and
+    // the settings timer would save that as an edit.
     auto* panel = dynamic_cast<xlEffectPanel*>(EffectsPanel1->GetSelectedPanel());
     if (panel != nullptr) {
         panel->ValidateWindow();
@@ -3071,8 +3070,8 @@ void xLightsFrame::RandomizeEffect(wxCommandEvent& event)
     mainSequencer->PanelEffectGrid->ForceRefresh();
 }
 
-// Selecting an effect posts the last updates of its panels (EVT_APPLYLAST to
-// the frame, then EVT_VALIDATEWINDOW to the panel). The settings timer writes
+// Selecting an effect posts the last update of its panels (EVT_VALIDATEWINDOW,
+// and EVT_SETEFFECTCHOICE to the frame). The settings timer writes
 // what they changed into the effect; keep that text, taken before any input is
 // handled, so the write can be told from an edit.
 void xLightsFrame::NoteTextOfSettledPanels(Effect* effect)
@@ -3835,28 +3834,6 @@ void xLightsFrame::SetEffectDuration(wxCommandEvent& event)
     mainSequencer->SetEffectDuration(event.GetString(), event.GetInt());
 }
 
-void xLightsFrame::ApplyLast(wxCommandEvent& event)
-{
-    // Handle the EVT_APPLYLAST event
-    SettingsMap* pSettingsMap = (SettingsMap*)event.GetClientData();
-    SetEffectControlsApplyLast(*pSettingsMap);
-    delete pSettingsMap;
-
-    ValidatePanels();
-}
-
-void xLightsFrame::SetEffectControlsApplyLast(const SettingsMap &settings) {
-    // Now Apply those settings with APPLYLAST in their name ... last
-    for (const auto& it : settings) {
-        if (it.first.find("APPLYLAST") != std::string::npos)
-        {
-            ApplySetting(wxString(it.first.c_str()), ToWXString(it.second));
-        }
-    }
-
-    ValidatePanels();
-}
-
 void xLightsFrame::ResetPanelDefaultSettings(const std::string& effect, const Model* model, bool optionbased)
 {
     // Same hazard as ResetAllPanelDefaultSettings below: reachable (e.g. via
@@ -3903,8 +3880,6 @@ void xLightsFrame::ResetAllPanelDefaultSettings() {
 
 void xLightsFrame::SetEffectControls(const SettingsMap &settings) {
 
-    bool applylast = false;
-
     for (const auto& it : settings) {
         if (it.first.find("APPLYLAST") == std::string::npos &&
             it.first.find("Definition") != std::string::npos) {
@@ -3918,22 +3893,20 @@ void xLightsFrame::SetEffectControls(const SettingsMap &settings) {
             if (it.first.find("Definition") == std::string::npos) {
                 ApplySetting(it.first, ToWXString(it.second));
             }
-        } else {
-            applylast = true;
+        }
+    }
+
+    // Not posted: callers read the panels right after this and store what they hold.
+    for (const auto& it : settings) {
+        if (it.first.find("APPLYLAST") != std::string::npos) {
+            ApplySetting(it.first, ToWXString(it.second));
         }
     }
 
     MixTypeChanged = true;
     FadesChanged = true;
 
-    if (applylast) {
-        // we do this asynchronously as we tyically need other events to process first
-        wxCommandEvent event(EVT_APPLYLAST);
-        event.SetClientData(new SettingsMap(settings));
-        wxPostEvent(this, event);
-    } else {
-        ValidatePanels();
-    }
+    ValidatePanels();
 }
 
 void xLightsFrame::ValidatePanels()
