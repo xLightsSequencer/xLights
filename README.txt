@@ -561,6 +561,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  because its type was missing and the suggested names were wrong
     -bug (ryanbuzzanca)          Flame, cold spark and CO2 machines: with Allow Pixel Effects To Fire off, a pixel effect could still
                                  fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can
+    -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
+                                 as on every newly drawn line, and never from the model list's menu
 
 2026.24  December 24, 2026
 

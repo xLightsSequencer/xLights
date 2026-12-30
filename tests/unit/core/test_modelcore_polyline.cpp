@@ -129,6 +129,35 @@ TEST_CASE("Poly line auto distribution spaces lights by length", "[modelcore][po
     CHECK(p->GetSegmentsSizes()[0] == p->GetPolyLineSize(0));
 }
 
+TEST_CASE("Poly line setting one segment size stops spreading the lights evenly", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " NodesPerString=\"10\"");
+    REQUIRE(p->GetAutoDistribute());
+    REQUIRE(p->GetSegmentsSizes() == std::vector<int>{ 5, 5 });
+
+    p->SetSegmentSize(0, 8);
+    p->Reinitialize();
+    CHECK_FALSE(p->GetAutoDistribute());
+    CHECK(p->GetSegmentsSizes() == std::vector<int>{ 8, 5 });
+    CHECK(p->GetNodeCount() == 13);
+
+    // 0 leaves a gap in the line
+    p->SetSegmentSize(0, 0);
+    p->Reinitialize();
+    CHECK(p->GetSegmentsSizes() == std::vector<int>{ 0, 5 });
+    CHECK(p->GetNodeCount() == 5);
+
+    // a segment that does not exist changes nothing
+    ShowFixture g;
+    auto* q = g.Add(kL + " NodesPerString=\"10\"");
+    q->SetSegmentSize(-1, 8);
+    q->SetSegmentSize(2, 8);
+    q->Reinitialize();
+    CHECK(q->GetAutoDistribute());
+    CHECK(q->GetSegmentsSizes() == std::vector<int>{ 5, 5 });
+    CHECK(q->GetNodeCount() == 10);
+}
+
 TEST_CASE("Poly line auto distribution centres lights in their slots", "[modelcore]") {
     ShowFixture f;
     auto* p = f.Add(kL + " NodesPerString=\"10\"");
