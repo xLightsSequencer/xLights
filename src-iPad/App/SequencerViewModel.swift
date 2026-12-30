@@ -6309,6 +6309,8 @@ class SequencerViewModel {
             if hi <= lo { return "\(lo)" }
             return "\(Int.random(in: lo...hi))"
         case "checkbox", "togglebutton":
+            // As on the desktop, where only a control with a lock button is randomised.
+            guard prop.lockable == true else { return nil }
             return Bool.random() ? "1" : "0"
         case "choice", "combobox":
             let opts = prop.options ?? []

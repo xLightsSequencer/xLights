@@ -26,6 +26,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  effects look as before, with the new option Pre v2026.25 Bubbles ticked
     -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not brought up to date, so some
                                  linked effects (such as Fire) could look different after saving and reopening it
+    -change (ryanbuzzanca)       iPad - Randomise Settings leaves the check boxes alone that the desktop also leaves alone, such as
+                                 Pre v2026.25 Bubbles
     -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought up to date when applied, so
                                  some looked different than on the desktop
     -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
