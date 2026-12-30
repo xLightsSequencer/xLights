@@ -1529,27 +1529,40 @@ public:
         }
     }
 
-    void SetVideo(const std::string& filename)
+    // false when the file can't be read; the first frame is then a blank picture
+    bool SetVideo(const std::string& filename)
     {
         Reset();
         _filename = filename;
         if (_filename != "") {
             _vr = new VideoReader(_filename, 800, 600, true, false, false);
-            _firstFrame = ReadFrame(_vr->GetNextFrame(0), 0, false);
-        } else {
-            _firstFrame = new GCMVideoFrame(800, 600);
+            if (_vr->IsValid()) {
+                _firstFrame = ReadFrame(_vr->GetNextFrame(0), 0, false);
+                return true;
+            }
+            delete _vr;
+            _vr = nullptr;
         }
+        _firstFrame = new GCMVideoFrame(800, 600);
+        return false;
     }
 
-    void SetImage(const std::string& filename)
+    // false when the file can't be read; the first frame is then a blank picture
+    bool SetImage(const std::string& filename)
     {
         Reset();
         _filename = filename;
         if (_filename != "") {
-            _firstFrame = new GCMVideoFrame(new ProcessedImage(wxImage(_filename), ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR), 0, false);
-        } else {
-            _firstFrame = new GCMVideoFrame(800, 600);
+            wxLogNull logNo; // the dialog reports a file that can't be read
+            wxImage image(_filename);
+            if (image.IsOk()) {
+                ProcessedImage photo(image, ProcessedImage::P_IMG_FRAME_TYPE::P_IMG_IMAGE_COLOUR);
+                _firstFrame = new GCMVideoFrame(&photo, 0, false);
+                return true;
+            }
         }
+        _firstFrame = new GCMVideoFrame(800, 600);
+        return false;
     }
 
     virtual ~CustomModelGenerator()
@@ -3284,16 +3297,50 @@ void GenerateCustomModelDialog::OnButton_MT_NextClick(wxCommandEvent& event)
 
 #pragma region Choose Video
 
+void GenerateCustomModelDialog::EnableChooseVideo(bool enable)
+{
+    Button_CV_Next->Enable(enable);
+    Button_CV_Back->Enable(enable);
+    Button_GCM_SelectFile->Enable(enable);
+    TextCtrl_GCM_Filename->Enable(enable);
+    SpinCtrl_ProcessNodeCount->Enable(enable);
+    CheckBox_BI_IsSteady->Enable(enable);
+    CheckBox_AdvancedStartScan->Enable(enable);
+}
+
+bool GenerateCustomModelDialog::LoadChosenFile()
+{
+    const wxString file = TextCtrl_GCM_Filename->GetValue();
+    const bool photo = SLRadioButton->GetValue();
+
+    ObtainAccessToURL(file.ToStdString());
+
+    bool loaded = false;
+    if (photo)
+    {
+        loaded = _generator->SetImage(file.ToStdString());
+    }
+    else
+    {
+        StaticBitmap_Preview->SetEraseBackground(false);
+        loaded = _generator->SetVideo(file.ToStdString());
+    }
+    ShowImage(_generator->GetFirstFrame()->GetColourImage());
+    _clip = wxRect(0, 0, _generator->GetFirstFrame()->GetWidth() - 1, _generator->GetFirstFrame()->GetHeight() - 1);
+
+    if (!loaded) {
+        spdlog::warn("Generate custom model could not read {}.", file.ToStdString());
+        wxMessageBox(photo ? _("This file could not be read as a photo.\n\nChoose another file.")
+                           : _("This file could not be read as a video.\n\nChoose another file."),
+                     _("Generate Custom Model"), wxOK | wxICON_ERROR, this);
+    }
+    return loaded;
+}
+
 void GenerateCustomModelDialog::CVTabEntry()
 {
     ClearLights();
-    Button_CV_Next->Enable();
-    Button_CV_Back->Enable();
-    Button_GCM_SelectFile->Enable();
-    TextCtrl_GCM_Filename->Enable();
-    SpinCtrl_ProcessNodeCount->Enable();
-    CheckBox_BI_IsSteady->Enable();
-    CheckBox_AdvancedStartScan->Enable();
+    EnableChooseVideo(true);
 
     if (SLRadioButton->GetValue())
     {
@@ -3316,18 +3363,7 @@ void GenerateCustomModelDialog::CVTabEntry()
     _state = VideoProcessingStates::CHOOSE_VIDEO;
     if (FileExists(std::string(TextCtrl_GCM_Filename->GetValue().c_str())))
     {
-        if (SLRadioButton->GetValue())
-        {
-            _generator->SetImage(TextCtrl_GCM_Filename->GetValue());
-            ShowImage(_generator->GetFirstFrame()->GetColourImage());
-        }
-        else
-        {
-            StaticBitmap_Preview->SetEraseBackground(false);
-            _generator->SetVideo(TextCtrl_GCM_Filename->GetValue());
-            ShowImage(_generator->GetFirstFrame()->GetColourImage());
-        }
-        _clip = wxRect(0, 0, _generator->GetFirstFrame()->GetWidth() - 1, _generator->GetFirstFrame()->GetHeight() - 1);
+        LoadChosenFile();
     }
     Panel_ChooseVideo->Layout();
 }
@@ -3384,16 +3420,18 @@ std::function<void(float)> GenerateCustomModelDialog::Progress()
 
 void GenerateCustomModelDialog::OnButton_CV_NextClick(wxCommandEvent& event)
 {
-    Button_CV_Next->Disable();
-    Button_GCM_SelectFile->Disable();
-    Button_CV_Back->Disable();
-    TextCtrl_GCM_Filename->Disable();
-    SpinCtrl_ProcessNodeCount->Disable();
-    CheckBox_BI_IsSteady->Disable();
-    CheckBox_AdvancedStartScan->Disable();
+    EnableChooseVideo(false);
     ClearLights();
 
     spdlog::info("File: {}.", (const char*)TextCtrl_GCM_Filename->GetValue().c_str());
+
+    // the name may have been typed or changed since the last file was loaded
+    if (!LoadChosenFile()) {
+        EnableChooseVideo(true);
+        TextCtrl_GCM_Filename->SetFocus(); // disabling the controls took the keyboard focus away
+        ValidateWindow();
+        return;
+    }
 
     if (SLRadioButton->GetValue()) {
         // static
@@ -3790,7 +3828,8 @@ wxString GenerateCustomModelDialog::GenerateStats()
     wxString res;
 
     int n = GetMaxNum();
-    if (n < 1) {
+    // every bulb in a photo has the number 1
+    if (SLRadioButton->GetValue() || n < 1) {
         res += "Bulbs: " + std::to_string(GetBulbCount()) + "\n";
     } else {
         res += "Nodes: " + std::to_string(n) + "\n";
