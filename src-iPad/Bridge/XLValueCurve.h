@@ -31,6 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Core state
 @property (nonatomic) BOOL active;
 @property (nonatomic, copy, nonnull) NSString* identifier;
+// Setting another type replaces the parameters with that type's starting
+// values, so set it before the parameters.
 @property (nonatomic, copy, nonnull) NSString* type;
 @property (nonatomic) double minValue;
 @property (nonatomic) double maxValue;
