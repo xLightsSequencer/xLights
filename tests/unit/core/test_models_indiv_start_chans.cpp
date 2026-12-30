@@ -231,10 +231,10 @@ TEST_CASE("MultiPoint strings use their own individual start channels", "[models
     }
 
     SECTION("right to left without individual start channels counts down from the model's highest channel") {
-        // String1 starts at its start node (channel 103). Every point is on string 0, so the first point takes
-        // the highest channel and the last String1's start, whatever each string's node count
+        // Every point is on string 0, so the first point takes the highest channel and the last the model's start
+        // channel, whatever each string's start node and node count
         Model* m = f.Add("<model name=\"M\" DisplayAs=\"MultiPoint\" StartChannel=\"101\" MultiStrings=\"3\" Dir=\"R\" " + points + R"( MultiNode1="2" MultiNode2="4" MultiNode3="6"/>)");
-        CHECK(Channels(m) == std::vector<uint32_t>{ 118, 115, 112, 109, 106, 103 });
+        CHECK(Channels(m) == std::vector<uint32_t>{ 115, 112, 109, 106, 103, 100 });
     }
 }
 

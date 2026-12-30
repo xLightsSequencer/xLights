@@ -20,6 +20,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  pictures render scaled
     -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
                                  always move. It is now only enabled for the Old Render Method, which uses it
+    -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
+                                 their start channel, over the next model
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
