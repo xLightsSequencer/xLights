@@ -255,6 +255,7 @@ private:
     void mouseMiddleDown(wxMouseEvent& event);
     void mouseMiddleUp(wxMouseEvent& event);
     void OnLostMouseCapture(wxMouseCaptureLostEvent& event);
+    void OnKillFocus(wxFocusEvent& event);
 
     void CreateEffectIconTextures(xlGraphicsContext *ctx);
     void SetRCToolTip();

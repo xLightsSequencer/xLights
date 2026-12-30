@@ -101,6 +101,7 @@ EVT_MOUSEWHEEL(EffectsGrid::mouseWheelMoved)
 EVT_LEFT_DOWN(EffectsGrid::mouseDown)
 EVT_LEFT_UP(EffectsGrid::mouseReleased)
 EVT_MOUSE_CAPTURE_LOST(EffectsGrid::OnLostMouseCapture)
+EVT_KILL_FOCUS(EffectsGrid::OnKillFocus)
 EVT_RIGHT_DOWN(EffectsGrid::rightClick)
 EVT_LEFT_DCLICK(EffectsGrid::mouseLeftDClick)
 EVT_MIDDLE_DOWN(EffectsGrid::mouseMiddleDown)
@@ -757,6 +758,18 @@ bool EffectsGrid::CancelEffectMove() {
     mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
     Draw();
     return true;
+}
+
+void EffectsGrid::OnKillFocus(wxFocusEvent& event) {
+    event.Skip();
+    if (mEffectMoveDragging) {
+        // A panel can take the focus when a render ends, and Escape would no longer get here.
+        CallAfter([this] {
+            if (mEffectMoveDragging && !HasFocus() && xlights->IsActive()) {
+                SetFocus();
+            }
+        });
+    }
 }
 
 void EffectsGrid::sendRenderDirtyEvent() {
