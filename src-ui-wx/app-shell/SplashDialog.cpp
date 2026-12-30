@@ -24,6 +24,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
@@ -34,6 +35,14 @@
 
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
+#endif
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
+#include <chrono>
+#include <thread>
 #endif
 
 namespace
@@ -100,6 +109,55 @@ void SplashDisplayNow(wxWindow* window);
 //(*IdInit(SplashDialog)
 //*)
 
+#ifdef __WXGTK__
+// GTK won't paint a new window until it has handled the window manager's configure
+// event, and startup never reaches the event loop, so the splash stayed invisible.
+// This handles only the splash's own events: nothing else queued runs mid-construction.
+static void ProcessSplashEvents(GtkWidget* splash)
+{
+    GdkDisplay* display = gtk_widget_get_display(splash);
+    gdk_display_sync(display);
+    std::vector<GdkEvent*> others;
+    while (GdkEvent* event = gdk_display_get_event(display)) {
+        GtkWidget* target = gtk_get_event_widget(event);
+        if (target && gtk_widget_get_toplevel(target) == splash) {
+            // Closing the splash would only hide it until the next status update.
+            if (event->type != GDK_DELETE) {
+                gtk_main_do_event(event);
+            }
+            gdk_event_free(event);
+        } else {
+            others.push_back(event);
+        }
+    }
+    for (GdkEvent* event : others) {
+        gdk_display_put_event(display, event);
+        gdk_event_free(event);
+    }
+}
+
+// wxWindow::Update() does nothing on Wayland, where GDK hands a painted window to the
+// compositor only from its frame clock. These are the clock's own steps for one frame,
+// without the event loop that would also run timers and everything else queued.
+static void PaintSplashOnWayland(GtkWidget* splash)
+{
+#ifdef GDK_WINDOWING_WAYLAND
+    GdkDisplay* display = gtk_widget_get_display(splash);
+    if (!GDK_IS_WAYLAND_DISPLAY(display) || !gtk_widget_get_mapped(splash)) {
+        return;
+    }
+    GdkFrameClock* clock = gtk_widget_get_frame_clock(splash);
+    if (!clock) {
+        return;
+    }
+    g_signal_emit_by_name(clock, "layout");
+    g_signal_emit_by_name(clock, "paint");
+    g_signal_emit_by_name(clock, "after-paint");
+    gdk_display_flush(display);
+#endif
+}
+#endif
+
 BEGIN_EVENT_TABLE(SplashDialog,wxDialog)
 	//(*EventTable(SplashDialog)
 	//*)
@@ -135,6 +193,13 @@ SplashDialog::~SplashDialog()
 	//*)
 }
 
+bool SplashDialog::Show(bool show)
+{
+    const bool changed = wxDialog::Show(show);
+    _awaitingFirstPaint = show && (changed || _awaitingFirstPaint);
+    return changed;
+}
+
 void SplashDialog::SetStatus(const wxString& status, int percent)
 {
     percent = std::clamp(percent, 0, 100);
@@ -153,8 +218,25 @@ void SplashDialog::SetStatus(const wxString& status, int percent)
     MSG msg;
     ::PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE);
 #endif
+#ifdef __WXGTK__
+    // The window manager answers a newly shown window in its own time, and nothing is
+    // painted until it does, so give it a moment.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    for (;;) {
+        ProcessSplashEvents(GetHandle());
+        Refresh();
+        Update();
+        PaintSplashOnWayland(GetHandle());
+        if (!_awaitingFirstPaint || std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    _awaitingFirstPaint = false;
+#else
     Refresh();
     Update();
+#endif
 #ifdef __WXOSX__
     SplashDisplayNow(this);
 #endif
@@ -163,6 +245,7 @@ void SplashDialog::SetStatus(const wxString& status, int percent)
 void SplashDialog::OnPaint(wxPaintEvent& event)
 {
     spdlog::debug("Splash painting.");
+    _awaitingFirstPaint = false;
 
     wxAutoBufferedPaintDC dc(this);
     std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
