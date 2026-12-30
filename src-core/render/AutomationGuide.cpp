@@ -36,7 +36,7 @@ std::string Instructions(const HasTool& hasTool) {
         "exportFrame, and exportClip for motion, around every change. Fix, and look again.\n"
         "6. getSequenceIssues, then saveSequence if the user wants it saved. Offer a new name when it would replace a "
         "sequence they had.\n"
-        "Show the user one section before doing a whole song.\n"
+        "Show the user one section before doing a whole song, unless they want it finished without them.\n"
         "Change the layout or turn on the real lights (lightsOn) only when asked to.";
     return s;
 }
