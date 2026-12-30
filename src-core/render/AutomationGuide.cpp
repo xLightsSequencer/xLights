@@ -111,9 +111,9 @@ std::string PromptText(const Prompt& prompt, const std::map<std::string, std::st
         s = "Create a light show in xLights.\n" + line("Song", "song") + line("Style", "style") + "\n";
         if (hasTool("newSequence")) {
             s += "1. Check getOpenSequence. Work in the open sequence unless I named another song; then use openSequence, or "
-                 "for an audio file closeSequence (if one is open) and newSequence. Ask me for a name none of my sequences "
-                 "has yet (saveSequence replaces a file without asking) and save under it before you request the edit "
-                 "session. If xLights refuses because of unsaved changes, ask me. If nothing is open and I named nothing, "
+                 "for an audio file closeSequence (if one is open) and newSequence. For a new sequence, ask me for a name none "
+                 "of my sequences has yet (saveSequence replaces a file without asking) and save under it before you request "
+                 "the edit session. If xLights refuses because of unsaved changes, ask me. If nothing is open and I named nothing, "
                  "ask me for a song or a sequence.\n";
         } else {
             s += "1. Check getOpenSequence and work in the open sequence. If none is open, or it isn't the song I named, ask me to "
