@@ -27,7 +27,7 @@ namespace AutomationGuide {
 // the iPad can't.
 using HasTool = std::function<bool(const std::string& name)>;
 
-// MCP "instructions". Some clients cut them at 2,048 characters, so they stay
+// MCP "instructions". Older versions of some clients cut them at 2,048 characters, so they stay
 // below that.
 std::string Instructions(const HasTool& hasTool);
 

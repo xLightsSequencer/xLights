@@ -816,7 +816,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "exportClip",
                     "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
                     "with each tile's time and position, to judge motion. Even steps can meet every beat at the same point, "
-                    "so shift or shorten the range before calling a prop dark. For smoothness take a range of a few frames. When lights "
+                    "so shift or shorten the range before calling a prop dark. For smoothness take a short range and "
+                    "set frames to the number of sequence frames in it. When lights "
                     "look faint, set pointSize to 3 or more. format \"mp4\": a video (MCP: an embedded "
                     "resource), for people. format \"gif\": an animated GIF that loops (MCP: an image), for people and chat; keep it small. Same view options as exportFrame.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{

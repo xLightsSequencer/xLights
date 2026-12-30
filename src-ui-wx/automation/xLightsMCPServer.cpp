@@ -95,7 +95,8 @@ namespace {
                     "force": { "type": "boolean", "description": "Close even if there are unsaved changes, discarding them." }
                 }
               })") },
-            { "saveSequence", "Save the currently open sequence.", "saveSequence",
+            { "saveSequence", "Save the currently open sequence. Saving under a new name ends the edit session: request another before the "
+              "next edit.", "saveSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {

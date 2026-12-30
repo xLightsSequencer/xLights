@@ -130,7 +130,7 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     // computer don't, as before.
     SeqAutomationCommand save{ "saveSequence",
                                "Save the open sequence, the way the app's own Save does. Pass seq to save under a new name (a bare "
-                               "name lands in the show folder).",
+                               "name lands in the show folder); a new name ends the edit session, so request another before the next edit.",
                                nlohmann::json::parse(R"({"type":"object","properties":{
                         "seq":{"type":"string","description":"Save under this file name or path instead (Save As)."}}})"),
                                &CmdSaveSequence, true, false, true };

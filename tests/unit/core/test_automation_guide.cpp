@@ -134,6 +134,9 @@ TEST_CASE("Automation guide: the settings, styles and effects in the design guid
         INFO(effect);
         REQUIRE(keys(effect).count(setting) == 1);
     }
+    REQUIRE(guide.find("setting of Shape, Shockwave and SingleStrand") != std::string::npos);
+    REQUIRE(guide.find("Timing Event types of VU Meter") != std::string::npos);
+    REQUIRE(f.Run("describeEffect", { { "name", "VU Meter" } }).body.dump().find("\"Timing Event ") != std::string::npos);
 }
 
 TEST_CASE("Automation guide: listEffectTypes answers with the design guide", "[automation][guide]") {
@@ -150,6 +153,9 @@ TEST_CASE("Automation guide: a key the effect doesn't have is stored without an 
                                                                    { "settings", { { "E_SLIDER_Bars_NoSuchThing", "4" } } } } }) } });
     INFO(r.body.dump());
     REQUIRE(r.code == 200);
+    const auto stored = f.Run("findEffects", { { "rows", json::array({ "Grid" }) }, { "include", json::array({ "settings" }) } });
+    INFO(stored.body.dump());
+    REQUIRE(stored.body.dump().find("E_SLIDER_Bars_NoSuchThing") != std::string::npos);
 }
 
 TEST_CASE("Automation MCP: initialize and server/discover carry the instructions and offer prompts", "[automation][service][guide]") {
