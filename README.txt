@@ -36,6 +36,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model could be chosen
     -bug (ryanbuzzanca)          Duplicate effect added by automation without a Layer stayed dark although the panel showed
                                  Layer 1; it now copies Layer 1
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the sliders of level settings ran far past their limits, so any drag
+                                 jumped to the lowest or highest value
+    -bug (ryanbuzzanca)          iPad - Value curve editor: parameters have the desktop's names and only those the type uses are
+                                 shown; Time Offset is a percentage, not milliseconds
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the start and end level of Parabolic, Logarithmic and Exponential curves
+                                 did nothing
+    -bug (ryanbuzzanca)          iPad - Value curve editor: another type kept the numbers of the old one, such as Slope 266 of 100.
+                                 It now starts with the desktop's values
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is

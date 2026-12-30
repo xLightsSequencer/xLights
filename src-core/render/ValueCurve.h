@@ -157,9 +157,14 @@ public:
     void LoadXVC(const std::string& fn);
     void SaveXVC(const std::string& fn);
     static void GetRangeParm(int parm, const std::string& type, float& low, float& high);
+    // The range parameter parm of this curve can take.
+    void GetParameterRange(int parm, float& low, float& high) const;
     bool IsOk() const { return _id != ""; }
     void Deserialise(const std::string& s, bool holdminmax = false);
     void SetType(std::string type);
+    // For a type picked by the user: the parameters get the new type's starting values. Flat and Ramp keep
+    // their level. A timing or audio track goes when the new type has no use for it.
+    void ChangeType(const std::string& type);
     void FixChangedScale(float oldmin, float oldmax, int divisor);
     void UnFixChangedScale(float newmin, float newmax);
     void ConvertChangedScale(float newmin, float newmax);
