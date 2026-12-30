@@ -33,6 +33,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (ryanbuzzanca)       iPad - Liquid effect: Warm Up Time is shown in hundredths of a second instead of seconds
     -bug (ryanbuzzanca)          VU Meter effect: the value curve of Horizontal Offset did nothing for the types
                                  Level Shape and Spectrogram Circle Line
+    -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model could be chosen
+    -bug (ryanbuzzanca)          Duplicate effect added by automation without a Layer stayed dark although the panel showed
+                                 Layer 1; it now copies Layer 1
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
