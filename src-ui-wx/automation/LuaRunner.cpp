@@ -154,9 +154,12 @@ bool LuaRunner::Run_Script(std::string const& filepath, std::function<void(std::
     std::string const path = lua["package"]["path"];
 
     std::string const user_scripts_folder = GetUserScriptFolder();
-    std::string const system_scripts_folder = GetUserScriptFolder();
-    lua["package"]["path"] = path + ";" + system_scripts_folder + "?.lua;" + user_scripts_folder + "?.lua ";
+    std::string const system_scripts_folder = GetSystemScriptFolder() + GetPathSeparator();
+    lua["package"]["path"] = path + ";" + user_scripts_folder + "?.lua;" + system_scripts_folder + "?.lua";
 
+    lua.set("userscriptsfolder", user_scripts_folder);
+    lua.set("systemscriptsfolder", system_scripts_folder);
+    // the original names, kept so existing scripts still run
     lua.set("userscripsfolder", user_scripts_folder);
     lua.set("systemscripsfolder", system_scripts_folder);
     lua.set("showfolder", _frame->GetShowDirectory());
