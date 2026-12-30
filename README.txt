@@ -570,6 +570,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
     -bug (ryanbuzzanca)          User Lyric Dictionary: saving removed the comments from the file and refused words with a tab
                                  before their phonemes
+    -bug (ryanbuzzanca)          Breaking down lyrics did not find the words of a user dictionary saved as UTF-16, or words with
+                                 accents in one saved in a Windows code page
     -bug (ryanbuzzanca)          iPad - User Lyric Dictionary: saving removed the comments from the file, ;; lines were
                                  listed as words, and a file that is not UTF-8 crashed
     -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
