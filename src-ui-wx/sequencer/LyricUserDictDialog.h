@@ -44,6 +44,7 @@ class LyricUserDictDialog: public wxDialog
         wxArrayString m_removeList;
         std::string m_fileText;
         bool m_unreadable = false;
+        bool m_saveFailed = false;
         wxStaticText* m_newPhonemes;
         wxStaticText* m_message;
 

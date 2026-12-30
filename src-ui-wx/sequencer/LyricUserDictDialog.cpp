@@ -300,11 +300,15 @@ bool LyricUserDictDialog::WriteUserDictionary()
     }
     const std::string text = UpdateUserDictionary(m_fileText, words);
 
-    wxFile f(phonemeFile.GetFullPath(), wxFile::write);
-    if (!f.IsOpened() || f.Write(text.data(), text.size()) != text.size() || !f.Close()) {
-        spdlog::error("Could Not Save user_dictionary file");
-        DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()), this);
-        return false;
+    // A failed save may have emptied the file, so it is written again even with the old text.
+    if (m_saveFailed || text != m_fileText) {
+        wxFile f(phonemeFile.GetFullPath(), wxFile::write);
+        if (!f.IsOpened() || f.Write(text.data(), text.size()) != text.size() || !f.Close()) {
+            spdlog::error("Could Not Save user_dictionary file");
+            m_saveFailed = true;
+            DisplayError(wxString::Format(_("The dictionary could not be saved to %s."), phonemeFile.GetFullPath()), this);
+            return false;
+        }
     }
     for (const auto& str : m_removeList) {
         m_dictionary->RemovePhoneme(str.ToStdString());

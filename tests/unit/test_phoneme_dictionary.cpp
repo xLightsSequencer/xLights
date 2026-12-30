@@ -747,6 +747,13 @@ TEST_CASE("Saving the user dictionary keeps its comments and order", "[phoneme][
         CHECK(WordsOf(saved) == "1: W AH1 N|ELF: EH1|");
         CHECK(UpdateUserDictionary(saved, typed) == saved);
     }
+    SECTION("no line end at the end") {
+        const std::string open = "\xEF\xBB\xBF# a\nANN AE1 N";
+        CHECK(UpdateUserDictionary(open, ReadUserDictionary(open)) == open);
+        CHECK(UpdateUserDictionary(open, {}) == "\xEF\xBB\xBF# a\n");
+        CHECK(UpdateUserDictionary(open, { { "ANN", { "AE1", "N" } }, { "BOB", { "B" } } }) == open + "\nBOB  B\n");
+        CHECK(UpdateUserDictionary("# a\r\n# b", { { "BOB", { "B" } } }) == "# a\r\n# b\r\nBOB  B\r\n");
+    }
     SECTION("line ends") {
         CHECK(UpdateUserDictionary("# a\r\nANN AE1\r\n", { { "ANN", { "N" } }, { "BOB", { "B" } } }) == "# a\r\nANN  N\r\nBOB  B\r\n");
         CHECK(UpdateUserDictionary("# a", { { "BOB", { "B" } } }) == "# a\nBOB  B\n");

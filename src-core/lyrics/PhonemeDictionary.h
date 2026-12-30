@@ -41,6 +41,7 @@ std::vector<UserDictionaryWord> ReadUserDictionary(const std::string& text);
 std::string UserDictionarySpelling(const std::string& typed);
 // The text with these words instead of the ones it has. Comments, blank lines and
 // the lines of words that stay as they are are kept; new words go at the end.
+// The same text when no word changed.
 std::string UpdateUserDictionary(const std::string& text, const std::vector<UserDictionaryWord>& words);
 
 class PhonemeDictionary

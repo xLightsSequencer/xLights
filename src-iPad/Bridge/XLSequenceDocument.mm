@@ -16791,8 +16791,10 @@ static bool ReadUserDictionaryFile(const std::string& path, std::string& text) {
     }
     // Atomic: a failed write leaves the old file, which the next try reads again.
     const std::string text = UpdateUserDictionary(old, words);
-    NSData* data = [NSData dataWithBytes:text.data() length:text.size()];
-    if (![data writeToFile:[NSString stringWithUTF8String:path.c_str()] options:NSDataWritingAtomic error:nil]) return NO;
+    if (text != old) {
+        NSData* data = [NSData dataWithBytes:text.data() length:text.size()];
+        if (![data writeToFile:[NSString stringWithUTF8String:path.c_str()] options:NSDataWritingAtomic error:nil]) return NO;
+    }
     // Force the live dictionary to re-read on next use so the edits
     // affect lyric breakdown immediately.
     _context->ReloadPhonemeDictionary();

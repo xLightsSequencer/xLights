@@ -310,7 +310,7 @@ std::string UpdateUserDictionary(const std::string& text, const std::vector<User
     std::istringstream input(text);
     std::string line;
     while (std::getline(input, line)) {
-        const std::string asIs = line + (input.eof() ? eol : "\n");
+        const std::string asIs = line + (input.eof() ? "" : "\n");
         const auto parts = SplitDictionaryLine(line, true);
         if (parts.empty()) {
             out += asIs;
@@ -329,6 +329,9 @@ std::string UpdateUserDictionary(const std::string& text, const std::vector<User
         auto& same = left[PhonemeDictionary::Key(word.word)];
         if (!same.empty() && same.front() == &word) {
             same.pop_front();
+            if (!out.empty() && out.back() != '\n') {
+                out += eol;
+            }
             out += lineOf(word);
         }
     }
