@@ -14,6 +14,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string_view>
 
@@ -521,12 +522,18 @@ void PhonemeDictionary::LoadDictionary(const std::string& filename,
 
     const bool userFile = filename == "user_dictionary";
     WordMap& words = userFile ? user_dict : phoneme_dict;
-    std::ifstream input(path);
-    if (!input) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
         spdlog::warn("Failed to read phoneme dictionary. '{}'", path);
         load_errors.push_back("Failed to read Phoneme dictionary '" + path + "'!");
         return;
     }
+    std::istringstream userText;
+    if (userFile) {
+        const std::string bytes{ std::istreambuf_iterator<char>(file), {} };
+        userText.str(DecodeUserDictionary(bytes).value_or(bytes));
+    }
+    std::istream& input = userFile ? static_cast<std::istream&>(userText) : file;
     std::string line;
     long linenum = 0;
     while (std::getline(input, line)) {

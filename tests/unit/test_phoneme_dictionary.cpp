@@ -816,3 +816,25 @@ TEST_CASE("A user dictionary with the line ends of old Mac files keeps its lines
     CHECK(DecodeUserDictionary(UTF16(u"ANN  AE1\rBOB  B")) == "ANN  AE1\nBOB  B");
     CHECK(DecodeUserDictionary("ANN  AE1\r\nBOB  B\r\r\n\r\n") == "ANN  AE1\r\nBOB  B\r\r\n\r\n");
 }
+
+TEST_CASE("The lyric breakdown reads the user dictionary in the encodings its editors do", "[phoneme][userdict]") {
+    // U+011A has the byte 0x1A, where a Windows text stream ends.
+    const std::string files[] = { UTF16(u"# a\r\nNO\u00CBL  N OW0\r\n\u011A  E\r\nELF  EH1\r\n"), UTF16(u"NO\u00CBL  N OW0\nELF  EH1", true),
+                                  "NO\xCBL  N OW0\nELF  EH1\n", "# a\rNO\xC3\x8BL  N OW0\rELF  EH1\r" };
+    for (const auto& file : files) {
+        TempDir dir;
+        WriteStandardFiles(dir);
+        dir.Write("user_dictionary", file);
+        PhonemeDictionary d;
+        d.LoadDictionaries({ dir.path.string() });
+        CHECK(d.GetPhoneme("no\xC3\xABl") == std::vector<std::string>{ "NO\xC3\x8BL", "N", "OW0" });
+        CHECK(d.ContainsPhoneme("ELF"));
+    }
+    // The words in front of binary data are still used.
+    TempDir dir;
+    WriteStandardFiles(dir);
+    dir.Write("user_dictionary", std::string("ELF  EH1\n\0\x01", 11));
+    PhonemeDictionary d;
+    d.LoadDictionaries({ dir.path.string() });
+    CHECK(d.ContainsPhoneme("ELF"));
+}
