@@ -6603,6 +6603,11 @@ void LayoutPanel::OnPreviewLeftDown(wxMouseEvent& event)
                                         CreateUndoPoint(model != nullptr ? "SingleModel" : "SingleObject",
                                                         selectedBaseObject->name, "");
                                     }
+                                    if (hit->id.role == handles::Role::Vertex ||
+                                        hit->id.role == handles::Role::CurveControl) {
+                                        // "Delete Point" acts on the selected vertex.
+                                        obj->GetBaseObjectScreenLocation().SetActiveHandle(std::optional<handles::Id>(hit->id));
+                                    }
                                     StartDragSession(std::move(session), selectedBaseObject);
                                     m_moving_handle = true;
                                     m_mouse_down = true;
