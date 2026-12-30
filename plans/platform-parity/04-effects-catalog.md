@@ -297,10 +297,10 @@ theme):
   none is ❌.** The 8 partials — Faces, Moving Head, Piano, Pictures, Shader, Shape,
   State, VU Meter — every one of them fails for a reason *outside* the JSON engine (default
   seeding, a compiled-out audio host, a missing assist canvas, a missing download
-  browser, a weaker glyph picker, a track list
-  the desktop fills in its panel subclass, and — for the one hand-built desktop panel — bespoke
-  sub-panels with no metadata representation at all). Counted per column: 53/57 ✅ on
-  rendering, 50/57 ✅ on settings UI.
+  browser, a weaker glyph picker, a track list the desktop fills in its panel subclass,
+  and — for the one hand-built desktop panel — bespoke sub-panels with no metadata
+  representation at all). Counted per column: 53/57 ✅ on rendering, 50/57 ✅ on
+  settings UI.
   Future desktop effect work should stay inside the JSON schema — anything that goes
   into a `CreateCustomControl` override without a matching JSON `custom` id is where
   parity actually breaks.
