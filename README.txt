@@ -479,6 +479,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
     -bug (ryanbuzzanca)          Automation: a model added without a layoutGroup was in no preview. It is now in Default
     -bug (ryanbuzzanca)          Automation: addModel refused the DMX blinder, strobe bar and moving bar the Add menus offer
+    -bug (dkulp)                 Automation: setFace without an imagePlacement made a Matrix face Centered, so writing back a face
+                                 that had none stored changed how it rendered. It is now Scaled
     -bug (ryanbuzzanca)          Automation: setTimingFixed showed the new timing marks only after the sequence was opened again
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
     -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other

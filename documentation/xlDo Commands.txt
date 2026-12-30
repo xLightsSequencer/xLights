@@ -1227,7 +1227,7 @@ in a session limited to some rows)
     Eyes-Open2, Eyes-Open3, Eyes-Closed2 and Eyes-Closed3. colors {part: "#RRGGBB"} turns customColors
     on. Matrix images are keyed Mouth-<phoneme>-EyesOpen / Mouth-<phoneme>-EyesClosed; programs on this
     computer may name any file, callers on other computers only files in the show or media folders
-    (403). imagePlacement is "Centered" (default), "Scaled", "Scale Keep Aspect Ratio" or "Scale Keep
+    (403). imagePlacement is "Centered", "Scaled" (default), "Scale Keep Aspect Ratio" or "Scale Keep
     Aspect Ratio Crop". extra keeps other stored attributes as getFaces reports them.
     getStates {model} lists [{name, type, customColors, states:[{index, name, nodes, color}], extra}].
     setState {model, name, type, customColors, states, extra} creates or replaces a state for the State
