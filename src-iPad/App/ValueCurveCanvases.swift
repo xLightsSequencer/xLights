@@ -14,6 +14,16 @@ struct ValueCurvePreviewStrip: View {
     let vc: EditableValueCurve
 
     var body: some View {
+        // The samples come from the ObjC core, which SwiftUI can't observe, and
+        // `vc` stays the same object, so an edit alone never redraws the Canvas.
+        // The ZStack keeps the changing id off the Form row around this view;
+        // without it every edit would replace the row.
+        ZStack {
+            curve.id(vc.revision)
+        }
+    }
+
+    private var curve: some View {
         Canvas { ctx, size in
             // Background
             let bg = Path(roundedRect: CGRect(origin: .zero, size: size),
@@ -42,9 +52,6 @@ struct ValueCurvePreviewStrip: View {
                         with: .color(.accentColor),
                         lineWidth: 1.5)
         }
-        // The samples come from the ObjC core, which SwiftUI can't observe, and
-        // `vc` stays the same object, so an edit alone never redraws the Canvas.
-        .id(vc.revision)
     }
 }
 
