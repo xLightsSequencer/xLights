@@ -506,6 +506,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout: clicking a point of a Poly Line or MultiPoint in 2D did not select it, so Delete Point
                                  was missing from the right-click menu
     -bug (ryanbuzzanca)          iPad - Copy in the Edit menu, and its shortcut, copied only one of the selected effects
+    -bug (ryanbuzzanca)          iPad - Edit menu: Find / Replace, Color Replace, Shift Effects, Effect Presets and Command Palette
+                                 were missing, and their shortcuts did nothing
 
 2026.24  December 24, 2026
 

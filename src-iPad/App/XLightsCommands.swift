@@ -99,58 +99,6 @@ struct XLSequencerCommands: Commands {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!viewModel.undoManager.canRedo)
         }
-        // B97 — Find / Replace popover trigger. Lives in its own
-        // CommandGroup (not .pasteboard) so ⌘F is grouped with
-        // navigation rather than the cut/paste cluster.
-        CommandGroup(after: .pasteboard) {
-            Divider()
-            Button("Find / Replace…") {
-                viewModel.findReplacePresented = true
-            }
-            .keyboardShortcut("f", modifiers: [.command])
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // SEQ-2 — whole-sequence Color Replace.
-            Button("Color Replace…") {
-                viewModel.colorReplacePresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // Shift Effects — mirrors desktop's three Menu3 items. Each
-            // opens the same sheet with the scope preselected.
-            Divider()
-            Button("Shift Effects…") {
-                viewModel.shiftEffectsInitialScope = .allEffects
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            Button("Shift Effects And Timing…") {
-                viewModel.shiftEffectsInitialScope = .allEffectsAndTiming
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            Button("Shift Selected Effects…") {
-                viewModel.shiftEffectsInitialScope = .selectedOnly
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.canShiftSelectedEffects)
-
-            // PRE-1 — persistent effect preset library.
-            Button("Effect Presets…") {
-                viewModel.presetBrowserPresented = true
-            }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // #6258 — command palette (fuzzy command/effect launcher).
-            // ⌘⇧K matches desktop's `OnCommandPalette` accelerator.
-            Button("Command Palette…") {
-                viewModel.commandPalettePresented = true
-            }
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-        }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { viewModel.cutSelectedEffects() }
                 .keyboardShortcut("x", modifiers: [.command])
@@ -340,6 +288,10 @@ struct XLSequencerCommands: Commands {
                 .disabled(viewModel.selectedEffect == nil)
             }
             .disabled(viewModel.selectedEffect == nil)
+
+            // A second group placed after .pasteboard is dropped once this
+            // one replaces it, so these belong in here.
+            XLFindAndPresetCommands(viewModel: viewModel)
         }
 
         // View menu — iPadOS 26 provides a default View menu for
@@ -869,6 +821,63 @@ enum XLPlaybackSpeeds {
         Option(rate: 3.0,  label: "3x"),
         Option(rate: 4.0,  label: "4x"),
     ]
+}
+
+// The end of the Edit menu, a view of its own to keep the group above
+// within the type-checker's budget.
+private struct XLFindAndPresetCommands: View {
+    let viewModel: SequencerViewModel
+
+    var body: some View {
+        Divider()
+        Button("Find / Replace…") {
+            viewModel.findReplacePresented = true
+        }
+        .keyboardShortcut("f", modifiers: [.command])
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // SEQ-2 — whole-sequence Color Replace.
+        Button("Color Replace…") {
+            viewModel.colorReplacePresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // Shift Effects — mirrors desktop's three Menu3 items. Each
+        // opens the same sheet with the scope preselected.
+        Divider()
+        Button("Shift Effects…") {
+            viewModel.shiftEffectsInitialScope = .allEffects
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        Button("Shift Effects And Timing…") {
+            viewModel.shiftEffectsInitialScope = .allEffectsAndTiming
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        Button("Shift Selected Effects…") {
+            viewModel.shiftEffectsInitialScope = .selectedOnly
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded || !viewModel.canShiftSelectedEffects)
+
+        // PRE-1 — persistent effect preset library.
+        Button("Effect Presets…") {
+            viewModel.presetBrowserPresented = true
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // #6258 — command palette (fuzzy command/effect launcher).
+        // ⌘⇧K matches desktop's `OnCommandPalette` accelerator.
+        Button("Command Palette…") {
+            viewModel.commandPalettePresented = true
+        }
+        .keyboardShortcut("k", modifiers: [.command, .shift])
+        .disabled(!viewModel.isSequenceLoaded)
+    }
 }
 
 // Zoom In / Zoom Out need `TimelineState`, which is owned by
