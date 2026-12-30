@@ -416,6 +416,11 @@ void PolyLineModel::InitModel()
     float deltay = maxY - minY;
     float deltaz = maxZ - minZ;
 
+    // A line that is nearly level is drawn level. The points are in the model's
+    // own units, so measure the height as it is on the layout: a model saved as
+    // small point values with a large scale is not level.
+    const bool nearlyLevel = std::abs(deltay * screenLocation.GetScaleMatrix().y) < 0.1f;
+
     // normalize all points from 0.0 to 1.0 and create
     // a matrix for each line segment
     for (int i = 0; i < screenLocation.num_points - 1; ++i) {
@@ -428,7 +433,7 @@ void PolyLineModel::InitModel()
             x1p = (pPos[i].x - minX) / deltax;
             x2p = (pPos[i + 1].x - minX) / deltax;
         }
-        if (std::abs(deltay) < 0.1f) {
+        if (nearlyLevel) {
             y1p = 0.0f;
             y2p = 0.0f;
         } else {

@@ -504,3 +504,72 @@ TEST_CASE("Poly line drop pattern parsing", "[modelcore][polyline]") {
     CHECK(p->GetNodeCount() == 6);
     CHECK(p->GetDefaultBufferWi() == 4);
 }
+
+// Issue 7797: the "nearly flat" check compared the height of the raw points,
+// which are in the model's own units, so a model stored as small point values
+// with a large scale lost its height and drew as a flat line.
+TEST_CASE("Poly line with small point values and a large scale keeps its height", "[modelcore][polyline]") {
+    ShowFixture f;
+    // the L of kL, 50 units tall on the layout: 0.05 in point values at a scale of 1000
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,0.05,0.0,0.0,0.05,0.05,0.0\""
+                    " ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\" Seg1=\"3\" Seg2=\"5\"");
+    REQUIRE(p->GetNodeCount() == 8);
+    for (int i = 0; i < 3; ++i) {
+        INFO(i);
+        CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-4));
+    }
+    for (int i = 0; i < 5; ++i) {
+        INFO(i);
+        CHECK(Screen(p, 3 + i).x == Approx(1.0f).margin(1e-4));
+        CHECK(Screen(p, 3 + i).y == Approx(0.1f + 0.2f * i).margin(1e-4));
+    }
+}
+
+TEST_CASE("Poly line from issue 7797 is not drawn flat", "[modelcore][polyline]") {
+    ShowFixture f;
+    // the roof line attached to the issue: 91 units tall on the layout, 0.091 in point values
+    auto* p = f.Add("NumPoints=\"24\" PointData=\"0.072528,-0.063707,-0.111946,0.072876,0.027479,-0.061719,0.072876,-0.016501,0.037061,"
+                    "0.063093,-0.016501,0.037061,0.063093,0.026907,-0.060435,0.052432,0.022106,-0.049652,0.052432,-0.016501,0.037061,"
+                    "0.040677,-0.016501,0.037061,0.040677,0.016812,-0.037762,0.030279,0.012130,-0.027245,0.030279,-0.016501,0.037061,"
+                    "0.022041,-0.016501,0.037061,0.022041,0.008420,-0.018913,0.011647,0.003739,-0.008400,0.011647,-0.016501,0.037061,"
+                    "0.000178,-0.016501,0.037061,0.000178,-0.001425,0.003201,-0.008747,-0.005445,0.012228,-0.008747,-0.016501,0.037061,"
+                    "-0.020163,-0.016501,0.037061,-0.020163,-0.010586,0.023775,-0.030570,-0.015272,0.034301,-0.030570,-0.016501,0.037061,"
+                    "0.054221,-0.016501,0.037061\" ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\""
+                    " Seg1=\"0\" Seg2=\"12\" Seg3=\"2\" Seg4=\"11\" Seg5=\"2\" Seg6=\"10\" Seg7=\"1\" Seg8=\"9\" Seg9=\"2\" Seg10=\"8\""
+                    " Seg11=\"1\" Seg12=\"7\" Seg13=\"2\" Seg14=\"6\" Seg15=\"1\" Seg16=\"4\" Seg17=\"2\" Seg18=\"3\" Seg19=\"1\""
+                    " Seg20=\"3\" Seg21=\"1\" Seg22=\"2\" Seg23=\"10\" StringType=\"Single Color White\"");
+    REQUIRE(p->GetNodeCount() == 1);
+    const auto& coords = p->GetNode(0)->Coords;
+    REQUIRE(coords.size() == 100);
+    float lo = coords[0].screenY;
+    float hi = coords[0].screenY;
+    for (size_t i = 0; i < coords.size(); ++i) {
+        lo = std::min(lo, coords[i].screenY);
+        hi = std::max(hi, coords[i].screenY);
+    }
+    // segment 2 runs from the top of the model (y 0.027479) down to the eave (y -0.016501)
+    CHECK(hi - lo > 0.4f);
+    // its first light is half a gap below the top point
+    const float top = (0.027479f + 0.063707f) / (0.027479f + 0.063707f);
+    const float eave = (-0.016501f + 0.063707f) / (0.027479f + 0.063707f);
+    CHECK(coords[0].screenY == Approx(top + (eave - top) / 24.0f).margin(1e-3));
+}
+
+TEST_CASE("Poly line that is nearly level on the layout is drawn level", "[modelcore][polyline]") {
+    ShowFixture f;
+    // 0.05 of a unit of height over 20 units of width: a wobble from drawing by hand
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"");
+    REQUIRE(p->GetNodeCount() == 6);
+    for (int i = 0; i < 6; ++i) {
+        INFO(i);
+        CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+    }
+    // and the same wobble stays level at a small scale too
+    auto* q = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,100.0,0.5,0.0,200.0,0.0,0.0\""
+                    " ScaleX=\"0.1\" ScaleY=\"0.1\" ScaleZ=\"0.1\" Seg1=\"3\" Seg2=\"3\"");
+    REQUIRE(q->GetNodeCount() == 6);
+    for (int i = 0; i < 6; ++i) {
+        INFO(i);
+        CHECK(Screen(q, i).y == Approx(0.0f).margin(1e-6));
+    }
+}
