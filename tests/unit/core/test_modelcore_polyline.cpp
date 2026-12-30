@@ -505,9 +505,8 @@ TEST_CASE("Poly line drop pattern parsing", "[modelcore][polyline]") {
     CHECK(p->GetDefaultBufferWi() == 4);
 }
 
-// Issue 7797: the "nearly flat" check compared the height of the raw points,
-// which are in the model's own units, so a model stored as small point values
-// with a large scale lost its height and drew as a flat line.
+// The points are in the model's own units and the layout multiplies them by
+// the scale, so small point values with a large scale are not a level line.
 TEST_CASE("Poly line with small point values and a large scale keeps its height", "[modelcore][polyline]") {
     ShowFixture f;
     // the L of kL, 50 units tall on the layout: 0.05 in point values at a scale of 1000
@@ -555,21 +554,53 @@ TEST_CASE("Poly line from issue 7797 is not drawn flat", "[modelcore][polyline]"
     CHECK(coords[0].screenY == Approx(top + (eave - top) / 24.0f).margin(1e-3));
 }
 
-TEST_CASE("Poly line that is nearly level on the layout is drawn level", "[modelcore][polyline]") {
-    ShowFixture f;
+TEST_CASE("Poly line with a small wobble is drawn level", "[modelcore][polyline]") {
     // 0.05 of a unit of height over 20 units of width: a wobble from drawing by hand
-    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"");
-    REQUIRE(p->GetNodeCount() == 6);
-    for (int i = 0; i < 6; ++i) {
-        INFO(i);
-        CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+    const std::string wobble = "NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"";
+    {
+        ShowFixture f;
+        auto* p = f.Add(wobble);
+        REQUIRE(p->GetNodeCount() == 6);
+        for (int i = 0; i < 6; ++i) {
+            INFO(i);
+            CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+        }
     }
-    // and the same wobble stays level at a small scale too
-    auto* q = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,100.0,0.5,0.0,200.0,0.0,0.0\""
+    {
+        // made four times larger it is still under a layout unit tall
+        ShowFixture f;
+        auto* p = f.Add(wobble + " ScaleX=\"4\" ScaleY=\"4\" ScaleZ=\"4\"");
+        REQUIRE(p->GetNodeCount() == 6);
+        for (int i = 0; i < 6; ++i) {
+            INFO(i);
+            CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+        }
+    }
+    {
+        // and with drops, where the top light of every drop stays on one line
+        ShowFixture f;
+        auto* p = f.Add(wobble + " ScaleX=\"3\" ScaleY=\"3\" ScaleZ=\"3\" DropPattern=\"3\"");
+        REQUIRE(p->GetNodeCount() == 18);
+        REQUIRE(p->GetDefaultBufferHt() == 3);
+        int tops = 0;
+        for (uint32_t i = 0; i < p->GetNodeCount(); ++i) {
+            INFO(i);
+            if (p->GetNode(i)->Coords[0].bufY == 2) {
+                CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+                ++tops;
+            }
+        }
+        CHECK(tops == 6);
+    }
+}
+
+TEST_CASE("Poly line with a small scale keeps the height of its points", "[modelcore][polyline]") {
+    ShowFixture f;
+    // half a unit of height in point values is past the level check whatever the scale
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,100.0,0.5,0.0,200.0,0.0,0.0\""
                     " ScaleX=\"0.1\" ScaleY=\"0.1\" ScaleZ=\"0.1\" Seg1=\"3\" Seg2=\"3\"");
-    REQUIRE(q->GetNodeCount() == 6);
-    for (int i = 0; i < 6; ++i) {
-        INFO(i);
-        CHECK(Screen(q, i).y == Approx(0.0f).margin(1e-6));
-    }
+    REQUIRE(p->GetNodeCount() == 6);
+    // the third light is five sixths of the way up the first segment
+    CHECK(Screen(p, 2).y == Approx(5.0f / 6.0f).margin(1e-4));
+    CHECK(Screen(p, 3).y == Approx(5.0f / 6.0f).margin(1e-4));
 }

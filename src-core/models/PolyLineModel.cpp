@@ -417,9 +417,11 @@ void PolyLineModel::InitModel()
     float deltaz = maxZ - minZ;
 
     // A line that is nearly level is drawn level. The points are in the model's
-    // own units, so measure the height as it is on the layout: a model saved as
-    // small point values with a large scale is not level.
-    const bool nearlyLevel = std::abs(deltay * screenLocation.GetScaleMatrix().y) < 0.1f;
+    // own units and the layout multiplies them by the scale, so small point
+    // values with a large scale can be a tall model: one that is a layout unit
+    // or more in height is never level.
+    const float layoutHeight = std::abs(deltay * screenLocation.GetScaleMatrix().y);
+    const bool nearlyLevel = std::abs(deltay) < 0.1f && layoutHeight < 1.0f;
 
     // normalize all points from 0.0 to 1.0 and create
     // a matrix for each line segment
