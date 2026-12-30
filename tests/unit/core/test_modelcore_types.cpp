@@ -107,6 +107,45 @@ TEST_CASE("Matrix string count changes keep the pixel and strand totals", "[mode
     CHECK(msg == "Stand Count (6) is not divisible by 4");
 }
 
+TEST_CASE("Matrix sized before its strings are set splits the final size evenly", "[modelcore][matrix]") {
+    ShowFixture f;
+    // the size and string count of a newly drawn matrix
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="16" NodesPerString="50" StrandsPerString="1"/>)");
+    m->SetMatrixSize(100, 32);
+    m->SetMatrixPorts(3);
+    m->Setup();
+    CHECK(m->GetMatrixWidth() == 100);
+    CHECK(m->GetMatrixHeight() == 32);
+    CHECK(m->GetNodeCount() == 3200);
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetMatrixStartNode(0) == 1);
+    CHECK(m->GetMatrixStartNode(1) == 1001);
+    CHECK(m->GetMatrixStartNode(2) == 2101);
+    CHECK(m->GetNode(999)->StringNum == 0);
+    CHECK(m->GetNode(1000)->StringNum == 1);
+    CHECK(m->GetNode(2100)->StringNum == 2);
+
+    // an even split needs no start nodes
+    m->SetMatrixPorts(4);
+    m->Setup();
+    CHECK_FALSE(m->UsesStartNodes());
+    CHECK(m->GetMatrixStartNode(1) == 801);
+    CHECK(m->GetNodeCount() == 3200);
+}
+
+TEST_CASE("Matrix loads uneven start nodes as one zig-zag", "[modelcore][matrix]") {
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="2" NodesPerString="4" StrandsPerString="1" MatrixStrands="3" MatrixStrandPixels="4" NodeStart1="1" NodeStart2="7"/>)");
+    REQUIRE(m->UsesStartNodes());
+    CHECK(m->GetNodeCount() == 12);
+    CHECK(m->GetNode(5)->StringNum == 0);
+    CHECK(m->GetNode(6)->StringNum == 1);
+    CHECK(m->GetNode(6)->ActChan == 18);
+    std::vector<int> xs;
+    for (auto& c : Cells(m)) xs.push_back(c.first);
+    CHECK(xs == std::vector<int>{ 0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3 });
+}
+
 TEST_CASE("Matrix settings check flags uneven strands", "[modelcore][matrix]") {
     ShowFixture f;
     Model* m = f.Add(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="1" NodesPerString="7" StrandsPerString="2"/>)");

@@ -7497,8 +7497,9 @@ void LayoutPanel::FinalizeModel()
                 if (dlg.ShowModal() == wxID_OK && _newModel == matrix) {
                     dlg.SaveAsDefaults();
                     matrix->SetVertical(dlg.IsVertical());
-                    matrix->SetMatrixPorts(dlg.GetStrings());
+                    // Size first: the string split is worked out from the final size.
                     matrix->SetMatrixSize(dlg.GetMatrixWidth(), dlg.GetMatrixHeight());
+                    matrix->SetMatrixPorts(dlg.GetStrings());
                     matrix->Setup();
                 }
             }

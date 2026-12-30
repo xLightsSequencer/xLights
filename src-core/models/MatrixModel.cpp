@@ -274,7 +274,8 @@ void MatrixModel::SyncLegacyCounts()
     _nodesPerString = _strandPixels * _strandsPerString;
 }
 
-// An even split on whole strands is exactly what the classic layout produces.
+// An even split on whole strands goes back to the classic layout, where each
+// string starts its own zig-zag.
 void MatrixModel::DropStartNodesIfEven()
 {
     if (_strandCount % _numStrings != 0) {

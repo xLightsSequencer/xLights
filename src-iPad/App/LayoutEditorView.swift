@@ -4091,21 +4091,17 @@ struct LayoutEditorView: View {
         }
     }
 
-    /// J-6 (per-type properties) — commit a Tree/Arch/Matrix/etc.
-    /// type-specific edit. Pushes undo, invokes the bridge, then
-    /// bumps the summary token so both panes (common + per-type)
-    /// re-read from the bridge. Mirrors `commitProperty` for common
-    /// props; structural changes (string count etc.) refresh the
-    /// model list too because channel ranges can shift.
     /// Applies the New Matrix prompt as one undo step.
     private func applyNewMatrixSize(modelName: String, size: NewMatrixSize) {
         let doc = viewModel.document
         doc.pushLayoutUndoSnapshot(forModels: [modelName], includingSetPeers: false)
         let values: [(String, Any)] = [
             ("MatrixStyle", size.vertical ? 1 : 0),
-            ("MatrixStringCount", size.strings),
+            // One string while sizing, so the split is worked out from the final size.
+            ("MatrixStringCount", 1),
             ("MatrixWidth", size.width),
             ("MatrixHeight", size.height),
+            ("MatrixStringCount", size.strings),
         ]
         var anyChanged = false
         for (key, value) in values where doc.setPerTypeProperty(key, onModel: modelName, value: value) {
@@ -4121,6 +4117,12 @@ struct LayoutEditorView: View {
                                         userInfo: ["model": modelName])
     }
 
+    /// J-6 (per-type properties) — commit a Tree/Arch/Matrix/etc.
+    /// type-specific edit. Pushes undo, invokes the bridge, then
+    /// bumps the summary token so both panes (common + per-type)
+    /// re-read from the bridge. Mirrors `commitProperty` for common
+    /// props; structural changes (string count etc.) refresh the
+    /// model list too because channel ranges can shift.
     private func commitPerTypeProperty(modelName: String, key: String, value: Any) {
         // J-4 bulk edit: per-type setters silently no-op on type-
         // mismatched models (e.g. setting `TreeBranches` on a Star
