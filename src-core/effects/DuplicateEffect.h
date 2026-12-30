@@ -28,6 +28,9 @@ class DuplicateEffect : public RenderableEffect
         virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
         static int GetLayersForModel(const SequenceElements& sequenceElements, const std::string& model);
 
+        static int sLayerDefault;
+
     protected:
+        virtual void OnMetadataLoaded() override;
     private:
 };

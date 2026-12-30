@@ -230,6 +230,25 @@ void DmxEmitter::GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out)
     }
 }
 
+// The channels that fire or arm a machine, as opposed to its lights and aim.
+static bool IsFireRole(DmxEmitter::ChannelRole role) {
+    using Role = DmxEmitter::ChannelRole;
+    return role == Role::Height || role == Role::HeightFine || role == Role::Trigger || role == Role::Gate;
+}
+
+void DmxEmitter::GetPixelBlockedChannels(std::vector<uint32_t>& out) const {
+    if (!IsFireMachine() || _allowPixelFire) {
+        return;
+    }
+    const uint32_t first = GetFirstChannel();
+    const auto info = GetChannelInfo();
+    for (size_t ch = 0; ch < info.size(); ++ch) {
+        if (IsFireRole(info[ch].role)) {
+            out.push_back(first + (uint32_t)ch);
+        }
+    }
+}
+
 void DmxEmitter::SetHasFanChannel(bool b) {
     if (b != _hasFan) {
         _hasFan = b;
@@ -416,7 +435,7 @@ std::vector<DmxChannelNode::Kind> DmxEmitter::GetSubModelChannelKinds() const {
     // arm channels when the model allows it.
     const bool blocked = IsFireMachine() && !_allowPixelFire;
     for (const auto& ci : GetChannelInfo()) {
-        const bool fires = ci.role == ChannelRole::Height || ci.role == ChannelRole::HeightFine || ci.role == ChannelRole::Trigger || ci.role == ChannelRole::Gate;
+        const bool fires = IsFireRole(ci.role);
         kinds.push_back(ci.role == ChannelRole::Red ? Kind::Red : ci.role == ChannelRole::Green ? Kind::Green : ci.role == ChannelRole::Blue ? Kind::Blue : blocked && fires ? Kind::Zero : Kind::Level);
     }
     return kinds;

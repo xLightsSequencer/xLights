@@ -213,6 +213,7 @@ void RenderBuffer::ReleaseStorage(bool tempPixels)
     std::vector<PixelRun>().swap(uncoveredRuns);
     uncoveredRunsValid = false;
     std::vector<uint32_t>().swap(channelNodeIndices);
+    std::vector<uint32_t>().swap(blockedNodeIndices);
     std::vector<InputRun>().swap(inputMap);
     std::vector<InputCurve>().swap(inputCurves);
     std::vector<uint8_t>().swap(inputCurveTables);
@@ -318,8 +319,34 @@ void RenderBuffer::InitBuffer(int newBufferHt, int newBufferWi, const std::strin
     }
     indexNodeCount = (uint32_t)Nodes.size();
     uncoveredRunsValid = false;
+    if (parent != nullptr && parent->HasBlockedChannels()) {
+        FindBlockedNodes();
+    }
 
     isTransformed = (bufferTransform != "None");
+}
+
+void RenderBuffer::FindBlockedNodes()
+{
+    blockedNodeIndices.clear();
+    const Model* last = nullptr;
+    std::vector<uint32_t> blocked;
+    for (size_t i = 0; i < Nodes.size(); ++i) {
+        const NodeBaseClass* n = Nodes[i].get();
+        if (n == nullptr || n->model == nullptr) {
+            continue;
+        }
+        if (n->model != last) {
+            last = n->model;
+            blocked.clear();
+            last->GetPixelBlockedChannels(blocked);
+        }
+        const uint32_t start = n->ActChan;
+        const uint32_t end = start + n->GetChanCount();
+        if (std::any_of(blocked.begin(), blocked.end(), [start, end](uint32_t ch) { return ch >= start && ch < end; })) {
+            blockedNodeIndices.push_back((uint32_t)i);
+        }
+    }
 }
 
 const std::vector<RenderBuffer::PixelRun>& RenderBuffer::GetUncoveredPixelRuns()

@@ -197,7 +197,8 @@
         {
             "id": "VUMeter_XOffset",
             "label": "Horizontal Offset",
-            "description": "Shifts the VU meter display left or right as a percentage of the buffer width.",
+            "description": "Shifts the VU meter display left or right as a percentage of the buffer width. The value curve only works with Level Shape and Spectrogram Circle Line.",
+            "tooltip": "The value curve only works with Level Shape and Spectrogram Circle Line.",
             "type": "int",
             "controlType": "slider",
             "default": 0,

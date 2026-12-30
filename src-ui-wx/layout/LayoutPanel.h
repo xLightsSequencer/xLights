@@ -424,6 +424,7 @@ class LayoutPanel: public wxPanel
 		void OnPreviewMouseWheelUp(wxMouseEvent& event);
 		void ZoomPreview(float factor, const wxPoint& pointer);
 		void OnPreviewModelPopup(wxCommandEvent &event);
+		void SetSelectedSegmentSize();
 		void OnCheckBoxOverlapClick(wxCommandEvent& event);
 		void OnButtonSavePreviewClick(wxCommandEvent& event);
 		void OnPropertyGridChange(wxPropertyGridEvent& event);

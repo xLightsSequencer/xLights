@@ -65,7 +65,7 @@ final class EditableValueCurve {
 
     // Bump to force SwiftUI re-evaluation after mutations that don't
     // flow through an observed property (Custom-point writes).
-    private var revision: Int = 0
+    private(set) var revision: Int = 0
     private func bump() { revision &+= 1 }
 
     // MARK: Core properties
@@ -119,7 +119,7 @@ final class EditableValueCurve {
 
     var timeOffset: Int {
         get { _ = revision; return Int(core.timeOffset) }
-        set { core.timeOffset = Int32(newValue); bump(); persist() }
+        set { core.timeOffset = Int32(min(max(newValue, 0), 100)); bump(); persist() }
     }
 
     var timingTrack: String {
@@ -378,13 +378,13 @@ struct ValueCurveEditorSheet: View {
 
                 Section("Parameters") {
                     parameterRow(label: parameterLabel(type: vc.type, index: 1),
-                                 value: $vc.parameter1, type: vc.type, parm: 1)
+                                 value: $vc.parameter1, vc: vc, parm: 1)
                     parameterRow(label: parameterLabel(type: vc.type, index: 2),
-                                 value: $vc.parameter2, type: vc.type, parm: 2)
+                                 value: $vc.parameter2, vc: vc, parm: 2)
                     parameterRow(label: parameterLabel(type: vc.type, index: 3),
-                                 value: $vc.parameter3, type: vc.type, parm: 3)
+                                 value: $vc.parameter3, vc: vc, parm: 3)
                     parameterRow(label: parameterLabel(type: vc.type, index: 4),
-                                 value: $vc.parameter4, type: vc.type, parm: 4)
+                                 value: $vc.parameter4, vc: vc, parm: 4)
                 }
 
                 // Read-only, as on desktop (`ValueCurveDialog` shows Min
@@ -400,7 +400,7 @@ struct ValueCurveEditorSheet: View {
                 Section {
                     Toggle("Wrap", isOn: $vc.wrap).toggleStyle(.switch)
                     HStack {
-                        Text("Time Offset (ms)")
+                        Text("Time Offset (%)")
                         Spacer()
                         TextField("0", value: $vc.timeOffset, format: .number)
                             .multilineTextAlignment(.trailing)
@@ -548,96 +548,75 @@ struct ValueCurveEditorSheet: View {
         }
     }
 
-    /// Per-type parameter range via core. Returned as a tuple so the
+    /// The parameter's range via core. Returned as a tuple so the
     /// ViewBuilder'd parameterRow can consume it inline (a ViewBuilder
     /// body can't contain a void call, which is what the C pointer-out
     /// signature produces).
-    private func parameterRange(type: String, parm: Int32) -> (Double, Double) {
+    private func parameterRange(vc: EditableValueCurve, parm: Int32) -> (Double, Double) {
         var low: Double = 0
         var high: Double = 100
-        XLValueCurve.range(forParameter: parm, type: type, outLow: &low, outHigh: &high)
+        vc.core.range(forParameter: parm, outLow: &low, outHigh: &high)
         return (low, high)
     }
 
+    /// No row for a parameter the type doesn't use (`label` is nil).
     @ViewBuilder
-    private func parameterRow(label: String,
+    private func parameterRow(label: String?,
                                value: Binding<Double>,
-                               type: String,
+                               vc: EditableValueCurve,
                                parm: Int32) -> some View {
-        let (low, high) = parameterRange(type: type, parm: parm)
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(label)
-                    .font(.caption)
-                Spacer()
-                Text(String(format: "%.2f", value.wrappedValue))
-                    .monospacedDigit()
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            if high > low {
-                Slider(value: value, in: low...high)
-            } else {
-                // Type doesn't use this parm — render a disabled placeholder
-                // so the row height stays consistent.
-                Slider(value: .constant(0), in: 0...1).disabled(true)
+        if let label {
+            let (low, high) = parameterRange(vc: vc, parm: parm)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(label)
+                        .font(.caption)
+                    Spacer()
+                    Text(String(format: "%.2f", value.wrappedValue))
+                        .monospacedDigit()
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if high > low {
+                    Slider(value: value, in: low...high)
+                } else {
+                    Slider(value: .constant(0), in: 0...1).disabled(true)
+                }
             }
         }
     }
 
     // MARK: - Per-type hints
 
-    private func parameterLabel(type: String, index: Int) -> String {
-        // Labels mirror desktop's ValueCurveDialog where param semantics
-        // differ per type. For anything not special-cased we fall back to
-        // "P<n>" so the user still has a live value to manipulate.
-        switch (type, index) {
-        case ("Ramp", 1): return "Start value"
-        case ("Ramp", 2): return "End value"
-        case ("Ramp Up/Down", 1): return "Start value"
-        case ("Ramp Up/Down", 2): return "Mid value"
-        case ("Ramp Up/Down", 3): return "End value"
-        case ("Ramp Up/Down Hold", 1): return "Start value"
-        case ("Ramp Up/Down Hold", 2): return "Mid value"
-        case ("Ramp Up/Down Hold", 3): return "End value"
-        case ("Ramp Up/Down Hold", 4): return "Hold"
-        case ("Parabolic Up", 1), ("Parabolic Down", 1): return "Start value"
-        case ("Parabolic Up", 2), ("Parabolic Down", 2): return "End value"
-        case ("Parabolic Up", 3), ("Parabolic Down", 3): return "Shape"
-        case ("Logarithmic Up", 1), ("Logarithmic Down", 1): return "Start value"
-        case ("Logarithmic Up", 2), ("Logarithmic Down", 2): return "End value"
-        case ("Exponential Up", 1), ("Exponential Down", 1): return "Start value"
-        case ("Exponential Up", 2), ("Exponential Down", 2): return "End value"
-        case ("Sine", 1), ("Abs Sine", 1), ("Decaying Sine", 1): return "Centre"
-        case ("Sine", 2), ("Abs Sine", 2), ("Decaying Sine", 2): return "Amplitude"
-        case ("Sine", 3), ("Abs Sine", 3), ("Decaying Sine", 3): return "Frequency"
-        case ("Sine", 4), ("Abs Sine", 4), ("Decaying Sine", 4): return "Phase"
-        case ("Square", 1): return "Low"
-        case ("Square", 2): return "High"
-        case ("Square", 3): return "Frequency"
-        case ("Square", 4): return "Phase"
-        case ("Saw Tooth", 1): return "Start"
-        case ("Saw Tooth", 2): return "End"
-        case ("Saw Tooth", 3): return "Frequency"
-        case ("Music", 1), ("Inverted Music", 1): return "Low"
-        case ("Music", 2), ("Inverted Music", 2): return "High"
-        case ("Music", 3), ("Inverted Music", 3): return "Gain"
-        case ("Music Trigger Fade", 1): return "Start value"
-        case ("Music Trigger Fade", 2): return "Peak value"
-        case ("Music Trigger Fade", 3): return "Fade time"
-        case ("Timing Track Toggle", 1): return "Off value"
-        case ("Timing Track Toggle", 2): return "On value"
-        case ("Timing Track Fade Fixed", 1): return "Off value"
-        case ("Timing Track Fade Fixed", 2): return "On value"
-        case ("Timing Track Fade Fixed", 3): return "Fade time"
-        case ("Timing Track Fade Proportional", 1): return "Off value"
-        case ("Timing Track Fade Proportional", 2): return "On value"
-        case ("Random", 1): return "Min"
-        case ("Random", 2): return "Max"
-        case ("Random", 3): return "Points"
-        case ("Custom", 1): return "Cycles"
-        default: return "P\(index)"
+    /// The desktop's names for the parameters the type uses, in order
+    /// (`ValueCurveDialog::ValidateWindow`).
+    private func parameterLabels(type: String) -> [String] {
+        switch type {
+        case "Flat": return ["Level"]
+        case "Ramp": return ["Start level", "End level"]
+        case "Ramp Up/Down": return ["Start level", "Mid level", "End level"]
+        case "Ramp Up/Down Hold": return ["Start/end level", "Mid level", "Mid level time"]
+        case "Saw Tooth", "Square": return ["Start level", "End level", "Cycles"]
+        case "Sine", "Abs Sine", "Decaying Sine":
+            return ["Start", "Amplitude", "Cycles", "Vertical offset"]
+        case "Parabolic Up", "Parabolic Down":
+            return ["Slope", "Vertical offset", "Start level", "End level"]
+        case "Logarithmic Up", "Logarithmic Down", "Exponential Up", "Exponential Down":
+            return ["Rate", "Vertical offset", "Start level", "End level"]
+        case "Music", "Inverted Music": return ["Low", "High", "Gain"]
+        case "Music Trigger Fade": return ["Low", "High", "Trigger", "Fade"]
+        case "Timing Track Toggle": return ["Low", "High"]
+        case "Timing Track Fade Fixed": return ["Low", "High", "Frames"]
+        case "Timing Track Fade Proportional": return ["Low", "High", "Proportion"]
+        case "Random": return ["Minimum", "Maximum", "Points"]
+        case "Custom": return ["Cycles"]
+        default: return ["P1", "P2", "P3", "P4"]
         }
+    }
+
+    private func parameterLabel(type: String, index: Int) -> String? {
+        let labels = parameterLabels(type: type)
+        return index <= labels.count ? labels[index - 1] : nil
     }
 
     private func typeUsesTimingTrack(_ t: String) -> Bool {

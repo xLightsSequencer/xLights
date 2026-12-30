@@ -24,7 +24,7 @@ public:
     
     static ISPCComputeUtilities INSTANCE;
 private:
-    void blendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, int start, int end);
+    void blendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels, int start, int end);
     void ToChannelValues(PixelBufferClass *pixelBuffer, const std::vector<bool>& validLayers, int saveLayer, int start, int end);
 
     ISPCComputeUtilitiesData *data;

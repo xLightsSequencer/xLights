@@ -107,6 +107,32 @@ std::list<std::string> StateEffect::GetStates(Model* cls, std::string model) {
     return res;
 }
 
+std::vector<std::string> StateEffect::StateChoices(Model* cls, const std::string& definition) {
+    std::vector<std::string> res{ "<ALL>" };
+    for (const auto& it : GetStates(cls, definition)) {
+        res.push_back(it);
+    }
+    return res;
+}
+
+std::string StateEffect::NewEffectSettings() {
+    return "E_CHOICE_State_State=<ALL>";
+}
+
+std::string StateEffect::StateForDefinition(Model* cls, const std::string& definition, const std::string& state) {
+    if (state.empty()) {
+        return state;
+    }
+    // Render ignores the case of a state, and older sequences hold mixed case
+    const std::string wanted = Lower(state);
+    for (const auto& it : StateChoices(cls, definition)) {
+        if (Lower(it) == wanted) {
+            return it;
+        }
+    }
+    return "<ALL>";
+}
+
 void StateEffect::RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) {
     std::string timing = effect->GetSettings().Get("E_CHOICE_State_TimingTrack", "");
 
