@@ -12,8 +12,11 @@ The Script Runner Dialog allows the user to run [Lua](http://www.lua.org/manual/
 
 ##### Variables
   - "showfolder", string, Current Show Folder
-  - "userscripsfolder", string, Scripts Folder in Show Folder
-  - "systemscripsfolder", string, Scripts Folder in xLights Install Directory
+  - "userscriptsfolder", string, Scripts Folder in Show Folder
+  - "systemscriptsfolder", string, Scripts Folder in xLights Install Directory
+  - "userscripsfolder" and "systemscripsfolder", the old misspelled names of the two above
+
+Both folders end with a path separator. `require` looks for modules in the show folder's scripts first, then in the xLights ones.
 
 ##### Functions
 

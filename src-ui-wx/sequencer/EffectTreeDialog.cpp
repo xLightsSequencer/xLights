@@ -1391,7 +1391,7 @@ void EffectTreeDialog::LoadGifImage(wxString const& path)
 
         if (!gifImage->IsOk()) {
             gifImage = nullptr;
-            StaticBitmapGif->SetBitmap(*_blankGIFImage.get());
+            ShowPreviewBitmap(*_blankGIFImage);
         }
         else {
             frameCount = 0;
@@ -1402,6 +1402,18 @@ void EffectTreeDialog::LoadGifImage(wxString const& path)
     }
 }
 
+void EffectTreeDialog::ShowPreviewBitmap(const wxBitmap& bitmap)
+{
+    bool const resized = StaticBitmapGif->GetMinSize() != bitmap.GetSize();
+    StaticBitmapGif->SetBitmap(bitmap);
+    if (resized) {
+        // Set MinSize same as gif size AFTER or resize doesn't work on MSW
+        StaticBitmapGif->SetMinSize(bitmap.GetSize());
+        ScrolledWindow1->FitInside();
+        ScrolledWindow1->Layout();
+    }
+}
+
 void EffectTreeDialog::PlayGifImage()
 {
     if(gifImage) {
@@ -1409,10 +1421,7 @@ void EffectTreeDialog::PlayGifImage()
         const xlImage& xlFrame = gifImage->GetFrameForTime(frameCount * GIF_DELAY, true);
         xlImage scaled = xlFrame.Copy();
         scaled.Rescale(previewSize, previewSize);
-        StaticBitmapGif->SetBitmap(wxBitmap(xlImageToWxImage(scaled)));
-
-        // Set MinSize same as gif size AFTER or resize doesn't work on MSW
-        StaticBitmapGif->SetMinSize(wxSize(previewSize, previewSize));
+        ShowPreviewBitmap(wxBitmap(xlImageToWxImage(scaled)));
     }
 }
 
@@ -1446,7 +1455,7 @@ void EffectTreeDialog::StopGifImage()
     int previewSize = GetOptimalPreviewSize();
     _blankGIFImage = BlankPreview(previewSize);
 
-    StaticBitmapGif->SetBitmap(*_blankGIFImage.get());
+    ShowPreviewBitmap(*_blankGIFImage);
     TimerGif.Stop();
     gifImage = nullptr;
 }

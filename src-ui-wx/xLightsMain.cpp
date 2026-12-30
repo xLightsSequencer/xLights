@@ -5788,13 +5788,11 @@ void xLightsFrame::AddPreviewOption(LayoutGroup* grp)
         MenuView->Insert(3, ID_MENU_ITEM_PREVIEWS, _("Previews"), MenuItemPreviews, wxEmptyString);
         menu_created = true;
     }
-    if (LayoutGroups.size() > 1) {
-        wxMenuItem* first_item = MenuItemPreviews->GetMenuItems().GetFirst()->GetData();
-        if (first_item->GetId() != ID_MENU_ITEM_PREVIEWS_SHOW_ALL) {
-            wxMenuItem* menu_item = new wxMenuItem(MenuItemPreviews, ID_MENU_ITEM_PREVIEWS_SHOW_ALL, _("Show All"), wxEmptyString, wxITEM_CHECK);
-            MenuItemPreviews->Insert(0, menu_item);
-            Connect(ID_MENU_ITEM_PREVIEWS_SHOW_ALL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::ShowHideAllPreviewWindows, nullptr, this);
-        }
+    // Callers add grp to LayoutGroups after this, so count the previews in the menu.
+    if (MenuItemPreviews->GetMenuItemCount() == 1) {
+        wxMenuItem* menu_item = new wxMenuItem(MenuItemPreviews, ID_MENU_ITEM_PREVIEWS_SHOW_ALL, _("Show All"), wxEmptyString, wxITEM_CHECK);
+        MenuItemPreviews->Insert(0, menu_item);
+        Connect(ID_MENU_ITEM_PREVIEWS_SHOW_ALL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::ShowHideAllPreviewWindows, nullptr, this);
     }
     grp->AddToPreviewMenu(MenuItemPreviews);
     Connect(grp->GetMenuId(), wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::ShowHidePreviewWindow, nullptr, this);
@@ -5805,10 +5803,16 @@ void xLightsFrame::AddPreviewOption(LayoutGroup* grp)
 
 void xLightsFrame::RemovePreviewOption(LayoutGroup* grp)
 {
+    if (MenuItemPreviews == nullptr) return;
+
     Disconnect(grp->GetMenuId(), wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::ShowHidePreviewWindow, nullptr, this);
     grp->RemoveFromPreviewMenu(MenuItemPreviews);
-    if (LayoutGroups.size() == 1) {
+    wxMenuItem* show_all = MenuItemPreviews->FindItem(ID_MENU_ITEM_PREVIEWS_SHOW_ALL);
+    if (show_all != nullptr && MenuItemPreviews->GetMenuItemCount() == 2) {
         Disconnect(ID_MENU_ITEM_PREVIEWS_SHOW_ALL, wxEVT_COMMAND_MENU_SELECTED, (wxObjectEventFunction)&xLightsFrame::ShowHideAllPreviewWindows, nullptr, this);
+        MenuItemPreviews->Destroy(show_all);
+    }
+    if (MenuItemPreviews->GetMenuItemCount() == 0) {
         MenuView->Delete(ID_MENU_ITEM_PREVIEWS);
         MenuItemPreviews = nullptr;
         MenuView->Delete(MenuItemPreviewSeparator);

@@ -1176,8 +1176,9 @@ in a session limited to some rows)
     types and the attributes every type has. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
     model with the editor's defaults, start channel 1 and no controller; without a name it gets a
-    unique one. renameModel {from, to} renames a model or group and updates every reference: group
-    members (including Model/Submodel), model sets, chained start channels, and the sequence row, which
+    unique one, and without a layoutGroup it is in the Default preview.
+    renameModel {from, to} renames a model or group and updates every reference: group members
+    (including Model/Submodel), model sets, chained start channels, and the sequence row, which
     keeps its effects. deleteModels {names, deleteEffects} deletes models and groups and takes them out
     of groups and model sets; when the open sequence has effects on their rows it is refused (409,
     listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
@@ -1224,7 +1225,7 @@ in a session limited to some rows)
     Eyes-Open2, Eyes-Open3, Eyes-Closed2 and Eyes-Closed3. colors {part: "#RRGGBB"} turns customColors
     on. Matrix images are keyed Mouth-<phoneme>-EyesOpen / Mouth-<phoneme>-EyesClosed; programs on this
     computer may name any file, callers on other computers only files in the show or media folders
-    (403). imagePlacement is "Centered" (default), "Scaled", "Scale Keep Aspect Ratio" or "Scale Keep
+    (403). imagePlacement is "Centered", "Scaled" (default), "Scale Keep Aspect Ratio" or "Scale Keep
     Aspect Ratio Crop". extra keeps other stored attributes as getFaces reports them.
     getStates {model} lists [{name, type, customColors, states:[{index, name, nodes, color}], extra}].
     setState {model, name, type, customColors, states, extra} creates or replaces a state for the State
