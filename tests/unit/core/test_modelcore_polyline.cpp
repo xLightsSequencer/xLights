@@ -141,6 +141,12 @@ TEST_CASE("Poly line setting one segment size stops spreading the lights evenly"
     CHECK(p->GetSegmentsSizes() == std::vector<int>{ 8, 5 });
     CHECK(p->GetNodeCount() == 13);
 
+    // 0 leaves a gap in the line
+    p->SetSegmentSize(0, 0);
+    p->Reinitialize();
+    CHECK(p->GetSegmentsSizes() == std::vector<int>{ 0, 5 });
+    CHECK(p->GetNodeCount() == 5);
+
     // a segment that does not exist changes nothing
     ShowFixture g;
     auto* q = g.Add(kL + " NodesPerString=\"10\"");

@@ -39,6 +39,7 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <spdlog/fmt/fmt.h>
 #include <regex>
 #include <sstream>
@@ -9208,9 +9209,14 @@ void LayoutPanel::SetSelectedSegmentSize()
     wxTextEntryDialog dlg(this, "Enter New Segment Size:");
     OptimiseDialogPosition(&dlg);
     if (dlg.ShowModal() != wxID_OK) return;
-    const long size = std::strtol(dlg.GetValue().ToStdString().c_str(), nullptr, 10);
-    if (size < 1 || size > 100000) {
-        DisplayError("The segment size must be a number from 1 to 100000.", this);
+    long size = -1;
+    if (!dlg.GetValue().Trim().Trim(false).ToLong(&size) || size < 0 || size > 100000) {
+        DisplayError("The segment size must be a number from 0 to 100000.", this);
+        return;
+    }
+    const auto sizes = pmd->GetSegmentsSizes();
+    if (size == 0 && std::accumulate(sizes.begin(), sizes.end(), 0) == sizes[seg]) {
+        DisplayError("At least one segment must have lights.", this);
         return;
     }
     CreateUndoPoint("SingleModel", pmd->name, std::to_string(seg + 0x800));
