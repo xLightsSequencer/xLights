@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2026.25  December ??, 2026
+    -bug (ryanbuzzanca)          A new effect added with a key binding, Find Command, the effect wheel or the Touch Bar
+                                 keeps the colours ticked in the Colors panel (#7855)
     -bug (philogical)            Blur 2, and other even Blur values on narrow buffers, no longer
                                  shifts the image right and up, so those render differently (#7446)
 
@@ -18,10 +20,36 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  pictures render scaled
     -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
                                  always move. It is now only enabled for the Old Render Method, which uses it
+    -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
+                                 their start channel, over the next model
+    -bug (ryanbuzzanca)          WebP pictures of image models, custom model backgrounds, image and terrain objects and DMX
+                                 images and gobos were not shown
+    -bug (ryanbuzzanca)          iPad - Pictures: half-transparent parts of WebP pictures were too dark, so those render
+                                 differently
+    -bug (ryanbuzzanca)          iPad - Half-transparent parts of a preview background image were too dark, also in an
+                                 exported house preview video
+    -bug (ryanbuzzanca)          Liquid effect: Warm Up Time ran for a hundredth of the time shown. It is now set in hundredths of a
+                                 second, as its description says. Existing effects render as before and show the time they run for
+    -change (ryanbuzzanca)       iPad - Liquid effect: Warm Up Time is shown in hundredths of a second instead of seconds
+    -bug (ryanbuzzanca)          VU Meter effect: the value curve of Horizontal Offset did nothing for the types
+                                 Level Shape and Spectrogram Circle Line
+    -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model could be chosen
+    -bug (ryanbuzzanca)          Duplicate effect added by automation without a Layer stayed dark although the panel showed
+                                 Layer 1; it now copies Layer 1
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the sliders of level settings ran far past their limits, so any drag
+                                 jumped to the lowest or highest value
+    -bug (ryanbuzzanca)          iPad - Value curve editor: parameters have the desktop's names and only those the type uses are
+                                 shown; Time Offset is a percentage, not milliseconds
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the start and end level of Parabolic, Logarithmic and Exponential curves
+                                 did nothing
+    -bug (ryanbuzzanca)          iPad - Value curve editor: another type kept the numbers of the old one, such as Slope 266 of 100.
+                                 It now starts with the desktop's values
     -bug (ryanbuzzanca)          iPad - Value curve editor: the small picture of the curve did not change with its type and
                                  sliders until the editor was opened again
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
+    -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
+                                 tall on the layout. Such a model now renders differently (#7797)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough
@@ -241,6 +269,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a failed upload to it as complete
     -bug (dkulp)                 macOS and Linux: xLights could close when a controller dropped its connection during an upload
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -bug (ryanbuzzanca)          The API Port setting no longer changes by itself when the port can't be opened
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
     -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows
@@ -361,6 +390,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
                                  scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
     -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
+    -bug (ryanbuzzanca)          Sequencer: a pasted Piano or Guitar effect lost its timing track and a pasted Warp its
+                                 treatment, also when added with a key
     -bug (dkulp)                 Sequencer: in AC mode Fill and Cascade reach the selected rows that are scrolled out of
                                  view, and Fill no longer adds effects to timing tracks in the selection
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
@@ -374,6 +405,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  the next row change
     -bug (dkulp)                 Sequencer: expanding a group could crash when a timing track had the name of a model in it
     -bug (dkulp)                 Sequencer: rows of named nodes no longer show the number of layers of their strand
+    -bug (ryanbuzzanca)          Linux: after a render or a save, shortcuts such as Ctrl+S and Ctrl+Z could do nothing until
+                                 the grid was clicked, so later changes were not saved
+    -bug (ryanbuzzanca)          Linux: typing in a box of the Moving Head effect stopped after the first digit, and after
+                                 a click on a Moving Head effect keys such as Delete and Ctrl+Z could do nothing
     -bug (dkulp)                 Display Elements: another person's changes to the selected view are no longer undone when
                                  they are merged into your show
     -bug (dkulp)                 Display Elements: a cloned view gets the timing tracks of the view it was cloned from
@@ -514,6 +549,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  were missing, and their shortcuts did nothing
     -bug (dkulp)                 Windows: colours were slightly off in small ProRes videos (576 pixels high or less) that give
                                  their colour space only for the whole file
+    -bug (ryanbuzzanca)          Layout: a curved Poly Line segment could not be selected by clicking on it unless it was
+                                 drawn very large
+    -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions instead of the states, so the
+                                 chosen one lit nothing
 
 2026.24  December 24, 2026
 

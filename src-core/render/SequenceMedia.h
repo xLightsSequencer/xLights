@@ -200,9 +200,6 @@ struct ScaledImageCacheKey {
     }
 };
 
-// Callback type for loading animated images (GIF, WebP). Registered by UI layer.
-using AnimationLoaderFunc = std::function<AnimatedImageData(const uint8_t* data, size_t len, const std::string& filename)>;
-
 /**
  * ImageCacheEntry - Represents a cached image with its metadata
  */
@@ -259,8 +256,12 @@ public:
     // The frames an embedded frame series saves as <Frame> nodes: {ms, base64 PNG}.
     std::vector<std::pair<int, std::string>> GetFrameSeries() const;
 
-    // Set animation loaders (called once during app init)
-    static void SetWebPLoader(AnimationLoaderFunc loader) { _webpLoader = std::move(loader); }
+    // Set animation loaders (called once during app init). xlImage gets the WebP one too,
+    // for the pictures of models and view objects.
+    static void SetWebPLoader(AnimationLoaderFunc loader) {
+        SetWebPImageLoader(loader);
+        _webpLoader = std::move(loader);
+    }
 
 private:
     void LoadFromFile(const std::string& filepath);

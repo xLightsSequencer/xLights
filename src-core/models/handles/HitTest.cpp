@@ -92,12 +92,18 @@ std::optional<Hit> HitTest(
             // (otherwise the segment line "wraps around" the vertex
             // and steals hits from the Vertex descriptor whenever
             // the click is slightly off the vertex along the
-            // segment direction).
+            // segment direction). A piece of a curve is measured from
+            // the ends of the whole curve: the pieces are too short
+            // to have a deadzone of their own.
             const float endTolSq = opts.handleTolerance * opts.handleTolerance;
-            const glm::vec2 da = closest - a;
-            if (da.x * da.x + da.y * da.y < endTolSq) continue;
-            const glm::vec2 db = closest - b;
-            if (db.x * db.x + db.y * db.y < endTolSq) continue;
+            auto nearEnd = [&](const std::optional<glm::vec2>& e) {
+                if (!e) return false;
+                const glm::vec2 de = closest - *e;
+                return de.x * de.x + de.y * de.y < endTolSq;
+            };
+            const auto endA = d.segmentEnds ? WorldToScreen(d.segmentEnds->first, projection) : projected;
+            const auto endB = d.segmentEnds ? WorldToScreen(d.segmentEnds->second, projection) : end;
+            if (nearEnd(endA) || nearEnd(endB)) continue;
             const glm::vec2 dvec = closest - screenPoint;
             distSq = dvec.x * dvec.x + dvec.y * dvec.y;
         } else {
