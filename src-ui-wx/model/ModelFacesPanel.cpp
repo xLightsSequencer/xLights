@@ -735,7 +735,7 @@ void ModelFacesPanel::SelectFaceModel(const std::string& name)
             }
         }
 
-        std::string w = "Centered";
+        std::string w = "Scaled";
         if (faceData[name].find("ImagePlacement") != faceData[name].end())
         {
             w = faceData[name]["ImagePlacement"];
@@ -1396,6 +1396,8 @@ void ModelFacesPanel::OnSingleNodeGridCellLeftDClick(wxGridEvent& event)
             SingleNodeGrid->Refresh();
             GetValue(SingleNodeGrid, event.GetRow(), event.GetCol(), faceData[name]);
         }
+    } else {
+        event.Skip(); // the grid opens the cell's editor
     }
     UpdatePreview(SingleNodeGrid->GetCellValue(event.GetRow(), CHANNEL_COL).ToStdString(), SingleNodeGrid->GetCellBackgroundColour(event.GetRow(), COLOR_COL));
 }

@@ -3555,6 +3555,8 @@ std::string PixelTestDialog::SerialiseSettings()
 
 void PixelTestDialog::DeserialiseSettings(const std::string& settings)
 {
+    TestButtonsOff();
+
     if (settings == "") {
         // set defaults for fresh install
         Notebook2->SetSelection(2); // 2 - RGB Cycle
@@ -3563,11 +3565,6 @@ void PixelTestDialog::DeserialiseSettings(const std::string& settings)
     }
 
     wxArrayString values = wxSplit(settings, '|');
-
-    TestButtonsOff();
-    RadioButton_Standard_Off->SetValue(false);
-    RadioButton_RGB_Off->SetValue(false);
-    RadioButton_RGBCycle_Off->SetValue(false);
 
     if (values.size() >= 12) {
         Slider_Speed->SetValue(wxAtoi(values[0]));
