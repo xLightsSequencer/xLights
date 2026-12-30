@@ -2305,8 +2305,6 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
     wxSize initial = FromDIP(wxSize(1200, 800));
     initial.DecTo(screen);
     SetSize(initial);
-    int const defaultSash = GetClientSize().GetWidth() - std::max(panel4Size.GetWidth(), FromDIP(200));
-    SplitterWindow1->SetSashPosition(defaultSash);
 
     if (_cud == nullptr) {
         spdlog::critical("ControllerModelDialog created with no ControllerUploadData ... this is not going to end well.");
@@ -2319,18 +2317,23 @@ ControllerModelDialog::ControllerModelDialog(wxWindow* parent, UDController* cud
         Slider_Font_Scale->SetValue(config->ReadLong("ControllerModelFontScale", 15));
         _scale = Slider_Box_Scale->GetValue() / 10.0;
 
-        SplitterWindow1->SetSashPosition(config->ReadLong("ControllerModelSashPosition", defaultSash));
-
         wxPoint loc(-1, -1);
         wxSize sz;
         LoadWindowPosition("ControllerModelDialogPosition", sz, loc);
         if (loc.x != -1) {
             SetPosition(loc);
             SetSize(sz);
-            Layout();
         }
         EnsureWindowIsOnScreen(this);
     }
+
+    // The sash moves with the width of the window, so it is set after the last resize.
+    Layout();
+    int sash = GetClientSize().GetWidth() - std::max(panel4Size.GetWidth(), FromDIP(200));
+    if (config != nullptr) {
+        sash = config->ReadLong("ControllerModelSashPosition", sash);
+    }
+    SplitterWindow1->SetSashPosition(sash);
 
     _autoLayout = _controller->IsAutoLayout();
 
