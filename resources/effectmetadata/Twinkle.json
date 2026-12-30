@@ -51,11 +51,22 @@
         {
             "id": "Twinkle_ReRandom",
             "label": "Re-Randomize after twinkle",
-            "description": "When enabled, each pixel is assigned a new random position after its twinkle cycle completes. When disabled, pixels twinkle in the same locations repeatedly.",
+            "description": "Old Render Method only: when enabled, each light gets a new random timing and color after its twinkle. The New Render Method always moves the lights to new places.",
             "type": "bool",
             "controlType": "checkbox",
             "default": false,
             "lockable": true
+        }
+    ],
+    "visibilityRules": [
+        {
+            "when": {
+                "property": "Twinkle_Style",
+                "equals": "Old Render Method"
+            },
+            "enable": [
+                "Twinkle_ReRandom"
+            ]
         }
     ]
 }
