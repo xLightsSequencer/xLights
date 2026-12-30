@@ -650,7 +650,87 @@ std::string WriteBars(TempDir& dir, const std::string& codec, VideoWriterParams:
     return file;
 }
 
+// On a Mac, writes and reads with FFmpeg instead of AVFoundation.
+struct UseFFmpeg {
+#ifdef __APPLE__
+    const bool was = VideoReader::IsHardwareAcceleratedVideo();
+    UseFFmpeg() { VideoReader::SetHardwareAcceleratedVideo(false); }
+    ~UseFFmpeg() { VideoReader::SetHardwareAcceleratedVideo(was); }
+#endif
+};
+
+// Where the primaries, transfer and matrix bytes are in each ProRes frame header.
+std::vector<size_t> ProResColourTags(const std::vector<uint8_t>& b) {
+    const std::string id = "icpf";
+    std::vector<size_t> out;
+    for (auto it = std::search(b.begin(), b.end(), id.begin(), id.end()); it != b.end(); it = std::search(it + 4, b.end(), id.begin(), id.end())) {
+        const size_t at = (size_t)(it - b.begin()) + 4 + 14;
+        if (at + 3 <= b.size()) {
+            out.push_back(at);
+        }
+    }
+    return out;
+}
+
+std::vector<uint8_t> ReadBytes(const std::string& file) {
+    std::ifstream in(file, std::ios::binary);
+    return { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+}
+
 } // namespace
+
+TEST_CASE("Video writer: every ProRes frame is tagged like its file", "[media][video]") {
+    // A ProRes decoder believes the frame header over the container.
+    using Range = VideoWriterParams::ColorRange;
+    const UseFFmpeg ffmpeg;
+    const Range range = GENERATE(Range::Default, Range::Limited, Range::Full);
+    const bool cpuFrames = GENERATE(false, true);
+    CAPTURE((int)range, cpuFrames);
+    TempDir dir;
+    const std::string file = WriteBars(dir, "ProRes", range, cpuFrames, { { 255, 0, 0 }, { 0, 255, 0 } });
+    REQUIRE(!file.empty());
+    const std::vector<uint8_t> b = ReadBytes(file);
+    const std::vector<size_t> tags = ProResColourTags(b);
+    REQUIRE(tags.size() == 5);
+    const int expected = range == Range::Default ? AVCOL_SPC_UNSPECIFIED : AVCOL_SPC_BT709;
+    for (size_t at : tags) {
+        CHECK((int)b[at] == expected);
+        CHECK((int)b[at + 1] == expected);
+        CHECK((int)b[at + 2] == expected);
+    }
+}
+
+TEST_CASE("Video reader: ProRes frames without colour tags use those of the file", "[media][video]") {
+    const UseFFmpeg ffmpeg;
+    const bool frameTags = GENERATE(true, false);
+    CAPTURE(frameTags);
+    const std::vector<std::array<uint8_t, 3>> bars = { { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 }, { 255, 255, 0 } };
+    TempDir dir;
+    const std::string file = WriteBars(dir, "ProRes", VideoWriterParams::ColorRange::Limited, true, bars);
+    REQUIRE(!file.empty());
+    std::vector<uint8_t> b = ReadBytes(file);
+    const std::vector<size_t> tags = ProResColourTags(b);
+    REQUIRE(tags.size() == 5);
+    for (size_t at : tags) {
+        std::fill_n(b.begin() + at, 3, (uint8_t)(frameTags ? AVCOL_SPC_BT709 : AVCOL_SPC_UNSPECIFIED));
+    }
+    std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), (std::streamsize)b.size());
+
+    VideoReader reader(file, 320, 64, false, true);
+    REQUIRE(reader.IsValid());
+    VideoFrame* frame = reader.GetNextFrame(0);
+    REQUIRE(frame != nullptr);
+    REQUIRE(frame->data != nullptr);
+    REQUIRE(frame->format == VideoPixelFormat::RGB24);
+    for (size_t i = 0; i < bars.size(); ++i) {
+        const int x = (int)((2 * i + 1) * frame->width / (2 * bars.size()));
+        const uint8_t* px = frame->data + (frame->height / 2) * frame->linesize + x * 3;
+        for (int ch = 0; ch < 3; ++ch) {
+            CAPTURE(i, ch, (int)bars[i][ch], (int)px[ch]);
+            CHECK(std::abs((int)px[ch] - (int)bars[i][ch]) <= 12);
+        }
+    }
+}
 
 TEST_CASE("Video writer: MPEG-4 is written and tagged in the range asked for", "[media][video]") {
     // FFmpeg writes MPEG-4 on every platform.
