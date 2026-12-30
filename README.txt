@@ -15,6 +15,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
+    -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
                                  tall on the layout. Such a model now renders differently (#7797)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,

@@ -24,6 +24,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
@@ -34,6 +35,9 @@
 
 #ifdef __WXMSW__
 #include <wx/msw/wrapwin.h>
+#endif
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
 #endif
 
 namespace
@@ -100,6 +104,31 @@ void SplashDisplayNow(wxWindow* window);
 //(*IdInit(SplashDialog)
 //*)
 
+#ifdef __WXGTK__
+// GTK won't paint a new window until it has handled the window manager's configure
+// event, and startup never reaches the event loop, so the splash stayed invisible.
+// This handles only the splash's own events: nothing else queued runs mid-construction.
+static void ProcessSplashEvents(GtkWidget* splash)
+{
+    GdkDisplay* display = gtk_widget_get_display(splash);
+    gdk_display_sync(display);
+    std::vector<GdkEvent*> others;
+    while (GdkEvent* event = gdk_display_get_event(display)) {
+        GtkWidget* target = gtk_get_event_widget(event);
+        if (target && gtk_widget_get_toplevel(target) == splash) {
+            gtk_main_do_event(event);
+            gdk_event_free(event);
+        } else {
+            others.push_back(event);
+        }
+    }
+    for (GdkEvent* event : others) {
+        gdk_display_put_event(display, event);
+        gdk_event_free(event);
+    }
+}
+#endif
+
 BEGIN_EVENT_TABLE(SplashDialog,wxDialog)
 	//(*EventTable(SplashDialog)
 	//*)
@@ -152,6 +181,9 @@ void SplashDialog::SetStatus(const wxString& status, int percent)
     // a phase that goes longer than that without a status call can still freeze it.
     MSG msg;
     ::PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE);
+#endif
+#ifdef __WXGTK__
+    ProcessSplashEvents(GetHandle());
 #endif
     Refresh();
     Update();
