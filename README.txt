@@ -33,6 +33,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -change (ryanbuzzanca)       iPad - Liquid effect: Warm Up Time is shown in hundredths of a second instead of seconds
     -bug (ryanbuzzanca)          VU Meter effect: the value curve of Horizontal Offset did nothing for the types
                                  Level Shape and Spectrogram Circle Line
+    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which they cannot use, so the effect
+                                 did not react. An effect that already has one keeps it until you choose another track
     -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model could be chosen
     -bug (ryanbuzzanca)          Duplicate effect added by automation without a Layer stayed dark although the panel showed
                                  Layer 1; it now copies Layer 1

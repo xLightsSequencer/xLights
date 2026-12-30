@@ -267,7 +267,7 @@ wxString EffectsPanel::GetRandomEffectStringFromWindow(wxWindow *w, const wxStri
             if (ctrl->GetCount() <= 0 || (onlyRandom && !isRandom(ctrl))) {
                 continue;
             }
-            s += AttrName + ctrl->GetString(isRandom(ctrl)? rand()%ctrl->GetCount(): ctrl->GetSelection()); //-DJ
+            s += AttrName + (isRandom(ctrl) ? ctrl->GetString(rand() % ctrl->GetCount()) : ctrl->GetStringSelection()); //-DJ
         } else if (ChildName.StartsWith("ID_CHECKBOX")) {
             if(ChildName.Contains("Spirograph_Animate")) {
                 // always animate spirograph
