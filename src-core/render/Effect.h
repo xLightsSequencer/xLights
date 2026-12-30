@@ -238,4 +238,11 @@ public:
     bool IsBackgroundDisplayListEnabled() const { return backgroundDisplayListsEnabled && !mNoBackgroundDisplayList; }
 };
 
+// A just-added effect with no palette (a key binding, Find Command, the effect wheel or
+// the Touch Bar makes one) takes the colours ticked in the Colors panel. A pasted effect
+// or one dropped from the toolbar arrives with its palette and keeps it.
+[[nodiscard]] inline bool NewEffectNeedsPanelPalette(bool isNew, const Effect& effect) {
+    return isNew && effect.GetPaletteMap().empty();
+}
+
 bool operator<(const Effect &e1, const Effect &e2);

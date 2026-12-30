@@ -1768,6 +1768,15 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     }, false);
                     resetStrings = true;
                 }
+                // A new effect without a palette takes the colours of the Colors panel. The reset
+                // below unticks them, so hand them to the effect first and they are loaded back.
+                const bool needsPalette = effect->GetPaletteMap().empty();
+                if (NewEffectNeedsPanelPalette(event.isNew, *effect)) {
+                    const std::string panelPalette = ToStdString(colorPanel->GetColorString());
+                    _sequenceElements.GetCommandExecutor().EditEffect(effect, [&](Effect& e) {
+                        e.SetPalette(panelPalette);
+                    }, false);
+                }
                 // Always reset first: settings at their default aren't stored, so without it the
                 // panels keep the last effect's values and they get written into this one.
                 SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
@@ -1778,7 +1787,6 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                 NoteTextOfSettledPanels(effect);
 
                 const bool panelsEnabled = AreEffectPanelsEnabled();
-                const bool needsPalette = effect->GetPaletteMap().empty();
                 if (needsPalette || resetStrings || (panelsEnabled && effect->SettingsChanged(selectedEffectString))) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
                     // Disabled panels give only part of the settings, and a linked
                     // effect passes the change on: those are real changes.
