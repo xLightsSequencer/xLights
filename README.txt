@@ -498,6 +498,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Custom Model: Copy Layer Backward did nothing
     -bug (ryanbuzzanca)          Faces, States and Generate Lyrics: double-clicking a cell in a node list did not open it for
                                  editing
+    -bug (ryanbuzzanca)          View menu, Previews: Show All was missing with exactly two extra previews, and stayed behind
+                                 when only one was left
 
 2026.24  December 24, 2026
 
