@@ -1299,11 +1299,6 @@ void MainSequencer::TouchPlayControl(const std::string &evt) {
 void MainSequencer::TouchButtonEvent(wxCommandEvent &event) {
     if (mSequenceElements != nullptr) {
         wxString effect = ((wxWindow*)event.GetEventObject())->GetName();
-        // Only with no effect selected: the settings timer saves the panels into a selected one.
-        if (PanelEffectGrid->GetSelectedEffect() == nullptr &&
-            effect != xLightsApp::GetFrame()->GetEffectsPanel()->EffectChoicebook->GetChoiceCtrl()->GetStringSelection()) {
-            xLightsApp::GetFrame()->ResetPanelDefaultSettings(effect.ToStdString(), nullptr, true);
-        }
         std::string panelPalette;
         xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
         Effect* ef = PanelEffectGrid->Paste(effect + "\t\t" + panelPalette + "\n", xlights_version_string);

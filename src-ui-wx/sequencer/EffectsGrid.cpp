@@ -6187,6 +6187,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                             mSequenceElements->get_undo_mgr().CreateUndoStep();
                             for (int row4 = row1; row4 <= row2; row4++) {
                                 EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(row4);
+                                // One render for the row, not one for each cell.
+                                int renderStartMS = -1;
+                                int renderEndMS = -1;
                                 for (int i = timingIndex1; i <= timingIndex2; i++) {
                                     Effect* eff = tel1->GetEffect(i);
                                     if (effectLayer != nullptr && effectLayer->GetRangeIsClearMS(eff->GetStartTimeMS(), eff->GetEndTimeMS())) {
@@ -6210,14 +6213,16 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 PrepareEffectFiles(&e);
                                             });
                                             if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
-                                                sendRenderEvent(effectLayer->GetParentElement()->GetModelName(),
-                                                                eff->GetStartTimeMS(),
-                                                                eff->GetEndTimeMS(), true);
+                                                renderStartMS = renderStartMS < 0 ? eff->GetStartTimeMS() : std::min(renderStartMS, eff->GetStartTimeMS());
+                                                renderEndMS = std::max(renderEndMS, eff->GetEndTimeMS());
                                             }
                                             RaiseSelectedEffectChanged(ef, true);
                                             mSelectedEffect = ef;
                                         }
                                     }
+                                }
+                                if (renderStartMS >= 0) {
+                                    sendRenderEvent(effectLayer->GetParentElement()->GetModelName(), renderStartMS, renderEndMS, true);
                                 }
                             }
                         }

@@ -16,7 +16,9 @@
 // A new effect made by a key binding, Find Command, the effect wheel or the
 // Touch Bar takes the colours ticked in the Colors panel. The desktop resets
 // the panels when it selects an effect and loads the effect's own values back,
-// so the callers add the effect with the panel's palette (PaletteForNewEffect).
+// so those callers add the effect with the palette PaletteForNewEffect gives.
+// The callers are wx code: these tests cover that palette rule and what a
+// reset-and-load then leaves ticked, against a stand-in for the Colors panel.
 
 namespace {
 
@@ -117,7 +119,7 @@ TEST_CASE("A new effect from a key binding keeps the colour ticked in the Colors
 TEST_CASE("A new effect with nothing but its name keeps the colours ticked in the Colors panel", "[sequencer][effect][panels]") {
     NewEffectFixture f;
     f.panel.ticked = { WHITE, GREEN };
-    // The Touch Bar, and a binding with no settings of its own ("f" for Fire).
+    // The Touch Bar: nothing but the effect's name.
     Effect* fire = f.AddFromBinding("Fire", "");
     REQUIRE(fire != nullptr);
 
