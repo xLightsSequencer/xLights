@@ -44,6 +44,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  did nothing
     -bug (ryanbuzzanca)          iPad - Value curve editor: another type kept the numbers of the old one, such as Slope 266 of 100.
                                  It now starts with the desktop's values
+    -bug (ryanbuzzanca)          iPad - Value curve editor: the small picture of the curve did not change with its type and
+                                 sliders until the editor was opened again
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
