@@ -363,14 +363,20 @@ static int VideoScaleAlgorithmToSWS(VideoScaleAlgorithm alg) {
 // the stream's real values on a software-decoded frame and "unspecified" on a
 // hardware-decoded one, and a reader can switch between the two at runtime when
 // a failed transfer sets _abandonHardwareDecode. The codec context has the
-// stream's values either way.
-static void ApplySwsColorspace(SwsContext* ctx, const AVCodecContext* cc, int height)
+// stream's values either way, except that the ProRes decoder of FFmpeg 8.1
+// replaces the matrix with the one in the frame header. Many files leave that
+// unspecified and only tag the container, so then use the container's.
+static void ApplySwsColorspace(SwsContext* ctx, const AVCodecContext* cc, const AVStream* stream, int height)
 {
     if (ctx == nullptr || cc == nullptr) {
         return;
     }
+    AVColorSpace matrix = cc->colorspace;
+    if (matrix == AVCOL_SPC_UNSPECIFIED && stream != nullptr) {
+        matrix = stream->codecpar->color_space;
+    }
     int coefId;
-    switch (cc->colorspace) {
+    switch (matrix) {
     case AVCOL_SPC_BT709:
         coefId = SWS_CS_ITU709;
         break;
@@ -1691,7 +1697,7 @@ bool FFmpegVideoReader::readFrame(int timestampMS, int* result) {
                             spdlog::error("VideoReader: Error creating SWSContext");
                         } else {
                             NoteSwsContextGeometry(f);
-                            ApplySwsColorspace(_swsCtx, _codecContext, f->height);
+                            ApplySwsColorspace(_swsCtx, _codecContext, _videoStream, f->height);
                             spdlog::debug("Hardware Decoding Pixel format conversion {} -> {}.", av_get_pix_fmt_name((AVPixelFormat)_srcFrame2->format), av_get_pix_fmt_name(_pixelFmt));
                             spdlog::debug("Size conversion {},{} -> {},{}.", f->width, f->height, _width, _height);
                         }
@@ -1705,7 +1711,7 @@ bool FFmpegVideoReader::readFrame(int timestampMS, int* result) {
                             spdlog::error("VideoReader: Error creating SWSContext");
                         } else {
                             NoteSwsContextGeometry(f);
-                            ApplySwsColorspace(_swsCtx, _codecContext, f->height);
+                            ApplySwsColorspace(_swsCtx, _codecContext, _videoStream, f->height);
                             spdlog::debug("Software Decoding Pixel format conversion {} -> {}.", av_get_pix_fmt_name(_codecContext->pix_fmt), av_get_pix_fmt_name(_pixelFmt));
                             spdlog::debug("Size conversion {},{} -> {},{}.", f->width, f->height, _width, _height);
                         }
