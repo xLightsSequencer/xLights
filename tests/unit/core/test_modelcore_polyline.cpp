@@ -549,7 +549,7 @@ TEST_CASE("Poly line from issue 7797 is not drawn flat", "[modelcore][polyline]"
     // segment 2 runs from the top of the model (y 0.027479) down to the eave (y -0.016501)
     CHECK(hi - lo > 0.4f);
     // its first light is half a gap below the top point
-    const float top = (0.027479f + 0.063707f) / (0.027479f + 0.063707f);
+    const float top = 1.0f; // the second point is the highest of the model
     const float eave = (-0.016501f + 0.063707f) / (0.027479f + 0.063707f);
     CHECK(coords[0].screenY == Approx(top + (eave - top) / 24.0f).margin(1e-3));
 }
@@ -576,7 +576,7 @@ TEST_CASE("Poly line with a small wobble is drawn level", "[modelcore][polyline]
             CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
         }
     }
-    for (const char* scale : { "3", "30" }) {
+    for (const char* scale : { "30", "300" }) {
         // and with drops, where the model is drawn as tall as a drop whatever the
         // scale: the top light of every drop stays on one line
         INFO(scale);

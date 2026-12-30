@@ -16,7 +16,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Poly Line: a model saved as small point values with a large scale drew all its lights
-                                 on one level line (#7797)
+                                 on one level line, so such a model now renders differently (#7797)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough

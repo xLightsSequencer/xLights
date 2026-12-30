@@ -1646,6 +1646,10 @@ float ReadAlignReference(Model* model, const std::string& edge) {
         if (wantD && std::fabs(loc.GetMDepth() - td)  > 1e-4f) { loc.SetMDepth(td);  changed = true; }
         if (changed) {
             rctx->MarkLayoutModelDirty(nm);
+            // A Poly Line places its lights from its height on the layout.
+            if (dynamic_cast<PolyPointScreenLocation*>(&loc)) {
+                m->Reinitialize();
+            }
             anyResized = YES;
         }
     }
@@ -1816,6 +1820,10 @@ float ReadAlignReference(Model* model, const std::string& edge) {
             // so a locked clone still copies, sizes before centring, and copies
             // scale rather than M-dimensions - the clone has no render size yet.
             clone->CopyGeometryFrom(*target);
+            // A Poly Line places its lights from its height on the layout.
+            if (dynamic_cast<PolyPointScreenLocation*>(&clone->GetModelScreenLocation())) {
+                clone->Reinitialize();
+            }
         }
 
         // Atomic name swap: park the old target under a trash name,
@@ -3545,6 +3553,12 @@ public:
         rctx->MarkLayoutViewObjectDirty(_pinchScaleModelName);
     } else {
         rctx->MarkLayoutModelDirty(_pinchScaleModelName);
+        // A Poly Line places its lights from its height on the layout, which
+        // the scale changes.
+        Model* m = rctx->GetModelManager()[_pinchScaleModelName];
+        if (m && dynamic_cast<PolyPointScreenLocation*>(&loc)) {
+            m->Reinitialize();
+        }
     }
     return YES;
 }
