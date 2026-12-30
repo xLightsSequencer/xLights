@@ -739,6 +739,21 @@ TEST_CASE("ValueCurve ChangeType to Custom takes over the shape or starts flat",
     CHECK_THAT(music.GetValueAt(0.5f, 0, 1000), WithinAbs(0.5f, 0.001));
 }
 
+TEST_CASE("ValueCurve ChangeType drops a timing or audio track the new type has no use for", "[curves][valuecurve]") {
+    ValueCurve timing("ID_X", 0, 100, "Timing Track Toggle", 0, 100, 0, 0, false, 1.0f, "Beats");
+    timing.ChangeType("Timing Track Fade Fixed");
+    CHECK(timing.GetTimingTrack() == "Beats");
+    timing.ChangeType("Custom");
+    CHECK(timing.GetTimingTrack() == "");
+
+    ValueCurve music("ID_X", 0, 100, "Music", 0, 100);
+    music.SetAudioTrack("Drums");
+    music.ChangeType("Music Trigger Fade");
+    CHECK(music.GetAudioTrack() == "Drums");
+    music.ChangeType("Ramp");
+    CHECK(music.GetAudioTrack() == "");
+}
+
 TEST_CASE("ValueCurve ChangeType to the same type changes nothing", "[curves][valuecurve]") {
     ValueCurve vc("ID_X", 0, 100, "Ramp Up/Down", 20, 80, 30);
     vc.SetActive(true);
