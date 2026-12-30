@@ -563,6 +563,7 @@ bool xLightsFrame::WriteSavedRender()
         return false;
     }
     NoteSavedRender();
+    CurrentSeqXmlFile->SetOutdatedFseqs({});
     _fseqLoadProblem.clear();
     if (_framesIncomplete) {
         _savedRenderIncomplete = true;

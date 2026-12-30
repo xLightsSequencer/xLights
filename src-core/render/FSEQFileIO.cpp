@@ -421,4 +421,13 @@ bool ReadFrames(const std::string& path, SequenceData& seqData) {
     return true;
 }
 
+uint64_t ReadUniqueId(const std::string& path) {
+    ObtainAccessToURL(path);
+    if (path.empty() || !::FileExists(path)) {
+        return 0;
+    }
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    return file != nullptr ? file->getUniqueId() : 0;
+}
+
 } // namespace FSEQFileIO

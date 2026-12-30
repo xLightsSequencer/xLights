@@ -24,6 +24,7 @@
 #include "AutomationConsent.h"
 #include "render/SequenceMediaCommands.h"
 #include "render/FSEQFile.h"
+#include "render/FSEQFileIO.h"
 #include "render/SeqMediaMigration.h"
 #include "media/MediaCompatibility.h"
 #include "outputs/Controller.h"
@@ -36,6 +37,7 @@
 #include "controllers/FPP.h"
 #include "controllers/Falcon.h"
 #include "utils/CurlManager.h"
+#include "utils/XsqFileScanner.h"
 #include "utils/ip_utils.h"
 #include "utils/string_utils.h"
 #include "UtilFunctions.h"
@@ -128,8 +130,8 @@ public:
     std::string SequenceMedia() const override {
         return _f.CurrentSeqXmlFile != nullptr ? _f.CurrentSeqXmlFile->GetMediaFile() : std::string();
     }
-    bool SaveSequence(const std::string& path, std::string& why) override {
-        return _f.AutomationSaveSequence(path, why);
+    bool SaveSequence(const std::string& path, bool writeFseq, std::string& why) override {
+        return _f.AutomationSaveSequence(path, writeFseq, why);
     }
     bool RenderAll(bool highDefinition, bool& finished, std::string& why) override {
         finished = true;
@@ -347,7 +349,7 @@ bool xLightsFrame::IsModalDialogOpen() {
 // `path` is empty (save under the current name) or absolute.
 // Render on Save writes the fseq once its render is done, and only then is it known
 // whether it was: the answer waits for that.
-bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& why) {
+bool xLightsFrame::AutomationSaveSequence(const std::string& path, bool writeFseq, std::string& why) {
     auto waitForFseq = [this]() {
         while (_savesRendering > 0 && !_renderEngine->IsRenderDone()) {
             wxMilliSleep(10);
@@ -355,6 +357,10 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
         }
         return _fseqProblem;
     };
+    if (!writeFseq) {
+        // The end of a Render on Save would count what this save writes as unsaved.
+        waitForFseq();
+    }
     if (CurrentSeqXmlFile == nullptr) {
         why = "No sequence open.";
         return false;
@@ -368,7 +374,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
             why = refusal;
             return false;
         }
-        if (!SaveAsSequence(path)) {
+        if (!SaveAsSequence(path, writeFseq)) {
             why = "Sequence not saved, see the log.";
             return false;
         }
@@ -385,7 +391,7 @@ bool xLightsFrame::AutomationSaveSequence(const std::string& path, std::string& 
         why = refusal;
         return false;
     }
-    if (!SaveSequence()) {
+    if (!SaveSequence(writeFseq)) {
         why = "Sequence not saved, see the log.";
         return false;
     }
@@ -516,6 +522,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
         bool force = false;
         bool prompt = false;
         bool reload = ReadBool(params["reload"]);
+        std::string fseq = params["fseq"];
         
         if (params["_METHOD"] == "POST" && !params["_DATA"].empty()) {
             wxString data = params["_DATA"];
@@ -534,6 +541,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
                     if (val.contains("reload")) {
                         reload = ReadBool(val["reload"]);
                     }
+                    if (val.contains("fseq")) {
+                        fseq = val["fseq"].is_string() ? val["fseq"].get<std::string>() : val["fseq"].dump();
+                    }
                 }
             } catch (const std::exception& e) {
                 return sendResponse(wxString::Format("Failed to parse JSON data: %s", e.what()), "msg", 503, false);
@@ -544,6 +554,11 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             }
             prompt = ReadBool(params["promptIssues"]);
             force = ReadBool(params["force"]);
+        }
+        std::string badFseq;
+        const auto readFseq = ReadExportFlag(fseq.empty() || fseq == "null" ? "true" : fseq, "fseq", badFseq);
+        if (!readFseq) {
+            return sendResponse(badFseq, "msg", 400, false);
         }
         if (fname.empty()) {
             if (CurrentSeqXmlFile != nullptr) {
@@ -590,7 +605,7 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             std::string why;
             // With promptIssues the close would ask about them, holding this request.
             _discardChangesOnClose = force;
-            const bool opened = OpenSequence(seq, nullptr, "", false, &why);
+            const bool opened = OpenSequence(seq, nullptr, "", !*readFseq, &why);
             _discardChangesOnClose = false; // the open can fail before it closes anything
             if (!opened) {
                 CloseHalfOpenedSequence();
@@ -606,8 +621,18 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             j["media"] = CurrentSeqXmlFile->GetMediaFile();
             j["len"] = CurrentSeqXmlFile->GetSequenceDurationMS();
             j["framems"] = CurrentSeqXmlFile->GetFrameMS();
+            // An fseq with no sequence beside it was read; what is missing then is not up to a render.
+            const bool skippedFrames = !*readFseq && _framesIncomplete && FileExists(CurrentSeqXmlFile->GetFullPath());
+            if (skippedFrames) {
+                // For a save before the next render.
+                CurrentSeqXmlFile->SetOutdatedFseqs({ xlightsFilename.utf8_string() });
+            }
             if (!_fseqLoadProblem.empty()) {
                 j["msg"] = "Opened without its saved render. " + _fseqLoadProblem;
+            } else if (skippedFrames && !IsCanvasMode()) {
+                j["framesRead"] = false;
+                j["msg"] = "Opened without saved frames, so the lights are dark: run renderAll next.";
+                SetStatusTextWarning(_("Opened by a script without saved frames. Render All to see the sequence."));
             }
             return sendResponse(j.dump(), "", 200, true);
         }
@@ -841,6 +866,9 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
 
         if (!FileExists(fseq)) {
             return sendResponse("Unable to find sequence FSEQ file.", "msg", 503, false);
+        }
+        if (const auto outdated = ScanXsqFile(xsq).outdatedFseqs; !outdated.empty() && outdated.count(FSEQFileIO::ReadUniqueId(fseq)) != 0) {
+            return sendResponse("The FSEQ file is older than the sequence. Render and save the sequence first.", "msg", 503, false);
         }
 
         // discover the FPP instances

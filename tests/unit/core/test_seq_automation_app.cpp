@@ -88,6 +88,35 @@ TEST_CASE("App commands: saveSequence", "[automation][app]") {
     CHECK(f.Run("saveSequence").code == 503);
 }
 
+TEST_CASE("App commands: saveSequence without the fseq", "[automation][app]") {
+    AutoFixture f;
+    auto plain = f.Run("saveSequence");
+    CHECK(f.host.savedFseq);
+    CHECK_FALSE(plain.body.contains("fseqWritten"));
+
+    auto quick = f.Run("saveSequence", { { "fseq", false } });
+    REQUIRE(quick.code == 200);
+    CHECK_FALSE(f.host.savedFseq);
+    CHECK(quick.body["fseqWritten"] == false);
+
+    CHECK_FALSE(f.Run("saveSequence", { { "fseq", true } }).body.contains("fseqWritten"));
+    CHECK(f.host.savedFseq);
+
+    quick = f.Run("saveSequence", { { "seq", "Copy.xsq" }, { "fseq", "false" } }); // REST callers send strings
+    CHECK_FALSE(f.host.savedFseq);
+    CHECK(quick.body["fseqWritten"] == false);
+
+    for (const char* unset : { "", "null" }) {
+        CHECK(f.Run("saveSequence", { { "fseq", unset } }).code == 200);
+        CHECK(f.host.savedFseq);
+        f.host.savedFseq = false;
+    }
+
+    const size_t saves = f.host.sequenceSaves.size();
+    CHECK(f.Run("saveSequence", { { "fseq", "sometimes" } }).code == 400);
+    CHECK(f.host.sequenceSaves.size() == saves);
+}
+
 TEST_CASE("App commands: saving, rendering and the lights need approval from other computers only", "[automation][app]") {
     AutoFixture f;
     SeqAutomationSessions table;

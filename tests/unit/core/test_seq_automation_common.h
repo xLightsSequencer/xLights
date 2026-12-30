@@ -186,12 +186,14 @@ struct TestHost : ISeqAutomationHost {
     bool IsCheckOptionDisabled(const std::string& option) const override { return checksOff.count(option) > 0; }
     std::vector<bool> lights;
     std::string saveLeftOut;
-    bool SaveSequence(const std::string& path, std::string& why) override {
+    bool savedFseq = false;
+    bool SaveSequence(const std::string& path, bool writeFseq, std::string& why) override {
         if (!saveRefusal.empty()) {
             why = saveRefusal;
             return false;
         }
         sequenceSaves.push_back(path);
+        savedFseq = writeFseq;
         why = saveLeftOut;
         return true;
     }

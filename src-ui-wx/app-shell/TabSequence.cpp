@@ -2681,7 +2681,7 @@ std::unique_lock<std::mutex> xLightsFrame::LockForSave()
     return lock;
 }
 
-bool xLightsFrame::SaveSequence()
+bool xLightsFrame::SaveSequence(bool writeFseq)
 {
     std::unique_lock<std::mutex> lock = LockForSave();
     if (!lock) {
@@ -2828,7 +2828,13 @@ bool xLightsFrame::SaveSequence()
     if (GetJukeboxPanel()) {
         GetJukeboxPanel()->SyncToData(CurrentSeqXmlFile->GetJukeboxButtons());
     }
-    if (!mRenderOnSave) {
+    const bool renderOnSave = writeFseq && mRenderOnSave;
+    const bool saveFseq = writeFseq && mSaveFseqOnSave;
+    if (!writeFseq || CurrentSeqXmlFile->HasOutdatedFseqs()) {
+        // The one that is there and, after a Save As, the one that this or a later save may copy there.
+        CurrentSeqXmlFile->SetOutdatedFseqs({ xlightsFilename.utf8_string(), _savedRenderFile.utf8_string() });
+    }
+    if (!renderOnSave) {
         // Without Render on Save the fseq is written from whatever has been
         // rendered so far; start other participants' waiting renders now so
         // they at least get the xsq save's head start. Render on Save renders
@@ -2853,7 +2859,7 @@ bool xLightsFrame::SaveSequence()
         DoBackup(false);
     }
 
-    if (mRenderOnSave) {
+    if (renderOnSave) {
 
         // make sure any pending layout work is done before rendering
         while (!DoAllWork()) {}
@@ -2977,15 +2983,15 @@ bool xLightsFrame::SaveSequence()
         _fseqProblem.clear();
     }
     wxString display_name;
-    if (mSaveFseqOnSave && (_wholeRenderPending || KeepSavedRender())) {
+    if (saveFseq && (_wholeRenderPending || KeepSavedRender())) {
         _fseqProblem = "The FSEQ file was not updated. " + FramesOrLayerProblem() + CarryOverSavedRender();
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
         display_name = CurrentSeqXmlFile->GetFullPath();
-    } else if (mSaveFseqOnSave && !WaitForRenderedEdits(60000)) {
+    } else if (saveFseq && !WaitForRenderedEdits(60000)) {
         _fseqProblem = "The last edits are still rendering, so the FSEQ file was not updated. Save again when they are done." + CarryOverSavedRender();
         spdlog::warn("{} was not written. {}", xlightsFilename.utf8_string(), _fseqProblem);
         display_name = CurrentSeqXmlFile->GetFullPath();
-    } else if (mSaveFseqOnSave) {
+    } else if (saveFseq) {
         LogMemoryUsage("SaveSequence fseq save (no render): " + xlightsFilename.ToStdString());
         SetStatusText(_("Saving ") + xlightsFilename + _(" ... Writing fseq."));
         if (WriteSavedRender()) {
@@ -3187,7 +3193,7 @@ bool xLightsFrame::SaveAsSequence()
     return SaveAsSequence(ToStdString(newFilename));
 }
 
-bool xLightsFrame::SaveAsSequence(const std::string& filename)
+bool xLightsFrame::SaveAsSequence(const std::string& filename, bool writeFseq)
 {
     // Refuse before the open sequence is switched to the new name: SaveSequence()
     // refuses the same cases, but only after the rename below.
@@ -3213,7 +3219,7 @@ bool xLightsFrame::SaveAsSequence(const std::string& filename)
     }
     CurrentSeqXmlFile->SetFullPath(ToStdString(oName.GetFullPath()));
     _renderCache.SetSequence(renderCacheDirectory, oName.GetName());
-    const bool saved = SaveSequence();
+    const bool saved = SaveSequence(writeFseq);
     SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
     AddToMRU(filename);
     UpdateRecentFilesList(false);

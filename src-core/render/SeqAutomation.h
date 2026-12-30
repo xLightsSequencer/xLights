@@ -141,9 +141,11 @@ public:
     // saveSequence, renderAll and lightsOn/lightsOff, done the way the app's
     // own UI does them. False with `why` when the app didn't (or can't).
     // `path` empty saves under the current name.
+    // `writeFseq` false saves only the sequence file, whatever the app's settings say.
     // `why` after a save that worked is what it left out.
-    virtual bool SaveSequence(const std::string& path, std::string& why) {
+    virtual bool SaveSequence(const std::string& path, bool writeFseq, std::string& why) {
         (void)path;
+        (void)writeFseq;
         why = "This app can't save the sequence from automation.";
         return false;
     }

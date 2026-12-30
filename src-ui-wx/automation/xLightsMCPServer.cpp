@@ -75,13 +75,15 @@ namespace {
               Schema(R"({"type":"object","properties":{}})") },
             { "openSequence", "Open a sequence file in xLights, closing the one that is open. Refused while the open one has unsaved changes "
               "unless force is true, which DISCARDS them: saveSequence first unless the user wants them gone. When that sequence is already "
-              "the open one nothing is reloaded (alreadyOpen: true) unless reload is true.", "openSequence",
+              "the open one nothing is reloaded (alreadyOpen: true) unless reload is true. When you will run renderAll next anyway, as after "
+              "changing the file, pass fseq false: reading the saved frames of a big show can take minutes, and the render replaces them.", "openSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
                     "seq": { "type": "string", "description": "Sequence filename or path to open." },
                     "force": { "type": "boolean", "description": "Discard the open sequence's unsaved changes instead of refusing." },
                     "reload": { "type": "boolean", "description": "Read the file from disk again even if it is the open sequence; with unsaved changes this needs force too, and loses them." },
+                    "fseq": { "type": "boolean", "description": "false: do not read the saved frames (the FSEQ file). The lights are dark until renderAll (framesRead: false), exportModel and exportVideoPreview are refused until then, and a save keeps the FSEQ file as it is, unless Render on Save is on. Default true." },
                     "promptIssues": { "type": "boolean", "description": "Prompt for any issues found while opening." }
                 },
                 "required": ["seq"]
@@ -96,11 +98,13 @@ namespace {
                 }
               })") },
             { "saveSequence", "Save the currently open sequence. With seq, an existing file of that name is replaced without asking, and a new "
-              "name ends the edit session: request another before the next edit.", "saveSequence",
+              "name ends the edit session: request another before the next edit. The FSEQ file, the rendered show that players use, can take "
+              "minutes to write for a big show: pass fseq false while you try things out, and save without it once the result is final.", "saveSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
-                    "seq": { "type": "string", "description": "Filename to save as; omit to save using the sequence's current name." }
+                    "seq": { "type": "string", "description": "Filename to save as; omit to save using the sequence's current name." },
+                    "fseq": { "type": "boolean", "description": "false: save only the sequence. It is not rendered and its FSEQ file is not written (fseqWritten: false); one from an earlier save stays and is out of date. Default true: as the settings say." }
                 }
               })") },
             { "newSequence", "Create a new sequence and open it. It needs mediaFile, or durationSecs for one without music. Refused when a sequence "

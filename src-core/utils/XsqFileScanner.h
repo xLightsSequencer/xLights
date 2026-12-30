@@ -15,13 +15,19 @@
 // media filename.  Does NOT parse the entire file — safe to call on
 // arbitrarily large files.
 
+#include <cstdint>
+#include <set>
 #include <string>
 
 struct XsqFileInfo {
     bool isSequence = false;   // true if <xsequence was found
     std::string mediaFile;     // content of <mediaFile>...</mediaFile>, empty if absent
+    std::set<uint64_t> outdatedFseqs; // see SequenceFile::SetOutdatedFseqs
 };
 
-// Read at most the first ~48 KB looking for <xsequence and <mediaFile>.
+// Read at most the first ~48 KB looking for <xsequence, <mediaFile> and <outdatedFseqs>.
 // Returns immediately once both are resolved or the buffer is exhausted.
 XsqFileInfo ScanXsqFile(const std::string& filename);
+
+// The content of <outdatedFseqs>: fseq ids with spaces between them.
+std::set<uint64_t> ParseFseqIds(const std::string& text);

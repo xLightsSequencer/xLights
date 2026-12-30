@@ -475,6 +475,10 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
 
         // load the fseq data file if it exists
         const bool fseq_exists = FileExists(fseq_file);
+        if (!FileExists(xml_file)) {
+            // These frames are all there is, no render can replace them.
+            skipFseqData = false;
+        }
         if (fseq_exists) {
             // The whole buffer is cleared before the re-render, so the frame
             // data would be discarded. Canvas mode is the exception -- it augments the
@@ -525,6 +529,15 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         if (skipFseqData && fseq_exists && CurrentSeqXmlFile->IsCanvasMode()) {
             spdlog::debug("Sequence is canvas mode, loading the FSEQ frame data after all.");
             readFseqData(false);
+        }
+
+        // A save left this fseq as it was: its frames are shown until a render replaces them,
+        // but not saved or exported as those of the sequence.
+        const bool fseqOutdated = loaded_fseq && CurrentSeqXmlFile->IsFseqOutdated(xlightsFilename.utf8_string());
+        if (fseqOutdated) {
+            _framesIncomplete = true;
+        } else if (loaded_fseq && !_framesIncomplete) {
+            CurrentSeqXmlFile->SetOutdatedFseqs({}); // it was written again since
         }
 
         _renderCache.SetSequence(renderCacheDirectory, CurrentSeqXmlFile->GetName());
@@ -706,10 +719,12 @@ bool xLightsFrame::OpenSequence(const wxString& passed_filename, ConvertLogDialo
         }
 
         float elapsedTime = sw.Time() / 1000.0; // msec => sec
-        if (_fseqLoadProblem.empty()) {
-            SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
-        } else {
+        if (!_fseqLoadProblem.empty()) {
             SetStatusTextWarning(wxString::FromUTF8(_fseqLoadProblem));
+        } else if (fseqOutdated) {
+            SetStatusTextWarning(_("The FSEQ file is older than the sequence, so the lights show an earlier version. Render All and save to update it."));
+        } else {
+            SetStatusText(wxString::Format("'%s' loaded in %4.3f sec.", filename, elapsedTime));
         }
         SetTitle(xlights_base_name + xlights_qualifier + " - " + filename);
 

@@ -83,7 +83,8 @@ start_app() { # [VAR=value ...] for its environment
     # Fresh for every case: xLights offers to recover what a killed one had autosaved.
     rm -rf "$HOME" && mkdir "$HOME" && cp -R "$WORK/show" "$SHOW" || return 1
     printf '%s\n' AutoSaveInterval=1 AutomationEditApproval=2 xLightsBackupOnLaunch=0 \
-        xLightsUserEmail=noone@nowhere.xlights.org MinTipLevel=Off xLightsRenderOnSave="$RENDER_ON_SAVE" >"$HOME/.xLights"
+        xLightsUserEmail=noone@nowhere.xlights.org MinTipLevel=Off xLightsRenderOnSave="$RENDER_ON_SAVE" \
+        xLightsSaveFseqOnSave="$SAVE_FSEQ_ON_SAVE" >"$HOME/.xLights"
     env "$@" "$BIN" -b -q -s "$SHOW" >>"$WORK/xLights.log" 2>&1 &
     APP=$!
     for _ in $(seq 60); do
@@ -105,6 +106,15 @@ still_edited() { # sequence: it is still the open one, and closing it is refused
     call getOpenSequence
     [[ "$BODY" == *"/$1\""* ]] || { fail "$1 is no longer open: $BODY"; return 1; }
     call closeSequence; expect 504 "the unsaved changes are gone; closing without force"
+}
+rendered_and_saved() { # sequence: open it, render it and save it with its fseq
+    call openSequence seq="$1"; expect 200 "open $1" || return 1
+    call -t 60 renderAll; expect 200 "render $1" || return 1
+    call saveSequence; expect 200 "save $1"
+}
+rendered() { # true|false: whether the frames of the open sequence count as rendered; else none are exported
+    call exportModel model=Matrix format=fseq filename="$SHOW/exported.fseq"
+    if [ "$1" = true ]; then expect 200 "export of rendered frames"; else expect 503 "export of dark or old frames"; fi
 }
 wait_for_autosave() { # file
     local deadline=$((SECONDS+100))
@@ -272,6 +282,138 @@ test_a_save_keeps_an_fseq_that_could_not_be_loaded() {
     call exportModel model=Matrix format=fseq filename="$SHOW/exported.fseq"; expect 200 "export after the render"
 }
 
+test_a_save_keeps_the_fseq_when_its_frames_were_not_read() {
+    local fseq="$SHOW/effect_on.fseq"
+    rendered_and_saved effect_on.xsq || return 1
+    cp "$fseq" "$WORK/good" || return 1
+    call openSequence seq=effect_on.xsq reload=true fseq=false; expect 200 "open without the frames" || return 1
+    [[ "$BODY" == *'"framesRead":false'* ]] || { fail "opening didn't say that the frames were not read: $BODY"; return 1; }
+    rendered false || return 1
+    call saveSequence; expect 200 "save before the render" || return 1
+    [[ "$BODY" == *"not updated"* ]] || { fail "the save didn't say that the fseq was kept: $BODY"; return 1; }
+    cmp -s "$fseq" "$WORK/good" || { fail "the save replaced the fseq with dark frames"; return 1; }
+    call openSequence seq=effect_on.xsq reload=true; expect 200 "open what was saved" || return 1
+    rendered false || return 1
+    call -t 60 renderAll; expect 200 "render" || return 1
+    rendered true || return 1
+    rm "$fseq"
+    call saveSequence; expect 200 "save after the render" || return 1
+    "$BIN" --fseqcmp "$fseq" "$WORK/good" >/dev/null 2>&1 || fail "the render differs from the one saved before"
+}
+
+test_the_fseq_is_read_unless_told_not_to() {
+    local value
+    rendered_and_saved effect_on.xsq || return 1
+    for value in "" null true 1; do
+        call openSequence seq=effect_on.xsq reload=true fseq="$value"; expect 200 "open with fseq=$value" || return 1
+        [[ "$BODY" != *framesRead* && "$BODY" != *'"msg"'* ]] || { fail "fseq=$value skipped the frames: $BODY"; return 1; }
+        rendered true || return 1
+    done
+    # One of under 30 s, the length of a new sequence, is dropped either way.
+    mv "$SHOW/effect_on.fseq" "$SHOW/short_only.fseq" || return 1
+    call openSequence seq=short_only.fseq fseq=false; expect 200 "open a short fseq with no sequence" || return 1
+    [[ "$BODY" != *framesRead* && "$BODY" != *'"msg"'* ]] || { fail "a render was asked for that has nothing to render: $BODY"; return 1; }
+    call closeSequence force=true; expect 200 "close it" || return 1
+    rendered_and_saved long.xsq || return 1
+    mv "$SHOW/long.fseq" "$SHOW/frames_only.fseq" || return 1
+    call openSequence seq=frames_only.fseq fseq=false; expect 200 "open an fseq with no sequence" || return 1
+    [[ "$BODY" != *framesRead* ]] || { fail "frames that no render can replace were not read: $BODY"; return 1; }
+    open_edited effect_on.xsq || return 1
+    call openSequence seq=effect_on.xsq reload=true force=true fseq=maybe; expect 400 "a mistyped fseq" || return 1
+    still_edited effect_on.xsq
+}
+
+test_a_save_without_the_fseq_leaves_it_out_of_date() {
+    local fseq="$SHOW/effect_on.fseq"
+    call openSequence seq=effect_on.xsq; expect 200 "open" || return 1
+    call -t 60 renderAll; expect 200 "render" || return 1
+    call saveSequence fseq=false; expect 200 "save" || return 1
+    [[ "$BODY" == *'"fseqWritten":false'* ]] || { fail "the save didn't say that it wrote no fseq: $BODY"; return 1; }
+    [ ! -e "$fseq" ] || { fail "the fseq was written"; return 1; }
+    call saveSequence; expect 200 "full save" || return 1
+    cp "$fseq" "$WORK/good" || { fail "the full save wrote no fseq"; return 1; }
+    call addTimingTrack name=Later; expect 200 "edit" || return 1
+    call saveSequence fseq=false; expect 200 "save" || return 1
+    cmp -s "$fseq" "$WORK/good" || { fail "the fseq was written"; return 1; }
+    call closeSequence; expect 200 "close without unsaved changes" || return 1
+    # Whichever of the two files is newer.
+    touch "$fseq"
+    call openSequence seq=effect_on.xsq; expect 200 "open again" || return 1
+    rendered false || return 1
+    call uploadSequence ip=127.0.0.1 seq=effect_on.xsq media=false format=v2std; expect 503 "upload of old frames" || return 1
+    [[ "$BODY" == *"older than the sequence"* ]] || { fail "the upload was refused for another reason: $BODY"; return 1; }
+    call saveSequence; expect 200 "save before the render" || return 1
+    cmp -s "$fseq" "$WORK/good" || { fail "the save wrote old frames as those of the sequence"; return 1; }
+    call openSequence seq=effect_on.xsq reload=true; expect 200 "open after that save" || return 1
+    rendered false || return 1
+    rendered_and_saved effect_on.xsq || return 1
+    ! cmp -s "$fseq" "$WORK/good" || { fail "the save after the render kept the old fseq"; return 1; }
+    call openSequence seq=effect_on.xsq reload=true; expect 200 "open the rendered one" || return 1
+    rendered true
+}
+
+test_a_save_without_the_fseq_under_a_new_name() {
+    local copy="$SHOW/copied.fseq"
+    rendered_and_saved effect_on.xsq || return 1
+    call openSequence seq=effect_on.xsq reload=true fseq=false; expect 200 "open without the frames" || return 1
+    call saveSequence seq=copied.xsq fseq=false; expect 200 "save as" || return 1
+    [ ! -e "$copy" ] || { fail "the fseq was written"; return 1; }
+    call saveSequence; expect 200 "full save before the render" || return 1
+    cmp -s "$copy" "$SHOW/effect_on.fseq" || { fail "the new name has no copy of the saved render"; return 1; }
+    call openSequence seq=copied.xsq reload=true; expect 200 "open the new name" || return 1
+    rendered false || return 1
+    call openSequence seq=effect_on.xsq; expect 200 "open the old name" || return 1
+    rendered true
+}
+
+test_the_fseq_of_the_new_name_stays_out_of_date_with_fseq_on_save_off() {
+    call -t 60 batchRender seqs_0=effect_on.xsq seqs_1=effect_butterfly.xsq; expect 200 "batch render" || return 1
+    call openSequence seq=effect_on.xsq; expect 200 "open" || return 1
+    call saveSequence seq=effect_butterfly.xsq fseq=false; expect 200 "save as" || return 1
+    call addTimingTrack name=Later; expect 200 "edit" || return 1
+    call saveSequence; expect 200 "save by the settings" || return 1
+    call openSequence seq=effect_butterfly.xsq reload=true; expect 200 "open the new name" || return 1
+    rendered false || return 1
+    # Also when only the open left the fseq out.
+    call -t 60 batchRender seqs_0=effect_bars.xsq; expect 200 "another batch render" || return 1
+    call openSequence seq=effect_on.xsq fseq=false; expect 200 "open without the frames" || return 1
+    call saveSequence seq=effect_bars.xsq; expect 200 "save as by the settings" || return 1
+    call openSequence seq=effect_bars.xsq reload=true; expect 200 "open that name" || return 1
+    rendered false || return 1
+    # Once it was written again, a save by the settings doesn't touch it.
+    call -t 60 batchRender seqs_0=effect_bars.xsq; expect 200 "render it again" || return 1
+    call openSequence seq=effect_bars.xsq; expect 200 "open the rendered one" || return 1
+    call saveSequence; expect 200 "save by the settings again" || return 1
+    call openSequence seq=effect_bars.xsq reload=true; expect 200 "open it once more" || return 1
+    rendered true
+}
+
+test_a_batch_render_after_a_save_without_the_fseq() {
+    rendered_and_saved effect_on.xsq || return 1
+    call saveSequence fseq=false; expect 200 "save" || return 1
+    call openSequence seq=effect_on.xsq reload=true; expect 200 "open" || return 1
+    rendered false || return 1
+    call -t 60 batchRender seqs_0=effect_on.xsq; expect 200 "batch render" || return 1
+    call openSequence seq=effect_on.xsq; expect 200 "open after the batch render" || return 1
+    rendered true
+}
+
+test_render_on_save_is_left_out_with_the_fseq() {
+    rm -f "$SHOW/long.fseq"
+    call openSequence seq=long.xsq; expect 200 "open" || return 1
+    call saveSequence fseq=false; expect 200 "save" || return 1
+    sleep 5
+    [ ! -e "$SHOW/long.fseq" ] || { fail "the save rendered and wrote the fseq"; return 1; }
+    call -t 120 saveSequence; expect 200 "full save" || return 1
+    [ -n "$(hashes long.fseq)" ] || { fail "the full save wrote no fseq"; return 1; }
+    call saveSequence fseq=false; expect 200 "save" || return 1
+    call openSequence seq=long.xsq reload=true; expect 200 "open again" || return 1
+    rendered false || return 1
+    call -t 120 saveSequence; expect 200 "save that renders" || return 1
+    call openSequence seq=long.xsq reload=true; expect 200 "open what it wrote" || return 1
+    rendered true
+}
+
 test_render_on_save_answers_once_the_fseq_is_written() {
     local saved
     rm -f "$SHOW/long.fseq"
@@ -332,6 +474,8 @@ for name in $CASES; do
     [[ "$name" == *autosave* ]] && APP_ENV=(XL_AUTOSAVE_SECONDS=1)
     RENDER_ON_SAVE=0
     [[ "$name" == test_render_on_save* ]] && RENDER_ON_SAVE=1
+    SAVE_FSEQ_ON_SAVE=1
+    [[ "$name" == *fseq_on_save_off* ]] && SAVE_FSEQ_ON_SAVE=0
     # In the report too: the nightly only looks there.
     start_app ${APP_ENV[@]+"${APP_ENV[@]}"} || { result "$name" $((SECONDS-T1)) "xLights didn't start"; report; exit 2; }
     MSG=""; T1=$SECONDS

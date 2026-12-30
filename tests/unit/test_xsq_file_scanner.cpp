@@ -47,3 +47,11 @@ TEST_CASE("ScanXsqFile needs the closing media tag", "[xsq]") {
     TempDir dir;
     CHECK(ScanXsqFile(dir.Write("a.xsq", "<xsequence><mediaFile>unterminated.mp3")).mediaFile.empty());
 }
+
+TEST_CASE("ScanXsqFile finds the fseqs that are out of date", "[xsq]") {
+    TempDir dir;
+    CHECK(ScanXsqFile(dir.Write("a.xsq", "<xsequence><head><outdatedFseqs>1766000000123456 1766000000123457</outdatedFseqs></head>")).outdatedFseqs ==
+          std::set<uint64_t>{ 1766000000123456ULL, 1766000000123457ULL });
+    CHECK(ScanXsqFile(dir.Write("b.xsq", "<xsequence><head><mediaFile>a.mp3</mediaFile></head>")).outdatedFseqs.empty());
+    CHECK(ScanXsqFile(dir.Write("c.xsq", "<xsequence><head><outdatedFseqs>soon</outdatedFseqs></head>")).outdatedFseqs.empty());
+}

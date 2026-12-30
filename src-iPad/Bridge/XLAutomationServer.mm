@@ -288,10 +288,10 @@ public:
         }
         return {};
     }
-    bool SaveSequence(const std::string& path, std::string& why) override {
-        NSString* _Nullable (^handler)(NSString* _Nullable) = _server.saveHandler;
-        if (handler == nil) return ISeqAutomationHost::SaveSequence(path, why);
-        NSString* err = handler(path.empty() ? nil : [NSString stringWithUTF8String:path.c_str()]);
+    bool SaveSequence(const std::string& path, bool writeFseq, std::string& why) override {
+        NSString* _Nullable (^handler)(NSString* _Nullable, BOOL) = _server.saveHandler;
+        if (handler == nil) return ISeqAutomationHost::SaveSequence(path, writeFseq, why);
+        NSString* err = handler(path.empty() ? nil : [NSString stringWithUTF8String:path.c_str()], writeFseq ? YES : NO);
         if (err != nil) why = err.UTF8String;
         return err == nil;
     }

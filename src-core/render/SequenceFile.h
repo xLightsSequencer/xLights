@@ -18,6 +18,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -231,6 +232,13 @@ public:
     // A canvas mode sequence renders over the frames in its fseq, so a full render must not clear them.
     bool IsCanvasMode() { return GetRenderMode() == CANVAS_MODE; }
 
+    // For a save that leaves the fseq as it was: the sequence file then says that these fseqs are
+    // out of date. It names them by their ids, so that holds for copies of the files, and
+    // ends when the fseq is written again, by whatever program.
+    void SetOutdatedFseqs(const std::vector<std::string>& fseqs);
+    bool HasOutdatedFseqs() const { return !_outdatedFseqs.empty(); }
+    bool IsFseqOutdated(const std::string& fseq) const;
+
     bool supportsModelBlending() const { return supports_model_blending; }
     void setSupportsModelBlending(bool b) { supports_model_blending = b; }
 
@@ -266,6 +274,7 @@ private:
     std::vector<AlternateAudioTrack> alt_tracks;
     std::function<void(AudioManager*)> _onAudioReleasing;
     JukeboxButtonMap _jukeboxButtons;
+    std::set<uint64_t> _outdatedFseqs;
 
     void CreateNew();
     void DisposeAudio(std::shared_ptr<AudioManager>& a);

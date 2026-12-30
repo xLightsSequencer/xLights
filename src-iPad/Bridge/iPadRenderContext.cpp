@@ -3742,6 +3742,12 @@ bool iPadRenderContext::TryLoadFseq(const std::string& fseqPath,
         }
     }
 
+    // Copying or syncing the two can change which one is newer.
+    if (_sequenceFile && _sequenceFile->IsFseqOutdated(fseqPath)) {
+        spdlog::info("TryLoadFseq: the sequence was saved without this fseq; will render.");
+        return false;
+    }
+
     std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(fseqPath));
     if (!file) {
         spdlog::warn("TryLoadFseq: openFSEQFile failed for {}", fseqPath);

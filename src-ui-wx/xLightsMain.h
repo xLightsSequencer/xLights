@@ -1350,8 +1350,8 @@ public:
     };
     std::vector<IncompleteBatchFile> _batchRenderIncomplete; // saved with models, frames or a data layer missing
     bool _lastFullRenderIncomplete = false;
-    // The frames were made anew, a whole render of them was stopped, or their fseq could not
-    // be loaded, and since then none was rendered to the end or loaded.
+    // The frames were made anew, a whole render of them was stopped, or their fseq was not
+    // loaded or is out of date, and since then none was rendered to the end or loaded.
     bool _framesIncomplete = false;
     void OnSequenceDataReinitialized() override { _framesIncomplete = true; }
     wxRecursionGuardFlag _inUpdateRenderStatus = 0;
@@ -1462,7 +1462,7 @@ public:
     void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
     [[nodiscard]] bool ProcessMCPRequest(HttpConnection& connection, HttpRequest& request);
-    bool AutomationSaveSequence(const std::string& path, std::string& why);
+    bool AutomationSaveSequence(const std::string& path, bool writeFseq, std::string& why);
     bool AutomationRenderAll(bool highDefinition, std::string& why);
     bool LastFullRenderIncomplete() const { return _lastFullRenderIncomplete; }
     [[nodiscard]] bool ProcessAutomation(std::vector<std::string>& paths,
@@ -2161,7 +2161,8 @@ public:
     SequenceViewManager* GetViewsManager() { return &_sequenceViewManager; }
     EffectPresetManager& GetEffectPresetManager() { return _effectPresetManager; }
     // skipFseqData: caller is about to re-render every frame, so don't pay to read
-    // the existing fseq. Ignored for canvas-mode sequences, which augment it.
+    // the existing fseq. Ignored for canvas-mode sequences, which augment it, and for an
+    // fseq with no sequence beside it. The frames count as incomplete until they are rendered.
     // Returns false, with the reason in `why`, unless the requested sequence is now
     // open with its XML loaded (FSEQ data alone counts only when an .fseq was asked for).
     bool OpenSequence(const wxString &passed_filename, ConvertLogDialog* plog, const wxString &realPath = "", bool skipFseqData = false, std::string* why = nullptr);
@@ -2183,7 +2184,9 @@ public:
     // Now" action. `offerSuppress` adds the don't-show-again-this-version box.
     // Returns the conversion outcome (empty when the user didn't convert).
     seqmedia::VideoConversionResult ShowMediaCompatibilityIssues(const std::vector<MediaCompatibilityIssue>& issues, bool offerSuppress);
-    bool SaveSequence(); // false when the xsq was not written
+    // False when the xsq was not written. writeFseq false saves only the xsq, whatever the
+    // settings for saving say.
+    bool SaveSequence(bool writeFseq = true);
     // Takes saveLock, or says that a save is still running. Never waits for that one: it can be
     // further up on this same thread, in a dialog or a wxYield.
     std::unique_lock<std::mutex> LockForSave();
@@ -2221,7 +2224,7 @@ public:
 
     bool NewSequence(const std::string& media = "", uint32_t durationMS = 0, uint32_t frameMS = 0, const std::string& defView = "", std::string* why = nullptr);
     bool SaveAsSequence();
-    bool SaveAsSequence(const std::string& filename);
+    bool SaveAsSequence(const std::string& filename, bool writeFseq = true);
     bool IsSequenceInShowDir(const wxString& filename) const;
     // Why the open sequence can't be saved to `path` ("" = it can). An empty
     // path skips the show-folder check.
