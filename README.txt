@@ -201,6 +201,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
     -enh (ryanbuzzanca)          Effect Presets asks before deleting or updating a preset
     -enh (ryanbuzzanca)          iPad - Effect Presets asks before deleting a preset or a group
+    -bug (ryanbuzzanca)          iPad - Import Effects: the sheet is wider, and its buttons no longer break over several lines
     -bug (dkulp)                 Batch Render opened small in the corner of the screen with Ctrl held, instead of centered
     -bug (dkulp)                 A preview window saved on a monitor that is gone opened out of sight
     -bug (ryanbuzzanca)          Batch Render forgot all but one ticked sequence when the folder was changed
