@@ -9224,6 +9224,8 @@ void LayoutPanel::SetSelectedSegmentSize()
         DisplayError("At least one segment must have lights.", this);
         return;
     }
+    // The number of nodes changes, which a running render must not see.
+    if (!xlights->AbortRender()) return;
     CreateUndoPoint("SingleModel", pmd->name, std::to_string(seg + 0x800));
     pmd->SetSegmentSize(seg, (int)size);
     pmd->Reinitialize();
@@ -9231,7 +9233,7 @@ void LayoutPanel::SetSelectedSegmentSize()
                                                   OutputModelManager::WORK_CALCULATE_START_CHANNELS |
                                                   OutputModelManager::WORK_MODELS_REWORK_STARTCHANNELS |
                                                   OutputModelManager::WORK_RELOAD_PROPERTYGRID |
-                                                  OutputModelManager::WORK_RELOAD_MODELLIST, "LayoutPanel::SetSelectedSegmentSize");
+                                                  OutputModelManager::WORK_RELOAD_MODELLIST, "LayoutPanel::SetSelectedSegmentSize", pmd);
 }
 
 void LayoutPanel::OnPreviewModelPopup(wxCommandEvent& event)
