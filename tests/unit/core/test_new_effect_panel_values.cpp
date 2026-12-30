@@ -14,10 +14,9 @@
 #include <string>
 
 // A new effect made by a key binding, Find Command, the effect wheel or the
-// Touch Bar has no palette of its own: it takes the colours ticked in the
-// Colors panel. The desktop resets the panels before it loads a selected
-// effect, which unticks every colour, so LoadEffectIntoPanels gives such an
-// effect the panel's palette first.
+// Touch Bar takes the colours ticked in the Colors panel. The desktop resets
+// the panels when it selects an effect and loads the effect's own values back,
+// so the callers add the effect with the panel's palette (PaletteForNewEffect).
 
 namespace {
 
@@ -84,10 +83,14 @@ struct NewEffectFixture {
     Effect* Add(const std::string& name, const std::string& settings, const std::string& palette, int startMS) {
         return se.GetCommandExecutor().AddEffect(layer, name, settings, palette, startMS, startMS + 500, 0, false);
     }
-    void Select(Effect* effect, bool isNew) {
-        LoadEffectIntoPanels(*effect, isNew, se.GetCommandExecutor(),
-                             [this] { return panel.Text(); },
-                             [this, effect] { panel.ResetAndLoad(*effect); });
+    // What a key binding does: the effect is added with the palette PaletteForNewEffect
+    // gives, then selected, which resets the panels and loads the effect.
+    Effect* AddFromBinding(const std::string& name, const std::string& bindingSettings) {
+        Effect* effect = Add(name, bindingSettings, PaletteForNewEffect(bindingSettings, panel.Text()), 0);
+        if (effect != nullptr) {
+            panel.ResetAndLoad(*effect);
+        }
+        return effect;
     }
 };
 
@@ -100,12 +103,9 @@ constexpr int GREEN = 3;
 TEST_CASE("A new effect from a key binding keeps the colour ticked in the Colors panel", "[sequencer][effect][panels]") {
     NewEffectFixture f;
     f.panel.ticked = { RED };
-    // The default "o" binding: settings from the binding, no palette.
-    Effect* on = f.Add("On", "E_TEXTCTRL_Eff_On_End=100,E_TEXTCTRL_Eff_On_Start=100", "", 0);
+    // The default "o" binding.
+    Effect* on = f.AddFromBinding("On", "E_TEXTCTRL_Eff_On_End=100,E_TEXTCTRL_Eff_On_Start=100");
     REQUIRE(on != nullptr);
-    REQUIRE(on->GetPaletteMap().empty());
-
-    f.Select(on, true);
 
     CHECK(f.panel.resets == 1);
     CHECK(f.panel.ticked == std::set<int>{ RED });
@@ -118,62 +118,43 @@ TEST_CASE("A new effect with nothing but its name keeps the colours ticked in th
     NewEffectFixture f;
     f.panel.ticked = { WHITE, GREEN };
     // The Touch Bar, and a binding with no settings of its own ("f" for Fire).
-    Effect* fire = f.Add("Fire", "", "", 0);
+    Effect* fire = f.AddFromBinding("Fire", "");
     REQUIRE(fire != nullptr);
-
-    f.Select(fire, true);
 
     CHECK(f.panel.ticked == std::set<int>{ WHITE, GREEN });
 }
 
-TEST_CASE("Colours a key binding names itself win over the Colors panel", "[sequencer][effect][panels]") {
+TEST_CASE("An effect added without a palette loses the ticked colours when it is selected", "[sequencer][effect][panels]") {
     NewEffectFixture f;
     f.panel.ticked = { RED };
-    Effect* on = f.Add("On", "C_BUTTON_Palette1=#0000FF,C_CHECKBOX_Palette1=1,E_TEXTCTRL_Eff_On_End=100", "", 0);
+    Effect* on = f.Add("On", "E_TEXTCTRL_Eff_On_End=100", "", 0);
     REQUIRE(on != nullptr);
 
-    f.Select(on, true);
+    f.panel.ResetAndLoad(*on);
 
-    CHECK(f.panel.colours[WHITE] == "#0000FF");
-    CHECK(f.panel.ticked == std::set<int>{ WHITE, RED });
-    CHECK_FALSE(on->GetPaletteMap().Contains("C_BUTTON_Palette1"));
-    CHECK(on->GetPaletteMap().Get("C_BUTTON_Palette2", "") == "#FF0000");
-}
-
-TEST_CASE("A new effect that arrives with a palette keeps it", "[sequencer][effect][panels]") {
-    NewEffectFixture f;
-    f.panel.ticked = { RED };
-    // A paste, and a drop from the toolbar, which reads the panels itself.
-    const std::string greenTicked = "C_BUTTON_Palette3=#00FF00,C_CHECKBOX_Palette3=1";
-    Effect* pasted = f.Add("On", "E_TEXTCTRL_Eff_On_End=100", greenTicked, 0);
-    REQUIRE(pasted != nullptr);
-
-    f.Select(pasted, true);
-
-    CHECK(f.panel.resets == 1);
-    CHECK(f.panel.ticked == std::set<int>{ GREEN });
-    CHECK(pasted->GetPaletteMap().size() == 2);
-}
-
-TEST_CASE("Selecting an effect that is not new never gives it the panel's palette", "[sequencer][effect][panels]") {
-    NewEffectFixture f;
-    f.panel.ticked = { RED };
-    Effect* noPalette = f.Add("On", "", "", 0);
-    REQUIRE(noPalette != nullptr);
-
-    f.Select(noPalette, false);
-
-    CHECK(f.panel.resets == 1);
     CHECK(f.panel.ticked.empty());
-    CHECK(noPalette->GetPaletteMap().empty());
 }
 
-TEST_CASE("The panel text handed to a new effect leaves out what its settings name", "[sequencer][effect][panels]") {
+TEST_CASE("A key binding that sets its own colours gets only those", "[sequencer][effect][panels]") {
     NewEffectFixture f;
-    Effect* on = f.Add("On", "C_SLIDER_Brightness=50,E_TEXTCTRL_Eff_On_End=100", "", 0);
+    f.panel.ticked = { WHITE };
+    Effect* on = f.AddFromBinding("On", "C_BUTTON_Palette3=#0000FF,C_CHECKBOX_Palette3=1,E_TEXTCTRL_Eff_On_End=100");
     REQUIRE(on != nullptr);
 
-    CHECK(PanelPaletteForNewEffect(*on, "C_BUTTON_Palette1=#FFFFFF,C_SLIDER_Brightness=80,C_CHECKBOX_Palette1=1,") ==
-          "C_BUTTON_Palette1=#FFFFFF,C_CHECKBOX_Palette1=1");
-    CHECK(PanelPaletteForNewEffect(*on, "").empty());
+    CHECK(on->GetPaletteMap().empty());
+    CHECK(f.panel.colours[GREEN] == "#0000FF");
+    CHECK(f.panel.ticked == std::set<int>{ GREEN });
+}
+
+TEST_CASE("The palette for a new effect is the Colors panel's unless the settings set panel values", "[sequencer][effect][panels]") {
+    const std::string panel = "C_BUTTON_Palette1=#FFFFFF,C_CHECKBOX_Palette1=1,C_SLIDER_Brightness=80,C_VALUECURVE_Brightness=Active=TRUE|Id=ID_VALUECURVE_Brightness|";
+
+    CHECK(PaletteForNewEffect("", panel) == panel);
+    CHECK(PaletteForNewEffect("E_TEXTCTRL_Eff_On_End=100,T_TEXTCTRL_Fadein=1.00,B_CHOICE_BufferStyle=Per Model", panel) == panel);
+    // Not a Colors panel key, though it has C_ inside it.
+    CHECK(PaletteForNewEffect("E_CHOICE_C_Style=1,E_SLIDER_MC_Speed=2", panel) == panel);
+
+    CHECK(PaletteForNewEffect("C_SLIDER_Brightness=50", panel).empty());
+    CHECK(PaletteForNewEffect("E_TEXTCTRL_Eff_On_End=100,C_CHECKBOX_Palette3=1", panel).empty());
+    CHECK(PaletteForNewEffect("", "").empty());
 }

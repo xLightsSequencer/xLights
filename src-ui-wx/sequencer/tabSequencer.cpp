@@ -51,7 +51,6 @@
 #include "color/ColoursPanel.h"
 #include "render/Element.h"
 #include "render/Effect.h"
-#include "render/NewEffectPalette.h"
 #include "sequencer/BufferPanel.h"
 #include "sequencer/SeqSettingsDialog.h"
 #include "layout/ViewsModelsPanel.h"
@@ -1769,21 +1768,17 @@ void xLightsFrame::SelectedEffectChanged(SelectedEffectChangedEvent& event)
                     }, false);
                     resetStrings = true;
                 }
-                const bool needsPalette = effect->GetPaletteMap().empty();
                 // Always reset first: settings at their default aren't stored, so without it the
                 // panels keep the last effect's values and they get written into this one.
-                LoadEffectIntoPanels(*effect, event.isNew, _sequenceElements.GetCommandExecutor(),
-                    [this] { return ToStdString(colorPanel->GetColorString()); },
-                    [this, effect] {
-                        SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
-                            effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
-                            effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
-                    });
+                SetEffectControls(effect->GetParentEffectLayer()->GetParentElement()->GetFullName(),
+                    effect->GetEffectName(), effect->GetSettings(), effect->GetPaletteMap(),
+                    effect->GetStartTimeMS(), effect->GetEndTimeMS(), true);
                 NoteSelectedEffectText();
                 selectedEffect = effect;
                 NoteTextOfSettledPanels(effect);
 
                 const bool panelsEnabled = AreEffectPanelsEnabled();
+                const bool needsPalette = effect->GetPaletteMap().empty();
                 if (needsPalette || resetStrings || (panelsEnabled && effect->SettingsChanged(selectedEffectString))) { // the settings changed is necessary because there are some situations where a new effect wont render because somehow the selectedEffectString changes without triggering a render. I think it relates to effects that auto-set certain values based on the model such as faces and states
                     // Disabled panels give only part of the settings, and a linked
                     // effect passes the change on: those are real changes.

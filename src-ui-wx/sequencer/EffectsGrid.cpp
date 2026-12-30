@@ -24,6 +24,7 @@
 #include "color/ColorManager.h"
 #include "render/CommandExecutor.h"
 #include "render/Effect.h"
+#include "render/NewEffectPalette.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
 #include "EffectSymbolDialog.h"
@@ -2116,8 +2117,13 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
     el->SelectEffectsInTimeRange(startTime, endTime);
     el->DeleteSelectedEffects(mSequenceElements->get_undo_mgr());
 
+    // Before the effect is added, so that its palette is what the panels show after this.
+    xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
+    std::string panelPalette;
+    xlights->GetEffectTextFromWindows(panelPalette);
+
     auto& exec = mSequenceElements->GetCommandExecutor();
-    Effect* effect = exec.AddEffect(el, effectName, effectSettings, "", startTime, endTime, EFFECT_SELECTED, false);
+    Effect* effect = exec.AddEffect(el, effectName, effectSettings, PaletteForNewEffect(effectSettings, panelPalette), startTime, endTime, EFFECT_SELECTED, false);
 
     if (effect != nullptr) {
         if (!effectSettings.empty() &&
@@ -2131,7 +2137,6 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
         PrepareEffectFiles(effect);
 
         mDropRow = row;
-        xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
         ProcessDroppedEffect(effect);
 
         if (xlights->GetBufferPanel() != nullptr) {
