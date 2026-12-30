@@ -6983,7 +6983,7 @@ private struct LayoutEditorPropertiesView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 130, alignment: .trailing)
                 Button {
-                    openLocked("DMX colour wheel scroll") {
+                    openLocked("DMX color wheel scroll") {
                         dmxColorScrollEditorPayload = DmxColorScrollPayload(entries: entries)
                     }
                 } label: {
@@ -6992,7 +6992,7 @@ private struct LayoutEditorPropertiesView: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Edit colour wheel scroll ranges")
+                .accessibilityLabel("Edit color wheel scroll ranges")
             }
         case "wheelColorList":
             // J-30 — DmxColorAbilityWheel custom-colour list.
@@ -11481,7 +11481,7 @@ private struct DmxColorScrollEditorSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(footer: Text("Slices of the colour wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
+                Section(footer: Text("Slices of the color wheel channel that spin the wheel continuously, in wheel turns a minute from the slice's DMX Min to its DMX Max (negative turns it backwards). The Moving Head effect's Color Scroll uses them.")
                             .font(.caption2).foregroundStyle(.secondary)) {
                     ForEach($ranges) { $r in
                         VStack(alignment: .leading, spacing: 6) {
