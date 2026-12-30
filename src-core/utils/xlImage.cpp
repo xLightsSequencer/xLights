@@ -516,6 +516,18 @@ void xlImage::Clear() {
     }
 }
 
+void xlImage::UnpremultiplyAlpha() {
+    if (!IsOk()) return;
+    uint8_t* end = _data.get() + static_cast<size_t>(_width) * _height * 4;
+    for (uint8_t* p = _data.get(); p != end; p += 4) {
+        const int a = p[3];
+        if (a == 0 || a == 255) continue;
+        for (int c = 0; c < 3; ++c) {
+            p[c] = static_cast<uint8_t>(std::min(255, (p[c] * 255 + a / 2) / a));
+        }
+    }
+}
+
 xlImage xlImage::Mirror(bool horizontal) const {
     if (!IsOk()) return xlImage();
     xlImage result(_width, _height);

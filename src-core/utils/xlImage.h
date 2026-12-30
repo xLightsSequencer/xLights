@@ -130,6 +130,8 @@ public:
     void Rescale(int width, int height);
     xlImage Copy() const { return xlImage(*this); }
     void Clear();
+    // xlImage holds straight alpha; for pixels from a decoder that only gives premultiplied color.
+    void UnpremultiplyAlpha();
     xlImage Mirror(bool horizontal) const;
     xlImage Rotate90(bool clockwise) const;
     xlImage Rotate180() const;

@@ -371,6 +371,47 @@ TEST_CASE("WebP data goes through the registered loader", "[seq2][media]") {
     CHECK(e->GetPreviewFrame(0) == first);
 }
 
+TEST_CASE("xlImage turns premultiplied color into straight alpha", "[seq2][media]") {
+    xlImage img(256, 256);
+    for (int a = 0; a < 256; ++a) {
+        for (int c = 0; c < 256; ++c) {
+            const uint8_t p = (uint8_t)((c * a + 127) / 255);
+            img.SetRGBA(c, a, p, p, p, (uint8_t)a);
+        }
+    }
+    img.UnpremultiplyAlpha();
+
+    int wrong = 0;
+    for (int a = 0; a < 256; ++a) {
+        const int tolerance = a == 0 || a == 255 ? 0 : 128 / a + 1;
+        for (int c = 0; c < 256; ++c) {
+            const int expected = a == 0 ? 0 : c;
+            const int r = img.GetRed(c, a);
+            if (std::abs(r - expected) > tolerance || img.GetGreen(c, a) != r || img.GetBlue(c, a) != r || img.GetAlpha(c, a) != a) {
+                ++wrong;
+            }
+        }
+    }
+    CHECK(wrong == 0);
+
+    // each channel on its own, and color above alpha doesn't wrap around
+    xlImage px(3, 1);
+    px.SetRGBA(0, 0, 100, 50, 0, 128);
+    px.SetRGBA(1, 0, 200, 10, 20, 100);
+    px.SetRGBA(2, 0, 9, 8, 7, 0);
+    px.UnpremultiplyAlpha();
+    CHECK(px.GetRed(0, 0) == 199);
+    CHECK(px.GetGreen(0, 0) == 100);
+    CHECK(px.GetBlue(0, 0) == 0);
+    CHECK(px.GetRed(1, 0) == 255);
+    CHECK(px.GetGreen(1, 0) == 26);
+    CHECK(px.GetBlue(1, 0) == 51);
+    CHECK(px.GetRed(2, 0) == 9);
+    CHECK(px.GetAlpha(2, 0) == 0);
+
+    xlImage().UnpremultiplyAlpha();
+}
+
 TEST_CASE("xlImage reads WebP data through the registered loader", "[seq2][media]") {
     struct Restore {
         ~Restore() { ImageCacheEntry::SetWebPLoader(nullptr); }
