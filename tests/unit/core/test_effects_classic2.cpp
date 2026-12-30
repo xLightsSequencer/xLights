@@ -1625,6 +1625,19 @@ TEST_CASE("Twinkle per pixel lights a share of the nodes from the palette", "[ef
     }
 }
 
+// Why the metadata offers the checkbox only for the Old Render Method.
+TEST_CASE("Twinkle re-randomise only changes the Old Render Method", "[effects][classic2]") {
+    auto render = [](const std::string& method, const char* reRandom) {
+        return RenderTwinkle(kTwinkleMatrix, "E_CHOICE_Twinkle_Style=" + method + ",E_SLIDER_Twinkle_Count=30,E_SLIDER_Twinkle_Steps=6,E_CHECKBOX_Twinkle_ReRandom=" + reRandom);
+    };
+    auto newOff = render("New Render Method", "0");
+    REQUIRE(newOff.rendered);
+    const bool newSame = newOff.data == render("New Render Method", "1").data;
+    const bool oldSame = render("Old Render Method", "0").data == render("Old Render Method", "1").data;
+    CHECK(newSame);
+    CHECK_FALSE(oldSame);
+}
+
 TEST_CASE("Twinkle strobe and re-randomise options", "[effects][classic2]") {
     auto plain = RenderTwinkle(kTwinkleMatrix, "E_SLIDER_Twinkle_Count=30,E_SLIDER_Twinkle_Steps=8");
     for (const char* s : { "E_SLIDER_Twinkle_Count=30,E_SLIDER_Twinkle_Steps=8,E_CHECKBOX_Twinkle_Strobe=1",
