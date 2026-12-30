@@ -17,7 +17,7 @@ import SwiftUI
 //
 // Zoom commands depend on the timeline state which is view-owned,
 // so they read it via `@FocusedValue(\.timeline)` exposed by
-// `SequencerView.focusedValue(\.timeline, timeline)`.
+// `SequencerView.focusedSceneValue(\.timeline, timeline)`.
 
 struct XLSequencerCommands: Commands {
     let viewModel: SequencerViewModel
@@ -888,21 +888,12 @@ private struct XLZoomCommands: View {
     let viewModel: SequencerViewModel
     @FocusedValue(\.timeline) private var timeline
     // Desktop View ▸ "Timeline Zooming" (`ViewSettingsPanel.cpp:97`):
-    // when ON, zoom keeps the play marker pixel-anchored; when OFF it
-    // anchors to the viewport's left edge (the prior behavior).
+    // when ON, zoom keeps the play marker pixel-anchored while it is on
+    // screen; otherwise it anchors to the viewport's left edge.
     @AppStorage("zoomToPlayMarker") private var zoomToPlayMarker: Bool = true
 
-    /// Re-derive the scroll offset after a pixels-per-ms change so the
-    /// play marker stays at the same on-screen pixel (when enabled).
     private func applyZoom(_ t: TimelineState, newPPMS: CGFloat) {
-        guard zoomToPlayMarker else {
-            t.pixelsPerMS = newPPMS
-            return
-        }
-        let playMS = viewModel.playPositionMS
-        let oldScreenX = t.x(forTimeMS: playMS) - t.hScrollOffsetPx
-        t.pixelsPerMS = newPPMS
-        t.hScrollOffsetPx = max(0, t.x(forTimeMS: playMS) - oldScreenX)
+        t.zoom(to: newPPMS, keepingMS: zoomToPlayMarker ? viewModel.playPositionMS : nil)
     }
 
     /// B38 — zoom preset stops. Each label describes the rough span
@@ -912,7 +903,7 @@ private struct XLZoomCommands: View {
     /// 19-step ladder is overkill on touch; these 8 cover the same
     /// range.
     private static let zoomPresets: [(label: String, ppms: CGFloat)] = [
-        ("Fit ~10 min",    0.0017),
+        ("Fit ~10 min",    TimelineState.minPixelsPerMS),
         ("Fit ~3 min",     0.0055),
         ("Fit ~1 min",     0.0167),
         ("Fit ~30 s",      0.0333),
@@ -925,7 +916,7 @@ private struct XLZoomCommands: View {
     var body: some View {
         Button("Zoom Out") {
             if let t = timeline {
-                applyZoom(t, newPPMS: max(0.005, t.pixelsPerMS / 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS / 1.5)
             }
         }
         .keyboardShortcut("-", modifiers: [.command])
@@ -933,7 +924,7 @@ private struct XLZoomCommands: View {
 
         Button("Zoom In") {
             if let t = timeline {
-                applyZoom(t, newPPMS: min(2.0, t.pixelsPerMS * 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS * 1.5)
             }
         }
         .keyboardShortcut("=", modifiers: [.command])

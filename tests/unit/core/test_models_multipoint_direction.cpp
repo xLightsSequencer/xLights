@@ -127,3 +127,61 @@ TEST_CASE("Right to left MultiPoint string start channels hold each string's own
         CHECK(l->GetStringStartChan(2) == 18);
     }
 }
+
+TEST_CASE("MultiPoint starts at its start channel whatever String1's start node is", "[models][multipoint]") {
+    // Through 2026.03 the start nodes didn't move the model; from 2026.04 the points began at String1's start node,
+    // so the model ran that far past its own channels. 6 RGB points from channel 101 take 100..117.
+    ShowFixture f;
+    const std::vector<uint32_t> ltor{ 100, 103, 106, 109, 112, 115 };
+
+    SECTION("left to right") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" MultiNode1="3" MultiNode2="5")"));
+        CHECK(Channels(m) == ltor);
+        // String1 also has the points below its start node
+        CHECK(m->GetStringStartChan(0) == 100);
+        CHECK(m->GetStringStartChan(1) == 112);
+        CHECK(m->NodesPerString(0) == 4);
+        CHECK(m->NodesPerString(1) == 2);
+    }
+
+    SECTION("start nodes out of order") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="3" MultiNode1="3" MultiNode2="1" MultiNode3="5")"));
+        CHECK(Channels(m) == ltor);
+        CHECK(m->GetStringStartChan(0) == 106);
+        CHECK(m->GetStringStartChan(1) == 100);
+        CHECK(m->GetStringStartChan(2) == 112);
+    }
+
+    SECTION("right to left") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" Dir="R" MultiNode1="3" MultiNode2="5")"));
+        CHECK(Channels(m) == Down(100, 6, 3));
+        CHECK(m->GetStringStartChan(0) == 106);
+        CHECK(m->GetStringStartChan(1) == 100);
+    }
+
+    SECTION("right to left, a start node past the last point") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" Dir="R" MultiNode1="9" MultiNode2="1")"));
+        CHECK(Channels(m) == Down(100, 6, 3));
+        CHECK(m->GetStringStartChan(1) == 100);
+    }
+
+    SECTION("a single colour string") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" StringType="Single Color White" MultiNode1="3" MultiNode2="5")"));
+        CHECK(m->GetFirstChannel() == 100);
+        CHECK(m->GetStringStartChan(0) == 100);
+    }
+
+    SECTION("it doesn't reach into the model after it") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" MultiNode1="3" MultiNode2="5")"));
+        Model* after = f.Add(R"(<model name="After" DisplayAs="Single Line" StartChannel="119" NumStrings="1" NodesPerString="10"/>)");
+        CHECK(m->GetLastChannel() < after->GetFirstChannel());
+    }
+
+    SECTION("turning individual start channels on leaves the points where they were") {
+        Model* m = f.Add(MultiPoint(6, R"(MultiStrings="2" MultiNode1="3" MultiNode2="5")"));
+        m->SetHasIndividualStartChannels(true);
+        m->ResetIndividualStartChannels();
+        f.mm.RecalcStartChannels();
+        CHECK(Channels(m) == ltor);
+    }
+}
