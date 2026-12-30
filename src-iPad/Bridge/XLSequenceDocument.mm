@@ -23124,7 +23124,11 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     // Cap the render span so an absurdly long preset doesn't stall the
     // thumbnail; one second of frames is plenty for a representative still.
     const int cappedSpan = std::min(spanMs, 1000);
-    el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    Effect* effect = el->AddEffect(0, fxName, fxSettings, fxPalette, 0, cappedSpan, EFFECT_NOT_SELECTED, false);
+    RenderableEffect* fx = effect == nullptr ? nullptr : _context->GetEffectManager().GetEffect(fxName);
+    if (fx != nullptr && fx->needToAdjustSettings(preset->GetXLightsVersion())) {
+        fx->adjustSettings(preset->GetXLightsVersion(), effect, false);
+    }
 
     const size_t numFrames = std::max<size_t>(1, (size_t)(cappedSpan / frameTimeMs));
     auto frames = _context->RenderEffectToFrames(model,

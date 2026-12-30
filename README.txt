@@ -30,6 +30,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  Pre v2026.25 Bubbles
     -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought up to date when applied, so
                                  some looked different than on the desktop
+    -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version could look different than the
+                                 effect they give
     -bug (ryanbuzzanca)          MultiPoint models whose first string starts past node 1 began that many nodes after
                                  their start channel, over the next model
     -bug (ryanbuzzanca)          WebP pictures of image models, custom model backgrounds, image and terrain objects and DMX
