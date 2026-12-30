@@ -169,6 +169,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Windows: Custom Model cut the grid to one column, row or layer when a size box was emptied
     -bug (ryanbuzzanca)          Generate 2D Path: closing after only a flip or rotate lost the change without asking
     -bug (ryanbuzzanca)          Generate 2D Path: undo skipped a flip or rotate and moved a point to the wrong place
+    -bug (ryanbuzzanca)          Generate Custom Model: the capture pattern for single channel lights stayed dark after the two
+                                 flashes. It now lights them one at a time; open the video with "Nodes, marked by hand"
     -bug (ryanbuzzanca)          Generate Custom Model: identifying nodes by hand showed "Insert text here" as instructions
     -bug (ryanbuzzanca)          Generate Custom Model: a typed file name crashed xLights or used the file chosen before, and a
                                  file that could not be read gave no message
