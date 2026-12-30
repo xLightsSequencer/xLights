@@ -130,8 +130,9 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     server/discover, tools/list, tools/call, prompts/list and prompts/get, carrying
     the version and client capabilities in params._meta and the MCP-Protocol-Version /
     Mcp-Method / Mcp-Name headers: a missing or mismatched header gets 400 (-32020), an
-    unsupported version 400 (-32022), an unknown method 404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
-    favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
+    unsupported version 400 (-32022), an unknown method 404 (-32601).
+    The four effect tools get/set/add/deleteEffect are deprecated in favour of
+    getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, newSequence, openSequence, saveSequence,
     closeSequence, renderAll, batchRender, checkSequence, resetHousePreview, resetModelPreview,
@@ -243,6 +244,7 @@ Save Sequence
     {"cmd":"saveSequence", "seq":"filename"}
 
     If seq is blank then it will save the sequence using the name it was opened with
+    An existing file named seq is replaced without asking, and a new name ends the edit session
     With Render on Save on, the answer comes once the render is done and the FSEQ file is written
 Response
     {"res":200, "msg": "Sequence Saved."}

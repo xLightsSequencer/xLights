@@ -32,10 +32,11 @@ std::string Instructions(const HasTool& hasTool) {
         "4. Edits usually need the user's approval: requestEditSession, poll getEditSession, then pass its session with every edit. "
         "Write many effects per editEffects call. Put a look that models share on their group's row, not on each model; addRows adds "
         "a missing row, and a group belongs above its members (before or index).\n"
-        "5. Look at it. A reply that worked says nothing about how it looks: wait for getRenderStatus to be idle and not incomplete (else renderAll), then "
-        "exportFrame, and exportClip for motion, around every change. Fix, and look again.\n"
+        "5. Look at it. A reply that worked says nothing about how it looks: wait for getRenderStatus to be idle (if "
+        "incomplete, renderAll once), then exportFrame, and exportClip for motion, around every change. Fix, and look "
+        "again.\n"
         "6. getSequenceIssues, then saveSequence if the user wants it saved. Offer a new name when it would replace a "
-        "sequence they had; a new name ends the edit session, so request another.\n"
+        "sequence they had; after saving under a new name, request another edit session before the next edit.\n"
         "Show the user one section before doing a whole song, unless they want it finished without them.\n"
         "Change the layout or turn on the real lights (lightsOn) only when asked to.";
     return s;
@@ -64,8 +65,9 @@ const std::vector<std::string>& DesignGuide() {
         "replace one per beat. Use the track of the instrument that leads the section.",
         "Changes: overlap or fade the looks (T_TEXTCTRL_Fadein / T_TEXTCTRL_Fadeout, in seconds) and keep something lit. A "
         "short blackout makes a big hit bigger; a long one looks like a fault.",
-        "Singing: Faces needs a face definition, on the model (getFaces) or in the sequence (getSequenceFaces), and a lyric timing track with phonemes (addTimingTrack with "
-        "lyrics, then breakdownLyrics). Keep other effects off that model while it sings.",
+        "Singing: Faces needs a face definition, on the model (getFaces) or in the sequence (getSequenceFaces), and a lyric "
+        "timing track with phonemes (addTimingTrack with lyrics, then breakdownLyrics). Keep other effects off that model "
+        "while it sings.",
         "Comfort: no strobing or repeated flashing of large areas unless the user asks for it. Use floodlights and white "
         "over the whole display briefly: they wash out everything else.",
     };
@@ -109,22 +111,23 @@ std::string PromptText(const Prompt& prompt, const std::map<std::string, std::st
         s = "Create a light show in xLights.\n" + line("Song", "song") + line("Style", "style") + "\n";
         if (hasTool("newSequence")) {
             s += "1. Check getOpenSequence. Work in the open sequence unless I named another song; then use openSequence, or "
-                 "for an audio file closeSequence (if one is open) and newSequence, then saveSequence with a name before you request "
-                 "the edit session. If xLights refuses because of unsaved changes, ask me. If nothing is open and I named nothing, "
+                 "for an audio file closeSequence (if one is open) and newSequence. Ask me for a name none of my sequences "
+                 "has yet (saveSequence replaces a file without asking) and save under it before you request the edit "
+                 "session. If xLights refuses because of unsaved changes, ask me. If nothing is open and I named nothing, "
                  "ask me for a song or a sequence.\n";
         } else {
             s += "1. Check getOpenSequence and work in the open sequence. If none is open, or it isn't the song I named, ask me to "
                  "open the right one.\n";
         }
-        s += "2. Study the display: exportLayoutImage, then getModelInfo for the groups and for the biggest props. Note which props are "
-             "dense, which are single lines, and which groups and submodels exist.\n"
-             "3. Study the song: getTimingTracks, getSongStructure and getAudioFeatures for the whole song. If there are no sections, "
-             "propose them from the loudness and ask me to correct the times. Then requestEditSession, store them with setSongStructure, and add missing beat "
-             "or hit tracks with addAnalysisTimingTrack.\n"
-             "4. Send me a short plan: per section its energy, colours, main effect and the props it uses, and which moments get a big hit. "
-             "Wait for my answer.\n"
-             "5. Build one chorus and the change into it. When getRenderStatus is idle and not incomplete (else renderAll), check it "
-             "with exportFrame and exportClip, fix what looks wrong, and show "
+        s += "2. Study the display: exportLayoutImage, then getModelInfo for the groups and for the biggest props. Note "
+             "which props are dense, which are single lines, and which groups and submodels exist.\n"
+             "3. Study the song: getTimingTracks, getSongStructure and getAudioFeatures for the whole song. If there are no "
+             "sections, propose them from the loudness and ask me to correct the times. Then requestEditSession, store new "
+             "sections with setSongStructure, and add missing beat or hit tracks with addAnalysisTimingTrack.\n"
+             "4. Send me a short plan: per section its energy, colours, main effect and the props it uses, and which moments "
+             "get a big hit. Wait for my answer.\n"
+             "5. Build one chorus and the change into it. Wait until getRenderStatus is idle; if it is incomplete, "
+             "renderAll once, and tell me if it stays so. Check it with exportFrame and exportClip, fix what looks wrong, and show "
              "me (exportClip can write an mp4). Then build the rest section by section the same way. Repeat a chorus "
              "with copyEffects and vary it.\n"
              "6. Look at the whole song with exportClip sheets, section by section: dark props, long gaps, sudden cuts, too many "
@@ -132,13 +135,14 @@ std::string PromptText(const Prompt& prompt, const std::map<std::string, std::st
     } else if (prompt.name == "improve_section") {
         s = "Improve one part of the open xLights sequence.\n" + line("Section", "section") + line("Change", "change") + "\n"
             "1. Find its times: getSongStructure or the timing tracks. Ask me if they don't say.\n"
-            "2. See how it is now: findEffects for the time range, an exportClip sheet, and getAudioFeatures for the music. Keep the "
-            "pictures to compare.\n"
+            "2. See how it is now. Wait until getRenderStatus is idle; if it is incomplete, renderAll once, and tell me if "
+            "it stays so. Then findEffects for the time range, an exportClip sheet, and getAudioFeatures for the music. Keep "
+            "the pictures to compare.\n"
             "3. Tell me what is weak and what you will do. Keep what works, and leave the rest of the song alone.\n"
             "4. Get an edit session (requestEditSession) and edit with editEffects in few, labelled steps, so that each can be undone.\n"
-            "5. When getRenderStatus is idle and not incomplete (else renderAll), take the same pictures again, the joins to the sections "
+            "5. Wait for the render again, then take the same pictures again, the joins to the sections "
             "before and after included. If it is not clearly better, change it or take it back with undoAgentSteps (without an "
-            "edit session: undo, only as many steps as you made).\n"
+            "edit session: undo one step at a time, while getUndoState shows your own label).\n"
             "6. Run getSequenceIssues, show me before and after, and ask before saving.\n";
     } else {
         s = "Review the open xLights sequence. Change nothing.\n" + line("Focus", "focus") + "\n"
