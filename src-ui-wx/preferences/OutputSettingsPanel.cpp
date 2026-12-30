@@ -66,6 +66,7 @@ OutputSettingsPanel::OutputSettingsPanel(wxWindow* parent,xLightsFrame *f,wxWind
 	Connect(ID_CHOICE5,wxEVT_COMMAND_CHOICE_SELECTED,(wxObjectEventFunction)&OutputSettingsPanel::OnNetworkAccessChoiceSelect);
     
     LoadForceLocalIPs();
+    LabelAPIPorts();
 
     EnableSFXOutputCheckBox = new wxCheckBox(this, wxID_ANY, _("Enable SFX Output (flame, spark, CO2)"));
     EnableSFXOutputCheckBox->SetToolTip(_("Off: xLights sends 0 to every flame, cold spark and CO2 model while outputting to lights, "
@@ -118,9 +119,29 @@ void OutputSettingsPanel::LoadForceLocalIPs()
     ForceLocalIPChoice->SetSelection(sel - _forceLocalIPs.begin());
 }
 
+void OutputSettingsPanel::LabelAPIPorts()
+{
+    const wxString ports[] = { _("Disabled"), _("Port A (49913)"), _("Port B (49914)") };
+    const int chosen = frame->XFadePort();
+    const int inUse = frame->XFadePortInUse();
+
+    for (int i = 0; i < 3; ++i) {
+        wxString label = ports[i];
+        if (i == chosen && inUse != chosen) {
+            label = inUse == 0 ? wxString::Format(_("%s, not available"), label) : wxString::Format(_("%s, not available, using Port %s"), label, inUse == 1 ? "A" : "B");
+        }
+        if (xFadexScheduleChoice->GetString(i) != label) {
+            xFadexScheduleChoice->SetString(i, label);
+        }
+    }
+    xFadexScheduleChoice->SetMinSize(wxSize(std::max(xFadexScheduleChoice->GetMinSize().x, xFadexScheduleChoice->GetBestSize().x), -1));
+    Layout();
+}
+
 bool OutputSettingsPanel::TransferDataFromWindow() {
     frame->SetAutomationAllowNetwork(NetworkAccessChoice->GetSelection() == 1);
     frame->SetXFadePort(xFadexScheduleChoice->GetSelection());
+    LabelAPIPorts();
     frame->SetAutomationApprovalMode(ApprovalChoice->GetSelection());
     frame->SetE131Sync(FrameSyncCheckBox->IsChecked());
     frame->SetEnableSFXOutput(EnableSFXOutputCheckBox->IsChecked());
@@ -143,6 +164,7 @@ bool OutputSettingsPanel::TransferDataFromWindow() {
 }
 bool OutputSettingsPanel::TransferDataToWindow() {
     LoadForceLocalIPs();
+    LabelAPIPorts();
     xFadexScheduleChoice->SetSelection(frame->XFadePort());
     ApprovalChoice->SetSelection(frame->AutomationApprovalMode());
     NetworkAccessChoice->SetSelection(frame->AutomationAllowNetwork() ? 1 : 0);

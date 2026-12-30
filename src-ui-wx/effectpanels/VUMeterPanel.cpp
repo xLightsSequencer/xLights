@@ -66,6 +66,7 @@ VUMeterPanel::VUMeterPanel(wxWindow* parent, const nlohmann::json& metadata)
     _endNoteText       = FindCtrl<wxTextCtrl>(this, "IDD_TEXTCTRL_VUMeter_EndNote");
     _xOffsetSlider     = FindCtrl<wxSlider>(this, "ID_SLIDER_VUMeter_XOffset");
     _xOffsetText       = FindCtrl<wxTextCtrl>(this, "IDD_TEXTCTRL_VUMeter_XOffset");
+    _xOffsetVC         = wxWindow::FindWindowByName("ID_VALUECURVE_VUMeter_XOffset", this);
     _yOffsetSlider     = FindCtrl<wxSlider>(this, "ID_SLIDER_VUMeter_YOffset");
     _yOffsetText       = FindCtrl<wxTextCtrl>(this, "IDD_TEXTCTRL_VUMeter_YOffset");
     _yOffsetVC         = wxWindow::FindWindowByName("ID_VALUECURVE_VUMeter_YOffset", this);
@@ -260,7 +261,9 @@ void VUMeterPanel::ValidateWindow() {
         "Spectrogram", "Spectrogram Line", "Spectrogram Circle Line", "Spectrogram Peak",
         "Level Shape"
     });
-    setRowEnabled(_xOffsetSlider, _xOffsetText, nullptr, xOff);
+    const bool xOffCurve = VUMeterEffect::UsesXOffsetCurve(type.ToStdString());
+    setRowEnabled(_xOffsetSlider, _xOffsetText, xOffCurve ? _xOffsetVC : nullptr, xOff);
+    if (_xOffsetVC) _xOffsetVC->Enable(xOffCurve);
 
     bool yOff = IsType(type, {
         "Level Shape", "Spectrogram Circle Line", "Frame Waveform", "Waveform"
