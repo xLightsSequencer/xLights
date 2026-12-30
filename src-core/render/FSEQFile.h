@@ -252,6 +252,10 @@ public:
     std::vector<std::pair<uint32_t, uint64_t>> m_frameOffsets;
     uint32_t m_dataBlockSize;
     bool m_allowExtendedBlocks;
+    // Lets zstd look back 8 MB instead of 2 MB when frames are very large, so that it finds
+    // what repeats from one frame to the next. Reading such a file takes up to 8 MB for that,
+    // so it is only set for files that are saved, not for the ones made for a controller.
+    bool m_longWindow = false;
 private:
 
     void createHandler();

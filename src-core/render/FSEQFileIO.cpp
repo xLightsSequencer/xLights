@@ -204,6 +204,9 @@ static bool WriteContents(FSEQFile* file,
                           const WriteOptions& options) {
     if (options.version >= 2) {
         file->enableMinorVersionFeatures(3);
+        if (auto* v2 = dynamic_cast<V2FSEQFile*>(file)) {
+            v2->m_longWindow = true;
+        }
     }
     const long channelCount = options.isEffectSeq ? (long)seqData.NumChannels()
                                                   : roundTo4((long)seqData.NumChannels());

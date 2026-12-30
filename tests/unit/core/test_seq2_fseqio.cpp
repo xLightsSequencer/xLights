@@ -16,10 +16,12 @@
 #include "support/TempDir.h"
 
 #include <pugixml.hpp>
+#include <zstd.h>
 
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -56,6 +58,59 @@ const FSEQFile::VariableHeader* Find(const FSEQFile& f, char a, char b) {
         if (h.code[0] == a && h.code[1] == b) return &h;
     }
     return nullptr;
+}
+
+// Frames of noise, which can't be compressed, but each is the one before it with its
+// pieces in other places, as when a pattern moves over the props.
+void FillRepeating(SequenceData& sd) {
+    constexpr unsigned PIECE = 4096;
+    const unsigned pieces = sd.NumChannels() / PIECE;
+    uint32_t seed = 1;
+    for (unsigned ch = 0; ch < sd.NumChannels(); ++ch) {
+        seed = seed * 1664525u + 1013904223u;
+        sd[0][ch] = (uint8_t)(seed >> 24);
+    }
+    for (unsigned fr = 1; fr < sd.NumFrames(); ++fr) {
+        std::memcpy(&sd[fr][0], &sd[fr - 1][0], sd.NumChannels());
+        for (unsigned i = 0; i < pieces; ++i) {
+            std::memcpy(&sd[fr][i * PIECE], &sd[fr - 1][(i * 7 % pieces) * PIECE], PIECE);
+        }
+    }
+}
+
+// The compressed blocks of a zstd file, and the same frames compressed with nothing
+// set but the level.
+struct Blocks {
+    std::vector<std::vector<uint8_t>> written, plain;
+};
+Blocks ReadBlocks(const std::string& path, SequenceData& sd, int level) {
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(path));
+    REQUIRE(file);
+    auto* v2 = dynamic_cast<V2FSEQFile*>(file.get());
+    REQUIRE(v2);
+    Blocks b;
+    std::ifstream in(path, std::ios::binary);
+    for (size_t i = 0; i + 1 < v2->m_frameOffsets.size(); ++i) {
+        const auto [first, offset] = v2->m_frameOffsets[i];
+        const auto [next, end] = v2->m_frameOffsets[i + 1];
+        std::vector<uint8_t> comp(end - offset);
+        in.seekg((std::streamoff)offset);
+        REQUIRE(in.read(reinterpret_cast<char*>(comp.data()), (std::streamsize)comp.size()));
+        b.written.push_back(comp);
+
+        std::vector<uint8_t> raw;
+        for (uint32_t fr = first; fr < std::min(next, (uint32_t)sd.NumFrames()); ++fr) {
+            raw.insert(raw.end(), &sd[fr][0], &sd[fr][0] + sd.NumChannels());
+        }
+        comp.resize(ZSTD_compressBound(raw.size()));
+        // The first block is made to be read fast.
+        const size_t n = ZSTD_compress(comp.data(), comp.size(), raw.data(), raw.size(), i == 0 ? -5 : level);
+        REQUIRE_FALSE(ZSTD_isError(n));
+        comp.resize(n);
+        b.plain.push_back(comp);
+    }
+    REQUIRE(b.written.size() >= 3);
+    return b;
 }
 } // namespace
 
@@ -282,6 +337,127 @@ TEST_CASE("FSEQFileIO WriteModel writes only that model's channels", "[seq2][fse
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("far.fseq"), sd, farModel));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("empty.fseq"), sd, a, 10, 10));
         CHECK_FALSE(FSEQFileIO::WriteModel(td.File("null.fseq"), sd, nullptr));
+    }
+}
+
+TEST_CASE("FSEQFileIO Write finds what repeats from one very large frame to the next", "[seq2][fseqio]") {
+    if (std::thread::hardware_concurrency() < 2) SKIP("one core compresses the blocks as a stream");
+    TempDir td;
+    // The smallest frame this is for, which shows a difference at level 2 only, and one bigger
+    // than the 2 MB zstd looks back by itself.
+    const unsigned channels = GENERATE(1024 * 1024, 3000000);
+    CAPTURE(channels);
+    SequenceData sd;
+    sd.init(channels, 22, 25);
+    FillRepeating(sd);
+    FSEQFileIO::WriteOptions o;
+    o.compressionLevel = GENERATE(3, 2, 8); // the desktop, the default of the iPad, the last level this is for
+    CAPTURE(o.compressionLevel);
+    const auto p = td.File("large.fseq");
+    REQUIRE(FSEQFileIO::Write(p, sd, nullptr, nullptr, o));
+
+    const Blocks b = ReadBlocks(p, sd, o.compressionLevel);
+    CHECK((b.written.front() == b.plain.front()));
+    for (size_t i = 1; i + 1 < b.written.size(); ++i) {
+        INFO("block " << i);
+        // two frames or more in the space of little more than one
+        CHECK(b.written[i].size() < channels * 11ull / 10);
+    }
+    std::unique_ptr<FSEQFile> file(FSEQFile::openFSEQFile(p));
+    REQUIRE(file);
+    std::vector<uint8_t> got(channels);
+    for (unsigned fr : { 21u, 12u, 13u, 0u, 1u, 9u, 10u, 11u, 20u }) { // also from the middle
+        INFO("frame " << fr);
+        std::unique_ptr<FSEQFile::FrameData> fd(file->getFrame(fr));
+        REQUIRE(fd);
+        REQUIRE(fd->readFrame(got.data(), channels));
+        CHECK(std::memcmp(got.data(), &sd[fr][0], channels) == 0);
+    }
+    CHECK_FALSE(file->readFailed());
+}
+
+TEST_CASE("FSEQ zstd blocks never need a reader to look back more than 8 MB", "[seq2][fseqio]") {
+    if (std::thread::hardware_concurrency() < 2) SKIP("one core compresses the blocks as a stream");
+    TempDir td;
+    const auto p = td.File("window.fseq");
+    const unsigned channels = 1024 * 1024;
+    SequenceData sd;
+    sd.init(channels, 30, 25);
+    FillRepeating(sd);
+    {
+        std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile(p, 2, FSEQFile::CompressionType::zstd, 2));
+        auto* v2 = dynamic_cast<V2FSEQFile*>(file.get());
+        REQUIRE(v2);
+        v2->m_longWindow = true;
+        file->enableMinorVersionFeatures(3);
+        file->setChannelCount((int)channels);
+        file->setStepTime(25);
+        file->setNumFrames(40000); // so many that a block holds 10 frames; the first 30 are enough here
+        file->writeHeader();
+        for (unsigned fr = 0; fr < sd.NumFrames(); ++fr) file->addFrame(fr, &sd[fr][0]);
+        file->finalize();
+        REQUIRE(file->close());
+    }
+    const Blocks b = ReadBlocks(p, sd, 2);
+    REQUIRE(b.written.size() == 3);
+    std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx*)> dctx(ZSTD_createDCtx(), ZSTD_freeDCtx);
+    ZSTD_DCtx_setParameter(dctx.get(), ZSTD_d_windowLogMax, 23); // 8 MB
+    std::vector<uint8_t> got(channels);
+    for (unsigned block = 1; block < 3; ++block) {
+        CHECK(b.written[block].size() < channels * 11ull / 10);
+        ZSTD_inBuffer in{ b.written[block].data(), b.written[block].size(), 0 };
+        // frame by frame, as a player does: zstd doesn't look at the limit when it can
+        // decompress everything at once
+        for (unsigned fr = block * 10; fr < block * 10 + 10; ++fr) {
+            INFO("frame " << fr);
+            ZSTD_outBuffer out{ got.data(), got.size(), 0 };
+            size_t rc = 1;
+            while (out.pos < out.size && in.pos < in.size && !ZSTD_isError(rc)) {
+                rc = ZSTD_decompressStream(dctx.get(), &out, &in);
+            }
+            REQUIRE_FALSE(ZSTD_isError(rc));
+            REQUIRE(std::memcmp(got.data(), &sd[fr][0], channels) == 0);
+        }
+        ZSTD_DCtx_reset(dctx.get(), ZSTD_reset_session_only);
+    }
+}
+
+TEST_CASE("FSEQ zstd blocks of ordinary shows and of uploads look back as far as zstd does by itself", "[seq2][fseqio]") {
+    if (std::thread::hardware_concurrency() < 2) SKIP("one core compresses the blocks as a stream");
+    TempDir td;
+    const auto p = td.File("same.fseq");
+    SequenceData sd;
+    SECTION("a saved file with frames just below 1 MB") {
+        sd.init(1024 * 1024 - 4, 22, 25);
+        FillRepeating(sd);
+        REQUIRE(FSEQFileIO::Write(p, sd, nullptr, nullptr, FSEQFileIO::WriteOptions()));
+        const Blocks b = ReadBlocks(p, sd, 3);
+        CHECK((b.written == b.plain));
+    }
+    SECTION("a level at which zstd looks back 4 MB by itself") {
+        sd.init(3000000, 22, 25);
+        FillRepeating(sd);
+        FSEQFileIO::WriteOptions o;
+        o.compressionLevel = 9;
+        REQUIRE(FSEQFileIO::Write(p, sd, nullptr, nullptr, o));
+        const Blocks b = ReadBlocks(p, sd, 9);
+        CHECK((b.written == b.plain));
+    }
+    SECTION("a file made for a controller, whatever the size of its frames") {
+        sd.init(3000000, 22, 25);
+        FillRepeating(sd);
+        std::unique_ptr<FSEQFile> file(FSEQFile::createFSEQFile(p, 2, FSEQFile::CompressionType::zstd, 2));
+        REQUIRE(file);
+        file->enableMinorVersionFeatures(3);
+        file->setChannelCount((int)sd.NumChannels());
+        file->setStepTime(25);
+        file->setNumFrames(sd.NumFrames());
+        file->writeHeader();
+        for (unsigned fr = 0; fr < sd.NumFrames(); ++fr) file->addFrame(fr, &sd[fr][0]);
+        file->finalize();
+        REQUIRE(file->close());
+        const Blocks b = ReadBlocks(p, sd, 2);
+        CHECK((b.written == b.plain));
     }
 }
 
