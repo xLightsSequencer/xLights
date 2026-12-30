@@ -814,7 +814,8 @@ void RegisterRenderCommands(std::vector<SeqAutomationCommand>& out) {
                     &CmdExportLayoutImage, false, false, false });
     out.push_back({ "exportClip",
                     "Several moments of a time range. format \"sheet\" (default): frames tiled into one PNG you can look at, "
-                    "with each tile's time and position, to judge motion. format \"mp4\": a video (MCP: an embedded "
+                    "with each tile's time and position, to judge motion; for smoothness take a range of "
+                    "a few frames. format \"mp4\": a video (MCP: an embedded "
                     "resource), for people. format \"gif\": an animated GIF that loops (MCP: an image), for people and chat; keep it small. Same view options as exportFrame.",
                     nlohmann::json::parse(std::string(R"({"type":"object","properties":{
                         "start":{"type":"integer","description":"Milliseconds."},

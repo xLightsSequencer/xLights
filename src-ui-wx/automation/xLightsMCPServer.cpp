@@ -86,12 +86,13 @@ namespace {
                 },
                 "required": ["seq"]
               })") },
-            { "closeSequence", "Close the currently open sequence.", "closeSequence",
+            { "closeSequence", "Close the currently open sequence. Refused while it has unsaved changes unless force is true, which DISCARDS them: "
+              "ask the user first.", "closeSequence",
               Schema(R"({
                 "type": "object",
                 "properties": {
                     "quiet": { "type": "boolean", "description": "Return success even if no sequence was open." },
-                    "force": { "type": "boolean", "description": "Close even if there are unsaved changes." }
+                    "force": { "type": "boolean", "description": "Close even if there are unsaved changes, discarding them." }
                 }
               })") },
             { "saveSequence", "Save the currently open sequence.", "saveSequence",
@@ -170,7 +171,8 @@ namespace {
                     "highdef": { "type": "boolean", "description": "Render at high definition." }
                 }
               })") },
-            { "getModels", "Get the list of models and/or model groups defined in the layout.", "getModels",
+            { "getModels", "Get the names of the models and/or model groups in the layout. For sizes, positions, a group's members, submodels and buffer "
+              "styles use getModelInfo; for a picture of them exportLayoutImage.", "getModels",
               Schema(R"({
                 "type": "object",
                 "properties": {
@@ -233,7 +235,7 @@ namespace {
               Schema(R"({"type":"object","properties":{}})") },
             { "resetModelPreview", "Reset the Model Preview's zoom and pan (and its camera angle in 3D), like Reset in its right-click menu.", "resetModelPreview",
               Schema(R"({"type":"object","properties":{}})") },
-            { "lightsOn", "Turn output to lights on.", "lightsOn",
+            { "lightsOn", "Turn output to lights on: the real lights of the display show what xLights plays. Only when the user asks.", "lightsOn",
               Schema(R"({"type":"object","properties":{}})") },
             { "lightsOff", "Turn output to lights off.", "lightsOff",
               Schema(R"({"type":"object","properties":{}})") },

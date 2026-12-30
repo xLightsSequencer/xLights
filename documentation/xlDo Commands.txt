@@ -126,8 +126,8 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     transport: send one JSON-RPC 2.0 request, get one JSON-RPC 2.0 response, no
     session id and no server-initiated SSE stream. Protocol versions 2026-07-28,
     2025-11-25, 2025-06-18 and 2025-03-26. Older clients use initialize, ping,
-    tools/list and tools/call. 2026-07-28 clients use server/discover, tools/list and
-    tools/call, carrying the version and client capabilities in params._meta and the
+    tools/list, tools/call, prompts/list and prompts/get. 2026-07-28 clients use
+    server/discover, tools/list, tools/call, prompts/list and prompts/get, carrying the version and client capabilities in params._meta and the
     MCP-Protocol-Version / Mcp-Method / Mcp-Name headers: a missing or mismatched
     header gets 400 (-32020), an unsupported version 400 (-32022), an unknown method
     404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
@@ -138,6 +138,10 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     exportVideoPreview, getModels, getControllers, get/set/add/deleteEffect, lightsOn/lightsOff),
     and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
+    the text that tells an AI how to work is in src-core/render/AutomationGuide.cpp: the
+    "instructions" in the initialize and server/discover replies, the prompts
+    sequence_song (song, style), improve_section (section, change) and
+    review_sequence (focus), and the "designGuide" in listEffectTypes' reply;
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
 
     getVersion, getShowFolder, getOpenSequence, getControllers, saveSequence,
@@ -896,7 +900,7 @@ Effect settings (these need no edit session or open sequence)
     {"cmd":"listEffectTypes"}
         -> "effects": every effect type with a short "summary" of what it looks like; "panels": Buffer, Color and
         Blending, the settings every effect also has (Buffer / Blending keys go in "settings", Color's
-        C_ keys in "palette").
+        C_ keys in "palette"); "designGuide": short advice for a good looking sequence.
     {"cmd":"describeEffect","name":"Bars"}
         The settings of one effect type or panel (name case and spaces don't matter: "colorwash"),
         each with the exact key to use in editEffects, label, type, default, min / max, choice

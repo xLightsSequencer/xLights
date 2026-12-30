@@ -515,6 +515,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
     -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
                                  one too low for overlapping nodes in a group
+    -enh (ryanbuzzanca)          Automation and MCP: AI assistants are told how to build a sequence (look at the layout and the
+                                 music first, use groups, check pictures of the result) and get design advice. Three prompts
+                                 to pick from: sequence a song, improve a section, review a sequence
     -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
     -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
     -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
