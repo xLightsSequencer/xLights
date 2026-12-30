@@ -877,6 +877,8 @@ void SeqSettingsDialog::WizardPage2()
     if (const int ms = GetDefaultSeqTimingMS(); ms > 0) {
         defaultTiming = new wxButton(Panel_Wizard, ID_BUTTON_DefaultTiming, wxString::Format(_("Default (%d ms / %d fps)"), ms, 1000 / ms));
         defaultTiming->SetFont(wxFont(16, wxFONTFAMILY_DEFAULT, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_BOLD));
+        // GTK measures a label with the font it was made with, so the text needs a new label
+        defaultTiming->SetLabel(defaultTiming->GetLabel());
         defaultTiming->SetToolTip(_("The frame interval saved with Set Default in Sequence Settings"));
         GridSizerWizButtons->Add(defaultTiming, 1, wxALIGN_CENTER_HORIZONTAL|wxALIGN_CENTER_VERTICAL, 5);
         Connect(ID_BUTTON_DefaultTiming, wxEVT_COMMAND_BUTTON_CLICKED, (wxObjectEventFunction)&SeqSettingsDialog::OnButton_DefaultTimingClick);
