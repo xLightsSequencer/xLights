@@ -30,6 +30,9 @@
 #include "models/MatrixModel.h"
 #include "render/SequenceElements.h"
 #include "outputs/OutputManager.h"
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
+#include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/SequenceMutationGuard.h"
 #include "xLightsMain.h"
@@ -852,7 +855,7 @@ void xLightsFrame::EnsurePresetModel()
     _presetSequenceElements.AddElement(_presetModel->GetName(), "Model", true, false, false, false, false);
 }
 
-void xLightsFrame::LoadPresetEffects(const CopyFormat1& pd)
+void xLightsFrame::LoadPresetEffects(const CopyFormat1& pd, const std::string& version)
 {
     Element* elem = _presetSequenceElements.GetElement(_presetModel->GetName());
     wxASSERT(elem != nullptr);
@@ -877,9 +880,13 @@ void xLightsFrame::LoadPresetEffects(const CopyFormat1& pd)
             elem->AddEffectLayer();
         }
         EffectLayer* el = elem->GetEffectLayer(row);
-        el->AddEffect(0, it->EffectName(), it->Settings(), it->Palette(),
-                      it->StartTime() - pd.StartTime(), it->EndTime() - pd.StartTime(),
-                      false, false, true);
+        Effect* effect = el->AddEffect(0, it->EffectName(), it->Settings(), it->Palette(),
+                                       it->StartTime() - pd.StartTime(), it->EndTime() - pd.StartTime(),
+                                       false, false, true);
+        RenderableEffect* fx = effect == nullptr ? nullptr : GetEffectManager().GetEffect(it->EffectName());
+        if (fx != nullptr && fx->needToAdjustSettings(version)) {
+            fx->adjustSettings(version, effect, false);
+        }
     }
 }
 
@@ -914,7 +921,7 @@ void xLightsFrame::WriteGIFForPreset(const std::string& preset, EffectPresetMana
             }
 
             EnsurePresetModel();
-            LoadPresetEffects(pd);
+            LoadPresetEffects(pd, presetObj->GetXLightsVersion());
 
             size_t channels = _presetModel->GetNumChannels();
             // Only render if the preset contains effects
