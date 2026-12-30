@@ -233,16 +233,7 @@ static std::optional<std::string> UTF16ToUTF8(const std::string& bytes, bool big
             c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
             i += 2;
         }
-        if (c < 0x80) {
-            out += static_cast<char>(c);
-        } else {
-            const int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
-            static constexpr unsigned char lead[] = { 0, 0xC0, 0xE0, 0xF0 };
-            out += static_cast<char>(lead[more] | (c >> (6 * more)));
-            for (int k = more - 1; k >= 0; --k) {
-                out += static_cast<char>(0x80 | ((c >> (6 * k)) & 0x3F));
-            }
-        }
+        FileUtils::AppendUTF8(out, c);
     }
     return out;
 }
