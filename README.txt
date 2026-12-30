@@ -28,6 +28,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  differently
     -bug (ryanbuzzanca)          iPad - Half-transparent parts of a preview background image were too dark, also in an
                                  exported house preview video
+    -bug (ryanbuzzanca)          Liquid effect: Warm Up Time ran for a hundredth of the time shown. It is now set in hundredths of a
+                                 second, as its description says. Existing effects render as before and show the time they run for
+    -change (ryanbuzzanca)       iPad - Liquid effect: Warm Up Time is shown in hundredths of a second instead of seconds
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while xLights loaded
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
