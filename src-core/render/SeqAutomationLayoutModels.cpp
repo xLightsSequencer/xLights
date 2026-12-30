@@ -60,6 +60,8 @@ bool ValidLayoutName(const std::string& name, std::string& why) {
 
 namespace {
 
+constexpr const char* kNewModelLayoutGroup = "Default";
+
 // What CreateDefaultModel builds. It reports anything else through a dialog,
 // so the types are checked here first.
 struct ModelTypeInfo {
@@ -90,6 +92,9 @@ const ModelTypeInfo kModelTypes[] = {
     { "DmxSnow", "DMX snow machine" },
     { "DmxBubble", "DMX bubble machine" },
     { "DmxLightBar", "DMX light bar, blinder, moving bar or other multi-cell fixture" },
+    { "DmxBlinder", "DMX blinder: a DmxLightBar that starts as 2 x 2 white cells" },
+    { "DmxStrobeBar", "DMX strobe bar: a DmxLightBar that starts as 8 white cells" },
+    { "DmxMovingBar", "DMX moving bar: a DmxLightBar that starts as 8 RGBW cells that tilt" },
     { "Icicles", "Icicles" },
     { "Image", "A picture shown in the layout" },
     { "Label", "A text label" },
@@ -236,6 +241,19 @@ bool ReadNames(const nlohmann::json& args, const char* key, std::vector<std::str
     return true;
 }
 
+// What addModel gives a new model, without its name and type.
+std::map<std::string, std::string> NewModelAttributes(Model* m) {
+    std::map<std::string, std::string> out;
+    pugi::xml_document doc = XmlSerializer().SerializeModel(m);
+    for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
+        const std::string n = a.name();
+        if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
+        out[n] = a.value();
+    }
+    out["LayoutGroup"] = kNewModelLayoutGroup;
+    return out;
+}
+
 // ---- listModelTypes ------------------------------------------------------
 
 SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::json& args) {
@@ -249,14 +267,7 @@ SeqAutomationResult CmdListModelTypes(ISeqAutomationHost& host, const nlohmann::
         j["description"] = t.description;
         Model* m = mm.CreateDefaultModel(t.type);
         if (m != nullptr) {
-            pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-            nlohmann::json attrs = nlohmann::json::object();
-            for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-                const std::string n = a.name();
-                if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-                attrs[n] = a.value();
-            }
-            j["defaults"] = attrs;
+            j["defaults"] = NewModelAttributes(m);
             delete m;
         }
         types.push_back(j);
@@ -338,12 +349,7 @@ SeqAutomationResult CmdDescribeModelType(ISeqAutomationHost& host, const nlohman
     nlohmann::json subModels = nlohmann::json::array();
     const NoAppWork quiet(host);
     if (Model* m = host.Show().AllModels.CreateDefaultModel(type)) {
-        pugi::xml_document doc = XmlSerializer().SerializeModel(m);
-        for (pugi::xml_attribute a : doc.document_element().child("model").attributes()) {
-            const std::string n = a.name();
-            if (n == "name" || n == "DisplayAs" || LayoutRecords::IsBookkeepingAttribute(n)) continue;
-            defaults[n] = a.value();
-        }
+        defaults = NewModelAttributes(m);
         styles = m->GetBufferStyles();
         for (const auto& d : m->GetDefaultSubModels()) subModels.push_back({ { "name", d.name }, { "lines", d.lines }, { "bufferStyle", d.bufferStyle } });
         delete m;
@@ -398,7 +404,8 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
     std::string err;
     const std::string type = StringOr(spec, "type", "", err);
     const std::string wanted = StringOr(spec, "name", "", err);
-    const std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    std::string layoutGroup = StringOr(spec, "layoutGroup", "", err);
+    if (layoutGroup.empty()) layoutGroup = kNewModelLayoutGroup;
     if (!err.empty()) return BadArgs(at + err);
     if (type.empty()) return BadArgs(at + "'type' is required (see listModelTypes).");
     if (!KnownModelType(type)) return BadArgs(at + "'" + type + "' is not a model type addModel makes; see listModelTypes. Nothing was changed.");
@@ -424,7 +431,7 @@ SeqAutomationResult AddOne(ISeqAutomationHost& host, pugi::xml_node root, const 
 
     pugi::xml_node rec = LayoutSection(root, LayoutKind::Model).append_copy(src);
     LayoutObjectId::Write(rec, LayoutObjectId::Generate());
-    if (!layoutGroup.empty()) LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
+    LayoutRecords::SetAttribute(rec, "LayoutGroup", layoutGroup);
     if (spec.contains("attributes") && !spec["attributes"].is_null()) {
         if (!spec["attributes"].is_object()) return BadArgs(at + "'attributes' must be an object of key -> value.");
         for (auto& [key, val] : spec["attributes"].items()) {
@@ -802,7 +809,7 @@ void RegisterLayoutModelsCommands(std::vector<SeqAutomationCommand>& out) {
                               nlohmann::json::parse(R"({"type":"object","properties":{
                         "type":{"type":"string","description":"A type from listModelTypes, for example \"Arches\" or \"Matrix\"."},
                         "name":{"type":"string","description":"The name; refused (409) when taken. Made unique when left out."},
-                        "layoutGroup":{"type":"string","description":"The layout preview group, for example \"Default\"."},
+                        "layoutGroup":{"type":"string","description":"The preview the model is in (default \"Default\", the house preview)."},
                         "attributes":{"type":"object","description":"key -> value; null removes the attribute."},
                         "center":{"type":"object","description":"Where to put it: the same 'center' as setModelLocation and getLayout (world units, y up, unless 'units' is given); omitted axes stay at 0. Size, rotation and end points are set afterwards with setModelLocation.","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"units":{"type":"string","enum":["ft","in","m","cm"],"description":"Same as the 'units' beside center."}},"required":["x","y"]},
                         "units":{"type":"string","enum":["ft","in","m","cm"],"description":"Give center in feet, inches, metres or centimetres from the world origin instead of world units, converted with the layout's ruler (getLayout 'scale'). Refused (409) when the layout has no ruler; add one with addViewObject type Ruler."},
