@@ -1174,6 +1174,12 @@ bool LOROptimisedOutputPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent&
         LorController* lc = GetLorControllerAt(_lor.GetControllers().GetControllers(), index);
         if (lc == nullptr) return false;
         lc->SetUnitID(event.GetValue().GetLong());
+        // Set here and not by a rebuild of the grid, which would end a held spin arrow
+        if (auto* grid = dynamic_cast<wxPropertyGrid*>(event.GetEventObject())) {
+            if (auto* hex = grid->GetPropertyByName(wxString::Format("DeviceUnitIDHex/%d", index))) {
+                hex->SetValue(wxString::Format("0x%02x", lc->GetUnitId()));
+            }
+        }
         _lor.RecalcTotalChannels();
         outputModelManager->AddASAPWork(OutputModelManager::WORK_NETWORK_CHANGE, "ControllerSerial::HandlePropertyEvent::DeviceUnitID");
         outputModelManager->AddASAPWork(OutputModelManager::WORK_UPDATE_NETWORK_LIST, "ControllerSerial::HandlePropertyEvent::DeviceUnitID");

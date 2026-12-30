@@ -38,6 +38,9 @@ public:
     // GetFrameParallelism and AdvanceState so classification and implementation can
     // never drift (invariant: Snapshottable <=> AdvanceState returns non-null).
     FrameParallelism ClassifyMode(const SettingsMap& settings) const;
+    // The spectrogram bars resize with Horizontal Offset instead of moving, so a curve there is
+    // ignored: it would darken effects saved while the curve did nothing.
+    static bool UsesXOffsetCurve(const std::string& type);
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
     virtual bool needToAdjustSettings(const std::string& version) override;
@@ -56,6 +59,8 @@ public:
     static int sStartNoteDefault;
     static int sEndNoteDefault;
     static int sXOffsetDefault;
+    static int sXOffsetMin;
+    static int sXOffsetMax;
     static int sYOffsetDefault;
     static int sYOffsetMin;
     static int sYOffsetMax;

@@ -698,6 +698,9 @@ public:
     // Channels the render writes with a fixed value into every frame it
     // renders, after the effects (0-based absolute channel, value).
     virtual void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const {}
+    // Channels only the DMX and SFX effects may raise (0-based absolute): the
+    // fire and arm channels of a machine pixel effects aren't allowed to fire.
+    virtual void GetPixelBlockedChannels(std::vector<uint32_t>& out) const {}
     uint32_t GetNumChannels() const;
     [[nodiscard]] virtual uint32_t GetNodeNumber(size_t nodenum) const;
     uint32_t GetNodeNumber(int bufY, int bufX) const;

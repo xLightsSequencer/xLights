@@ -129,6 +129,35 @@ TEST_CASE("Poly line auto distribution spaces lights by length", "[modelcore][po
     CHECK(p->GetSegmentsSizes()[0] == p->GetPolyLineSize(0));
 }
 
+TEST_CASE("Poly line setting one segment size stops spreading the lights evenly", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add(kL + " NodesPerString=\"10\"");
+    REQUIRE(p->GetAutoDistribute());
+    REQUIRE(p->GetSegmentsSizes() == std::vector<int>{ 5, 5 });
+
+    p->SetSegmentSize(0, 8);
+    p->Reinitialize();
+    CHECK_FALSE(p->GetAutoDistribute());
+    CHECK(p->GetSegmentsSizes() == std::vector<int>{ 8, 5 });
+    CHECK(p->GetNodeCount() == 13);
+
+    // 0 leaves a gap in the line
+    p->SetSegmentSize(0, 0);
+    p->Reinitialize();
+    CHECK(p->GetSegmentsSizes() == std::vector<int>{ 0, 5 });
+    CHECK(p->GetNodeCount() == 5);
+
+    // a segment that does not exist changes nothing
+    ShowFixture g;
+    auto* q = g.Add(kL + " NodesPerString=\"10\"");
+    q->SetSegmentSize(-1, 8);
+    q->SetSegmentSize(2, 8);
+    q->Reinitialize();
+    CHECK(q->GetAutoDistribute());
+    CHECK(q->GetSegmentsSizes() == std::vector<int>{ 5, 5 });
+    CHECK(q->GetNodeCount() == 10);
+}
+
 TEST_CASE("Poly line auto distribution centres lights in their slots", "[modelcore]") {
     ShowFixture f;
     auto* p = f.Add(kL + " NodesPerString=\"10\"");
@@ -503,4 +532,125 @@ TEST_CASE("Poly line drop pattern parsing", "[modelcore][polyline]") {
     CHECK(p->GetDefaultBufferHt() == 2);
     CHECK(p->GetNodeCount() == 6);
     CHECK(p->GetDefaultBufferWi() == 4);
+}
+
+// The points are in the model's own units and the layout multiplies them by
+// the scale, so small point values with a large scale are not a level line.
+TEST_CASE("Poly line with small point values and a large scale keeps its height", "[modelcore][polyline]") {
+    ShowFixture f;
+    // the L of kL, 50 units tall on the layout: 0.05 in point values at a scale of 1000
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,0.05,0.0,0.0,0.05,0.05,0.0\""
+                    " ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\" Seg1=\"3\" Seg2=\"5\"");
+    REQUIRE(p->GetNodeCount() == 8);
+    for (int i = 0; i < 3; ++i) {
+        INFO(i);
+        CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-4));
+    }
+    for (int i = 0; i < 5; ++i) {
+        INFO(i);
+        CHECK(Screen(p, 3 + i).x == Approx(1.0f).margin(1e-4));
+        CHECK(Screen(p, 3 + i).y == Approx(0.1f + 0.2f * i).margin(1e-4));
+    }
+}
+
+TEST_CASE("Poly line from issue 7797 is not drawn flat", "[modelcore][polyline]") {
+    ShowFixture f;
+    // the roof line attached to the issue: 91 units tall on the layout, 0.091 in point values
+    auto* p = f.Add("NumPoints=\"24\" PointData=\"0.072528,-0.063707,-0.111946,0.072876,0.027479,-0.061719,0.072876,-0.016501,0.037061,"
+                    "0.063093,-0.016501,0.037061,0.063093,0.026907,-0.060435,0.052432,0.022106,-0.049652,0.052432,-0.016501,0.037061,"
+                    "0.040677,-0.016501,0.037061,0.040677,0.016812,-0.037762,0.030279,0.012130,-0.027245,0.030279,-0.016501,0.037061,"
+                    "0.022041,-0.016501,0.037061,0.022041,0.008420,-0.018913,0.011647,0.003739,-0.008400,0.011647,-0.016501,0.037061,"
+                    "0.000178,-0.016501,0.037061,0.000178,-0.001425,0.003201,-0.008747,-0.005445,0.012228,-0.008747,-0.016501,0.037061,"
+                    "-0.020163,-0.016501,0.037061,-0.020163,-0.010586,0.023775,-0.030570,-0.015272,0.034301,-0.030570,-0.016501,0.037061,"
+                    "0.054221,-0.016501,0.037061\" ScaleX=\"1000\" ScaleY=\"1000\" ScaleZ=\"1000\""
+                    " Seg1=\"0\" Seg2=\"12\" Seg3=\"2\" Seg4=\"11\" Seg5=\"2\" Seg6=\"10\" Seg7=\"1\" Seg8=\"9\" Seg9=\"2\" Seg10=\"8\""
+                    " Seg11=\"1\" Seg12=\"7\" Seg13=\"2\" Seg14=\"6\" Seg15=\"1\" Seg16=\"4\" Seg17=\"2\" Seg18=\"3\" Seg19=\"1\""
+                    " Seg20=\"3\" Seg21=\"1\" Seg22=\"2\" Seg23=\"10\" StringType=\"Single Color White\"");
+    REQUIRE(p->GetNodeCount() == 1);
+    const auto& coords = p->GetNode(0)->Coords;
+    REQUIRE(coords.size() == 100);
+    float lo = coords[0].screenY;
+    float hi = coords[0].screenY;
+    for (size_t i = 0; i < coords.size(); ++i) {
+        lo = std::min(lo, coords[i].screenY);
+        hi = std::max(hi, coords[i].screenY);
+    }
+    // segment 2 runs from the top of the model (y 0.027479) down to the eave (y -0.016501)
+    CHECK(hi - lo > 0.4f);
+    // its first light is half a gap below the top point
+    const float top = 1.0f; // the second point is the highest of the model
+    const float eave = (-0.016501f + 0.063707f) / (0.027479f + 0.063707f);
+    CHECK(coords[0].screenY == Approx(top + (eave - top) / 24.0f).margin(1e-3));
+}
+
+TEST_CASE("Poly line with a small wobble is drawn level", "[modelcore][polyline]") {
+    // 0.05 of a unit of height over 20 units of width: a wobble from drawing by hand
+    const std::string wobble = "NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"";
+    {
+        ShowFixture f;
+        auto* p = f.Add(wobble);
+        REQUIRE(p->GetNodeCount() == 6);
+        for (int i = 0; i < 6; ++i) {
+            INFO(i);
+            CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+        }
+    }
+    {
+        // made four times larger it is still under a layout unit tall
+        ShowFixture f;
+        auto* p = f.Add(wobble + " ScaleX=\"4\" ScaleY=\"4\" ScaleZ=\"4\"");
+        REQUIRE(p->GetNodeCount() == 6);
+        for (int i = 0; i < 6; ++i) {
+            INFO(i);
+            CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+        }
+    }
+    for (const char* scale : { "30", "300" }) {
+        // and with drops, where the model is drawn as tall as a drop whatever the
+        // scale: the top light of every drop stays on one line
+        INFO(scale);
+        const std::string sc = scale;
+        ShowFixture f;
+        auto* p = f.Add(wobble + " ScaleX=\"" + sc + "\" ScaleY=\"" + sc + "\" ScaleZ=\"" + sc + "\" DropPattern=\"3\"");
+        REQUIRE(p->GetNodeCount() == 18);
+        REQUIRE(p->GetDefaultBufferHt() == 3);
+        int tops = 0;
+        for (uint32_t i = 0; i < p->GetNodeCount(); ++i) {
+            INFO(i);
+            if (p->GetNode(i)->Coords[0].bufY == 2) {
+                CHECK(Screen(p, i).y == Approx(0.0f).margin(1e-6));
+                ++tops;
+            }
+        }
+        CHECK(tops == 6);
+    }
+}
+
+TEST_CASE("Poly line with a small scale keeps the height of its points", "[modelcore][polyline]") {
+    ShowFixture f;
+    // half a unit of height in point values is past the level check whatever the scale
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,100.0,0.5,0.0,200.0,0.0,0.0\""
+                    " ScaleX=\"0.1\" ScaleY=\"0.1\" ScaleZ=\"0.1\" Seg1=\"3\" Seg2=\"3\"");
+    REQUIRE(p->GetNodeCount() == 6);
+    // the third light is five sixths of the way up the first segment
+    CHECK(Screen(p, 2).y == Approx(5.0f / 6.0f).margin(1e-4));
+    CHECK(Screen(p, 3).y == Approx(5.0f / 6.0f).margin(1e-4));
+}
+
+TEST_CASE("Poly line made taller by its scale gets its height at the next recalculation", "[modelcore][polyline]") {
+    ShowFixture f;
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,0.0,0.0,10.0,0.05,0.0,20.0,0.0,0.0\" Seg1=\"3\" Seg2=\"3\"");
+    REQUIRE(p->GetNodeCount() == 6);
+    CHECK(Screen(p, 2).y == Approx(0.0f).margin(1e-6));
+
+    // 0.05 of a unit at a scale of 30 is a unit and a half on the layout
+    p->GetModelScreenLocation().SetScaleMatrix(glm::vec3(30.0f, 30.0f, 30.0f));
+    f.mm.RecalcStartChannels();
+    REQUIRE(p->GetNodeCount() == 6);
+    CHECK(Screen(p, 2).y == Approx(5.0f / 6.0f).margin(1e-4));
+
+    // and level again once it is small
+    p->GetModelScreenLocation().SetScaleMatrix(glm::vec3(1.0f, 1.0f, 1.0f));
+    f.mm.RecalcStartChannels();
+    CHECK(Screen(p, 2).y == Approx(0.0f).margin(1e-6));
 }

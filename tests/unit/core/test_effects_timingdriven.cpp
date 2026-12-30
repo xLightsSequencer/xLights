@@ -23,6 +23,7 @@
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/RenderBuffer.h"
+#include "utils/ModelDefinitionHelpers.h"
 #include "utils/UtilClasses.h"
 #include "utils/xlImage.h"
 
@@ -177,6 +178,12 @@ std::set<int> NodeRange(int from, int to) {
     std::set<int> s;
     for (int i = from; i <= to; ++i) s.insert(i);
     return s;
+}
+
+std::string DefinitionXml(const std::string& tag, const std::string& name, const ModelDefinitions::Definition& def) {
+    std::string x = "<" + tag + " Name=\"" + name + "\"";
+    for (const auto& [key, value] : def) x += " " + key + "=\"" + value + "\"";
+    return x + "/>";
 }
 
 int Brightness(const Rgb& c) { return c.r + c.g + c.b; }
@@ -533,6 +540,44 @@ TEST_CASE("State on a submodel maps the parent's state nodes into the submodel",
     CHECK(LitNodes(s.r, 2) == NodeRange(3, 5));
 }
 
+TEST_CASE("State offers the states of the chosen definition, not the definitions", "[effects][timingdriven][state_choices]") {
+    Fixture f;
+    f.model->SetStateInfo({ { "S", { { "Type", "NodeRange" }, { "s1", "1" }, { "s1-Name", "one" }, { "s2", "2" }, { "s2-Name", "two" } } },
+                            { "Other", { { "Type", "NodeRange" }, { "s1", "1" }, { "s1-Name", "two" } } } });
+    using Choices = std::vector<std::string>;
+    CHECK(StateEffect::StateChoices(f.model.get(), "S") == Choices{ "<ALL>", "one", "two" });
+    CHECK(StateEffect::StateChoices(f.model.get(), "Other") == Choices{ "<ALL>", "two" });
+    CHECK(StateEffect::StateChoices(f.model.get(), "") == Choices{ "<ALL>" });
+    CHECK(StateEffect::StateChoices(nullptr, "S") == Choices{ "<ALL>" });
+
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "two") == "two");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "one") == "<ALL>");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "Two") == "two");
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "<ALL>") == "<ALL>");
+    // no state: the effect follows a timing track
+    CHECK(StateEffect::StateForDefinition(f.model.get(), "Other", "").empty());
+}
+
+TEST_CASE("A new State effect lights up once its definition is chosen", "[effects][timingdriven][state_choices]") {
+    EngineShow s(Line("M", 10, kStateNR), "", 300,
+                 { { "M", { { "State", 0, 300, StateSettings(StateEffect::NewEffectSettings()), Pal({ "#FF0000" }) } } } }, {});
+    REQUIRE(s.r.rendered);
+    CHECK(LitNodes(s.r, 2) == Nodes({ 0, 1, 2, 3, 4, 5, 6, 8 }));
+}
+
+TEST_CASE("States added to a new definition light their nodes", "[effects][timingdriven][model_definitions]") {
+    auto def = ModelDefinitions::NewNodeRangeDefinition();
+    def[ModelDefinitions::AddState(def, "open")] = "1-3";
+    def[ModelDefinitions::AddState(def, "closed")] = "5";
+    for (const auto& [state, lit] : std::map<std::string, std::set<int>>{ { "open", NodeRange(0, 2) }, { "closed", Nodes({ 4 }) } }) {
+        INFO(state);
+        EngineShow s(Line("M", 6, DefinitionXml("stateInfo", "S", def)), "", 300,
+                     { { "M", { { "State", 0, 300, StateSettings("E_CHOICE_State_State=" + state), Pal({ "#FF0000" }) } } } }, {});
+        REQUIRE(s.r.rendered);
+        CHECK(LitNodes(s.r, 2) == lit);
+    }
+}
+
 TEST_CASE("State settings checks, state lists and timing-track renames", "[effects][timingdriven]") {
     Fixture f;
     f.model->SetStateInfo({ { "S", { { "Type", "NodeRange" }, { "s1", "1" }, { "s1-Name", "one" }, { "s2", "2" }, { "s2-Name", "two" }, { "s3", "3" }, { "s3-Name", "" } } } });
@@ -598,6 +643,37 @@ TEST_CASE("Faces node-range face lights the mouth and open eyes for a fixed phon
     CHECK(LitNodes(s.r, 2) == Nodes({ 0, 1, 8, 9 }));
     CHECK(s.r.rgb(2, 0) == kRed);
     CHECK(s.r.rgb(2, 8) == kGreen);
+}
+
+TEST_CASE("Every part offered for a new face lights its nodes", "[effects][timingdriven][model_definitions]") {
+    auto def = ModelDefinitions::NewNodeRangeDefinition();
+    std::map<std::string, int> nodeOf;
+    for (const auto& key : ModelDefinitions::FaceNodeKeys()) {
+        const int node = (int)nodeOf.size();
+        nodeOf[key] = node;
+        def[key] = std::to_string(node + 1);
+    }
+    const std::string model = Line("M", (int)nodeOf.size(), DefinitionXml("faceInfo", "F", def));
+    std::set<int> seen;
+    for (const std::string phoneme : { "AI", "E", "etc", "FV", "L", "MBP", "O", "rest", "U", "WQ" }) {
+        INFO(phoneme);
+        EngineShow s(model, "", 300,
+                     { { "M", { { "Faces", 0, 300, FaceSettings("E_CHOICE_Faces_Phoneme=" + phoneme + ",E_CHOICE_Faces_Eyes=(off)"), kFacePal } } } }, {});
+        REQUIRE(s.r.rendered);
+        const auto lit = LitNodes(s.r, 2);
+        CHECK(lit.size() == 1);
+        seen.insert(lit.begin(), lit.end());
+    }
+    for (const std::string eyes : { "Open", "Closed" }) {
+        INFO(eyes);
+        EngineShow s(model, "", 300,
+                     { { "M", { { "Faces", 0, 300, FaceSettings("E_CHOICE_Faces_Phoneme=(off),E_CHECKBOX_Faces_Outline=1,E_CHOICE_Faces_Eyes=" + eyes), kFacePal } } } }, {});
+        REQUIRE(s.r.rendered);
+        const auto lit = LitNodes(s.r, 2);
+        CHECK(lit.size() == 2);
+        seen.insert(lit.begin(), lit.end());
+    }
+    CHECK(seen.size() == nodeOf.size());
 }
 
 TEST_CASE("Faces follows the phoneme layer of a lyric track", "[effects][timingdriven]") {

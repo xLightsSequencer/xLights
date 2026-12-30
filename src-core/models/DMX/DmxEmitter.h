@@ -171,6 +171,7 @@ public:
     // Channels written with a fixed value into every rendered frame (0-based
     // absolute channel, value): the held arm and fan channels.
     void GetHeldChannels(std::vector<std::pair<uint32_t, uint8_t>>& out) const override;
+    void GetPixelBlockedChannels(std::vector<uint32_t>& out) const override;
 
     // Snow and bubble machines can have a fan channel per head.
     [[nodiscard]] virtual bool SupportsFan() const { return false; }
