@@ -24,6 +24,7 @@
 #include "color/ColorManager.h"
 #include "render/CommandExecutor.h"
 #include "render/Effect.h"
+#include "render/NewEffectPalette.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
 #include "EffectSymbolDialog.h"
@@ -435,7 +436,7 @@ void EffectsGrid::mouseLeftDClick(wxMouseEvent& event) {
             if (dlg.ShowModal() == wxID_OK) {
                 const KeyBinding* selectedKb = dlg.GetSelectedKeyBinding();
                 if (selectedKb != nullptr) {
-                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime);
+                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime, true);
                     effectDropped = true;
                 }
             }
@@ -2103,7 +2104,7 @@ void EffectsGrid::PrepareEffectFiles(Effect* effect) {
     }
 }
 
-void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime) {
+void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime, bool takePanelPalette) {
     if (row < 0 || row >= (int)mSequenceElements->GetVisibleRowInformationSize()) return;
 
     EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(row);
@@ -2132,6 +2133,15 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
 
         mDropRow = row;
         xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
+        if (takePanelPalette) {
+            std::string panelPalette;
+            xlights->GetEffectTextFromWindows(panelPalette);
+            const std::string palette = PaletteForNewEffect(effectSettings, panelPalette);
+            if (!palette.empty()) {
+                // Part of the add, which is what undo removes.
+                exec.EditEffect(effect, [&palette](Effect& e) { e.SetPalette(palette); }, false);
+            }
+        }
         ProcessDroppedEffect(effect);
 
         if (xlights->GetBufferPanel() != nullptr) {
@@ -6177,6 +6187,8 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                             mSequenceElements->get_undo_mgr().CreateUndoStep();
                             for (int row4 = row1; row4 <= row2; row4++) {
                                 EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(row4);
+                                // One render for each run of new effects in the row, not one for each cell.
+                                RangeAccumulator addedRanges;
                                 for (int i = timingIndex1; i <= timingIndex2; i++) {
                                     Effect* eff = tel1->GetEffect(i);
                                     if (effectLayer != nullptr && effectLayer->GetRangeIsClearMS(eff->GetStartTimeMS(), eff->GetEndTimeMS())) {
@@ -6199,10 +6211,17 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 }
                                                 PrepareEffectFiles(&e);
                                             });
+                                            if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
+                                                addedRanges.Add(eff->GetStartTimeMS(), eff->GetEndTimeMS());
+                                            }
                                             RaiseSelectedEffectChanged(ef, true);
                                             mSelectedEffect = ef;
                                         }
                                     }
+                                }
+                                addedRanges.Consolidate();
+                                for (const auto& [startMS, endMS] : addedRanges) {
+                                    sendRenderEvent(effectLayer->GetParentElement()->GetModelName(), startMS, endMS, true);
                                 }
                             }
                         }
