@@ -38,6 +38,7 @@
 #include "SequenceElements.h"
 #include "SequenceFile.h"
 #include "effects/RenderableEffect.h"
+#include "effects/DuplicateEffect.h"
 #include "effects/EffectManager.h"
 #include "effects/VideoEffect.h"
 #include "IRenderJobStatus.h"
@@ -1405,7 +1406,7 @@ public:
                 // we are mirroring another model ... so find the right effect on that model/layer
                 Effect* orig = ef;
                 
-                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer"), frame);
+                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer", DuplicateEffect::sLayerDefault), frame);
 
                 if (ef != nullptr) {
 

@@ -15,6 +15,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  shifts the image right and up, so those render differently (#7446)
 
     -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model could be chosen
+    -bug (ryanbuzzanca)          Duplicate effect without a saved Layer, as made on the iPad or by automation, stayed dark although
+                                 the panel showed Layer 1; it now copies Layer 1
     -bug (ryanbuzzanca)          Windows: the Microsoft Store version could not start (0xc0000142)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
