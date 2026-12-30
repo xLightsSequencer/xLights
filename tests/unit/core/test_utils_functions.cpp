@@ -299,6 +299,42 @@ TEST_CASE("GetxFadePort maps index to port", "[utils]") {
     CHECK(GetxFadePort(10) == 49922);
 }
 
+TEST_CASE("OpenxFadePort falls back to the other port", "[utils]") {
+    std::vector<int> tried;
+    std::set<int> busy;
+    auto open = [&](int xfp) {
+        tried.push_back(xfp);
+        return busy.count(xfp) == 0;
+    };
+
+    SECTION("the chosen port is free") {
+        CHECK(OpenxFadePort(1, open) == 1);
+        CHECK(OpenxFadePort(2, open) == 2);
+        CHECK(tried == std::vector<int>{ 1, 2 });
+    }
+    SECTION("off opens nothing") {
+        CHECK(OpenxFadePort(0, open) == 0);
+        CHECK(tried.empty());
+    }
+    SECTION("the chosen port is busy") {
+        busy = { 1 };
+        CHECK(OpenxFadePort(1, open) == 2);
+        busy = { 2 };
+        CHECK(OpenxFadePort(2, open) == 1);
+    }
+    SECTION("both are busy") {
+        busy = { 1, 2 };
+        CHECK(OpenxFadePort(1, open) == 0);
+        CHECK(OpenxFadePort(2, open) == 0);
+        CHECK(tried == std::vector<int>{ 1, 2, 2, 1 });
+    }
+    SECTION("another number has no other port") {
+        busy = { 3 };
+        CHECK(OpenxFadePort(3, open) == 0);
+        CHECK(tried == std::vector<int>{ 3 });
+    }
+}
+
 TEST_CASE("ReverseCSV reverses element order", "[utils]") {
     CHECK(ReverseCSV("a,b,c") == "c,b,a");
     CHECK(ReverseCSV("single") == "single");

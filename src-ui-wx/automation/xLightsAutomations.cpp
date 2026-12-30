@@ -2572,7 +2572,10 @@ void xLightsFrame::BeginAutomationRequest()
 void xLightsFrame::EndAutomationRequest()
 {
     if (--_automationRequestsInFlight == 0 && _automationRestartPending) {
-        CallAfter([this]() { StartAutomationListener(); });
+        CallAfter([this]() {
+            StartAutomationListener();
+            ShowAutomationPortProblem();
+        });
     }
 }
 
@@ -2591,12 +2594,14 @@ void xLightsFrame::StartAutomationListener()
         _automationServer = nullptr;
     }
 
-    if (_xFadePort == 0) return;
-    
-    
+    _xFadePortInUse = ::OpenxFadePort(_xFadePort, [this](int xfp) { return OpenAutomationListener(xfp); });
+}
+
+bool xLightsFrame::OpenAutomationListener(int xfp)
+{
     HttpServer *server = new HttpServer();
     HttpContext ctx;
-    ctx.Port = ::GetxFadePort(_xFadePort);
+    ctx.Port = ::GetxFadePort(xfp);
     ctx.LocalOnly = !_automationAllowNetwork;
 
     ctx.RequestHandler = HttpRequestFunction;
@@ -2607,12 +2612,13 @@ void xLightsFrame::StartAutomationListener()
     ctx.ErrorPage404 = HTTP_ERROR_PAGE;
 
     if (!server->Start(ctx)) {
-        spdlog::debug("xLights Automation could not listen on {}", ::GetxFadePort(_xFadePort));
+        spdlog::debug("xLights Automation could not listen on {}", ::GetxFadePort(xfp));
         delete server;
-        return;
+        return false;
     }
-    spdlog::debug("xLights Automation listening on {}", ::GetxFadePort(_xFadePort));
+    spdlog::debug("xLights Automation listening on {}", ::GetxFadePort(xfp));
     _automationServer = server;
+    return true;
 }
 
 std::string xLightsFrame::ProcessxlDoAutomation(const std::string& msg)

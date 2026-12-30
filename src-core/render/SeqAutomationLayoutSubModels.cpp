@@ -769,7 +769,7 @@ SeqAutomationResult PrepareFace(ISeqAutomationHost& host, const nlohmann::json& 
         for (const auto& [k, v] : imageValues) {
             if (!v.empty()) LayoutRecords::SetAttribute(f, k.c_str(), v);
         }
-        if (type == "Matrix") LayoutRecords::SetAttribute(f, "ImagePlacement", placement.empty() ? std::string("Centered") : placement);
+        if (type == "Matrix") LayoutRecords::SetAttribute(f, "ImagePlacement", placement.empty() ? std::string("Scaled") : placement);
         for (auto& [k, v] : extra.items()) LayoutRecords::SetAttribute(f, k.c_str(), *ScalarToString(v));
         nlohmann::json body;
         body["model"] = modelName;
@@ -1128,7 +1128,7 @@ void RegisterLayoutSubModelsCommands(std::vector<SeqAutomationCommand>& out) {
                         "colors":{"type":"object","description":"Face part -> \"#RRGGBB\"."},
                         "customColors":{"type":"boolean"},
                         "images":{"type":"object","description":"Matrix: Mouth-<phoneme>-EyesOpen|EyesClosed -> picture file."},
-                        "imagePlacement":{"type":"string","enum":["Centered","Scaled","Scale Keep Aspect Ratio","Scale Keep Aspect Ratio Crop"]},
+                        "imagePlacement":{"type":"string","enum":["Centered","Scaled","Scale Keep Aspect Ratio","Scale Keep Aspect Ratio Crop"],"description":"Matrix only (default \"Scaled\")."},
                         "extra":{"type":"object","description":"Other attributes to keep (as getFaces reports them)."},
                         "faces":{"type":"array","description":"Set several in one call and one undo step, all or nothing: each item takes the fields above, a face only once. Of the fields above only 'model' may be given beside the array.","items":{"type":"object"}},
                         "label":{"type":"string"}}})",

@@ -596,6 +596,10 @@ private:
     // Nodes that turn a pixel's colour into one DMX channel's value (a head
     // or cell slot), in ascending order.
     std::vector<uint32_t> channelNodeIndices;
+    // Nodes of a channel pixel effects may not raise (see
+    // Model::GetPixelBlockedChannels), in ascending order.
+    std::vector<uint32_t> blockedNodeIndices;
+    void FindBlockedNodes();
 public:
     uint32_t GetPixelCount() { return pixelVector.size(); }
     xlColor *GetPixels() { return pixels; }
