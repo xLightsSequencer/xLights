@@ -52,8 +52,8 @@ struct NewMatrixSheet: View {
                     Text("Horizontal").tag(false)
                     Text("Vertical").tag(true)
                 }
-                numberRow("# Strings", value: $strings)
-                Text("Strings are the controller ports feeding the matrix. Adjust where each one starts under Start Nodes.")
+                numberRow("Number of ports", value: $strings)
+                Text("Number of controller ports feeding the matrix. Adjust where each one starts under Start Nodes.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

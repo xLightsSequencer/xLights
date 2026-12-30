@@ -56,7 +56,7 @@ NewMatrixDialog::NewMatrixDialog(wxWindow* parent) :
     _directionChoice->SetToolTip(_("Whether the zig-zag rows run across (Horizontal) or up and down (Vertical)."));
     grid->Add(_directionChoice, 0, wxALIGN_LEFT);
 
-    grid->Add(new wxStaticText(this, wxID_ANY, _("# Strings:")), 0, wxALIGN_CENTER_VERTICAL);
+    grid->Add(new wxStaticText(this, wxID_ANY, _("Number of ports:")), 0, wxALIGN_CENTER_VERTICAL);
     _stringsSpin = new wxSpinCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, spinSize, wxSP_ARROW_KEYS, 1, MAX_PIXELS, strings);
     _stringsSpin->SetToolTip(_("Number of controller ports feeding the matrix. Adjust where each starts under Start Nodes."));
     grid->Add(_stringsSpin, 0, wxALIGN_LEFT);
