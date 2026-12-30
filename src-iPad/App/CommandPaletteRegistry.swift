@@ -105,8 +105,8 @@ enum CommandPaletteRegistry {
         add("Redo", "Edit", "arrow.uturn.forward", "⇧⌘Z", vm.undoManager.canRedo) {
             vm.redo()
         }
-        add("Copy", "Edit", "doc.on.doc", "⌘C", hasSel) {
-            vm.copySelectedEffect()
+        add("Copy", "Edit", "doc.on.doc", "⌘C", hasAnySel) {
+            vm.copySelectedEffects()
         }
         add("Paste", "Edit", "doc.on.clipboard", "⌘V", vm.hasClipboard) {
             let rowIdx = vm.selectedEffect?.rowIndex

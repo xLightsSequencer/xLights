@@ -287,6 +287,7 @@ struct SequencerView: View {
             ImportEffectsView(viewModel: viewModel) {
                 viewModel.showingImportEffects = false
             }
+            .presentationSizing(.page)
         }
         // F-4 menu routing — one-shot tokens bumped by the
         // WindowGroup's `.commands` block. Save As and Close involve

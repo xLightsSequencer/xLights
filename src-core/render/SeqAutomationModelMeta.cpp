@@ -986,7 +986,9 @@ const std::vector<ModelAttrMeta>& GroupAttributes() {
 
 const ModelTypeMeta* FindModelTypeMeta(const std::string& type) {
     static const std::map<std::string, ModelTypeMeta> types = BuildTypes();
-    auto it = types.find(type);
+    // These start as other fixtures but are light bars.
+    const bool lightBar = type == "DmxBlinder" || type == "DmxStrobeBar" || type == "DmxMovingBar";
+    auto it = types.find(lightBar ? "DmxLightBar" : type);
     return it == types.end() ? nullptr : &it->second;
 }
 
