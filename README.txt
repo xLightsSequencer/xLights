@@ -478,7 +478,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Import from LOR S5 and Pixel Editor: effect settings are rounded to the nearest value instead
                                  of down, so some come in 1 different from before and closer to the original
     -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102 or gs8208
-    -bug (ryanbuzzanca)          Custom Model: Copy Layer Backward did nothing, and Cancel dropped copied layers without asking
+    -bug (ryanbuzzanca)          Custom Model: Copy Layer Backward did nothing
 
 2026.24  December 24, 2026
 

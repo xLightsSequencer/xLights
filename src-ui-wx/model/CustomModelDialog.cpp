@@ -996,7 +996,6 @@ void CustomModelDialog::CopyLayer(bool forward, int layers)
                 if (fromGrid->IsInSelection(r, c) || (r == activer && c == activec))
                 {
                     toGrid->SetCellValue(r, c, fromGrid->GetCellValue(r, c));
-                    _changed = true;
                 }
             }
         }
