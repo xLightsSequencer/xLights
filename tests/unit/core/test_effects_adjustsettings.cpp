@@ -8,6 +8,8 @@
 #include "import_export/XsqImport.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
+#include "render/EffectSymbol.h"
+#include "render/EffectSymbolManager.h"
 #include "render/Element.h"
 #include "render/HeadlessRenderContext.h"
 #include "render/SequenceFile.h"
@@ -157,6 +159,83 @@ TEST_CASE("Old bubbles survive opening, saving and importing a sequence, new one
     CHECK(layer()->GetEffect(0)->GetSettings().Get(key, "?") == "1");
     CHECK(layer()->GetEffect(1)->GetSettings().Get(key, "none") == "none");
     CHECK(layer()->GetEffect(2)->GetSettings().Get(key, "?") == "0");
+}
+
+TEST_CASE("Opening an older sequence migrates its effect symbols too", "[effects][adjust][bubbles][symbol]") {
+    const std::string key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    TempDir dir;
+    dir.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Networks></Networks>");
+    dir.Write("xlights_rgbeffects.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models>"
+                                        "<model name=\"M\" DisplayAs=\"Matrix\" StartChannel=\"1\" NumStrings=\"1\" NodesPerString=\"6\" StrandsPerString=\"1\" StringType=\"RGB Nodes\"/>"
+                                        "</models><modelGroups></modelGroups></xrgb>");
+    HeadlessRenderContext ctx;
+    REQUIRE(ctx.LoadShowFolder(dir.path.string()));
+
+    auto symbol = [](const std::string& id, const std::string& type, const std::string& settings) {
+        return "<Symbol id=\"" + id + "\" name=\"" + id + "\" effectType=\"" + type + "\" effectIndex=\"0\"><Settings>" + settings + "</Settings><Palette>C_BUTTON_Palette1=#00FF00,C_CHECKBOX_Palette1=1</Palette></Symbol>";
+    };
+    auto write = [&](const std::string& name, const std::string& version) {
+        return dir.Write(name, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xsequence BaseChannel=\"0\" ChanCtrlBasic=\"0\" ChanCtrlColor=\"0\" FixedPointTiming=\"1\" ModelBlending=\"true\">"
+                               "<head><version>" + version + "</version><sequenceTiming>50 ms</sequenceTiming><sequenceType>Animation</sequenceType><sequenceDuration>10.000</sequenceDuration></head>"
+                               "<ColorPalettes></ColorPalettes><EffectDB><Effect>E_CHECKBOX_Circles_Bubbles=1</Effect></EffectDB>"
+                               "<EffectSymbols>" +
+                                   symbol("sym_1", "Circles", "E_CHECKBOX_Circles_Bubbles=1") +
+                                   symbol("sym_2", "Circles", "E_CHECKBOX_Circles_Bubbles=1,E_SLIDER_Circles_Count=7") +
+                                   symbol("sym_3", "Circles", "E_SLIDER_Circles_Count=7") +
+                                   symbol("sym_4", "Circles", "E_CHECKBOX_Circles_Bubbles=1," + key + "=0") +
+                                   symbol("sym_5", "Fire", "E_SLIDER_Fire_Height=40") +
+                                   symbol("sym_6", "No Such Effect", "E_SLIDER_X=1") +
+                               "</EffectSymbols>"
+                               "<DisplayElements><Element collapsed=\"0\" type=\"model\" name=\"M\" visible=\"1\"/></DisplayElements>"
+                               "<ElementEffects><Element type=\"model\" name=\"M\"><EffectLayer>"
+                               "<Effect ref=\"0\" name=\"Circles\" startTime=\"0\" endTime=\"1000\" linkedSymbol=\"sym_1\"/></EffectLayer></Element></ElementEffects></xsequence>");
+    };
+    auto setting = [&](const std::string& id, const std::string& k) {
+        const EffectSymbol* s = ctx._sequenceElements.GetEffectSymbolManager().GetSymbol(id);
+        REQUIRE(s != nullptr);
+        return s->GetSettings().Get(k, "none");
+    };
+    auto layer = [&]() { return ctx._sequenceElements.GetElement("M")->GetEffectLayer(0); };
+
+    SECTION("saved by 2026.24") {
+        REQUIRE(ctx.OpenSequence(write("old.xsq", "2026.24")));
+        for (int pass = 0; pass < 2; ++pass) {
+            INFO("pass " << pass);
+            REQUIRE(layer()->GetEffectCount() == 1);
+            Effect* e = layer()->GetEffect(0);
+            CHECK(e->GetLinkedSymbolId() == "sym_1");
+            CHECK(e->GetSettings().Get(key, "none") == "1");
+            CHECK(setting("sym_1", key) == "1");
+            // without a linked effect
+            CHECK(setting("sym_2", key) == "1");
+            CHECK(setting("sym_2", "E_SLIDER_Circles_Count") == "7");
+            CHECK(setting("sym_3", key) == "none");
+            CHECK(setting("sym_4", key) == "0");
+            CHECK(setting("sym_5", "E_CHOICE_Fire_Style") == "none");
+            CHECK(setting("sym_6", "E_SLIDER_X") == "1");
+            CHECK(ctx._sequenceElements.GetEffectSymbolManager().GetSymbol("sym_2")->GetPalette().find("#00FF00") != std::string::npos);
+            if (pass == 0) {
+                REQUIRE(ctx._sequenceFile->Save(ctx._sequenceElements));
+                REQUIRE(ctx.OpenSequence((dir.path / "old.xsq").string()));
+            }
+        }
+        // linked later on
+        Effect* late = layer()->AddEffect(0, "Circles", "", "", 1000, 2000, 0, false);
+        late->LinkToSymbol("sym_2");
+        CHECK(late->GetSettings().Get(key, "none") == "1");
+    }
+    SECTION("the other effects migrate as well") {
+        REQUIRE(ctx.OpenSequence(write("older.xsq", "2026.14")));
+        CHECK(setting("sym_5", "E_CHOICE_Fire_Style") == "Old Render Method");
+        CHECK(setting("sym_5", "E_SLIDER_Fire_Height") == "40");
+        CHECK(setting("sym_1", key) == "1");
+    }
+    SECTION("saved by this version") {
+        REQUIRE(ctx.OpenSequence(write("new.xsq", xlights_version_string)));
+        CHECK(setting("sym_1", key) == "none");
+        CHECK(setting("sym_2", key) == "none");
+        CHECK(layer()->GetEffect(0)->GetSettings().Get(key, "none") == "none");
+    }
 }
 
 TEST_CASE("Fan Galaxy and Shockwave pin Scale off for pre 2025.04 sequences", "[effects][adjust]") {
