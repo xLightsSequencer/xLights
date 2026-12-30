@@ -256,6 +256,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  a failed upload to it as complete
     -bug (dkulp)                 macOS and Linux: xLights could close when a controller dropped its connection during an upload
     -bug (ryanbuzzanca)          DDP controllers now use the global Force Local IP
+    -bug (ryanbuzzanca)          The API Port setting no longer changes by itself when the port can't be opened
     -enh (ryanbuzzanca)          WLED: new "2D Virtual Matrix (DDP)" variant with a port for each row
                                  of a 2D matrix. Rows must be the same length, with no gaps or zigzag (#7600)
     -bug (ryanbuzzanca)          Controller ports 100 and up got their channels before ports 10-99. Shows

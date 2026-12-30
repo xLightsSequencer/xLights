@@ -2207,22 +2207,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("xFadePort: {}.", _xFadePort == 0 ? "Disabled" : ((_xFadePort == 1) ? "A" : "B"));
     StartAutomationListener();
 
-    if (_xFadePort > 0 && _automationServer == nullptr) {
-        // try opening it on the other port
-
-        if (_xFadePort == 1) {
-            _xFadePort = 2;
-        } else if (_xFadePort == 2) {
-            _xFadePort = 1;
-        }
-
-        StartAutomationListener();
-        if (_xFadePort > 0 && _automationServer == nullptr) {
-            // Give up
-            _xFadePort = 0;
-        }
-    }
-
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
@@ -3046,6 +3030,8 @@ void xLightsFrame::DoPostStartupCommands()
 #endif
         if (_userEmail == "" && !_unattended)
             CollectUserEmail();
+        // Not from the constructor: opening a sequence there writes to the status bar too.
+        ShowAutomationPortProblem();
         if (_userEmail != "noone@nowhere.xlights.org")
             spdlog::debug("User email address: <email>{}</email>", (const char*)_userEmail.c_str());
 
@@ -9078,9 +9064,19 @@ void xLightsFrame::SetXFadePort(int i)
 {
     _xFadePort = i;
     StartAutomationListener();
-    if (_automationServer == nullptr) {
-        // Give up
-        _xFadePort = 0;
+    ShowAutomationPortProblem();
+}
+
+void xLightsFrame::ShowAutomationPortProblem()
+{
+    if (XFadePortInUse() == _xFadePort) {
+        return;
+    }
+    const int port = ::GetxFadePort(_xFadePort);
+    if (_xFadePortInUse != 0) {
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API uses port %d for now."), port, ::GetxFadePort(_xFadePortInUse)));
+    } else {
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API is off for now."), port));
     }
 }
 
