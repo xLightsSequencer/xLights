@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <list>
 #include <vector>
 
@@ -114,6 +115,8 @@ std::string GetXmlNodeAttribute(const pugi::xml_node &parent, const std::string&
 std::vector<std::string> GetXmlNodeListContent(const pugi::xml_node &parent, const std::string& path, const std::string& listNodeName);
 void SetXmlNodeAttribute(pugi::xml_node &node, const std::string& property, const std::string& value);
 int GetxFadePort(int xfp);
+// Opens the chosen port, or if that fails the other one of A (1) and B (2). Returns the one that is open, or 0.
+int OpenxFadePort(int chosen, const std::function<bool(int xfp)>& open);
 
 inline long roundTo4(long i) {
     long remainder = i % 4;

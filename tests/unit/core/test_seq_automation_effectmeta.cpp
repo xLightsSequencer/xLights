@@ -278,6 +278,16 @@ TEST_CASE("describeEffect Bars: keys, ranges, divisor, choices, value curves, ru
     CHECK(Describe(f, "Color Wash")["name"] == "Color Wash");
 }
 
+TEST_CASE("Liquid Warm Up Time is set in the hundredths of a second that the effect reads", "[automation][effectmeta]") {
+    AutoFixture f;
+    const json body = Describe(f, "Liquid");
+    const json* s = FindSetting(body, "E_TEXTCTRL_WarmUpTime");
+    REQUIRE(s != nullptr);
+    CHECK_FALSE(s->value("decimal", false));
+    CHECK((*s)["min"] == 0);
+    CHECK((*s)["max"] == 2500);
+}
+
 TEST_CASE("Twinkle offers Re-Randomize only with the render method that uses it", "[automation][effectmeta]") {
     AutoFixture f;
     const json body = Describe(f, "Twinkle");
@@ -449,6 +459,34 @@ TEST_CASE("describeEffect: dynamic choices", "[automation][effectmeta]") {
     Model* grid = f.ctx.AllModels["Grid"];
     REQUIRE(grid != nullptr);
     CHECK((*style)["options"] == json(grid->GetBufferStyles()));
+}
+
+TEST_CASE("describeEffect Duplicate lists the rows with effects, without the effect's own", "[automation][effectmeta]") {
+    AutoFixture f;
+    f.Seed("Grid", 0, "On", 0, 1000);
+    f.Seed("Line", 0, "On", 0, 1000);
+    {
+        SeqMutationGuard::Scope setup;
+        auto* grid = dynamic_cast<ModelElement*>(f.se.GetElement("Grid"));
+        REQUIRE(grid != nullptr);
+        SubModelElement* top = grid->GetSubModel("Top", true);
+        REQUIRE(top != nullptr);
+        if (top->GetEffectLayerCount() == 0) top->AddEffectLayer();
+        top->GetEffectLayer(0)->AddEffect(0, "On", "", "", 0, 1000, 0, false);
+    }
+    auto models = [&](const json& args) {
+        auto r = f.Run("describeEffect", args);
+        REQUIRE(r.code == 200);
+        const json* m = FindSetting(r.body, "E_CHOICE_Duplicate_Model");
+        REQUIRE(m != nullptr);
+        std::vector<std::string> names = (*m)["options"].get<std::vector<std::string>>();
+        std::sort(names.begin(), names.end());
+        return names;
+    };
+    CHECK(models({ { "name", "Duplicate" } }) == std::vector<std::string>{ "Grid", "Grid/Top", "Line" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Line" } }) == std::vector<std::string>{ "Grid", "Grid/Top" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Grid" } }) == std::vector<std::string>{ "Grid/Top", "Line" });
+    CHECK(models({ { "name", "Duplicate" }, { "row", "Grid/Top" } }) == std::vector<std::string>{ "Grid", "Line" });
 }
 
 TEST_CASE("describeEffect: the value-curve and colour-curve examples parse", "[automation][effectmeta]") {
