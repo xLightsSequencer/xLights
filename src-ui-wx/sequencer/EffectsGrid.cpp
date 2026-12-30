@@ -763,7 +763,7 @@ bool EffectsGrid::CancelEffectMove() {
 void EffectsGrid::OnKillFocus(wxFocusEvent& event) {
     event.Skip();
     if (mEffectMoveDragging) {
-        // A panel can take the focus when a render ends, and Escape would no longer get here.
+        // A panel can take the focus when it updates, and Escape would no longer get here.
         CallAfter([this] {
             if (mEffectMoveDragging && !HasFocus() && xlights->IsActive()) {
                 SetFocus();
