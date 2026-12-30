@@ -735,7 +735,7 @@ void ModelFacesPanel::SelectFaceModel(const std::string& name)
             }
         }
 
-        std::string w = "Centered";
+        std::string w = "Scaled";
         if (faceData[name].find("ImagePlacement") != faceData[name].end())
         {
             w = faceData[name]["ImagePlacement"];
