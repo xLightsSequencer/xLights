@@ -16,6 +16,7 @@
 #include "Element.h"
 #include "SequenceEditCapture.h"
 #include "SequenceElements.h"
+#include "../utils/string_utils.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -308,25 +309,14 @@ struct PresetEffect {
     int layer = 0;
 };
 
-std::vector<std::string> SplitOn(const std::string& s, char sep) {
-    std::vector<std::string> parts;
-    size_t from = 0;
-    for (size_t to = s.find(sep); to != std::string::npos; to = s.find(sep, from)) {
-        parts.push_back(s.substr(from, to - from));
-        from = to + 1;
-    }
-    parts.push_back(s.substr(from));
-    return parts;
-}
-
 int ToInt(const std::string& s) {
     return (int)std::strtol(s.c_str(), nullptr, 10);
 }
 
 std::vector<PresetEffect> ParsePreset(const std::string& data) {
     std::vector<PresetEffect> out;
-    for (const std::string& line : SplitOn(data, '\n')) {
-        const std::vector<std::string> f = SplitOn(line, '\t');
+    for (const std::string& line : Split(data, '\n')) {
+        const std::vector<std::string> f = Split(line, '\t');
         if (f.size() < 6 || f[0] == "CopyFormat1" || f[0] == "CopyFormatAC" || f[0] == "None") {
             continue;
         }
