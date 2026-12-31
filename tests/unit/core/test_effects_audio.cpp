@@ -723,6 +723,59 @@ TEST_CASE("VU Meter: a timing track fits a type exactly when the render reacts t
     CHECK(anyLayers == std::set<std::string>{ "Pulse" });
 }
 
+TEST_CASE("VU Meter: the timing tracks offered for a type", "[effects][vutrack]") {
+    using Names = std::vector<std::string>;
+    AudioFixture fx;
+    fx.AddLayeredTiming("Lyrics", 3, {});
+    fx.AddLayeredTiming("Beats", 1, {});
+    fx.AddLayeredTiming("Bars", 1, {});
+    fx.ctx._sequenceElements.AddElement("Model", "model", true, false, true, false, false);
+    auto choices = [&](const std::string& type, const std::string& chosen) {
+        return VUMeterEffect::TimingTrackChoices(fx.ctx._sequenceElements, type, chosen);
+    };
+    CHECK(choices("Timing Event Bar", "") == Names{ "Beats", "Bars" });
+    CHECK(choices("Timing Event Bar", "Bars") == Names{ "Beats", "Bars" });
+    CHECK(choices("Pulse", "") == Names{ "Lyrics", "Beats", "Bars" });
+    CHECK(choices("Waveform", "") == Names{ "Lyrics", "Beats", "Bars" });
+    CHECK(choices("", "") == Names{ "Lyrics", "Beats", "Bars" });
+    // the chosen track stays in the list, if it is there at all
+    CHECK(choices("Timing Event Bar", "Lyrics") == Names{ "Lyrics", "Beats", "Bars" });
+    CHECK(choices("Timing Event Bar", "Gone") == Names{ "Beats", "Bars" });
+    CHECK(choices("Timing Event Bar", "Model") == Names{ "Beats", "Bars" });
+}
+
+TEST_CASE("VU Meter: the timing track after a type change", "[effects][vutrack]") {
+    AudioFixture fx;
+    auto after = [&](const std::string& from, const std::string& to, const std::string& track, const std::string& replaced = "") {
+        return VUMeterEffect::TimingTrackForType(fx.ctx._sequenceElements, from, to, track, replaced);
+    };
+    fx.AddLayeredTiming("Lyrics", 3, {});
+    // nothing fits
+    CHECK(after("", "Timing Event Bar", "") == "");
+    CHECK(after("Pulse", "Timing Event Bar", "Lyrics") == "");
+    CHECK(after("Waveform", "Timing Event Bar", "Gone") == "Gone");
+
+    fx.AddLayeredTiming("Beats", 1, {});
+    fx.AddLayeredTiming("Bars", 1, {});
+    // a new effect gets a track once its type needs one
+    CHECK(after("", "Level Bar", "") == "");
+    CHECK(after("", "Timing Event Bar", "") == "Beats");
+    CHECK(after("Waveform", "Pulse", "") == "Lyrics");
+    // a track that fits stays
+    CHECK(after("Timing Event Bar", "Timing Event Spike", "Bars") == "Bars");
+    CHECK(after("Timing Event Bar", "Pulse", "Bars") == "Bars");
+    CHECK(after("Timing Event Bar", "Waveform", "Bars") == "Bars");
+    // one that no longer fits is replaced, and comes back
+    CHECK(after("Pulse", "Timing Event Bar", "Lyrics") == "Beats");
+    CHECK(after("Timing Event Bar", "Timing Event Spike", "Beats", "Lyrics") == "Beats");
+    CHECK(after("Timing Event Bar", "Pulse", "Beats", "Lyrics") == "Lyrics");
+    // one that did not fit before either was stored that way
+    CHECK(after("Timing Event Bar", "Timing Event Spike", "Lyrics") == "Lyrics");
+    // one that is gone is replaced only when the type needs a track
+    CHECK(after("Waveform", "Level Bar", "Gone") == "Gone");
+    CHECK(after("Waveform", "Timing Event Bar", "Gone") == "Beats");
+}
+
 TEST_CASE("VU Meter timing bars advance on each mark, bounce and honour the filter", "[effects][audiofx]") {
     AudioFixture fx;
     fx.AddTiming("T", kMarks); // marks at frames 20, 25, 30, 35, labels a b a b

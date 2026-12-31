@@ -58,7 +58,7 @@
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
 #include "effects/StateEffect.h"
-#include "effects/FacesEffect.h"
+#include "effects/VUMeterEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
 #include "media/NoteImporter.h"
@@ -12978,6 +12978,25 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
 
 - (NSArray<NSString*>*)lyricTimingTrackNames {
     return [self _timingTrackNamesWithLayerCount:3 acceptLessThan:NO];
+}
+
+- (NSArray<NSString*>*)vuMeterTimingTrackNamesForType:(NSString*)type chosen:(NSString*)chosen {
+    if (!_context) return @[];
+    return XLShowStrings(VUMeterEffect::TimingTrackChoices(_context->GetSequenceElements(),
+                                                           std::string(type.UTF8String ?: ""),
+                                                           std::string(chosen.UTF8String ?: "")));
+}
+
+- (NSString*)vuMeterTimingTrack:(NSString*)track
+                       fromType:(NSString*)oldType
+                         toType:(NSString*)newType
+                       replaced:(NSString*)replaced {
+    if (!_context) return track;
+    return XLShowString(VUMeterEffect::TimingTrackForType(_context->GetSequenceElements(),
+                                                          std::string(oldType.UTF8String ?: ""),
+                                                          std::string(newType.UTF8String ?: ""),
+                                                          std::string(track.UTF8String ?: ""),
+                                                          std::string(replaced.UTF8String ?: "")));
 }
 
 - (NSArray<NSString*>*)perPreviewCameraNames {

@@ -415,8 +415,10 @@ struct EffectPropertyView: View {
                 ForEach(options, id: \.self) { opt in
                     Text(opt).tag(opt)
                 }
-                // Not chosen yet, or a model that no longer has effects.
-                if property.id == "Duplicate_Model" && !options.contains(rawValue) {
+                // Not chosen yet, a model that no longer has effects, or a
+                // timing track that is gone.
+                if ["Duplicate_Model", "VUMeter_TimingTrack"].contains(property.id)
+                    && !options.contains(rawValue) {
                     Text(rawValue.isEmpty ? "(none)" : "\(rawValue) (missing)")
                         .tag(rawValue)
                 }

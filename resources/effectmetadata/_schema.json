@@ -147,7 +147,7 @@
                 },
                 "dynamicOptions": {
                     "type": "string",
-                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'audioTracks', 'elementsWithEffects' for the models, submodels and strands the Duplicate effect can copy, 'goboSlots1'/'goboSlots2' for the moving head gobo wheels, 'prismSlots' for its prism)"
+                    "description": "Source for dynamically populated options (e.g. 'faces', 'states', 'timingTracks', 'lyricTimingTracks', 'vuMeterTimingTracks' for the tracks the VU Meter type can use (the desktop fills it in VUMeterPanel), 'audioTracks', 'bufferStyles', 'cameras', 'modelNodeNames', 'effect' for a list the effect defines, 'elementsWithEffects' for the models, submodels and strands the Duplicate effect can copy, 'goboSlots1'/'goboSlots2' for the moving head gobo wheels, 'prismSlots' for its prism)"
                 },
                 "dynamicLabel": {
                     "type": "object",

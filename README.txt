@@ -21,6 +21,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
+    -bug (ryanbuzzanca)          iPad - VU Meter effect: the Timing Track list was empty, so the
+                                 Timing Event types and Pulse could not be set up
 
 2026.25  December 30, 2026
 

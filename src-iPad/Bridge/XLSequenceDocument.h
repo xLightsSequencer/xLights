@@ -1231,6 +1231,17 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (NSArray<NSString*>*)timingTrackNames;
 // Timing tracks with exactly 3 layers (phrase / word / phoneme).
 - (NSArray<NSString*>*)lyricTimingTrackNames;
+// The tracks a VU Meter effect of `type` can use, and `chosen` even if it
+// doesn't fit (VUMeterEffect::TimingTrackChoices).
+- (NSArray<NSString*>*)vuMeterTimingTrackNamesForType:(NSString*)type chosen:(NSString*)chosen
+    NS_SWIFT_NAME(vuMeterTimingTrackNames(forType:chosen:));
+// The track a VU Meter effect uses once its type changed
+// (VUMeterEffect::TimingTrackForType).
+- (NSString*)vuMeterTimingTrack:(NSString*)track
+                       fromType:(NSString*)oldType
+                         toType:(NSString*)newType
+                       replaced:(NSString*)replaced
+    NS_SWIFT_NAME(vuMeterTimingTrack(_:fromType:toType:replaced:));
 
 // Per-preview cameras available for `B_CHOICE_PerPreviewCamera`:
 // always starts with "2D", followed by each 3D camera name from the
