@@ -84,12 +84,12 @@
             "description": "Draws hollow circle outlines instead of filled circles, and launches them upward at slightly random angles to simulate rising bubbles."
         },
         {
-            "id": "Circles_Pre_2026_25_Bubbles",
-            "label": "Pre v2026.25 Bubbles",
+            "id": "Circles_Pre_2027_01_Bubbles",
+            "label": "Pre v2027.01 Bubbles",
             "type": "bool",
             "controlType": "checkbox",
             "default": false,
-            "description": "Bubbles only: they drift to the left, some of them downward, as before version 2026.25, instead of rising. It is set for bubbles from older sequences so those look the same."
+            "description": "Bubbles only: they drift to the left, some of them downward, as before version 2027.01, instead of rising. It is set for bubbles from older sequences so those look the same."
         },
         {
             "id": "Circles_Linear_Fade",
@@ -144,7 +144,7 @@
                 "equals": true
             },
             "enable": [
-                "Circles_Pre_2026_25_Bubbles"
+                "Circles_Pre_2027_01_Bubbles"
             ]
         }
     ]

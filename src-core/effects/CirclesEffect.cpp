@@ -55,7 +55,7 @@ bool CirclesEffect::sRadialDefault = false;
 bool CirclesEffect::sPlasmaDefault = false;
 bool CirclesEffect::sRadial3DDefault = false;
 bool CirclesEffect::sBubblesDefault = false;
-bool CirclesEffect::sPre2026_25BubblesDefault = false;
+bool CirclesEffect::sPre2027_01BubblesDefault = false;
 bool CirclesEffect::sLinearFadeDefault = false;
 
 CirclesEffect::CirclesEffect(int i) : RenderableEffect(i, "Circles", circles_16, circles_24, circles_32, circles_48, circles_64)
@@ -89,13 +89,13 @@ void CirclesEffect::OnMetadataLoaded()
     sPlasmaDefault = GetBoolDefault("Circles_Plasma", sPlasmaDefault);
     sRadial3DDefault = GetBoolDefault("Circles_Radial_3D", sRadial3DDefault);
     sBubblesDefault = GetBoolDefault("Circles_Bubbles", sBubblesDefault);
-    sPre2026_25BubblesDefault = GetBoolDefault("Circles_Pre_2026_25_Bubbles", sPre2026_25BubblesDefault);
+    sPre2027_01BubblesDefault = GetBoolDefault("Circles_Pre_2027_01_Bubbles", sPre2027_01BubblesDefault);
     sLinearFadeDefault = GetBoolDefault("Circles_Linear_Fade", sLinearFadeDefault);
 }
 
 bool CirclesEffect::needToAdjustSettings(const std::string& version)
 {
-    return IsVersionOlder("2026.24.1", version) || RenderableEffect::needToAdjustSettings(version);
+    return IsVersionOlder("2026.25.1", version) || RenderableEffect::needToAdjustSettings(version);
 }
 
 void CirclesEffect::adjustSettings(const std::string& version, Effect* effect, bool removeDefaults)
@@ -117,14 +117,14 @@ void CirclesEffect::adjustSettings(const std::string& version, Effect* effect, b
         settings.erase("E_CHECKBOX_Circles_Collide");
     }
 
-    // Bubbles used to drift left instead of rising. Not "2026.25": builds between the
-    // releases save 2026.24.1, and their new bubbles would turn into old ones on reload.
+    // Bubbles used to drift left instead of rising. Not "2027.01": builds between the
+    // releases save 2026.25.1, and their new bubbles would turn into old ones on reload.
     // A stored value wins, because the panel also writes it for a key binding of an
     // older version that has no settings of its own.
-    if (IsVersionOlder("2026.24.1", version) &&
+    if (IsVersionOlder("2026.25.1", version) &&
         settings.GetBool("E_CHECKBOX_Circles_Bubbles", false) &&
-        !settings.Contains("E_CHECKBOX_Circles_Pre_2026_25_Bubbles")) {
-        settings["E_CHECKBOX_Circles_Pre_2026_25_Bubbles"] = "1";
+        !settings.Contains("E_CHECKBOX_Circles_Pre_2027_01_Bubbles")) {
+        settings["E_CHECKBOX_Circles_Pre_2027_01_Bubbles"] = "1";
     }
 }
 
@@ -153,8 +153,8 @@ CirclesRenderCache* CirclesEffect::UpdateCacheState(Effect* effect, const Settin
     bool plasma  = SettingsMap.GetBool("CHECKBOX_Circles_Plasma",  sPlasmaDefault);
     bool bubbles = SettingsMap.GetBool("CHECKBOX_Circles_Bubbles", sBubblesDefault);
     bool bounce  = SettingsMap.GetBool("CHECKBOX_Circles_Bounce",  sBounceDefault);
-    // Up to v2026.24 the angle was doubled, to between 135 and 223 degrees
-    const float bubbleRadians = SettingsMap.GetBool("CHECKBOX_Circles_Pre_2026_25_Bubbles", sPre2026_25BubblesDefault)
+    // Up to v2026.25 the angle was doubled, to between 135 and 223 degrees
+    const float bubbleRadians = SettingsMap.GetBool("CHECKBOX_Circles_Pre_2027_01_Bubbles", sPre2027_01BubblesDefault)
                                     ? 2.0f * (float)M_PI / 180.0f
                                     : (float)M_PI / 180.0f;
 

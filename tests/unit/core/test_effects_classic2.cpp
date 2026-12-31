@@ -1190,7 +1190,7 @@ TEST_CASE("Circles reinitialises when the count or size changes mid effect", "[e
 
 namespace {
 
-const std::string kOldBubbles = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+const std::string kOldBubbles = "E_CHECKBOX_Circles_Pre_2027_01_Bubbles";
 
 struct Ball {
     float x, y, dx, dy;
@@ -1295,7 +1295,7 @@ TEST_CASE("Circles bubbles rise", "[effects][classic2][bubbles]") {
     CHECK(seen >= 5);
 }
 
-TEST_CASE("Circles pre v2026.25 bubbles move as they always did", "[effects][classic2][bubbles]") {
+TEST_CASE("Circles pre v2027.01 bubbles move as they always did", "[effects][classic2][bubbles]") {
     // The reference repeats the simulation from the released code: twice the drawn angle of
     // 67.5 to 111.5 degrees, so 135 to 223, with the same random calls in the same order.
     Fx f;
@@ -1349,7 +1349,7 @@ TEST_CASE("Circles pre v2026.25 bubbles move as they always did", "[effects][cla
     CHECK(down > 0);
 }
 
-TEST_CASE("Circles pre v2026.25 bubbles change nothing without Bubbles", "[effects][classic2][bubbles]") {
+TEST_CASE("Circles pre v2027.01 bubbles change nothing without Bubbles", "[effects][classic2][bubbles]") {
     Fx f;
     Opts o;
     o.w = 20;
