@@ -4050,11 +4050,11 @@ class SequencerViewModel {
     private static let fseqBackgroundMessage =
         "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
 
-    /// For a new musical sequence, until another one is opened.
+    /// For a new musical sequence, until it is closed or gets an audio file that can be read.
     static let audioNotReadMessage =
         "The audio file couldn't be read, so the new sequence is 30 seconds long. You can change both in Sequence Settings."
 
-    private func dropAudioNotReadBanner() {
+    func dropAudioNotReadBanner() {
         if warningBannerMessage == Self.audioNotReadMessage { warningBannerMessage = nil }
     }
 

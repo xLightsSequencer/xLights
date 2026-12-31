@@ -909,7 +909,8 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
         if (wizard_active && (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) &&
             !event.HasAnyModifiers()) {
             wxWindow* const focus = FindFocus();
-            if (auto* button = dynamic_cast<wxButton*>(dynamic_cast<wxPanel*>(focus) != nullptr ? GetDefaultItem() : focus); button != nullptr) {
+            if (auto* button = dynamic_cast<wxButton*>(dynamic_cast<wxPanel*>(focus) != nullptr ? GetDefaultItem() : focus);
+                button != nullptr && button->IsThisEnabled()) {
                 // A key that is held down must not run through the next pages.
                 if (event.IsAutoRepeat()) {
                     return;
@@ -1064,13 +1065,18 @@ void SeqSettingsDialog::FinishWizardPage(wxButton* mainButton)
 {
     _wizardMainButton = mainButton;
     mainButton->SetDefault();
+    ValidateWindow();
     Panel_Wizard->Layout();
     Fit();
     Refresh();
     // Later, because an import comes back from another page, and the dialog may not be shown yet
     CallAfter([this] {
         if (_wizardMainButton && _wizardMainButton->IsShownOnScreen()) {
-            _wizardMainButton->SetFocus();
+            if (_wizardMainButton->IsThisEnabled()) {
+                _wizardMainButton->SetFocus();
+            } else {
+                Notebook_Seq_Settings->SetFocus(); // the arrow keys lead to the other tabs
+            }
         }
     });
 }
@@ -2247,7 +2253,6 @@ void SeqSettingsDialog::OnWizardMusicClick(wxCommandEvent& event)
         return;
     }
     WizardPage2();
-    ValidateWindow();
 }
 
 void SeqSettingsDialog::OnWizardAnimationClick(wxCommandEvent& event)
@@ -2261,7 +2266,6 @@ void SeqSettingsDialog::OnWizardAnimationClick(wxCommandEvent& event)
     xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
     ProcessSequenceType();
     WizardPage2();
-    ValidateWindow();
 }
 
 void SeqSettingsDialog::OnWizardEffectClick(wxCommandEvent& event)
@@ -2275,7 +2279,6 @@ void SeqSettingsDialog::OnWizardEffectClick(wxCommandEvent& event)
     xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
     ProcessSequenceType();
     WizardPage2();
-    ValidateWindow();
 }
 
 void SeqSettingsDialog::OnWizardCustomTimingClick(wxCommandEvent& event)
@@ -2487,6 +2490,14 @@ void SeqSettingsDialog::ValidateWindow()
     if (Button_WizardDone != nullptr) Button_WizardDone->Enable(ok);
     Button_Close->Enable(ok);
     if (Button_QuickStart != nullptr) Button_QuickStart->Enable(ok);
+    if (_wizardDoneHint != nullptr) {
+        // The frame rates lead to the next page or create the sequence. The line below them says what is wrong.
+        for (wxWindow* window : Panel_Wizard->GetChildren()) {
+            if (dynamic_cast<wxButton*>(window) != nullptr) {
+                window->Enable(ok);
+            }
+        }
+    }
 }
 
 void SeqSettingsDialog::OnButton_EmailSendClick(wxCommandEvent& event)
