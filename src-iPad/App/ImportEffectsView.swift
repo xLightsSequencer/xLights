@@ -319,46 +319,66 @@ struct ImportEffectsView: View {
         .frame(maxWidth: .infinity)
     }
 
+    // The full row needs about 1000 points, more than the sheet has on most iPads.
+    private func mappingActions(compact: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button("Map →") { mapSelected() }
+                .disabled(selectedSourceDisplay == nil || selectedDestNodeID == 0)
+            Button("Unmap") { unmapSelected() }
+                .disabled(selectedDestNodeID == 0)
+            Button("Auto Map") { autoMap() }
+                .buttonStyle(.borderedProminent)
+            if XLAIServices.shared().hasEnabledService(forCapability: XLAICapabilityMapping) {
+                Button {
+                    aiMap()
+                } label: {
+                    if aiMapRunning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("AI Map", systemImage: "wand.and.stars")
+                    }
+                }
+                .disabled(aiMapRunning)
+            }
+            Spacer()
+            if !timingTracks.isEmpty {
+                Button {
+                    showingTimingPopover = true
+                } label: {
+                    Label("Timing (\(selectedTimingCount)/\(timingTracks.count))",
+                          systemImage: "metronome")
+                }
+                .popover(isPresented: $showingTimingPopover) {
+                    timingTrackPopover
+                        .frame(minWidth: 280, minHeight: 200)
+                }
+            }
+            if compact {
+                Menu {
+                    hintAndRowActions
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+            } else {
+                hintAndRowActions
+            }
+        }
+    }
+
+    @ViewBuilder private var hintAndRowActions: some View {
+        Button("Save Hints…") { showingSaveHints = true }
+            .disabled(mappedCount == 0)
+        Button("Load Hints…") { showingLoadHints = true }   // IE-3
+        Button("Update Aliases") { updateAliases() }        // IE-12
+            .disabled(mappedCount == 0)
+        Button("Edit Display Elements…") { showingDisplayElements = true } // #6477
+    }
+
     private var optionsBar: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Button("Map →") { mapSelected() }
-                    .disabled(selectedSourceDisplay == nil || selectedDestNodeID == 0)
-                Button("Unmap") { unmapSelected() }
-                    .disabled(selectedDestNodeID == 0)
-                Button("Auto Map") { autoMap() }
-                    .buttonStyle(.borderedProminent)
-                if XLAIServices.shared().hasEnabledService(forCapability: XLAICapabilityMapping) {
-                    Button {
-                        aiMap()
-                    } label: {
-                        if aiMapRunning {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("AI Map", systemImage: "wand.and.stars")
-                        }
-                    }
-                    .disabled(aiMapRunning)
-                }
-                Spacer()
-                if !timingTracks.isEmpty {
-                    Button {
-                        showingTimingPopover = true
-                    } label: {
-                        Label("Timing (\(selectedTimingCount)/\(timingTracks.count))",
-                              systemImage: "metronome")
-                    }
-                    .popover(isPresented: $showingTimingPopover) {
-                        timingTrackPopover
-                            .frame(minWidth: 280, minHeight: 200)
-                    }
-                }
-                Button("Save Hints…") { showingSaveHints = true }
-                    .disabled(mappedCount == 0)
-                Button("Load Hints…") { showingLoadHints = true }   // IE-3
-                Button("Update Aliases") { updateAliases() }        // IE-12
-                    .disabled(mappedCount == 0)
-                Button("Edit Display Elements…") { showingDisplayElements = true } // #6477
+            ViewThatFits(in: .horizontal) {
+                mappingActions(compact: false)
+                mappingActions(compact: true)
             }
             HStack(spacing: 16) {
                 Toggle("Erase existing", isOn: $eraseExisting)

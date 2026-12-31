@@ -42,6 +42,8 @@ MediaPickerCtrl::MediaPickerCtrl(wxWindow* parent, wxWindowID id,
     // Filename display (read-only)
     _pathCtrl = new wxTextCtrl(this, wxID_ANY, wxEmptyString,
                                wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
+    // grows with the panel, but doesn't make it wider
+    _pathCtrl->SetMinSize(wxSize(FromDIP(50), -1));
     sizer->Add(_pathCtrl, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
 
     // Select button
@@ -74,7 +76,7 @@ void MediaPickerCtrl::SetLinkedPicker(wxFilePickerCtrl* picker) {
         // Sync initial value
         wxString path = _linkedPicker->GetPath();
         if (!path.IsEmpty()) {
-            _pathCtrl->SetValue(path);
+            ShowPath(path);
             UpdatePreview();
         }
     }
@@ -84,10 +86,15 @@ void MediaPickerCtrl::OnLinkedPickerChanged(wxFileDirPickerEvent& event) {
     // Sync the display when the hidden picker's value changes (e.g., effect selection)
     wxString path = _linkedPicker ? _linkedPicker->GetPath() : wxString();
     if (_pathCtrl->GetValue() != path) {
-        _pathCtrl->SetValue(path);
+        ShowPath(path);
         UpdatePreview();
     }
     event.Skip();
+}
+
+void MediaPickerCtrl::ShowPath(const wxString& path) {
+    _pathCtrl->SetValue(path);
+    _pathCtrl->SetToolTip(path);
 }
 
 wxString MediaPickerCtrl::GetPath() const {
@@ -95,7 +102,7 @@ wxString MediaPickerCtrl::GetPath() const {
 }
 
 void MediaPickerCtrl::SetPath(const wxString& path) {
-    _pathCtrl->SetValue(path);
+    ShowPath(path);
     UpdatePreview();
 }
 
@@ -114,7 +121,7 @@ void MediaPickerCtrl::OnSelectClick(wxCommandEvent& event) {
     std::string selected = dlg.GetSelectedPath();
     if (selected.empty()) return;
 
-    _pathCtrl->SetValue(ToWXString(selected));
+    ShowPath(ToWXString(selected));
     UpdatePreview();
 
     // Sync to linked file picker (for bulk edit framework compatibility)
@@ -143,7 +150,7 @@ void MediaPickerCtrl::OnSelectClick(wxCommandEvent& event) {
 }
 
 void MediaPickerCtrl::OnClearClick(wxCommandEvent& event) {
-    _pathCtrl->SetValue(wxEmptyString);
+    ShowPath(wxEmptyString);
     _preview->SetBitmap(wxNullBitmap);
     _preview->Refresh();
     Layout();

@@ -16,6 +16,8 @@
 
 #include <compare>
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -159,6 +161,8 @@ struct Descriptor {
     bool      selectionOnly  {false}; // handle is hit-testable for selection but not draggable. CreateDragSession
                                       // returns nullptr; frontend translates the descriptor id into a SetActiveHandle
                                       // call. Used in 3D for sphere-style sub-handle picks (CENTER/START/END/Vertex etc.).
+    std::optional<std::pair<glm::vec3, glm::vec3>> segmentEnds; // Role::Segment, one piece of a curve: both ends of the
+                                                                // whole segment, where HitTest leaves clicks to the vertices.
 };
 
 } // namespace handles

@@ -17,7 +17,7 @@ import SwiftUI
 //
 // Zoom commands depend on the timeline state which is view-owned,
 // so they read it via `@FocusedValue(\.timeline)` exposed by
-// `SequencerView.focusedValue(\.timeline, timeline)`.
+// `SequencerView.focusedSceneValue(\.timeline, timeline)`.
 
 struct XLSequencerCommands: Commands {
     let viewModel: SequencerViewModel
@@ -99,67 +99,16 @@ struct XLSequencerCommands: Commands {
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!viewModel.undoManager.canRedo)
         }
-        // B97 — Find / Replace popover trigger. Lives in its own
-        // CommandGroup (not .pasteboard) so ⌘F is grouped with
-        // navigation rather than the cut/paste cluster.
-        CommandGroup(after: .pasteboard) {
-            Divider()
-            Button("Find / Replace…") {
-                viewModel.findReplacePresented = true
-            }
-            .keyboardShortcut("f", modifiers: [.command])
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // SEQ-2 — whole-sequence Color Replace.
-            Button("Color Replace…") {
-                viewModel.colorReplacePresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // Shift Effects — mirrors desktop's three Menu3 items. Each
-            // opens the same sheet with the scope preselected.
-            Divider()
-            Button("Shift Effects…") {
-                viewModel.shiftEffectsInitialScope = .allEffects
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            Button("Shift Effects And Timing…") {
-                viewModel.shiftEffectsInitialScope = .allEffectsAndTiming
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.isSequenceLoaded)
-
-            Button("Shift Selected Effects…") {
-                viewModel.shiftEffectsInitialScope = .selectedOnly
-                viewModel.shiftEffectsPresented = true
-            }
-            .disabled(!viewModel.canShiftSelectedEffects)
-
-            // PRE-1 — persistent effect preset library.
-            Button("Effect Presets…") {
-                viewModel.presetBrowserPresented = true
-            }
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(!viewModel.isSequenceLoaded)
-
-            // #6258 — command palette (fuzzy command/effect launcher).
-            // ⌘⇧K matches desktop's `OnCommandPalette` accelerator.
-            Button("Command Palette…") {
-                viewModel.commandPalettePresented = true
-            }
-            .keyboardShortcut("k", modifiers: [.command, .shift])
-        }
         CommandGroup(replacing: .pasteboard) {
             Button("Cut") { viewModel.cutSelectedEffects() }
                 .keyboardShortcut("x", modifiers: [.command])
                 .disabled(viewModel.selectedEffect == nil
                            && viewModel.selectedEffects.isEmpty)
 
-            Button("Copy") { viewModel.copySelectedEffect() }
+            Button("Copy") { viewModel.copySelectedEffects() }
                 .keyboardShortcut("c", modifiers: [.command])
-                .disabled(viewModel.selectedEffect == nil)
+                .disabled(viewModel.selectedEffect == nil
+                           && viewModel.selectedEffects.isEmpty)
 
             Button("Paste") {
                 let rowIdx = viewModel.selectedEffect?.rowIndex
@@ -339,6 +288,10 @@ struct XLSequencerCommands: Commands {
                 .disabled(viewModel.selectedEffect == nil)
             }
             .disabled(viewModel.selectedEffect == nil)
+
+            // A second group placed after .pasteboard is dropped once this
+            // one replaces it, so these belong in here.
+            XLFindAndPresetCommands(viewModel: viewModel)
         }
 
         // View menu — iPadOS 26 provides a default View menu for
@@ -870,6 +823,63 @@ enum XLPlaybackSpeeds {
     ]
 }
 
+// The end of the Edit menu, a view of its own to keep the group above
+// within the type-checker's budget.
+private struct XLFindAndPresetCommands: View {
+    let viewModel: SequencerViewModel
+
+    var body: some View {
+        Divider()
+        Button("Find / Replace…") {
+            viewModel.findReplacePresented = true
+        }
+        .keyboardShortcut("f", modifiers: [.command])
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // SEQ-2 — whole-sequence Color Replace.
+        Button("Color Replace…") {
+            viewModel.colorReplacePresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // Shift Effects — mirrors desktop's three Menu3 items. Each
+        // opens the same sheet with the scope preselected.
+        Divider()
+        Button("Shift Effects…") {
+            viewModel.shiftEffectsInitialScope = .allEffects
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        Button("Shift Effects And Timing…") {
+            viewModel.shiftEffectsInitialScope = .allEffectsAndTiming
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded)
+
+        Button("Shift Selected Effects…") {
+            viewModel.shiftEffectsInitialScope = .selectedOnly
+            viewModel.shiftEffectsPresented = true
+        }
+        .disabled(!viewModel.isSequenceLoaded || !viewModel.canShiftSelectedEffects)
+
+        // PRE-1 — persistent effect preset library.
+        Button("Effect Presets…") {
+            viewModel.presetBrowserPresented = true
+        }
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(!viewModel.isSequenceLoaded)
+
+        // #6258 — command palette (fuzzy command/effect launcher).
+        // ⌘⇧K matches desktop's `OnCommandPalette` accelerator.
+        Button("Command Palette…") {
+            viewModel.commandPalettePresented = true
+        }
+        .keyboardShortcut("k", modifiers: [.command, .shift])
+        .disabled(!viewModel.isSequenceLoaded)
+    }
+}
+
 // Zoom In / Zoom Out need `TimelineState`, which is owned by
 // `SequencerView`. `@FocusedValue` only resolves inside a `View`
 // body, so the zoom commands live in this helper view injected
@@ -878,21 +888,12 @@ private struct XLZoomCommands: View {
     let viewModel: SequencerViewModel
     @FocusedValue(\.timeline) private var timeline
     // Desktop View ▸ "Timeline Zooming" (`ViewSettingsPanel.cpp:97`):
-    // when ON, zoom keeps the play marker pixel-anchored; when OFF it
-    // anchors to the viewport's left edge (the prior behavior).
+    // when ON, zoom keeps the play marker pixel-anchored while it is on
+    // screen; otherwise it anchors to the viewport's left edge.
     @AppStorage("zoomToPlayMarker") private var zoomToPlayMarker: Bool = true
 
-    /// Re-derive the scroll offset after a pixels-per-ms change so the
-    /// play marker stays at the same on-screen pixel (when enabled).
     private func applyZoom(_ t: TimelineState, newPPMS: CGFloat) {
-        guard zoomToPlayMarker else {
-            t.pixelsPerMS = newPPMS
-            return
-        }
-        let playMS = viewModel.playPositionMS
-        let oldScreenX = t.x(forTimeMS: playMS) - t.hScrollOffsetPx
-        t.pixelsPerMS = newPPMS
-        t.hScrollOffsetPx = max(0, t.x(forTimeMS: playMS) - oldScreenX)
+        t.zoom(to: newPPMS, keepingMS: zoomToPlayMarker ? viewModel.playPositionMS : nil)
     }
 
     /// B38 — zoom preset stops. Each label describes the rough span
@@ -902,7 +903,7 @@ private struct XLZoomCommands: View {
     /// 19-step ladder is overkill on touch; these 8 cover the same
     /// range.
     private static let zoomPresets: [(label: String, ppms: CGFloat)] = [
-        ("Fit ~10 min",    0.0017),
+        ("Fit ~10 min",    TimelineState.minPixelsPerMS),
         ("Fit ~3 min",     0.0055),
         ("Fit ~1 min",     0.0167),
         ("Fit ~30 s",      0.0333),
@@ -915,7 +916,7 @@ private struct XLZoomCommands: View {
     var body: some View {
         Button("Zoom Out") {
             if let t = timeline {
-                applyZoom(t, newPPMS: max(0.005, t.pixelsPerMS / 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS / 1.5)
             }
         }
         .keyboardShortcut("-", modifiers: [.command])
@@ -923,7 +924,7 @@ private struct XLZoomCommands: View {
 
         Button("Zoom In") {
             if let t = timeline {
-                applyZoom(t, newPPMS: min(2.0, t.pixelsPerMS * 1.5))
+                applyZoom(t, newPPMS: t.pixelsPerMS * 1.5)
             }
         }
         .keyboardShortcut("=", modifiers: [.command])

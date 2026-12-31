@@ -271,7 +271,7 @@ wxWindow* ShapePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer, c
         _skinToneChoice->Append("Medium Dark");
         _skinToneChoice->Append("Dark");
         _skinToneChoice->SetSelection(0);
-        sizer->Add(_skinToneChoice, 0, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 2);
+        AddChoice(sizer, _skinToneChoice, 2, false);
         if (cols >= 3) sizer->Add(-1, -1, 1, wxALL, 1);
         if (cols >= 4) sizer->Add(-1, -1, 1, wxALL, 1);
         return _skinToneChoice;

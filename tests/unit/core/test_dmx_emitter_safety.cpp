@@ -457,7 +457,7 @@ TEST_CASE("Check Sequence warns about risky fire machine settings", "[dmx][emitt
     CHECK(has(f->CheckModelSettings(), "lets pixel effects fire it"));
     f->SetAllowPixelFire(false);
     f->SetArmMode(DmxEmitter::ArmMode::FollowsFire);
-    CHECK(has(f->CheckModelSettings(), "only the DMX effect sets the arm"));
+    CHECK(has(f->CheckModelSettings(), "only the DMX and SFX effects set the arm"));
     // A fountain is never warned about firing.
     auto* fo = show.Add(dmx2::Dmx("DmxFountain", "EmitterHeads=\"1\" EmitterAllowPixelFire=\"1\""));
     CHECK_FALSE(has(fo->CheckModelSettings(), "lets pixel effects fire it"));

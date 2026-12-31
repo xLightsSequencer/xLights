@@ -30,12 +30,13 @@
         {
             "id": "Twinkle_Style",
             "label": "Style",
-            "description": "Selects the rendering algorithm. Old Render Method uses the original per-frame logic; New Render Method uses an updated approach with smoother transitions.",
+            "description": "Selects the rendering algorithm. Old Render Method keeps the lights in the same places. New Render Method moves each light to a new random place after its twinkle, where it can start at any brightness. New Render Method (Fade In) does the same, but the light starts dark and fades in.",
             "type": "enum",
             "controlType": "choice",
             "options": [
                 "Old Render Method",
-                "New Render Method"
+                "New Render Method",
+                "New Render Method (Fade In)"
             ],
             "default": "New Render Method"
         },
@@ -51,11 +52,22 @@
         {
             "id": "Twinkle_ReRandom",
             "label": "Re-Randomize after twinkle",
-            "description": "When enabled, each pixel is assigned a new random position after its twinkle cycle completes. When disabled, pixels twinkle in the same locations repeatedly.",
+            "description": "Old Render Method only: when enabled, each light gets a new random timing and color after its twinkle. The New Render Method always moves the lights to new places.",
             "type": "bool",
             "controlType": "checkbox",
             "default": false,
             "lockable": true
+        }
+    ],
+    "visibilityRules": [
+        {
+            "when": {
+                "property": "Twinkle_Style",
+                "equals": "Old Render Method"
+            },
+            "enable": [
+                "Twinkle_ReRandom"
+            ]
         }
     ]
 }

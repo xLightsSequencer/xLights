@@ -143,7 +143,7 @@ wxWindow* TextPanel::BuildXLFontRow(wxWindow* parentWin, wxSizer* sizer, int col
     FontManager::instance().init();
     _xlFontChoice->SetSelection(0);
 
-    sizer->Add(_xlFontChoice, 1, wxALL | wxALIGN_LEFT | wxALIGN_CENTER_VERTICAL, 2);
+    AddChoice(sizer, _xlFontChoice, 2, false);
     if (cols >= 3) sizer->Add(-1, -1, 1, wxALL, 1);
     if (cols >= 4) sizer->Add(-1, -1, 1, wxALL, 1);
 

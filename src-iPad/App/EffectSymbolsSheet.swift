@@ -27,7 +27,7 @@ struct EffectSymbolsSheet: View {
                     ContentUnavailableView(
                         "No Effect Symbols",
                         systemImage: "link",
-                        description: Text("Create one from the sequencer: long-press an effect → Effect Symbol → Create Symbol from Effect."))
+                        description: Text("Create one from the sequencer: long-press an effect → Create Symbol from Effect."))
                 } else {
                     List {
                         Section {
@@ -123,5 +123,39 @@ struct EffectSymbolsSheet: View {
 
     private func reload() {
         symbols = viewModel.effectSymbols()
+    }
+}
+
+/// Links the selected effect to one of the sequence's symbols, from the
+/// effect menu (desktop's Link to Symbol submenu).
+struct LinkToSymbolSheet: View {
+    let viewModel: SequencerViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(viewModel.effectSymbols()) { sym in
+                        Button {
+                            _ = viewModel.linkSelectedEffectsToSymbol(id: sym.id)
+                            dismiss()
+                        } label: {
+                            Text(sym.name + " (" + sym.effectType + ")")
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                } footer: {
+                    Text("The effect takes the symbol's type, settings and palette.")
+                }
+            }
+            .navigationTitle("Link to Symbol")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }

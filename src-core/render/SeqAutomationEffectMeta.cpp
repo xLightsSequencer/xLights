@@ -12,6 +12,7 @@
 // (listEffectTypes, describeEffect) from resources/effectmetadata, so a client
 // can write editEffects settings without guessing keys, ranges or choices.
 
+#include "AutomationGuide.h"
 #include "SeqAutomationInternal.h"
 
 #include <algorithm>
@@ -164,6 +165,14 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
         if (!ctx.host.HasOpenSequence()) return std::nullopt;
         return TimingTrackNames(ctx.host, true);
     }
+    if (source == "elementsWithEffects") {
+        if (!ctx.host.HasOpenSequence()) return std::nullopt;
+        std::vector<std::string> names;
+        for (const auto& it : Seq(ctx.host).GetAllElementNamesWithEffectsExtended()) {
+            if (ctx.model == nullptr || it != ctx.model->GetFullName()) names.push_back(it);
+        }
+        return names;
+    }
     if (ctx.model == nullptr) return std::nullopt;
     std::vector<std::string> out;
     if (source == "bufferStyles") {
@@ -193,6 +202,7 @@ std::optional<std::vector<std::string>> DynamicOptions(DescribeContext& ctx, con
 const char* SourceMeaning(const std::string& source) {
     if (source == "timingTracks") return "a timing track of the open sequence";
     if (source == "lyricTimingTracks") return "a lyric timing track (phrases / words / phonemes) of the open sequence";
+    if (source == "elementsWithEffects") return "a model, submodel or strand with effects in the open sequence (pass 'row' to leave out the effect's own)";
     if (source == "states") return "a state definition of the effect's model (pass 'row' to list them)";
     if (source == "stateNames") return "a state of the chosen state definition, or <ALL>";
     if (source == "faces") return "a face definition of the effect's model or the sequence (pass 'row' to list them)";
@@ -580,6 +590,7 @@ SeqAutomationResult CmdListEffectTypes(ISeqAutomationHost& host, const json&) {
     body["effects"] = effects;
     body["panels"] = panels;
     body["usage"] = "describeEffect {name} gives the setting keys of an effect or panel. Every effect also takes the Buffer and Blending keys (in settings) and the Color keys (in palette).";
+    body["designGuide"] = AutomationGuide::DesignGuide();
     return Ok(body);
 }
 
@@ -625,7 +636,8 @@ SeqAutomationResult CmdDescribeEffect(ISeqAutomationHost& host, const json& args
 
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "listEffectTypes",
-                    "List the effect types (with a one- or two-sentence summary each) and the shared Buffer, Color and Blending panels. "
+                    "List the effect types (with a one- or two-sentence summary each) and the shared Buffer, Color and Blending panels, with a "
+                    "short guide to designing a good looking sequence. "
                     "Use describeEffect for the exact setting keys before writing settings with editEffects.",
                     json::parse(R"({"type":"object","properties":{}})"),
                     &CmdListEffectTypes, false, false, false });

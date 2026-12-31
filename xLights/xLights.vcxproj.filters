@@ -972,6 +972,9 @@
     <ClCompile Include="..\src-core\render\ExportTimeRange.cpp">
       <Filter>render</Filter>
     </ClCompile>
+    <ClCompile Include="..\src-core\render\AutomationGuide.cpp">
+      <Filter>render</Filter>
+    </ClCompile>
     <ClCompile Include="..\src-core\render\AutomationHttp.cpp">
       <Filter>render</Filter>
     </ClCompile>
@@ -2005,8 +2008,10 @@
     <ClInclude Include="..\src-core\utils\AppCallbacks.h" />
     <ClInclude Include="..\src-core\utils\AuiPerspectiveScale.h" />
     <ClInclude Include="..\src-core\utils\WindowPlacement.h" />
+    <ClInclude Include="..\src-core\utils\ModelDefinitionHelpers.h" />
     <ClInclude Include="..\src-core\utils\ModelEditorHelpers.h" />
     <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerMouse.h" />
     <ClInclude Include="..\src-core\utils\TimingLines.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
@@ -2895,6 +2900,9 @@
     <ClInclude Include="..\src-core\render\SequenceIds.h">
       <Filter>render</Filter>
     </ClInclude>
+    <ClInclude Include="..\src-core\render\NewEffectPalette.h">
+      <Filter>render</Filter>
+    </ClInclude>
     <ClInclude Include="..\src-core\render\SequenceMutationGuard.h">
       <Filter>render</Filter>
     </ClInclude>
@@ -2923,6 +2931,9 @@
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\ExportTimeRange.h">
+      <Filter>render</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src-core\render\AutomationGuide.h">
       <Filter>render</Filter>
     </ClInclude>
     <ClInclude Include="..\src-core\render\AutomationHttp.h">

@@ -287,6 +287,7 @@ struct SequencerView: View {
             ImportEffectsView(viewModel: viewModel) {
                 viewModel.showingImportEffects = false
             }
+            .presentationSizing(.page)
         }
         // F-4 menu routing — one-shot tokens bumped by the
         // WindowGroup's `.commands` block. Save As and Close involve
@@ -343,7 +344,9 @@ struct SequencerView: View {
         }
         // F-4: expose the live timeline to menu-bar commands (zoom).
         // `SequencerScene`-level Commands use `@FocusedValue(\.timeline)`.
-        .focusedValue(\.timeline, timeline)
+        // For the whole scene: the grid never takes SwiftUI focus, so a
+        // plain focusedValue leaves the zoom commands disabled.
+        .focusedSceneValue(\.timeline, timeline)
     }
 
     // MARK: - Export Effects (EFX-1)
@@ -728,12 +731,12 @@ struct SequencerView: View {
             // block, reading the timeline via `@FocusedValue`.
             HStack(spacing: 4) {
                 Button(action: {
-                    timeline.pixelsPerMS = max(0.005, timeline.pixelsPerMS / 1.5)
+                    timeline.zoom(to: timeline.pixelsPerMS / 1.5)
                 }) {
                     Image(systemName: "minus.magnifyingglass")
                 }
                 Button(action: {
-                    timeline.pixelsPerMS = min(2.0, timeline.pixelsPerMS * 1.5)
+                    timeline.zoom(to: timeline.pixelsPerMS * 1.5)
                 }) {
                     Image(systemName: "plus.magnifyingglass")
                 }

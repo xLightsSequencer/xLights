@@ -914,8 +914,12 @@ void MovingHeadPanel::OnResize(wxSizeEvent& event)
             if (pane.IsOk()) {
                 wxSize best = FlexGridSizer_Main->CalcMin();
                 pane.MinSize(wxSize(std::max(best.GetWidth(), FromDIP(350)), best.GetHeight()));
-                mgr->Update();
                 m_minSizeSet = true;
+                // This event can arrive while the manager is still laying out the
+                // panes. Update() would then free the sizer that is in use.
+                frame->CallAfter([frame, mgr] {
+                    if (!frame->IsExiting()) mgr->Update();
+                });
             }
         }
     }
@@ -1855,6 +1859,19 @@ void MovingHeadPanel::OnTextCtrlUpdated(wxCommandEvent& event)
     }
 }
 
+// On Linux SetSelection moves the keyboard focus to the page, even when it is selected already. This panel
+// also updates while it is hidden, and GTK drops every key sent to a page that has not been shown yet.
+static void SelectPageKeepingFocus(wxNotebook* notebook, int page)
+{
+    if (notebook->GetSelection() == page) return;
+
+    wxWindow* focus = wxWindow::FindFocus();
+    notebook->SetSelection(page);
+    if (focus != nullptr && !notebook->IsDescendant(focus)) {
+        focus->SetFocus();
+    }
+}
+
 void MovingHeadPanel::UpdateColorPanel()
 {
     DmxMovingHeadComm* first_mhead{ nullptr };
@@ -1936,12 +1953,12 @@ void MovingHeadPanel::UpdateColorPanel()
         if( Notebook2->GetPageCount() == 1 ) {
             Notebook2->AddPage(PanelColorWheel, _("ColorWheel"), false);
         }
-        Notebook2->SetSelection(1);
+        SelectPageKeepingFocus(Notebook2, 1);
     } else {
         while(Notebook2->GetPageCount()>1) {
             Notebook2->RemovePage(1);
         }
-        Notebook2->SetSelection(0);
+        SelectPageKeepingFocus(Notebook2, 0);
     }
 }
 

@@ -457,6 +457,19 @@ TEST_CASE("Matrix face pictures follow the layout file rules for remote callers"
     CHECK(f.Run("setFace", { { "session", token }, { "model", "Grid" }, { "name", "Pic" }, { "type", "Matrix" }, { "imagePlacement", "Tiled" } }).code == 400);
 }
 
+TEST_CASE("setFace without imagePlacement keeps a Matrix face scaled, as the Faces effect draws it", "[automation][layout][faces]") {
+    SubFixture f;
+    f.show.dir.Write("ai.png", "png");
+    const json images = { { "Mouth-AI-EyesOpen", "ai.png" } };
+    auto r = f.Run("setFace", { { "model", "Grid" }, { "name", "Pic" }, { "type", "Matrix" }, { "images", images } });
+    INFO(r.body.dump());
+    REQUIRE(r.code == 200);
+    CHECK(f.Run("getFaces", { { "model", "Grid" } }).body["faces"][0]["imagePlacement"] == "Scaled");
+
+    REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "Pic" }, { "type", "Matrix" }, { "images", images }, { "imagePlacement", "Centered" } }).code == 200);
+    CHECK(f.Run("getFaces", { { "model", "Grid" } }).body["faces"][0]["imagePlacement"] == "Centered");
+}
+
 TEST_CASE("renameFace points the Faces effects at the new name as one sequence step", "[automation][layout][faces]") {
     SubFixture f;
     REQUIRE(f.Run("setFace", { { "model", "Grid" }, { "name", "Singer" }, { "type", "NodeRange" }, { "nodes", { { "Mouth-AI", "1" } } } }).code == 200);

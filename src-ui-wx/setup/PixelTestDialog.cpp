@@ -1694,6 +1694,23 @@ void PixelTestDialog::EnsureControllerUploaded(long absoluteChannel)
     }
 }
 
+void PixelTestDialog::EnsureCheckedControllersUploaded()
+{
+    long controllerStart = 0;
+    long controllerEnd = -1;
+    for (long ch : GetCheckedItems()) {
+        if (ch >= controllerStart && ch <= controllerEnd) continue;
+
+        int32_t startChannel = 0;
+        Controller* ctrl = _outputManager->GetController(ch, startChannel);
+        if (ctrl == nullptr) continue;
+
+        controllerStart = ctrl->GetStartChannel();
+        controllerEnd = ctrl->GetEndChannel();
+        EnsureControllerUploaded(ch);
+    }
+}
+
 std::list<std::string> PixelTestDialog::GetModelsOnChannels(int start, int end)
 {
     std::list<std::string> res;
@@ -2958,6 +2975,10 @@ void PixelTestDialog::OnListPopup(wxCommandEvent& event)
         }
     }
     ChannelsChanged();
+
+    if (id == ID_MNU_TEST_SELECTALL || id == ID_MNU_SELECTHIGH || id == ID_MNU_TEST_SELECTN || id == ID_MNU_TEST_NUMBER) {
+        EnsureCheckedControllersUploaded();
+    }
 }
 
 void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
@@ -2982,7 +3003,6 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
     }
 
     if (checked == wxCheckBoxState::wxCHK_CHECKED) {
-        EnsureControllerUploaded(tc->GetFirstChannel());
         if (tc->IsContiguous()) {
             _channelTracker.AddRange(tc->GetFirstChannel(), tc->GetLastChannel());
         } else {
@@ -3010,6 +3030,8 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
 
     ChannelsChanged();
 
+    bool itemsChecked = checked == wxCheckBoxState::wxCHK_CHECKED;
+
     // handle multiple selected items
     wxTreeListItems selections;
     tree->GetSelections(selections);
@@ -3021,7 +3043,7 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
                 if (tree->GetCheckedState(selections[i]) == wxCHK_UNCHECKED) {
                     // check the items
                     tree->CheckItem(selections[i], wxCheckBoxState::wxCHK_CHECKED);
-                    EnsureControllerUploaded(tc->GetFirstChannel());
+                    itemsChecked = true;
                     if (tc->IsContiguous()) {
                         _channelTracker.AddRange(tc->GetFirstChannel(), tc->GetLastChannel());
                     } else {
@@ -3059,6 +3081,10 @@ void PixelTestDialog::OnTreeListCtrlCheckboxtoggled(wxTreeListEvent& event)
     RollUpAll(tree, item);
 
     DumpSelected();
+
+    if (itemsChecked) {
+        EnsureCheckedControllersUploaded();
+    }
 }
 
 void PixelTestDialog::RollUpAll(wxTreeListCtrl* tree, wxTreeListItem start)
@@ -3118,6 +3144,7 @@ void PixelTestDialog::OnButton_LoadClick(wxCommandEvent& event)
     SetCheckBoxItemFromTracker(TreeListCtrl_Outputs, TreeListCtrl_Outputs->GetRootItem(), wxCheckBoxState::wxCHK_UNCHECKED);
 
     ChannelsChanged();
+    EnsureCheckedControllersUploaded();
 }
 
 void PixelTestDialog::OnButton_SaveClick(wxCommandEvent& event)
@@ -3445,6 +3472,7 @@ void PixelTestDialog::OnCheckBox_OutputToLightsClick(wxCommandEvent& event)
         }
 
         _uploadedControllers.clear();
+        EnsureCheckedControllersUploaded();
         Timer1.Start(TEST_TIMER_INTERVAL_MS, wxTIMER_CONTINUOUS);
     } else {
         Timer1.Stop();
@@ -3555,6 +3583,8 @@ std::string PixelTestDialog::SerialiseSettings()
 
 void PixelTestDialog::DeserialiseSettings(const std::string& settings)
 {
+    TestButtonsOff();
+
     if (settings == "") {
         // set defaults for fresh install
         Notebook2->SetSelection(2); // 2 - RGB Cycle
@@ -3563,11 +3593,6 @@ void PixelTestDialog::DeserialiseSettings(const std::string& settings)
     }
 
     wxArrayString values = wxSplit(settings, '|');
-
-    TestButtonsOff();
-    RadioButton_Standard_Off->SetValue(false);
-    RadioButton_RGB_Off->SetValue(false);
-    RadioButton_RGBCycle_Off->SetValue(false);
 
     if (values.size() >= 12) {
         Slider_Speed->SetValue(wxAtoi(values[0]));

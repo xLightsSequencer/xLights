@@ -19,6 +19,7 @@
 #include <log.h>
 #include "SequenceElements.h"
 #include "RenderContext.h"
+#include "RenderUtils.h"
 
 Element::Element(SequenceElements *p, const std::string &name) :
 parent(p),
@@ -381,6 +382,23 @@ TimingElement::TimingElement(SequenceElements *p, const std::string &name)
 { }
 
 TimingElement::~TimingElement() {
+}
+
+int TimingElement::FixedInterval(int intervalMS, double frequency)
+{
+    const int interval = RoundToMultipleOfPeriod(intervalMS, frequency);
+    return interval == 0 && intervalMS > 0 ? (int)(1000 / frequency) : interval;
+}
+
+std::vector<std::pair<int, int>> TimingElement::FixedMarks(int intervalMS, int durationMS, double frequency)
+{
+    std::vector<std::pair<int, int>> marks;
+    if (intervalMS < 1) return marks;
+    const int end = RoundToMultipleOfPeriod(durationMS, frequency);
+    for (int time = 0; time < end; time += intervalMS) {
+        marks.emplace_back(time, time + intervalMS);
+    }
+    return marks;
 }
 
 void TimingElement::Unfix()

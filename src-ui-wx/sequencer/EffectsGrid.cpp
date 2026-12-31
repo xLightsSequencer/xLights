@@ -24,6 +24,7 @@
 #include "color/ColorManager.h"
 #include "render/CommandExecutor.h"
 #include "render/Effect.h"
+#include "render/NewEffectPalette.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
 #include "EffectSymbolDialog.h"
@@ -48,6 +49,7 @@
 #include "diagnostics/FindDataPanel.h"
 #include "sequencer/RenderCommandEvent.h"
 #include "UtilFunctions.h"
+#include "utils/SequencerMouse.h"
 #include "shared/utils/wxUtilities.h"
 #include "shared/dialogs/CheckboxSelectDialog.h"
 #include "media/VideoReader.h"
@@ -101,6 +103,7 @@ EVT_MOUSEWHEEL(EffectsGrid::mouseWheelMoved)
 EVT_LEFT_DOWN(EffectsGrid::mouseDown)
 EVT_LEFT_UP(EffectsGrid::mouseReleased)
 EVT_MOUSE_CAPTURE_LOST(EffectsGrid::OnLostMouseCapture)
+EVT_KILL_FOCUS(EffectsGrid::OnKillFocus)
 EVT_RIGHT_DOWN(EffectsGrid::rightClick)
 EVT_LEFT_DCLICK(EffectsGrid::mouseLeftDClick)
 EVT_MIDDLE_DOWN(EffectsGrid::mouseMiddleDown)
@@ -435,7 +438,7 @@ void EffectsGrid::mouseLeftDClick(wxMouseEvent& event) {
             if (dlg.ShowModal() == wxID_OK) {
                 const KeyBinding* selectedKb = dlg.GetSelectedKeyBinding();
                 if (selectedKb != nullptr) {
-                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime);
+                    DropEffectAt(row, selectedKb->GetEffectName(), selectedKb->GetEffectString(), selectedKb->GetEffectDataVersion(), startTime, endTime, true);
                     effectDropped = true;
                 }
             }
@@ -747,14 +750,27 @@ void EffectsGrid::rightClick(wxMouseEvent& event) {
     }
 }
 
-void EffectsGrid::keyReleased(wxKeyEvent& event) {
+bool EffectsGrid::CancelEffectMove() {
+    if (!mEffectMoveDragging) {
+        return false;
+    }
+    CancelMouseOperations();
+    mIgnoreNextRelease = true;
+    mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
+    mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
+    Draw();
+    return true;
 }
-void EffectsGrid::keyPressed(wxKeyEvent& event) {
-    if (event.GetKeyCode() == WXK_ESCAPE && mEffectMoveDragging) {
-        CancelMouseOperations();
-        mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
-        mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
-        Draw();
+
+void EffectsGrid::OnKillFocus(wxFocusEvent& event) {
+    event.Skip();
+    if (mEffectMoveDragging) {
+        // A panel can take the focus when it updates, and Escape would no longer get here.
+        CallAfter([this] {
+            if (mEffectMoveDragging && !HasFocus() && xlights->IsActive()) {
+                SetFocus();
+            }
+        });
     }
 }
 
@@ -1928,6 +1944,17 @@ void EffectsGrid::mouseMoved(wxMouseEvent& event) {
         return;
     }
 
+    if ((mDragging || mResizing || mEffectMoveDragging) && event.Moving()) {
+        // No button is down any more: a message box that opened during the click got its release.
+        // Windows and Linux report the capture as lost then, macOS does not.
+        wxMouseCaptureLostEvent lost;
+        OnLostMouseCapture(lost);
+        mSequenceElements->get_undo_mgr().SetCaptureUndo(false);
+        mSequenceElements->get_undo_mgr().RemoveUnusedMarkers();
+        Draw();
+        return;
+    }
+
     if (!mDragging) {
         FinishMarquee();
     }
@@ -2103,7 +2130,7 @@ void EffectsGrid::PrepareEffectFiles(Effect* effect) {
     }
 }
 
-void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime) {
+void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime, bool takePanelPalette) {
     if (row < 0 || row >= (int)mSequenceElements->GetVisibleRowInformationSize()) return;
 
     EffectLayer* el = mSequenceElements->GetVisibleEffectLayer(row);
@@ -2132,6 +2159,15 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
 
         mDropRow = row;
         xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
+        if (takePanelPalette) {
+            std::string panelPalette;
+            xlights->GetEffectTextFromWindows(panelPalette);
+            const std::string palette = PaletteForNewEffect(effectSettings, panelPalette);
+            if (!palette.empty()) {
+                // Part of the add, which is what undo removes.
+                exec.EditEffect(effect, [&palette](Effect& e) { e.SetPalette(palette); }, false);
+            }
+        }
         ProcessDroppedEffect(effect);
 
         if (xlights->GetBufferPanel() != nullptr) {
@@ -2348,6 +2384,7 @@ void EffectsGrid::mouseDown(wxMouseEvent& event) {
 
     mPartialCellSelected = false;
     mMouseOperationsCancelled = false;
+    mIgnoreNextRelease = false;
     DropMarquee();
     ForgetFilteredSelection();
 
@@ -4191,6 +4228,12 @@ bool EffectsGrid::DoACDraw(bool keyboard, ACTYPE typeOverride, ACSTYLE styleOver
 void EffectsGrid::mouseReleased(wxMouseEvent& event) {
     if (mSequenceElements == nullptr)
         return;
+
+    // The end of a cancelled drag is not a click on the cell under the mouse.
+    if (mIgnoreNextRelease) {
+        mIgnoreNextRelease = false;
+        return;
+    }
 
     if (mDragging && xlights->IsACActive()) {
         ReleaseMouse();
@@ -6177,6 +6220,8 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                             mSequenceElements->get_undo_mgr().CreateUndoStep();
                             for (int row4 = row1; row4 <= row2; row4++) {
                                 EffectLayer* effectLayer = mSequenceElements->GetEffectLayer(row4);
+                                // One render for each run of new effects in the row, not one for each cell.
+                                RangeAccumulator addedRanges;
                                 for (int i = timingIndex1; i <= timingIndex2; i++) {
                                     Effect* eff = tel1->GetEffect(i);
                                     if (effectLayer != nullptr && effectLayer->GetRangeIsClearMS(eff->GetStartTimeMS(), eff->GetEndTimeMS())) {
@@ -6199,10 +6244,17 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 }
                                                 PrepareEffectFiles(&e);
                                             });
+                                            if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
+                                                addedRanges.Add(eff->GetStartTimeMS(), eff->GetEndTimeMS());
+                                            }
                                             RaiseSelectedEffectChanged(ef, true);
                                             mSelectedEffect = ef;
                                         }
                                     }
+                                }
+                                addedRanges.Consolidate();
+                                for (const auto& [startMS, endMS] : addedRanges) {
+                                    sendRenderEvent(effectLayer->GetParentElement()->GetModelName(), startMS, endMS, true);
                                 }
                             }
                         }
@@ -8720,25 +8772,17 @@ void EffectsGrid::magnify(wxMouseEvent& event) {
 void EffectsGrid::mouseWheelMoved(wxMouseEvent& event) {
     magSinceLast = 0;
     if (event.CmdDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto zoom = SequencerMouse::CmdWheelZoom(event.GetWheelRotation());
+        if (zoom != SequencerMouse::Zoom::None) {
             wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_OUT);
-            wxPostEvent(mParent, eventZoom);
-        } else {
-            wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_IN);
+            eventZoom.SetInt(zoom == SequencerMouse::Zoom::Out ? ZOOM_OUT : ZOOM_IN);
             wxPostEvent(mParent, eventZoom);
         }
     } else if (event.ShiftDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto scroll = SequencerMouse::ShiftWheelScroll(event.GetWheelRotation(), event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL);
+        if (scroll != SequencerMouse::Scroll::None) {
             wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_RIGHT);
-            wxPostEvent(mParent, eventScroll);
-        } else {
-            wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_LEFT);
+            eventScroll.SetInt(scroll == SequencerMouse::Scroll::Right ? SCROLL_RIGHT : SCROLL_LEFT);
             wxPostEvent(mParent, eventScroll);
         }
     } else {

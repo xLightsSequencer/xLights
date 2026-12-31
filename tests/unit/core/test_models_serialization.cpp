@@ -18,6 +18,7 @@
 #include "models/ModelManager.h"
 #include "models/SubModel.h"
 #include "outputs/OutputManager.h"
+#include "utils/ModelDefinitionHelpers.h"
 
 namespace {
 
@@ -835,4 +836,33 @@ TEST_CASE("DeserializeStateInfo normalises state keys", "[models][serialization]
     CHECK(st.at("Type") == "NodeRange");
     CHECK(st.count("Empty") == 0);
     CHECK(st.count("Name") == 0);
+}
+
+TEST_CASE("A dimming curve edited on the iPad is the same after the layout is read again", "[dimming][model_definitions]") {
+    using ModelDefinitions::Definition;
+    const Definition gammaOnly{ { "brightness", "0" }, { "gamma", "2.2" } };
+    const std::vector<std::pair<Definition, Definition>> cases = {
+        { { { "gamma", "2.2" } }, gammaOnly },
+        { { { "gamma", "2.2" }, { "filename", "" } }, gammaOnly },
+        { { { "brightness", "-20" }, { "gamma", "" } }, { { "brightness", "-20" }, { "gamma", "1.0" } } },
+        { ModelDefinitions::NewDimmingDefinition(), { { "brightness", "0" }, { "gamma", "1.0" } } },
+    };
+    for (const auto& [edited, want] : cases) {
+        Definition def = edited;
+        ModelDefinitions::CompleteDimmingDefinition(def);
+        ShowFixture a;
+        Model* m = a.Add(ModelXml("L", "Single Line", "parm1=\"1\" parm2=\"10\" parm3=\"1\""));
+        REQUIRE(m != nullptr);
+        m->SetDimmingInfo({ { "all", def } });
+        pugi::xml_document doc;
+        REQUIRE(SerializeToDoc(m, doc));
+        ShowFixture b;
+        Model* read = b.mm.createAndAddModel(doc.first_child(), 100, 100);
+        REQUIRE(read != nullptr);
+        REQUIRE(read->GetDimmingInfo().contains("all"));
+        CHECK(read->GetDimmingInfo().at("all") == want);
+    }
+    Definition file{ { "filename", "curve.txt" } };
+    ModelDefinitions::CompleteDimmingDefinition(file);
+    CHECK(file == Definition{ { "filename", "curve.txt" } });
 }

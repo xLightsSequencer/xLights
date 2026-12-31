@@ -41,7 +41,35 @@
 #include "xLightsMain.h"
 
 #include <fstream>
+#include <memory>
 #include <spdlog/spdlog.h>
+
+namespace {
+constexpr int LEAST_CHOICE_WIDTH = 100;
+
+// Gives its one choice the width of the longest entry when there is room for it, and less otherwise.
+class ChoiceSizer : public wxSizer {
+public:
+    explicit ChoiceSizer(wxChoice* choice) : _item(Add(choice)) {}
+
+    wxSize CalcMin() override {
+        if (!_item->IsShown()) return wxSize(0, 0);
+        wxSize size = _item->CalcMin();
+        size.x = std::min(size.x, _item->GetWindow()->FromDIP(LEAST_CHOICE_WIDTH));
+        return size;
+    }
+
+    void RepositionChildren(const wxSize& /*minSize*/) override {
+        if (!_item->IsShown()) return;
+        const wxSize natural = _item->GetMinSizeWithBorder();
+        _item->SetDimension(wxPoint(m_position.x, m_position.y + (m_size.y - natural.y) / 2),
+                            wxSize(std::min(natural.x, m_size.x), natural.y));
+    }
+
+private:
+    wxSizerItem* _item;
+};
+} // namespace
 
 nlohmann::json JsonEffectPanel::LoadMetadata(const std::string& jsonPath) {
     std::ifstream f(jsonPath);
@@ -883,6 +911,32 @@ void JsonEffectPanel::BuildPropertiesIntoSizer(wxWindow* parentWin, wxSizer* siz
     }
 }
 
+void JsonEffectPanel::AddChoice(wxSizer* sizer, wxChoice* choice, int border, bool fillCell) {
+    if (fillCell) {
+        choice->SetMinSize(wxSize(choice->FromDIP(LEAST_CHOICE_WIDTH), -1));
+        sizer->Add(choice, 1, wxALL | wxEXPAND, border);
+    } else {
+        sizer->Add(new ChoiceSizer(choice), 1, wxALL | wxEXPAND, border);
+    }
+
+    // A tooltip has the entry in full when it is cut off, unless there is another tooltip.
+    // Bind() copies this once for each event, so the text is shared between the copies.
+    auto updateToolTip = [choice, shown = std::make_shared<wxString>()](wxEvent& event) {
+        event.Skip();
+        if (choice->GetToolTipText() != *shown) return;
+        const wxString entry = choice->GetStringSelection();
+        const wxSize size = choice->GetSize(); // the arrow is about as wide as it is high
+        *shown = choice->GetTextExtent(entry).x > size.x - size.y ? entry : wxString();
+        if (shown->empty()) {
+            choice->UnsetToolTip();
+        } else {
+            choice->SetToolTip(*shown);
+        }
+    };
+    choice->Bind(wxEVT_ENTER_WINDOW, updateToolTip);
+    choice->Bind(wxEVT_CHOICE, updateToolTip); // arrow keys and the wheel change it under the pointer
+}
+
 void JsonEffectPanel::RemovePropertiesWithPrefix(const std::string& prefix) {
     for (auto it = properties_.begin(); it != properties_.end(); ) {
         if (it->first.rfind(prefix, 0) == 0) {
@@ -1201,18 +1255,12 @@ void JsonEffectPanel::BuildPropertyRow(wxWindow* parentWin, wxSizer* sizer, cons
                 choice->SetSelection(0);
             }
         }
-        // By default choices stay at their natural (shortest-entry) width
+        // By default choices stay at their natural (longest-entry) width
         // so static lists don't stretch awkwardly. Set "expandToFill": true
         // on the JSON property for dynamically-populated choices (e.g. Buffer
         // panel Render Style / Camera) where entries arrive at runtime and
         // can otherwise get truncated with "..." despite a growable column.
-        int choiceFlags = wxALL | wxALIGN_CENTER_VERTICAL;
-        if (prop.value("expandToFill", false)) {
-            choiceFlags |= wxEXPAND;
-        } else {
-            choiceFlags |= wxALIGN_LEFT;
-        }
-        sizer->Add(choice, 1, choiceFlags, 5);
+        AddChoice(sizer, choice, 5, prop.value("expandToFill", false));
 
         // Columns 3+4: spacers (choices don't have buddy text or usually lock)
         if (cols >= 3) {

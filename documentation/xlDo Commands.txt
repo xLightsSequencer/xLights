@@ -126,18 +126,23 @@ POST /mcp - a Model Context Protocol (MCP) server over the same port, for MCP-aw
     transport: send one JSON-RPC 2.0 request, get one JSON-RPC 2.0 response, no
     session id and no server-initiated SSE stream. Protocol versions 2026-07-28,
     2025-11-25, 2025-06-18 and 2025-03-26. Older clients use initialize, ping,
-    tools/list and tools/call. 2026-07-28 clients use server/discover, tools/list and
-    tools/call, carrying the version and client capabilities in params._meta and the
-    MCP-Protocol-Version / Mcp-Method / Mcp-Name headers: a missing or mismatched
-    header gets 400 (-32020), an unsupported version 400 (-32022), an unknown method
-    404 (-32601). The four effect tools get/set/add/deleteEffect are deprecated in
-    favour of getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
+    tools/list, tools/call, prompts/list and prompts/get. 2026-07-28 clients use
+    server/discover, tools/list, tools/call, prompts/list and prompts/get, carrying
+    the version and client capabilities in params._meta and the MCP-Protocol-Version /
+    Mcp-Method / Mcp-Name headers: a missing or mismatched header gets 400 (-32020), an
+    unsupported version 400 (-32022), an unknown method 404 (-32601).
+    The four effect tools get/set/add/deleteEffect are deprecated in favour of
+    getEffect, findEffects and editEffects. tools/list returns a generic "xlights_command"
     tool (cmd + params, covering every command in this file) plus convenience
     tools for the most common commands (getVersion, newSequence, openSequence, saveSequence,
     closeSequence, renderAll, batchRender, checkSequence, resetHousePreview, resetModelPreview,
     exportVideoPreview, getModels, getControllers, get/set/add/deleteEffect, lightsOn/lightsOff),
     and every live sequence-editing command below. The
     protocol handling is shared with the iPad (src-core/render/AutomationService.cpp);
+    the text that tells an AI how to work is in src-core/render/AutomationGuide.cpp: the
+    "instructions" in the initialize and server/discover replies, the prompts
+    sequence_song (song, style), improve_section (section, change) and
+    review_sequence (focus), and the "designGuide" in listEffectTypes' reply;
     the desktop's tool list is in src-ui-wx/automation/xLightsMCPServer.cpp.
 
     getVersion, getShowFolder, getOpenSequence, getControllers, saveSequence,
@@ -239,6 +244,7 @@ Save Sequence
     {"cmd":"saveSequence", "seq":"filename"}
 
     If seq is blank then it will save the sequence using the name it was opened with
+    An existing file named seq is replaced without asking, and a new name ends the edit session
     With Render on Save on, the answer comes once the render is done and the FSEQ file is written
 Response
     {"res":200, "msg": "Sequence Saved."}
@@ -810,9 +816,9 @@ Edit sessions
         -> status pending | approved | denied | expired; when approved, "session":"<token>".
     Then pass "session":"<token>" with each edit. Without it the edit answers 401.
     {"cmd":"endEditSession","session":"<token>"}
-    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes, the
-    client ends it, or after 30 idle minutes. A row-limited session can't change other rows (409) and
-    can't use undo / redo.
+    A session ends when the user picks Tools > End Automation Edit Sessions, the sequence closes or is
+    saved under a new name, the client ends it, or after 30 idle minutes. A row-limited session can't
+    change other rows (409) and can't use undo / redo.
 
 Conventions
     Times are milliseconds and snap to the sequence's frames unless "snap":false.
@@ -896,7 +902,7 @@ Effect settings (these need no edit session or open sequence)
     {"cmd":"listEffectTypes"}
         -> "effects": every effect type with a short "summary" of what it looks like; "panels": Buffer, Color and
         Blending, the settings every effect also has (Buffer / Blending keys go in "settings", Color's
-        C_ keys in "palette").
+        C_ keys in "palette"); "designGuide": short advice for a good looking sequence.
     {"cmd":"describeEffect","name":"Bars"}
         The settings of one effect type or panel (name case and spaces don't matter: "colorwash"),
         each with the exact key to use in editEffects, label, type, default, min / max, choice
@@ -1102,8 +1108,10 @@ in a session limited to some rows)
     the ten timeline tags (bookmarks 0-9) with their position in ms, and setTag {index, ms} moves one or
     (ms null) clears it. setRowRenderDisabled {rows, disabled} leaves model, submodel, strand or timing
     rows out of rendering (or puts them back). setTimingFixed {track, ms, discardMarks} sets a timing track's fixed
-    interval (0 makes it variable; otherwise at least one frame). A fixed track is saved as its interval
-    alone, so making a track with marks fixed is refused (409) unless discardMarks is true. linkSymbol and
+    interval (0 makes it variable; otherwise at least one frame, rounded to whole frames) and makes its
+    marks. A fixed track is saved as its interval alone, so making a track with marks fixed is refused
+    (409) unless discardMarks is true, which replaces its marks and extra layers. Making a track fixed
+    is also refused on a collaboration client. linkSymbol and
     updateSymbol refuse (409) to change locked effects, and importSequence with eraseExisting refuses when a
     mapped target has locked effects. Each edit is one undo step. Symbols,
     faces and tags belong to the whole sequence, so an edit session limited to some rows refuses them
@@ -1177,8 +1185,9 @@ in a session limited to some rows)
     types and the attributes every type has. addModel
     {type, name, layoutGroup, attributes, center} (or {models:[...]} for several in one step) adds a
     model with the editor's defaults, start channel 1 and no controller; without a name it gets a
-    unique one. renameModel {from, to} renames a model or group and updates every reference: group
-    members (including Model/Submodel), model sets, chained start channels, and the sequence row, which
+    unique one, and without a layoutGroup it is in the Default preview.
+    renameModel {from, to} renames a model or group and updates every reference: group members
+    (including Model/Submodel), model sets, chained start channels, and the sequence row, which
     keeps its effects. deleteModels {names, deleteEffects} deletes models and groups and takes them out
     of groups and model sets; when the open sequence has effects on their rows it is refused (409,
     listing them) unless deleteEffects is true, which first removes the rows as one sequence undo step
@@ -1225,7 +1234,7 @@ in a session limited to some rows)
     Eyes-Open2, Eyes-Open3, Eyes-Closed2 and Eyes-Closed3. colors {part: "#RRGGBB"} turns customColors
     on. Matrix images are keyed Mouth-<phoneme>-EyesOpen / Mouth-<phoneme>-EyesClosed; programs on this
     computer may name any file, callers on other computers only files in the show or media folders
-    (403). imagePlacement is "Centered" (default), "Scaled", "Scale Keep Aspect Ratio" or "Scale Keep
+    (403). imagePlacement is "Centered", "Scaled" (default), "Scale Keep Aspect Ratio" or "Scale Keep
     Aspect Ratio Crop". extra keeps other stored attributes as getFaces reports them.
     getStates {model} lists [{name, type, customColors, states:[{index, name, nodes, color}], extra}].
     setState {model, name, type, customColors, states, extra} creates or replaces a state for the State

@@ -4654,7 +4654,10 @@ class SequencerViewModel {
     /// write happens outside the usual per-setting `setSettingValue`
     /// path — e.g. applying a saved palette file replaces all 8
     /// `C_BUTTON_Palette*` at once on the native side.
+    /// The effect may also have another type now (linked to a symbol,
+    /// converted, or either undone), so the names and the panel follow too.
     func refreshSelectedEffectSettings() {
+        refreshSelectedEffectTypes()
         guard let sel = selectedEffect else { return }
         var merged: [String: String] = [:]
         let settings = document.effectSettings(forRow: Int32(sel.rowIndex),
@@ -4665,6 +4668,24 @@ class SequencerViewModel {
         for (k, v) in palette { merged[k] = v }
         selectedEffectSettings = merged
         renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+    }
+
+    private func refreshSelectedEffectTypes() {
+        func current(_ s: EffectSelection) -> EffectSelection {
+            let name = document.effectName(forRow: Int32(s.rowIndex), at: Int32(s.effectIndex))
+            guard !name.isEmpty, name != s.name else { return s }
+            return EffectSelection(rowIndex: s.rowIndex, effectIndex: s.effectIndex,
+                                   name: name, startTimeMS: s.startTimeMS, endTimeMS: s.endTimeMS)
+        }
+        let all = Set(selectedEffects.map(current))
+        if all != selectedEffects { selectedEffects = all }
+        if let sel = selectedEffect {
+            let now = current(sel)
+            if now != sel {
+                selectedEffect = now
+                selectedEffectMetadata = loadEffectMetadata(now.name)
+            }
+        }
     }
 
     /// Reset the selected effect's settings panel back to the effect's
@@ -4840,7 +4861,7 @@ class SequencerViewModel {
 
     // MARK: - Metadata Loading
 
-    private func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
+    func loadEffectMetadata(_ effectName: String) -> EffectMetadata? {
         if let cached = metadataCache[effectName] { return cached }
         let json = document.metadataJson(forEffectNamed: effectName)
         guard let md = parseEffectMetadata(json) else { return nil }
@@ -4864,6 +4885,18 @@ class SequencerViewModel {
             return cached
         }
         return defaultValue
+    }
+
+    static let stateDefinitionKey = "E_CHOICE_State_StateDefinition"
+    static let stateNameKey = "E_CHOICE_State_State"
+
+    /// The states of the definition the selected State effect uses,
+    /// with <ALL> first. The "states" dynamic source lists definitions.
+    func stateNamesForSelectedEffect() -> [String] {
+        guard let sel = selectedEffect else { return [] }
+        return document.stateNames(
+            forRow: Int32(sel.rowIndex),
+            definition: settingValue(forKey: Self.stateDefinitionKey, defaultValue: ""))
     }
 
     /// Resolve a JSON metadata `dynamicOptions` source to an option list.
@@ -4908,6 +4941,8 @@ class SequencerViewModel {
             return document.faces(forRow: row, at: idx)
         case "modelNodeNames":
             return document.modelNodeNames(forRow: row, at: idx)
+        case "elementsWithEffects":
+            return document.elementNamesWithEffects(forRow: row)
         case "goboSlots1", "goboSlots2":
             // the Moving Head Beam tab's gobo choice: slot names of that wheel
             return document.goboSlotNames(forRow: row, wheel: source == "goboSlots1" ? 0 : 1)
@@ -4963,6 +4998,15 @@ class SequencerViewModel {
         }
 
         if changed {
+            if key == Self.stateDefinitionKey && sel.name == "State" {
+                // As desktop's StatePanel::PopulateStates: a state the new
+                // definition doesn't have becomes <ALL>. Its undo lands in
+                // the same run-loop undo group.
+                let state = settingValue(forKey: Self.stateNameKey, defaultValue: "")
+                setSettingValue(document.state(state, forDefinition: value,
+                                               onRow: Int32(sel.rowIndex)),
+                                forKey: Self.stateNameKey)
+            }
             if key == "E_CHECKBOX_MHLinkToNext" && sel.name == "Moving Head" {
                 // Link is a destructive rewrite of the head settings —
                 // it strips whatever was driving Pan/Tilt — so the
@@ -5217,6 +5261,21 @@ class SequencerViewModel {
                 prevValues.append(Prev(rowIndex: sel.rowIndex,
                                         effectIndex: sel.effectIndex,
                                         key: key, value: prev))
+                if key == Self.stateDefinitionKey && sel.name == "State" {
+                    let state = document.effectSettingValue(forKey: Self.stateNameKey,
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    let kept = document.state(state, forDefinition: value,
+                                              onRow: Int32(sel.rowIndex))
+                    if kept != state,
+                       document.setEffectSettingValue(kept, forKey: Self.stateNameKey,
+                                                      inRow: Int32(sel.rowIndex),
+                                                      at: Int32(sel.effectIndex)) {
+                        prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                effectIndex: sel.effectIndex,
+                                                key: Self.stateNameKey, value: state))
+                    }
+                }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,
                                      effectIndex: sel.effectIndex)
                 changedCount += 1
@@ -6130,8 +6189,8 @@ class SequencerViewModel {
         }
         undoManager.endUndoGrouping()
         undoManager.setActionName(targets.count > 1
-                                   ? "Randomise \(targets.count) Effects"
-                                   : "Randomise Effect")
+                                   ? "Randomize \(targets.count) Effects"
+                                   : "Randomize Effect")
         refreshSelectedEffectSettings()
     }
 
@@ -6573,7 +6632,7 @@ class SequencerViewModel {
     /// Desktop composes the random effect from its wx panels
     /// (`CreateEffectStringRandom`), which don't exist here; the
     /// equivalent is this app's own metadata-driven randomiser, already
-    /// proven by the Randomise Settings command.
+    /// proven by the Randomize Settings command.
     @discardableResult
     func createRandomEffectsInCellRange() -> Int {
         guard let range = cellRange else { return 0 }
@@ -10520,8 +10579,10 @@ class SequencerViewModel {
                                            settings: before.settings,
                                            palette: before.palette,
                                            symbolId: before.symbolId)
+            vm.renderEffectAndTrack(rowIndex: Int(before.row), effectIndex: Int(before.idx))
             vm.reloadRows()
             vm.refreshSelectedEffectSettings()
+            vm.inspectorRevision &+= 1
         }
     }
 
@@ -10552,16 +10613,24 @@ class SequencerViewModel {
         undoManager.beginUndoGrouping()
         var n = 0
         for sel in targets {
-            if performCoreUndoableEdit(actionName, {
+            let render: (SequencerViewModel) -> Void = {
+                $0.renderEffectAndTrack(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
+            }
+            if performCoreUndoableEdit(actionName, refresh: render, {
                 document.linkEffect(inRow: Int32(sel.rowIndex),
                                     at: Int32(sel.effectIndex),
                                     toSymbolId: symbolId)
             }) {
+                render(self)
                 n += 1
             }
         }
         undoManager.endUndoGrouping()
-        if n > 0 { reloadRows(); refreshSelectedEffectSettings() }
+        if n > 0 {
+            reloadRows()
+            refreshSelectedEffectSettings()
+            inspectorRevision &+= 1
+        }
         return n
     }
 

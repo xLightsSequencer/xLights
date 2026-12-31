@@ -1039,6 +1039,20 @@ void PixelBufferClass::reset(int nlayers, int timing, bool isNode) {
         layers[x]->BufferOffsetY = 0;
         layers[x]->stagger = 0;
         layers[x]->brightnessLevel = false;
+        if (x == 0) {
+            const Model* last = nullptr;
+            std::vector<uint32_t> blocked;
+            for (const auto& n : layers[0]->buffer.Nodes) {
+                if (n != nullptr && n->model != nullptr && n->model != last) {
+                    last = n->model;
+                    last->GetPixelBlockedChannels(blocked);
+                    if (!blocked.empty()) {
+                        break;
+                    }
+                }
+            }
+            hasBlockedChannels = !blocked.empty();
+        }
         if (layers[x]->built) {
             layers[x]->buffer.InitBuffer(layers[x]->BufferHt, layers[x]->BufferWi, layers[x]->bufferTransform, isNode);
             GPURenderUtils::setupRenderBuffer(this, &layers[x]->buffer, x);
@@ -2723,6 +2737,28 @@ void PixelBufferClass::SetLayerSettings(int layer, const SettingsMap& settingsMa
     }
 }
 
+void PixelBufferClass::SetLayerSource(int layer, LayerSource source) {
+    LayerInfo* inf = layers[layer];
+    if (hasBlockedChannels && source == LayerSource::Machine && inf->source != LayerSource::Machine && inf->built) {
+        // A persistent or frozen effect starts from the pixels in the layer.
+        // What a pixel effect left on a blocked channel must not become the
+        // DMX or SFX effect's.
+        RenderBuffer& rb = inf->buffer;
+        GPURenderUtils::waitForRenderCompletion(&rb);
+        for (const uint32_t x : rb.blockedNodeIndices) {
+            for (const auto& c : rb.Nodes[x]->Coords) {
+                const size_t p = (size_t)c.bufY * rb.BufferWi + c.bufX;
+                if (c.bufX >= 0 && c.bufX < rb.BufferWi && c.bufY >= 0 && c.bufY < rb.BufferHt && p < rb.GetPixelCount()) {
+                    xlColor& px = rb.pixels[p];
+                    px.red = px.green = px.blue = 0;
+                }
+            }
+        }
+        inf->markWritten();
+    }
+    inf->source = source;
+}
+
 bool PixelBufferClass::IsPersistent(int layer) {
     return layers[layer]->persistent;
 }
@@ -4381,6 +4417,10 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effe
                 BuildLayer(ii + 1);
                 layers[ii + 1]->readWhileIdle = true;
             }
+            // These transitions show the pixels below as this layer's own.
+            if (hasBlockedChannels && layers[ii]->source == LayerSource::Machine && layers[ii + 1]->source == LayerSource::Pixels) {
+                prevRB = nullptr;
+            }
         }
         if (!GPURenderUtils::Transitions(this, ii, prevRB)) {
             layers[ii]->renderTransitions(isFirstFrame, prevRB);
@@ -4396,6 +4436,78 @@ void PixelBufferClass::HandleLayerTransitions(int EffectPeriod, int ii, int effe
         // well so we won't commit it yet
         GPURenderUtils::commitRenderBuffer(&layers[ii]->buffer);
     }
+}
+
+bool PixelBufferClass::SetUpBlockedBlend(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels, int dataLayer) {
+    LayerInfo* save = layers[saveLayer];
+    const bool canvas = saveToPixels && save->source != LayerSource::Machine;
+    if (canvas) {
+        save->blockedCeilingPeriod = -1;
+    }
+    const auto& blocked = save->buffer.blockedNodeIndices;
+    if (blocked.empty()) {
+        return false;
+    }
+    bool pixels = false;   // some layer must not raise them
+    bool machines = false; // some layer can have them on
+    for (size_t l = 0; l < validLayers.size() && l < layers.size(); ++l) {
+        if (!validLayers[l]) {
+            continue;
+        }
+        if ((int)l == dataLayer || layers[l]->source == LayerSource::Machine) {
+            machines = true;
+        } else {
+            pixels = true;
+            machines = machines || layers[l]->blockedCeilingPeriod == EffectPeriod;
+        }
+    }
+    blockedDataLayer = dataLayer;
+    if (canvas) {
+        if (!machines) {
+            return false; // no ceiling is one of 0
+        }
+        save->blockedCeiling.assign(blocked.size(), 0);
+        save->blockedCeilingPeriod = EffectPeriod;
+        blockedBlend = BlockedBlend::Record;
+        return true;
+    }
+    if (!pixels) {
+        return false;
+    }
+    if (!saveToPixels && !channelMixed) {
+        // Nodes that ignore the colour (Per Head, groups) are safe as they are.
+        const bool raw = std::any_of(blocked.begin(), blocked.end(), [&](uint32_t x) {
+            const auto* n = dynamic_cast<const DmxChannelNode*>(save->buffer.Nodes[x].get());
+            return n == nullptr || (n->GetKind() != DmxChannelNode::Kind::Zero && n->GetKind() != DmxChannelNode::Kind::Constant);
+        });
+        if (!raw) {
+            return false;
+        }
+    }
+    blockedBlend = BlockedBlend::Limit;
+    return true;
+}
+
+uint8_t PixelBufferClass::BlockedLimit(int layer, size_t idx, uint32_t node, int EffectPeriod, bool saveToPixels) const {
+    const LayerInfo* inf = layers[layer];
+    if (layer == blockedDataLayer) {
+        if (!saveToPixels || node >= inf->buffer.Nodes.size()) {
+            return 255;
+        }
+        // A head's channels can share a pixel here, but not a node.
+        const NodeBaseClass& n = *inf->buffer.Nodes[node];
+        xlColor c;
+        n.GetColor(c);
+        const DimmingCurve* curve = n.model != nullptr ? n.model->GetDimmingCurve() : nullptr;
+        if (curve != nullptr) {
+            curve->reverse(c);
+        }
+        return std::max(c.red, std::max(c.green, c.blue));
+    }
+    if (inf->source == LayerSource::Machine) {
+        return 255;
+    }
+    return inf->blockedCeilingPeriod == EffectPeriod && idx < inf->blockedCeiling.size() ? inf->blockedCeiling[idx] : 0;
 }
 
 void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels ) {
@@ -4535,7 +4647,11 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
             }
         }
     }
-    if (noGpuBlend || BlendsChannelValues() || channelFilter || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
+    // Pixel effects may not raise some channels of a fire machine; only the CPU
+    // blend knows which layer a value came from.
+    blockedBlend = BlockedBlend::Off;
+    const bool blockedNodes = hasBlockedChannels && SetUpBlockedBlend(EffectPeriod, validLayers, saveLayer, saveToPixels, dataLayer);
+    if (noGpuBlend || BlendsChannelValues() || channelFilter || blockedNodes || !GPURenderUtils::BlendLayers(this, EffectPeriod, validLayers, saveLayer, saveToPixels)) {
         for (int ii = (numLayers - 1); ii >= 0; --ii) {
             if (!validLayers[ii]) {
                 continue;
@@ -4547,6 +4663,7 @@ void PixelBufferClass::CalcOutput(int EffectPeriod, const std::vector<bool>& val
     channelBlendLayer = -1;
     channelFilter = false;
     channelMixed = false;
+    blockedBlend = BlockedBlend::Off;
 }
 
 static int DecodeType(const std::string& type) {

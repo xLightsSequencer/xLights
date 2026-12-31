@@ -53,6 +53,7 @@ private:
     wxTextCtrl* _endNoteText = nullptr;
     wxSlider* _xOffsetSlider = nullptr;
     wxTextCtrl* _xOffsetText = nullptr;
+    wxWindow* _xOffsetVC = nullptr;
     wxSlider* _yOffsetSlider = nullptr;
     wxTextCtrl* _yOffsetText = nullptr;
     wxWindow* _yOffsetVC = nullptr;
