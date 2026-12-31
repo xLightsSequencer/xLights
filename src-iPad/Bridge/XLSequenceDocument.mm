@@ -785,20 +785,20 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // `seq_timing` from `frameMS`; the rest of the properties are set
     // via the public mutators, matching the desktop wizard flow
     // (`SeqFileUtilities.cpp:114`, `SeqSettingsDialog.cpp:1794-1828`).
-    SequenceFile sf(pathStr, (uint32_t)frameMS);
-    sf.SetSequenceType(typeStr);
-    sf.SetSequenceDurationMS(durationMS);
-    sf.SetSequenceTiming(std::to_string(frameMS) + " ms");
+    auto sf = std::make_unique<SequenceFile>(pathStr, (uint32_t)frameMS);
+    sf->SetSequenceType(typeStr);
+    sf->SetSequenceDurationMS(durationMS);
+    sf->SetSequenceTiming(std::to_string(frameMS) + " ms");
     if (typeStr == "Media" && mediaPath.length > 0) {
         // SetMediaFile only loads the audio from a full path, and the wizard
         // passes one relative to the show folder.
         const std::string& showDir = _context->GetShowDirectory();
-        sf.SetMediaFile(showDir,
-                        FileUtils::FixFile(showDir, std::string([mediaPath UTF8String])),
-                        /*overwrite_tags=*/false);
+        sf->SetMediaFile(showDir,
+                         FileUtils::FixFile(showDir, std::string([mediaPath UTF8String])),
+                         /*overwrite_tags=*/false);
         // As on the desktop, a musical sequence is as long as its audio.
-        if (const AudioManager* media = sf.GetMedia(); media != nullptr && media->LengthMS() > 0) {
-            sf.SetSequenceDurationMS((int)media->LengthMS());
+        if (const AudioManager* media = sf->GetMedia(); media != nullptr && media->LengthMS() > 0) {
+            sf->SetSequenceDurationMS((int)media->LengthMS());
         }
     }
 
@@ -831,9 +831,13 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // Save via the context's (just-cleared) SequenceElements.
     // `Save` only reads the elements to emit XML — no live model
     // wiring required, and CloseSequence above left them empty.
-    if (!sf.Save(_context->GetSequenceElements())) {
+    if (!sf->Save(_context->GetSequenceElements())) {
         return NO;
     }
+
+    // With audio its destructor also clears the audio of the Music value
+    // curves, so it goes before the sequence is opened.
+    sf.reset();
 
     // Fall through to the normal open path so SequenceElements,
     // render engine, row info, and audio all wire up through the

@@ -13,9 +13,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 2027.01  January ??, 2027
 
     -enh (ryanbuzzanca)          New sequence wizard: every page has a heading, a short help text and
-                                 coloured buttons with a new picture, a name and what they are for.
+                                 colored buttons with a new picture, a name and what they are for.
                                  40 fps, 20 fps and Custom are always offered; the interval saved
-                                 with Set Default is marked on its button
+                                 with Set Default is marked on its button. The frame rate page says
+                                 what Done creates without any more choices
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate on the Info tab was cut to a whole
                                  number. 33 ms showed 30 fps, now 30.3 fps
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the same pictures, colors and frame rates

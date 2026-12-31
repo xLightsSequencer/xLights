@@ -179,6 +179,15 @@ namespace
     const wxColour WIZARD_GREEN(0x1D, 0x86, 0x46);
     const wxColour WIZARD_BLUE(0x1F, 0x5F, 0xBF);
 
+    void NameForScreenReaders(wxWindow* window, const wxString& name)
+    {
+#ifdef __WXGTK__
+        g_object_set(gtk_widget_get_accessible(window->GetHandle()), "accessible-name", static_cast<const char*>(name.utf8_str()), nullptr);
+#else
+        window->SetAccessibleName(name);
+#endif
+    }
+
     // A choice of the wizard: a picture, a name in bold and a short line that says what it is for. It is a real
     // button, for the keyboard and for screen readers, that shows a drawing of itself for each of its states.
     class WizardButton : public wxBitmapButton
@@ -195,11 +204,9 @@ namespace
         {
             const wxString words = name + "\n" + note + (badge.empty() ? badge : "\n" + badge);
             SetLabel(words); // not shown
+            NameForScreenReaders(this, words);
 #ifdef __WXGTK__
-            g_object_set(gtk_widget_get_accessible(GetHandle()), "accessible-name", static_cast<const char*>(words.utf8_str()), nullptr);
             GTKApplyCssStyle("* { background: none; border: none; box-shadow: none; outline: none; padding: 0; min-width: 0; min-height: 0; }");
-#else
-            SetAccessibleName(words);
 #endif
             EnableVisibleFocus(false); // the drawing has a frame for it
             InvalidateBestSize();
@@ -875,7 +882,8 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
     RenderModeChoice->SetStringSelection(xml_file->GetRenderMode());
     PopulateAudioTrackList();
 
-    if (!defaultView.IsEmpty()) {
+    // The wizard does not offer the master view: it has no models until another view or all models are put in it
+    if (!defaultView.IsEmpty() && !(wizard_active && defaultView == "Master View")) {
         if (xLightsParent->GetViewsManager()->GetViewIndex(defaultView) != -1) {
             selected_view = defaultView;
         }
@@ -1081,7 +1089,7 @@ void SeqSettingsDialog::WizardPage1()
 
 void SeqSettingsDialog::WizardPage2()
 {
-    wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files.\nIf you're not sure, choose 20 fps."));
+    wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files."));
     wxButton* mainButton = nullptr;
     const int defaultMS = GetDefaultSeqTimingMS();
     const int markedMS = SequencerDialogs::WizardDefaultFrameRate(defaultMS);
@@ -1098,7 +1106,38 @@ void SeqSettingsDialog::WizardPage2()
     addRate("custom", 0, _("Custom..."),
             markedMS == 0 ? wxString::Format(_("%s, or any other"), rateText(defaultMS)) : _("Any frame interval from 10 to 1000 ms"),
             WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardCustomTimingClick, this);
+    AddWizardDoneHint(page);
     FinishWizardPage(mainButton);
+}
+
+// Says what the Done at the bottom of the dialog makes of the sequence without any more choices.
+void SeqSettingsDialog::AddWizardDoneHint(wxSizer* page)
+{
+    const wxString frameRate = SequencerDialogs::FramesPerSecondText(xml_file->GetFrameMS());
+    wxString with;
+    if (xml_file->GetSequenceType() == "Effect") {
+        with = wxString::Format(_("with %s fps."), frameRate); // it starts without models
+    } else if (selected_view == "All Models") {
+        with = wxString::Format(_("with %s fps and all models."), frameRate);
+    } else {
+        with = wxString::Format(_("with %s fps and the view \"%s\"."), frameRate, selected_view);
+    }
+
+    auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_ready", wxART_OTHER, wxSize(26, 26)));
+    auto* click = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
+    click->SetLabelMarkup(_("In a hurry? Click <b>Done</b> to create the sequence now"));
+    NameForScreenReaders(click, click->GetLabelText()); // Windows draws words in bold itself and reads out nothing
+    auto* what = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(with));
+    what->Wrap(FromDIP(350));
+
+    auto* text = new wxBoxSizer(wxVERTICAL);
+    text->Add(click);
+    text->Add(what);
+    auto* line = new wxBoxSizer(wxHORIZONTAL);
+    line->Add(picture, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    line->Add(text, 0, wxALIGN_CENTER_VERTICAL);
+    page->AddSpacer(FromDIP(10));
+    page->Add(line, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN + 2));
 }
 
 void SeqSettingsDialog::WizardPage3()
@@ -1139,7 +1178,7 @@ void SeqSettingsDialog::WizardPage4()
     auto* programs = new wxGridSizer(2, FromDIP(wxSize(8, 8)));
     auto addProgram = [&](const wxString& art, const wxString& name, void (SeqSettingsDialog::*handler)(wxCommandEvent&)) {
         auto* button = new wxBitmapButton(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
-        button->SetLabel(name); // not shown, for screen readers on Windows
+        NameForScreenReaders(button, name);
         button->SetToolTip(name);
         button->Bind(wxEVT_BUTTON, handler, this);
         programs->Add(button, 0, wxEXPAND);

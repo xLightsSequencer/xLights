@@ -676,7 +676,7 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
     } else if (wxString name; id.StartsWith("xlART_wizard_", &name)) {
         for (const auto& [icon, svg] : wizard_icons) {
             if (name == icon) {
-                return wxBitmapBundle::FromSVG(svg, wxSize(64, 48));
+                return wxBitmapBundle::FromSVG(svg, size.IsFullySpecified() ? size : wxSize(64, 48));
             }
         }
     }

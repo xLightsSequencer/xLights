@@ -346,7 +346,6 @@ struct NewSequenceWizardView: View {
                 Text("Frame interval (ms)")
                 Text(frameMS.map { Self.fpsText($0) } ?? "Enter a whole number from 10 to 1000.")
                     .font(.caption)
-                    .foregroundStyle(frameMS == nil ? .primary : .secondary)
             }
             Spacer(minLength: 0)
             HStack(spacing: 10) {
@@ -363,7 +362,10 @@ struct NewSequenceWizardView: View {
     }
 
     private var customIntervalStep: Binding<Int> {
-        Binding(get: { frameMS ?? 33 }, set: { customIntervalText = String($0) })
+        // A number out of range steps on from the nearest end.
+        let typed = Int(customIntervalText.trimmingCharacters(in: .whitespaces)) ?? 33
+        let ms = min(max(typed, Self.customIntervals.lowerBound), Self.customIntervals.upperBound)
+        return Binding(get: { ms }, set: { customIntervalText = String($0) })
     }
 
     /// Label and field side by side, or below each other at the largest text sizes.
@@ -499,8 +501,9 @@ struct NewSequenceWizardView: View {
     private func finishWizard(with path: String) {
         guard let frameMS else { return }
         // A musical sequence gets the length of its audio file; this is only
-        // the fallback for one that can't be read.
-        let durationMS = Int(durationSeconds * 1000)
+        // the fallback for one that can't be read. The duration field isn't
+        // checked for it, and the bridge refuses a length of 0.
+        let durationMS = Int((type == .musical ? max(durationSeconds, 1) : durationSeconds) * 1000)
         isCreating = true
         Task { @MainActor in
             defer { isCreating = false }
