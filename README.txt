@@ -59,6 +59,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
                                  was only loaded when the sequence was opened again
 
+    -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
+                                 effects on top of the restored effect
 
 2026.25  December 30, 2026
 

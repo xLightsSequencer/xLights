@@ -4438,6 +4438,18 @@ class SequencerViewModel {
         trackRenderCompletion()
     }
 
+    private func renderRangeAndTrack(modelName: String, startMS: Int, endMS: Int) {
+        if renderSuspended {
+            noteSuspendedDirty(rowIndex: -1, startMS: startMS, endMS: endMS)
+            return
+        }
+        document.renderRange(forModel: modelName,
+                             startMS: Int32(startMS),
+                             endMS: Int32(endMS),
+                             clear: true)
+        trackRenderCompletion()
+    }
+
     /// Re-render what a collaboration change touched: the one place remote
     /// changes reach the renderer, following the core's plan
     /// (Collab::PlanRender, the desktop's rule too). Rows go through the
@@ -5946,37 +5958,46 @@ class SequencerViewModel {
     /// mode (defaults to Relative).
     @discardableResult
     func applyPreset(atPath path: String, usingLayers: Bool = false) -> Bool {
-        var targets: [EffectSelection]
+        let targets: [EffectSelection]
         if selectedEffects.count > 1 {
             targets = Array(selectedEffects)
         } else if let one = selectedEffect {
             targets = [one]
         } else { return false }
-        // Delete + re-apply per target. Process high index first within
-        // each row so a delete doesn't shift the indices of targets we
-        // haven't handled yet. startMS comes from the selection snapshot
-        // (not re-read), so the apply anchors at the right time.
-        targets.sort {
-            if $0.rowIndex != $1.rowIndex { return $0.rowIndex > $1.rowIndex }
-            return $0.effectIndex > $1.effectIndex
+        return applyPreset(atPath: path, fromBase: false, to: targets, usingLayers: usingLayers)
+    }
+
+    /// Replace each target with the preset, as one undo step. A locked
+    /// target stays as it is.
+    private func applyPreset(atPath path: String, fromBase: Bool, to targets: [EffectSelection],
+                             usingLayers: Bool) -> Bool {
+        let result = performPresetEdit {
+            document.applyPreset(atPath: path, fromBase: fromBase,
+                                 toRows: targets.map { NSNumber(value: $0.rowIndex) },
+                                 effectIndices: targets.map { NSNumber(value: $0.effectIndex) },
+                                 startTimes: targets.map { NSNumber(value: $0.startTimeMS) },
+                                 usingLayers: usingLayers)
         }
-        undoManager.beginUndoGrouping()
-        var any = false
-        for sel in targets {
-            let startMS = sel.startTimeMS
-            deleteEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
-            if document.applyPreset(atPath: path,
-                                     toRow: Int32(sel.rowIndex),
-                                     atStartMS: Int32(startMS),
-                                     usingLayers: usingLayers) {
-                any = true
-            }
-        }
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
+        if selectedEffect != nil && !result.changedRanges.isEmpty { clearSelection() }
         refreshSelectedEffectSettings()
         reloadRows()
-        return any
+        return result.applied
+    }
+
+    /// Run a bridge call that applies a preset; undo and redo render the
+    /// same model ranges as the edit.
+    private func performPresetEdit(_ edit: () -> XLPresetApplyResult) -> XLPresetApplyResult {
+        var changed: [XLChangedModelRange] = []
+        let render: (SequencerViewModel) -> Void = { vm in
+            for range in changed {
+                vm.renderRangeAndTrack(modelName: range.modelName,
+                                       startMS: Int(range.startMS), endMS: Int(range.endMS))
+            }
+        }
+        let result = performCoreUndoableEdit("Apply Preset", refresh: render, edit)
+        changed = result.changedRanges
+        render(self)
+        return result
     }
 
     /// Apply the preset at `path` onto a specific cell (used by the
@@ -5984,15 +6005,15 @@ class SequencerViewModel {
     /// step. Does not require a current selection.
     @discardableResult
     func applyPreset(atPath path: String, toRow rowIndex: Int, startMS: Int, usingLayers: Bool = false) -> Bool {
-        undoManager.beginUndoGrouping()
-        let ok = document.applyPreset(atPath: path,
-                                       toRow: Int32(rowIndex),
-                                       atStartMS: Int32(startMS),
-                                       usingLayers: usingLayers)
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
+        let result = performPresetEdit {
+            document.applyPreset(atPath: path, fromBase: false,
+                                 toRows: [NSNumber(value: rowIndex)],
+                                 effectIndices: [-1],
+                                 startTimes: [NSNumber(value: startMS)],
+                                 usingLayers: usingLayers)
+        }
         reloadRows()
-        return ok
+        return result.applied
     }
 
     /// Layer auto-detect for a base preset path.
@@ -6001,37 +6022,17 @@ class SequencerViewModel {
     }
 
     /// Apply a read-only base preset to the current selection. Same
-    /// delete-and-reapply flow as `applyPreset`, reading from the base
+    /// flow as `applyPreset`, reading from the base
     /// library.
     @discardableResult
     func applyBasePreset(atPath path: String, usingLayers: Bool = false) -> Bool {
-        var targets: [EffectSelection]
+        let targets: [EffectSelection]
         if selectedEffects.count > 1 {
             targets = Array(selectedEffects)
         } else if let one = selectedEffect {
             targets = [one]
         } else { return false }
-        targets.sort {
-            if $0.rowIndex != $1.rowIndex { return $0.rowIndex > $1.rowIndex }
-            return $0.effectIndex > $1.effectIndex
-        }
-        undoManager.beginUndoGrouping()
-        var any = false
-        for sel in targets {
-            let startMS = sel.startTimeMS
-            deleteEffect(rowIndex: sel.rowIndex, effectIndex: sel.effectIndex)
-            if document.applyBasePreset(atPath: path,
-                                        toRow: Int32(sel.rowIndex),
-                                        atStartMS: Int32(startMS),
-                                        usingLayers: usingLayers) {
-                any = true
-            }
-        }
-        undoManager.endUndoGrouping()
-        undoManager.setActionName("Apply Preset")
-        refreshSelectedEffectSettings()
-        reloadRows()
-        return any
+        return applyPreset(atPath: path, fromBase: true, to: targets, usingLayers: usingLayers)
     }
 
     /// Create an empty preset group named `name` under `parentPath`

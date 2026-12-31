@@ -273,6 +273,23 @@ static int IndexOfString(NSArray<NSString*>* options, const std::string& v);
 @implementation XLAutosaveOffer
 @end
 
+@interface XLChangedModelRange ()
+@property (nonatomic, readwrite) NSString* modelName;
+@property (nonatomic, readwrite) int startMS;
+@property (nonatomic, readwrite) int endMS;
+@end
+
+@implementation XLChangedModelRange
+@end
+
+@interface XLPresetApplyResult ()
+@property (nonatomic, readwrite) BOOL applied;
+@property (nonatomic, readwrite) NSArray<XLChangedModelRange*>* changedRanges;
+@end
+
+@implementation XLPresetApplyResult
+@end
+
 static XLAutosaveOffer* MakeAutosaveOffer(const AutosaveCheck& check) {
     XLAutosaveOffer* o = [[XLAutosaveOffer alloc] init];
     switch (check.offer) {
@@ -14151,6 +14168,14 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
                                     startMS, endMS, clear ? true : false);
 }
 
+- (void)renderRangeForModel:(NSString*)modelName
+                    startMS:(int)startMS
+                      endMS:(int)endMS
+                      clear:(BOOL)clear {
+    if (!modelName) return;
+    _context->RenderEffectForModel(std::string([modelName UTF8String]), startMS, endMS, clear ? true : false);
+}
+
 // MARK: - Lock / Disable
 
 - (BOOL)effectIsLockedInRow:(int)rowIndex atIndex:(int)effectIndex {
@@ -23185,117 +23210,50 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     return preset->GetSettings().find("\tLAYER:") != std::string::npos ? YES : NO;
 }
 
-- (BOOL)applyPresetFromManager:(EffectPresetManager&)mgr
-                        atPath:(NSString*)path
-                         toRow:(int)rowIndex
-                     atStartMS:(int)startMS
-                   usingLayers:(BOOL)usingLayers {
-    if (!path || rowIndex < 0) return NO;
+- (XLPresetApplyResult*)applyPresetAtPath:(NSString*)path
+                                 fromBase:(BOOL)base
+                                   toRows:(NSArray<NSNumber*>*)rows
+                            effectIndices:(NSArray<NSNumber*>*)effectIndices
+                               startTimes:(NSArray<NSNumber*>*)startTimes
+                              usingLayers:(BOOL)usingLayers {
+    XLPresetApplyResult* result = [[XLPresetApplyResult alloc] init];
+    result.changedRanges = @[];
+    if (!path || rows.count != effectIndices.count || rows.count != startTimes.count) return result;
+    auto& mgr = base ? _context->GetBasePresetManager() : _context->GetEffectPresetManager();
     EffectPreset* preset = mgr.FindPresetByPath(std::string([path UTF8String]), '\\');
-    if (preset == nullptr) return NO;
+    if (preset == nullptr) return result;
 
-    const std::string& blob = preset->GetSettings();
-    if (blob.empty()) return NO;
-
-    // Parse the CopyFormat1 effect lines into relative-offset records,
-    // then lay them out anchored at (rowIndex, startMS) the same way the
-    // clipboard paste does.
-    struct Rec { std::string name, settings, palette; int relRow; int layer; int start; int end; };
-    std::vector<Rec> recs;
-    int minStart = INT_MAX;
-    int minRow = INT_MAX;
-    for (const std::string& line : SplitOn(blob, '\n')) {
-        if (line.empty()) continue;
-        std::vector<std::string> f = SplitOn(line, '\t');
-        if (f.empty() || f[0] == "CopyFormat1" || f[0] == "CopyFormatAC" ||
-            f[0] == "None" || f.size() < 6) {
-            continue;
-        }
-        Rec r;
-        r.name = f[0];
-        r.settings = f[1];
-        r.palette = f[2];
-        r.start = (int)std::strtol(f[3].c_str(), nullptr, 10);
-        r.end = (int)std::strtol(f[4].c_str(), nullptr, 10);
-        r.relRow = (int)std::strtol(f[5].c_str(), nullptr, 10);
-        r.layer = 0;
-        for (size_t fi = f.size(); fi-- > 6;) {
-            if (f[fi].rfind("LAYER:", 0) == 0) {
-                r.layer = (int)std::strtol(f[fi].c_str() + 6, nullptr, 10);
-                break;
-            }
-        }
-        if (r.end <= r.start) continue;
-        minStart = std::min(minStart, r.start);
-        minRow = std::min(minRow, r.relRow);
-        recs.push_back(std::move(r));
+    auto& se = _context->GetSequenceElements();
+    const int rowCount = (int)se.GetRowInformationSize();
+    std::vector<EffectLayer*> rowLayers;
+    for (int row = 0; row < rowCount; ++row) {
+        rowLayers.push_back([self effectLayerForRow:row]);
     }
-    if (recs.empty() || minStart == INT_MAX) return NO;
-
-    bool any = false;
-
-    if (usingLayers) {
-        // Stack every effect onto the anchor row's element, on successive
-        // effect layers (growing the element as needed). Ignores relRow.
-        auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
-        if (!row || !row->element) return NO;
-        Element* element = row->element;
-        auto& exec = _context->GetSequenceElements().GetCommandExecutor();
-        for (const Rec& r : recs) {
-            while ((int)element->GetEffectLayerCount() <= r.layer) {
-                if (!exec.InsertLayer(element, (int)element->GetEffectLayerCount(), false)) break;
-            }
-            EffectLayer* layer = element->GetEffectLayer(r.layer);
-            if (!layer) continue;
-            int targetStart = startMS + (r.start - minStart);
-            int targetEnd = targetStart + (r.end - r.start);
-            if (targetEnd <= targetStart) continue;
-            Effect* e = exec.AddEffect(layer, r.name, r.settings, r.palette,
-                                       targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-            if (e) {
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-                any = true;
-            }
+    std::vector<PresetTarget> targets;
+    for (NSUInteger i = 0; i < rows.count; ++i) {
+        PresetTarget t{ rows[i].intValue, startTimes[i].intValue };
+        const int index = effectIndices[i].intValue;
+        if (index >= 0) {
+            EffectLayer* layer = t.row >= 0 && t.row < rowCount ? rowLayers[t.row] : nullptr;
+            if (!layer || index >= layer->GetEffectCount()) continue;
+            t.effect = layer->GetEffect(index);
         }
-        _context->GetSequenceElements().PopulateRowInformation();
-        return any ? YES : NO;
+        targets.push_back(t);
     }
 
-    int rowCount = (int)_context->GetSequenceElements().GetRowInformationSize();
-    for (const Rec& r : recs) {
-        int targetRow = rowIndex + (r.relRow - minRow);
-        if (targetRow < 0 || targetRow >= rowCount) continue;
-        auto* layer = [self effectLayerForRow:targetRow];
-        if (!layer) continue;
-        int targetStart = startMS + (r.start - minStart);
-        int targetEnd = targetStart + (r.end - r.start);
-        if (targetEnd <= targetStart) continue;
-        Effect* e = _context->GetSequenceElements().GetCommandExecutor().AddEffect(layer, r.name, r.settings, r.palette,
-                                                                                  targetStart, targetEnd, EFFECT_NOT_SELECTED, false, false);
-        if (e) {
-            Element* element = layer->GetParentElement();
-            if (element) {
-                _context->RenderEffectForModel(element->GetModelName(),
-                                               targetStart, targetEnd, false);
-            }
-            any = true;
-        }
+    const PresetApplyResult applied = ApplyPreset(se, preset->GetSettings(), rowLayers, targets, usingLayers);
+    NSMutableArray<XLChangedModelRange*>* ranges = [NSMutableArray array];
+    for (const auto& [model, times] : applied.changed) {
+        XLChangedModelRange* r = [[XLChangedModelRange alloc] init];
+        r.modelName = XLShowString(model);
+        r.startMS = times.first;
+        r.endMS = times.second;
+        [ranges addObject:r];
     }
-    return any ? YES : NO;
+    result.applied = applied.added > 0;
+    result.changedRanges = ranges;
+    return result;
 }
-
-- (BOOL)applyPresetAtPath:(NSString*)path
-                    toRow:(int)rowIndex
-                atStartMS:(int)startMS
-              usingLayers:(BOOL)usingLayers {
-    return [self applyPresetFromManager:_context->GetEffectPresetManager()
-                                 atPath:path
-                                  toRow:rowIndex
-                              atStartMS:startMS
-                            usingLayers:usingLayers];
-}
-
 
 - (BOOL)addPresetGroupNamed:(NSString*)name
               inGroupAtPath:(NSString*)parentGroupPath {
@@ -23714,17 +23672,6 @@ static bool EditSongStructureStep(SequenceElements& se, const char* label,
     NSMutableArray* out = [NSMutableArray array];
     CollectPresetTree(_context->GetBasePresetManager().GetRoot(), "", out);
     return out;
-}
-
-- (BOOL)applyBasePresetAtPath:(NSString*)path
-                        toRow:(int)rowIndex
-                    atStartMS:(int)startMS
-                  usingLayers:(BOOL)usingLayers {
-    return [self applyPresetFromManager:_context->GetBasePresetManager()
-                                 atPath:path
-                                  toRow:rowIndex
-                              atStartMS:startMS
-                            usingLayers:usingLayers];
 }
 
 - (BOOL)basePresetUsesLayersAtPath:(NSString*)path {

@@ -17,6 +17,9 @@
 #include "SequenceEditCapture.h"
 #include "SequenceElements.h"
 
+#include <algorithm>
+#include <cstdlib>
+
 namespace {
 
 bool Clashes(EffectLayer* layer, const Effect* eff, int start, int end) {
@@ -290,4 +293,139 @@ int PromoteNodeEffects(SequenceElements& seq, ModelElement* element, const std::
         }
     }
     return promoted;
+}
+
+namespace {
+
+struct PresetEffect {
+    std::string name;
+    std::string settings;
+    std::string palette;
+    int start = 0; // relative to the preset's earliest effect
+    int end = 0;
+    int row = 0; // relative to the preset's top row
+    int layer = 0;
+};
+
+std::vector<std::string> SplitOn(const std::string& s, char sep) {
+    std::vector<std::string> parts;
+    size_t from = 0;
+    for (size_t to = s.find(sep); to != std::string::npos; to = s.find(sep, from)) {
+        parts.push_back(s.substr(from, to - from));
+        from = to + 1;
+    }
+    parts.push_back(s.substr(from));
+    return parts;
+}
+
+int ToInt(const std::string& s) {
+    return (int)std::strtol(s.c_str(), nullptr, 10);
+}
+
+std::vector<PresetEffect> ParsePreset(const std::string& data) {
+    std::vector<PresetEffect> out;
+    for (const std::string& line : SplitOn(data, '\n')) {
+        const std::vector<std::string> f = SplitOn(line, '\t');
+        if (f.size() < 6 || f[0] == "CopyFormat1" || f[0] == "CopyFormatAC" || f[0] == "None") {
+            continue;
+        }
+        PresetEffect e{ f[0], f[1], f[2], ToInt(f[3]), ToInt(f[4]), ToInt(f[5]), 0 };
+        for (size_t i = f.size(); i-- > 6;) {
+            if (f[i].rfind("LAYER:", 0) == 0) {
+                e.layer = ToInt(f[i].substr(6));
+                break;
+            }
+        }
+        if (e.end > e.start) {
+            out.push_back(std::move(e));
+        }
+    }
+    if (out.empty()) {
+        return out;
+    }
+    const int firstStart = std::min_element(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.start < b.start; })->start;
+    const int firstRow = std::min_element(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.row < b.row; })->row;
+    for (PresetEffect& e : out) {
+        e.start -= firstStart;
+        e.end -= firstStart;
+        e.row -= firstRow;
+    }
+    return out;
+}
+
+} // namespace
+
+PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::vector<EffectLayer*>& rowLayers,
+                              const std::vector<PresetTarget>& targets, bool usingLayers, const std::string& label) {
+    PresetApplyResult result;
+    const std::vector<PresetEffect> preset = ParsePreset(data);
+    if (preset.empty()) {
+        return result;
+    }
+    auto layerOfRow = [&rowLayers](int row) {
+        return row >= 0 && row < (int)rowLayers.size() ? rowLayers[row] : nullptr;
+    };
+    auto changed = [&result](EffectLayer* layer, int start, int end) {
+        auto [it, isNew] = result.changed.try_emplace(layer->GetParentElement()->GetModelName(), start, end);
+        if (!isNew) {
+            it->second.first = std::min(it->second.first, start);
+            it->second.second = std::max(it->second.second, end);
+        }
+    };
+
+    CommandExecutor& exec = seq.GetCommandExecutor();
+    ScopedCommandBatch batch(exec, label);
+
+    // Every target's effect goes before anything is added, so no target can
+    // be hit by another one's preset.
+    std::vector<const PresetTarget*> open;
+    std::vector<const Effect*> kept;
+    for (const PresetTarget& t : targets) {
+        if (layerOfRow(t.row) == nullptr) {
+            continue;
+        }
+        if (t.effect != nullptr) {
+            EffectLayer* layer = t.effect->GetParentEffectLayer();
+            const int start = t.effect->GetStartTimeMS();
+            const int end = t.effect->GetEndTimeMS();
+            if (t.effect->IsLocked() || !exec.DeleteEffect(t.effect)) {
+                kept.push_back(t.effect);
+                continue;
+            }
+            changed(layer, start, end);
+        }
+        open.push_back(&t);
+    }
+
+    for (const PresetTarget* t : open) {
+        for (const PresetEffect& e : preset) {
+            EffectLayer* layer = nullptr;
+            if (usingLayers) {
+                Element* element = layerOfRow(t->row)->GetParentElement();
+                while ((int)element->GetEffectLayerCount() <= e.layer) {
+                    if (exec.InsertLayer(element, (int)element->GetEffectLayerCount()) == nullptr) {
+                        break;
+                    }
+                }
+                layer = element->GetEffectLayer(e.layer);
+            } else {
+                layer = layerOfRow(t->row + e.row);
+            }
+            if (layer == nullptr) {
+                continue;
+            }
+            const int start = t->startMS + e.start;
+            const int end = t->startMS + e.end;
+            if (std::any_of(kept.begin(), kept.end(), [&](const Effect* k) {
+                    return k->GetParentEffectLayer() == layer && k->OverlapsWith(start, end);
+                })) {
+                continue;
+            }
+            if (exec.AddEffect(layer, e.name, e.settings, e.palette, start, end, EFFECT_NOT_SELECTED, false) != nullptr) {
+                changed(layer, start, end);
+                ++result.added;
+            }
+        }
+    }
+    return result;
 }
