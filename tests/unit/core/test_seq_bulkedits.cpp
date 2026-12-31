@@ -407,3 +407,11 @@ TEST_CASE("Apply Preset with a preset that holds no effects changes nothing", "[
     CHECK(f.Describe() == before);
     CHECK_FALSE(f.Undo().CanUndo());
 }
+
+TEST_CASE("Apply Preset takes a target that is listed twice once", "[seq][bulk][undo][preset]") {
+    PresetFixture f;
+    Effect* old = f.Add(f.Layer(0), "Bars", 1000, 2000);
+    PresetApplyResult r = f.Apply(PresetData({ { "On", 0, 500 } }), { f.On(old), f.On(old) });
+    CHECK(r.added == 1);
+    CHECK(Times(f.Layer(0)) == std::vector<std::pair<int, int>>{ { 1000, 1500 } });
+}
