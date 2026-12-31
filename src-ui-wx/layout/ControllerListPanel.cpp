@@ -1542,12 +1542,12 @@ void ControllerListPanel::UpdateControllerProperties() {
             // the full DNS/mDNS timeout (multiple seconds) whenever the proxy is unreachable
             // (see https://github.com/xLightsSequencer/xLights/issues/6852). The button's own
             // click handler resolves the proxy address at click time instead.
-            bool showOpenProxy = (eth != nullptr && !eth->GetControllerFPPProxy().empty()) ||
+            bool showOpenProxy = !controller->GetControllerFPPProxy().empty() ||
                                   (om->GetGlobalFPPProxy() != "" && (eth == nullptr || eth->GetIP() != om->GetGlobalFPPProxy()));
             _btnOpenProxy->Show(showOpenProxy);
             _btnOpenProxy->Enable(showOpenProxy);
 
-            if (!_adapter || _adapter->GetController() != controller) {
+            if (!_adapter || _adapter->GetController() != controller || _adapter->NeedsRebuild()) {
                 _propGrid->Clear();
                 _adapter = ControllerPropertyManager::CreateAdapter(*controller);
                 _adapter->AddProperties(_propGrid, &_frame->AllModels, expandProperties);

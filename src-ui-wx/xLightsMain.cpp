@@ -492,7 +492,6 @@ wxDEFINE_EVENT(EVT_CONVERT_DATA_TO_EFFECTS, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PROMOTE_EFFECTS, wxCommandEvent);
 wxDEFINE_EVENT(EVT_RGBEFFECTS_CHANGED, wxCommandEvent);
 wxDEFINE_EVENT(EVT_RENDER_RANGE, RenderCommandEvent);
-wxDEFINE_EVENT(EVT_APPLYLAST, wxCommandEvent);
 wxDEFINE_EVENT(EVT_SELECTED_EFFECT_CHANGED, SelectedEffectChangedEvent);
 wxDEFINE_EVENT(EVT_TURNONOUTPUTTOLIGHTS, wxCommandEvent);
 wxDEFINE_EVENT(EVT_PLAYJUKEBOXITEM, wxCommandEvent);
@@ -552,7 +551,6 @@ EVT_COMMAND(wxID_ANY, EVT_IMPORT_NOTES, xLightsFrame::ExecuteImportNotes)
 EVT_COMMAND(wxID_ANY, EVT_AI_LYRICS, xLightsFrame::GenerateAILyrics)
 EVT_COMMAND(wxID_ANY, EVT_CONVERT_DATA_TO_EFFECTS, xLightsFrame::ConvertDataRowToEffects)
 EVT_COMMAND(wxID_ANY, EVT_PROMOTE_EFFECTS, xLightsFrame::PromoteEffects)
-EVT_COMMAND(wxID_ANY, EVT_APPLYLAST, xLightsFrame::ApplyLast)
 EVT_COMMAND(wxID_ANY, EVT_RGBEFFECTS_CHANGED, xLightsFrame::PerspectivesChanged)
 wx__DECLARE_EVT1(EVT_RENDER_RANGE, wxID_ANY, &xLightsFrame::RenderRange)
 wx__DECLARE_EVT1(EVT_SELECTED_EFFECT_CHANGED, wxID_ANY, &xLightsFrame::SelectedEffectChanged)
@@ -981,10 +979,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         }
         Layout();
         FitToolbarPanes();
-        // The text can need a little more than the scaled height
+        // The text and the buttons can need a little more than the scaled height
         wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
         if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
-            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+            const int height = GetStatusBarMinHeight();
+            statusBar.best_size.y = std::max(statusBar.best_size.y, height);
+            statusBar.min_size.y = std::max(statusBar.min_size.y, height);
         }
         MainAuiManager->Update();
     });
@@ -1683,6 +1683,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
     StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
     StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
+    // The bar is higher than the text, to have room for the notices' buttons.
+    StatusBarSizer->GetItem(StatusText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
+    StatusBarSizer->GetItem(FileNameText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
 
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
@@ -2031,13 +2034,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     FileUtils::SetFixFileDirectories(mediaDirectories);
     wxString tbData = wxString(config->Read("ToolbarLocations"));
+    const int statusBarHeight = std::max(AUIStatusBar->GetSize().GetHeight(), GetStatusBarMinHeight());
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
-        const int size = AUIStatusBar->GetSize().GetHeight();
         MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
-        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
-        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
-        MainAuiManager->Update();
     }
+    wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+    statusBar.MinSize(-1, statusBarHeight).BestSize(statusBar.best_size.x, statusBarHeight);
+    MainAuiManager->Update();
     UpdateToolbarsMenu();
     spdlog::debug("Perspectives loaded.");
 
@@ -2209,22 +2212,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     spdlog::debug("xFadePort: {}.", _xFadePort == 0 ? "Disabled" : ((_xFadePort == 1) ? "A" : "B"));
     StartAutomationListener();
 
-    if (_xFadePort > 0 && _automationServer == nullptr) {
-        // try opening it on the other port
-
-        if (_xFadePort == 1) {
-            _xFadePort = 2;
-        } else if (_xFadePort == 2) {
-            _xFadePort = 1;
-        }
-
-        StartAutomationListener();
-        if (_xFadePort > 0 && _automationServer == nullptr) {
-            // Give up
-            _xFadePort = 0;
-        }
-    }
-
     config->Read("BackupPurgeDays", &BackupPurgeDays, 0);
     spdlog::debug("Backup purge age: {} days.", BackupPurgeDays);
 
@@ -2281,6 +2268,32 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         // on Apple Silicon) and loads any plugin DLLs in `pluginDir`.
         _serviceManager = std::make_unique<ServiceManager>(_serviceSettingsStore.get(), pluginDir);
     }
+
+    // Helper lambda: convert wxImage to xlImage (handles both alpha and mask transparency)
+    auto wxToXl = [](const wxImage& img) -> xlImage {
+        return wxImageToXlImage(img);
+    };
+
+    // Register WebP animation loader (GIF loading is handled by the core stb_image loader).
+    // Before the show folder is loaded, since a model remembers whether its background picture loaded.
+    ImageCacheEntry::SetWebPLoader([wxToXl](const uint8_t* data, size_t len, const std::string&) -> AnimatedImageData {
+        AnimatedImageData result;
+        wxMemoryInputStream stream(data, len);
+        std::vector<wxWebPAnimationFrame> frames;
+        wxWEBPHandler handler;
+        if (handler.LoadAnimation(frames, stream)) {
+            for (const auto& frame : frames) {
+                result.frames.push_back(wxToXl(frame.image));
+                result.frameTimes.push_back(frame.duration);
+            }
+            if (!frames.empty()) {
+                result.width = frames[0].image.GetWidth();
+                result.height = frames[0].image.GetHeight();
+                result.backgroundColor = xlColor(frames[0].bgColour.Red(), frames[0].bgColour.Green(), frames[0].bgColour.Blue());
+            }
+        }
+        return result;
+    });
 
     starttime = wxDateTime::UNow();
     ResetEffectsXml();
@@ -2379,31 +2392,6 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
 
     wxImage::AddHandler(new wxGIFHandler);
     wxImage::AddHandler(new wxWEBPHandler);
-
-    // Helper lambda: convert wxImage to xlImage (handles both alpha and mask transparency)
-    auto wxToXl = [](const wxImage& img) -> xlImage {
-        return wxImageToXlImage(img);
-    };
-
-    // Register WebP animation loader (GIF loading is handled by the core stb_image loader)
-    ImageCacheEntry::SetWebPLoader([wxToXl](const uint8_t* data, size_t len, const std::string&) -> AnimatedImageData {
-        AnimatedImageData result;
-        wxMemoryInputStream stream(data, len);
-        std::vector<wxWebPAnimationFrame> frames;
-        wxWEBPHandler handler;
-        if (handler.LoadAnimation(frames, stream)) {
-            for (const auto& frame : frames) {
-                result.frames.push_back(wxToXl(frame.image));
-                result.frameTimes.push_back(frame.duration);
-            }
-            if (!frames.empty()) {
-                result.width = frames[0].image.GetWidth();
-                result.height = frames[0].image.GetHeight();
-                result.backgroundColor = xlColor(frames[0].bgColour.Red(), frames[0].bgColour.Green(), frames[0].bgColour.Blue());
-            }
-        }
-        return result;
-    });
 
     config->Read("xLightse131Sync", &me131Sync, false);
     _outputManager.SetSyncEnabled(me131Sync);
@@ -3047,6 +3035,8 @@ void xLightsFrame::DoPostStartupCommands()
 #endif
         if (_userEmail == "" && !_unattended)
             CollectUserEmail();
+        // Not from the constructor: opening a sequence there writes to the status bar too.
+        ShowAutomationPortProblem();
         if (_userEmail != "noone@nowhere.xlights.org")
             spdlog::debug("User email address: <email>{}</email>", (const char*)_userEmail.c_str());
 
@@ -7560,6 +7550,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     UpdateToolbarsMenu();
 }
 
+int xLightsFrame::GetStatusBarMinHeight() const
+{
+    int height = StatusBarSizer->CalcMin().y;
+    if (_showFileBanner != nullptr) {
+        // The notices are hidden until there is something to say, and the pane does
+        // not grow when one is shown. They all have the same buttons and border.
+        height = std::max(height, _showFileBanner->GetSizer()->CalcMin().y + 2 * StatusBarSizer->GetItem(_showFileBanner)->GetBorder());
+    }
+    return height;
+}
+
 void xLightsFrame::FitToolbarPanes()
 {
     wxAuiPaneInfoArray& panes = MainAuiManager->GetAllPanes();
@@ -9079,9 +9080,19 @@ void xLightsFrame::SetXFadePort(int i)
 {
     _xFadePort = i;
     StartAutomationListener();
-    if (_automationServer == nullptr) {
-        // Give up
-        _xFadePort = 0;
+    ShowAutomationPortProblem();
+}
+
+void xLightsFrame::ShowAutomationPortProblem()
+{
+    if (XFadePortInUse() == _xFadePort) {
+        return;
+    }
+    const int port = ::GetxFadePort(_xFadePort);
+    if (_xFadePortInUse != 0) {
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API uses port %d for now."), port, ::GetxFadePort(_xFadePortInUse)));
+    } else {
+        SetStatusTextWarning(wxString::Format(_("API port %d could not be opened, it may be in use or reserved. The API is off for now."), port));
     }
 }
 
@@ -9414,7 +9425,7 @@ void xLightsFrame::OnCommandPalette(wxCommandEvent& event)
             std::string effectSettings = GetEffectTextFromWindows(palette);
 
             Effect* ef = mainSequencer->PanelEffectGrid->Paste(
-                effectName + "\t" + effectSettings + "\t\n",
+                effectName + "\t" + effectSettings + "\t" + palette + "\n",
                 xlights_version_string);
             if (ef != nullptr) {
                 mainSequencer->SelectEffect(ef);

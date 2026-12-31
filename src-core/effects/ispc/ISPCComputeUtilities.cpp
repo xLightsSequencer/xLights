@@ -203,17 +203,17 @@ bool ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
     constexpr int maxPerBlock = 4096;
     int count = pixelBuffer->layers[saveLayer]->buffer.GetNodeCount();
     if (count < maxPerBlock) {
-        blendLayers(pixelBuffer, effectPeriod, validLayers, saveLayer, 0, count);
+        blendLayers(pixelBuffer, effectPeriod, validLayers, saveLayer, saveToPixels, 0, count);
     } else {
         int blocks = count / maxPerBlock;
         if ((count % maxPerBlock) != 0) {
             ++blocks;
         }
         parallel_for(
-            0, blocks, [this, pixelBuffer, effectPeriod, &validLayers, saveLayer, count](int i) {
+            0, blocks, [this, pixelBuffer, effectPeriod, &validLayers, saveLayer, saveToPixels, count](int i) {
                 int start = i * maxPerBlock;
                 int end = std::min(count, start + maxPerBlock);
-                blendLayers(pixelBuffer, effectPeriod, validLayers, saveLayer, start, end);
+                blendLayers(pixelBuffer, effectPeriod, validLayers, saveLayer, saveToPixels, start, end);
             },
             1);
     }
@@ -322,7 +322,44 @@ void ISPCComputeUtilities::ToChannelValues(PixelBufferClass *pixelBuffer, const 
     }
 }
 
-void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, int start, int end) {
+// A colour with each component at most `limit`.
+static uint32_t LimitColor(uint32_t color, uint8_t limit) {
+    xlColor c;
+    std::memcpy(static_cast<void*>(&c), &color, sizeof(c));
+    c.red = std::min(c.red, limit);
+    c.green = std::min(c.green, limit);
+    c.blue = std::min(c.blue, limit);
+    std::memcpy(&color, &c, sizeof(c));
+    return color;
+}
+
+// The mixes where one layer decides whether, or how much of, the other shows.
+static bool GatesOtherLayer(MixTypes mix) {
+    switch (mix) {
+    case MixTypes::Mix_Unmask1:
+    case MixTypes::Mix_Unmask2:
+    case MixTypes::Mix_TrueUnmask1:
+    case MixTypes::Mix_TrueUnmask2:
+    case MixTypes::Mix_Min:
+    case MixTypes::Mix_AsBrightness:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// The mixes where the layer below decides whether the layer above shows.
+static bool GatedFromBelow(MixTypes mix) {
+    return GatesOtherLayer(mix) || mix == MixTypes::Mix_Highlight || mix == MixTypes::Mix_Highlight_Vibrant;
+}
+
+static uint8_t ColorLevel(uint32_t color) {
+    xlColor c;
+    std::memcpy(static_cast<void*>(&c), &color, sizeof(c));
+    return std::max(c.red, std::max(c.green, c.blue));
+}
+
+void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effectPeriod, const std::vector<bool>& validLayers, int saveLayer, bool saveToPixels, int start, int end) {
     uint32_t * tmpBufferBlend = (uint32_t *)&pixelBuffer->blendDataBuffer[0];
     for (int l = validLayers.size() - 1; l >= 0; --l) {
         if (validLayers[l]) {
@@ -391,6 +428,31 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
         }
     };
 
+    // Nodes of channels pixel effects may not raise are blended a second time,
+    // with every layer held to its limit. They end at the lower of the two, so
+    // a pixel layer that masked such a channel off still does. Where the mix
+    // makes one layer the gate for the other, a pixel layer keeps its real
+    // colour as the gate, and only the result is held to the limit: at 0 it
+    // would close the gate on a DMX effect it lets through.
+    struct BlockedNode {
+        uint32_t node;
+        size_t idx;
+        uint32_t value;
+        uint32_t below; // what all the layers below made of it
+        bool channel;
+    };
+    std::vector<BlockedNode> blocked;
+    if (pixelBuffer->blockedBlend != PixelBufferClass::BlockedBlend::Off) {
+        const auto& idxs = pixelBuffer->layers[saveLayer]->buffer.blockedNodeIndices;
+        for (auto it = std::lower_bound(idxs.begin(), idxs.end(), (uint32_t)start); it != idxs.end() && (int)*it < end; ++it) {
+            const auto* node = dynamic_cast<const DmxChannelNode*>(channelNodes[*it].get());
+            // A held arm has its value whatever the layers do.
+            if (saveToPixels || node == nullptr || node->GetKind() != DmxChannelNode::Kind::Constant) {
+                blocked.push_back({ *it, (size_t)(it - idxs.begin()), 0, 0, node != nullptr });
+            }
+        }
+    }
+
     // now all the pixels are loaded and adjusted, now start the blending
     bool first = true;
     for (int l = validLayers.size() - 1; l >= 0; --l) {
@@ -430,6 +492,10 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
             data.brightnessLevel = layer->brightnessLevel;
             data.fadeFactor = layer->fadeFactor;
             
+            for (auto& b : blocked) {
+                b.below = tmpBufferBlend[b.node];
+            }
+            const ISPCBlendFunctionInfo* mix = nullptr; // none for the first layer
             if (first) {
                 first = false;
                 ispc::FirstLayerFade(data, tmpBufferBlend, src);
@@ -455,12 +521,50 @@ void ISPCComputeUtilities::blendLayers(PixelBufferClass *pixelBuffer, int effect
                 }
                 data.mixTypeData = f->mixTypeData;
                 f->function(data, tmpBufferBlend, src, &layer->buffer.indexVector[0]);
+                mix = f;
+            }
+            for (auto& b : blocked) {
+                if (filter == 2 && b.channel) {
+                    continue; // left as the layers below made it
+                }
+                const uint32_t blended = tmpBufferBlend[b.node];
+                const uint32_t color = src[b.node];
+                const uint8_t limit = pixelBuffer->BlockedLimit(l, b.idx, b.node, effectPeriod, saveToPixels);
+                const uint32_t limited = LimitColor(color, limit);
+                const uint8_t ceiling = std::max(ColorLevel(b.value), ColorLevel(limited));
+                const bool gate = mix != nullptr && limit != 255 && GatesOtherLayer(layer->mixType);
+                const bool gated = mix != nullptr && limit == 255 && GatedFromBelow(layer->mixType);
+                src[b.node] = gate ? color : limited;
+                tmpBufferBlend[b.node] = gated ? b.below : b.value;
+                data.startNode = b.node;
+                data.endNode = b.node + 1;
+                if (mix == nullptr) {
+                    ispc::FirstLayerFade(data, tmpBufferBlend, src);
+                } else {
+                    mix->function(data, tmpBufferBlend, src, &layer->buffer.indexVector[0]);
+                }
+                b.value = tmpBufferBlend[b.node];
+                if (limit != 255 || gated) {
+                    b.value = LimitColor(b.value, ceiling);
+                }
+                src[b.node] = color;
+                tmpBufferBlend[b.node] = blended;
             }
             if (filter != 0) {
                 for (const auto& [x, v] : kept) {
                     tmpBufferBlend[x] = v;
                 }
             }
+        }
+    }
+
+    const bool record = pixelBuffer->blockedBlend == PixelBufferClass::BlockedBlend::Record;
+    for (const auto& b : blocked) {
+        const uint8_t level = ColorLevel(b.value);
+        if (record) {
+            pixelBuffer->layers[saveLayer]->blockedCeiling[b.idx] = std::min(level, ColorLevel(tmpBufferBlend[b.node]));
+        } else {
+            tmpBufferBlend[b.node] = LimitColor(tmpBufferBlend[b.node], level);
         }
     }
 }

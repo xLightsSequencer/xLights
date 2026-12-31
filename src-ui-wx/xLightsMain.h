@@ -241,7 +241,6 @@ wxDECLARE_EVENT(EVT_IMPORT_NOTES, wxCommandEvent);
 wxDECLARE_EVENT(EVT_AI_LYRICS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_CONVERT_DATA_TO_EFFECTS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_PROMOTE_EFFECTS, wxCommandEvent);
-wxDECLARE_EVENT(EVT_APPLYLAST, wxCommandEvent);
 wxDECLARE_EVENT(EVT_RGBEFFECTS_CHANGED, wxCommandEvent);
 wxDECLARE_EVENT(EVT_TURNONOUTPUTTOLIGHTS, wxCommandEvent);
 wxDECLARE_EVENT(EVT_PLAYJUKEBOXITEM, wxCommandEvent);
@@ -456,8 +455,6 @@ public:
                            const SettingsMap &settings, const SettingsMap &palette,
                            int startTimeMs, int endTimeMs, bool setDefaults);
     void SetEffectControls(const SettingsMap &settings);
-    void ApplyLast(wxCommandEvent& event);
-    void SetEffectControlsApplyLast(const SettingsMap &settings);
     bool ApplySetting(wxString name, const wxString &value, int count = 0);
     void LoadPerspectivesMenu();
     void SerializePerspectives(BaseSerializingVisitor &visitor);
@@ -1448,7 +1445,8 @@ public:
     HttpServer* _automationServer = nullptr;
     std::atomic<int> _automationRequestsInFlight{ 0 };      // requests being served; the listener isn't replaced meanwhile
     bool _automationRestartPending = false;   // a listener change arrived during one
-    int _xFadePort = 0;
+    int _xFadePort = 0; // what the user chose, 0 is off, 1 is A, 2 is B
+    int _xFadePortInUse = 0; // another one, or 0, when that could not be opened
     int _automationApproval = 0; // AutomationApproval
     bool _automationAllowNetwork = false; // listen on every interface, not just this computer
 
@@ -1458,6 +1456,8 @@ public:
     void SetPasteAsLayers(bool b) { _pasteAsLayers = b; }
 	[[nodiscard]] bool IsIgnoreVendorModelRecommendations() const { return _ignoreVendorModelRecommendations; }
     void StartAutomationListener();
+    bool OpenAutomationListener(int xfp);
+    void ShowAutomationPortProblem();
     void BeginAutomationRequest();
     void EndAutomationRequest();
     [[nodiscard]] bool ProcessHttpRequest(HttpConnection& connection, HttpRequest& request);
@@ -1568,6 +1568,7 @@ public:
 
     int XFadePort() const { return _xFadePort; }
     void SetXFadePort(int i);
+    int XFadePortInUse() const { return _automationRestartPending ? _xFadePort : _xFadePortInUse; }
     int AutomationApprovalMode() const { return _automationApproval; }
     void SetAutomationApprovalMode(int mode);
     bool AutomationAllowNetwork() const { return _automationAllowNetwork; }
@@ -2253,6 +2254,7 @@ private:
     std::vector<std::pair<std::string, bool>> _effectsToolbarLayout;
     void RebuildEffectsToolbar();
     void FitToolbarPanes();
+    int GetStatusBarMinHeight() const;
     // Last value passed to EnableSequenceControls, so a toolbar rebuilt outside
     // that call can still apply the right enable state to its new buttons.
     bool _sequenceControlsEnabled = false;

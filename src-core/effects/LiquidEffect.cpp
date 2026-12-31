@@ -187,10 +187,7 @@ void LiquidEffect::OnMetadataLoaded()
 
 bool LiquidEffect::needToAdjustSettings(const std::string& version)
 {
-    if (IsVersionOlder("2026.07.1", version)) {
-        return true;
-    }
-    return RenderableEffect::needToAdjustSettings(version);
+    return IsVersionOlder("2026.25", version) || RenderableEffect::needToAdjustSettings(version);
 }
 
 void LiquidEffect::adjustSettings(const std::string& version, Effect* effect, bool removeDefaults)
@@ -314,6 +311,12 @@ void LiquidEffect::adjustSettings(const std::string& version, Effect* effect, bo
                 settings.erase(oldKey);
             }
         }
+    }
+
+    // Up to 2026.24 the desktop panel saved Warm Up Time as "5.00", which renders as 5.
+    // The panels only show whole numbers, so store the 5.
+    if (IsVersionOlder("2026.25", version) && settings.Contains("E_TEXTCTRL_WarmUpTime")) {
+        settings["E_TEXTCTRL_WarmUpTime"] = std::to_string(settings.GetInt("E_TEXTCTRL_WarmUpTime", sWarmUpTimeDefault));
     }
 }
 

@@ -22,6 +22,7 @@
 #include "MainSequencer.h"
 #include "render/SequenceElements.h"
 #include "render/CommandExecutor.h"
+#include "render/NewEffectPalette.h"
 #include "xLightsMain.h"
 #include "xLightsApp.h"
 #include "media/JukeboxPanel.h"
@@ -690,12 +691,14 @@ bool MainSequencer::HandleSequencerKeyBinding(wxKeyEvent& event)
                     // If the binding has no effect string, get the default settings from the panel
                     // This ensures effects added via keyboard shortcut get proper defaults (like Scale to Buffer)
                     std::string effectSettings = binding->GetEffectString();
+                    std::string panelPalette;
+                    const std::string panelSettings = xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
+                    const std::string palette = PaletteForNewEffect(effectSettings, panelPalette);
                     if (effectSettings.empty()) {
-                        std::string palette;
-                        effectSettings = xLightsApp::GetFrame()->GetEffectTextFromWindows(palette);
+                        effectSettings = panelSettings;
                     }
 
-                    Effect* ef = PanelEffectGrid->Paste(binding->GetEffectName() + "\t" + effectSettings + _("\t\n"), binding->GetEffectDataVersion());
+                    Effect* ef = PanelEffectGrid->Paste(binding->GetEffectName() + "\t" + effectSettings + "\t" + palette + "\n", binding->GetEffectDataVersion());
                     if (ef != nullptr) {
                         SelectEffect(ef);
                     }
@@ -985,6 +988,12 @@ void MainSequencer::OnCharHook(wxKeyEvent& event)
 
     wxChar uc = event.GetKeyCode();
 
+    // Before the key bindings: Escape is bound to cancelling a render.
+    if (uc == WXK_ESCAPE && PanelEffectGrid->CancelEffectMove()) {
+        event.StopPropagation();
+        return;
+    }
+
     if (mSequenceElements != nullptr && xLightsApp::GetFrame() != nullptr && xLightsApp::GetFrame()->IsACActive())
     {
         if (PanelEffectGrid->HandleACKey(uc, event.ShiftDown()))
@@ -1173,6 +1182,12 @@ void MainSequencer::OnChar(wxKeyEvent& event)
 
     wxChar uc = event.GetUnicodeKey();
 
+    // While the mouse is captured Windows sends no wxEVT_CHAR_HOOK for Escape, only this event.
+    if (uc == WXK_ESCAPE && PanelEffectGrid->CancelEffectMove()) {
+        event.StopPropagation();
+        return;
+    }
+
     if (mSequenceElements != nullptr && xLightsApp::GetFrame() != nullptr && xLightsApp::GetFrame()->IsACActive())
     {
         if (PanelEffectGrid->HandleACKey(uc))
@@ -1296,7 +1311,9 @@ void MainSequencer::TouchPlayControl(const std::string &evt) {
 void MainSequencer::TouchButtonEvent(wxCommandEvent &event) {
     if (mSequenceElements != nullptr) {
         wxString effect = ((wxWindow*)event.GetEventObject())->GetName();
-        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t\n", xlights_version_string);
+        std::string panelPalette;
+        xLightsApp::GetFrame()->GetEffectTextFromWindows(panelPalette);
+        Effect* ef = PanelEffectGrid->Paste(effect + "\t\t" + PaletteForNewEffect("", panelPalette) + "\n", xlights_version_string);
         SelectEffect(ef);
     }
 }

@@ -132,7 +132,7 @@ public:
     void ResetEffect();
     void SetEffectsTiming();
     void ProcessDroppedEffect(Effect* effect);
-    void DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime);
+    void DropEffectAt(int row, const std::string& effectName, const std::string& effectSettings, const std::string& effectVersion, int startTime, int endTime, bool takePanelPalette = false);
     void GenerateAIImageForPhrase(Effect* phraseEffect);
     void CutModelEffects(int row_number, bool allLayers);
     void CopyModelEffects(int row_number, bool allLayers, bool incSubModels = false);
@@ -218,6 +218,8 @@ public:
     void Draw();
     void UpdateMousePosition(int time) const;
     void CancelMouseOperations();
+    // Returns false when no effects are being dragged to another place.
+    bool CancelEffectMove();
 
     int GetDropStartMS() const
     {
@@ -253,8 +255,7 @@ private:
     void mouseMiddleDown(wxMouseEvent& event);
     void mouseMiddleUp(wxMouseEvent& event);
     void OnLostMouseCapture(wxMouseCaptureLostEvent& event);
-    void keyPressed(wxKeyEvent& event);
-    void keyReleased(wxKeyEvent& event);
+    void OnKillFocus(wxFocusEvent& event);
 
     void CreateEffectIconTextures(xlGraphicsContext *ctx);
     void SetRCToolTip();
@@ -399,6 +400,7 @@ private:
     bool mDragging;
     bool mDragThresholdExceeded;
     bool mMouseOperationsCancelled;
+    bool mIgnoreNextRelease = false;
     bool mDragAddToSelection = false;
     std::vector<std::pair<Effect*, int>> mAdditiveDragBaseSelection;
     unsigned int mAdditiveDragBaseChangeCount = 0;

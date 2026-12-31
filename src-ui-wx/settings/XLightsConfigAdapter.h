@@ -117,3 +117,5 @@ void WipeXLightsConfig();
 // controls needed to correct it.
 constexpr double DEFAULT_SEQ_DURATION_SECONDS = 30.0;
 double GetDefaultSeqDurationSeconds();
+// The frame interval saved as the default for new sequences, 0 when there is none
+int GetDefaultSeqTimingMS();

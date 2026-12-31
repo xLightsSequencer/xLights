@@ -145,10 +145,10 @@ enum CommandPaletteRegistry {
             vm.showInspector.toggle()
         }
         add("Zoom In", "View", "plus.magnifyingglass", "⌘=", timeline != nil) {
-            timeline?.pixelsPerMS = min(2.0, (timeline?.pixelsPerMS ?? 0.01) * 1.5)
+            if let t = timeline { t.zoom(to: t.pixelsPerMS * 1.5) }
         }
         add("Zoom Out", "View", "minus.magnifyingglass", "⌘-", timeline != nil) {
-            timeline?.pixelsPerMS = max(0.005, (timeline?.pixelsPerMS ?? 0.01) / 1.5)
+            if let t = timeline { t.zoom(to: t.pixelsPerMS / 1.5) }
         }
         add("Edit Display Elements…", "View", "list.bullet.rectangle", "⇧⌘D", loaded) {
             vm.showingDisplayElements = true

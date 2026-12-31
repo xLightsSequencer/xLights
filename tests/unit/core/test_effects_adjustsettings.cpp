@@ -306,6 +306,25 @@ TEST_CASE("Liquid migration leaves current sequences untouched", "[effects][adju
     CHECK(e->GetSettings().Get("E_TEXTCTRL_Flow1", "?") == "10");
 }
 
+TEST_CASE("Liquid migration stores the warm up time that a decimal text renders with", "[effects][adjust]") {
+    AdjustFixture f;
+    RenderableEffect* liquid = f.Fx("Liquid");
+    CHECK(liquid->needToAdjustSettings("2026.24"));
+    CHECK(liquid->needToAdjustSettings("2026.24.1"));
+    CHECK_FALSE(liquid->needToAdjustSettings("2026.25"));
+
+    const std::string key = "E_TEXTCTRL_WarmUpTime";
+    for (const std::string stored : { "5.00", "0.50", "25.00", "500", "0", "99999" }) {
+        CAPTURE(stored);
+        const int rendered = f.Make("Liquid", key + "=" + stored)->GetSettings().GetInt(key, -1);
+        const SettingsMap& s = f.Migrate("Liquid", "2026.24", key + "=" + stored)->GetSettings();
+        CHECK(s.Get(key, "?") == std::to_string(rendered));
+    }
+    CHECK(f.Migrate("Liquid", "2026.24", key + "=5.00")->GetSettings().Get(key, "?") == "5");
+    CHECK_FALSE(f.Migrate("Liquid", "2026.24", "E_TEXTCTRL_Size=500")->GetSettings().Contains(key));
+    CHECK(f.Migrate("Liquid", "2026.25", key + "=5.00")->GetSettings().Get(key, "?") == "5.00");
+}
+
 TEST_CASE("Liquid migration survives non numeric values", "[effects][adjust]") {
     AdjustFixture f;
     Effect* e = f.Migrate("Liquid", "2026.01", "E_TEXTCTRL_Velocity1=abc,E_TEXTCTRL_Flow1=xyz,E_TEXTCTRL_WarmUpFrames=q");

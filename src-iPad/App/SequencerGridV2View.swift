@@ -130,12 +130,13 @@ struct EditDescriptionTarget: Equatable {
     let effectIndex: Int
 }
 
-/// Effect Symbol name prompt + error alert. Extracted for the same reason
+/// Effect Symbol name prompt, link list and error alert. Extracted for the same reason
 /// as `EditDescriptionAlert` below — these two modifiers on the main view
 /// chain pushed the enclosing expression past SwiftUI's type-check budget.
 private struct EffectSymbolAlerts: ViewModifier {
     @Binding var createRequested: Bool
     @Binding var createName: String
+    @Binding var linkRequested: Bool
     @Binding var errorMessage: String?
     let viewModel: SequencerViewModel
 
@@ -150,6 +151,9 @@ private struct EffectSymbolAlerts: ViewModifier {
                 Button("Cancel", role: .cancel) { createName = "" }
             } message: {
                 Text("The effect's settings become the symbol's definition and this effect is linked to it. Editing any linked effect updates the symbol and every other effect linked to it.")
+            }
+            .sheet(isPresented: $linkRequested) {
+                LinkToSymbolSheet(viewModel: viewModel)
             }
             .alert("Effect Symbol",
                    isPresented: Binding(get: { errorMessage != nil },
@@ -647,6 +651,7 @@ struct SequencerGridV2View: View {
     // error text when the name is empty or already taken (desktop rejects both).
     @State private var createSymbolRequested: Bool = false
     @State private var createSymbolName: String = ""
+    @State private var linkSymbolRequested: Bool = false
     @State private var symbolErrorMessage: String?
     /// "Convert To…" effect-type picker (desktop Effects-panel right-click).
     @State private var convertTypeRequested: Bool = false
@@ -1128,7 +1133,7 @@ struct SequencerGridV2View: View {
                 Button("Convert To…") {
                     convertTypeRequested = true
                 }
-                effectSymbolMenu(rowIndex: target.rowIndex, effectIndex: target.effectIndex)
+                effectSymbolButtons(rowIndex: target.rowIndex, effectIndex: target.effectIndex)
                 // PRE-1 — persistent effect presets. Save captures the
                 // current selection into the on-disk library; apply
                 // drops the chosen preset onto every selected effect.
@@ -1735,6 +1740,7 @@ struct SequencerGridV2View: View {
         .modifier(EffectSymbolAlerts(
             createRequested: $createSymbolRequested,
             createName: $createSymbolName,
+            linkRequested: $linkSymbolRequested,
             errorMessage: $symbolErrorMessage,
             viewModel: viewModel))
         .modifier(InsertLayersAlert(
@@ -2278,12 +2284,12 @@ struct SequencerGridV2View: View {
     private var pinchZoomAction: (CGFloat, CGFloat) -> Void {
         { scaleDelta, anchorX in
             let oldPPMS = timeline.pixelsPerMS
-            let newPPMS = min(max(oldPPMS * scaleDelta, 0.005), 2.0)
+            let newPPMS = TimelineState.clampedZoom(oldPPMS * scaleDelta)
             if abs(newPPMS - oldPPMS) < 1e-6 { return }
             let anchorMS = oldPPMS > 0 ? anchorX / oldPPMS : 0
             let newAnchorX = anchorMS * newPPMS
             timeline.pixelsPerMS = newPPMS
-            timeline.hScrollOffsetPx += (newAnchorX - anchorX)
+            timeline.hScrollOffsetPx = max(0, timeline.hScrollOffsetPx + newAnchorX - anchorX)
         }
     }
 
@@ -2331,46 +2337,40 @@ struct SequencerGridV2View: View {
         }
     }
 
-    /// Zoom out so the full sequence duration fits inside the available
-    /// horizontal content width. Runs once per sequence load (tracked by
-    /// `fitDurationMS`) so later user zoom isn't clobbered.
-    /// Effect Symbols submenu (desktop EffectsGrid.cpp:614-633). Extracted
+    /// Effect Symbols entries (desktop EffectsGrid.cpp:614-633). Plain
+    /// buttons: a confirmation dialog drops a nested Menu. Extracted
     /// from the effect context menu — inlining it pushed that already-large
     /// view expression past the type-checker's budget.
     @ViewBuilder
-    private func effectSymbolMenu(rowIndex: Int, effectIndex: Int) -> some View {
-        Menu("Effect Symbol") {
-            Button("Create Symbol from Effect…") {
-                let base = viewModel.document.effectName(forRow: Int32(rowIndex),
-                                                          at: Int32(effectIndex))
-                createSymbolName = base + " Symbol"
-                createSymbolRequested = true
+    private func effectSymbolButtons(rowIndex: Int, effectIndex: Int) -> some View {
+        Button("Create Symbol from Effect…") {
+            let base = viewModel.document.effectName(forRow: Int32(rowIndex),
+                                                      at: Int32(effectIndex))
+            createSymbolName = base + " Symbol"
+            createSymbolRequested = true
+        }
+        if viewModel.selectionHasSymbolLink {
+            Button("Unlink from Symbol") {
+                _ = viewModel.unlinkSelectedEffectsFromSymbol()
             }
-            if viewModel.selectionHasSymbolLink {
-                Button("Unlink from Symbol") {
-                    _ = viewModel.unlinkSelectedEffectsFromSymbol()
-                }
-            }
-            let symbols = viewModel.effectSymbols()
-            if !symbols.isEmpty {
-                Menu("Link to Symbol") {
-                    ForEach(symbols) { sym in
-                        Button(sym.name + " (" + sym.effectType + ")") {
-                            _ = viewModel.linkSelectedEffectsToSymbol(id: sym.id)
-                        }
-                    }
-                }
+        }
+        if !viewModel.effectSymbols().isEmpty {
+            Button("Link to Symbol…") {
+                linkSymbolRequested = true
             }
         }
     }
 
+    /// Zoom out so the full sequence duration fits inside the available
+    /// horizontal content width. Runs once per sequence load (tracked by
+    /// `fitDurationMS`) so later user zoom isn't clobbered.
     private func fitIfNeeded(durationMS: Int, availableWidth: CGFloat) {
         guard durationMS > 0 else { return }
         let contentAvail = availableWidth - metrics.rowHeaderWidth
         guard contentAvail > 1 else { return }
         if fitDurationMS == durationMS { return }
         let ppms = contentAvail / CGFloat(durationMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         timeline.hScrollOffsetPx = 0
         fitDurationMS = durationMS
     }
@@ -2383,7 +2383,7 @@ struct SequencerGridV2View: View {
         let contentAvail = availableWidth - metrics.rowHeaderWidth
         guard contentAvail > 1 else { return }
         let ppms = contentAvail / CGFloat(durationMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         timeline.hScrollOffsetPx = 0
     }
 
@@ -2412,7 +2412,7 @@ struct SequencerGridV2View: View {
         let margin: CGFloat = 0.15
         let targetPx = contentAvail * (1 - margin)
         let ppms = targetPx / CGFloat(rangeMS)
-        timeline.pixelsPerMS = min(max(ppms, 0.005), 2.0)
+        timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
         let selCenterMS = CGFloat(minStart + rangeMS / 2)
         let viewCenterPx = contentAvail / 2
         timeline.hScrollOffsetPx = max(0,
@@ -3016,6 +3016,10 @@ private struct AutoFollowPlayhead: View {
         Color.clear
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
+            // The row headers can be resized too, so not only with the window.
+            .onChange(of: availableContentWidth, initial: true) { _, newWidth in
+                timeline.viewportWidthPx = newWidth
+            }
             .onChange(of: viewModel.playPositionMS) { _, newMS in
                 guard viewModel.isPlaying else { return }
                 if viewModel.isScrubbing { return }

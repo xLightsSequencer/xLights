@@ -1423,6 +1423,13 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // model, matching desktop (JsonEffectPanel.cpp:1815-1818). Empty on
 // unresolvable model.
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// `statesForRow:` lists the model's state definitions. This lists the states
+// of one of them, with <ALL> first (StateEffect::StateChoices).
+- (NSArray<NSString*>*)stateNamesForRow:(int)rowIndex definition:(NSString*)definition
+    NS_SWIFT_NAME(stateNames(forRow:definition:));
+// `state` when `definition` has it, otherwise <ALL>. An empty state stays empty.
+- (NSString*)state:(NSString*)state forDefinition:(NSString*)definition onRow:(int)rowIndex
+    NS_SWIFT_NAME(state(_:forDefinition:onRow:));
 
 // Gobo slot names of wheel `wheel` (0 or 1) across the moving heads in the
 // row's model or group (MovingHeadEffect::GoboSlotNames), for the Moving
@@ -1449,6 +1456,10 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
     NS_SWIFT_NAME(seedSettings(forEffect:onRow:));
 - (NSArray<NSString*>*)facesForRow:(int)rowIndex atIndex:(int)effectIndex;
 - (NSArray<NSString*>*)modelNodeNamesForRow:(int)rowIndex atIndex:(int)effectIndex;
+// The models, submodels and strands with effects, except the row's own: what
+// a Duplicate effect on the row can copy (DuplicatePanel::SetPanelStatus).
+- (NSArray<NSString*>*)elementNamesWithEffectsForRow:(int)rowIndex
+    NS_SWIFT_NAME(elementNamesWithEffects(forRow:));
 
 // Effect-scoped: RenderableEffect::GetSettingOptions(settingId). Returns
 // {} for most effects; SingleStrand overrides it to return the WLED FX /
@@ -2130,6 +2141,20 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
         faceInfoForModel:(NSString*)modelName;
 - (NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>*)
         stateInfoForModel:(NSString*)modelName;
+
+// What the definition editor writes into a new face or state definition and the
+// setting names it offers (core `ModelDefinitions`).
++ (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition;
++ (NSArray<NSString*>*)faceDefinitionKeys;
++ (NSArray<NSString*>*)dimmingDefinitionKeys;
+/// What a new dimming curve starts with: no change to the light.
++ (NSDictionary<NSString*, NSString*>*)newDimmingDefinition NS_SWIFT_NAME(neutralDimmingDefinition());
+// NO for a name the State effect could not select, such as one with a space.
++ (BOOL)isStateName:(NSString*)name NS_SWIFT_NAME(isStateName(_:));
+// `definition` with the state `name` added, still without nodes.
++ (NSDictionary<NSString*, NSString*>*)definition:(NSDictionary<NSString*, NSString*>*)definition
+                                      addingState:(NSString*)name
+    NS_SWIFT_NAME(definition(_:addingState:));
 
 // J-23 — Custom-model grid data accessor / mutator. The editor
 // works on the 3D `_locations` vector directly: each cell holds

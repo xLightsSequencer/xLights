@@ -355,6 +355,7 @@ class PixelTestDialog: public wxDialog
         bool AreChannelsAvailable(Model* model);
         bool AreChannelsAvailable(ModelGroup* model);
         void EnsureControllerUploaded(long absoluteChannel);
+        void EnsureCheckedControllersUploaded();
 
 		void CascadeSelected(wxTreeListCtrl* tree, const wxTreeListItem& item, wxCheckBoxState state);
         void DumpSelected();

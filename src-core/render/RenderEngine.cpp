@@ -38,6 +38,7 @@
 #include "SequenceElements.h"
 #include "SequenceFile.h"
 #include "effects/RenderableEffect.h"
+#include "effects/DuplicateEffect.h"
 #include "effects/EffectManager.h"
 #include "effects/VideoEffect.h"
 #include "IRenderJobStatus.h"
@@ -1405,7 +1406,7 @@ public:
                 // we are mirroring another model ... so find the right effect on that model/layer
                 Effect* orig = ef;
                 
-                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer"), frame);
+                ef = findEffectForFrame(orig->GetSetting("E_CHOICE_Duplicate_Model"), orig->GetSettings().GetInt("E_SPINCTRL_Duplicate_Layer", DuplicateEffect::sLayerDefault), frame);
 
                 if (ef != nullptr) {
 
@@ -1496,6 +1497,9 @@ public:
                 if (ef == nullptr && !hold && buffer == mainBuffer) {
                     ReleaseFreeSlotLayer(layer);
                 }
+            }
+            if (ef == nullptr) {
+                buffer->SetLayerSource(layer, PixelBufferClass::LayerSource::None);
             }
             if (ef == nullptr && !hold) {
                 // A clone starts every frame with no current effect, so an
@@ -4052,6 +4056,11 @@ private:
             }
         }
         buffer->SetLayerSettings(layer, settingsMap, layerEnabled);
+        // Asked of the effect that renders, so a Duplicate counts as what it copies.
+        const int eidx = el != nullptr ? el->GetEffectIndex() : -1;
+        buffer->SetLayerSource(layer, eidx == -1 ? PixelBufferClass::LayerSource::None
+                                      : eidx == EffectManager::eff_DMX || eidx == EffectManager::eff_SFX ? PixelBufferClass::LayerSource::Machine
+                                                                                                         : PixelBufferClass::LayerSource::Pixels);
         if (el != nullptr) {
             xlColorVector newcolors;
             xlColorCurveVector newcc;

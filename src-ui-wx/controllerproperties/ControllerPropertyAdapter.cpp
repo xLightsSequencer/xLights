@@ -272,6 +272,19 @@ void ControllerPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid, Mode
             }
         }
     }
+
+    _rowsKey = GetRowsKey();
+}
+
+std::string ControllerPropertyAdapter::GetRowsKey() const {
+    std::string key;
+    if (ControllerCaps* caps = ControllerCaps::GetControllerConfig(&_controller)) {
+        for (const auto& prop : caps->GetExtraPropertyDefs()) {
+            key += "|" + prop.name + ":" + prop.label + ":" + prop.type;
+            for (const auto& v : prop.values) key += "," + v;
+        }
+    }
+    return key;
 }
 
 bool ControllerPropertyAdapter::HandlePropertyEvent(wxPropertyGridEvent& event, OutputModelManager* outputModelManager) {
