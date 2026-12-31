@@ -29,6 +29,7 @@
 #include "render/SequenceFaces.h"
 #include "render/EffectSymbol.h"
 #include "render/EffectSymbolManager.h"
+#include "render/SeqAutomation.h"
 #include "render/SequenceFile.h"
 #include "render/SequencePackage.h"
 #include "render/RenderEngine.h"
@@ -793,9 +794,12 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
         // SetMediaFile only loads the audio from a full path, and the wizard
         // passes one relative to the show folder.
         const std::string& showDir = _context->GetShowDirectory();
-        sf->SetMediaFile(showDir,
-                         FileUtils::FixFile(showDir, std::string([mediaPath UTF8String])),
-                         /*overwrite_tags=*/false);
+        std::string mediaFile([mediaPath UTF8String]);
+        std::string why;
+        if (!ResolveNewSequenceMedia(showDir, mediaFile, why)) {
+            spdlog::warn("XLSequenceDocument: new sequence: {}", why);
+        }
+        sf->SetMediaFile(showDir, mediaFile, /*overwrite_tags=*/false);
         // As on the desktop, a musical sequence is as long as its audio.
         if (const AudioManager* media = sf->GetMedia(); media != nullptr && media->LengthMS() > 0) {
             sf->SetSequenceDurationMS((int)media->LengthMS());

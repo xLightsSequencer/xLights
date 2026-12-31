@@ -29,7 +29,7 @@ struct NewSequenceWizardView: View {
     @State private var step: Step = .type
     @State private var type: SequenceType = .musical
     @State private var mediaPath: String = ""
-    @State private var durationSeconds: Double = 30
+    @State private var durationText = "30"
     // The iPad saves no default frame interval, so it starts like a desktop without one.
     @State private var frameRate: FrameRate = .standard
     @State private var customIntervalText = "33"
@@ -38,6 +38,7 @@ struct NewSequenceWizardView: View {
     @State private var saveDoc: XLSequenceExportDoc? = nil
     @State private var defaultSaveName: String = "New Sequence.xsq"
     @State private var errorMessage: String? = nil
+    @State private var showingNoAudio = false
     @State private var isCreating = false
 
     // Picked-but-unresolved media URL passed through MediaRelocation
@@ -134,6 +135,18 @@ struct NewSequenceWizardView: View {
         }
     }
 
+    // The desktop warns above an hour: longer sequences can run out of memory.
+    private static let durations = 0.05...3600.0
+    /// For a musical sequence whose audio file can't be read.
+    private static let noAudioSeconds = 30
+
+    /// Nil while the duration is not a number in range.
+    private var durationSeconds: Double? {
+        guard let seconds = try? Double(durationText.trimmingCharacters(in: .whitespaces), format: .number),
+              Self.durations.contains(seconds) else { return nil }
+        return seconds
+    }
+
     private static func fpsText(_ ms: Int) -> String {
         let fps = 1000 / Double(ms)
         return fps.formatted(.number.precision(.fractionLength(0...1))
@@ -189,6 +202,11 @@ struct NewSequenceWizardView: View {
                 Button("OK", role: .cancel) { errorMessage = nil }
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .alert("Audio File Not Read", isPresented: $showingNoAudio) {
+                Button("OK") { dismiss() }
+            } message: {
+                Text("The audio file couldn't be read, so the new sequence is \(Self.noAudioSeconds) seconds long. You can change both in Sequence Settings.")
             }
             .fileImporter(isPresented: $pickingMediaFile,
                           allowedContentTypes: [.audio]) { result in
@@ -310,9 +328,15 @@ struct NewSequenceWizardView: View {
                     .accessibilityAddTraits(.isHeader)
                 let row = fieldLayout()
                 row {
-                    Text("Duration (seconds)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Duration (seconds)")
+                        if durationSeconds == nil {
+                            Text("Enter a number from 0.05 to 3600.")
+                                .font(.caption)
+                        }
+                    }
                     Spacer(minLength: 0)
-                    TextField("30", value: $durationSeconds, format: .number)
+                    TextField("30", text: $durationText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .frame(width: fieldWidth)
@@ -394,7 +418,7 @@ struct NewSequenceWizardView: View {
             summaryRow("Type", type.label)
             if type == .musical {
                 summaryRow("Media", mediaPath.isEmpty ? "—" : (mediaPath as NSString).lastPathComponent)
-            } else {
+            } else if let durationSeconds {
                 summaryRow("Duration", String(format: "%.1f s", durationSeconds))
             }
             if let ms = frameMS {
@@ -456,7 +480,7 @@ struct NewSequenceWizardView: View {
         case .type: return true
         case .content:
             guard frameMS != nil else { return false }
-            return type == .musical ? !mediaPath.isEmpty : durationSeconds > 0
+            return type == .musical ? !mediaPath.isEmpty : durationSeconds != nil
         case .save: return true
         }
     }
@@ -500,10 +524,10 @@ struct NewSequenceWizardView: View {
 
     private func finishWizard(with path: String) {
         guard let frameMS else { return }
-        // A musical sequence gets the length of its audio file; this is only
-        // the fallback for one that can't be read. The duration field isn't
-        // checked for it, and the bridge refuses a length of 0.
-        let durationMS = Int((type == .musical ? max(durationSeconds, 1) : durationSeconds) * 1000)
+        // A musical sequence gets the length of its audio file, not the one typed
+        // for another type.
+        guard let seconds = type == .musical ? Double(Self.noAudioSeconds) : durationSeconds else { return }
+        let durationMS = Int((seconds * 1000).rounded())
         isCreating = true
         Task { @MainActor in
             defer { isCreating = false }
@@ -515,7 +539,11 @@ struct NewSequenceWizardView: View {
                 savePath: path)
             switch outcome {
             case .created:
-                dismiss()
+                if type == .musical && viewModel.document.audioLengthMS() <= 0 {
+                    showingNoAudio = true
+                } else {
+                    dismiss()
+                }
             case .busy:
                 errorMessage = "Another sequence or the show folder is still loading. Try again when it finishes."
             case .failed:

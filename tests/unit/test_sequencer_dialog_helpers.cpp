@@ -5,7 +5,9 @@
 using SequencerDialogs::CanvasRowsToTick;
 using SequencerDialogs::FramesPerSecondText;
 using SequencerDialogs::LatestEffectEndMS;
+using SequencerDialogs::WhatWizardDoneMakes;
 using SequencerDialogs::WizardDefaultFrameRate;
+using SequencerDialogs::WizardDone;
 
 using Rows = std::vector<int>;
 
@@ -67,4 +69,22 @@ TEST_CASE("Frames per second are only rounded to a tenth", "[sequencer_dialogs]"
     CHECK(FramesPerSecondText(1000) == "1");
     CHECK(FramesPerSecondText(1) == "1000");
     CHECK(FramesPerSecondText(0) == "0");
+}
+
+TEST_CASE("New sequence wizard says what Done makes", "[sequencer_dialogs]") {
+    CHECK(WhatWizardDoneMakes(true, "Media", true, "All Models") == WizardDone::AllModels);
+    CHECK(WhatWizardDoneMakes(true, "Animation", false, "Matrix") == WizardDone::View);
+    CHECK(WhatWizardDoneMakes(true, "Animation", false, "Empty") == WizardDone::NoModels);
+    for (const char* view : { "All Models", "Matrix", "Empty" }) {
+        CAPTURE(view);
+        CHECK(WhatWizardDoneMakes(true, "Effect", false, view) == WizardDone::NoModels);
+    }
+}
+
+TEST_CASE("New sequence wizard says why Done is off", "[sequencer_dialogs]") {
+    CHECK(WhatWizardDoneMakes(false, "Media", true, "All Models") == WizardDone::NoAudio);
+    CHECK(WhatWizardDoneMakes(false, "Media", false, "All Models") == WizardDone::NoLength);
+    // The path of the audio stays in its field when the type is changed.
+    CHECK(WhatWizardDoneMakes(false, "Animation", true, "All Models") == WizardDone::NoLength);
+    CHECK(WhatWizardDoneMakes(false, "Effect", true, "All Models") == WizardDone::NoLength);
 }

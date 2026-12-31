@@ -17,20 +17,18 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
-    -enh (ryanbuzzanca)          New sequence wizard: every page has a heading, a short help text and
-                                 colored buttons with a new picture, a name and what they are for.
-                                 40 fps, 20 fps and Custom are always offered; the interval saved
-                                 with Set Default is marked on its button. The frame rate page says
-                                 what Done creates without any more choices
-    -bug (ryanbuzzanca)          Sequence Settings: the frame rate on the Info tab was cut to a whole
-                                 number. 33 ms showed 30 fps, now 30.3 fps
+    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked on
+                                 its button, and a line that says what Done makes
+    -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
+                                 showed 30 fps, now 30.3 fps
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
                                  Preferences, a new sequence had no models. Now it has all of them
-    -enh (ryanbuzzanca)          iPad - New sequence wizard: the same pictures, colors and frame rates
-                                 as on the desktop. Any frame interval from 10 to 1000 ms can be
-                                 chosen, also for a musical sequence
+    -enh (ryanbuzzanca)          iPad - New sequence wizard: the desktop's pictures, and any frame
+                                 interval from 10 to 1000 ms, also for a musical sequence
     -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
                                  as long as its audio file
+    -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
+                                 longest is one hour
 
 2026.25  December 30, 2026
 

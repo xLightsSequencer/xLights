@@ -1020,6 +1020,7 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
 {
     Button_QuickStart = nullptr;
     Button_WizardDone = nullptr;
+    _wizardDoneHint = nullptr;
     for (wxWindow* old : Panel_Wizard->GetChildren()) {
         // Destroyed later: this runs in the click of one of them. A hidden one is already on its way out.
         if (old->IsShown()) {
@@ -1106,38 +1107,59 @@ void SeqSettingsDialog::WizardPage2()
     addRate("custom", 0, _("Custom..."),
             markedMS == 0 ? wxString::Format(_("%s, or any other"), rateText(defaultMS)) : _("Any frame interval from 10 to 1000 ms"),
             WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardCustomTimingClick, this);
-    AddWizardDoneHint(page);
+    page->AddSpacer(FromDIP(10));
+    _wizardDoneHint = new wxBoxSizer(wxHORIZONTAL);
+    page->Add(_wizardDoneHint, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN + 2));
+    FillWizardDoneHint();
     FinishWizardPage(mainButton);
 }
 
-// Says what the Done at the bottom of the dialog makes of the sequence without any more choices.
-void SeqSettingsDialog::AddWizardDoneHint(wxSizer* page)
+// Says what the Done at the bottom of the dialog makes of the sequence without any more choices, or why it is off.
+void SeqSettingsDialog::FillWizardDoneHint()
 {
+    using SequencerDialogs::WizardDone;
     const wxString frameRate = SequencerDialogs::FramesPerSecondText(xml_file->GetFrameMS());
-    wxString with;
-    if (xml_file->GetSequenceType() == "Effect") {
-        with = wxString::Format(_("with %s fps."), frameRate); // it starts without models
-    } else if (selected_view == "All Models") {
-        with = wxString::Format(_("with %s fps and all models."), frameRate);
-    } else {
-        with = wxString::Format(_("with %s fps and the view \"%s\"."), frameRate, selected_view);
+    const bool hasAudioFile = !TextCtrl_Xml_Media_File->GetValue().empty();
+    const int width = FromDIP(350);
+    wxString icon = "ready";
+    wxString first = _("In a hurry? Click <b>Done</b> to create the sequence now");
+    wxString second;
+    switch (SequencerDialogs::WhatWizardDoneMakes(Button_Close->IsThisEnabled(), xml_file->GetSequenceType(), hasAudioFile, selected_view)) {
+    case WizardDone::NoAudio:
+        icon = "problem";
+        first = _("<b>The audio file could not be read.</b>");
+        second = _("Choose another one on the Info / Media tab.");
+        break;
+    case WizardDone::NoLength:
+        icon = "problem";
+        first = _("<b>The sequence has no length yet.</b>");
+        second = _("Set it on the Info / Media tab.");
+        break;
+    case WizardDone::NoModels:
+        second = wxString::Format(_("with %s fps."), frameRate);
+        break;
+    case WizardDone::AllModels:
+        second = wxString::Format(_("with %s fps and all models."), frameRate);
+        break;
+    case WizardDone::View:
+        second = wxString::Format(_("with %s fps and the view \"%s\"."), frameRate,
+                                  wxControl::Ellipsize(selected_view, wxInfoDC(Panel_Wizard), wxELLIPSIZE_END, width - FromDIP(20), wxELLIPSIZE_FLAGS_NONE));
+        break;
     }
 
-    auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_ready", wxART_OTHER, wxSize(26, 26)));
-    auto* click = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
-    click->SetLabelMarkup(_("In a hurry? Click <b>Done</b> to create the sequence now"));
-    click->SetMinSize(click->GetBestSize() + wxSize(FromDIP(8), 0)); // macOS measures the bold word as if it were not bold
-    NameForScreenReaders(click, click->GetLabelText()); // Windows draws words in bold itself and reads out nothing
-    auto* what = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(with));
-    what->Wrap(FromDIP(350));
+    _wizardDoneHint->Clear(true);
+    auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_" + icon, wxART_OTHER, wxSize(26, 26)));
+    auto* top = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
+    top->SetLabelMarkup(first);
+    top->SetMinSize(top->GetBestSize() + wxSize(FromDIP(8), 0)); // macOS measures bold words as if they were not bold
+    NameForScreenReaders(top, top->GetLabelText()); // Windows draws bold words itself and reads out nothing
+    auto* bottom = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(second));
+    bottom->Wrap(width);
     auto* text = new wxBoxSizer(wxVERTICAL);
-    text->Add(click);
-    text->Add(what);
-    auto* line = new wxBoxSizer(wxHORIZONTAL);
-    line->Add(picture, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
-    line->Add(text, 0, wxALIGN_CENTER_VERTICAL);
-    page->AddSpacer(FromDIP(10));
-    page->Add(line, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN + 2));
+    text->Add(top);
+    text->Add(bottom);
+    _wizardDoneHint->Add(picture, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    _wizardDoneHint->Add(text, 0, wxALIGN_CENTER_VERTICAL);
 }
 
 void SeqSettingsDialog::WizardPage3()
@@ -1267,6 +1289,12 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
     if (_wizardMainButton) {
         // Not a button on a page that is hidden
         (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
+    }
+    if (_wizardDoneHint != nullptr && event.GetSelection() == 0) {
+        // The other tabs can change the type, the audio file and the length
+        FillWizardDoneHint();
+        Panel_Wizard->Layout();
+        Fit();
     }
     // Expand the media tree groups when the Media tab becomes visible.  We can't
     // do this during Populate() because GTK's FindNode() asserts if Expand() is
@@ -2246,7 +2274,6 @@ void SeqSettingsDialog::OnWizardEffectClick(wxCommandEvent& event)
     xml_file->SetSequenceDuration(defaultDur);
     xLightsParent->SetSequenceEnd(xml_file->GetSequenceDurationMS());
     ProcessSequenceType();
-    selected_view = "Empty";
     WizardPage2();
     ValidateWindow();
 }

@@ -2,7 +2,7 @@
 
 #include <utility>
 
-// The pictures of the choices in the new sequence wizard, 64 x 48, and "ready", the check mark of the line
+// The pictures of the choices in the new sequence wizard, 64 x 48, and "ready" and "problem" of the line
 // about Done. Each one is the text of the file with the same name in resources/images/WizardIcons; change
 // both. The iPad app has copies of the ones it shows in its asset catalog.
 inline constexpr std::pair<const char*, const char*> wizard_icons[] = {
@@ -19,4 +19,5 @@ inline constexpr std::pair<const char*, const char*> wizard_icons[] = {
     { "timings", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" width="64" height="48"><path d="M8 36 H56" stroke="#7A8591" stroke-width="3.2" stroke-linecap="round"/><path d="M12 12 V36 M22 24 V36 M32 12 V36 M42 24 V36 M52 12 V36" stroke="#7A8591" stroke-width="3.2" stroke-linecap="round"/></svg>)svg" },
     { "done", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" width="64" height="48"><circle cx="32" cy="24" r="17" fill="#FFFFFF"/><path d="M23.5 24.8 L29.6 31 L41 18.4" fill="none" stroke="#1D8646" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>)svg" },
     { "ready", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="26" height="26"><circle cx="24" cy="24" r="22" fill="#1D8646"/><path d="M13.5 25 L21 32.5 L35 17" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>)svg" },
+    { "problem", R"svg(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="26" height="26"><path d="M24 6 L44 41 H4 Z" fill="#F0A30A" stroke="#F0A30A" stroke-width="5" stroke-linejoin="round"/><path d="M24 17 V28" stroke="#222222" stroke-width="5" stroke-linecap="round"/><circle cx="24" cy="36.5" r="3" fill="#222222"/></svg>)svg" },
 };

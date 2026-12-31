@@ -66,4 +66,18 @@ namespace SequencerDialogs {
         const std::string whole = std::to_string(tenths / 10);
         return tenths % 10 == 0 ? whole : whole + "." + std::to_string(tenths % 10);
     }
+
+    // What Done makes on the frame rate page of the new sequence wizard, or why it can't.
+    enum class WizardDone { NoAudio, NoLength, NoModels, AllModels, View };
+
+    inline WizardDone WhatWizardDoneMakes(bool hasLength, const std::string& type, bool hasAudioFile, const std::string& view) {
+        if (!hasLength) {
+            return type == "Media" && hasAudioFile ? WizardDone::NoAudio : WizardDone::NoLength;
+        }
+        // An effect sequence starts without models, whatever the view.
+        if (type == "Effect" || view == "Empty") {
+            return WizardDone::NoModels;
+        }
+        return view == "All Models" ? WizardDone::AllModels : WizardDone::View;
+    }
 }

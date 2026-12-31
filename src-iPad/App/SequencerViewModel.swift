@@ -1701,8 +1701,8 @@ class SequencerViewModel {
                 atPath: savePath,
                 type: type,
                 mediaPath: mediaPath,
-                durationMS: Int32(durationMS),
-                frameMS: Int32(frameMS))
+                durationMS: Int32(clamping: durationMS),
+                frameMS: Int32(clamping: frameMS))
         }.value
         if ok {
             isSequenceLoaded = true
