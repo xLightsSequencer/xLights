@@ -47,4 +47,35 @@ namespace SequencerDialogs {
         }
         return rows;
     }
+
+    struct FrameRateChoice {
+        int ms;
+        bool isDefault;
+        bool operator==(const FrameRateChoice&) const = default;
+    };
+
+    // The frame intervals the new sequence wizard offers. A saved default other than the two
+    // usual ones comes first; 0 means that none is saved.
+    inline std::vector<FrameRateChoice> WizardFrameRates(int defaultMS) {
+        std::vector<FrameRateChoice> rates;
+        if (defaultMS > 0 && defaultMS != 25 && defaultMS != 50) {
+            rates.push_back({ defaultMS, true });
+        }
+        for (int ms : { 25, 50 }) {
+            rates.push_back({ ms, ms == defaultMS });
+        }
+        return rates;
+    }
+
+    // "40" for 25 ms, "33.3" for 30 ms.
+    inline std::string FramesPerSecondText(int ms) {
+        if (ms <= 0) {
+            return "0";
+        }
+        if (1000 % ms == 0) {
+            return std::to_string(1000 / ms);
+        }
+        const long long tenths = (10000LL + ms / 2) / ms;
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+    }
 }
