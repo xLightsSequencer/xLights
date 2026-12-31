@@ -23,11 +23,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Twinkle effect: Re-Randomize after twinkle did nothing with the New Render Method, where lights
                                  always move. It is now only enabled for the Old Render Method, which uses it
     -bug (ryanbuzzanca)          Circles effect: Bubbles drifted to the left, many of them downward, and now rise. Existing
-                                 effects look as before, with the new option Pre v2026.25 Bubbles ticked
+                                 effects look as before, with the new option Pre v2027.01 Bubbles ticked
     -bug (ryanbuzzanca)          Effect symbols of a sequence saved by an older version were not brought up to date, so some
                                  linked effects (such as Fire) could look different after saving and reopening it
     -change (ryanbuzzanca)       iPad - Randomise Settings leaves the check boxes alone that the desktop also leaves alone, such as
-                                 Pre v2026.25 Bubbles
+                                 Pre v2027.01 Bubbles
     -bug (ryanbuzzanca)          iPad - Effect Presets saved with an older version were not brought up to date when applied, so
                                  some looked different than on the desktop
     -bug (ryanbuzzanca)          Preview pictures of Effect Presets saved with an older version could look different than the

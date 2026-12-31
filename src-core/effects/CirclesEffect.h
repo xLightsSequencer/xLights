@@ -156,7 +156,7 @@ public:
     static bool sPlasmaDefault;
     static bool sRadial3DDefault;
     static bool sBubblesDefault;
-    static bool sPre2026_25BubblesDefault;
+    static bool sPre2027_01BubblesDefault;
     static bool sLinearFadeDefault;
 
 protected:

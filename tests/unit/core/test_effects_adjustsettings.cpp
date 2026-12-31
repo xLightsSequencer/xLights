@@ -96,7 +96,7 @@ TEST_CASE("Circles migration leaves current sequences alone", "[effects][adjust]
 
 TEST_CASE("Circles migration keeps the old bubbles in older sequences", "[effects][adjust][bubbles]") {
     AdjustFixture f;
-    const char* key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    const char* key = "E_CHECKBOX_Circles_Pre_2027_01_Bubbles";
     RenderableEffect* fx = f.Fx("Circles");
     // "4.0" and "" are what a preset or key binding without a version gives
     for (const char* version : { "2026.25", "2026.24.1", "2026.24", "2026.23.1", "2026.05", "2025.13", "2016.40", "4.0", "" }) {
@@ -113,7 +113,7 @@ TEST_CASE("Circles migration keeps the old bubbles in older sequences", "[effect
 
 TEST_CASE("Circles migration leaves the bubbles of current sequences alone", "[effects][adjust][bubbles]") {
     AdjustFixture f;
-    const char* key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    const char* key = "E_CHECKBOX_Circles_Pre_2027_01_Bubbles";
     // This build's own version matters most: a bubble effect it saves must not turn into an old one when read back
     for (const std::string& version : { xlights_version_string, std::string("2026.25.1"), std::string("2027.01") }) {
         INFO("version " << version);
@@ -125,7 +125,7 @@ TEST_CASE("Circles migration leaves the bubbles of current sequences alone", "[e
 }
 
 TEST_CASE("Old bubbles survive opening, saving and importing a sequence, new ones stay new", "[effects][adjust][bubbles]") {
-    const std::string key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    const std::string key = "E_CHECKBOX_Circles_Pre_2027_01_Bubbles";
     TempDir dir;
     dir.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Networks></Networks>");
     dir.Write("xlights_rgbeffects.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models>"
@@ -162,7 +162,7 @@ TEST_CASE("Old bubbles survive opening, saving and importing a sequence, new one
 }
 
 TEST_CASE("Opening an older sequence migrates its effect symbols too", "[effects][adjust][bubbles][symbol]") {
-    const std::string key = "E_CHECKBOX_Circles_Pre_2026_25_Bubbles";
+    const std::string key = "E_CHECKBOX_Circles_Pre_2027_01_Bubbles";
     TempDir dir;
     dir.Write("xlights_networks.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Networks></Networks>");
     dir.Write("xlights_rgbeffects.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xrgb><models>"
