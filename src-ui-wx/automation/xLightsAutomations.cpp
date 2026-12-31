@@ -52,6 +52,7 @@
 #include <wx/uri.h>
 
 #include "LuaRunner.h"
+#include "PythonRunner.h"
 #include "setup/DiscoveryAuthDialog.h"
 
 #include <log.h>
@@ -1449,8 +1450,12 @@ bool xLightsFrame::ProcessAutomation(std::vector<std::string> &paths,
             return sendResponse("Invalid Script Path.", "msg", 503, false);
         }
 
-        LuaRunner runner(this);
-        auto const worked = runner.Run_Script(filename, [](std::string const& m) {});
+        bool worked = false;
+        if (::Lower(wxFileName(wxString::FromUTF8(filename)).GetExt().utf8_string()) == "py") {
+            worked = PythonRunner(this).Run_Script(filename, nullptr);
+        } else {
+            worked = LuaRunner(this).Run_Script(filename, [](std::string const& m) {});
+        }
         if (worked) {
             std::string response = "{\"msg\":\"Script Was Successful.\"}";
             return sendResponse(response, "", 200, true);
