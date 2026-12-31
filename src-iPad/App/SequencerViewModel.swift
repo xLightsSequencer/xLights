@@ -5971,6 +5971,9 @@ class SequencerViewModel {
     /// target stays as it is.
     private func applyPreset(atPath path: String, fromBase: Bool, to targets: [EffectSelection],
                              usingLayers: Bool) -> Bool {
+        let anyLocked = targets.contains {
+            document.effectIsLocked(inRow: Int32($0.rowIndex), at: Int32($0.effectIndex))
+        }
         let result = performPresetEdit {
             document.applyPreset(atPath: path, fromBase: fromBase,
                                  toRows: targets.map { NSNumber(value: $0.rowIndex) },
@@ -5981,6 +5984,11 @@ class SequencerViewModel {
         if selectedEffect != nil && !result.changedRanges.isEmpty { clearSelection() }
         refreshSelectedEffectSettings()
         reloadRows()
+        if !result.applied && anyLocked {
+            warningBannerMessage = targets.count > 1
+                ? "The preset was not applied: some selected effects are locked."
+                : "The preset was not applied: the selected effect is locked."
+        }
         return result.applied
     }
 
