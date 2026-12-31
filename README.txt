@@ -60,7 +60,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  was only loaded when the sequence was opened again
 
     -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
-                                 effects on top of the restored effect
+                                 effects on top of the restored effect, and undo after deleting a
+                                 locked effect, which stays, added a second one
 
 2026.25  December 30, 2026
 

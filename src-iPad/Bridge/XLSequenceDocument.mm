@@ -12915,12 +12915,10 @@ static void BuildCustomProps(CustomModel* cm, NSMutableArray* out) {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer || effectIndex < 0 || effectIndex >= layer->GetEffectCount()) return NO;
 
-    // DeleteEffectByIndex semantics: a locked effect stays.
+    // A locked effect stays. The caller registers an undo only for YES.
     Effect* e = layer->GetEffect(effectIndex);
-    if (e && !e->IsLocked()) {
-        _context->GetSequenceElements().GetCommandExecutor().DeleteEffect(e, false);
-    }
-    return YES;
+    if (!e || e->IsLocked()) return NO;
+    return _context->GetSequenceElements().GetCommandExecutor().DeleteEffect(e, false) ? YES : NO;
 }
 
 - (BOOL)moveEffectInRow:(int)rowIndex
