@@ -62,6 +62,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Undo after applying an effect preset left the preset's
                                  effects on top of the restored effect, and undo after deleting a
                                  locked effect, which stays, added a second one
+    -bug (ryanbuzzanca)          iPad - Undo of Promote Node Effects and similar edits left an
+                                 effect behind if its delete or row move had been undone before
 
 2026.25  December 30, 2026
 

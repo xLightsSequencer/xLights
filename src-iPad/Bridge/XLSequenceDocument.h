@@ -2779,13 +2779,16 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
     NS_SWIFT_NAME(jukeboxResolveButton(_:));
 
 // Paste / scripted add: insert a new effect with settings+palette pre-populated.
-// Returns the index of the new effect, or -1 on failure.
+// Returns the index of the new effect, or -1 on failure. `uid` is 0, or for
+// an effect put back by undo / redo the id it had (-effectUidForRow:atIndex:),
+// so the core undo steps that name it still find it.
 - (int)addEffectToRow:(int)rowIndex
                  name:(NSString*)effectName
              settings:(NSString*)settings
               palette:(NSString*)palette
               startMS:(int)startMS
-                endMS:(int)endMS;
+                endMS:(int)endMS
+                  uid:(uint64_t)uid;
 
 // Kick off a background re-render for the range of a single effect's model.
 - (void)renderEffectForRow:(int)rowIndex atIndex:(int)effectIndex;

@@ -415,3 +415,36 @@ TEST_CASE("Apply Preset takes a target that is listed twice once", "[seq][bulk][
     CHECK(r.added == 1);
     CHECK(Times(f.Layer(0)) == std::vector<std::pair<int, int>>{ { 1000, 1500 } });
 }
+
+// The iPad undoes a delete or a move to another row outside UndoManager: it
+// adds the effect again, unrecorded. Older recorded steps must still find it.
+TEST_CASE("Undo of Apply Preset finds an effect that was deleted and put back", "[seq][bulk][undo][preset]") {
+    PresetFixture f;
+    Effect* old = f.Add(f.Layer(0), "Bars", 1000, 2000);
+    f.Undo().Clear();
+    const std::string before = f.Describe();
+    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), f.Rows(), { f.On(old) }, false);
+    const std::string after = f.Describe();
+    Effect* added = f.Layer(0)->GetEffect(0);
+    const SeqObjectId uid = added->GetUid();
+    const EffectState state = EffectState::Of(*added);
+    auto put = [&](EffectLayer* layer, SeqObjectId as) {
+        return f.Exec().AddEffect(layer, state.name, state.settings, state.palette, state.startTimeMS, state.endTimeMS, 0, false, false, as);
+    };
+
+    REQUIRE(f.Exec().DeleteEffect(added, false));
+    SECTION("deleted") {}
+    SECTION("moved to another row") {
+        Effect* moved = put(f.Layer(1), kNoSeqObjectId);
+        REQUIRE(moved != nullptr);
+        CHECK(moved->GetUid() != uid);
+        REQUIRE(f.Exec().DeleteEffect(moved, false));
+    }
+    REQUIRE(put(f.Layer(0), uid) != nullptr);
+    CHECK(f.Describe() == after);
+
+    f.Undo().UndoLastStep();
+    CHECK(f.Describe() == before);
+    f.Undo().RedoLastStep();
+    CHECK(f.Describe() == after);
+}

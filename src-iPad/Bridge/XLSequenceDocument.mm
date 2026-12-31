@@ -14773,7 +14773,8 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
              settings:(NSString*)settings
               palette:(NSString*)palette
               startMS:(int)startMS
-                endMS:(int)endMS {
+                endMS:(int)endMS
+                  uid:(uint64_t)uid {
     auto* layer = [self effectLayerForRow:rowIndex];
     if (!layer) return -1;
 
@@ -14782,7 +14783,7 @@ static const char* kFadeOutKey = "T_TEXTCTRL_Fadeout";
     std::string pal  = palette  ? std::string([palette  UTF8String]) : std::string();
 
     auto& exec = _context->GetSequenceElements().GetCommandExecutor();
-    Effect* e = exec.AddEffect(layer, name, st, pal, startMS, endMS, 0, false, false);
+    Effect* e = exec.AddEffect(layer, name, st, pal, startMS, endMS, 0, false, false, uid);
     if (!e) return -1;
     exec.EditEffect(e, [&](Effect& ef) {
         if (name == "Moving Head") {

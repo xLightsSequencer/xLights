@@ -9056,6 +9056,7 @@ class SequencerViewModel {
         let palette = document.effectPaletteString(forRow: Int32(rowIndex), at: Int32(effectIndex))
         let startMS = prev.startTimeMS
         let endMS = prev.endTimeMS
+        let uid = document.effectUid(forRow: Int32(rowIndex), at: Int32(effectIndex))
 
         if document.deleteEffect(inRow: Int32(rowIndex), at: Int32(effectIndex)) {
             // Clear the removed effect's output from SequenceData.
@@ -9069,7 +9070,7 @@ class SequencerViewModel {
             undoManager.registerUndo(withTarget: self) { vm in
                 vm.addEffectWithSettings(rowIndex: rowIndex, name: name,
                                           settings: settings, palette: palette,
-                                          startMS: startMS, endMS: endMS)
+                                          startMS: startMS, endMS: endMS, uid: uid)
             }
             undoManager.setActionName("Delete Effect")
         }
@@ -9289,17 +9290,19 @@ class SequencerViewModel {
     }
 
     /// Add an effect with pre-populated settings/palette (used for paste + undo-of-delete).
+    /// `uid` is the id of the deleted effect this puts back, 0 for a new one.
     /// Returns the new effect's index, or -1 on failure.
     @discardableResult
     func addEffectWithSettings(rowIndex: Int, name: String,
                                settings: String, palette: String,
-                               startMS: Int, endMS: Int) -> Int {
+                               startMS: Int, endMS: Int, uid: UInt64 = 0) -> Int {
         let idx = Int(document.addEffect(toRow: Int32(rowIndex),
                                           name: name,
                                           settings: settings,
                                           palette: palette,
                                           startMS: Int32(startMS),
-                                          endMS: Int32(endMS)))
+                                          endMS: Int32(endMS),
+                                          uid: uid))
         if idx < 0 { return -1 }
         renderRangeAndTrack(rowIndex: rowIndex,
                              startMS: startMS, endMS: endMS,
@@ -9399,9 +9402,11 @@ class SequencerViewModel {
     /// success, the effect is recreated on `dstRowIndex` at the
     /// requested range with the original settings+palette intact and
     /// the selection is repointed at the new slot. Registers a single
-    /// undo step that reverses both ends.
+    /// undo step that reverses both ends. `uid` is the id the effect had
+    /// on `dstRowIndex` when this undoes or redoes a move, else 0.
     func moveEffectToRow(srcRowIndex: Int, effectIndex: Int,
-                          dstRowIndex: Int, newStartMS: Int, newEndMS: Int) {
+                          dstRowIndex: Int, newStartMS: Int, newEndMS: Int,
+                          uid: UInt64 = 0) {
         document.beginCommandBatch("Move Effect")
         defer { document.endCommandBatch() }
         guard srcRowIndex != dstRowIndex else {
@@ -9424,6 +9429,7 @@ class SequencerViewModel {
             forRow: Int32(srcRowIndex), at: Int32(effectIndex))
         let oldStart = prev.startTimeMS
         let oldEnd = prev.endTimeMS
+        let oldUid = document.effectUid(forRow: Int32(srcRowIndex), at: Int32(effectIndex))
 
         // Delete first so the target row has the original effect's
         // time range free — if the source and destination rows happen
@@ -9445,7 +9451,8 @@ class SequencerViewModel {
                                              settings: movedSettings,
                                              palette: palette,
                                              startMS: Int32(newStartMS),
-                                             endMS: Int32(newEndMS)))
+                                             endMS: Int32(newEndMS),
+                                             uid: uid))
         if newIdx < 0 {
             // Target-row collision: re-insert on the source row so
             // the effect isn't lost. Same-row add at the old range.
@@ -9454,7 +9461,8 @@ class SequencerViewModel {
                                     settings: settings,
                                     palette: palette,
                                     startMS: Int32(oldStart),
-                                    endMS: Int32(oldEnd))
+                                    endMS: Int32(oldEnd),
+                                    uid: oldUid)
             renderEffectAndTrack(rowIndex: srcRowIndex,
                                   effectIndex: effectIndex)
             reloadRows()
@@ -9469,7 +9477,8 @@ class SequencerViewModel {
                                 effectIndex: newIdx,
                                 dstRowIndex: srcRowIndex,
                                 newStartMS: oldStart,
-                                newEndMS: oldEnd)
+                                newEndMS: oldEnd,
+                                uid: oldUid)
         }
         undoManager.setActionName("Move Effect")
     }
