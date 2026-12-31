@@ -104,12 +104,13 @@
                         "Highlight",
                         "Highlight Vibrant",
                         "Additive",
+                        "Additive (Normalized)",
                         "Subtractive",
                         "Brightness",
                         "Max",
                         "Min"
                     ],
-                    "description": "How this effect (Effect 1) mixes with what is below it (Effect 2). Normal: this effect over the layers below, black is see-through. Effect 1 / Effect 2: only that one (T_SLIDER_EffectLayerMix blends in the other). 1 is Mask: effect 1's lit pixels black out effect 2. 1 is True Unmask: effect 2 shows only where effect 1 is lit. 1 reveals 2: effect 1 shows effect 2 through it. Shadow 1 on 2: brightness and saturation from 1, hue from 2. Layered: 1 shows only in 2's black areas. Average / Additive / Subtractive / Max / Min: per channel. Brightness: channels multiplied. Bottom-Top / Left-Right: split screen. Highlight: 1's colour where it has one, else 2's."
+                    "description": "How this effect (Effect 1) mixes with what is below it (Effect 2). Normal: this effect over the layers below, black is see-through. Effect 1 / Effect 2: only that one (T_SLIDER_EffectLayerMix blends in the other). 1 is Mask: effect 1's lit pixels black out effect 2. 1 is True Unmask: effect 2 shows only where effect 1 is lit. 1 reveals 2: effect 1 shows effect 2 through it. Shadow 1 on 2: brightness and saturation from 1, hue from 2. Layered: 1 shows only in 2's black areas. Average / Additive / Subtractive / Max / Min: per channel. Additive (Normalized): add RGB channels. If any sum exceeds 255, scale all three so the largest is 255. Brightness: channels multiplied. Bottom-Top / Left-Right: split screen. Highlight: 1's colour where it has one, else 2's."
                 }
             ]
         },

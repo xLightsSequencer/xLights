@@ -86,6 +86,11 @@ extern "C" {
     extern void AdditiveFunction(const struct LayerBlendingData *data, uint32_t * result, const uint32_t * src, const uint32_t * indexes);
 #endif // AdditiveFunction function declaraion
 #if defined(__cplusplus)
+    extern void AdditiveNormalizedFunction(const struct LayerBlendingData &data, uint32_t * result, const uint32_t * src, const uint32_t * indexes);
+#else
+    extern void AdditiveNormalizedFunction(const struct LayerBlendingData *data, uint32_t * result, const uint32_t * src, const uint32_t * indexes);
+#endif // AdditiveNormalizedFunction function declaraion
+#if defined(__cplusplus)
     extern void AdjustBrightnessContrast(const struct LayerBlendingData &data, uint32_t * result);
 #else
     extern void AdjustBrightnessContrast(const struct LayerBlendingData *data, uint32_t * result);

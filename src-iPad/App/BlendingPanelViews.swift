@@ -9,7 +9,7 @@ import SwiftUI
 //
 // Covered:
 //   LayerMorphRow          — Morph checkbox + Effect Layer Mix slider
-//   LayerMethodRow         — Layer Method choice (24 mix modes)
+//   LayerMethodRow         — Layer Method choice (25 mix modes)
 //   CanvasRow              — Canvas checkbox + Layers... button
 //   In_Transition_Header   — In transition type + fade-in time
 //   Out_Transition_Header  — Out transition type + fade-out time
@@ -30,7 +30,7 @@ let kLayerMethods: [String] = [
     "Shadow 1 on 2", "Shadow 2 on 1",
     "Layered", "Average", "Bottom-Top", "Left-Right",
     "Highlight", "Highlight Vibrant",
-    "Additive", "Subtractive", "Brightness", "Max", "Min",
+    "Additive", "Additive (Normalized)", "Subtractive", "Brightness", "Max", "Min",
 ]
 
 // MARK: - Transition type lists
@@ -236,6 +236,7 @@ Here are the Choices
 • Highlight: Show Effect 1's colour where available, use Effect 2's colour where Effect 1 has none.
 • Highlight Vibrant: Intensify Effect 2's colour where Effect 1 has content, without affecting black or dark areas.
 • Additive: Take value of Effect 1 and add it to Effect 2.
+• Additive (Normalized): Add the RGB values of both effects. If any channel exceeds 255, scale all channels proportionally to preserve hue and saturation.
 • Subtractive: Subtract Effect 1's value from Effect 2.
 • Brightness: Multiply each colour channel of both layers and divide by 255.
 • Max: Take the maximum value for each channel from both effects.

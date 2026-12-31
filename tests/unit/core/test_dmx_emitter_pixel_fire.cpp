@@ -250,7 +250,7 @@ TEST_CASE("No layer mix lets a pixel effect raise a DMX effect's fire", "[dmx][e
     const std::vector<int> dmx{ 90, 0, 60, 0 };
     for (const char* mix : { "Normal", "Effect 1", "Effect 2", "1 is Mask", "2 is Mask", "1 is Unmask", "2 is Unmask", "1 is True Unmask", "2 is True Unmask",
                              "1 reveals 2", "2 reveals 1", "Layered", "Average", "Bottom-Top", "Left-Right", "Shadow 1 on 2", "Shadow 2 on 1",
-                             "Additive", "Subtractive", "Brightness", "Max", "Min", "Highlight", "Highlight Vibrant" }) {
+                             "Additive", "Additive (Normalized)", "Subtractive", "Brightness", "Max", "Min", "Highlight", "Highlight Vibrant" }) {
         for (bool blending : { true, false }) {
             INFO(mix << ", model blending " << blending);
             const std::string t = std::string("T_CHOICE_LayerMethod=") + mix;

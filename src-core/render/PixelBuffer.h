@@ -52,6 +52,7 @@ enum class MixTypes {
     Mix_Min,
     Mix_Highlight,
     Mix_Highlight_Vibrant,
+    Mix_Additive_Normalized, /**< Scale all channels proportionally when any sum exceeds 255, rather than clipping */
     Mix_LAST /** not a real mix type -- sentinel/count terminator, must stay last */
 };
 

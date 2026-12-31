@@ -118,6 +118,7 @@ public:
         set(MixTypes::Mix_1_reveals_2, "Reveal12Function", ispc::Reveal12Function);
         set(MixTypes::Mix_2_reveals_1, "Reveal21Function", ispc::Reveal21Function);
         set(MixTypes::Mix_Additive, "AdditiveFunction", ispc::AdditiveFunction);
+        set(MixTypes::Mix_Additive_Normalized, "AdditiveNormalizedFunction", ispc::AdditiveNormalizedFunction);
         set(MixTypes::Mix_Subtractive, "SubtractiveFunction", ispc::SubtractiveFunction);
         set(MixTypes::Mix_Max, "MaxFunction", ispc::MaxFunction);
         set(MixTypes::Mix_Min, "MinFunction", ispc::MinFunction);

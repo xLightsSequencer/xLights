@@ -109,6 +109,8 @@ TEST_CASE("GPU pipeline stages match their CPU render", "[gpu][stages]") {
         { "box blur", &st.boxBlur, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"), bars + ",B_SLIDER_Blur=2") } },
         { "blend", &st.blend, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"), bars + ",T_CHOICE_LayerMethod=Additive"),
                                 Eff("M", 1, "Fill", 0, 500, Pal("#00FF00")) } },
+        { "normalized additive", &st.blend, { Eff("M", 0, "On", 0, 500, Pal("#FF0000"), "T_CHOICE_LayerMethod=Additive (Normalized)"),
+                                              Eff("M", 1, "On", 0, 500, Pal("#FFFF01")) }, { 0.0, 0 } },
         { "transition", &st.transition, { Eff("M", 0, "Bars", 0, 500, Pal("#FF0000", "#0000FF"),
                                               bars + ",T_CHOICE_In_Transition_Type=Wipe,T_TEXTCTRL_Fadein=0.4,T_CHOICE_LayerMethod=Normal") }, { 0.002, 255 } },
     };

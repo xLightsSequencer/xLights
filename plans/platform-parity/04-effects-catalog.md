@@ -134,7 +134,7 @@ is no iPad allow-list or per-effect suppression anywhere in the palette path.
 | 19 | Buffer panel: render styles, buffer type, transformations, rotations/roto-zoom | `BufferPanel` is itself a `JsonEffectPanel` subclass over `shared/Buffer.json` (`BufferPanel.cpp:35-58`) | ✅ | Same JSON drives the iPad Buffer tab (`EffectSettingsView.swift:13,331`); `RotoZoomPresetRowView` covers the roto-zoom custom row (`EffectPropertyView.swift:240`). 20 properties, 3 custom rows, all handled. Render Style options come from the effect's model on both platforms: desktop `BufferPanel::UpdateBufferStyles` (`BufferPanel.cpp:211`), iPad `dynamicOptions: "bufferStyles"` → `bufferStylesForRow:` (`XLSequenceDocument.mm:12618`, `SequencerViewModel.swift:4324`); before 2026.22 the iPad showed `Buffer.json`'s fixed three. Coercing a stored buffer style the model does not offer is shared core — `Model::AdjustBufferStyle` (`src-core/models/Model.cpp`), called from `Effect::FixBuffer` on every effect load — so both platforms get the same normalisation (and the same fix for a bare `Per Model` style, which used to throw out of the open). |
 | 20 | Sub-buffer editor | `SubBufferPanel` (`src-ui-wx/sequencer/SubBufferPanel.h:19`) | ✅ | `SubBufferEditorView` (`src-iPad/App/SubBufferEditorView.swift:30`, 679 lines), dispatched for the `SubBuffer` custom row (`EffectPropertyView.swift:238`). |
 | 21 | Per-preview camera choice (buffer style) | `BufferPanel.cpp:171-190`, gated by `BufferStyles::CanRenderBufferUseCamera` | ✅ | `dynamicOptions: "cameras"` → `perPreviewCameraNames()` (`SequencerViewModel.swift:3542-3545`). |
-| 22 | Layer blending: 24 mix modes | `BlendingPanel` is a `JsonEffectPanel` subclass over `shared/Blending.json` (`BlendingPanel.cpp:101-111`); list at `BlendingPanel.cpp:89-99` | ✅ | `LayerMethodRowView` (`BlendingPanelViews.swift:138`) over `kLayerMethods` (`:24-33`). Diffed programmatically against desktop's `LAYER_METHODS`: **24 vs 24, same members, same order.** See Notes for the duplication risk. |
+| 22 | Layer blending: 25 mix modes | `BlendingPanel` is a `JsonEffectPanel` subclass over `shared/Blending.json` (`BlendingPanel.cpp:102-112`); list at `BlendingPanel.cpp:90-100` | ✅ | `LayerMethodRowView` (`BlendingPanelViews.swift:138`) over `kLayerMethods` (`:24-33`). Diffed programmatically against desktop's `LAYER_METHODS`: **25 vs 25, same members, same order.** Both use the shared Additive (Normalized) blend (`PixelBuffer.cpp:1585`) with ISPC, Metal and Vulkan implementations on supported platforms. See Notes for the duplication risk. |
 | 23 | Canvas mode | `CanvasRow` custom row in `shared/Blending.json` | ✅ | `CanvasRowView` (`EffectPropertyView.swift:202`) — checkbox + Layers… button. |
 | 24 | Layer morph + effect-layer mix | `LayerMorphRow` in `shared/Blending.json` | ✅ | `LayerMorphRowView` (`EffectPropertyView.swift:198`). |
 | 25 | In/out transitions: 22 types + fade time, Adjust, Reverse, Blur | `BlendingPanel::BuildTransitionHeader` (`BlendingPanel.cpp:248-275`); `TRANSITION_TYPES` at `:261`, `TRANSITIONS_NO_ADJUST` at `:70`, `TRANSITIONS_NO_REVERSE` at `:76`, `TRANSITIONS_WITH_BLUR` at `:82` | ✅ | `TransitionHeaderRowView` (`BlendingPanelViews.swift:440`) over `kTransitionTypes` (`:40-45`), `kTransitionsNoAdjust`/`kTransitionsNoReverse`/`kTransitionsWithBlur` (`:51-68`). All four lists diffed programmatically against their desktop counterparts: 22/10/12/10 entries respectively, **identical members in identical order**. Mask lookup for multi-light nodes in the shared ISPC/Metal/Vulkan GetColors/PutColors kernels (`LayerBlendingFunctions.metal:130`) is core, so its fix applies to iPad automatically. |
@@ -319,12 +319,12 @@ theme):
   colour authoring, which needs a new touch canvas for a feature single-slot picking
   mostly covers.
 
-- **Three hardcoded copies of the layer-method list.** `MixTypesMap` in
-  `src-core/render/PixelBuffer.cpp` (the render-side truth, exposed as
-  `PixelBufferClass::GetMixTypes()` at `:1125`), `LAYER_METHODS` in
-  `BlendingPanel.cpp:89`, and `kLayerMethods` in `BlendingPanelViews.swift:24`. They
-  agree today (verified member-for-member and in order), but nothing enforces it — the
-  desktop panel does not call `GetMixTypes()`. The four transition lists are duplicated
+- **Four copies of the layer-method list.** The automation test in
+  `test_seq_automation_effectmeta.cpp:339` checks `shared/Blending.json` against
+  `PixelBufferClass::GetMixTypes()` (`PixelBuffer.cpp:1332`). The desktop
+  `LAYER_METHODS` (`BlendingPanel.cpp:90`) and iPad `kLayerMethods`
+  (`BlendingPanelViews.swift:24`) match the metadata order but remain independent.
+  The four transition lists are duplicated
   the same way (`BlendingPanel.cpp:70,76,82,261` vs `BlendingPanelViews.swift:40,51,60,68`,
   with the Swift comments citing the desktop lines as their source) — all four also
   currently agree exactly. Moving both sets of lists into

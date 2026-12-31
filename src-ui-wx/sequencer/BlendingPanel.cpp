@@ -59,6 +59,7 @@ constexpr const char* LAYER_METHOD_TOOLTIP =
     "* Highlight - Creates highlights by showcasing Effect 1's color where available, while using Effect 2's color where Effect 1 lacks color\n"
     "* Highlight Vibrant - Intensifies Effect 2's color where Effect 1 has content, without affectinng black or dark areas\n"
     "* Additive - Take value of Effect 1 and Add it to Value from Effect 2.\n"
+    "* Additive (Normalized) - Add the RGB values of both effects. If any channel exceeds 255, scale all channels proportionally to preserve hue and saturation.\n"
     "* Subtractive - Take value of Effect 1 and Subtract it from the Value from Effect 2.\n"
     "* Brightness - Multiply each colour channel value of both layers and divide by 255.\n"
     "* Max - Take the maximum value for each channel from both effects\n"
@@ -95,7 +96,7 @@ const std::vector<wxString> LAYER_METHODS = {
     "Shadow 1 on 2", "Shadow 2 on 1",
     "Layered", "Average", "Bottom-Top", "Left-Right",
     "Highlight", "Highlight Vibrant",
-    "Additive", "Subtractive", "Brightness", "Max", "Min"
+    "Additive", "Additive (Normalized)", "Subtractive", "Brightness", "Max", "Min"
 };
 
 nlohmann::json LoadBlendingMetadata() {

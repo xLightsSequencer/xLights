@@ -1757,6 +1757,7 @@ MetalComputeUtilities::MetalComputeUtilities() {
     blendFunctions[MixTypes::Mix_1_reveals_2] = new BlendFunctionInfo("Reveal12Function");
     blendFunctions[MixTypes::Mix_2_reveals_1] = new BlendFunctionInfo("Reveal21Function");
     blendFunctions[MixTypes::Mix_Additive] = new BlendFunctionInfo("AdditiveFunction");
+    blendFunctions[MixTypes::Mix_Additive_Normalized] = new BlendFunctionInfo("AdditiveNormalizedFunction");
     blendFunctions[MixTypes::Mix_Subtractive] = new BlendFunctionInfo("SubtractiveFunction");
     blendFunctions[MixTypes::Mix_Max] = new BlendFunctionInfo("MaxFunction");
     blendFunctions[MixTypes::Mix_Min] = new BlendFunctionInfo("MinFunction");
