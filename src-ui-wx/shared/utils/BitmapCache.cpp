@@ -644,34 +644,6 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return CreateBitmapBundleFromXPMs(sz, "valuecurve_selected_xpm", {valuecurveselected_24, valuecurveselected_24});
     } else if ("xlART_valuecurve_notselected" == id) {
         return CreatePanelIconBundle(sz, "valuecurve_notselected_xpm", {valuecurvenotselected_24, valuecurvenotselected_24}, IconArt::Coloured);
-    } else if ("xlART_musical_seq" == id) {
-        return CreateBitmapBundleFromPNGs(id, musical_seq_png, sizeof(musical_seq_png));
-    } else if ("xlART_musical_seq_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, musical_seq_pressed_png, sizeof(musical_seq_pressed_png));
-    } else if ("xlART_animation_seq" == id) {
-        return CreateBitmapBundleFromPNGs(id, animation_seq_png, sizeof(animation_seq_png));
-    } else if ("xlART_animation_seq_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, animation_seq_pressed_png, sizeof(animation_seq_pressed_png));
-    } else if ("xlART_effect_seq" == id) {
-        return CreateBitmapBundleFromPNGs(id, effect_seq_png, sizeof(effect_seq_png));
-    } else if ("xlART_effect_seq_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, effect_seq_pressed_png, sizeof(effect_seq_pressed_png));
-    } else if ("xlART_time_25ms" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_25ms_png, sizeof(time_25ms_png));
-    } else if ("xlART_time_25ms_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_25ms_pressed_png, sizeof(time_25ms_pressed_png));
-    } else if ("xlART_time_custom" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_custom_png, sizeof(time_custom_png));
-    } else if ("xlART_time_custom_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_custom_pressed_png, sizeof(time_custom_pressed_png));
-    } else if ("xlART_time_50ms" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_50ms_png, sizeof(time_50ms_png));
-    } else if ("xlART_time_50ms_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, time_50ms_pressed_png, sizeof(time_50ms_pressed_png));
-    } else if ("xlART_quick_start" == id) {
-        return CreateBitmapBundleFromPNGs(id, quick_start_png, sizeof(quick_start_png));
-    } else if ("xlART_quick_start_pressed" == id) {
-        return CreateBitmapBundleFromPNGs(id, quick_start_pressed_png, sizeof(quick_start_pressed_png));
     } else if ("xlART_xlights_logo" == id) {
         return CreateBitmapBundleFromPNGs(id, xlights_logo_png, sizeof(xlights_logo_png));
     } else if ("xlART_lightorama" == id) {
