@@ -19,6 +19,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  what Done creates without any more choices
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate on the Info tab was cut to a whole
                                  number. 33 ms showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
+                                 Preferences, a new sequence had no models. Now it has all of them
     -enh (ryanbuzzanca)          iPad - New sequence wizard: the same pictures, colors and frame rates
                                  as on the desktop. Any frame interval from 10 to 1000 ms can be
                                  chosen, also for a musical sequence
