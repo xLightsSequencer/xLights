@@ -41,6 +41,9 @@ public:
     // The spectrogram bars resize with Horizontal Offset instead of moving, so a curve there is
     // ignored: it would darken effects saved while the curve did nothing.
     static bool UsesXOffsetCurve(const std::string& type);
+    // Whether a timing track with that many layers works with the type. GetTimingEvent only takes
+    // one-layer tracks, so not lyric tracks; Pulse reads the first layer of any track.
+    static bool TimingTrackFits(const std::string& type, size_t layers);
     virtual void RenameTimingTrack(std::string oldname, std::string newname, Effect* effect) override;
     virtual std::list<std::string> CheckEffectSettings(const SettingsMap& settings, AudioManager* media, Model* model, Effect* eff, bool renderCache) override;
     virtual bool needToAdjustSettings(const std::string& version) override;

@@ -472,6 +472,8 @@ bool PythonRunner::Run_Script(std::string const& filepath, std::function<void(st
     // The interpreter is started once and kept for the life of the app:
     // restarting it per script breaks extension modules such as numpy.
     // The main thread keeps the GIL, and scripts only run on the main thread.
+    // A script can run another one with the runScript command.
+    PythonRunner* const outerRunner = s_activeRunner;
     s_activeRunner = this;
     bool ok = true;
     try {
@@ -521,7 +523,7 @@ bool PythonRunner::Run_Script(std::string const& filepath, std::function<void(st
         wxMessageBox(e.what(), "Error", wxOK);
         ok = false;
     }
-    s_activeRunner = nullptr;
+    s_activeRunner = outerRunner;
     return ok;
 #else
     Log("This build of xLights does not include Python support.");
