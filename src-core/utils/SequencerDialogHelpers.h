@@ -67,12 +67,38 @@ namespace SequencerDialogs {
         return tenths % 10 == 0 ? whole : whole + "." + std::to_string(tenths % 10);
     }
 
+    // The new sequence wizard shows "30.000" as "30" and "45.500" as "45.5".
+    inline std::string WizardDurationText(std::string seconds) {
+        if (seconds.find('.') != std::string::npos && seconds.find_first_not_of("0123456789.") == std::string::npos) {
+            seconds.erase(seconds.find_last_not_of('0') + 1);
+            if (seconds.back() == '.') {
+                seconds.pop_back();
+            }
+        }
+        return seconds;
+    }
+
+    // Digits with at most one point, and at least 0.05 seconds. The Info / Media tab reads as far as it can, so
+    // "45,5" would become 45 seconds; the wizard says that it is wrong instead.
+    inline bool WizardTakesDuration(const std::string& text) {
+        const size_t first = text.find_first_not_of(' ');
+        if (first == std::string::npos) {
+            return false;
+        }
+        const std::string seconds = text.substr(first, text.find_last_not_of(' ') - first + 1);
+        return seconds.find_first_not_of("0123456789.") == std::string::npos &&
+               std::count(seconds.begin(), seconds.end(), '.') <= 1 && std::strtod(seconds.c_str(), nullptr) >= 0.05;
+    }
+
     // What Done makes on the frame rate page of the new sequence wizard, or why it can't.
-    enum class WizardDone { NoAudio, NoLength, NoModels, AllModels, View };
+    enum class WizardDone { NoAudio, NoLength, WrongDuration, NoModels, AllModels, View };
 
     inline WizardDone WhatWizardDoneMakes(bool hasLength, const std::string& type, bool hasAudioFile, const std::string& view) {
         if (!hasLength) {
-            return type == "Media" && hasAudioFile ? WizardDone::NoAudio : WizardDone::NoLength;
+            if (type != "Media") {
+                return WizardDone::WrongDuration;
+            }
+            return hasAudioFile ? WizardDone::NoAudio : WizardDone::NoLength;
         }
         // An effect sequence starts without models, whatever the view.
         if (type == "Effect" || view == "Empty") {
