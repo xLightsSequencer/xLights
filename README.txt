@@ -12,8 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
 
-    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which they cannot use, so the effect
-                                 did not react. An effect that already has one keeps it until you choose another track (#6809)
+    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
+                                 they cannot use, so the effect did not react. An effect that
+                                 already has one keeps it until you choose another track (#6809)
 
 2026.25  December 30, 2026
 
