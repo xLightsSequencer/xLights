@@ -756,7 +756,8 @@ const char* kEditEffectsDescription =
     "add, update, move, delete, setRenderDisabled, setLocked. Effects are addressed by uid (a decimal string from "
     "getEffect / findEffects / an earlier result) or by a 'ref' name given to an earlier add in the same batch. "
     "Times are milliseconds and snap to the frame grid. With atomic:true (default) any failure changes nothing. "
-    "Setting keys, ranges and choices: listEffectTypes, then describeEffect {name} for the effect and for the Buffer, Color "
+    "A look several models share goes once on their group's row, not on each model. A setting key the effect doesn't have is stored "
+    "without an error and does nothing. Setting keys, ranges and choices: listEffectTypes, then describeEffect {name} for the effect and for the Buffer, Color "
     "(palette keys) and Blending panels.";
 
 const char* kEditEffectsSchema = R"({

@@ -61,6 +61,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Escape did nothing in Restore Backup, Tip of the Day and the update prompt, and the tip window
                                  could not be made smaller than 1000 by 800
     -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on Windows
+    -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web or controller address
     -enh (ryanbuzzanca)          Edit Key Bindings: search by action or key, see each shortcut as menus write it, and change it
                                  in a form below the list. Save keeps the changes and Cancel drops them
     -enh (ryanbuzzanca)          Command palette, Run Scripts, Effect Symbol Library and collaboration windows: clearer layouts
@@ -527,6 +528,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
     -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
                                  one too low for overlapping nodes in a group
+    -enh (ryanbuzzanca)          Automation and MCP: AI assistants are told how to build a good sequence, and get three
+                                 prompts: sequence a song, improve a section, review a sequence
     -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
     -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
     -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
@@ -585,7 +588,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
                                  as on every newly drawn line, and never from the model list's menu
     -enh (ryanbuzzanca)          Sequencer tab: dragging the edge of a docked panel is several times as fast on Windows
-    -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web or controller address
+    -bug (ryanbuzzanca)          Effect settings such as VU Meter, Text, Faces and State fit a narrower panel: a choice with a
+                                 long entry, or the row for a file, no longer pushes the buttons on the right out of sight
 
 2026.24  December 24, 2026
 

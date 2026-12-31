@@ -14,6 +14,10 @@
 #include <wx/choicdlg.h>
 #include <wx/menu.h>
 #include <wx/radiobut.h>
+#ifdef __WXMSW__
+#include <wx/display.h>
+#include <wx/msw/wrapwin.h>
+#endif
 
 #include "shared/controls/BulkEditControls.h"
 #include "effectpanels/EffectPanelUtils.h"
@@ -337,6 +341,28 @@ BulkEditChoice::BulkEditChoice(wxWindow *parent, wxWindowID id, const wxPoint &p
     ID_CHOICE_BULKEDIT = wxNewId();
     Connect(wxEVT_RIGHT_DOWN, (wxObjectEventFunction)&BulkEditChoice::OnRightDown, nullptr, this);
 }
+
+#ifdef __WXMSW__
+bool BulkEditChoice::MSWCommand(WXUINT param, WXWORD id)
+{
+    // Windows opens the list at the width of the control, which can be narrower than the entries.
+    // It also lets a wider list go past the edge of the screen, so that list moves to the left.
+    if (param == CBN_DROPDOWN) {
+        ::SendMessage((HWND)GetHWND(), CB_SETDROPPEDWIDTH, GetBestSize().x, 0);
+        CallAfter([this] {
+            COMBOBOXINFO info{};
+            info.cbSize = sizeof(info);
+            RECT list;
+            if (!::GetComboBoxInfo((HWND)GetHWND(), &info) || !::GetWindowRect(info.hwndList, &list)) return;
+            const int hidden = list.right - 1 - wxDisplay(this).GetGeometry().GetRight();
+            if (hidden > 0) {
+                ::SetWindowPos(info.hwndList, nullptr, list.left - hidden, list.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        });
+    }
+    return wxChoice::MSWCommand(param, id);
+}
+#endif
 
 BulkEditFaceChoice::BulkEditFaceChoice(wxWindow *parent, wxWindowID id, const wxPoint &pos, const wxSize &size, int n, const wxString choices[], long style, const wxValidator &validator, const wxString &name) : BulkEditChoice(parent, id, pos, size, n, choices, style, validator, name)
 {
