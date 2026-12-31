@@ -4928,6 +4928,9 @@ class SequencerViewModel {
         }
         vuMeterReplacedTrack = replaced.isEmpty
             ? nil : VUMeterReplacedTrack(effectUid: uid, track: replaced, replacement: new)
+        // Not part of a burst of track picks: undoing the type change must
+        // bring back the track it had.
+        settingEditBurst = nil
         setSettingValue(new, forKey: Self.vuMeterTimingTrackKey, suppressIfDefault: "")
     }
 
