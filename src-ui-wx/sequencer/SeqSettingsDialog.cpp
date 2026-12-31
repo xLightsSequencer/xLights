@@ -60,7 +60,6 @@
 #include "sequencer/SequenceFacesPanel.h"
 #include "render/SequenceElements.h"
 #include "render/SequencePackage.h"
-#include "shared/utils/FlickerFreeBitmapButton.h"
 #include "shared/utils/wxUtilities.h"
 #include "utils/SequencerDialogHelpers.h"
 
@@ -861,12 +860,14 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
     Button_QuickStart = nullptr;
     Button_WizardDone = nullptr;
     for (wxWindow* old : Panel_Wizard->GetChildren()) {
-        // Destroyed later: this runs in the click of one of them
-        old->Hide();
-        CallAfter([old] { old->Destroy(); });
+        // Destroyed later: this runs in the click of one of them. A hidden one is already on its way out.
+        if (old->IsShown()) {
+            old->Hide();
+            CallAfter([old] { old->Destroy(); });
+        }
     }
 
-    const int width = FromDIP(340);
+    const int width = FromDIP(386); // two logos of the import page
     auto* column = new wxBoxSizer(wxVERTICAL);
     column->SetMinSize(width, -1);
     auto* title = new wxStaticText(Panel_Wizard, wxID_ANY, heading);
@@ -920,7 +921,7 @@ void SeqSettingsDialog::WizardPage1()
 
 void SeqSettingsDialog::WizardPage2()
 {
-    wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files. If you're not sure, choose 20 fps."));
+    wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files.\nIf you're not sure, choose 20 fps."));
     wxButton* mainButton = nullptr;
     for (const auto& rate : SequencerDialogs::WizardFrameRates(GetDefaultSeqTimingMS())) {
         wxString note = rate.ms == 25 ? _("Smoother, larger files") : _("Smaller files");
@@ -969,14 +970,15 @@ void SeqSettingsDialog::WizardPage3()
 
 void SeqSettingsDialog::WizardPage4()
 {
-    wxSizer* page = StartWizardPage(_("Import data"), _("Optional. Adds a sequence made in another program as a data layer."));
+    wxSizer* page = StartWizardPage(_("Import data"), _("Optional. Adds an imported sequence as a data layer."));
 
     auto* programs = new wxGridSizer(2, FromDIP(wxSize(8, 8)));
     auto addProgram = [&](const wxString& art, const wxString& name, void (SeqSettingsDialog::*handler)(wxCommandEvent&)) {
-        auto* button = new FlickerFreeBitmapButton(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON), wxDefaultPosition, wxDefaultSize, wxNO_BORDER);
+        auto* button = new wxBitmapButton(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
+        button->SetLabel(name); // not shown, for screen readers
         button->SetToolTip(name);
         button->Bind(wxEVT_BUTTON, handler, this);
-        programs->Add(button, 0, wxALIGN_CENTER);
+        programs->Add(button, 0, wxEXPAND);
     };
     addProgram("xlART_lightorama", "Light-O-Rama", &SeqSettingsDialog::OnBitmapButton_lorClick);
     addProgram("xlART_hls", "HLS", &SeqSettingsDialog::OnBitmapButton_hlsClick);
