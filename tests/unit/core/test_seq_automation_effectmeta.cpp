@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <regex>
 #include <set>
@@ -467,6 +469,56 @@ TEST_CASE("describeEffect: dynamic choices", "[automation][effectmeta]") {
     const json* face = FindSetting(r.body, "E_CHOICE_Faces_FaceDefinition");
     REQUIRE(face != nullptr);
     CHECK((*face)["options"] == json::array({ "Fang", "Abel", "Default" }));
+}
+
+TEST_CASE("describeEffect VU Meter lists the timing tracks, lyric tracks too", "[automation][effectmeta][vutrack]") {
+    AutoFixture f;
+    f.AddTimingRow("Beats");
+    f.AddTimingRow("Lyrics", 3);
+    const json vu = Describe(f, "VU Meter");
+    const json* tt = FindSetting(vu, "E_CHOICE_VUMeter_TimingTrack");
+    REQUIRE(tt != nullptr);
+    INFO(tt->dump());
+    auto names = (*tt)["options"].get<std::vector<std::string>>();
+    std::sort(names.begin(), names.end());
+    CHECK(names == std::vector<std::string>{ "Beats", "Lyrics" });
+    // it says which types can use which track
+    REQUIRE(tt->contains("optionsSource"));
+    const std::string source = (*tt)["optionsSource"].get<std::string>();
+    CHECK(source.find("Timing Event") != std::string::npos);
+    CHECK(source.find("Pulse") != std::string::npos);
+}
+
+TEST_CASE("Effect metadata: every choice has options or a source the schema and the iPad know", "[automation][effectmeta][vutrack]") {
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+    auto read = [&](const std::filesystem::path& file) {
+        std::ifstream in(file);
+        INFO(file.string());
+        REQUIRE(in.good());
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    const auto dir = root / "resources" / "effectmetadata";
+    const std::string schema = json::parse(read(dir / "_schema.json"))["definitions"]["property"]["properties"]["dynamicOptions"]["description"].get<std::string>();
+    // Swift can't be linked here, so its switch is read as text
+    const std::string ipad = read(root / "src-iPad" / "App" / "SequencerViewModel.swift");
+    int sources = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
+        if (entry.path().extension() != ".json" || entry.path().filename() == "_schema.json") continue;
+        const json md = json::parse(read(entry.path()));
+        if (!md.contains("properties") || !md["properties"].is_array()) continue;
+        for (const auto& prop : md["properties"]) {
+            const std::string control = prop.value("controlType", std::string());
+            if (control != "choice" && control != "combobox") continue;
+            INFO(entry.path().filename().string() << ": " << prop["id"]);
+            const std::string source = prop.value("dynamicOptions", std::string());
+            CHECK((!source.empty() || (prop.contains("options") && !prop["options"].empty())));
+            if (source.empty()) continue;
+            ++sources;
+            CHECK(schema.find("'" + source + "'") != std::string::npos);
+            CHECK(ipad.find("\"" + source + "\"") != std::string::npos);
+        }
+    }
+    CHECK(sources > 10);
 }
 
 TEST_CASE("describeEffect Duplicate lists the rows with effects, without the effect's own", "[automation][effectmeta]") {
