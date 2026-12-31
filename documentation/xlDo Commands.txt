@@ -436,8 +436,8 @@ Reset Model Preview
 Response
     {"res":200, "msg":"Model Preview reset."}
 
-Run Lua Script
-    {"cmd":"runScript", "filename":"Lua File Name"}
+Run Lua or Python Script
+    {"cmd":"runScript", "filename":"Full path of a .lua or .py file"}
 Response
     {"res":200,"msg":"Script Was Successful."}
 

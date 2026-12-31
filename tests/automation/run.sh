@@ -131,6 +131,23 @@ test_check_sequence_keeps_the_edits() {
     call checkSequence seq=effect_bars.xsq force=true; expect 200 "another one, forced"
 }
 
+test_run_script_runs_lua_and_python() {
+    echo 'RunCommand("newSequence", { durationSecs = "5" })' >"$SHOW/make.lua"
+    call runScript filename="$SHOW/make.lua"; expect 200 "a Lua script" || return 1
+    call getOpenSequence; expect 200 "the Lua script's sequence" || return 1
+    printf '%s\n' 'import xlights' 'xlights.RunCommand("addTimingTrack", name="Inner")' >"$SHOW/inner.py"
+    # The outer script must still be able to use xLights after the inner one ends.
+    printf '%s\n' 'import os, sys, xlights' \
+        'xlights.RunCommand("runScript", filename=os.path.join(xlights.ShowFolder, "inner.py"))' \
+        'xlights.RunCommand("addTimingTrack", name="Outer")' 'sys.exit(0)' >"$SHOW/outer.PY"
+    call runScript filename="$SHOW/outer.PY"; expect 200 "a Python script that runs another" || return 1
+    call getTimingTracks; expect 200 "the timing tracks" || return 1
+    [[ "$BODY" == *'"Inner"'* ]] || { fail "the inner script did nothing: $BODY"; return 1; }
+    [[ "$BODY" == *'"Outer"'* ]] || { fail "the outer script lost xLights: $BODY"; return 1; }
+    echo 'raise SystemExit(3)' >"$SHOW/bad.py"
+    call runScript filename="$SHOW/bad.py"; expect 503 "a script that fails"
+}
+
 test_export_video_preview_refuses_bad_options() {
     call openSequence seq=effect_on.xsq; expect 200 "open" || return 1
     call exportVideoPreview look=bright; expect 400 "an unknown look" || return 1

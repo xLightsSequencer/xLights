@@ -11,9 +11,13 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
-
+    -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
+                                 so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
                                  X-axis Center, and changed the hold length of Ramp Up/Down Hold
+    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
+                                 they cannot use, so the effect did not react. An effect that
+                                 already has one keeps it until you choose another track (#6809)
 
 2026.25  December 30, 2026
 
