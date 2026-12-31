@@ -1814,6 +1814,7 @@ class SequencerViewModel {
         cancelBackgroundRender()
         isRenderDone = false
         isSequenceLoaded = false
+        dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
         setRows([])
@@ -2966,6 +2967,7 @@ class SequencerViewModel {
         // SequencerView out for SequencePickerView, so nothing in the view tree
         // can reach the document while it is being torn down.
         isSequenceLoaded = false
+        dropAudioNotReadBanner()
         dropPendingFseq(Self.fseqClosedMessage)
         resetRenderInterruption()
         isDirty = false
@@ -4047,6 +4049,14 @@ class SequencerViewModel {
         "The sequence is saved. Its FSEQ was not written because the sequence was closed before the render finished."
     private static let fseqBackgroundMessage =
         "FSEQ not written — the render stopped when xLights went to the background. Render All and save again to write it."
+
+    /// For a new musical sequence, until another one is opened.
+    static let audioNotReadMessage =
+        "The audio file couldn't be read, so the new sequence is 30 seconds long. You can change both in Sequence Settings."
+
+    private func dropAudioNotReadBanner() {
+        if warningBannerMessage == Self.audioNotReadMessage { warningBannerMessage = nil }
+    }
 
     private func dropPendingFseq(_ message: String) {
         guard pendingFseqPath != nil else { return }

@@ -38,7 +38,6 @@ struct NewSequenceWizardView: View {
     @State private var saveDoc: XLSequenceExportDoc? = nil
     @State private var defaultSaveName: String = "New Sequence.xsq"
     @State private var errorMessage: String? = nil
-    @State private var showingNoAudio = false
     @State private var isCreating = false
 
     // Picked-but-unresolved media URL passed through MediaRelocation
@@ -137,8 +136,8 @@ struct NewSequenceWizardView: View {
 
     // The desktop warns above an hour: longer sequences can run out of memory.
     private static let durations = 0.05...3600.0
-    /// For a musical sequence whose audio file can't be read.
-    private static let noAudioSeconds = 30
+    /// For a musical sequence whose audio file can't be read; `audioNotReadMessage` tells it.
+    private static let noAudioSeconds = 30.0
 
     /// Nil while the duration is not a number in range.
     private var durationSeconds: Double? {
@@ -202,11 +201,6 @@ struct NewSequenceWizardView: View {
                 Button("OK", role: .cancel) { errorMessage = nil }
             } message: {
                 Text(errorMessage ?? "")
-            }
-            .alert("Audio File Not Read", isPresented: $showingNoAudio) {
-                Button("OK") { dismiss() }
-            } message: {
-                Text("The audio file couldn't be read, so the new sequence is \(Self.noAudioSeconds) seconds long. You can change both in Sequence Settings.")
             }
             .fileImporter(isPresented: $pickingMediaFile,
                           allowedContentTypes: [.audio]) { result in
@@ -526,7 +520,7 @@ struct NewSequenceWizardView: View {
         guard let frameMS else { return }
         // A musical sequence gets the length of its audio file, not the one typed
         // for another type.
-        guard let seconds = type == .musical ? Double(Self.noAudioSeconds) : durationSeconds else { return }
+        guard let seconds = type == .musical ? Self.noAudioSeconds : durationSeconds else { return }
         let durationMS = Int((seconds * 1000).rounded())
         isCreating = true
         Task { @MainActor in
@@ -540,10 +534,9 @@ struct NewSequenceWizardView: View {
             switch outcome {
             case .created:
                 if type == .musical && viewModel.document.audioLengthMS() <= 0 {
-                    showingNoAudio = true
-                } else {
-                    dismiss()
+                    viewModel.warningBannerMessage = SequencerViewModel.audioNotReadMessage
                 }
+                dismiss()
             case .busy:
                 errorMessage = "Another sequence or the show folder is still loading. Try again when it finishes."
             case .failed:
