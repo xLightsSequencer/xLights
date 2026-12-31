@@ -226,6 +226,7 @@ namespace
             wxButton(parent, wxID_ANY, name + "\n" + note, wxDefaultPosition, wxDefaultSize, wxBU_LEFT)
         {
             SetLabelMarkup("<b>" + name + "</b>\n" + note);
+            InvalidateBestSize();
         }
 #endif
     };
@@ -750,9 +751,11 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
             return;
         }
 #ifdef __WXOSX__
-        // There Return presses the default button, even when another one has the focus
+        // There Return presses the default button, even when another one has the focus. Without the system setting
+        // for keyboard navigation no button can have it: the page has the focus and Return does nothing.
         if (wizard_active && (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER)) {
-            if (auto* button = dynamic_cast<wxButton*>(FindFocus()); button != nullptr) {
+            wxWindow* const focus = FindFocus();
+            if (auto* button = dynamic_cast<wxButton*>(dynamic_cast<wxPanel*>(focus) != nullptr ? GetDefaultItem() : focus); button != nullptr) {
                 wxCommandEvent click(wxEVT_BUTTON, button->GetId());
                 click.SetEventObject(button);
                 button->Command(click);
@@ -924,7 +927,7 @@ void SeqSettingsDialog::WizardPage2()
     wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files.\nIf you're not sure, choose 20 fps."));
     wxButton* mainButton = nullptr;
     for (const auto& rate : SequencerDialogs::WizardFrameRates(GetDefaultSeqTimingMS())) {
-        wxString note = rate.ms == 25 ? _("Smoother, larger files") : _("Smaller files");
+        wxString note = rate.ms == 25 ? _("For smooth movement") : _("Good for most sequences");
         if (rate.isDefault) {
             note = rate.ms == 25 || rate.ms == 50 ? wxString::Format(_("%s (your default)"), note) : _("Your default");
         }
@@ -975,7 +978,7 @@ void SeqSettingsDialog::WizardPage4()
     auto* programs = new wxGridSizer(2, FromDIP(wxSize(8, 8)));
     auto addProgram = [&](const wxString& art, const wxString& name, void (SeqSettingsDialog::*handler)(wxCommandEvent&)) {
         auto* button = new wxBitmapButton(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle(art, wxART_BUTTON));
-        button->SetLabel(name); // not shown, for screen readers
+        button->SetLabel(name); // not shown, for screen readers on Windows
         button->SetToolTip(name);
         button->Bind(wxEVT_BUTTON, handler, this);
         programs->Add(button, 0, wxEXPAND);
@@ -1154,8 +1157,7 @@ void SeqSettingsDialog::SetTimingDisplay(const wxString& timing)
 {
     int ms = wxAtoi(timing);
     if (ms > 0) {
-        int fps = 1000 / ms;
-        TextCtrl_SeqTiming->SetValue(wxString::Format("%s / %d fps", timing, fps));
+        TextCtrl_SeqTiming->SetValue(wxString::Format("%s / %s fps", timing, SequencerDialogs::FramesPerSecondText(ms)));
     } else {
         TextCtrl_SeqTiming->SetValue(timing);
     }

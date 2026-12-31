@@ -72,10 +72,8 @@ namespace SequencerDialogs {
         if (ms <= 0) {
             return "0";
         }
-        if (1000 % ms == 0) {
-            return std::to_string(1000 / ms);
-        }
         const long long tenths = (10000LL + ms / 2) / ms;
-        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+        const std::string whole = std::to_string(tenths / 10);
+        return tenths % 10 == 0 ? whole : whole + "." + std::to_string(tenths % 10);
     }
 }

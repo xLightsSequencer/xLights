@@ -63,6 +63,7 @@ TEST_CASE("Frames per second are only rounded to a tenth", "[sequencer_dialogs]"
     CHECK(FramesPerSecondText(30) == "33.3");
     CHECK(FramesPerSecondText(33) == "30.3");
     CHECK(FramesPerSecondText(15) == "66.7");
+    CHECK(FramesPerSecondText(999) == "1");
     CHECK(FramesPerSecondText(1000) == "1");
     CHECK(FramesPerSecondText(1) == "1000");
     CHECK(FramesPerSecondText(0) == "0");
