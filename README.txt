@@ -12,6 +12,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
 
+    -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as
+                                 X-axis Center, and changed the hold length of Ramp Up/Down Hold
 
 2026.25  December 30, 2026
 
