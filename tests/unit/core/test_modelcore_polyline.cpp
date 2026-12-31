@@ -402,6 +402,41 @@ TEST_CASE("Poly line upward drops grow from the bottom", "[modelcore][polyline]"
     CHECK(Screen(p, 4).y < Screen(p, 3).y);
 }
 
+TEST_CASE("Poly line spreads its drops evenly from the first point", "[modelcore][polyline]") {
+    ShowFixture f;
+    // Four drops on 20 units of line: one every 5, the third one at the corner.
+    auto* p = f.Add(kL + " NodesPerString=\"12\" DropPattern=\"3\"");
+    REQUIRE(p->GetAutoDistribute());
+    REQUIRE(p->GetNodeCount() == 12);
+    const XY top[] = { { 0.0f, 0.0f }, { 0.5f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 0.5f } };
+    for (int drop = 0; drop < 4; ++drop) {
+        INFO(drop);
+        CHECK(Screen(p, drop * 3).x == Approx(top[drop].x).margin(1e-4));
+        CHECK(Screen(p, drop * 3).y == Approx(top[drop].y).margin(1e-4));
+    }
+    CHECK(p->GetPolyLineSize(0) == 6);
+    CHECK(p->GetPolyLineSize(1) == 6);
+}
+
+TEST_CASE("Poly line with a single drop hangs it from the first point", "[modelcore][polyline]") {
+    // A string of 32 lights down a corner of a house, drawn as one drop. The third
+    // point is back near the top.
+    ShowFixture f;
+    auto* p = f.Add("NumPoints=\"3\" PointData=\"0.0,9.0,0.0,0.0,-188.0,0.0,0.0,-2.0,0.0\" NodesPerString=\"32\" DropPattern=\"32\" ModelHeight=\"0.6\"");
+    REQUIRE(p->GetAutoDistribute());
+    REQUIRE(p->GetNodeCount() == 32);
+    float lo = Screen(p, 0).y;
+    float hi = lo;
+    for (int i = 0; i < 32; ++i) {
+        lo = std::min(lo, Screen(p, i).y);
+        hi = std::max(hi, Screen(p, i).y);
+    }
+    // from the top of the model to just above its lowest point
+    CHECK(hi == Approx(1.0f).margin(1e-4));
+    CHECK(lo > 0.0f);
+    CHECK(lo < 0.1f);
+}
+
 TEST_CASE("Poly line alternate nodes interleave a drop", "[modelcore][polyline]") {
     ShowFixture f;
     auto* p = f.Add("NumPoints=\"2\" PointData=\"0.0,0.0,0.0,10.0,0.0,0.0\" NodesPerString=\"8\" DropPattern=\"4\" AlternateNodes=\"true\"");
