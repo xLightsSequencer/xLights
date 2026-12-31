@@ -1701,6 +1701,70 @@ TEST_CASE("Twinkle on a large matrix and on a DMX fixture", "[effects][classic2]
     }
 }
 
+namespace {
+struct TwinkleStarts {
+    int onAtOnce = 0; // a light that was dark one frame before is brighter than the first step of a fade
+    int fadedIn = 0;
+    int nodesUsed = 0;
+    int brightest = 0;
+};
+// red lights that take 10 frames for a twinkle, so a fade goes up in steps of a fifth
+TwinkleStarts CountTwinkleStarts(const renderhelp::Rendered& r) {
+    constexpr int kFirstStep = 255 / 5;
+    TwinkleStarts s;
+    for (unsigned c = 0; c + 2 < r.channels; c += 3) {
+        bool used = false;
+        for (unsigned fr = 0; fr < r.frames; ++fr) {
+            const int v = r.at(fr, c);
+            used = used || v > 0;
+            s.brightest = std::max(s.brightest, v);
+            if (fr > 0 && v > 0 && r.at(fr - 1, c) == 0) {
+                ++(v > kFirstStep + 1 ? s.onAtOnce : s.fadedIn);
+            }
+        }
+        s.nodesUsed += used ? 1 : 0;
+    }
+    return s;
+}
+const std::string kTwinkleFadeIn = "E_CHOICE_Twinkle_Style=New Render Method (Fade In),E_SLIDER_Twinkle_Steps=10";
+} // namespace
+
+TEST_CASE("Twinkle with Fade In starts every new light dark", "[effects][classic2]") {
+    for (const std::string& model : { kTwinkleMatrix, kTwinkleSparse }) {
+        const bool sparse = model == kTwinkleSparse; // twinkles by node
+        INFO((sparse ? "sparse" : "matrix"));
+        const std::string count = sparse ? ",E_SLIDER_Twinkle_Count=67" : ",E_SLIDER_Twinkle_Count=20";
+        auto r = RenderTwinkle(model, kTwinkleFadeIn + count, kRed);
+        REQUIRE(r.rendered);
+        const TwinkleStarts s = CountTwinkleStarts(r);
+        CHECK(s.onAtOnce == 0);
+        CHECK(s.fadedIn > 0);
+        CHECK(s.brightest == 255);
+        // the lights move to new places, which the old method does not do
+        CHECK(s.nodesUsed > (sparse ? 2 : 25));
+
+        // the new method without it is as it was: some lights start bright
+        auto plain = RenderTwinkle(model, "E_CHOICE_Twinkle_Style=New Render Method,E_SLIDER_Twinkle_Steps=10" + count, kRed);
+        CHECK(CountTwinkleStarts(plain).onAtOnce > 0);
+    }
+}
+
+TEST_CASE("Twinkle with Fade In does not start all lights together", "[effects][classic2]") {
+    auto r = RenderTwinkle(kTwinkleMatrix, kTwinkleFadeIn + ",E_SLIDER_Twinkle_Count=60", kRed);
+    REQUIRE(r.rendered);
+    std::set<int> levels;
+    for (unsigned c = 0; c + 2 < r.channels; c += 3) levels.insert(r.at(0, c));
+    CHECK(levels.size() >= 4);
+}
+
+TEST_CASE("Twinkle with Fade In fades in lights that a rising count adds", "[effects][classic2]") {
+    auto r = RenderTwinkle(kTwinkleMatrix, kTwinkleFadeIn + ",E_VALUECURVE_Twinkle_Count=" + Ramp("Twinkle_Count", 2, 100, 2, 100), kRed);
+    REQUIRE(r.rendered);
+    const TwinkleStarts s = CountTwinkleStarts(r);
+    CHECK(s.onAtOnce == 0);
+    CHECK(s.nodesUsed > 50);
+}
+
 TEST_CASE("Twinkle background shows the brightness ramp", "[effects][classic2]") {
     Fx f;
     RenderableEffect* t = f.Get("Twinkle");

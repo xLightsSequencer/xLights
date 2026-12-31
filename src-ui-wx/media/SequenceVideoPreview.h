@@ -26,8 +26,12 @@ public:
 
    void Render( VideoFrame * frame );
    void Clear();
+   // The kept frame is out of date: don't paint it again.
+   void ForgetFrame() { _hasFrame = false; }
 
 protected:
+
+   void drawFrame( xlGraphicsContext *ctx );
 
    void reinitTexture( xlGraphicsContext *ctx, int width, int height );
 
@@ -39,6 +43,7 @@ private:
    xlTexture *_texture;
    int      _texWidth;
    int      _texHeight;
+   bool     _hasFrame = false;
 
    DECLARE_EVENT_TABLE()
 };

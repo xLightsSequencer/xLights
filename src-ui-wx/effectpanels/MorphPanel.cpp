@@ -148,7 +148,7 @@ wxWindow* MorphPanel::BuildQuickSet(wxWindow* parentWin, wxSizer* sizer, int col
     _quickSetChoice->Append("Single Sweep Right");
     _quickSetChoice->Append("Single Sweep Left");
     _quickSetChoice->SetSelection(0);
-    sizer->Add(_quickSetChoice, 1, wxALL | wxEXPAND, 5);
+    AddChoice(sizer, _quickSetChoice, 5, true);
 
     _quickSetChoice->Bind(wxEVT_CHOICE, &MorphPanel::OnQuickSetSelect, this);
 

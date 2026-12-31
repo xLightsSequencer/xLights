@@ -251,6 +251,7 @@ class SeqSettingsDialog: public wxDialog
         static const long ID_BITMAPBUTTON_25ms;
         static const long ID_BITMAPBUTTON_50ms;
         static const long ID_BITMAPBUTTON_Custom;
+        static const long ID_BUTTON_DefaultTiming;
         static const long ID_BITMAPBUTTON_lor;
         static const long ID_BITMAPBUTTON_vixen;
         static const long ID_BITMAPBUTTON_gled;
@@ -337,6 +338,7 @@ class SeqSettingsDialog: public wxDialog
 		void OnBitmapButton_25msClick(wxCommandEvent& event);
 		void OnBitmapButton_50msClick(wxCommandEvent& event);
 		void OnBitmapButton_CustomClick(wxCommandEvent& event);
+        void OnButton_DefaultTimingClick(wxCommandEvent& event);
 		void OnBitmapButton_lorClick(wxCommandEvent& event);
 		void OnBitmapButton_vixenClick(wxCommandEvent& event);
 		void OnBitmapButton_gledClick(wxCommandEvent& event);
@@ -408,6 +410,7 @@ class SeqSettingsDialog: public wxDialog
         void WizardPage1();
         void WizardPage2();
         void WizardPage3();
+        void ChooseWizardTiming(int ms);
         void AdvanceAfterTiming();
         void WizardPage4();
         void WizardPage5();

@@ -1,109 +1,122 @@
 === macOS App Store (limit 4000) ===
-xLights 2026.24 - December 24, 2026
+xLights 2026.25 - December 30, 2026
 
 New
-- 3D layout: a view cube to look from any side with a click, and an orthographic (no perspective) view with a grid, so models line up squarely.
-- Snap to Models and Snap to Grid when dragging models in the layout, with guide lines, and Zoom to Selection (F).
-- CAD (FreeCAD), Blender, SketchUp or Fusion 360 mouse controls for the 3D layout and previews.
-- Lyrics can be broken down in other languages, using dictionary files you add to the show or a media folder.
-- Step through a sequence one frame at a time with the comma and period keys. Stopping with Space returns to where playback started.
-- New SFX effect (experimental): one pattern, such as a wave, chase or leapfrog, across fountains, flames, cold sparks, CO2, smoke, snow, bubbles, servos, skulls and light bars, timed to marks or the audio, with each machine's limits kept.
-- New DMX Fountains, Skulls, servo models and Bubble Machines get submodels for their pumps, valves, servos and lights.
-- Run Scripts runs Python scripts as well as Lua, with nothing extra to install.
-- The Test window shows the selected model, with node numbers and string starts.
+- Twinkle has a new style in which new lights fade in.
+- House Preview video export has an optional Showcase look with glow and color, plus light size, background brightness, color range and a live preview.
+- Find a Command in the Help menu searches every menu command and effect by name and shows its shortcut.
+- Edit Key Bindings can be searched, and Save and Cancel do what they say.
+- A dot on a tab shows edits that are not saved yet, and Save in the toolbar saves the tab in front.
+- A show without models or controllers now explains the first steps.
 
 Improved
-- Large shows use much less memory, both when open and while rendering, and songs take about half the memory.
-- Shows with many model groups, or on a network drive with missing files, open faster.
-- Print Layout keeps names and start channels clear of the models and each other.
-- Preferences has one clean layout for every page, and a new startup splash shows loading progress.
-- FPP Connect works with FPPs whose web page is not on port 80, and sends compressed sequences to ESPixelSticks that support them.
-- Automation and MCP can add, change and delete controllers, return Check Sequence problems, batch render and export preview videos.
+- The sequencer is faster in large sequences: scrolling, zooming, folding and expanding rows.
+- Rendering starts sooner on large sequences, and uses less memory when the Mac runs low.
+- Changing models, controllers and groups in a large layout takes much less time, and the lists keep their place.
+- Shape effect circles and Check Sequence are much faster.
+- Dialogs throughout xLights are clearer, say what is missing when OK is off, and fit small screens.
+- Larger text on the sequencer ruler, and a default layout with more room for effect settings and colors.
+- Layout filters work while you type.
+- Discover handles controllers that answer on several IP addresses.
+- WLED: a 2D Virtual Matrix (DDP) variant with a port for each row.
+- Automation and MCP are faster, and AI assistants are told how to build a good sequence.
 
 Changed
-- Clicking the ruler or waveform moves the playhead there and pauses playback. A click on the ruler no longer starts playback; dragging a range still plays it.
-- Pixel effects on a DMX Fountain's height submodels use its Start Value and Max Value, and a DMX Skull's eyes turn fully on when lit.
+- Clicking the ruler starts playback again, and Space just stops. For the previous behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead.
+- Controller ports 100 and up now get their channels after ports 10-99. If a show uses both, render again and update the controller.
+- With Allow Pixel Effects To Fire off, only the DMX and SFX effects can fire flame, cold spark and CO2 machines.
+- Even Blur values no longer shift the image, and some Poly Line models that drew flat now render at their full height.
 
 Fixed
-- Zooming, panning and pinching in the 2D and 3D layout and previews.
-- Selecting and dragging in a scrolled sequencer grid could act on the wrong row, and pasted effects could pick up another effect's settings.
-- Video effects that went black at a loop, froze early, ended early or showed the wrong frames with trimmed, joined or damaged videos.
-- Waveform filters that played late, clicked, were silent or kept playing after switching back to Raw.
-- Playing past the end of the music, resuming a paused sequence with no music, and rewinding while paused.
-- Lyric breakdown of words with curly apostrophes, dashes, hyphens and accents.
-- Icicles, Custom and MultiPoint models with individual start channels put each string at its own channel. Existing shows keep their channels.
-- House Preview video export could crash, come out blank or miss the chosen size.
-- Settings lost or not applied in Preferences, and ChatGPT image generation.
-- A render that runs out of memory now says it is incomplete.
-- Many crash, command line and automation fixes.
+- Saving could replace a good FSEQ file with black or unfinished frames.
+- Rendering a very large sequence with too little free disk space could freeze and restart the Mac.
+- Exported videos looked too dark in the midtones, or slowly fell behind the music at some frame rates.
+- Pasting, dragging and deleting effects could act on the wrong row or on effects out of view.
+- Selecting an effect in AC mode or Render All emptied its settings, and Randomize replaced an effect's text, font and files.
+- Search Effects and Select Effects listed some effects twice and missed effects on nodes.
+- Shift and the mouse wheel scrolled the timeline the wrong way.
+- Changed keyboard shortcuts could be lost or reset at the next start.
+- WebP pictures of models and backgrounds were not shown.
+- Points and curved segments of Poly Lines could not be selected by clicking in 2D.
+- Custom Model, Faces, States, SubModels and 2D Path windows could lose changes without asking.
+- Failed downloads gave no message, and some zipped models and matrix faces failed to import.
+- Test Lights lit only the first controller of a group.
+- Force Local IP, FPP Proxy and some DDP settings were lost.
+- ESPixelStick uploads could hang, crash or report success after failing.
+- AI Speech 2 Lyrics works with songs of normal length again.
+- Buttons, labels and icons that were cut off or hard to read in light or dark mode.
+- Many other fixes for crashes, models, dialogs and automation.
 
 === iPad App Store (limit 4000) ===
-xLights 2026.24 - December 24, 2026
+xLights 2026.25 - December 30, 2026
 
 New
-- A view cube in the 3D Layout Editor: tap a face, edge or corner to look from that side, or drag it to orbit. Touch and hold also centers and zooms to the selected models.
-- Orthographic view for the 3D Layout Editor and House Preview: the Ortho button turns off perspective so models line up squarely, with a grid behind them in square-on layout views.
-- The Align button in the Layout Editor snaps a dragged model to the edges and centers of nearby models, with guide lines.
-- Lyrics can be broken down in other languages, using dictionary files you add to the show or a media folder. The language of each phrase is found automatically.
-- New SFX effect (experimental): one pattern, such as a wave, chase or leapfrog, across fountains, flames, cold sparks, CO2, smoke, snow, bubbles, servos, skulls and light bars, timed to marks or the audio, with each machine's limits kept.
-- New DMX Fountains, Skulls, servo models and Bubble Machines get submodels for their pumps, valves, servos and lights.
+- Twinkle has a new style in which new lights fade in.
+- The Effect menu can create a symbol from an effect, and link or unlink one.
+- Find / Replace, Color Replace, Shift Effects, Effect Presets and Command Palette are in the Edit menu, with their shortcuts.
 
 Improved
-- Much less memory used by large shows and sequences with many rows, and songs take about half the memory.
-- Faster rendering of sequences with many Video effects, and smoother scrolling while a song plays.
-- Low memory slows a render down instead of starting it over, and a render that was interrupted starts again by itself.
-- The iPad stays awake while rendering, playing, exporting or uploading.
-- The Layout Editor responds faster with large models selected.
-- The Folders screen is now Settings, with one page per topic, and a new loading screen shows what is loading.
-- The previews update while a render is running.
+- Render All finishes sooner on very large sequences with big matrices.
+- Shape effect circles are drawn much faster.
+- Changing a model or controller in a large show takes less time.
+- The value curve editor uses the same names and starting values as the desktop, shows only the settings each curve type uses, and updates its picture as you change it.
+- Effect Presets asks before deleting a preset or a group.
+- A wider Import Effects window.
+- Visualize shows a controller's warnings, not only its errors.
+- Import Notes: Speed is now called Length, because 200% makes the notes take twice as long.
 
 Changed
-- Pixel effects on a DMX Fountain's height submodels use its Start Value and Max Value, and a DMX Skull's eyes turn fully on when lit.
+- Controller ports 100 and up now get their channels after ports 10-99. If a show uses both, render again and update the controller.
+- With Allow Pixel Effects To Fire off, only the DMX and SFX effects can fire flame, cold spark and CO2 machines.
+- Even Blur values no longer shift the image, and some Poly Line models that drew flat now render at their full height.
+- The Liquid effect's Warm Up Time is shown in hundredths of a second.
 
 Fixed
-- Pinching, dragging, Fit All and Fit Selected in the 2D and 3D previews and layout.
-- Dragging the position slider or ruler could start the song, do nothing during playback or jump back.
-- With several effects selected, the settings shown could belong to a different effect.
-- Saving during a render, or after changing a sequence's length or frame rate, no longer writes an unfinished sequence file.
-- The House Preview no longer covers models in black when a group contains their submodels.
-- Groups follow models that are moved, resized, aligned or rotated.
-- Color Dropper, Node Inspect and the submodel editor pick the lights you touch.
-- Video effects that went black at a loop, froze early or showed the wrong frames with trimmed, joined or damaged videos.
-- Waveform filters that played late, clicked or were silent.
-- Lyric breakdown of words with curly apostrophes, dashes, hyphens and accents.
-- Icicles, Custom and MultiPoint models with individual start channels put each string at its own channel. Existing shows keep their channels.
-- Node Names on Custom models are saved correctly.
-- A sequence that needs more storage than is free now says so.
-- FPP Connect can upload to an ESPixelStick.
-- ChatGPT image generation works again.
-- Several crash fixes.
+- Copy copied only one of the selected effects.
+- Zoom In, Zoom Out and Zoom To in the View menu did nothing, and zooming out could leave an empty grid.
+- Value curve sliders for level settings jumped to their limits, and the levels of some curve types did nothing.
+- The State effect listed the wrong names, so the chosen state lit nothing.
+- The Duplicate effect had no models to choose from.
+- Faces, states and dimming curves made on the iPad did not work.
+- A damaged sequence file was opened with black frames, and canvas mode sequences could be rendered over black.
+- Exported videos looked too dark in the midtones, or slowly fell behind the music at some frame rates.
+- Half-transparent parts of WebP pictures and preview backgrounds were too dark.
+- Changing the strings, nodes or channels of a model, or moving one in Visualize, could leave it or the models after it with wrong channels.
+- Check Sequence, Find Effect Data and Jukebox could select an effect on the wrong layer.
+- Visualize no longer shows Invalid protocol for PWM, LED Panel and Virtual Matrix ports.
+- Downloaded sequences and lyrics could be mixed up with a file of the same name in the show folder.
+- AI Lyrics now says when a service uploads the audio.
+- Crash reports that could not be uploaded could fill the iPad's storage.
 
 === Windows Store (limit 1500) ===
-xLights 2026.24 - December 24, 2026
+xLights 2026.25 - December 30, 2026
+
+The Microsoft Store version starts again (error 0xc0000142).
 
 New
-- 3D layout: a view cube, an orthographic view with a grid, and CAD, Blender, SketchUp or Fusion 360 mouse controls.
-- Snap to Models, Snap to Grid and Zoom to Selection (F) in the layout.
-- Break down lyrics in other languages with your own dictionary files.
-- Step one frame at a time with the comma and period keys.
-- New SFX effect (experimental) runs patterns across fountains, flames, servos and other effect machines.
-- Run Scripts supports Python, with nothing extra to install.
+- Twinkle style in which new lights fade in.
+- House Preview video export: Showcase look, light size and live preview.
+- Find a Command in the Help menu, and searchable key bindings.
+- A dot on a tab shows unsaved edits.
 
 Improved
-- Large shows and songs use much less memory.
-- Shows with many groups open faster.
-- Clearer Print Layout labels, Preferences pages and Test window.
+- Faster sequencer, layout and Check Sequence in large shows.
+- Clearer dialogs that fit small screens and high display scaling.
+- Toolbars, panels and icons follow the display scaling.
 
 Changed
-- Clicking the ruler or waveform moves the playhead and pauses playback. Drag a range on the ruler to play it.
+- Clicking the ruler starts playback again. Playhead Mode in Preferences brings back the previous behavior.
+- Controller ports 100 and up get channels after ports 10-99. If a show uses both, render again and update the controller.
+- Only DMX and SFX effects fire flame, spark and CO2 machines when Allow Pixel Effects To Fire is off.
+- Even Blur values and some Poly Lines render differently.
 
 Fixed
-- Zooming and panning in the 2D and 3D layout and previews.
-- Selecting in a scrolled sequencer grid could act on the wrong row.
-- MP4 videos that played late, skipped frames or went black at a loop.
-- Waveform filters, and playback at slower speeds.
-- Lyric breakdown of words with curly apostrophes, hyphens and accents.
-- Individual start channels on Icicles, Custom and MultiPoint models. Existing shows keep their channels.
-- House Preview video export could come out blank or frozen.
-- Cancel in Preferences kept some changes.
-- Many crash, command line and automation fixes.
+- Saving could replace a good FSEQ file with black frames.
+- Exported videos could fall behind the music.
+- Pasting, dragging and deleting could affect the wrong effects.
+- Selecting an effect in AC mode or Render All emptied its settings.
+- Keyboard shortcuts could be lost or reset.
+- WebP pictures of models were not shown.
+- Test Lights lit only the first controller of a group.
+- Force Local IP and FPP Proxy were lost.
+- Many crash, model, dialog and automation fixes.

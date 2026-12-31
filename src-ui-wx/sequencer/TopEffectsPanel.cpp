@@ -132,7 +132,7 @@ void TopEffectsPanel::OnButtonRandomizeEffectClick(wxCommandEvent& event)
 {
     int alleffects = xLightsApp::GetFrame()->GetMainSequencer()->GetSelectedEffectCount("");
     if (alleffects > 1) {
-        if (wxMessageBox("Are you sure you want to randomise the settings on all selected effects?", "Update all", wxYES_NO | wxCENTRE, this) == wxNO)
+        if (wxMessageBox("Are you sure you want to randomize the settings on all selected effects?", "Update all", wxYES_NO | wxCENTRE, this) == wxNO)
             return;
     }
 

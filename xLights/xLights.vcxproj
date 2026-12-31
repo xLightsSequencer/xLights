@@ -1177,6 +1177,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClCompile Include="..\src-core\render\SeqAutomationQuery.cpp" />
     <ClCompile Include="..\src-core\render\AutomationCaller.cpp" />
     <ClCompile Include="..\src-core\render\ExportTimeRange.cpp" />
+    <ClCompile Include="..\src-core\render\AutomationGuide.cpp" />
     <ClCompile Include="..\src-core\render\AutomationHttp.cpp" />
     <ClCompile Include="..\src-core\render\AutomationService.cpp" />
     <ClCompile Include="..\src-core\render\LayoutRaster.cpp" />
@@ -1789,6 +1790,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\utils\ModelDefinitionHelpers.h" />
     <ClInclude Include="..\src-core\utils\ModelEditorHelpers.h" />
     <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerMouse.h" />
     <ClInclude Include="..\src-core\utils\TimingLines.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />
@@ -1980,6 +1982,7 @@ xcopy /Y /I "$(SolutionDir)..\resources\html\*.*" "$(TargetDir)html\"
     <ClInclude Include="..\src-core\render\AutomationCaller.h" />
     <ClInclude Include="..\src-core\render\ExportLightSize.h" />
     <ClInclude Include="..\src-core\render\ExportTimeRange.h" />
+    <ClInclude Include="..\src-core\render\AutomationGuide.h" />
     <ClInclude Include="..\src-core\render\AutomationHttp.h" />
     <ClInclude Include="..\src-core\render\AutomationReply.h" />
     <ClInclude Include="..\src-core\render\AutomationService.h" />
