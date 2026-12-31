@@ -453,6 +453,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services that upload it
     -enh (ryanbuzzanca)          Render All, Render on Save and batch render start sooner on large sequences, most of all
                                  on a Mac when the sequence is over half of its memory
+    -enh (ryanbuzzanca)          Windows: rendering is faster with many short video clips on several models at once
     -bug (dkulp)                 Render on Save keeps the existing fseq when the render is stopped, instead of
                                  overwriting it with a partial one
     -bug (dkulp)                 Canvas mode keeps the frames in the fseq when the sequence also has data layers, and in
