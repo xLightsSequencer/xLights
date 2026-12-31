@@ -8856,7 +8856,7 @@ static void BuildMatrixProps(MatrixModel* m, NSMutableArray* out) {
         [out addObject:MakeIntProp(@"MatrixHeight", @"Height",
                                     m->GetMatrixHeight(), 1, 10000)];
         const int ports = m->GetNumMatrixStrings();
-        [out addObject:MakeIntProp(@"MatrixStringCount", @"# Strings",
+        [out addObject:MakeIntProp(@"MatrixStringCount", @"Number of ports",
                                     ports, 1, 10000)];
         const int total = std::max(1, m->GetMatrixWidth() * m->GetMatrixHeight());
         for (int i = 0; ports > 1 && i < ports; ++i) {

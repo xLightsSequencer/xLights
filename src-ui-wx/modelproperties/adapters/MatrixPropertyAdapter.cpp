@@ -60,7 +60,7 @@ void MatrixPropertyAdapter::AddSizeProperties(wxPropertyGridInterface* grid) {
     p->SetHelpString("Number of pixels from top to bottom of the matrix.");
 
     const int ports = _matrix.GetNumMatrixStrings();
-    p = grid->Append(new wxUIntProperty("# Strings", "MatrixStringCount", ports));
+    p = grid->Append(new wxUIntProperty("Number of ports", "MatrixStringCount", ports));
     p->SetAttribute("Min", 1);
     p->SetAttribute("Max", 10000);
     p->SetEditor("SpinCtrl");
