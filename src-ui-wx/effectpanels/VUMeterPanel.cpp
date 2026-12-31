@@ -39,6 +39,10 @@ bool IsType(const wxString& type, std::initializer_list<const char*> values) {
     }
     return false;
 }
+
+bool UsesTimingTrack(const wxString& type) {
+    return type == "Pulse" || type.StartsWith("Timing Event");
+}
 } // namespace
 
 VUMeterPanel::VUMeterPanel(wxWindow* parent, const nlohmann::json& metadata)
@@ -92,6 +96,7 @@ VUMeterPanel::VUMeterPanel(wxWindow* parent, const nlohmann::json& metadata)
     // the visibility-rule conditions; here we have a fully custom ValidateWindow.
     if (_typeChoice) {
         _typeChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) {
+            OnTypeChanged();
             ValidateWindow();
             e.Skip();
         });
@@ -195,15 +200,7 @@ void VUMeterPanel::ValidateWindow() {
         "Note Level Jump", "Note Level Jump 100", "Spectrogram Circle Line", "Level Shape"
     }));
 
-    bool timingEventType = IsType(type, {
-        "Timing Event Spike", "Timing Event Sweep", "Timing Event Sweep 2",
-        "Timing Event Timed Sweep", "Timing Event Timed Sweep 2",
-        "Timing Event Alternate Timed Sweep", "Timing Event Alternate Timed Sweep 2",
-        "Timing Event Timed Chase To Middle", "Timing Event Timed Chase From Middle",
-        "Pulse", "Timing Event Color", "Timing Event Pulse", "Timing Event Bar",
-        "Timing Event Bar Bounce", "Timing Event Random Bar", "Timing Event Bars",
-        "Timing Event Jump 100", "Timing Event Pulse Color", "Timing Event Jump"
-    });
+    const bool timingEventType = UsesTimingTrack(type);
     if (_timingTrackChoice) _timingTrackChoice->Enable(timingEventType);
     if (_regexCheck) _regexCheck->Enable(timingEventType);
     if (_filterText) _filterText->Enable(timingEventType);
@@ -273,28 +270,85 @@ void VUMeterPanel::ValidateWindow() {
     RefreshNoteTooltips();
 }
 
-void VUMeterPanel::SetPanelStatus(Model* /*cls*/) {
-    // VUMeter wants ALL timing tracks (any layer count), unlike the framework's
-    // "timingTracks" filter which only includes <= 1 layer tracks. Populate
-    // manually rather than going through the framework's dynamicOptions.
-    if (_timingTrackChoice == nullptr) return;
+bool VUMeterPanel::TimingTrackFits(const wxString& track, const wxString& type) const {
+    if (mSequenceElements == nullptr) return false;
+    for (size_t i = 0; i < mSequenceElements->GetElementCount(); i++) {
+        Element* e = mSequenceElements->GetElement(i);
+        if (e->GetType() == ElementType::ELEMENT_TYPE_TIMING && track == wxString(e->GetName())) {
+            return VUMeterEffect::TimingTrackFits(type.ToStdString(), e->GetEffectLayerCount());
+        }
+    }
+    return false;
+}
 
-    wxString selection = _timingTrackChoice->GetStringSelection();
+// Lists the tracks the type can use, and the selected one even if it does not
+// fit: an effect may have it stored, and it must not change on its own.
+void VUMeterPanel::PopulateTimingTracks() {
+    if (_timingTrackChoice == nullptr || _typeChoice == nullptr) return;
+
+    const wxString type = _typeChoice->GetStringSelection();
+    const wxString selection = _timingTrackChoice->GetStringSelection();
+    wxString firstFitting;
     _timingTrackChoice->Clear();
     if (mSequenceElements != nullptr) {
         for (size_t i = 0; i < mSequenceElements->GetElementCount(); i++) {
             Element* e = mSequenceElements->GetElement(i);
-            if (e->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
-                _timingTrackChoice->Append(e->GetName());
-            }
+            if (e->GetType() != ElementType::ELEMENT_TYPE_TIMING) continue;
+            const wxString name(e->GetName());
+            const bool fits = VUMeterEffect::TimingTrackFits(type.ToStdString(), e->GetEffectLayerCount());
+            if (fits || name == selection) _timingTrackChoice->Append(name);
+            if (fits && firstFitting.empty()) firstFitting = name;
         }
     }
     if (!selection.empty()) {
         _timingTrackChoice->SetStringSelection(selection);
     }
-    if (_timingTrackChoice->GetSelection() == wxNOT_FOUND && _timingTrackChoice->GetCount() > 0) {
-        _timingTrackChoice->SetSelection(0);
+    if (_timingTrackChoice->GetSelection() == wxNOT_FOUND && UsesTimingTrack(type) && !firstFitting.empty()) {
+        _timingTrackChoice->SetStringSelection(firstFitting);
     }
+}
+
+void VUMeterPanel::OnTypeChanged() {
+    if (_timingTrackChoice == nullptr) return;
+
+    const wxString type = _typeChoice->GetStringSelection();
+    const wxString track = _timingTrackChoice->GetStringSelection();
+    wxString restore;
+    // While an effect is loaded there is no previous type, so its stored track stays.
+    if (!_previousType.empty()) {
+        if (!_replacedTrack.empty() && track != _replacementTrack) {
+            _replacedTrack.clear(); // another track was picked since
+        }
+        if (!_replacedTrack.empty() && TimingTrackFits(_replacedTrack, type)) {
+            restore = _replacedTrack;
+            _replacedTrack.clear();
+        } else if (TimingTrackFits(track, _previousType) && !TimingTrackFits(track, type)) {
+            _replacedTrack = track;
+            _timingTrackChoice->SetSelection(wxNOT_FOUND);
+        }
+    }
+    _previousType = type;
+
+    PopulateTimingTracks();
+    if (!restore.empty()) {
+        _timingTrackChoice->SetStringSelection(restore);
+    }
+    _replacementTrack = _timingTrackChoice->GetStringSelection();
+}
+
+void VUMeterPanel::SetDefaultParameters() {
+    JsonEffectPanel::SetDefaultParameters();
+    // The settings of an effect may follow. No track is selected until the
+    // type needs one, so a new effect does not start with one that does not fit.
+    _previousType.clear();
+    _replacedTrack.clear();
+    if (_timingTrackChoice != nullptr) _timingTrackChoice->SetSelection(wxNOT_FOUND);
+}
+
+void VUMeterPanel::SetPanelStatus(Model* /*cls*/) {
+    if (_timingTrackChoice == nullptr) return;
+
+    PopulateTimingTracks();
 
     if (_audioTrackChoice != nullptr) {
         wxString audioSel = _audioTrackChoice->GetStringSelection();
