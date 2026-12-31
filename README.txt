@@ -404,6 +404,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
                                  scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
+    -bug (ryanbuzzanca)          macOS: Shift and the mouse wheel scrolled the sequencer timeline the wrong way
+    -bug (ryanbuzzanca)          macOS: a Cmd swipe in the sequencer no longer ends with an extra zoom in
+    -bug (ryanbuzzanca)          Sequencer: an effect no longer sticks to the mouse after a message opened on clicking it
     -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
     -bug (ryanbuzzanca)          Sequencer: a pasted Piano or Guitar effect lost its timing track and a pasted Warp its
                                  treatment, also when added with a key
