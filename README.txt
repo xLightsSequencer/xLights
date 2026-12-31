@@ -11,6 +11,8 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
+                                 so a .py file failed
 
 
 2026.25  December 30, 2026
