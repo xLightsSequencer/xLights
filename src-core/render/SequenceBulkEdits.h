@@ -60,7 +60,8 @@ struct PresetApplyResult {
 };
 
 // Replaces each target's effect with the effects of a preset (`data`, in
-// CopyFormat1). Without usingLayers they keep their rows relative to the
+// CopyFormat1, saved by xLights `version`; settings of an older version are
+// brought up to date, and its effects are added unlocked). Without usingLayers they keep their rows relative to the
 // target's row; with it they all go on the target row's element, each on the
 // layer it was saved from (layers are added as needed). `rowLayers` holds the
 // layer of every grid row as it is before the edit. A target whose effect is

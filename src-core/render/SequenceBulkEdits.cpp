@@ -416,7 +416,14 @@ PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, co
                 })) {
                 continue;
             }
-            if (exec.AddEffect(layer, e.name, e.settings, e.palette, start, end, EFFECT_NOT_SELECTED, false) != nullptr) {
+            if (Effect* added = exec.AddEffect(layer, e.name, e.settings, e.palette, start, end, EFFECT_NOT_SELECTED, false)) {
+                exec.EditEffect(added, [&](Effect& ef) {
+                    ef.SetLocked(false);
+                    RenderableEffect* fx = seq.GetEffectManager().GetEffect(e.name);
+                    if (fx != nullptr && fx->needToAdjustSettings(version)) {
+                        fx->adjustSettings(version, &ef, false);
+                    }
+                });
                 changed(layer, start, end);
                 ++result.added;
             }
