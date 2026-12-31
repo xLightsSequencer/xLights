@@ -579,6 +579,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  State and Faces count as pixel effects: turn the setting on to fire a machine with those
     -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
                                  as on every newly drawn line, and never from the model list's menu
+    -enh (ryanbuzzanca)          Sequencer tab: dragging the edge of a docked panel is several times as fast on Windows
 
 2026.24  December 24, 2026
 

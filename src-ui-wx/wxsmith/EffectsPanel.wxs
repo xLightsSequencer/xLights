@@ -8,7 +8,7 @@
 			<growablecols>0</growablecols>
 			<growablerows>0</growablerows>
 			<object class="sizeritem">
-				<object class="wxChoicebook" name="ID_CHOICEBOOK1" variable="EffectChoicebook" member="yes">
+				<object class="wxChoicebook" name="ID_CHOICEBOOK1" subclass="EffectBook" variable="EffectChoicebook" member="yes">
 					<handler function="EffectSelected" entry="EVT_CHOICEBOOK_PAGE_CHANGED" />
 				</object>
 				<flag>wxRIGHT|wxEXPAND</flag>
