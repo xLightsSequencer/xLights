@@ -753,9 +753,14 @@ SeqSettingsDialog::SeqSettingsDialog(wxWindow* parent, SequenceFile* file_to_han
 #ifdef __WXOSX__
         // There Return presses the default button, even when another one has the focus. Without the system setting
         // for keyboard navigation no button can have it: the page has the focus and Return does nothing.
-        if (wizard_active && (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER)) {
+        if (wizard_active && (event.GetKeyCode() == WXK_RETURN || event.GetKeyCode() == WXK_NUMPAD_ENTER) &&
+            !event.HasAnyModifiers()) {
             wxWindow* const focus = FindFocus();
             if (auto* button = dynamic_cast<wxButton*>(dynamic_cast<wxPanel*>(focus) != nullptr ? GetDefaultItem() : focus); button != nullptr) {
+                // A key that is held down must not run through the next pages.
+                if (event.IsAutoRepeat()) {
+                    return;
+                }
                 wxCommandEvent click(wxEVT_BUTTON, button->GetId());
                 click.SetEventObject(button);
                 button->Command(click);
