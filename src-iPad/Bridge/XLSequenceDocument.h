@@ -2147,6 +2147,8 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 + (NSDictionary<NSString*, NSString*>*)nodeRangeDefinition;
 + (NSArray<NSString*>*)faceDefinitionKeys;
 + (NSArray<NSString*>*)dimmingDefinitionKeys;
+/// What a new dimming curve starts with: no change to the light.
++ (NSDictionary<NSString*, NSString*>*)newDimmingDefinition NS_SWIFT_NAME(neutralDimmingDefinition());
 // NO for a name the State effect could not select, such as one with a space.
 + (BOOL)isStateName:(NSString*)name NS_SWIFT_NAME(isStateName(_:));
 // `definition` with the state `name` added, still without nodes.

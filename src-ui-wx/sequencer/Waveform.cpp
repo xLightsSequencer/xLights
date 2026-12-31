@@ -37,6 +37,7 @@
 #include "media/PitchDetector.h"
 #include "media/Spectrogram.h"
 #include "media/AIModelStore.h"
+#include "utils/SequencerMouse.h"
 #ifdef __APPLE__
 #include "media/SoundClassifier.h"
 #include <wx/zipstrm.h>
@@ -701,25 +702,17 @@ void Waveform::mouseMoved(wxMouseEvent& event)
 void Waveform::mouseWheelMoved(wxMouseEvent& event)
 {
     if(event.CmdDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto zoom = SequencerMouse::CmdWheelZoom(event.GetWheelRotation());
+        if (zoom != SequencerMouse::Zoom::None) {
             wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_OUT);
-            wxPostEvent(mParent, eventZoom);
-        } else {
-            wxCommandEvent eventZoom(EVT_ZOOM);
-            eventZoom.SetInt(ZOOM_IN);
+            eventZoom.SetInt(zoom == SequencerMouse::Zoom::Out ? ZOOM_OUT : ZOOM_IN);
             wxPostEvent(mParent, eventZoom);
         }
     } else if (event.ShiftDown()) {
-        int i = event.GetWheelRotation();
-        if (i < 0) {
+        const auto scroll = SequencerMouse::ShiftWheelScroll(event.GetWheelRotation(), event.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL);
+        if (scroll != SequencerMouse::Scroll::None) {
             wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_RIGHT);
-            wxPostEvent(mParent, eventScroll);
-        } else {
-            wxCommandEvent eventScroll(EVT_GSCROLL);
-            eventScroll.SetInt(SCROLL_LEFT);
+            eventScroll.SetInt(scroll == SequencerMouse::Scroll::Right ? SCROLL_RIGHT : SCROLL_LEFT);
             wxPostEvent(mParent, eventScroll);
         }
     } else {

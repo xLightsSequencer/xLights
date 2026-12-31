@@ -270,6 +270,41 @@ TEST_CASE("No layer mix lets a pixel effect raise a DMX effect's fire", "[dmx][e
     CHECK(masked.at(kFrame, 2) == 60);
 }
 
+TEST_CASE("A pixel layer that gates a DMX effect's fire lets it through", "[dmx][emitter][safety][pixelfire][render]") {
+    const std::string servo = "E_CHOICE_Channel=Head 1 Fire,E_CHECKBOX_16bit=0,E_TEXTCTRL_Servo=100,E_TEXTCTRL_EndValue=100";
+    auto fire = [&](const std::string& mix, bool pixelAbove, int dmx, const std::string& attrs = "", bool blending = true) {
+        const std::string t = ",T_CHOICE_LayerMethod=" + mix;
+        const std::string sliders = DmxSliders(dmx, 0, 0, 0);
+        return (int)(pixelAbove ? Run(Flame(attrs), { Eff("L", 0, "Servo", 0, 1000, kWhite, servo + t), Eff("L", 1, "DMX", 0, 1000, kWhite, sliders) }, blending)
+                                : Run(Flame(attrs), { Eff("L", 0, "DMX", 0, 1000, kWhite, sliders + t), Eff("L", 1, "Servo", 0, 1000, kWhite, servo) }, blending))
+            .at(kFrame, 0);
+    };
+    struct Case {
+        const char* mix;
+        bool pixelAbove;
+    };
+    // The same as with the setting on: these can't come out above the DMX effect.
+    for (const Case& c : { Case{ "1 is True Unmask", true }, Case{ "2 is True Unmask", false }, Case{ "1 is Unmask", true }, Case{ "2 is Unmask", false },
+                           Case{ "Min", true }, Case{ "Min", false }, Case{ "Brightness", true }, Case{ "Brightness", false }, Case{ "Highlight", false } }) {
+        for (bool blending : { true, false }) {
+            INFO(c.mix << (c.pixelAbove ? ", pixel layer above" : ", pixel layer below") << ", model blending " << blending);
+            const int got = fire(c.mix, c.pixelAbove, 200, "", blending);
+            CHECK(got > 0);
+            CHECK(got == fire(c.mix, c.pixelAbove, 200, kAllow, blending));
+            CHECK(fire(c.mix, c.pixelAbove, 0, "", blending) == 0);
+            CHECK(fire(c.mix, c.pixelAbove, 30, "", blending) <= 30);
+        }
+    }
+    CHECK(fire("1 is True Unmask", true, 200) == 200);
+    CHECK(fire("2 is True Unmask", false, 200) == 200);
+    // Adds the two, so it is held to the DMX effect's value.
+    CHECK(fire("Highlight Vibrant", false, 200) == 200);
+    // A gate that is dark stays shut.
+    const auto shut = Run(Flame(), { Eff("L", 0, "Servo", 0, 1000, kWhite, "E_CHOICE_Channel=Head 1 Fire,E_CHECKBOX_16bit=0,E_TEXTCTRL_Servo=0,E_TEXTCTRL_EndValue=0,T_CHOICE_LayerMethod=1 is True Unmask"),
+                                     Eff("L", 1, "DMX", 0, 1000, kWhite, DmxSliders(200, 0, 0, 0)) });
+    CHECK(shut.at(kFrame, 0) == 0);
+}
+
 TEST_CASE("A group's SFX Channels buffer doesn't let a pixel effect fire its members", "[dmx][emitter][safety][pixelfire][group][render]") {
     ShowSpec s;
     s.durationMs = 1500;

@@ -41,8 +41,30 @@ void SequenceVideoPreview::paint( wxPaintEvent& evt )
         return;
     }
     ctx->SetViewport(0, 0, mWindowWidth, mWindowHeight);
+    if (_hasFrame && _texture != nullptr) {
+        drawFrame(ctx);
+    }
 
     FinishDrawing(ctx);
+}
+
+void SequenceVideoPreview::drawFrame(xlGraphicsContext *ctx)
+{
+    // Fit the frame inside the window keeping its aspect ratio; the cleared
+    // background shows as bars on the unused sides.
+    float drawWidth = mWindowWidth;
+    float drawHeight = mWindowHeight;
+    if (_texWidth > 0 && _texHeight > 0 && mWindowWidth > 0 && mWindowHeight > 0) {
+        float frameAspect = (float)_texWidth / (float)_texHeight;
+        if ((float)mWindowWidth / (float)mWindowHeight > frameAspect) {
+            drawWidth = mWindowHeight * frameAspect;
+        } else {
+            drawHeight = mWindowWidth / frameAspect;
+        }
+    }
+    float x = (mWindowWidth - drawWidth) / 2.0f;
+    float y = (mWindowHeight - drawHeight) / 2.0f;
+    ctx->drawTexture(_texture, x, y, x + drawWidth, y + drawHeight);
 }
 
 void SequenceVideoPreview::Render( VideoFrame *frame )
@@ -80,26 +102,14 @@ void SequenceVideoPreview::Render( VideoFrame *frame )
             _texture->UpdateData(ctx, frame->nativeHandle, "vt");
             break;
     }
-    // Fit the frame inside the window keeping its aspect ratio; the cleared
-    // background shows as bars on the unused sides.
-    float drawWidth = mWindowWidth;
-    float drawHeight = mWindowHeight;
-    if (frame->width > 0 && frame->height > 0 && mWindowWidth > 0 && mWindowHeight > 0) {
-        float frameAspect = (float)frame->width / (float)frame->height;
-        if ((float)mWindowWidth / (float)mWindowHeight > frameAspect) {
-            drawWidth = mWindowHeight * frameAspect;
-        } else {
-            drawHeight = mWindowWidth / frameAspect;
-        }
-    }
-    float x = (mWindowWidth - drawWidth) / 2.0f;
-    float y = (mWindowHeight - drawHeight) / 2.0f;
-    ctx->drawTexture(_texture, x, y, x + drawWidth, y + drawHeight);
+    _hasFrame = true;
+    drawFrame(ctx);
     FinishDrawing(ctx);
 }
 
 void SequenceVideoPreview::Clear()
 {
+    _hasFrame = false;
     if (_texture == nullptr) {
         // nothing has been displayed yet, delay allocating resources and such
         return;

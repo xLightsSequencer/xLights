@@ -2008,6 +2008,7 @@
     <ClInclude Include="..\src-core\utils\ModelDefinitionHelpers.h" />
     <ClInclude Include="..\src-core\utils\ModelEditorHelpers.h" />
     <ClInclude Include="..\src-core\utils\SequencerDialogHelpers.h" />
+    <ClInclude Include="..\src-core\utils\SequencerMouse.h" />
     <ClInclude Include="..\src-core\utils\TimingLines.h" />
     <ClInclude Include="..\src-core\utils\JobPool.h" />
     <ClInclude Include="..\src-core\utils\LayoutObjectId.h" />

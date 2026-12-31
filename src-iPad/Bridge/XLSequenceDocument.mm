@@ -6428,6 +6428,10 @@ static NSDictionary<NSString*, NSString*>* definitionToNSDict(const ModelDefinit
     return definitionToNSDict(ModelDefinitions::NewNodeRangeDefinition());
 }
 
++ (NSDictionary<NSString*, NSString*>*)newDimmingDefinition {
+    return definitionToNSDict(ModelDefinitions::NewDimmingDefinition());
+}
+
 + (NSArray<NSString*>*)faceDefinitionKeys {
     return XLShowStrings(ModelDefinitions::FaceNodeKeys());
 }
@@ -6513,7 +6517,11 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
     if (!m) return NO;
     _context->AbortRender(5000);
-    m->SetDimmingInfo(faceStateFromNSDict(entries));
+    FaceStateData info = faceStateFromNSDict(entries);
+    for (auto& [name, definition] : info) {
+        ModelDefinitions::CompleteDimmingDefinition(definition);
+    }
+    m->SetDimmingInfo(info);
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
     return YES;
 }
@@ -9204,7 +9212,7 @@ static void BuildCubeProps(CubeModel* c, NSMutableArray* out) {
         @"Stacked Front/Back",   @"Stacked Left/Right",
     ];
     NSArray<NSString*>* strands = @[
-        @"Zig Zag", @"No Zig Zag", @"Aternate Pixel",
+        @"Zig Zag", @"No Zig Zag", @"Alternate Pixel",
     ];
     [out addObject:MakeEnumProp(@"CubeShape", @"Shape",
                                  c->GetCubeShape(), shapes)];
@@ -9466,7 +9474,7 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
         }
         [out addObject:@{
             @"key":   @"DmxWheelColorList",
-            @"label": @"Wheel Colours",
+            @"label": @"Wheel Colors",
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];

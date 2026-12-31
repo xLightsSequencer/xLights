@@ -900,7 +900,7 @@ void SubModelsPanel::OnButton_EditClick(wxCommandEvent& event)
     mnu.Append(SUBMODEL_DIALOG_ALIASES, "Add/Edit Aliases");
     if (ListCtrl_SubModels->GetItemCount() > 0) {
         mnu.Append(SUBMODEL_DIALOG_FLIP_VER, "Flip All SubModels Vertical");
-        mnu.Append(SUBMODEL_DIALOG_FLIP_HOR, "Flip All SubModels Horizontial");
+        mnu.Append(SUBMODEL_DIALOG_FLIP_HOR, "Flip All SubModels Horizontal");
         mnu.Append(SUBMODEL_DIALOG_SHIFT, "Shift All Nodes in All SubModels");
         mnu.Append(SUBMODEL_DIALOG_REVERSE, "Reverse All Nodes in All SubModels");
     }
