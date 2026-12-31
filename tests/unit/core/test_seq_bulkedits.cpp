@@ -389,6 +389,16 @@ TEST_CASE("Apply Preset leaves a locked target alone", "[seq][bulk][undo][preset
     }
 }
 
+TEST_CASE("Apply Preset unlocks the effects of a preset saved from locked ones", "[seq][bulk][undo][preset]") {
+    PresetFixture f;
+    const std::string data = "CopyFormat1\t0\t1\t0\t0\t-1\tNO_PASTE_BY_CELL\n"
+                             "On\tE_TEXTCTRL_Eff_On_Start=50,X_Effect_Locked=True\tC_BUTTON_Palette1=#FF0000\t0\t500\t0\t-1000\tNO_PASTE_BY_CELL\tLAYER:0\n";
+    f.Apply(data, { { f.RowOf(f.Layer(0)), 1000 } });
+    REQUIRE(f.Layer(0)->GetEffectCount() == 1);
+    CHECK_FALSE(f.Layer(0)->GetEffect(0)->IsLocked());
+    CHECK(f.Layer(0)->GetEffect(0)->GetSettingsAsString() == "E_TEXTCTRL_Eff_On_Start=50");
+}
+
 TEST_CASE("Apply Preset at a time without a target effect is undone", "[seq][bulk][undo][preset]") {
     PresetFixture f;
     PresetApplyResult r = f.Apply(PresetData({ { "On", 100, 200 } }), { { f.RowOf(f.Layer(1)), 700 } });
