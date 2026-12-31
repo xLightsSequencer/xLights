@@ -31,6 +31,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  as long as its audio file
     -bug (ryanbuzzanca)          iPad - New sequence wizard: a huge duration closed the app. Now the
                                  longest is one hour
+    -bug (ryanbuzzanca)          iPad - Sequence Settings: an audio file chosen from the show folder
+                                 was only loaded when the sequence was opened again
 
 2026.25  December 30, 2026
 

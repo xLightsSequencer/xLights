@@ -1220,6 +1220,7 @@ static std::optional<HEADER_INFO_TYPES> headerTypeFromString(NSString* key) {
     if (!sf) return NO;
     std::string p = path ? std::string([path UTF8String]) : std::string();
     if (sf->GetMediaFile() == p) return NO;
+    FileUtils::ClearNonExistentFiles(); // the file may have been put there just now
     // Preserve any existing header metadata — user is swapping
     // the file, not re-tagging from the new one.
     sf->SetMediaFile(_context->GetShowDirectory(), p, /*overwrite_tags=*/false);
