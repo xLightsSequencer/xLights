@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
 namespace {
 
@@ -380,11 +381,15 @@ PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, co
     // be hit by another one's preset.
     std::vector<const PresetTarget*> open;
     std::vector<const Effect*> kept;
+    std::set<const Effect*> seen;
     for (const PresetTarget& t : targets) {
         if (layerOfRow(t.row) == nullptr) {
             continue;
         }
         if (t.effect != nullptr) {
+            if (!seen.insert(t.effect).second) {
+                continue;
+            }
             EffectLayer* layer = t.effect->GetParentEffectLayer();
             const int start = t.effect->GetStartTimeMS();
             const int end = t.effect->GetEndTimeMS();

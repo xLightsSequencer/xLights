@@ -65,6 +65,7 @@ struct PresetApplyResult {
 // layer it was saved from (layers are added as needed). `rowLayers` holds the
 // layer of every grid row as it is before the edit. A target whose effect is
 // locked, or may not be deleted, is left as it is and gets no preset, and
-// the other targets' effects that would overlap it are left out.
+// the other targets' effects that would overlap it are left out. An effect
+// listed more than once counts once.
 PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::vector<EffectLayer*>& rowLayers,
                               const std::vector<PresetTarget>& targets, bool usingLayers, const std::string& label = "Apply Preset");
