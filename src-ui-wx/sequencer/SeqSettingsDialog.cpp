@@ -1187,17 +1187,17 @@ void SeqSettingsDialog::FillWizardDoneHint()
     switch (SequencerDialogs::WhatWizardDoneMakes(Button_Close->IsThisEnabled(), xml_file->GetSequenceType(), hasAudioFile, selected_view)) {
     case WizardDone::NoAudio:
         icon = "problem";
-        first = _("<b>The audio file could not be read.</b>");
+        first = _("The audio file could not be read.");
         second = _("Choose another one on the Info / Media tab.");
         break;
     case WizardDone::NoLength:
         icon = "problem";
-        first = _("<b>The sequence has no length yet.</b>");
+        first = _("The sequence has no length yet.");
         second = _("Set it on the Info / Media tab.");
         break;
     case WizardDone::WrongDuration:
         icon = "problem";
-        first = _("<b>Enter a duration of at least 0.05 seconds.</b>");
+        first = _("Enter a duration of at least 0.05 seconds.");
         second = _("Use a point for decimals, such as 45.5.");
         break;
     case WizardDone::NoModels:
@@ -1215,8 +1215,14 @@ void SeqSettingsDialog::FillWizardDoneHint()
     _wizardDoneHint->Clear(true);
     auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_" + icon, wxART_OTHER, wxSize(26, 26)));
     auto* top = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
-    top->SetLabelMarkup(first);
-    top->SetMinSize(top->GetBestSize() + wxSize(FromDIP(8), 0)); // macOS measures bold words as if they were not bold
+    if (icon == "problem") {
+        // A bold font, not bold words: macOS measures those as if they were not bold and cuts off the end.
+        top->SetFont(top->GetFont().Bold());
+        top->SetLabel(first);
+    } else {
+        top->SetLabelMarkup(first);
+        top->SetMinSize(top->GetBestSize() + wxSize(FromDIP(8), 0)); // the same, but with only one bold word
+    }
     NameForScreenReaders(top, top->GetLabelText()); // Windows draws bold words itself and reads out nothing
     auto* bottom = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(second));
     bottom->Wrap(width);
