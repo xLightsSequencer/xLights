@@ -405,6 +405,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
     -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped,
                                  and selected effects on rows out of view are no longer deleted by dragging the others
+    -bug (ryanbuzzanca)          Sequencer: Escape cancels moving an effect with the mouse
     -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
                                  adds it twice
     -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
