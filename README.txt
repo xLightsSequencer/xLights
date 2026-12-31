@@ -18,6 +18,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  with Set Default is marked on its button
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate on the Info tab was cut to a whole
                                  number. 33 ms showed 30 fps, now 30.3 fps
+    -enh (ryanbuzzanca)          iPad - New sequence wizard: the same pictures, colors and frame rates
+                                 as on the desktop. Any frame interval from 10 to 1000 ms can be
+                                 chosen, also for a musical sequence
+    -bug (ryanbuzzanca)          iPad - A new musical sequence was always 30 seconds long. Now it is
+                                 as long as its audio file
 
 2026.25  December 30, 2026
 

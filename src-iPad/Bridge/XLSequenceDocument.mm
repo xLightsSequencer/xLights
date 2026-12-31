@@ -790,9 +790,16 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     sf.SetSequenceDurationMS(durationMS);
     sf.SetSequenceTiming(std::to_string(frameMS) + " ms");
     if (typeStr == "Media" && mediaPath.length > 0) {
-        sf.SetMediaFile(_context->GetShowDirectory(),
-                        std::string([mediaPath UTF8String]),
+        // SetMediaFile only loads the audio from a full path, and the wizard
+        // passes one relative to the show folder.
+        const std::string& showDir = _context->GetShowDirectory();
+        sf.SetMediaFile(showDir,
+                        FileUtils::FixFile(showDir, std::string([mediaPath UTF8String])),
                         /*overwrite_tags=*/false);
+        // As on the desktop, a musical sequence is as long as its audio.
+        if (const AudioManager* media = sf.GetMedia(); media != nullptr && media->LengthMS() > 0) {
+            sf.SetSequenceDurationMS((int)media->LengthMS());
+        }
     }
 
     // Desktop "Default Model Blending for New Sequences" pref

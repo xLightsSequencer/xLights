@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 //   2. Content — Musical asks for a media file (routed through
 //      `MediaRelocation` so the file lands under the show folder
 //      or a configured media folder); Animation / Effect ask for
-//      a duration + frame rate.
+//      a duration. All three ask for the frame rate.
 //   3. Save — pick a destination under the show folder. Presents
 //      the system file exporter with a suggested filename.
 //
@@ -23,13 +23,17 @@ import UniformTypeIdentifiers
 
 struct NewSequenceWizardView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(SequencerViewModel.self) var viewModel
 
     @State private var step: Step = .type
     @State private var type: SequenceType = .musical
     @State private var mediaPath: String = ""
     @State private var durationSeconds: Double = 30
-    @State private var frameMS: Int = 50
+    // The iPad saves no default frame interval, so it starts like a desktop without one.
+    @State private var frameRate: FrameRate = .standard
+    @State private var customIntervalText = "33"
+    @ScaledMetric private var fieldWidth: CGFloat = 90
     @State private var showingSaveExporter = false
     @State private var saveDoc: XLSequenceExportDoc? = nil
     @State private var defaultSaveName: String = "New Sequence.xsq"
@@ -47,19 +51,30 @@ struct NewSequenceWizardView: View {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .musical:   return "Musical"
+            case .musical:   return "Musical sequence"
             case .animation: return "Animation"
-            case .effect:    return "Effect"
+            case .effect:    return "Effect sequence"
             }
         }
-        var description: String {
+        var note: String {
             switch self {
-            case .musical:
-                return "A sequence synced to an audio file. Duration is derived from the media."
-            case .animation:
-                return "A free-standing animation with a user-specified duration. No audio."
-            case .effect:
-                return "A short effect template for preset authoring. No models or audio."
+            case .musical:   return "Lights in time with a song"
+            case .animation: return "No music, a length you choose"
+            case .effect:    return "An overlay to play over other sequences"
+            }
+        }
+        var picture: String {
+            switch self {
+            case .musical:   return "WizardMusical"
+            case .animation: return "WizardAnimation"
+            case .effect:    return "WizardEffect"
+            }
+        }
+        var color: Color {
+            switch self {
+            case .musical:   return .wizardRed
+            case .animation: return .wizardGreen
+            case .effect:    return .wizardBlue
             }
         }
         var bridgeString: String {
@@ -71,20 +86,83 @@ struct NewSequenceWizardView: View {
         }
     }
 
+    private enum FrameRate: String, CaseIterable, Identifiable {
+        case smooth, standard, custom
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .smooth:   return "40 fps (25 ms)"
+            case .standard: return "20 fps (50 ms)"
+            case .custom:   return "Custom"
+            }
+        }
+        var note: String {
+            switch self {
+            case .smooth:   return "For smooth movement"
+            case .standard: return "Good for most sequences"
+            case .custom:   return "Any frame interval from 10 to 1000 ms"
+            }
+        }
+        var picture: String {
+            switch self {
+            case .smooth:   return "Wizard40fps"
+            case .standard: return "Wizard20fps"
+            case .custom:   return "WizardCustom"
+            }
+        }
+        var color: Color {
+            switch self {
+            case .smooth:   return .wizardRed
+            case .standard: return .wizardGreen
+            case .custom:   return .wizardBlue
+            }
+        }
+    }
+
+    private static let customIntervals = 10...1000
+    private static let customIntervalID = "customInterval"
+
+    /// Nil while the custom interval is not a whole number in range.
+    private var frameMS: Int? {
+        switch frameRate {
+        case .smooth:   return 25
+        case .standard: return 50
+        case .custom:
+            guard let ms = Int(customIntervalText.trimmingCharacters(in: .whitespaces)),
+                  Self.customIntervals.contains(ms) else { return nil }
+            return ms
+        }
+    }
+
+    private static func fpsText(_ ms: Int) -> String {
+        let fps = 1000 / Double(ms)
+        return fps.formatted(.number.precision(.fractionLength(0...1))
+            .rounded(rule: .toNearestOrAwayFromZero)) + " fps"
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 stepIndicator
                 Divider()
-                Group {
-                    switch step {
-                    case .type:    typePage
-                    case .content: contentPage
-                    case .save:    savePage
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        Group {
+                            switch step {
+                            case .type:    typePage
+                            case .content: contentPage
+                            case .save:    savePage
+                            }
+                        }
+                        .padding()
+                    }
+                    .id(step)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: frameRate) { _, new in
+                        guard new == .custom else { return }
+                        withAnimation { proxy.scrollTo(Self.customIntervalID, anchor: .bottom) }
                     }
                 }
-                .padding()
-                Spacer()
                 Divider()
                 bottomBar
             }
@@ -158,6 +236,9 @@ struct NewSequenceWizardView: View {
             stepPill("Save", isActive: step == .save, isDone: false)
         }
         .font(.caption)
+        .lineLimit(1)
+        // The page itself needs the room at the largest text sizes.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
@@ -183,36 +264,15 @@ struct NewSequenceWizardView: View {
     // MARK: - Type
 
     private var typePage: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Choose sequence type")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("What kind of sequence?")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
             ForEach(SequenceType.allCases) { t in
-                Button {
+                WizardChoiceButton(picture: t.picture, title: t.label, note: t.note,
+                                   color: t.color, isSelected: type == t) {
                     type = t
-                } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: type == t ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(.tint)
-                            .padding(.top, 2)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.label)
-                                .font(.body)
-                                .fontWeight(.semibold)
-                            Text(t.description)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .padding(8)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(type == t ? Color.accentColor : Color.secondary.opacity(0.3),
-                                lineWidth: type == t ? 2 : 1)
-                )
             }
         }
     }
@@ -224,7 +284,8 @@ struct NewSequenceWizardView: View {
         VStack(alignment: .leading, spacing: 14) {
             if type == .musical {
                 Text("Choose media file")
-                    .font(.headline)
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
                 Text("The sequence's duration will be inferred from the picked audio file. Copy the file into your show folder if it isn't already there.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -235,34 +296,81 @@ struct NewSequenceWizardView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Browse…") { pickingMediaFile = true }
-                        .buttonStyle(.bordered)
+                    Button {
+                        pickingMediaFile = true
+                    } label: {
+                        Text("Browse…")
+                            .frame(minHeight: 30)
+                    }
+                    .buttonStyle(.bordered)
                 }
             } else {
-                Text("Duration and frame rate")
-                    .font(.headline)
-                HStack {
+                Text("Duration")
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                let row = fieldLayout()
+                row {
                     Text("Duration (seconds)")
-                    Spacer()
+                    Spacer(minLength: 0)
                     TextField("30", value: $durationSeconds, format: .number)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
-                        .frame(width: 90)
+                        .frame(width: fieldWidth)
                         .textFieldStyle(.roundedBorder)
-                }
-                HStack {
-                    Text("Frame interval")
-                    Spacer()
-                    Picker("Frame", selection: $frameMS) {
-                        Text("25 ms").tag(25)
-                        Text("50 ms").tag(50)
-                        Text("100 ms").tag(100)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 200)
+                        .accessibilityLabel("Duration (seconds)")
                 }
             }
+            Text("Frame rate")
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 6)
+            ForEach(FrameRate.allCases) { rate in
+                WizardChoiceButton(picture: rate.picture, title: rate.label, note: rate.note,
+                                   color: rate.color, isSelected: frameRate == rate,
+                                   isDefault: rate == .standard) {
+                    frameRate = rate
+                }
+            }
+            if frameRate == .custom {
+                customIntervalRow
+                    .id(Self.customIntervalID)
+            }
         }
+    }
+
+    private var customIntervalRow: some View {
+        // Lined up at the bottom: the keyboard only keeps the field itself in view.
+        let row = fieldLayout(.bottom)
+        return row {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Frame interval (ms)")
+                Text(frameMS.map { Self.fpsText($0) } ?? "Enter a whole number from 10 to 1000.")
+                    .font(.caption)
+                    .foregroundStyle(frameMS == nil ? .primary : .secondary)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                TextField("33", text: $customIntervalText)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: fieldWidth)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Frame interval (ms)")
+                Stepper("Frame interval (ms)", value: customIntervalStep, in: Self.customIntervals)
+                    .labelsHidden()
+            }
+        }
+    }
+
+    private var customIntervalStep: Binding<Int> {
+        Binding(get: { frameMS ?? 33 }, set: { customIntervalText = String($0) })
+    }
+
+    /// Label and field side by side, or below each other at the largest text sizes.
+    private func fieldLayout(_ alignment: VerticalAlignment = .center) -> AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: alignment))
     }
 
     // MARK: - Save
@@ -270,12 +378,12 @@ struct NewSequenceWizardView: View {
     private var savePage: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Save the new sequence")
-                .font(.headline)
+                .font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
             Text("The next tap opens the system file picker so you can pick a destination under your show folder.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             summaryView
-            Spacer(minLength: 8)
         }
     }
 
@@ -286,7 +394,9 @@ struct NewSequenceWizardView: View {
                 summaryRow("Media", mediaPath.isEmpty ? "—" : (mediaPath as NSString).lastPathComponent)
             } else {
                 summaryRow("Duration", String(format: "%.1f s", durationSeconds))
-                summaryRow("Frame", "\(frameMS) ms")
+            }
+            if let ms = frameMS {
+                summaryRow("Frame rate", "\(Self.fpsText(ms)) (\(ms) ms)")
             }
         }
         .padding(10)
@@ -312,21 +422,29 @@ struct NewSequenceWizardView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 10) {
-            Button("Back") {
+            Button {
                 if step.rawValue > 0 {
                     step = Step(rawValue: step.rawValue - 1)!
                 }
+            } label: {
+                Text("Back")
+                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .disabled(step == .type)
 
             Spacer()
 
-            Button(step == .save ? "Save…" : "Next") {
+            Button {
                 advance()
+            } label: {
+                Text(step == .save ? "Save…" : "Next")
+                    .frame(minHeight: 30)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canAdvance)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal)
         .padding(.vertical, 8)
     }
@@ -335,8 +453,8 @@ struct NewSequenceWizardView: View {
         switch step {
         case .type: return true
         case .content:
-            if type == .musical { return !mediaPath.isEmpty }
-            return durationSeconds > 0 && frameMS > 0
+            guard frameMS != nil else { return false }
+            return type == .musical ? !mediaPath.isEmpty : durationSeconds > 0
         case .save: return true
         }
     }
@@ -379,16 +497,10 @@ struct NewSequenceWizardView: View {
     }
 
     private func finishWizard(with path: String) {
-        let durationMS: Int
-        switch type {
-        case .musical:
-            // Musical: defer the true duration to the media probe
-            // that happens during load. Seed with the user's value
-            // only if we happen to have one; 30s is a safe default.
-            durationMS = Int(durationSeconds * 1000)
-        case .animation, .effect:
-            durationMS = Int(durationSeconds * 1000)
-        }
+        guard let frameMS else { return }
+        // A musical sequence gets the length of its audio file; this is only
+        // the fallback for one that can't be read.
+        let durationMS = Int(durationSeconds * 1000)
         isCreating = true
         Task { @MainActor in
             defer { isCreating = false }
@@ -408,5 +520,72 @@ struct NewSequenceWizardView: View {
             }
             saveDoc = nil
         }
+    }
+}
+
+private extension Color {
+    // The desktop wizard's colors. White text on each has a contrast of at least 4.5:1.
+    static let wizardRed = Color(red: 0xC6 / 255, green: 0x28 / 255, blue: 0x28 / 255)
+    static let wizardGreen = Color(red: 0x1D / 255, green: 0x86 / 255, blue: 0x46 / 255)
+    static let wizardBlue = Color(red: 0x1F / 255, green: 0x5F / 255, blue: 0xBF / 255)
+}
+
+/// One filled choice of the wizard: a picture, a name and a note. A ring marks the chosen one.
+private struct WizardChoiceButton: View {
+    let picture: String
+    let title: String
+    let note: String
+    let color: Color
+    let isSelected: Bool
+    var isDefault = false
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .headline) private var pictureScale: CGFloat = 1
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 14))
+        Button(action: action) {
+            layout {
+                Image(decorative: picture)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 64 * min(pictureScale, 1.6))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                    Text(note)
+                        .font(.subheadline)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isDefault {
+                    Text("Default")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(white: 0.13))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.94), in: Capsule())
+                        .fixedSize()
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity)
+            .background(color, in: RoundedRectangle(cornerRadius: 13))
+            .contentShape(RoundedRectangle(cornerRadius: 13))
+        }
+        .buttonStyle(.plain)
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .padding(-5)
+            }
+        }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
