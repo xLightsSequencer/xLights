@@ -10,11 +10,13 @@
 
 #include "AutomationService.h"
 
+#include "AutomationGuide.h"
 #include "SeqAutomation.h"
 #include "SeqAutomationConsent.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 
 #include "nlohmann/json.hpp"
 
@@ -127,6 +129,82 @@ AutomationMcpCallResult CallMcpTool(const AutomationMcpTools& tools, const std::
     }
 }
 
+bool HasMcpTool(const AutomationMcpTools& tools, const std::string& name) {
+    return std::any_of(tools.tools.begin(), tools.tools.end(), [&name](const AutomationMcpTool& t) { return t.name == name; });
+}
+
+AutomationGuide::HasTool HasToolIn(const AutomationMcpTools& tools) {
+    return [&tools](const std::string& name) { return HasMcpTool(tools, name); };
+}
+
+nlohmann::json McpCapabilities() {
+    nlohmann::json caps = nlohmann::json::object();
+    caps["tools"] = nlohmann::json::object();
+    caps["prompts"] = nlohmann::json::object();
+    return caps;
+}
+
+nlohmann::json McpPromptList() {
+    nlohmann::json list = nlohmann::json::array();
+    for (const auto& p : AutomationGuide::Prompts()) {
+        nlohmann::json args = nlohmann::json::array();
+        for (const auto& a : p.arguments) {
+            nlohmann::json aj = nlohmann::json::object();
+            aj["name"] = a.name;
+            aj["description"] = a.description;
+            aj["required"] = false;
+            args.push_back(aj);
+        }
+        nlohmann::json pj = nlohmann::json::object();
+        pj["name"] = p.name;
+        pj["title"] = p.title;
+        pj["description"] = p.description;
+        pj["arguments"] = args;
+        list.push_back(pj);
+    }
+    nlohmann::json result = nlohmann::json::object();
+    result["prompts"] = list;
+    return result;
+}
+
+// The prompts/get result, or null with `why` when the params are wrong.
+nlohmann::json McpPrompt(const nlohmann::json& params, const AutomationMcpTools& tools, std::string& why) {
+    if (!params.contains("name") || !params["name"].is_string()) {
+        why = "Missing prompt name.";
+        return nullptr;
+    }
+    const std::string name = params["name"].get<std::string>();
+    const AutomationGuide::Prompt* prompt = AutomationGuide::FindPrompt(name);
+    if (prompt == nullptr) {
+        why = "Unknown prompt: '" + name + "'.";
+        return nullptr;
+    }
+    std::map<std::string, std::string> args;
+    if (params.contains("arguments") && !params["arguments"].is_null()) {
+        if (!params["arguments"].is_object()) {
+            why = "Prompt arguments must be an object.";
+            return nullptr;
+        }
+        for (const auto& [k, v] : params["arguments"].items()) {
+            if (!v.is_string()) {
+                why = "Prompt argument '" + k + "' must be a string.";
+                return nullptr;
+            }
+            args[k] = v.get<std::string>();
+        }
+    }
+    nlohmann::json content = nlohmann::json::object();
+    content["type"] = "text";
+    content["text"] = AutomationGuide::PromptText(*prompt, args, HasToolIn(tools));
+    nlohmann::json message = nlohmann::json::object();
+    message["role"] = "user";
+    message["content"] = content;
+    nlohmann::json result = nlohmann::json::object();
+    result["description"] = prompt->description;
+    result["messages"] = nlohmann::json::array({ message });
+    return result;
+}
+
 // Mcp-Name may carry "=?base64?<utf-8 bytes>?=" when the name isn't plain
 // ASCII header text. False when it isn't well-formed base64.
 bool DecodeMcpNameHeader(const std::string& v, std::string& out) {
@@ -212,26 +290,25 @@ AutomationHttpResponse HandleModernMcp(const nlohmann::json& id, const std::stri
     if (hm.empty()) return mismatch("Mcp-Method header is missing");
     if (hm != method) return mismatch("Mcp-Method header value '" + hm + "' does not match body value '" + method + "'");
 
-    std::string toolName;
-    if (method == "tools/call") {
+    std::string itemName; // the tool or prompt
+    if (method == "tools/call" || method == "prompts/get") {
         if (!params.contains("name") || !params["name"].is_string()) {
-            return Json(400, RpcError(id, -32602, "Missing tool name."));
+            return Json(400, RpcError(id, -32602, method == "tools/call" ? "Missing tool name." : "Missing prompt name."));
         }
-        toolName = params["name"].get<std::string>();
+        itemName = params["name"].get<std::string>();
         const std::string hn = hdr("Mcp-Name");
         if (hn.empty()) return mismatch("Mcp-Name header is missing");
         std::string decoded;
-        if (!DecodeMcpNameHeader(hn, decoded) || decoded != toolName) {
-            return mismatch("Mcp-Name header value '" + hn + "' does not match body value '" + toolName + "'");
+        if (!DecodeMcpNameHeader(hn, decoded) || decoded != itemName) {
+            return mismatch("Mcp-Name header value '" + hn + "' does not match body value '" + itemName + "'");
         }
     }
 
     if (method == "server/discover") {
-        nlohmann::json caps = nlohmann::json::object();
-        caps["tools"] = nlohmann::json::object();
         nlohmann::json result = nlohmann::json::object();
         result["supportedVersions"] = McpSupportedVersions();
-        result["capabilities"] = caps;
+        result["capabilities"] = McpCapabilities();
+        result["instructions"] = AutomationGuide::Instructions(HasToolIn(tools));
         result["ttlMs"] = 60000;
         result["cacheScope"] = "public";
         return Json(200, RpcResult(id, ModernResult(result, options)));
@@ -251,12 +328,22 @@ AutomationHttpResponse HandleModernMcp(const nlohmann::json& id, const std::stri
         result["cacheScope"] = "public";
         return Json(200, RpcResult(id, ModernResult(result, options)));
     }
+    if (method == "prompts/list") {
+        nlohmann::json result = McpPromptList();
+        result["ttlMs"] = 60000;
+        result["cacheScope"] = "public";
+        return Json(200, RpcResult(id, ModernResult(result, options)));
+    }
+    if (method == "prompts/get") {
+        std::string why;
+        const nlohmann::json result = McpPrompt(params, tools, why);
+        return Json(200, result.is_null() ? RpcError(id, -32602, why) : RpcResult(id, ModernResult(result, options)));
+    }
     if (method == "tools/call") {
-        const bool known = std::any_of(tools.tools.begin(), tools.tools.end(), [&toolName](const AutomationMcpTool& t) { return t.name == toolName; });
-        if (!known || !tools.run) {
-            return Json(200, RpcError(id, -32602, "Unknown tool: '" + toolName + "'."));
+        if (!HasMcpTool(tools, itemName) || !tools.run) {
+            return Json(200, RpcError(id, -32602, "Unknown tool: '" + itemName + "'."));
         }
-        AutomationMcpCallResult r = CallMcpTool(tools, toolName, params);
+        AutomationMcpCallResult r = CallMcpTool(tools, itemName, params);
         return Json(200, RpcResult(id, ModernResult(AutomationMcpToolResult(r.text, r.isError), options)));
     }
     // initialize, ping and the rest don't exist in this revision.
@@ -324,16 +411,15 @@ AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const 
     }
 
     if (method == "initialize") {
-        nlohmann::json caps = nlohmann::json::object();
-        caps["tools"] = nlohmann::json::object();
         nlohmann::json info = nlohmann::json::object();
         info["name"] = options.serverName;
         info["version"] = options.appVersion;
         nlohmann::json result = nlohmann::json::object();
         const nlohmann::json requested = params.contains("protocolVersion") ? params["protocolVersion"] : nlohmann::json();
         result["protocolVersion"] = NegotiateMcpProtocolVersion(requested.is_string() ? requested.get<std::string>() : std::string());
-        result["capabilities"] = caps;
+        result["capabilities"] = McpCapabilities();
         result["serverInfo"] = info;
+        result["instructions"] = AutomationGuide::Instructions(HasToolIn(tools));
         return Json(200, RpcResult(id, result));
     }
     if (method == "ping") {
@@ -357,12 +443,19 @@ AutomationHttpResponse HandleAutomationMcp(const std::string& httpMethod, const 
             return Json(200, RpcError(id, -32602, "Missing tool name."));
         }
         const std::string name = params["name"].get<std::string>();
-        const bool known = std::any_of(tools.tools.begin(), tools.tools.end(), [&name](const AutomationMcpTool& t) { return t.name == name; });
-        if (!known || !tools.run) {
+        if (!HasMcpTool(tools, name) || !tools.run) {
             return Json(200, RpcError(id, -32602, "Unknown tool: '" + name + "'."));
         }
         AutomationMcpCallResult r = CallMcpTool(tools, name, params);
         return Json(200, RpcResult(id, AutomationMcpToolResult(r.text, r.isError)));
+    }
+    if (method == "prompts/list") {
+        return Json(200, RpcResult(id, McpPromptList()));
+    }
+    if (method == "prompts/get") {
+        std::string why;
+        const nlohmann::json result = McpPrompt(params, tools, why);
+        return Json(200, result.is_null() ? RpcError(id, -32602, why) : RpcResult(id, result));
     }
     return Json(200, RpcError(id, -32601, "Method not found: '" + method + "'."));
 }

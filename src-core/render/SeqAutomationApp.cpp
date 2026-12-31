@@ -130,7 +130,8 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
     // computer don't, as before.
     SeqAutomationCommand save{ "saveSequence",
                                "Save the open sequence, the way the app's own Save does. Pass seq to save under a new name (a bare "
-                               "name lands in the show folder).",
+                               "name lands in the show folder); an existing file of that name is replaced without asking. "
+                               "A new name ends the edit session: request another before the next edit.",
                                nlohmann::json::parse(R"({"type":"object","properties":{
                         "seq":{"type":"string","description":"Save under this file name or path instead (Save As)."}}})"),
                                &CmdSaveSequence, true, false, true };
@@ -145,7 +146,7 @@ void RegisterAppCommands(std::vector<SeqAutomationCommand>& out) {
                                  &CmdRenderAll, true, false, true };
     render.trustLocal = true;
     out.push_back(std::move(render));
-    SeqAutomationCommand on{ "lightsOn", "Turn output to the lights on.", none, &CmdLightsOn, true, false, false };
+    SeqAutomationCommand on{ "lightsOn", "Turn output to the lights on: the real lights of the display show what xLights plays. Only when the user asks.", none, &CmdLightsOn, true, false, false };
     on.trustLocal = true;
     out.push_back(std::move(on));
     SeqAutomationCommand off{ "lightsOff", "Turn output to the lights off.", none, &CmdLightsOff, true, false, false };

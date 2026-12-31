@@ -99,7 +99,7 @@ SeqAutomationResult CmdGetEditSession(ISeqAutomationHost& host, const nlohmann::
     case SeqAutomationSessions::State::Approved:
         body["session"] = st.token;
         body["msg"] = "Approved. Pass \"session\" with every edit command. The session ends when the user ends it, the "
-                      "sequence closes, you call endEditSession, or it is idle for 30 minutes.";
+                      "sequence closes or is saved under a new name, you call endEditSession, or it is idle for 30 minutes.";
         body["rows"] = st.rows;
         body["layout"] = st.layout;
         break;
@@ -134,8 +134,8 @@ SeqAutomationResult CmdEndEditSession(ISeqAutomationHost& host, const nlohmann::
 void RegisterConsentCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "requestEditSession",
                     "Ask the user for permission to edit the open sequence. Call this before any command that changes the "
-                    "sequence; xLights shows the request to the user. Then poll getEditSession until it is approved and pass "
-                    "the returned \"session\" token with every edit. Optionally limit the request to some rows. Commands that change "
+                    "sequence. Status \"notRequired\" means you can edit without a session; otherwise xLights shows the request to "
+                    "the user: poll getEditSession until it is approved and pass the returned \"session\" token with every edit. Optionally limit the request to some rows. Commands that change "
                     "the layout (models, groups, view objects) need a session asked for with \"layout\": true, which also "
                     "works with no sequence open.",
                     nlohmann::json::parse(R"({"type":"object","properties":{

@@ -3,6 +3,7 @@
     "summary": "How every effect is laid onto the model: render style (how the model's pixels map to the effect's grid), transformation, blur, persistence, a sub-buffer, and roto-zoom (rotate, zoom and pivot).",
     "clientNotes": [
         "Render styles depend on the model (pass 'row' to list them); B_CHOICE_PerPreviewCamera matters only for the 'Per Preview' styles, B_SPINCTRL_BufferStagger only for a group's stacked styles.",
+        "On a model group, 'Per Model Default' repeats the effect inside each member and 'Per Preview' lays one pattern over all members as they stand in the layout. 'Default' does what the group's own setting says, usually one grid over all members.",
         "Z Rotation (B_SLIDER_Rotation) is a percentage of a full turn (0-100); X and Y Rotation are degrees (0-360)."
     ],
     "prefix": "B_",
