@@ -435,7 +435,7 @@ void CommandPaletteDialog::BuildCommandList(wxMenuBar* menuBar)
     }
 }
 
-// Menus spell shortcuts in several ways, such as CTRL-s and Ctrl+Shift+K.
+// wx takes both + and - between the keys of a menu shortcut, in any case.
 static wxString GetAccelText(const wxMenuItem* item)
 {
     wxString key;

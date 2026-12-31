@@ -778,13 +778,13 @@
 				<label>&amp;File</label>
 				<object class="wxMenuItem" name="ID_NEW_SEQUENCE" variable="MenuItem3" member="yes">
 					<label>New Sequence</label>
-					<accel>Ctrl-n</accel>
+					<accel>Ctrl+N</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_NEW&quot;)' />
 					<handler function="OnButtonNewSequenceClick" entry="EVT_MENU" />
 				</object>
 				<object class="wxMenuItem" name="ID_OPEN_SEQUENCE" variable="MenuItem_File_Open_Sequence" member="yes">
 					<label>Open Sequence</label>
-					<accel>CTRL-o</accel>
+					<accel>Ctrl+O</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_FILE_OPEN&quot;)' />
 					<handler function="OnMenuItem_File_Open_SequenceSelected" entry="EVT_MENU" />
 				</object>
@@ -796,7 +796,7 @@
 				</object>
 				<object class="wxMenuItem" name="IS_SAVE_SEQ" variable="MenuItem_File_Save" member="yes">
 					<label>Save</label>
-					<accel>CTRL-S</accel>
+					<accel>Ctrl+S</accel>
 					<enabled>0</enabled>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_FILE_SAVE&quot;)' />
 					<handler function="OnMenuItem_File_Save_Selected" entry="EVT_MENU" />
@@ -814,7 +814,7 @@
 				<object class="separator" />
 				<object class="wxMenuItem" name="wxID_PREFERENCES" variable="MenuItem61" member="no">
 					<label>Preferences...</label>
-					<accel>CTRL-,</accel>
+					<accel>Ctrl+,</accel>
 					<handler function="OnMenuItemPreferencesSelected" entry="EVT_MENU" />
 				</object>
 				<object class="wxMenuItem" name="ID_SEQ_SETTINGS" variable="Menu_Settings_Sequence" member="yes">
@@ -862,7 +862,7 @@
 				</object>
 				<object class="wxMenuItem" name="wxID_EXIT" variable="QuitMenuItem" member="yes">
 					<label>Quit</label>
-					<accel>Alt-F4</accel>
+					<accel>Alt+F4</accel>
 					<help>Quit the application</help>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_QUIT&quot;)' />
 					<handler function="OnQuit" entry="EVT_MENU" />
@@ -872,28 +872,28 @@
 				<label>&amp;Edit</label>
 				<object class="wxMenuItem" name="wxID_UNDO" variable="MenuItem37" member="yes">
 					<label>Undo</label>
-					<accel>Ctrl-z</accel>
+					<accel>Ctrl+Z</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_UNDO&quot;)' />
 				</object>
 				<object class="wxMenuItem" name="wxID_REDO" variable="MenuItem_REDO" member="yes">
 					<label>Redo</label>
-					<accel>Ctrl-y</accel>
+					<accel>Ctrl+Y</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_REDO&quot;)' />
 				</object>
 				<object class="separator" />
 				<object class="wxMenuItem" name="wxID_CUT" variable="MenuItem34" member="yes">
 					<label>Cut</label>
-					<accel>CTRL-x</accel>
+					<accel>Ctrl+X</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_CUT&quot;)' />
 				</object>
 				<object class="wxMenuItem" name="wxID_COPY" variable="MenuItem35" member="yes">
 					<label>Copy</label>
-					<accel>CTRL-c</accel>
+					<accel>Ctrl+C</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_COPY&quot;)' />
 				</object>
 				<object class="wxMenuItem" name="wxID_PASTE" variable="MenuItem36" member="yes">
 					<label>Paste</label>
-					<accel>CTRL-v</accel>
+					<accel>Ctrl+V</accel>
 					<bitmap code='GetMenuItemBitmapBundle(&quot;wxART_PASTE&quot;)' />
 				</object>
 				<object class="separator" />

@@ -259,6 +259,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
     -bug (ryanbuzzanca)          Effect Presets: the preview could be cut off until the panel was resized
     -bug (ryanbuzzanca)          Video Preview went black when it was resized, docked or covered while playback was stopped
+    -bug (ryanbuzzanca)          Spelling fixes in menus and model properties, and menu shortcuts are all written alike
     -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
     -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
     -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
