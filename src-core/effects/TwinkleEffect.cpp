@@ -223,7 +223,7 @@ int TwinkleEffect::DrawEffectBackground(const Effect *e, int x1, int y1, int x2,
 }
 
 static void place_twinkles(int lights_to_place, int &curIndex, std::vector<StrobeClass>& strobe, RenderBuffer& buffer,
-                           int max_modulo, size_t colorcnt) {
+                           int max_modulo, size_t colorcnt, bool fadeIn) {
     // Placement uses the stateless hash RNG (hashRand01, keyed on the slot being
     // filled with distinct salts per draw) rather than the serial rand stream, so
     // the result is reproducible regardless of call order and matches the GPU/ISPC
@@ -234,7 +234,8 @@ static void place_twinkles(int lights_to_place, int &curIndex, std::vector<Strob
         if (idx != curIndex) {
             std::swap(strobe[idx], strobe[curIndex]);
         }
-        strobe[curIndex].duration = std::min(max_modulo - 1, (int)(buffer.hashRand01(0x50000000u + (uint32_t)curIndex) * max_modulo));
+        // fadeIn starts the light dark, otherwise it starts anywhere in its twinkle
+        strobe[curIndex].duration = fadeIn ? 0 : std::min(max_modulo - 1, (int)(buffer.hashRand01(0x50000000u + (uint32_t)curIndex) * max_modulo));
         strobe[curIndex].colorindex = std::min((int)colorcnt - 1, (int)(buffer.hashRand01(0x60000000u + (uint32_t)curIndex) * colorcnt));
         strobe[curIndex].strobing = true;
         curIndex++;
@@ -305,7 +306,9 @@ TwinkleFrame TwinkleEffect::prepareTwinkleFrame(const SettingsMap &SettingsMap, 
     const std::string& twinkle_style = SettingsMap.Get("CHOICE_Twinkle_Style", sStyleDefault);
     bool new_algorithm = false;
     bool isByNode = false;
-    if (twinkle_style == "New Render Method") {
+    // the same method, but a light that is added or moved starts dark
+    const bool fadeIn = twinkle_style == "New Render Method (Fade In)";
+    if (twinkle_style == "New Render Method" || fadeIn) {
         new_algorithm = true;
     }
     int strobeCount = (buffer.BufferHt * buffer.BufferWi);
@@ -386,6 +389,8 @@ TwinkleFrame TwinkleEffect::prepareTwinkleFrame(const SettingsMap &SettingsMap, 
     }
 
     int i = 0;
+    // the first lights are spread over their twinkle, or they would all twinkle together
+    const bool firstLights = buffer.needToInit;
 
     if (buffer.needToInit) {
         buffer.needToInit = false;
@@ -478,7 +483,7 @@ TwinkleFrame TwinkleEffect::prepareTwinkleFrame(const SettingsMap &SettingsMap, 
                     }
                 }
             }
-            place_twinkles(cache->lights_to_renew, cache->curNumStrobe, strobe, buffer, max_modulo, colorcnt);
+            place_twinkles(cache->lights_to_renew, cache->curNumStrobe, strobe, buffer, max_modulo, colorcnt, fadeIn && !firstLights);
             cache->lights_to_renew = 0;
         }
     }

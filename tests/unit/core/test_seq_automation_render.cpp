@@ -449,6 +449,9 @@ TEST_CASE("Render: a clip as a contact sheet and as a video", "[automation][rend
     REQUIRE(redOutside == 0);
 
     REQUIRE(f.Run("exportClip", { { "start", 100 }, { "end", 50 } }).code == 400);
+    auto noLength = f.Run("exportClip", { { "start", 100 }, { "end", 100 } });
+    REQUIRE(noLength.code == 400);
+    REQUIRE(noLength.body.dump().find("later than") != std::string::npos);
     REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "frames", 0 } }).code == 400);
     REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "webm" } }).code == 400);
     REQUIRE(f.Run("exportClip", { { "start", 0 }, { "end", 1000 }, { "format", "mp4" }, { "file", true } }).code == 400);

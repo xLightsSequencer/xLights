@@ -9212,7 +9212,7 @@ static void BuildCubeProps(CubeModel* c, NSMutableArray* out) {
         @"Stacked Front/Back",   @"Stacked Left/Right",
     ];
     NSArray<NSString*>* strands = @[
-        @"Zig Zag", @"No Zig Zag", @"Aternate Pixel",
+        @"Zig Zag", @"No Zig Zag", @"Alternate Pixel",
     ];
     [out addObject:MakeEnumProp(@"CubeShape", @"Shape",
                                  c->GetCubeShape(), shapes)];
@@ -9474,7 +9474,7 @@ static void AppendDmxColorProps(DmxColorAbility* color, NSMutableArray* out) {
         }
         [out addObject:@{
             @"key":   @"DmxWheelColorList",
-            @"label": @"Wheel Colours",
+            @"label": @"Wheel Colors",
             @"kind":  @"wheelColorList",
             @"value": wheelEntries,
         }];

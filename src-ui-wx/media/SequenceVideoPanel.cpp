@@ -50,6 +50,7 @@ void SequenceVideoPanel::SetMediaPath(const std::string& path)
 {
     if (path != _path) {
         _videoReader.reset();
+        _videoPreview->Clear();
     }
     _path = path;
     if (!VideoReader::IsVideoFile(path)) {
@@ -66,8 +67,10 @@ void SequenceVideoPanel::SetMediaPath(const std::string& path)
 
 void SequenceVideoPanel::UpdateVideo( int ms )
 {
-    if ( !_isValidVideo || !IsShownOnScreen() )
+    if ( !_isValidVideo || !IsShownOnScreen() ) {
+        _videoPreview->ForgetFrame();
         return;
+    }
     
     if (_videoReader.get() == nullptr) {
         bool isHWAccel = VideoReader::IsHardwareAcceleratedVideo();
