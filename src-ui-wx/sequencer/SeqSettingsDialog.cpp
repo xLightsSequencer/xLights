@@ -37,6 +37,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <initializer_list>
 #include <list>
@@ -1016,12 +1017,13 @@ bool SeqSettingsDialog::IsEditingInPlace() const
     return false;
 }
 
-// Clears the wizard and puts a heading and a help text on it. Returns the column for the choices.
+// Clears the wizard and puts a heading and maybe a help text on it. Returns the column for the choices.
 wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxString& help)
 {
     Button_QuickStart = nullptr;
     Button_WizardDone = nullptr;
     _wizardDoneHint = nullptr;
+    _wizardDuration = nullptr;
     for (wxWindow* old : Panel_Wizard->GetChildren()) {
         // Destroyed later: this runs in the click of one of them. A hidden one is already on its way out.
         if (old->IsShown()) {
@@ -1034,23 +1036,30 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
     const int side = FromDIP(WizardButton::MARGIN); // the other things on a page line up with the drawn buttons
     auto* column = new wxBoxSizer(wxVERTICAL);
     column->SetMinSize(width + 2 * side, -1);
+    AddWizardHeading(column, heading);
+    if (!help.empty()) {
+        auto* text = new wxStaticText(Panel_Wizard, wxID_ANY, help);
+        text->Wrap(width);
+        column->Add(text, 0, wxLEFT | wxRIGHT, side);
+        column->AddSpacer(FromDIP(12));
+    }
+
+    auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(column, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(20));
+    Panel_Wizard->SetSizer(sizer);
+    return column;
+}
+
+void SeqSettingsDialog::AddWizardHeading(wxSizer* page, const wxString& heading)
+{
     auto* title = new wxStaticText(Panel_Wizard, wxID_ANY, heading);
     title->SetFont(title->GetFont().Bold().Scaled(1.4f));
     // GTK still has the size for the old font here
     wxSize titleSize = title->GetBestSize();
     titleSize.IncTo(title->GetTextExtent(heading));
     title->SetMinSize(titleSize);
-    column->Add(title, 0, wxLEFT | wxRIGHT, side);
-    column->AddSpacer(FromDIP(6));
-    auto* text = new wxStaticText(Panel_Wizard, wxID_ANY, help);
-    text->Wrap(width);
-    column->Add(text, 0, wxLEFT | wxRIGHT, side);
-    column->AddSpacer(FromDIP(12));
-
-    auto* sizer = new wxBoxSizer(wxVERTICAL);
-    sizer->Add(column, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(20));
-    Panel_Wizard->SetSizer(sizer);
-    return column;
+    page->Add(title, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(6));
 }
 
 wxButton* SeqSettingsDialog::AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour, const wxString& badge)
@@ -1074,6 +1083,10 @@ void SeqSettingsDialog::FinishWizardPage(wxButton* mainButton)
         if (_wizardMainButton && _wizardMainButton->IsShownOnScreen()) {
             if (_wizardMainButton->IsThisEnabled()) {
                 _wizardMainButton->SetFocus();
+            } else if (_wizardDuration != nullptr) {
+                // The page opened with a wrong length, for example the 0 of a damaged song
+                _wizardDuration->SetFocus();
+                _wizardDuration->SelectAll();
             } else {
                 Notebook_Seq_Settings->SetFocus(); // the arrow keys lead to the other tabs
             }
@@ -1096,7 +1109,15 @@ void SeqSettingsDialog::WizardPage1()
 
 void SeqSettingsDialog::WizardPage2()
 {
-    wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files."));
+    wxSizer* page = nullptr;
+    if (xml_file->GetSequenceType() == "Media") {
+        page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files."));
+    } else {
+        page = StartWizardPage(_("Duration"));
+        AddWizardDuration(page);
+        page->AddSpacer(FromDIP(14));
+        AddWizardHeading(page, _("Frame rate"));
+    }
     wxButton* mainButton = nullptr;
     const int defaultMS = GetDefaultSeqTimingMS();
     const int markedMS = SequencerDialogs::WizardDefaultFrameRate(defaultMS);
@@ -1116,8 +1137,41 @@ void SeqSettingsDialog::WizardPage2()
     page->AddSpacer(FromDIP(10));
     _wizardDoneHint = new wxBoxSizer(wxHORIZONTAL);
     page->Add(_wizardDoneHint, 0, wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN + 2));
+    ValidateWindow();
     FillWizardDoneHint();
     FinishWizardPage(mainButton);
+}
+
+// A musical sequence is as long as its audio. The others are asked for their length, in a second view of the field on
+// the Info / Media tab.
+void SeqSettingsDialog::AddWizardDuration(wxSizer* page)
+{
+    const wxString name = _("Duration (seconds)");
+    TextCtrl_Xml_Seq_Duration->ChangeValue(SequencerDialogs::WizardDurationText(ToStdString(TextCtrl_Xml_Seq_Duration->GetValue())));
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    row->Add(new wxStaticText(Panel_Wizard, wxID_ANY, name), 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    _wizardDuration = new wxTextCtrl(Panel_Wizard, wxID_ANY, TextCtrl_Xml_Seq_Duration->GetValue(), wxDefaultPosition, wxDefaultSize, wxTE_RIGHT);
+    _wizardDuration->SetMinSize(wxSize(std::max(FromDIP(86), _wizardDuration->GetSizeFromText("00000.000").x), -1));
+    NameForScreenReaders(_wizardDuration, name);
+    _wizardDuration->Bind(wxEVT_TEXT, &SeqSettingsDialog::OnWizardDurationText, this);
+    row->Add(_wizardDuration, 0, wxALIGN_CENTER_VERTICAL);
+    page->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+}
+
+void SeqSettingsDialog::OnWizardDurationText(wxCommandEvent& event)
+{
+    const wxString text = _wizardDuration->GetValue();
+    const bool wasRight = Button_Close->IsThisEnabled();
+    TextCtrl_Xml_Seq_Duration->ChangeValue(text);
+    ValidateWindow();
+    if (Button_Close->IsThisEnabled() != wasRight) {
+        FillWizardDoneHint();
+        Panel_Wizard->Layout();
+    }
+    // At once, for the other tabs. More than an hour is stored after the question, on the way to the next page.
+    if (Button_Close->IsThisEnabled() && wxAtof(text) <= 3600) {
+        UpdateSequenceTiming();
+    }
 }
 
 // Says what the Done at the bottom of the dialog makes of the sequence without any more choices, or why it is off.
@@ -1140,6 +1194,11 @@ void SeqSettingsDialog::FillWizardDoneHint()
         icon = "problem";
         first = _("<b>The sequence has no length yet.</b>");
         second = _("Set it on the Info / Media tab.");
+        break;
+    case WizardDone::WrongDuration:
+        icon = "problem";
+        first = _("<b>Enter a duration of at least 0.05 seconds.</b>");
+        second = _("Use a point for decimals, such as 45.5.");
         break;
     case WizardDone::NoModels:
         second = wxString::Format(_("with %s fps."), frameRate);
@@ -1292,15 +1351,25 @@ void SeqSettingsDialog::OnNotebook_Seq_SettingsPageChanged(wxBookCtrlEvent& even
         return; // from a notebook inside one of the pages
     }
     SetHash();
+    if (_wizardDuration != nullptr) {
+        ValidateWindow();
+    }
     if (_wizardMainButton) {
         // Not a button on a page that is hidden
         (event.GetSelection() == 0 ? _wizardMainButton.get() : Button_Close)->SetDefault();
     }
     if (_wizardDoneHint != nullptr && event.GetSelection() == 0) {
         // The other tabs can change the type, the audio file and the length
-        FillWizardDoneHint();
-        Panel_Wizard->Layout();
-        Fit();
+        if ((_wizardDuration != nullptr) == (xml_file->GetSequenceType() == "Media")) {
+            WizardPage2();
+        } else {
+            if (_wizardDuration != nullptr) {
+                _wizardDuration->ChangeValue(TextCtrl_Xml_Seq_Duration->GetValue());
+            }
+            FillWizardDoneHint();
+            Panel_Wizard->Layout();
+            Fit();
+        }
     }
     // Expand the media tree groups when the Media tab becomes visible.  We can't
     // do this during Populate() because GTK's FindNode() asserts if Expand() is
@@ -1404,7 +1473,7 @@ bool SeqSettingsDialog::UpdateSequenceTiming()
     if (duration < 0.05) duration = 0.05;
 
     bool cont = true;
-    if ((long)(duration * 1000.0) != xml_file->GetSequenceDurationMS()) {
+    if (std::lround(duration * 1000.0) != xml_file->GetSequenceDurationMS()) {
         if (duration > 3600) {
             if (wxMessageBox("Are you sure you want a sequence longer than an hour. This will consume a large amount of memory and is likely to crash xLights.", "Excessively long sequence detected.", wxYES_NO, this) == wxNO) {
                 cont = false;
@@ -2297,6 +2366,9 @@ void SeqSettingsDialog::OnWizardCustomTimingClick(wxCommandEvent& event)
 
 void SeqSettingsDialog::ChooseWizardTiming(int ms)
 {
+    if (_wizardDuration != nullptr && !UpdateSequenceTiming()) {
+        return;
+    }
     const std::string timing = std::to_string(ms) + " ms";
     xml_file->SetSequenceTiming(timing);
     if (xml_file->HasAudioMedia()) {
@@ -2480,6 +2552,16 @@ void SeqSettingsDialog::ValidateWindow()
     }
     else if (duration > 3600.0) {
         problem = "Longer than an hour: xLights can run out of memory and crash.";
+    }
+    // The Info / Media tab keeps its own, looser rule. On a tab without the length, the rule of the tab before holds.
+    if (_wizardDuration != nullptr) {
+        const wxWindow* const page = Notebook_Seq_Settings->GetCurrentPage();
+        if (page == Panel_Wizard || page == PanelInfo) {
+            _wizardDurationRule = page == Panel_Wizard;
+        }
+    }
+    if (_wizardDuration != nullptr && _wizardDurationRule) {
+        ok = SequencerDialogs::WizardTakesDuration(ToStdString(TextCtrl_Xml_Seq_Duration->GetValue()));
     }
     StaticText_DurationProblem->SetLabelText(problem);
     if (StaticText_DurationProblem->IsShown() == problem.empty()) {

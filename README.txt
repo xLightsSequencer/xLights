@@ -17,8 +17,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
                                  they cannot use, so the effect did not react. An effect that
                                  already has one keeps it until you choose another track (#6809)
-    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked on
-                                 its button, and a line that says what Done makes
+    -enh (ryanbuzzanca)          New sequence wizard: new pictures, the default frame rate marked,
+                                 what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
                                  showed 30 fps, now 30.3 fps
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in

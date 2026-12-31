@@ -8,6 +8,8 @@ using SequencerDialogs::LatestEffectEndMS;
 using SequencerDialogs::WhatWizardDoneMakes;
 using SequencerDialogs::WizardDefaultFrameRate;
 using SequencerDialogs::WizardDone;
+using SequencerDialogs::WizardDurationText;
+using SequencerDialogs::WizardTakesDuration;
 
 using Rows = std::vector<int>;
 
@@ -85,6 +87,28 @@ TEST_CASE("New sequence wizard says why Done is off", "[sequencer_dialogs]") {
     CHECK(WhatWizardDoneMakes(false, "Media", true, "All Models") == WizardDone::NoAudio);
     CHECK(WhatWizardDoneMakes(false, "Media", false, "All Models") == WizardDone::NoLength);
     // The path of the audio stays in its field when the type is changed.
-    CHECK(WhatWizardDoneMakes(false, "Animation", true, "All Models") == WizardDone::NoLength);
-    CHECK(WhatWizardDoneMakes(false, "Effect", true, "All Models") == WizardDone::NoLength);
+    CHECK(WhatWizardDoneMakes(false, "Animation", true, "All Models") == WizardDone::WrongDuration);
+    CHECK(WhatWizardDoneMakes(false, "Effect", true, "All Models") == WizardDone::WrongDuration);
+}
+
+TEST_CASE("New sequence wizard shows a duration without needless zeros", "[sequencer_dialogs]") {
+    CHECK(WizardDurationText("30.000") == "30");
+    CHECK(WizardDurationText("45.500") == "45.5");
+    CHECK(WizardDurationText("0.050") == "0.05");
+    CHECK(WizardDurationText("0.000") == "0");
+    for (const char* same : { "", "100", "3600", "45,500", "abc.0" }) {
+        CAPTURE(same);
+        CHECK(WizardDurationText(same) == same);
+    }
+}
+
+TEST_CASE("New sequence wizard takes only a whole number of seconds or one with a point", "[sequencer_dialogs]") {
+    for (const char* good : { "30", "45.5", "45.", ".5", "0.05", " 60 ", "3600", "86400" }) {
+        CAPTURE(good);
+        CHECK(WizardTakesDuration(good));
+    }
+    for (const char* wrong : { "", " ", ".", "0", "0.000", "0.04", "-30", "abc", "30 s", "45,5", "1,000", "1.2.3", "1e3", "inf", "nan", "0x10" }) {
+        CAPTURE(wrong);
+        CHECK_FALSE(WizardTakesDuration(wrong));
+    }
 }
