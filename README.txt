@@ -169,6 +169,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          Dialogs: bulk controller edit, bulk upload, FPP Connect, HinksPix Export, Test Lights, Visualiser,
                                  All Controller Columns and DMX remap fit small and scaled screens, and say what they do and what
                                  is missing
+    -bug (getjboards)            Test Lights: ticking a group, selecting several rows at once, loading a preset or turning
+                                 Output to lights back on lit only the first controller, or none
     -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset and invert, and could stop early
     -bug (ryanbuzzanca)          FPP Connect: with no FPP in the list, choosing Upload left Upload and Add FPP greyed out
     -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window was closed with its X
@@ -233,6 +235,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequence Settings: a data layer between two others could not be moved down, Re-Import and
                                  Channel Offset changed another layer after Move Up or Move Down, and canceling the custom
                                  frame interval or the audio file in the new sequence wizard went on anyway
+    -bug (ryanbuzzanca)          New sequence wizard: the frame interval saved with Set Default was not offered on the frame rate
+                                 page. It is now the first choice there
     -bug (ryanbuzzanca)          Canceling Edit Region marked the sequence as changed
     -enh (ryanbuzzanca)          The sequencer's small windows (Batch Render, Sub-Buffer, Canvas Layers, Bulk Edit, Jukebox links
                                  and others) are easier to read, say what is missing when OK is off, and scale on every display
@@ -254,6 +258,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Canvas Layers: OK stayed on after Deselect All, and stayed off when layers were selected again
     -bug (ryanbuzzanca)          Effect Presets: Enter in the search box did nothing
     -bug (ryanbuzzanca)          Effect Presets: the preview could be cut off until the panel was resized
+    -bug (ryanbuzzanca)          Video Preview went black when it was resized, docked or covered while playback was stopped
+    -bug (ryanbuzzanca)          Spelling fixes in menus and model properties, and menu shortcuts are all written alike
     -bug (ryanbuzzanca)          The effect wheel could open partly off the screen
     -bug (dkulp)                 Effect Presets: Update crashed on an empty group that had been moved
     -bug (dkulp)                 Effect Presets: sorting could move the presets of the base show folder away from the top
@@ -359,6 +365,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
                                  big matrices
     -enh (ryanbuzzanca)          Shape effect draws circles much faster
+    -enh (ryanbuzzanca)          Twinkle: New Render Method (Fade In) is a new Style in which new lights fade in (#7426)
     -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
@@ -388,6 +395,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout tab: a panel that is undocked opens no larger than its screen
     -bug (ryanbuzzanca)          The first start opens a window that fits the screen and follows its scaling
     -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and dark mode
+    -bug (ryanbuzzanca)          The buttons of a notice in the status bar, such as Review and Dismiss, are no longer cut off
     -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
     -bug (dkulp)                 Display Elements no longer opens taller than a small screen
     -bug (dkulp)                 Sequencer: times at the left edge of the ruler are no longer cut off when scrolled
@@ -396,6 +404,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (dkulp)                 Sequencer: labels in timing tracks are centered in Extra Small rows
     -bug (ryanbuzzanca)          Sequencer: a selected cell and the highlighted row name stay with their row when the models
                                  scroll or are filtered, so a paste no longer goes to another model but scrolls to its row
+    -bug (ryanbuzzanca)          macOS: Shift and the mouse wheel scrolled the sequencer timeline the wrong way
+    -bug (ryanbuzzanca)          macOS: a Cmd swipe in the sequencer no longer ends with an extra zoom in
+    -bug (ryanbuzzanca)          Sequencer: an effect no longer sticks to the mouse after a message opened on clicking it
     -bug (ryanbuzzanca)          Sequencer: in AC mode a paste goes to the range drawn with the mouse
     -bug (ryanbuzzanca)          Sequencer: a pasted Piano or Guitar effect lost its timing track and a pasted Warp its
                                  treatment, also when added with a key
@@ -404,6 +415,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Sequencer: clicking an effect highlights its row name when the list is at the top too
     -bug (ryanbuzzanca)          Sequencer: an effect dragged until the models scroll lands on the row where it is dropped,
                                  and selected effects on rows out of view are no longer deleted by dragging the others
+    -bug (ryanbuzzanca)          Sequencer: Escape cancels moving an effect with the mouse
     -bug (ryanbuzzanca)          Sequencer: dragging an effect of a model that is also shown in an expanded group no longer
                                  adds it twice
     -enh (ryanbuzzanca)          Sequencer: folding, expanding and adding rows, and scrolling through the submodels of a big
@@ -525,6 +537,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Automation: addModel refused the DMX blinder, strobe bar and moving bar the Add menus offer
     -bug (dkulp)                 Automation: setFace without an imagePlacement made a Matrix face Centered, so writing back a face
                                  that had none stored changed how it rendered. It is now Scaled
+    -bug (ryanbuzzanca)          Automation: setTimingFixed showed the new timing marks only after the sequence was opened again
     -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
     -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
                                  older commands that change the layout now answer 503 while a dialog is open
@@ -567,9 +580,11 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition made on the iPad did not work,
                                  because its type was missing and the suggested names were wrong
     -bug (ryanbuzzanca)          Flame, cold spark and CO2 machines: with Allow Pixel Effects To Fire off, a pixel effect could still
-                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can
+                                 fire them, such as On on a one-jet CO2 machine. Now only the DMX and SFX effects can. Servo,
+                                 State and Faces count as pixel effects: turn the setting on to fire a machine with those
     -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
                                  as on every newly drawn line, and never from the model list's menu
+    -enh (ryanbuzzanca)          Sequencer tab: dragging the edge of a docked panel is several times as fast on Windows
     -bug (ryanbuzzanca)          Effect settings such as VU Meter, Text, Faces and State fit a narrower panel: a choice with a
                                  long entry, or the row for a file, no longer pushes the buttons on the right out of sight
 

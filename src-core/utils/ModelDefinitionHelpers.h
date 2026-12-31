@@ -31,6 +31,29 @@ namespace ModelDefinitions {
                  "Mouth-rest", "Mouth-U", "Mouth-WQ", "Eyes-Open", "Eyes-Closed", "FaceOutline" };
     }
 
+    // Neutral values. Both are written out, as a layout file without a brightness is read as 100.
+    inline Definition NewDimmingDefinition() {
+        return { { "brightness", "0" }, { "gamma", "1.0" } };
+    }
+
+    // Fills in what an editor left out of a dimming curve. A file name takes the place of
+    // brightness and gamma, so an empty one must not stay.
+    inline void CompleteDimmingDefinition(Definition& definition) {
+        const auto file = definition.find("filename");
+        if (file != definition.end()) {
+            if (!file->second.empty()) {
+                return;
+            }
+            definition.erase(file);
+        }
+        for (const auto& [key, value] : NewDimmingDefinition()) {
+            std::string& current = definition[key];
+            if (current.empty()) {
+                current = value;
+            }
+        }
+    }
+
     inline std::vector<std::string> DimmingKeys() {
         return { "gamma", "brightness", "filename" };
     }
@@ -43,8 +66,10 @@ namespace ModelDefinitions {
     }
 
     // Adds a state without nodes and returns the setting that takes its nodes: s001 with the name
-    // in s001-Name. The desktop states grid shows only numbers written with three digits.
+    // in s001-Name. The desktop states grid shows only numbers written with three digits. Sets the
+    // type if there is none, as in definitions of older iPad versions.
     inline std::string AddState(Definition& definition, const std::string& name) {
+        definition.try_emplace("Type", "NodeRange");
         std::set<long> used;
         for (const auto& [key, value] : definition) {
             if (key.size() > 1 && key[0] == 's') {

@@ -123,6 +123,10 @@ void ControllerSerialPropertyAdapter::AddProperties(wxPropertyGrid* propertyGrid
             ports.Add("ttyACM" + std::to_string(x));
         }
         ports.Add("ttyAMA0");
+        ports.Add("i2c-1");
+        ports.Add("spidev0.0");
+        ports.Add("spidev0.1");
+        if (!portStr.empty() && EncodeChoices(ports, portStr) < 0) ports.Add(portStr); // not one of the usual names
 
         auto protocols = GetSerialProtocols(_serial);
         propertyGrid->Append(new wxEnumProperty("Protocol", "Protocol", protocols, EncodeChoices(protocols, protocol)));

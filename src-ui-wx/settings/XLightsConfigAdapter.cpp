@@ -15,6 +15,7 @@
 #endif
 #include <wx/string.h> // wxString
 #include <wx/wxcrt.h>  // wxAtof — declared here; the macOS PCH provides it implicitly, MSVC needs it explicit
+#include <algorithm>
 #include <filesystem>
 #include <log.h>
 
@@ -100,6 +101,11 @@ double GetDefaultSeqDurationSeconds()
         }
     }
     return DEFAULT_SEQ_DURATION_SECONDS;
+}
+
+int GetDefaultSeqTimingMS()
+{
+    return std::max(0, wxAtoi(GetXLightsConfig()->Read("DefaultSeqTiming")));
 }
 
 std::filesystem::path GetLogFilePath() {

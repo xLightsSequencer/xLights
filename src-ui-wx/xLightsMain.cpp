@@ -979,10 +979,12 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
         }
         Layout();
         FitToolbarPanes();
-        // The text can need a little more than the scaled height
+        // The text and the buttons can need a little more than the scaled height
         wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
         if (statusBar.IsOk() && statusBar.window->GetSizer() != nullptr) {
-            statusBar.best_size.y = std::max(statusBar.best_size.y, statusBar.window->GetSizer()->CalcMin().y);
+            const int height = GetStatusBarMinHeight();
+            statusBar.best_size.y = std::max(statusBar.best_size.y, height);
+            statusBar.min_size.y = std::max(statusBar.min_size.y, height);
         }
         MainAuiManager->Update();
     });
@@ -1155,17 +1157,17 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MainAuiManager->Update();
     MenuBar = new wxMenuBar();
     MenuFile = new wxMenu();
-    MenuItem3 = new wxMenuItem(MenuFile, ID_NEW_SEQUENCE, _("New Sequence\tCtrl-n"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem3 = new wxMenuItem(MenuFile, ID_NEW_SEQUENCE, _("New Sequence\tCtrl+N"), wxEmptyString, wxITEM_NORMAL);
     MenuItem3->SetBitmap(GetMenuItemBitmapBundle("wxART_NEW"));
     MenuFile->Append(MenuItem3);
-    MenuItem_File_Open_Sequence = new wxMenuItem(MenuFile, ID_OPEN_SEQUENCE, _("Open Sequence\tCTRL-o"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem_File_Open_Sequence = new wxMenuItem(MenuFile, ID_OPEN_SEQUENCE, _("Open Sequence\tCtrl+O"), wxEmptyString, wxITEM_NORMAL);
     MenuItem_File_Open_Sequence->SetBitmap(GetMenuItemBitmapBundle("wxART_FILE_OPEN"));
     MenuFile->Append(MenuItem_File_Open_Sequence);
     RecentSequencesMenu = new wxMenu();
     MenuItem7 = new wxMenuItem(RecentSequencesMenu, ID_MENUITEM4, _("RECENT1"), wxEmptyString, wxITEM_NORMAL);
     RecentSequencesMenu->Append(MenuItem7);
     MenuFile->Append(ID_MENUITEM_OPENRECENTSEQUENCE, _("Open Recent Sequence"), RecentSequencesMenu, wxEmptyString);
-    MenuItem_File_Save = new wxMenuItem(MenuFile, IS_SAVE_SEQ, _("Save\tCTRL-S"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem_File_Save = new wxMenuItem(MenuFile, IS_SAVE_SEQ, _("Save\tCtrl+S"), wxEmptyString, wxITEM_NORMAL);
     MenuItem_File_Save->SetBitmap(GetMenuItemBitmapBundle("wxART_FILE_SAVE"));
     MenuFile->Append(MenuItem_File_Save);
     MenuItem_File_Save->Enable(false);
@@ -1176,7 +1178,7 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuFile->Append(MenuItem_File_Close_Sequence);
     MenuItem_File_Close_Sequence->Enable(false);
     MenuFile->AppendSeparator();
-    MenuItem61 = new wxMenuItem(MenuFile, wxID_PREFERENCES, _("Preferences...\tCTRL-,"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem61 = new wxMenuItem(MenuFile, wxID_PREFERENCES, _("Preferences...\tCtrl+,"), wxEmptyString, wxITEM_NORMAL);
     MenuFile->Append(MenuItem61);
     Menu_Settings_Sequence = new wxMenuItem(MenuFile, ID_SEQ_SETTINGS, _("Sequence Settings"), wxEmptyString, wxITEM_NORMAL);
     MenuFile->Append(Menu_Settings_Sequence);
@@ -1202,25 +1204,25 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     MenuFile->Append(MenuItemRestoreBackup);
     mAltBackupMenuItem = new wxMenuItem(MenuFile, ID_FILE_ALTBACKUP, _("Alternate Backup\tF11"), wxEmptyString, wxITEM_NORMAL);
     MenuFile->Append(mAltBackupMenuItem);
-    QuitMenuItem = new wxMenuItem(MenuFile, wxID_EXIT, _("Quit\tAlt-F4"), _("Quit the application"), wxITEM_NORMAL);
+    QuitMenuItem = new wxMenuItem(MenuFile, wxID_EXIT, _("Quit\tAlt+F4"), _("Quit the application"), wxITEM_NORMAL);
     QuitMenuItem->SetBitmap(GetMenuItemBitmapBundle("wxART_QUIT"));
     MenuFile->Append(QuitMenuItem);
     MenuBar->Append(MenuFile, _("&File"));
     Menu3 = new wxMenu();
-    MenuItem37 = new wxMenuItem(Menu3, wxID_UNDO, _("Undo\tCtrl-z"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem37 = new wxMenuItem(Menu3, wxID_UNDO, _("Undo\tCtrl+Z"), wxEmptyString, wxITEM_NORMAL);
     MenuItem37->SetBitmap(GetMenuItemBitmapBundle("wxART_UNDO"));
     Menu3->Append(MenuItem37);
-    MenuItem_REDO = new wxMenuItem(Menu3, wxID_REDO, _("Redo\tCtrl-y"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem_REDO = new wxMenuItem(Menu3, wxID_REDO, _("Redo\tCtrl+Y"), wxEmptyString, wxITEM_NORMAL);
     MenuItem_REDO->SetBitmap(GetMenuItemBitmapBundle("wxART_REDO"));
     Menu3->Append(MenuItem_REDO);
     Menu3->AppendSeparator();
-    MenuItem34 = new wxMenuItem(Menu3, wxID_CUT, _("Cut\tCTRL-x"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem34 = new wxMenuItem(Menu3, wxID_CUT, _("Cut\tCtrl+X"), wxEmptyString, wxITEM_NORMAL);
     MenuItem34->SetBitmap(GetMenuItemBitmapBundle("wxART_CUT"));
     Menu3->Append(MenuItem34);
-    MenuItem35 = new wxMenuItem(Menu3, wxID_COPY, _("Copy\tCTRL-c"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem35 = new wxMenuItem(Menu3, wxID_COPY, _("Copy\tCtrl+C"), wxEmptyString, wxITEM_NORMAL);
     MenuItem35->SetBitmap(GetMenuItemBitmapBundle("wxART_COPY"));
     Menu3->Append(MenuItem35);
-    MenuItem36 = new wxMenuItem(Menu3, wxID_PASTE, _("Paste\tCTRL-v"), wxEmptyString, wxITEM_NORMAL);
+    MenuItem36 = new wxMenuItem(Menu3, wxID_PASTE, _("Paste\tCtrl+V"), wxEmptyString, wxITEM_NORMAL);
     MenuItem36->SetBitmap(GetMenuItemBitmapBundle("wxART_PASTE"));
     Menu3->Append(MenuItem36);
     Menu3->AppendSeparator();
@@ -1681,6 +1683,9 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     StatusBarSizer->GetItem((size_t)0)->SetMinSize(FromDIP(wxSize(8, 0)));
     StatusBarSizer->GetItem(StatusText)->SetBorder(FromDIP(2));
     StatusBarSizer->GetItem(FileNameText)->SetBorder(FromDIP(2));
+    // The bar is higher than the text, to have room for the notices' buttons.
+    StatusBarSizer->GetItem(StatusText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
+    StatusBarSizer->GetItem(FileNameText)->SetFlag(wxALL | wxEXPAND | wxALIGN_CENTER_VERTICAL);
 
     GaugeSizer->Fit(Panel1);
     GaugeSizer->SetSizeHints(Panel1);
@@ -2029,13 +2034,13 @@ xLightsFrame::xLightsFrame(wxWindow* parent, int ab, wxWindowID id, bool renderO
     }
     FileUtils::SetFixFileDirectories(mediaDirectories);
     wxString tbData = wxString(config->Read("ToolbarLocations"));
+    const int statusBarHeight = std::max(AUIStatusBar->GetSize().GetHeight(), GetStatusBarMinHeight());
     if (tbData.StartsWith(TOOLBAR_SAVE_VERSION)) {
-        const int size = AUIStatusBar->GetSize().GetHeight();
         MainAuiManager->LoadPerspective(ToDisplayScale(tbData.Right(tbData.size() - 5), this, true));
-        wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
-        statusBar.MinSize(-1, size).BestSize(statusBar.best_size.x, size);
-        MainAuiManager->Update();
     }
+    wxAuiPaneInfo& statusBar = MainAuiManager->GetPane("Status Bar");
+    statusBar.MinSize(-1, statusBarHeight).BestSize(statusBar.best_size.x, statusBarHeight);
+    MainAuiManager->Update();
     UpdateToolbarsMenu();
     spdlog::debug("Perspectives loaded.");
 
@@ -4770,7 +4775,7 @@ void xLightsFrame::UpdateSaveCommands()
     // Like Save As, a sequence can only be saved once it is completely open.
     const bool enable = layout ? !readOnlyMode : MenuItem_File_SaveAs_Sequence->IsEnabled();
 
-    MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCTRL-s") : _("Save Sequence\tCTRL-s"));
+    MenuItem_File_Save->SetItemLabel(layout ? _("Save Layout\tCtrl+S") : _("Save Sequence\tCtrl+S"));
     MenuItem_File_Save->Enable(enable);
 
 #ifdef __WXOSX__
@@ -7543,6 +7548,17 @@ void xLightsFrame::ToggleToolbarPane(const wxString& paneName)
     }
     MainAuiManager->Update();
     UpdateToolbarsMenu();
+}
+
+int xLightsFrame::GetStatusBarMinHeight() const
+{
+    int height = StatusBarSizer->CalcMin().y;
+    if (_showFileBanner != nullptr) {
+        // The notices are hidden until there is something to say, and the pane does
+        // not grow when one is shown. They all have the same buttons and border.
+        height = std::max(height, _showFileBanner->GetSizer()->CalcMin().y + 2 * StatusBarSizer->GetItem(_showFileBanner)->GetBorder());
+    }
+    return height;
 }
 
 void xLightsFrame::FitToolbarPanes()
