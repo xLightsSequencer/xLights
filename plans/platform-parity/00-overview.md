@@ -31,7 +31,7 @@ fine-grained — a menu entry, a dialog field, a gesture):
 | 11 Preferences & shortcuts | 36 | 20 | 51 | 1 | 2 | No unified settings surface — 36 parity settings scattered across six unrelated places (redo approved 2026-08-01; see Decisions) |
 | 12 AI, automation, scripting | 57 | 11 | 3 | 97 | 4 | AI at near-parity; the automation listener serves the core live-editing and layout commands while in the foreground (rows 50-56, 103f-103l); the old-style desktop commands and scripting are absent (no interpreter on iOS — App Intents is the sanctioned path) |
 | 13 Tools, diagnostics, help | 58 | 14 | 12 | 5 | 6 | Light test & Check Sequence share core engines; gaps are targeting trees, report export, crash-time capture |
-| **Total (01–13)** | **1098** | **301** | **349** | **157** | **85** | |
+| **Total (01–13)** | **1102** | **300** | **348** | **158** | **84** | |
 
 Theme 11 additionally has 8 ➖ rows. Theme 14 (reverse parity) now has **50** 🔵 rows with a
 14-rank desktop-adoption shortlist. Theme 15 has 143 desktop cross-OS rows with no iPad status.

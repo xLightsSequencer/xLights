@@ -4926,12 +4926,13 @@ class SequencerViewModel {
         } else if new != track && !track.isEmpty {
             replaced = track
         }
-        vuMeterReplacedTrack = replaced.isEmpty
-            ? nil : VUMeterReplacedTrack(effectUid: uid, track: replaced, replacement: new)
         // Not part of a burst of track picks: undoing the type change must
         // bring back the track it had.
         settingEditBurst = nil
         setSettingValue(new, forKey: Self.vuMeterTimingTrackKey, suppressIfDefault: "")
+        // After the call above, which forgets it as any pick of a track does.
+        vuMeterReplacedTrack = replaced.isEmpty
+            ? nil : VUMeterReplacedTrack(effectUid: uid, track: replaced, replacement: new)
     }
 
     /// The states of the definition the selected State effect uses,
@@ -5059,8 +5060,22 @@ class SequencerViewModel {
                                                onRow: Int32(sel.rowIndex)),
                                 forKey: Self.stateNameKey)
             }
+            if key == Self.vuMeterTimingTrackKey {
+                vuMeterReplacedTrack = nil
+            }
             if key == Self.vuMeterTypeKey && sel.name == "VU Meter" {
                 updateVUMeterTimingTrack(sel, fromType: prev, toType: value)
+            }
+            // Picking another face brings its outline state along. Written
+            // through here so it undoes together with the face.
+            if key == "E_CHOICE_Faces_FaceDefinition" {
+                let state = document.effectSettingValue(forKey: "E_CHOICE_Faces_UseState",
+                                                        inRow: Int32(sel.rowIndex),
+                                                        at: Int32(sel.effectIndex))
+                for (k, v) in document.outlineSettings(forFace: value, useState: state,
+                                                       onRow: Int32(sel.rowIndex)) {
+                    setSettingValue(v, forKey: k)
+                }
             }
             if key == "E_CHECKBOX_MHLinkToNext" && sel.name == "Moving Head" {
                 // Link is a destructive rewrite of the head settings —
@@ -5343,6 +5358,24 @@ class SequencerViewModel {
                         prevValues.append(Prev(rowIndex: sel.rowIndex,
                                                 effectIndex: sel.effectIndex,
                                                 key: Self.vuMeterTimingTrackKey, value: track))
+                    }
+                }
+                if key == "E_CHOICE_Faces_FaceDefinition" {
+                    let state = document.effectSettingValue(forKey: "E_CHOICE_Faces_UseState",
+                                                            inRow: Int32(sel.rowIndex),
+                                                            at: Int32(sel.effectIndex))
+                    for (k, v) in document.outlineSettings(forFace: value, useState: state,
+                                                           onRow: Int32(sel.rowIndex)) {
+                        let old = document.effectSettingValue(forKey: k,
+                                                              inRow: Int32(sel.rowIndex),
+                                                              at: Int32(sel.effectIndex))
+                        if document.setEffectSettingValue(v, forKey: k,
+                                                          inRow: Int32(sel.rowIndex),
+                                                          at: Int32(sel.effectIndex)) {
+                            prevValues.append(Prev(rowIndex: sel.rowIndex,
+                                                    effectIndex: sel.effectIndex,
+                                                    key: k, value: old))
+                        }
                     }
                 }
                 renderEffectAndTrack(rowIndex: sel.rowIndex,

@@ -58,6 +58,7 @@
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
 #include "effects/StateEffect.h"
+#include "effects/FacesEffect.h"
 #include "effects/VUMeterEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
