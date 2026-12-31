@@ -287,8 +287,8 @@ CommandResult CheckNewEffects(const SequenceElements& seq, const EffectLayer* la
 }
 
 // Creates the effect and gives it the state's id. Caller has validated.
-Effect* CreateEffect(EffectLayer* layer, const EffectState& s) {
-    Effect* e = layer->AddEffect(0, s.name, s.settings, s.palette, s.startTimeMS, s.endTimeMS, s.selected, s.isProtected);
+Effect* CreateEffect(EffectLayer* layer, const EffectState& s, bool suppressSort = false) {
+    Effect* e = layer->AddEffect(0, s.name, s.settings, s.palette, s.startTimeMS, s.endTimeMS, s.selected, s.isProtected, suppressSort);
     if (e != nullptr && layer->GetEffectFromUid(s.uid) == nullptr) {
         e->SetUid(s.uid);
     }
@@ -948,8 +948,15 @@ std::unique_ptr<SequenceCommand> ReplaceLayerContentsCommand::ApplyImpl(Sequence
     for (SeqObjectId id : ids) {
         layer->DeleteEffectByUid(id);
     }
+    // Sorting after each of thousands of timing marks takes seconds.
+    const bool inOrder = std::adjacent_find(_effects.begin(), _effects.end(), [](const EffectState& a, const EffectState& b) {
+                             return a.startTimeMS >= b.startTimeMS;
+                         }) == _effects.end();
     for (const auto& s : _effects) {
-        CreateEffect(layer, s);
+        CreateEffect(layer, s, inOrder);
+    }
+    if (inOrder) {
+        layer->NumberEffects();
     }
     return Succeeded(result, std::make_unique<ReplaceLayerContentsCommand>(_layer, std::move(prior)));
 }

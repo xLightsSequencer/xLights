@@ -1213,22 +1213,14 @@ bool SequenceElements::LoadSequencerFile(SequenceFile& xml_file, pugi::xml_docum
                         interval = elementNode.attribute("fixed").as_int(0);
                     }
                     if (interval > 0) {
-                        if (interval != RoundToMultipleOfPeriod(interval, mFrequency)) {
-                            int newinterval = RoundToMultipleOfPeriod(interval, mFrequency);
-                            if (newinterval == 0)
-                                newinterval = 1000 / mFrequency;
+                        if (int newinterval = TimingElement::FixedInterval(interval, mFrequency); newinterval != interval) {
                             spdlog::warn("Timing interval of {}ms not a multiple of frame time so changed to {}ms.", interval, newinterval);
                             interval = newinterval;
                         }
                         dynamic_cast<TimingElement*>(element)->SetFixedTiming(interval);
                         EffectLayer* effectLayer = element->AddEffectLayer();
-                        int time = 0;
-                        int end_time = RoundToMultipleOfPeriod(xml_file.GetSequenceDurationMS(), mFrequency);
-                        while (time < end_time) {
-                            int startTime = time;
-                            int endTime = time + interval;
+                        for (const auto& [startTime, endTime] : TimingElement::FixedMarks(interval, xml_file.GetSequenceDurationMS(), mFrequency)) {
                             effectLayer->AddEffect(0, "", "", "", startTime, endTime, EFFECT_NOT_SELECTED, false, true);
-                            time += interval;
                         }
                         effectLayer->NumberEffects();
                     } else {

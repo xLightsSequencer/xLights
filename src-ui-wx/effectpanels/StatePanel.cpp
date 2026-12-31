@@ -78,7 +78,7 @@ wxWindow* StatePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
                                        0, nullptr, 0, wxDefaultValidator,
                                        _T("ID_CHOICE_State_State"));
     _stateChoice->Append("<ALL>");
-    grid->Add(_stateChoice, 1, wxALL | wxEXPAND, 5);
+    AddChoice(grid, _stateChoice, 5, true);
 
     // --- Timing Track row ---
     _radioTiming = new wxRadioButton(parentWin, wxNewId(), _("Timing Track"),
@@ -91,7 +91,7 @@ wxWindow* StatePanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
                                              wxDefaultPosition, wxDefaultSize,
                                              0, nullptr, 0, wxDefaultValidator,
                                              _T("ID_CHOICE_State_TimingTrack"));
-    grid->Add(_timingTrackChoice, 1, wxALL | wxEXPAND, 5);
+    AddChoice(grid, _timingTrackChoice, 5, true);
 
     sizer->Add(grid, 1, wxALL | wxEXPAND, 0);
 

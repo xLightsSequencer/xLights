@@ -73,7 +73,7 @@ wxWindow* FacesPanel::BuildMouthMovements(wxWindow* parentWin, wxSizer* sizer) {
     _phonemeChoice->Append("rest");
     _phonemeChoice->Append("(off)");
     _phonemeChoice->SetSelection(0);
-    grid->Add(_phonemeChoice, 1, wxALL | wxEXPAND, 5);
+    AddChoice(grid, _phonemeChoice, 5, true);
 
     // --- Timing Track row ---
     _radioTiming = new wxRadioButton(parentWin, wxNewId(), _("Timing Track"),
@@ -86,7 +86,7 @@ wxWindow* FacesPanel::BuildMouthMovements(wxWindow* parentWin, wxSizer* sizer) {
                                              wxDefaultPosition, wxDefaultSize,
                                              0, nullptr, 0, wxDefaultValidator,
                                              _T("ID_CHOICE_Faces_TimingTrack"));
-    grid->Add(_timingTrackChoice, 1, wxALL | wxEXPAND, 5);
+    AddChoice(grid, _timingTrackChoice, 5, true);
 
     sizer->Add(grid, 1, wxALL | wxEXPAND, 0);
 

@@ -15,8 +15,8 @@
 // polls getEditSession and, once approved, receives a session token that
 // every edit command must carry ("session"). A session may be limited to
 // some rows, belongs to the sequence that was open when it was approved, and
-// ends when the user ends it, the sequence closes, the client ends it, or it
-// sits idle.
+// ends when the user ends it, the sequence closes or is saved under a new name,
+// the client ends it, or it sits idle.
 //
 // A caller that isn't trusted (a web page, another computer; see
 // AutomationCaller.h) can also be allowed as a whole, so it can use the

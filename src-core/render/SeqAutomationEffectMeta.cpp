@@ -12,6 +12,7 @@
 // (listEffectTypes, describeEffect) from resources/effectmetadata, so a client
 // can write editEffects settings without guessing keys, ranges or choices.
 
+#include "AutomationGuide.h"
 #include "SeqAutomationInternal.h"
 
 #include <algorithm>
@@ -594,6 +595,7 @@ SeqAutomationResult CmdListEffectTypes(ISeqAutomationHost& host, const json&) {
     body["effects"] = effects;
     body["panels"] = panels;
     body["usage"] = "describeEffect {name} gives the setting keys of an effect or panel. Every effect also takes the Buffer and Blending keys (in settings) and the Color keys (in palette).";
+    body["designGuide"] = AutomationGuide::DesignGuide();
     return Ok(body);
 }
 
@@ -639,7 +641,8 @@ SeqAutomationResult CmdDescribeEffect(ISeqAutomationHost& host, const json& args
 
 void RegisterEffectMetaCommands(std::vector<SeqAutomationCommand>& out) {
     out.push_back({ "listEffectTypes",
-                    "List the effect types (with a one- or two-sentence summary each) and the shared Buffer, Color and Blending panels. "
+                    "List the effect types (with a one- or two-sentence summary each) and the shared Buffer, Color and Blending panels, with a "
+                    "short guide to designing a good looking sequence. "
                     "Use describeEffect for the exact setting keys before writing settings with editEffects.",
                     json::parse(R"({"type":"object","properties":{}})"),
                     &CmdListEffectTypes, false, false, false });

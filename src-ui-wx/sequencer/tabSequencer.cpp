@@ -167,6 +167,15 @@ void xLightsFrame::CreateSequencer()
     effectsPnl->EffectSizer->Add(EffectsPanel1, wxEXPAND);
     effectsPnl->MainSizer->Fit(effectsPnl);
     effectsPnl->MainSizer->SetSizeHints(effectsPnl);
+    // Size the effect settings together with their panel. Doing it later, from
+    // WindowResized, lays them out and paints them a second time for every step
+    // when the edge of a panel is dragged. Runs before TopEffectsPanel::OnResize,
+    // and possibly while the panes are being laid out: nothing in here may call
+    // wxAuiManager::Update().
+    effectsPnl->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        ResizeAndMakeEffectsScroll();
+        event.Skip();
+    });
 
     spdlog::debug("        Effect assist.");
     sEffectAssist = new EffectAssist(PanelSequencer);
@@ -1405,7 +1414,6 @@ void xLightsFrame::RowHeadingsChanged( wxCommandEvent& event)
 
 void xLightsFrame::WindowResized( wxCommandEvent& event)
 {
-    ResizeAndMakeEffectsScroll();
     ResizeMainSequencer();
 }
 
@@ -1436,8 +1444,9 @@ void xLightsFrame::ResizeAndMakeEffectsScroll()
     EffectsPanel1->EffectChoicebook->SetMinSize(s);
     EffectsPanel1->EffectChoicebook->SetMaxSize(s);
 
-    // TopEffectsPanel::OnResize does not skip the size event, so nothing else
-    // places the row of buttons again once the panel has its real size.
+    // Places the row of buttons again, now that the effect settings below it have
+    // their size. Nothing else does: TopEffectsPanel::OnResize does not skip the
+    // size event.
     effectsPnl->Layout();
 
     EffectsPanel1->Refresh();
@@ -1465,7 +1474,6 @@ void xLightsFrame::ResizeMainSequencer()
     mainSequencer->ScrollBarEffectsHorizontal->Refresh();
     mainSequencer->ScrollBarEffectsVertical->Refresh();
 
-    colorPanel->Refresh();
     mainSequencer->UpdateEffectGridVerticalScrollBar();
 }
 
