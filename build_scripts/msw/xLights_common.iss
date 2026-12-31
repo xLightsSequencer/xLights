@@ -4,4 +4,4 @@
 #define MyTitleName "xLights" 
 #define Year 2026
 #define Version 25
-#define Other ""
+#define Other "_1"

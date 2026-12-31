@@ -10,6 +10,9 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
+2027.01  January ??, 2027
+
+
 2026.25  December 30, 2026
 
     -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just
