@@ -365,6 +365,7 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -enh (ryanbuzzanca)          iPad - Render All finishes sooner on very large sequences with
                                  big matrices
     -enh (ryanbuzzanca)          Shape effect draws circles much faster
+    -enh (ryanbuzzanca)          Twinkle: New Render Method (Fade In) is a new Style in which new lights fade in (#7426)
     -bug (ryanbuzzanca)          Randomize keeps the effect's own text, font and files
     -bug (ryanbuzzanca)          Randomize could crash when timing marks were selected
     -bug (ryanbuzzanca)          Effect Assist kept a deleted effect after moving several effects
