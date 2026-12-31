@@ -9548,8 +9548,15 @@ class SequencerViewModel {
         }
     }
 
-    func undo() { undoManager.undo() }
-    func redo() { undoManager.redo() }
+    func undo() { replayHistory { undoManager.undo() } }
+    func redo() { replayHistory { undoManager.redo() } }
+
+    private func replayHistory(_ replay: () -> Void) {
+        let doc = document
+        doc.setHistoryReplaying(true)
+        defer { doc.setHistoryReplaying(false) }
+        replay()
+    }
 
     // MARK: - Clipboard (B98 multi-effect)
 

@@ -1712,6 +1712,10 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
 // Re-applies the core step the last -undoLastCoreStep undid.
 - (BOOL)redoLastCoreStep;
 
+// Set while the app's undo manager undoes or redoes any step: the edits
+// that makes then don't drop the core's redo steps, which stay next in line.
+- (void)setHistoryReplaying:(BOOL)replaying;
+
 // Records the sequence edits made until -endEditCapture (e.g. by an
 // XLImportSession or XLSuperStarImport apply) as one core undo step named
 // `label`. Captures don't nest; a second begin is ignored. -endEditCapture

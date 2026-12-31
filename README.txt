@@ -64,6 +64,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  locked effect, which stays, added a second one
     -bug (ryanbuzzanca)          iPad - Undo of Promote Node Effects and similar edits left an
                                  effect behind if its delete or row move had been undone before
+    -bug (ryanbuzzanca)          iPad - Redo of such an edit did nothing if an earlier delete,
+                                 move or setting change had been undone too
 
 2026.25  December 30, 2026
 

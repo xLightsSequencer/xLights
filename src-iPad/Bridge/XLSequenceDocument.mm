@@ -5804,6 +5804,11 @@ static NSArray<NSDictionary*>* SerialPortChoices(const ControllerCaps* caps, int
     return YES;
 }
 
+- (void)setHistoryReplaying:(BOOL)replaying {
+    if (!_context) return;
+    _context->GetSequenceElements().get_undo_mgr().SetHostReplaying(replaying ? true : false);
+}
+
 - (void)beginEditCapture:(NSString*)label {
     if (!_context || !_context->IsSequenceLoaded() || _editCapture) return;
     _editCapture = std::make_unique<SequenceEditCapture>(_context->GetSequenceElements(),

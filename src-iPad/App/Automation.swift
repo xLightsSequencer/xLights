@@ -89,12 +89,12 @@ extension SequencerViewModel {
                 guard a.undoSerial == self.undoActivity.serial else { return false }
                 if redo {
                     guard a.redoCount > 0, self.undoManager.canRedo else { return false }
-                    self.undoManager.redo()
+                    self.redo()
                     a.redoCount -= 1
                     a.undoCount += 1
                 } else {
                     guard a.undoCount > 0, self.undoManager.canUndo else { return false }
-                    self.undoManager.undo()
+                    self.undo()
                     a.undoCount -= 1
                     a.redoCount += 1
                 }

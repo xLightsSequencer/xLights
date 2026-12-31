@@ -448,3 +448,38 @@ TEST_CASE("Undo of Apply Preset finds an effect that was deleted and put back", 
     f.Undo().RedoLastStep();
     CHECK(f.Describe() == after);
 }
+
+TEST_CASE("Redo of Apply Preset survives the host undoing an earlier edit of its own", "[seq][bulk][undo][preset]") {
+    PresetFixture f;
+    Effect* old = f.Add(f.Layer(0), "Bars", 1000, 2000);
+    const SeqObjectId uid = old->GetUid();
+    f.Undo().Clear();
+    auto setBars = [&](const std::string& count) {
+        REQUIRE(f.Exec().SetEffectSetting(f.Layer(0)->GetEffectFromUid(uid), "E_SLIDER_Bars_BarCount", count, false));
+    };
+    setBars("1");
+    const std::string start = f.Describe();
+    setBars("2");
+    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), f.Rows(), { f.On(old) }, false);
+    const std::string after = f.Describe();
+
+    f.Undo().UndoLastStep();
+    f.Undo().SetHostReplaying(true);
+    setBars("1");
+    f.Undo().SetHostReplaying(false);
+    CHECK(f.Describe() == start);
+    REQUIRE(f.Undo().CanRedo());
+
+    SECTION("redone") {
+        f.Undo().SetHostReplaying(true);
+        setBars("2");
+        f.Undo().SetHostReplaying(false);
+        REQUIRE(f.Undo().CanRedo());
+        f.Undo().RedoLastStep();
+        CHECK(f.Describe() == after);
+    }
+    SECTION("a new edit still drops it") {
+        setBars("3");
+        CHECK_FALSE(f.Undo().CanRedo());
+    }
+}
