@@ -418,6 +418,17 @@ TEST_CASE("Poly line spreads its drops evenly from the first point", "[modelcore
     CHECK(p->GetPolyLineSize(1) == 6);
 }
 
+TEST_CASE("Poly line with many drops puts the one at a corner in the segment that starts there", "[modelcore][polyline]") {
+    // Four sides of 10 with 112 drops each, enough for rounding to add up.
+    ShowFixture f;
+    auto* p = f.Add("NumPoints=\"5\" PointData=\"0.0,0.0,0.0,10.0,0.0,0.0,10.0,10.0,0.0,20.0,10.0,0.0,20.0,20.0,0.0\" NodesPerString=\"896\" DropPattern=\"2\"");
+    REQUIRE(p->GetAutoDistribute());
+    for (int segment = 0; segment < 4; ++segment) {
+        INFO(segment);
+        CHECK(p->GetPolyLineSize(segment) == 224);
+    }
+}
+
 TEST_CASE("Poly line with a single drop hangs it from the first point", "[modelcore][polyline]") {
     // A string of 32 lights down a corner of a house, drawn as one drop. The third
     // point is back near the top.

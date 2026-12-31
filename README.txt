@@ -51,7 +51,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Poly Line: some models drew all their lights on one level line although the model is
                                  tall on the layout. Such a model now renders differently (#7797)
     -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops start at the first point
-                                 again, as before 2026.20. A single drop hung from the middle of the line (#7797)
+                                 again, as before 2026.20. A single drop hung from the middle of the line. Such a model
+                                 renders differently than in 2026.20 to 2026.24 (#7797)
     -bug (ryanbuzzanca)          Windows that remember their place, such as Import Effects, could open partly off the screen,
                                  with their buttons cut off (#7782)
     -enh (dkulp)                 Mac: when the Mac runs low on memory, a render uses less of it until there is enough

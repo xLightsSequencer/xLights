@@ -764,11 +764,12 @@ void PolyLineModel::DistributeLightsEvenly(       std::vector<xlPolyPoint>& pPos
         }
         _polyLineSegDropSizes[segment] += drops_this_node;
         drop_index %= dropSizes.size();
-        current_pos += offset;
         if( c == 0 ) {
             xpos++;
         }
         drop_pos_count++;
+        // Counted for drops: when added up, rounding can put one on the wrong side of a corner
+        current_pos = using_icicles ? drop_pos_count * offset : current_pos + offset;
     }
     _polyLineSizes[segment] = drop_pos_count - last_drop_pos_count;
 }
