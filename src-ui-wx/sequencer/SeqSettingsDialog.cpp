@@ -18,6 +18,9 @@
 //*)
 
 #include <wx/artprov.h>
+#include <wx/dcclient.h>
+#include <wx/dcgraph.h>
+#include <wx/graphics.h>
 #include <wx/numdlg.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
@@ -29,8 +32,8 @@
 #include <wx/bookctrl.h>
 #include <wx/statbox.h>
 #include <wx/statbmp.h>
-#ifdef __WXMSW__
-#include <wx/msw/dc.h>
+#ifdef __WXGTK__
+#include <gtk/gtk.h>
 #endif
 
 #include <algorithm>
@@ -171,64 +174,206 @@ private:
 
 namespace
 {
-    // A choice of the wizard: a button with its name in bold and a short line that says what it is for.
-    class WizardButton : public wxButton
+    // White text is easy to read on all of them.
+    const wxColour WIZARD_RED(0xC6, 0x28, 0x28);
+    const wxColour WIZARD_GREEN(0x1D, 0x86, 0x46);
+    const wxColour WIZARD_BLUE(0x1F, 0x5F, 0xBF);
+
+    // A choice of the wizard: a picture, a name in bold and a short line that says what it is for. It is a real
+    // button, for the keyboard and for screen readers, that shows a drawing of itself for each of its states.
+    class WizardButton : public wxBitmapButton
     {
     public:
-#ifdef __WXMSW__
-        // Windows draws the text of a button in one font, so this draws both lines itself.
-        WizardButton(wxWindow* parent, const wxString& name, const wxString& note) :
-            wxButton(parent, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxBU_NOTEXT),
+        // Without a colour it is plain, like a button of the system.
+        WizardButton(wxWindow* parent, const wxString& icon, const wxString& name, const wxString& note, const wxColour& colour, const wxString& badge) :
+            wxBitmapButton(parent, wxID_ANY, wxBitmapBundle(), wxDefaultPosition, wxDefaultSize, wxBORDER_NONE | wxBU_EXACTFIT),
+            _picture(wxArtProvider::GetBitmapBundle(icon, wxART_BUTTON)),
             _name(name),
-            _note(note)
+            _note(note),
+            _badge(badge),
+            _colour(colour)
         {
-            SetLabel(name + "\n" + note);
-            MakeOwnerDrawn();
+            const wxString words = name + "\n" + note + (badge.empty() ? badge : "\n" + badge);
+            SetLabel(words); // not shown
+#ifdef __WXGTK__
+            g_object_set(gtk_widget_get_accessible(GetHandle()), "accessible-name", static_cast<const char*>(words.utf8_str()), nullptr);
+            GTKApplyCssStyle("* { background: none; border: none; box-shadow: none; outline: none; padding: 0; min-width: 0; min-height: 0; }");
+#else
+            SetAccessibleName(words);
+#endif
+            EnableVisibleFocus(false); // the drawing has a frame for it
             InvalidateBestSize();
+
+            auto redraw = [this](wxEvent& event) {
+                // macOS still names this button as the one with the focus while it loses it
+                if (event.GetEventType() == wxEVT_SET_FOCUS || event.GetEventType() == wxEVT_KILL_FOCUS) {
+                    _focused = event.GetEventType() == wxEVT_SET_FOCUS;
+                }
+                Draw();
+                event.Skip();
+            };
+            Bind(wxEVT_SIZE, redraw);
+            Bind(wxEVT_SET_FOCUS, redraw);
+            Bind(wxEVT_KILL_FOCUS, redraw);
+            Bind(wxEVT_SYS_COLOUR_CHANGED, redraw);
+            Bind(wxEVT_DPI_CHANGED, redraw);
         }
 
-        bool MSWOnDraw(WXDRAWITEMSTRUCT* item) override
-        {
-            wxButton::MSWOnDraw(item);
-            wxDCTemp dc(reinterpret_cast<DRAWITEMSTRUCT*>(item)->hDC, GetClientSize());
-            dc.SetBackgroundMode(wxBRUSHSTYLE_TRANSPARENT);
-            dc.SetTextForeground(IsEnabled() ? GetForegroundColour() : wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-            const wxRect text = wxRect(FromDIP(wxPoint(16, 0)), GetTextSize(dc)).CentreIn(wxRect(GetClientSize()), wxVERTICAL);
-            dc.SetFont(GetFont().Bold());
-            dc.DrawLabel(_name, text, wxALIGN_LEFT | wxALIGN_TOP);
-            dc.SetFont(GetFont());
-            dc.DrawLabel(_note, text, wxALIGN_LEFT | wxALIGN_BOTTOM);
-            return true;
-        }
+        static constexpr int MARGIN = 4; // room for the frame of the keyboard focus
 
     protected:
         wxSize DoGetBestSize() const override
         {
             wxInfoDC dc(const_cast<WizardButton*>(this));
-            return GetTextSize(dc) + FromDIP(wxSize(32, 16));
+            const Text text = LayOut(dc, FromDIP(WIDTH));
+            return wxSize(std::max(FromDIP(WIDTH), text.right), std::max(FromDIP(58), text.nameSize.y + text.noteSize.y + FromDIP(16)) + FromDIP(2 * MARGIN));
         }
 
     private:
-        wxSize GetTextSize(wxReadOnlyDC& dc) const
+        static constexpr int WIDTH = 394;
+
+        struct Text
         {
-            dc.SetFont(GetFont().Bold());
-            const wxSize name = dc.GetTextExtent(_name);
-            dc.SetFont(GetFont());
-            const wxSize note = dc.GetTextExtent(_note);
-            return wxSize(std::max(name.x, note.x), name.y + note.y);
+            wxString name;
+            wxString note;
+            wxSize nameSize;
+            wxSize noteSize;
+            wxSize badgeSize;
+            int right; // where the button must end to have room for it
+        };
+
+        wxFont NameFont() const { return GetFont().Bold().Scaled(1.15f); }
+        wxFont BadgeFont() const { return GetFont().Bold().Scaled(0.92f); }
+
+        // Puts the words on as many lines as they need in a button of this width.
+        Text LayOut(wxReadOnlyDC& dc, int width) const
+        {
+            Text text;
+            int right = FromDIP(MARGIN + 12);
+            if (!_badge.empty()) {
+                dc.SetFont(BadgeFont());
+                text.badgeSize = dc.GetTextExtent(_badge) + FromDIP(wxSize(18, 5));
+                right += text.badgeSize.x + FromDIP(8);
+            }
+            const int left = FromDIP(MARGIN + 86);
+            auto fold = [&](const wxString& words, const wxFont& font, wxSize& size) {
+                dc.SetFont(font);
+                wxString lines, line;
+                for (const wxString& word : wxSplit(words, ' ', '\0')) {
+                    const wxString longer = line.empty() ? word : line + " " + word;
+                    if (line.empty() || dc.GetTextExtent(longer).x <= width - left - right) {
+                        line = longer;
+                    } else {
+                        lines += line + "\n";
+                        line = word;
+                    }
+                }
+                lines += line;
+                size = dc.GetMultiLineTextExtent(lines);
+                return lines;
+            };
+            text.name = fold(_name, NameFont(), text.nameSize);
+            text.note = fold(_note, GetFont(), text.noteSize);
+            text.right = left + std::max(text.nameSize.x, text.noteSize.x) + right;
+            return text;
         }
 
+        void Draw()
+        {
+            if (GetClientSize().x < FromDIP(WIDTH) / 2) {
+                return; // before the first layout
+            }
+#ifdef __WXMSW__
+            // Windows fills the corners, and the page of a notebook has a colour of its own
+            if (const auto* book = dynamic_cast<wxNotebook*>(GetGrandParent()); book != nullptr) {
+                SetBackgroundColour(book->GetThemeBackgroundColour());
+            }
+#endif
+            SetBitmapLabel(DrawState(State_Normal));
+            SetBitmapCurrent(DrawState(State_Current));
+            SetBitmapPressed(DrawState(State_Pressed));
+        }
+
+        bool ShowsFocus() const
+        {
+            // On macOS no button can have the focus without the system setting for keyboard navigation. Return still
+            // presses the default one.
+            const auto* window = dynamic_cast<wxTopLevelWindow*>(wxGetTopLevelParent(const_cast<WizardButton*>(this)));
+            return _focused || (!AcceptsFocus() && window != nullptr && window->GetDefaultItem() == this);
+        }
+
+        wxBitmap DrawState(State state) const
+        {
+            const wxColour window = wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOW);
+            const wxColour text = _colour.IsOk() ? *wxWHITE : wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT);
+            const bool dark = IsDarkMode();
+            const int step = state == State_Pressed ? 2 : state == State_Current ? 1 : 0;
+            const wxColour fill = _colour.IsOk() ? _colour.ChangeLightness(100 - 9 * step) : window.ChangeLightness(dark ? 110 + 5 * step : 100 - 5 * step);
+            const wxColour edge = _colour.IsOk() ? fill : window.ChangeLightness(dark ? 135 : 77);
+
+            // The bitmap says its scale, and its size is a whole one at 100 %: then no system scales it again
+            const double scale = ToPhys(FromDIP(96)) / 96.0;
+            const wxSize size = FromDIP(ToDIP(GetClientSize()));
+            const wxSize pixels = ToPhys(size);
+            wxImage image(pixels);
+            image.InitAlpha();
+            std::fill_n(image.GetAlpha(), pixels.x * pixels.y, 0);
+            {
+                wxGraphicsContext* gc = wxGraphicsContext::Create(image);
+#ifdef __WXMSW__
+                // Text in a picture has the scaling of the main screen; this window can be on another one
+                wxDouble dpi = 0;
+                gc->GetDPI(nullptr, &dpi);
+                gc->SetContentScaleFactor(GetDPI().y / dpi);
+#endif
+                gc->EnableOffset(false); // the numbers below are the exact edges
+                gc->Scale(double(pixels.x) / size.x, double(pixels.y) / size.y);
+                wxGCDC dc(gc);
+                const wxRect plate = wxRect(size).Deflate(FromDIP(MARGIN));
+                if (ShowsFocus()) {
+                    const int width = FromDIP(2);
+                    gc->SetPen(wxPen(wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT), width));
+                    gc->SetBrush(*wxTRANSPARENT_BRUSH);
+                    gc->DrawRoundedRectangle(width / 2.0, width / 2.0, size.x - width, size.y - width, FromDIP(12));
+                }
+                const int width = FromDIP(1);
+                gc->SetPen(wxPen(edge, width));
+                gc->SetBrush(wxBrush(fill));
+                gc->DrawRoundedRectangle(plate.x + width / 2.0, plate.y + width / 2.0, plate.width - width, plate.height - width, FromDIP(9));
+
+                const wxSize picture = FromDIP(wxSize(64, 48));
+                gc->DrawBitmap(_picture.GetBitmap(ToPhys(picture)), plate.x + FromDIP(10), plate.y + (plate.height - picture.y) / 2, picture.x, picture.y);
+
+                const Text words = LayOut(dc, size.x);
+                wxRect rect(wxPoint(plate.x + FromDIP(86), plate.y + (plate.height - words.nameSize.y - words.noteSize.y) / 2), words.nameSize);
+                dc.SetTextForeground(text);
+                dc.SetFont(NameFont());
+                dc.DrawLabel(words.name, rect);
+                rect = wxRect(rect.GetBottomLeft() + wxPoint(0, 1), words.noteSize);
+                dc.SetFont(GetFont());
+                dc.DrawLabel(words.note, rect);
+
+                if (!_badge.empty()) {
+                    const wxRect badge = wxRect(wxPoint(plate.GetRight() + 1 - FromDIP(12) - words.badgeSize.x, plate.y), words.badgeSize).CentreIn(plate, wxVERTICAL);
+                    gc->SetPen(*wxTRANSPARENT_PEN);
+                    gc->SetBrush(*wxWHITE_BRUSH);
+                    gc->DrawRoundedRectangle(badge.x, badge.y, badge.width, badge.height, badge.height / 2.0);
+                    dc.SetTextForeground(wxColour(0x22, 0x22, 0x22));
+                    dc.SetFont(BadgeFont());
+                    dc.DrawLabel(_badge, badge, wxALIGN_CENTER);
+                }
+            }
+            wxBitmap bitmap(image, 32, scale);
+            bitmap.SetScaleFactor(scale); // on Windows the line above ignores it
+            return bitmap;
+        }
+
+        wxBitmapBundle _picture;
         wxString _name;
         wxString _note;
-#else
-        // GTK does not centre the two lines on each other; macOS always centres them
-        WizardButton(wxWindow* parent, const wxString& name, const wxString& note) :
-            wxButton(parent, wxID_ANY, name + "\n" + note, wxDefaultPosition, wxDefaultSize, wxBU_LEFT)
-        {
-            SetLabelMarkup("<b>" + name + "</b>\n" + note);
-            InvalidateBestSize();
-        }
-#endif
+        wxString _badge;
+        wxColour _colour;
+        bool _focused = false;
     };
 }
 
@@ -876,14 +1021,21 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
     }
 
     const int width = FromDIP(386); // two logos of the import page
+    const int side = FromDIP(WizardButton::MARGIN); // the other things on a page line up with the drawn buttons
     auto* column = new wxBoxSizer(wxVERTICAL);
-    column->SetMinSize(width, -1);
+    column->SetMinSize(width + 2 * side, -1);
     auto* title = new wxStaticText(Panel_Wizard, wxID_ANY, heading);
     title->SetFont(title->GetFont().Bold().Scaled(1.4f));
-    column->Add(title, 0, wxBOTTOM, FromDIP(6));
+    // GTK still has the size for the old font here
+    wxSize titleSize = title->GetBestSize();
+    titleSize.IncTo(title->GetTextExtent(heading));
+    title->SetMinSize(titleSize);
+    column->Add(title, 0, wxLEFT | wxRIGHT, side);
+    column->AddSpacer(FromDIP(6));
     auto* text = new wxStaticText(Panel_Wizard, wxID_ANY, help);
     text->Wrap(width);
-    column->Add(text, 0, wxBOTTOM, FromDIP(14));
+    column->Add(text, 0, wxLEFT | wxRIGHT, side);
+    column->AddSpacer(FromDIP(12));
 
     auto* sizer = new wxBoxSizer(wxVERTICAL);
     sizer->Add(column, 0, wxALL | wxALIGN_CENTER_HORIZONTAL, FromDIP(20));
@@ -891,10 +1043,10 @@ wxSizer* SeqSettingsDialog::StartWizardPage(const wxString& heading, const wxStr
     return column;
 }
 
-wxButton* SeqSettingsDialog::AddWizardButton(wxSizer* page, const wxString& name, const wxString& note)
+wxButton* SeqSettingsDialog::AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour, const wxString& badge)
 {
-    auto* button = new WizardButton(Panel_Wizard, name, note);
-    page->Add(button, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+    auto* button = new WizardButton(Panel_Wizard, "xlART_wizard_" + picture, name, note, colour, badge);
+    page->Add(button, 0, wxEXPAND);
     return button;
 }
 
@@ -920,10 +1072,10 @@ void SeqSettingsDialog::WizardPage1()
     Notebook_Seq_Settings->InsertPage(0, Panel_Wizard, _("Wizard"), true);
 
     wxSizer* page = StartWizardPage(_("What kind of sequence?"), _("For a musical sequence you choose the audio file next."));
-    auto* music = AddWizardButton(page, _("Musical sequence"), _("Lights in time with a song"));
+    auto* music = AddWizardButton(page, "musical", _("Musical sequence"), _("Lights in time with a song"), WIZARD_RED);
     music->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardMusicClick, this);
-    AddWizardButton(page, _("Animation"), _("No music, a length you choose"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardAnimationClick, this);
-    AddWizardButton(page, _("Effect sequence"), _("An overlay to play over other sequences, no music"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardEffectClick, this);
+    AddWizardButton(page, "animation", _("Animation"), _("No music, a length you choose"), WIZARD_GREEN)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardAnimationClick, this);
+    AddWizardButton(page, "effect", _("Effect sequence"), _("An overlay to play over other sequences"), WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardEffectClick, this);
     FinishWizardPage(music);
 }
 
@@ -931,18 +1083,21 @@ void SeqSettingsDialog::WizardPage2()
 {
     wxSizer* page = StartWizardPage(_("Frame rate"), _("A higher frame rate looks smoother but makes larger files.\nIf you're not sure, choose 20 fps."));
     wxButton* mainButton = nullptr;
-    for (const auto& rate : SequencerDialogs::WizardFrameRates(GetDefaultSeqTimingMS())) {
-        wxString note = rate.ms == 25 ? _("For smooth movement") : _("Good for most sequences");
-        if (rate.isDefault) {
-            note = rate.ms == 25 || rate.ms == 50 ? wxString::Format(_("%s (your default)"), note) : _("Your default");
-        }
-        auto* button = AddWizardButton(page, wxString::Format(_("%s fps (%d ms)"), SequencerDialogs::FramesPerSecondText(rate.ms), rate.ms), note);
-        button->Bind(wxEVT_BUTTON, [this, ms = rate.ms](wxCommandEvent&) { ChooseWizardTiming(ms); });
-        if (rate.isDefault || (mainButton == nullptr && rate.ms == 50)) {
+    const int defaultMS = GetDefaultSeqTimingMS();
+    const int markedMS = SequencerDialogs::WizardDefaultFrameRate(defaultMS);
+    auto addRate = [&](const wxString& picture, int ms, const wxString& name, const wxString& note, const wxColour& colour) {
+        auto* button = AddWizardButton(page, picture, name, note, colour, ms == markedMS ? _("Default") : wxString());
+        if (ms == markedMS) {
             mainButton = button;
         }
-    }
-    AddWizardButton(page, _("Custom..."), _("Any frame interval from 10 to 1000 ms"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardCustomTimingClick, this);
+        return button;
+    };
+    auto rateText = [](int ms) { return wxString::Format(_("%s fps (%d ms)"), SequencerDialogs::FramesPerSecondText(ms), ms); };
+    addRate("fps40", 25, rateText(25), _("For smooth movement"), WIZARD_RED)->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChooseWizardTiming(25); });
+    addRate("fps20", 50, rateText(50), _("Good for most sequences"), WIZARD_GREEN)->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChooseWizardTiming(50); });
+    addRate("custom", 0, _("Custom..."),
+            markedMS == 0 ? wxString::Format(_("%s, or any other"), rateText(defaultMS)) : _("Any frame interval from 10 to 1000 ms"),
+            WIZARD_BLUE)->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnWizardCustomTimingClick, this);
     FinishWizardPage(mainButton);
 }
 
@@ -968,11 +1123,12 @@ void SeqSettingsDialog::WizardPage3()
     }
     ModelsChoice->Bind(wxEVT_CHOICE, &SeqSettingsDialog::OnViewSelect, this);
     row->Add(ModelsChoice, 1, wxALIGN_CENTER_VERTICAL);
-    page->Add(row, 0, wxEXPAND | wxBOTTOM, FromDIP(14));
+    page->Add(row, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(10));
 
-    Button_QuickStart = AddWizardButton(page, _("Quick Start"), _("Create the sequence now"));
+    Button_QuickStart = AddWizardButton(page, "quickstart", _("Quick Start"), _("Create the sequence now"), WIZARD_GREEN);
     Button_QuickStart->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_QuickStartClick, this);
-    AddWizardButton(page, _("More Options"), _("First import data, edit metadata or add timings"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ModelsChoiceNext, this);
+    AddWizardButton(page, "more", _("More Options"), _("First import data, edit metadata or add timings"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ModelsChoiceNext, this);
     FinishWizardPage(Button_QuickStart);
 }
 
@@ -994,9 +1150,10 @@ void SeqSettingsDialog::WizardPage4()
     addProgram("xlART_vixen", "Vixen", &SeqSettingsDialog::OnBitmapButton_vixenClick);
     addProgram("xlART_glediator", "Glediator", &SeqSettingsDialog::OnBitmapButton_gledClick);
     addProgram("xlART_lynx", "Lynx Conductor", &SeqSettingsDialog::OnBitmapButton_lynxClick);
-    page->Add(programs, 0, wxEXPAND | wxBOTTOM, FromDIP(14));
+    page->Add(programs, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(WizardButton::MARGIN));
+    page->AddSpacer(FromDIP(10));
 
-    auto* skip = AddWizardButton(page, _("Skip"), _("Go on without importing"));
+    auto* skip = AddWizardButton(page, "skip", _("Skip"), _("Go on without importing"));
     skip->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_skip_importClick, this);
     FinishWizardPage(skip);
 }
@@ -1004,9 +1161,9 @@ void SeqSettingsDialog::WizardPage4()
 void SeqSettingsDialog::WizardPage5()
 {
     wxSizer* page = StartWizardPage(_("Other tasks"), _("Optional. You can also do these later in Sequence Settings."));
-    AddWizardButton(page, _("Edit Metadata"), _("Song, artist, author and more"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_EditMetadataClick, this);
-    AddWizardButton(page, _("Import Timings"), _("Add timing tracks"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ImportTimingsClick, this);
-    Button_WizardDone = AddWizardButton(page, _("Done"), _("Create the sequence"));
+    AddWizardButton(page, "metadata", _("Edit Metadata"), _("Song, artist, author and more"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_EditMetadataClick, this);
+    AddWizardButton(page, "timings", _("Import Timings"), _("Add timing tracks"))->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_ImportTimingsClick, this);
+    Button_WizardDone = AddWizardButton(page, "done", _("Done"), _("Create the sequence"), WIZARD_GREEN);
     Button_WizardDone->Bind(wxEVT_BUTTON, &SeqSettingsDialog::OnButton_Button_WizardDoneClick, this);
     FinishWizardPage(Button_WizardDone);
 }

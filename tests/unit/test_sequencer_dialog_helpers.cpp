@@ -3,10 +3,9 @@
 #include "utils/SequencerDialogHelpers.h"
 
 using SequencerDialogs::CanvasRowsToTick;
-using SequencerDialogs::FrameRateChoice;
 using SequencerDialogs::FramesPerSecondText;
 using SequencerDialogs::LatestEffectEndMS;
-using SequencerDialogs::WizardFrameRates;
+using SequencerDialogs::WizardDefaultFrameRate;
 
 using Rows = std::vector<int>;
 
@@ -44,15 +43,16 @@ TEST_CASE("Canvas selection leaves out what has no row", "[sequencer_dialogs]") 
     CHECK(CanvasRowsToTick("1|7|-1|x|", 3, false) == Rows{ 1 });
 }
 
-TEST_CASE("New sequence wizard offers each frame rate once", "[sequencer_dialogs]") {
-    using Rates = std::vector<FrameRateChoice>;
-    CHECK(WizardFrameRates(0) == Rates{ { 25, false }, { 50, false } });
-    CHECK(WizardFrameRates(-5) == Rates{ { 25, false }, { 50, false } });
-    CHECK(WizardFrameRates(25) == Rates{ { 25, true }, { 50, false } });
-    CHECK(WizardFrameRates(50) == Rates{ { 25, false }, { 50, true } });
-    for (int ms : { 1, 30, 40, 1000 }) {
-        CAPTURE(ms);
-        CHECK(WizardFrameRates(ms) == Rates{ { ms, true }, { 25, false }, { 50, false } });
+TEST_CASE("New sequence wizard marks one frame rate as the default", "[sequencer_dialogs]") {
+    CHECK(WizardDefaultFrameRate(25) == 25);
+    CHECK(WizardDefaultFrameRate(50) == 50);
+    for (int none : { 0, -5 }) {
+        CAPTURE(none);
+        CHECK(WizardDefaultFrameRate(none) == 50);
+    }
+    for (int other : { 1, 24, 26, 40, 100, 1000 }) {
+        CAPTURE(other);
+        CHECK(WizardDefaultFrameRate(other) == 0);
     }
 }
 

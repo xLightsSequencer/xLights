@@ -137,6 +137,7 @@
 
 #include "fpp_icon.h"
 #include "tools_toolbar_icons.h"
+#include "wizard_icons.h"
 
 #include "wx/artprov.h"
 
@@ -672,6 +673,12 @@ wxBitmapBundle xlArtProvider::CreateBitmapBundle(const wxArtID& id,
         return wxBitmapBundle::FromSVG(tools_bulkupload_svg, tools_bulkupload_svg_len, wxSize(24, 24));
     } else if ("xlART_TOOLS_VIEWLOG" == id) {
         return wxBitmapBundle::FromSVG(tools_viewlog_svg, tools_viewlog_svg_len, wxSize(24, 24));
+    } else if (wxString name; id.StartsWith("xlART_wizard_", &name)) {
+        for (const auto& [icon, svg] : wizard_icons) {
+            if (name == icon) {
+                return wxBitmapBundle::FromSVG(svg, wxSize(64, 48));
+            }
+        }
     }
 #ifdef __WXOSX__
     // macOS SF Symbol based navigation icons

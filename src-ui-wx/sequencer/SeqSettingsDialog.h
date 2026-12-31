@@ -345,7 +345,7 @@ class SeqSettingsDialog: public wxDialog
         void SetTimingDisplay(const wxString& timing);
         void OnDefaultSavedTimer(wxTimerEvent& event);
         wxSizer* StartWizardPage(const wxString& heading, const wxString& help);
-        wxButton* AddWizardButton(wxSizer* page, const wxString& name, const wxString& note);
+        wxButton* AddWizardButton(wxSizer* page, const wxString& picture, const wxString& name, const wxString& note, const wxColour& colour = wxNullColour, const wxString& badge = wxEmptyString);
         void FinishWizardPage(wxButton* mainButton);
         void WizardPage1();
         void WizardPage2();

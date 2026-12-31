@@ -48,23 +48,13 @@ namespace SequencerDialogs {
         return rows;
     }
 
-    struct FrameRateChoice {
-        int ms;
-        bool isDefault;
-        bool operator==(const FrameRateChoice&) const = default;
-    };
-
-    // The frame intervals the new sequence wizard offers. A saved default other than the two
-    // usual ones comes first; 0 means that none is saved.
-    inline std::vector<FrameRateChoice> WizardFrameRates(int defaultMS) {
-        std::vector<FrameRateChoice> rates;
-        if (defaultMS > 0 && defaultMS != 25 && defaultMS != 50) {
-            rates.push_back({ defaultMS, true });
+    // The new sequence wizard offers 25 ms, 50 ms and Custom. This is the one marked as the default for a saved
+    // frame interval; 0 means Custom. Without a saved one new sequences use 50 ms.
+    inline int WizardDefaultFrameRate(int savedMS) {
+        if (savedMS <= 0) {
+            return 50;
         }
-        for (int ms : { 25, 50 }) {
-            rates.push_back({ ms, ms == defaultMS });
-        }
-        return rates;
+        return savedMS == 25 || savedMS == 50 ? savedMS : 0;
     }
 
     // "40" for 25 ms, "33.3" for 30 ms.
