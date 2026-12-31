@@ -60,13 +60,13 @@ struct PresetApplyResult {
 };
 
 // Replaces each target's effect with the effects of a preset (`data`, in
-// CopyFormat1, saved by xLights `version`; settings of an older version are
-// brought up to date, and its effects are added unlocked). Without usingLayers they keep their rows relative to the
-// target's row; with it they all go on the target row's element, each on the
-// layer it was saved from (layers are added as needed). `rowLayers` holds the
-// layer of every grid row as it is before the edit. A target whose effect is
-// locked, or may not be deleted, is left as it is and gets no preset, and
-// the other targets' effects that would overlap it are left out. An effect
-// listed more than once counts once.
-PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::vector<EffectLayer*>& rowLayers,
+// CopyFormat1, saved by xLights `version`). They are added unlocked, with the
+// settings of an older version brought up to date. Without usingLayers they
+// keep their rows relative to the target's row; with it they all go on the
+// target row's element, each on the layer it was saved from (layers are added
+// as needed). `rowLayers` holds the layer of every grid row as it is before
+// the edit. A target whose effect is locked, or may not be deleted, is left as
+// it is and gets no preset, and the other targets' effects that would overlap
+// it are left out. An effect listed more than once counts once.
+PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::string& version, const std::vector<EffectLayer*>& rowLayers,
                               const std::vector<PresetTarget>& targets, bool usingLayers, const std::string& label = "Apply Preset");
