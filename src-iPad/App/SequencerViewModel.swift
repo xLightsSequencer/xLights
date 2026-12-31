@@ -6318,7 +6318,17 @@ class SequencerViewModel {
             // A value curve would override the new value of its slider.
             replaced.insert(prop.valueCurveKey(prefix: prefix))
         }
-        return current.filter { !replaced.contains($0.key) } + random
+        var result = current.filter { !replaced.contains($0.key) } + random
+        if let type = random.first(where: { $0.key == Self.vuMeterTypeKey })?.value {
+            let oldType = current.first { $0.key == Self.vuMeterTypeKey }?.value ?? ""
+            let track = current.first { $0.key == Self.vuMeterTimingTrackKey }?.value ?? ""
+            let new = document.vuMeterTimingTrack(track, fromType: oldType, toType: type, replaced: "")
+            if new != track {
+                result.removeAll { $0.key == Self.vuMeterTimingTrackKey }
+                if !new.isEmpty { result.append((key: Self.vuMeterTimingTrackKey, value: new)) }
+            }
+        }
+        return result
     }
 
     /// Pick a single random value appropriate for `prop.controlType`.
