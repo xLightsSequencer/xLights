@@ -1126,10 +1126,10 @@ void SeqSettingsDialog::AddWizardDoneHint(wxSizer* page)
     auto* picture = new wxStaticBitmap(Panel_Wizard, wxID_ANY, wxArtProvider::GetBitmapBundle("xlART_wizard_ready", wxART_OTHER, wxSize(26, 26)));
     auto* click = new wxStaticText(Panel_Wizard, wxID_ANY, wxEmptyString);
     click->SetLabelMarkup(_("In a hurry? Click <b>Done</b> to create the sequence now"));
+    click->SetMinSize(click->GetBestSize() + wxSize(FromDIP(8), 0)); // macOS measures the bold word as if it were not bold
     NameForScreenReaders(click, click->GetLabelText()); // Windows draws words in bold itself and reads out nothing
     auto* what = new wxStaticText(Panel_Wizard, wxID_ANY, wxControl::EscapeMnemonics(with));
     what->Wrap(FromDIP(350));
-
     auto* text = new wxBoxSizer(wxVERTICAL);
     text->Add(click);
     text->Add(what);
