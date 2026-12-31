@@ -44,6 +44,14 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  what Done makes, and the length of an animation or effect sequence
     -bug (ryanbuzzanca)          Sequence Settings: the frame rate was cut to a whole number. 33 ms
                                  showed 30 fps, now 30.3 fps
+    -bug (ryanbuzzanca)          User Lyric Dictionary: saving removed the comments from the file
+                                 and refused words with a tab before their phonemes
+    -bug (ryanbuzzanca)          Breaking down lyrics did not find the words of a user dictionary
+                                 saved as UTF-16, or words with accents in one saved in a Windows
+                                 code page
+    -bug (ryanbuzzanca)          iPad - User Lyric Dictionary: saving removed the comments from the
+                                 file, ;; lines were listed as words, and a file that is not UTF-8
+                                 crashed
     -bug (ryanbuzzanca)          New sequence wizard: with Master View as the Default View in
                                  Preferences, a new sequence had no models. Now it has all of them
     -bug (ryanbuzzanca)          New sequence wizard: without readable audio, or with less than one
@@ -516,66 +524,158 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Password prompt for a controller showed no OK and Cancel buttons on
                                  Windows
     -bug (dkulp)                 Discover asked to save controller changes when nothing had changed
-    -bug (ryanbuzzanca)          Saving could replace a good FSEQ file with black or unfinished frames. The file is now left
-                                 alone until the sequence is rendered again
-    -bug (ryanbuzzanca)          An FSEQ file that could not be written to the end, on a full drive say, was left cut off in place
-                                 of the old one. The old file now stays until the new one is complete
-    -bug (ryanbuzzanca)          FPP Connect and the HinksPix export converted a damaged FSEQ file with black frames in it and
-                                 called it done
-    -bug (ryanbuzzanca)          Exporting a model or a video reported success after a render was stopped, with frames missing
-    -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was about to be sent
-    -bug (ryanbuzzanca)          A save replaced a good FSEQ file with one that lacked a data layer whose file could not be loaded.
-                                 The FSEQ file now stays as it is until that file is restored or the layer is removed
-    -bug (ryanbuzzanca)          Convert: an FSEQ file that could not be read was converted with black frames
-    -bug (ryanbuzzanca)          Exporting part of a sequence as an uncompressed .eseq file wrote all of it, and a write that
-                                 failed was not reported
-    -bug (ryanbuzzanca)          Automation: uploadSequence reported success when the upload to a Falcon V4/V5 failed, and for a
-                                 Genius or PowerDMX, which it can't send to
-    -bug (ryanbuzzanca)          iPad - A damaged FSEQ file was opened with black frames in it. The sequence is now rendered
-                                 instead
-    -bug (ryanbuzzanca)          iPad - A canvas mode sequence whose FSEQ could not be loaded in full was rendered over black and
-                                 saved over it, in batch renders and packages too. The file is now left alone
-    -change (scott)              Sequencer: clicking the ruler starts playback again, and Space just stops. For the 2026.24
-                                 behavior, set Playhead Mode in Preferences, Effects Grid to Click Moves Playhead
-    -bug (ryanbuzzanca)          Node rows, Import Effects and Export Effects: on a model with several strands, nodes could
-                                 have the names of nodes on another strand. Automation scripts and saved import maps that use
-                                 those names need the corrected ones
-    -enh (ryanbuzzanca)          Layout: changing a model or controller in a large show takes much less time, as only the models
-                                 the change affects are rebuilt
-    -enh (ryanbuzzanca)          Layout tab: the Models and Groups lists and Model Group Properties are much faster in large
-                                 shows, and keep their selection, open rows and scroll position when only the channels or
-                                 controllers in them change
-    -bug (dkulp)                 Layout: deleting, renaming or cloning an inactive group did nothing, nor did removing an inactive
-                                 model from a group or adding one to a group
-    -bug (dkulp)                 Layout: a group moved to another preview stayed in the list, and members from another preview
-                                 were not shown or hidden when added to or removed from a group
-    -bug (dkulp)                 Layout: selecting a group that the group filter hides now clears that filter, not the one for models
-    -bug (dkulp)                 Windows and Linux: when the letter search in the Layout lists started again at the top, the
-                                 properties stayed those of the previous model
-    -bug (dkulp)                 Model Group Properties: selecting another group while an edit waits for a render to stop no
-                                 longer gives the edited group the models of the other one
-    -enh (ryanbuzzanca)          Check Sequence is much faster on a show with many groups or many Video effects
-    -bug (dkulp)                 Check Sequence said a model with no nodes overlapped the model on channel 1, and gave a channel
-                                 one too low for overlapping nodes in a group
-    -enh (ryanbuzzanca)          Automation: changing one model of a large layout is 1.3 to 2 times as fast
-    -enh (ryanbuzzanca)          Automation: reading one model (desktop), the model types or the media list is much faster
-    -enh (ryanbuzzanca)          Automation: setSubModel, setFace, setState and setGroup can set several in one undo step
-    -enh (ryanbuzzanca)          Automation: getSubModels, getFaces, getStates and getLayout can give only some items or names
-    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered after a layout edit
-    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed
-    -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show until the sequence was opened again
-    -bug (ryanbuzzanca)          Automation: changeShowFolder could crash xLights while a model window was open. It and four other
-                                 older commands that change the layout now answer 503 while a dialog is open
-    -bug (dkulp)                 Automation: when changeShowFolder with force could not change the show folder, xLights forgot
-                                 that the open show had unsaved changes. Unsaved effect presets no longer hold it up with a prompt
-    -bug (ryanbuzzanca)          User Lyric Dictionary: saving removed the comments from the file and refused words with a tab
-                                 before their phonemes
-    -bug (ryanbuzzanca)          Breaking down lyrics did not find the words of a user dictionary saved as UTF-16, or words with
-                                 accents in one saved in a Windows code page
-    -bug (ryanbuzzanca)          iPad - User Lyric Dictionary: saving removed the comments from the file, ;; lines were
-                                 listed as words, and a file that is not UTF-8 crashed
-    -bug (dkulp)                 Mac and iPad: exported videos looked too dark in the midtones in players that do not manage
-                                 colour
+    -bug (ryanbuzzanca)          Checking a controller with models on high port numbers could crash
+    -bug (ryanbuzzanca,dkulp)    Check Sequence lists a controller's warnings even without an error,
+                                 gives the right node number for an effect on a node and the right
+                                 channel for overlapping nodes in a group, and no longer says a
+                                 model with no nodes overlaps another
+    -bug (ryanbuzzanca)          Controller checks list a problem of a model once, not for each of
+                                 its strings, and no longer warn about gaps that other models fill
+                                 or channels that another controller entry with the same IP address
+                                 sends
+    -bug (ryanbuzzanca,dkulp)    Controllers list and Visualiser: PWM ports showed channels one too
+                                 low and the wrong universe, and the wrong nodes were highlighted
+                                 for them
+    -bug (dkulp)                 Visualise no longer takes a shadow model, or the model it shadows,
+                                 off its port
+    -bug (ryanbuzzanca)          Visualiser: the divider moved each time the window was opened, and
+                                 the print preview cut off the bottom of a controller with few ports
+    -bug (ryanbuzzanca,dkulp)    ESPixelStick: a bad answer, or v3 firmware that stopped answering,
+                                 could make xLights hang or crash, and a failed upload was reported
+                                 as complete
+    -bug (scott)                 ESPixelStick: ESP32 boards now default to ws2811 pixels, not apa102
+                                 or gs8208
+    -bug (dkulp)                 FPP Connect: on Windows, a zipped sequence an ESPixelStick rejected
+                                 was not sent again uncompressed, and a second upload left its
+                                 temporary file behind
+    -bug (dkulp)                 macOS and Linux: xLights could close when a controller dropped its
+                                 connection during an upload
+    -bug (ryanbuzzanca)          Canceling an FPP Connect upload could delete the FSEQ file that was
+                                 about to be sent
+    -bug (ryanbuzzanca,dkulp)    FPP Connect: with no FPP in the list, choosing Upload left Upload
+                                 and Add FPP greyed out, and Select Batch Render picked sequences
+                                 ticked when Batch Render was canceled
+    -bug (ryanbuzzanca)          Bulk Upload: the ticked controllers were forgotten when the window
+                                 was closed with its X
+    -bug (ryanbuzzanca)          Remap DMX Channels: loading a mapping kept the old scale, offset
+                                 and invert, and could stop early
+    -bug (ryanbuzzanca)          Key bindings: changed or cleared shortcuts could come back or all
+                                 be reset to their defaults, Page Down and Control on a Mac were
+                                 lost at the next start, and closing the window without saving kept
+                                 the changes until xLights was closed
+    -bug (ryanbuzzanca)          Lua scripts: systemscripsfolder gave the scripts folder of the show
+                                 instead of the one installed with xLights. Both folders can now
+                                 also be read under their correctly spelled names. On Windows, Run
+                                 Scripts listed every Lua script twice
+    -bug (ryanbuzzanca)          Perspectives: Save Current and Save As New no longer save unsaved
+                                 layout changes along with them, and saving one before opening the
+                                 Sequencer tab no longer replaces its Sequencer layout
+    -bug (dkulp)                 Perspectives: one saved with Save As New was missing from the
+                                 Perspectives window until the show was opened again
+    -bug (dkulp)                 Reset to Defaults puts the toolbars back too, at the next start
+    -bug (ryanbuzzanca)          Status bar: coordinates from the Layout tab no longer stay on the
+                                 Sequencer tab, and changing tabs keeps the text of a running render
+    -bug (ryanbuzzanca)          Warnings and notices in the status bar are readable in light and
+                                 dark mode, and their buttons, such as Review and Dismiss, are no
+                                 longer cut off
+    -bug (ryanbuzzanca,dkulp)    Windows could open partly off the screen or larger than it, such as
+                                 Import Effects, undocked Layout panels, Display Elements, a preview
+                                 last used on another monitor, or xLights itself at its first start
+                                 (#7782)
+    -bug (ryanbuzzanca,dkulp)    Rows, names, icons, buttons and docked panels on the Sequencer and
+                                 Layout tabs follow the screen scaling on Windows, also after moving
+                                 xLights to another screen or loading a layout from one
+    -bug (ryanbuzzanca)          Dark mode: icons and arrows in the settings panels are readable,
+                                 and disabled toolbar buttons and sliders are dimmed
+    -bug (ryanbuzzanca)          macOS: the titles of docked panels are readable in light mode, and
+                                 so is the selected row of a list or tree in dark mode
+    -bug (ryanbuzzanca)          Toolbar: Select Effects has its own icon again, and the On tooltip
+                                 in the AC toolbar names the right key (N)
+    -bug (ryanbuzzanca)          Spelling fixes in menus and model properties, and menu shortcuts
+                                 are all written alike
+    -bug (ryanbuzzanca)          Linux: the startup splash was never drawn, so nothing showed while
+                                 xLights loaded
+    -bug (dkulp,ryanbuzzanca)    Automation: uploadSequence reported success for an upload that
+                                 failed, answered before the files were sent, and accepted a Genius
+                                 or PowerDMX, which it can't send to
+    -bug (ryanbuzzanca,dkulp)    Automation: changeShowFolder could crash xLights while a model
+                                 window was open, forgot unsaved changes when it failed with force,
+                                 and could be held up by a prompt for unsaved effect presets. It and
+                                 four other older commands that change the layout now answer 503
+                                 while a dialog is open
+    -bug (ryanbuzzanca)          Automation: getRenderStatus and exportFrame said all was rendered
+                                 after a layout edit
+    -bug (ryanbuzzanca)          Automation: listModelTypes marked the layout as changed, a model
+                                 added without a layoutGroup was in no preview, and addModel refused
+                                 the DMX blinder, strobe bar and moving bar
+    -bug (dkulp)                 Automation: setFace without an imagePlacement made a Matrix face
+                                 Centered, so writing back a face that had none stored changed how
+                                 it rendered. It is now Scaled
+    -bug (ryanbuzzanca)          Automation: setTimingFixed showed the new timing marks only after
+                                 the sequence was opened again
+    -bug (ryanbuzzanca)          Duplicate effect added by automation without a Layer stayed dark
+                                 although the panel showed Layer 1; it now copies Layer 1
+    -bug (ryanbuzzanca)          The API Port setting no longer changes by itself when the port
+                                 can't be opened
+    -bug (ryanbuzzanca)          iPad - Crash reports that could not be uploaded were packed into
+                                 the next one, doubling in size until the iPad ran out of storage
+                                 (#7760)
+    -bug (ryanbuzzanca,dkulp)    iPad - A damaged FSEQ file was opened with black frames in it, and
+                                 a canvas mode sequence could be rendered over black and saved that
+                                 way, in batch renders and packages too
+    -bug (ryanbuzzanca)          iPad - Copy in the Edit menu, and its shortcut, copied only one of
+                                 the selected effects
+    -bug (ryanbuzzanca)          iPad - Edit menu: Find / Replace, Color Replace, Shift Effects,
+                                 Effect Presets and Command Palette were missing, and their
+                                 shortcuts did nothing
+    -bug (ryanbuzzanca)          iPad - View menu: Zoom In, Zoom Out and Zoom To were always grey,
+                                 and their shortcuts did nothing. The zoom out button could leave an
+                                 empty grid, scrolled past the end of the sequence
+    -bug (ryanbuzzanca)          iPad - Effect menu: creating a symbol from an effect, and linking
+                                 or unlinking one, was missing. Convert To left the old effect's
+                                 settings on show
+    -bug (ryanbuzzanca)          iPad - Value curve editor: sliders of level settings ran far past
+                                 their limits, the levels of Parabolic, Logarithmic and Exponential
+                                 curves did nothing, a new type kept the numbers of the old one, and
+                                 the picture of the curve did not follow changes. Parameters have
+                                 the desktop's names, only those the type uses are shown, and Time
+                                 Offset is a percentage
+    -bug (ryanbuzzanca)          iPad - State effect: the State menu listed the state definitions
+                                 instead of the states, so the chosen one lit nothing
+    -bug (ryanbuzzanca)          iPad - Duplicate effect: the Model list was empty, so no model
+                                 could be chosen
+    -bug (ryanbuzzanca)          iPad - Half-transparent parts of WebP pictures in the Pictures
+                                 effect and of preview background images were too dark, so those
+                                 render differently
+    -bug (ryanbuzzanca)          iPad - Import Effects: the sheet is wider, and its buttons no
+                                 longer break over several lines
+    -bug (ryanbuzzanca)          iPad - Download Sequences / Lyrics: a file in the show folder with
+                                 the name of the download was taken for the download
+    -bug (dkulp)                 iPad - AI Lyrics said the audio stays on the device for services
+                                 that upload it
+    -bug (ryanbuzzanca)          iPad - Faces, States and Dimming Curve of a model: a definition
+                                 made on the iPad did not work, because its type was missing and the
+                                 suggested names were wrong
+    -bug (dkulp)                 iPad - Changing the number of strings or nodes of a model could
+                                 leave it with extra nodes or wrong channels, or crash with a Poly
+                                 Line, and the models after it kept their old start channels
+    -bug (ryanbuzzanca)          iPad - DMX models: the models after it kept their old start
+                                 channels when the number of channels changed, 16-bit servos shared
+                                 channels, and the channels of added servos had no names
+    -bug (dkulp)                 iPad - Start channel: an old start channel without a prefix opened
+                                 as channel 1
+    -bug (ryanbuzzanca)          iPad - Generate Node Names: repeated names were not numbered, and
+                                 characters a name cannot hold were kept
+    -bug (ryanbuzzanca)          iPad - Visualize: moving a model did not save the new start
+                                 channels of the other models or the new sizes of the controllers
+    -bug (ryanbuzzanca)          iPad - Visualize shows a controller's warnings, not only its
+                                 errors, and PWM, LED Panel and Virtual Matrix ports no longer show
+                                 Invalid protocol
+    -bug (dkulp)                 iPad - Check Sequence, Find Effect Data, Find Possible Source
+                                 Effects and Jukebox could select the effect on another layer that
+                                 starts at the same time
+    -bug (ryanbuzzanca)          iPad - Automation: a changed tag or song structure did not show
+                                 until the sequence was opened again
 
 2026.24  December 24, 2026
 
