@@ -587,6 +587,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          Layout: Enter Segment Size on a Poly Line did nothing while its lights were spread evenly,
                                  as on every newly drawn line, and never from the model list's menu
     -enh (ryanbuzzanca)          Sequencer tab: dragging the edge of a docked panel is several times as fast on Windows
+    -bug (ryanbuzzanca)          Effect settings such as VU Meter, Text, Faces and State fit a narrower panel: a choice with a
+                                 long entry, or the row for a file, no longer pushes the buttons on the right out of sight
 
 2026.24  December 24, 2026
 

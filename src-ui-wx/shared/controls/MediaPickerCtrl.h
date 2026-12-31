@@ -57,6 +57,7 @@ public:
     void UpdatePreview();
 
 private:
+    void ShowPath(const wxString& path);
     void OnSelectClick(wxCommandEvent& event);
     void OnClearClick(wxCommandEvent& event);
     void OnLinkedPickerChanged(wxFileDirPickerEvent& event);

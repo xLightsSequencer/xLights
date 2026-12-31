@@ -68,6 +68,11 @@ protected:
     void BuildPropertiesIntoSizer(wxWindow* parentWin, wxSizer* sizer,
                                   const nlohmann::json& propArray, int cols);
 
+    // Adds a choice that can get narrower than its longest entry, so that one
+    // long entry doesn't make the whole page wider than the panel. With enough
+    // room it is as wide as that entry, or as the cell when `fillCell` is set.
+    static void AddChoice(wxSizer* sizer, wxChoice* choice, int border, bool fillCell);
+
     // Erase PropertyInfo entries whose id starts with `prefix`. Call after
     // tearing down a dynamically built region so FindControlForProperty and
     // the visibility / effect walkers don't dereference destroyed wx
