@@ -12,6 +12,9 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
 
+    -enh (ryanbuzzanca)          New sequence wizard: every page has a heading, a short help text and
+                                 plain buttons that say what they are for. No frame rate is offered
+                                 twice: the interval saved with Set Default is marked
 
 2026.25  December 30, 2026
 
