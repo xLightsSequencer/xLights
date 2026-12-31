@@ -2288,13 +2288,6 @@ class SequencerViewModel {
                     }
                 }
             }
-            // Tier 1 memory mitigation — post-save is a safe
-            // checkpoint to drop the undo / redo history.
-            // Per-step snapshots (settings + palette strings for
-            // every captured effect) add up in long editing
-            // sessions. Users expect undo within a session, not
-            // across save-close-reopen.
-            document.clearUndoHistory()
         }
         return ok
     }
@@ -2413,10 +2406,6 @@ class SequencerViewModel {
             // Save-As writes to a freshly-picked, writable location —
             // the new working file is no longer read-only.
             isReadOnly = false
-            // Tier 1 memory mitigation — same rationale as
-            // `saveSequence`: drop undo/redo on a successful
-            // save-as.
-            document.clearUndoHistory()
             // The bridge updates the underlying SequenceFile's
             // path; refresh the display name so the toolbar picks
             // up the new sequence name.

@@ -187,14 +187,6 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // dirty state alone. Returns the copy's path, nil on failure.
 - (nullable NSString*)saveSequenceCopy NS_SWIFT_NAME(saveSequenceCopy());
 
-// Tier 1 memory mitigation — drop the undo / redo history.
-// Per-step snapshots (settings + palette strings for every
-// captured effect) add up fast in long editing sessions. Called
-// from the Swift save path after a successful save so the app
-// reclaims memory at the natural "I'm done with those edits"
-// checkpoint. Safe to call with no sequence open — no-op.
-- (void)clearUndoHistory;
-
 /// Groups the edits made until the matching `endCommandBatch` into one
 /// labelled change for command observers (one paste, one drag commit).
 /// Calls nest; only the outermost end delivers the batch. Undo stays with

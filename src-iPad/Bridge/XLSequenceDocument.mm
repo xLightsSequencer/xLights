@@ -1077,11 +1077,6 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     return @"";
 }
 
-- (void)clearUndoHistory {
-    if (!_context) return;
-    _context->GetSequenceElements().get_undo_mgr().Clear();
-}
-
 - (void)beginCommandBatch:(NSString*)label {
     if (!_context) return;
     _context->GetSequenceElements().GetCommandExecutor().BeginBatch(label ? std::string([label UTF8String]) : std::string());
