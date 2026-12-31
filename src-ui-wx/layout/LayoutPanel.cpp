@@ -7259,6 +7259,34 @@ void LayoutPanel::CancelNewModel()
     xlights->GetOutputModelManager()->AddASAPWork(OutputModelManager::WORK_REDRAW_LAYOUTPREVIEW, "CancelNewModel");
 }
 
+// Swaps the matrix being placed for a custom model wired as the prompt asked.
+// Everything that points at the matrix moves over before it is freed.
+void LayoutPanel::ReplaceNewMatrixWithCustom(MatrixModel& matrix, const NewMatrixDialog& dlg)
+{
+    xlights->GetOutputModelManager()->DisableASAPWork(true);
+    Model* custom = matrix.CreateCustomModel(dlg.GetPortStarts());
+    xlights->GetOutputModelManager()->DisableASAPWork(false);
+    if (custom == nullptr) {
+        spdlog::error("LayoutPanel: could not make a custom model from the new matrix '{}'.", matrix.GetName());
+        return;
+    }
+    custom->Selected(true);
+    custom->GetBaseObjectScreenLocation().SetActiveHandleToDefault();
+    custom->GetBaseObjectScreenLocation().SetAxisTool(handles::Tool::Translate);
+    if (highlightedBaseObject == &matrix) {
+        highlightedBaseObject = custom;
+    }
+    if (selectedBaseObject == &matrix) {
+        _propertyAdapter.reset();
+        selectedBaseObject = custom;
+    }
+    if (modelPreview->GetAdditionalModel() == &matrix) {
+        modelPreview->SetAdditionalModel(custom);
+    }
+    _newModel = custom;
+    delete &matrix;
+}
+
 void LayoutPanel::FinalizeModel()
 {
     xlights->AddTraceMessage("In LayoutPanel::FinalizeModel");
@@ -7501,6 +7529,9 @@ void LayoutPanel::FinalizeModel()
                     matrix->SetMatrixSize(dlg.GetMatrixWidth(), dlg.GetMatrixHeight());
                     matrix->SetMatrixPorts(dlg.GetStrings());
                     matrix->Setup();
+                    if (dlg.WantsCustomModel()) {
+                        ReplaceNewMatrixWithCustom(*matrix, dlg);
+                    }
                 }
             }
         }

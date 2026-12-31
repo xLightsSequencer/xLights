@@ -16,9 +16,11 @@
 #include "UtilFunctions.h"
 #include "../graphics/IModelPreview.h"
 #include "ModelManager.h"
+#include "CustomModel.h"
 #include "../XmlSerializer/XmlNodeKeys.h"
 
 #include <algorithm>
+#include <set>
 
 #include <log.h>
 
@@ -319,6 +321,88 @@ void MatrixModel::InitStartNodeMatrix()
         Nodes[n]->StringNum = port;
         Nodes[n]->ActChan = stringStartChan[port] + ((int)n + 1 - _indivStartNodes[port]) * chanPerNode;
     }
+}
+
+// Offered only where the ports can't share the strands equally.
+bool MatrixModel::CanChoosePortStarts(int strands, int ports)
+{
+    return ports > 1 && ports <= MAX_CUSTOM_MODEL_PORTS && ports <= strands && strands % ports != 0;
+}
+
+std::vector<MatrixModel::PortStart> MatrixModel::DefaultPortStarts(int strands, int ports)
+{
+    std::vector<PortStart> starts(std::max(0, ports));
+    for (int i = 0; i < ports; ++i) {
+        starts[i].strand = (int)((long long)i * strands / ports);
+    }
+    return starts;
+}
+
+bool MatrixModel::ArePortStartsValid(const std::vector<PortStart>& starts, int strands)
+{
+    std::set<int> used;
+    for (const auto& s : starts) {
+        if (s.strand < 0 || s.strand >= strands || !used.insert(s.strand).second) {
+            return false;
+        }
+    }
+    return used.count(0) == 1;
+}
+
+Model* MatrixModel::CreateCustomModel(const std::vector<PortStart>& starts) const
+{
+    const int strands = GetMatrixStrands();
+    const int strandPixels = GetMatrixStrandPixels();
+    if (!SupportsStartNodes() || (int)starts.size() > MAX_CUSTOM_MODEL_PORTS || !ArePortStartsValid(starts, strands)) {
+        return nullptr;
+    }
+    auto* custom = dynamic_cast<CustomModel*>(GetModelManager().CreateDefaultModel("Custom", ModelStartChannel));
+    if (custom == nullptr) {
+        return nullptr;
+    }
+
+    std::set<int> firstStrands;
+    for (const auto& s : starts) {
+        firstStrands.insert(s.strand);
+    }
+
+    const int width = GetMatrixWidth();
+    const int height = GetMatrixHeight();
+    std::vector<std::vector<std::vector<int>>> data(1, std::vector<std::vector<int>>(height, std::vector<int>(width, 0)));
+    std::vector<int> startNodes;
+    int node = 1;
+    for (const auto& s : starts) {
+        startNodes.push_back(node);
+        const auto next = firstStrands.upper_bound(s.strand);
+        const int end = next == firstStrands.end() ? strands : *next;
+        for (int strand = s.strand; strand < end; ++strand) {
+            const bool backwards = s.farEnd != ((strand - s.strand) % 2 == 1);
+            for (int p = 0; p < strandPixels; ++p) {
+                const int along = backwards ? strandPixels - 1 - p : p;
+                (_vMatrix ? data[0][along][strand] : data[0][strand][along]) = node++;
+            }
+        }
+    }
+
+    custom->SetName(GetName());
+    custom->SetStringType(StringType);
+    custom->SetPixelSize(GetPixelSize());
+    custom->SetLayoutGroup(GetLayoutGroup());
+    custom->SetControllerName(GetControllerName());
+    custom->SetNumStrings((int)starts.size());
+    custom->SetHasIndivStartNodes(starts.size() > 1);
+    if (starts.size() > 1) {
+        custom->SetIndivStartNodesCount((int)starts.size());
+        for (size_t i = 0; i < startNodes.size(); ++i) {
+            custom->SetIndivStartNode((int)i, startNodes[i]);
+        }
+    }
+    custom->SetCustomWidth(width);
+    custom->SetCustomHeight(height);
+    custom->SetCustomDepth(1);
+    custom->SetCustomData(data);
+    custom->CopyGeometryFrom(*this);
+    return custom;
 }
 
 // Hand-edited layouts can carry out-of-order start nodes; fix them before the

@@ -2413,6 +2413,14 @@ typedef NS_OPTIONS(NSUInteger, XLLayoutActionBarState) {
                    onModel:(NSString*)modelName
                      value:(id)value;
 
+// Replaces a plain matrix with a custom model of the same name, size and place,
+// wired as asked (MatrixModel::CreateCustomModel). One entry per port:
+// `strands` is the 0-based row (column if vertical) it starts at, `farEnds`
+// whether it enters at the right (bottom). Returns NO if the starts don't work.
+- (BOOL)convertMatrixToCustomModel:(NSString*)modelName
+                       portStrands:(NSArray<NSNumber*>*)strands
+                       portFarEnds:(NSArray<NSNumber*>*)farEnds;
+
 // Collaboration-session layout lock (xLightsShowContext::SetCollaborationLock).
 // While it is on, the layout, controllers and sequence settings are
 // read-only: the layout/controller mutators here and in XLMetalBridge return

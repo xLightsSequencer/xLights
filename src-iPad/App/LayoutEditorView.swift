@@ -4107,6 +4107,12 @@ struct LayoutEditorView: View {
         for (key, value) in values where doc.setPerTypeProperty(key, onModel: modelName, value: value) {
             anyChanged = true
         }
+        if !size.portStarts.isEmpty,
+           doc.convertMatrix(toCustomModel: modelName,
+                             portStrands: size.portStarts.map { NSNumber(value: $0.strand - 1) },
+                             portFarEnds: size.portStarts.map { NSNumber(value: $0.farEnd) }) {
+            anyChanged = true
+        }
         guard anyChanged else { return }
         summaryToken &+= 1
         hasUnsavedChanges = doc.hasUnsavedLayoutChanges()

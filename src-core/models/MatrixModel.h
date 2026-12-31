@@ -12,6 +12,9 @@
 
 #include "Model.h"
 
+#include <string>
+#include <vector>
+
 class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
 {
     public:
@@ -62,6 +65,21 @@ class MatrixModel : public ModelWithScreenLocation<BoxedScreenLocation>
         void SetMatrixStartNode(int port, int node);
         void SetStartNodeGeometry(int strands, int strandPixels) { _strandCount = strands; _strandPixels = strandPixels; }
         [[nodiscard]] const std::string StartNodeAttrName(int idx) const override { return "NodeStart" + std::to_string(idx + 1); }
+
+        // Where a port feeds in: the row (column if vertical) counted from the
+        // top (left), and whether it enters at the right (bottom) end.
+        struct PortStart {
+            int strand = 0;
+            bool farEnd = false;
+        };
+        static constexpr int MAX_CUSTOM_MODEL_PORTS = 100;
+        [[nodiscard]] static bool CanChoosePortStarts(int strands, int ports);
+        [[nodiscard]] static std::vector<PortStart> DefaultPortStarts(int strands, int ports);
+        [[nodiscard]] static bool ArePortStartsValid(const std::vector<PortStart>& starts, int strands);
+        // A custom model of this size and place, for wiring a matrix can't
+        // describe. Each port zig-zags on from its start until the next port's.
+        // Null if the starts aren't valid; the caller owns the result.
+        [[nodiscard]] Model* CreateCustomModel(const std::vector<PortStart>& starts) const;
 
     protected:
         virtual void InitModel() override;

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <fstream>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -144,6 +145,55 @@ TEST_CASE("Matrix loads uneven start nodes as one zig-zag", "[modelcore][matrix]
     std::vector<int> xs;
     for (auto& c : Cells(m)) xs.push_back(c.first);
     CHECK(xs == std::vector<int>{ 0, 1, 2, 3, 3, 2, 1, 0, 0, 1, 2, 3 });
+}
+
+TEST_CASE("Matrix with separately wired ports becomes a custom model", "[modelcore][matrix]") {
+    using Starts = std::vector<MatrixModel::PortStart>;
+    ShowFixture f;
+    auto* m = f.As<MatrixModel>(R"(<model name="M" DisplayAs="Matrix" StartChannel="1" NumStrings="1" NodesPerString="12" StrandsPerString="4"/>)");
+    auto build = [&](const Starts& starts) { return std::unique_ptr<Model>(m->CreateCustomModel(starts)); };
+    auto grid = [](const std::unique_ptr<Model>& c) { return dynamic_cast<CustomModel&>(*c).GetData()[0]; };
+    using Grid = std::vector<std::vector<int>>;
+
+    // every port from the left: 1, 1 and 2 rows
+    auto c = build({ { 0, false }, { 1, false }, { 2, false } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 12, 11, 10 } });
+    CHECK(c->GetName() == "M");
+    CHECK(c->GetNodeCount() == 12);
+    CHECK(c->GetIndivStartNodesCount() == 3);
+    CHECK(c->GetIndivStartNode(1) == 4);
+    CHECK(c->GetIndivStartNode(2) == 7);
+
+    // port 1 at the bottom, fed from the right
+    c = build({ { 2, true }, { 0, false } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 7, 8, 9 }, { 12, 11, 10 }, { 3, 2, 1 }, { 4, 5, 6 } });
+
+    // a vertical matrix counts columns
+    m->SetVertical(true);
+    m->SetMatrixSize(3, 2);
+    m->Setup();
+    c = build({ { 0, false }, { 1, true } });
+    REQUIRE(c != nullptr);
+    CHECK(grid(c) == Grid{ { 1, 4, 5 }, { 2, 3, 6 } });
+
+    CHECK(build({ { 0, false }, { 0, false } }) == nullptr); // shared start
+    CHECK(build({ { 1, false } }) == nullptr);               // nothing covers column 1
+    CHECK(build({ { 0, false }, { 3, false } }) == nullptr); // past the edge
+    CHECK(build({}) == nullptr);
+}
+
+TEST_CASE("Matrix port starts are only asked for when ports don't divide evenly", "[modelcore][matrix]") {
+    CHECK(MatrixModel::CanChoosePortStarts(16, 3));
+    CHECK_FALSE(MatrixModel::CanChoosePortStarts(16, 4));
+    CHECK_FALSE(MatrixModel::CanChoosePortStarts(16, 1));
+    CHECK_FALSE(MatrixModel::CanChoosePortStarts(2, 3));
+    const auto starts = MatrixModel::DefaultPortStarts(16, 3);
+    REQUIRE(starts.size() == 3);
+    CHECK(starts[1].strand == 5);
+    CHECK(starts[2].strand == 10);
+    CHECK(MatrixModel::ArePortStartsValid(starts, 16));
 }
 
 TEST_CASE("Matrix settings check flags uneven strands", "[modelcore][matrix]") {
