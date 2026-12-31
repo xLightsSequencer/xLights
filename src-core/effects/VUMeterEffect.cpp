@@ -404,6 +404,12 @@ bool VUMeterEffect::UsesXOffsetCurve(const std::string& type)
     return type == "Level Shape" || type == "Spectrogram Circle Line";
 }
 
+bool VUMeterEffect::TimingTrackFits(const std::string& type, size_t layers)
+{
+    if (type == "Pulse") return layers > 0;
+    return !type.starts_with("Timing Event") || layers == 1;
+}
+
 void VUMeterEffect::Render(Effect* effect, const SettingsMap& SettingsMap, RenderBuffer& buffer)
 {
     // Resolve alternate audio track override

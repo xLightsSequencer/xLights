@@ -26,11 +26,19 @@ public:
     ~VUMeterPanel() override = default;
 
     void ValidateWindow() override;
+    void SetDefaultParameters() override;
     void SetPanelStatus(Model* cls) override;
 
 private:
     void RefreshNoteTooltips();
     void EnforceNoteOrder(bool startChanged);
+    void OnTypeChanged();
+    void PopulateTimingTracks();
+    bool TimingTrackFits(const wxString& track, const wxString& type) const;
+
+    wxString _previousType;     // empty while the settings of an effect are loaded
+    wxString _replacedTrack;    // did not fit the new type; comes back with a type it fits
+    wxString _replacementTrack;
 
     // Cached pointers to framework-built controls (looked up once after build).
     wxChoice* _typeChoice = nullptr;

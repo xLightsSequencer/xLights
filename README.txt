@@ -12,6 +12,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
 
+    -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
+                                 so a .py file failed
+
+    -bug (ryanbuzzanca)          VU Meter effect: the Timing Event types listed lyric tracks, which
+                                 they cannot use, so the effect did not react. An effect that
+                                 already has one keeps it until you choose another track (#6809)
     -enh (ryanbuzzanca)          Windows: rendering is faster with many short video clips on several
                                  models at once
 
