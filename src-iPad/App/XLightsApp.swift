@@ -95,7 +95,12 @@ struct XLightsApp: App {
                 // larger forces content to overflow the screen edges
                 // in portrait, clipping row headings and list views.
                 .frame(minWidth: 700, minHeight: 700)
+                // A file from outside goes to the open main window; iPadOS
+                // makes a new one for each file otherwise. The windows below
+                // have no `onOpenURL`, so they must not get one.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        .handlesExternalEvents(matching: ["*"])
         .windowResizability(.contentSize)
         .commands {
             XLSequencerCommands(viewModel: viewModel)
@@ -158,7 +163,9 @@ struct XLightsApp: App {
         WindowGroup("House Preview", id: "house-preview") {
             DetachedHousePreviewRoot()
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 560, height: 360)
         .windowResizability(.contentSize)
 
@@ -166,7 +173,9 @@ struct XLightsApp: App {
         WindowGroup("Model Preview", id: "model-preview") {
             DetachedModelPreviewRoot()
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 420, height: 320)
         .windowResizability(.contentSize)
 
@@ -180,7 +189,9 @@ struct XLightsApp: App {
         WindowGroup(id: "inspector-tab", for: InspectorTab.self) { $tab in
             DetachedInspectorRoot(tab: tab ?? .effect)
                 .environment(viewModel)
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 380, height: 620)
         .windowResizability(.contentSize)
 
@@ -191,7 +202,9 @@ struct XLightsApp: App {
             LayoutEditorWindowRoot()
                 .environment(viewModel)
                 .modifier(AutomationPromptModifier(viewModel: viewModel))
+                .handlesExternalEvents(preferring: [], allowing: [])
         }
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 1100, height: 720)
         .windowResizability(.contentSize)
     }
