@@ -13702,6 +13702,14 @@ std::string buildXccDocument(const std::string& serialised) {
     return out;
 }
 
+- (NSString*)bufferStyle:(NSString*)style shownForRow:(int)rowIndex {
+    if (!_context || !style) return style;
+    auto* row = _context->GetSequenceElements().GetRowInformation(rowIndex);
+    if (!row || !row->element) return style;
+    Model* m = _context->GetModelManager()[row->element->GetFullName()];
+    return m ? XLShowString(m->AdjustBufferStyle(std::string(style.UTF8String ?: ""))) : style;
+}
+
 - (NSArray<NSString*>*)statesForRow:(int)rowIndex atIndex:(int)effectIndex {
     (void)effectIndex;  // state list is model-scoped, not effect-scoped
     Model* m = [self _targetModelForRow:rowIndex];

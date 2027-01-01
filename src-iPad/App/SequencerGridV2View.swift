@@ -1903,6 +1903,14 @@ struct SequencerGridV2View: View {
             })
     }
 
+    /// Per Model styles are for groups, so like desktop only the rows of a
+    /// group get the menu entry. Layer rows follow their element's first row.
+    private func convertToPerModelAction(_ row: SequencerViewModel.RowInfo) -> ((_ allLayers: Bool) -> Void)? {
+        let first = row.id - row.layerIndex
+        guard viewModel.rows.indices.contains(first), viewModel.rows[first].isModelGroup else { return nil }
+        return { viewModel.convertEffectsToPerModel(rowIndex: row.id, allLayers: $0) }
+    }
+
     /// Encode the row's model to a temp animated GIF (wx-free core encoder),
     /// then hand the path to the system share sheet. The encode runs off the
     /// main thread; the overlay spinner shows "Exporting GIF…" meanwhile.
@@ -2664,10 +2672,7 @@ struct SequencerGridV2View: View {
                     onExportModelGif: {
                         startGifExport(rowIndex: row.id)
                     },
-                    onConvertToPerModel: { allLayers in
-                        viewModel.convertEffectsToPerModel(rowIndex: row.id,
-                                                            allLayers: allLayers)
-                    },
+                    onConvertToPerModel: convertToPerModelAction(row),
                     onPromoteNodeEffects: {
                         viewModel.promoteNodeEffects(rowIndex: row.id)
                     },

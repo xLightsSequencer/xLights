@@ -403,6 +403,12 @@ struct EffectPropertyView: View {
                    let first = options.first, !options.contains(v) {
                     return first
                 }
+                // As on desktop: shown as what it renders as, and stored as
+                // it was until the user picks another one.
+                if property.dynamicOptions == "bufferStyles", !options.contains(v),
+                   let sel = viewModel.selectedEffect {
+                    return viewModel.document.bufferStyle(v, shownForRow: Int32(sel.rowIndex))
+                }
                 return v
             },
             set: { writeValue($0) }
