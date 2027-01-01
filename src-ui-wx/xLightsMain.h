@@ -82,6 +82,7 @@
 
 #include "../common/xlBaseApp.h"
 #include "outputs/OutputManager.h"
+#include "utils/BackgroundFileCopy.h"
 #include "utils/LayoutObjectId.h"
 #include "render/PixelBuffer.h"
 #include "render/SequenceData.h"
@@ -2109,6 +2110,9 @@ protected:
     bool SeqLoadXlightsFile(const wxString& filename, bool ChooseModels);
     bool SeqLoadXlightsFile(SequenceFile& xml_file, pugi::xml_document& doc, bool ChooseModels);
     void ResetEffectsXml();
+    // Set while the startup backup runs: sequences are collected here to be
+    // copied in the background.
+    std::vector<BackgroundFileCopy::Job>* _deferredBackupJobs = nullptr;
     bool CopyFiles(const wxString& wildcard, wxDir& srcDir, wxString& targetDirName, wxString lastCreatedDirectory, bool forceallfiles, std::string& errors);
     void BackupDirectory(wxString sourceDir, wxString targetDirName, wxString lastCreatedDirectory, bool forceallfiles, bool backupSubfolders, std::string& errors);
     void CreateMissingDirectories(wxString targetDirName, wxString lastCreatedDirectory, std::string& errors);
