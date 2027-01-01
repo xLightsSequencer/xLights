@@ -45,6 +45,7 @@ struct SourceMove {
 
 struct SourceMoves {
     LayerStack stack;
+    std::optional<EffectColors> colors;
     std::vector<SourceMove> moves;
     int unreadable = 0; // follow the music or a timing track
     int otherEffects = 0;
@@ -54,6 +55,7 @@ struct SourceMoves {
 SourceMoves ReadMoves(const ScanResult& scan, const Head& head, int frameMS) {
     SourceMoves result;
     result.stack = SourceStack(scan, head.name);
+    result.colors.emplace(result.stack, head, frameMS);
     int closed = 0;
     int gated = 0;
     const bool ownShutter = head.shutter > 0 && scan.sourceChannelRows.count({ head.name, head.shutter }) == 0;
@@ -205,7 +207,7 @@ Conversion Convert(const ScanResult& scan, const std::vector<int>& mapping, cons
             if (m.effect == nullptr) {
                 return true;
             }
-            const auto level = ReadLight(moves.stack, m.layer - 1, m.effect, source, moves.useShutter, frameMS);
+            const auto level = ReadLight(moves.stack, m.layer - 1, m.effect, source, moves.useShutter, *moves.colors, frameMS);
             return level && std::all_of(level->begin(), level->end(), [](double v) { return v <= 0.0; });
         });
 
@@ -241,7 +243,7 @@ Conversion Convert(const ScanResult& scan, const std::vector<int>& mapping, cons
             }
             Piece piece{ m.startMS, m.endMS, Mixing(m.effect, frameMS), m.move, *aim, clamp };
             if (head.dimmer > 0 && m.effect != nullptr && (!dark || !wheelRow)) {
-                const auto light = ReadLight(moves.stack, m.layer - 1, m.effect, source, moves.useShutter, frameMS);
+                const auto light = ReadLight(moves.stack, m.layer - 1, m.effect, source, moves.useShutter, *moves.colors, frameMS);
                 const std::vector<double> levels = light.value_or(std::vector<double>{ 1.0 });
                 if (!wheelRow) {
                     piece.color = WheelCommand(ReadSignal(moves.stack, m.layer - 1, m.effect, source.ChannelOf(Role::Color), frameMS), source, head, levels.front());

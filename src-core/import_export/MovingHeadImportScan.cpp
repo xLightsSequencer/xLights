@@ -46,6 +46,19 @@ namespace {
 // which way the heads face: 1 = all one way, 0 = spread evenly.
 constexpr double CLEAR_DIRECTION = 0.55;
 
+// The channel that is red, green and blue at once: the only light of a head
+// whose color is set some other way, so it dims the head. 0 for other heads.
+int OneChannelLight(const Model& model, const Head& head) {
+    const auto* dmx = dynamic_cast<const DmxModel*>(&model);
+    const auto* rgb = dmx != nullptr && dmx->HasColorAbility() ? dynamic_cast<const DmxColorAbilityRGB*>(dmx->GetColorAbility()) : nullptr;
+    if (rgb == nullptr) {
+        return 0;
+    }
+    const int channel = (int)rgb->GetRedChannel();
+    const std::set<int> moving{ head.pan.channel, head.pan.fine, head.tilt.channel, head.tilt.fine };
+    return channel > 0 && channel <= head.channels && channel == (int)rgb->GetGreenChannel() && channel == (int)rgb->GetBlueChannel() && moving.count(channel) == 0 ? channel : 0;
+}
+
 // What a channel or model is for, from its name.
 Role RoleFromName(const std::string& name) {
     const std::string n = Lower(name);
@@ -212,13 +225,14 @@ AverageAim MeasureLitMoves(const ScanResult& scan, const Head& head, int frameMS
         return nullptr;
     };
     const LayerStack stack = SourceStack(scan, head.name);
+    const EffectColors colors(stack, head, frameMS);
     std::vector<std::vector<Shown>> own(stack.size());
     int endMS = 0;
     for (size_t l = 0; l < stack.size(); ++l) {
         for (Effect* e : stack[l]->GetEffects()) {
             if (e->GetEffectName() == "DMX") {
                 own[l].push_back({ e->GetStartTimeMS(), e->GetEndTimeMS(), ReadSignal(stack, l, e, head.pan.channel, frameMS),
-                                   ReadSignal(stack, l, e, head.tilt.channel, frameMS), ReadLight(stack, l, e, head, head.shutter > 0, frameMS) });
+                                   ReadSignal(stack, l, e, head.tilt.channel, frameMS), ReadLight(stack, l, e, head, head.shutter > 0, colors, frameMS) });
                 endMS = std::max(endMS, e->GetEndTimeMS());
             }
         }
@@ -743,7 +757,74 @@ AxisMoves ReadAxisRows(const ScanResult& scan, const Head& head, int frameMS) {
     return result;
 }
 
-std::optional<std::vector<double>> ReadLight(const LayerStack& stack, size_t layer, Effect* effect, const Head& head, bool useShutter, int frameMS) {
+EffectColors::EffectColors(const LayerStack& stack, const Head& head, int frameMS) : _frameMS(frameMS) {
+    if (!head.MixesColor()) {
+        return;
+    }
+    bool any = false;
+    for (EffectLayer* layer : stack) {
+        auto& spans = _layers.emplace_back();
+        for (Effect* e : layer->GetEffects()) {
+            Span span{ e->GetStartTimeMS(), e->GetEndTimeMS(), 1.0, {} };
+            if (e->GetEffectName() == "Moving Head") {
+                for (const std::string& part : Split(e->GetSettings().Get("E_TEXTCTRL_MH" + std::to_string(head.fixture) + "_Settings", ""), ';')) {
+                    std::string key;
+                    std::string value;
+                    MovingHeadEffect::SplitCommand(part, key, value);
+                    if (key == "Cycles") {
+                        span.cycles = std::strtod(value.c_str(), nullptr);
+                    } else if (key == "Color") {
+                        const std::vector<std::string> hsv = Split(value, ',');
+                        for (size_t i = 0; i + 2 < hsv.size(); i += 3) {
+                            const xlColor c(HSVValue(std::strtod(hsv[i].c_str(), nullptr), std::strtod(hsv[i + 1].c_str(), nullptr), std::strtod(hsv[i + 2].c_str(), nullptr)));
+                            span.colors.push_back({ (double)c.red, (double)c.green, (double)c.blue });
+                        }
+                    }
+                }
+                if (span.colors.empty()) {
+                    continue;
+                }
+                span.cycles = span.cycles > 0.0 ? span.cycles : 1.0;
+                endMS = std::max(endMS, span.end);
+                any = true;
+            } else if (e->GetEffectName() != "DMX") {
+                continue;
+            }
+            spans.push_back(std::move(span));
+        }
+    }
+    if (!any) {
+        _layers.clear();
+    }
+}
+
+std::optional<std::array<double, 3>> EffectColors::At(int ms, size_t layers) const {
+    for (size_t l = 0; l < layers && l < _layers.size(); ++l) {
+        const auto& spans = _layers[l];
+        auto s = std::upper_bound(spans.begin(), spans.end(), ms, [](int t, const Span& span) { return t < span.start; });
+        if (s == spans.begin() || ms >= (--s)->end) {
+            continue;
+        }
+        if (s->colors.empty()) {
+            return std::nullopt;
+        }
+        const int first = s->start / _frameMS;
+        const int frames = std::max(first, (s->end - 1) / _frameMS) - first + 1;
+        const double x = frames > 1 ? (double)(ms / _frameMS - first) / (frames - 1) : 0.0;
+        const double at = RunPosition(x, frames, s->cycles) * (double)(s->colors.size() - 1);
+        const size_t from = std::min((size_t)at, s->colors.size() - 1);
+        const size_t to = std::min(from + 1, s->colors.size() - 1);
+        std::array<double, 3> c{};
+        for (size_t i = 0; i < 3; ++i) {
+            c[i] = s->colors[from][i] + (s->colors[to][i] - s->colors[from][i]) * (at - (double)from);
+        }
+        return c;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::vector<double>> ReadLight(const LayerStack& stack, size_t layer, Effect* effect, const Head& head, bool useShutter, const EffectColors& effectColors,
+                                             int frameMS) {
     std::vector<Signal> parts;
     auto read = [&](int channel) {
         auto s = ReadSignal(stack, layer, effect, channel, frameMS);
@@ -767,19 +848,32 @@ std::optional<std::vector<double>> ReadLight(const LayerStack& stack, size_t lay
     if (useShutter && head.shutter > 0 && !read(head.shutter)) {
         return std::nullopt;
     }
-    const bool still = std::all_of(parts.begin(), parts.end(), [](const Signal& s) { return s.IsFixed(); });
+    // A Moving Head effect on top may give the color, and this one only the light.
+    const bool colored = head.MixesColor() && effectColors.Any();
+    const bool still = !colored && std::all_of(parts.begin(), parts.end(), [](const Signal& s) { return s.IsFixed(); });
+    const int firstFrame = effect->GetStartTimeMS() / frameMS;
+    const int lastFrame = std::max(firstFrame, (effect->GetEndTimeMS() - 1) / frameMS);
     std::vector<double> light(still ? 1 : SAMPLES);
     for (size_t i = 0; i < light.size(); ++i) {
         double level = colors > 0 ? parts[0].At(i) / 255.0 : 1.0;
         if (shutter > colors) {
             const double white = parts[colors + 3].At(i);
-            const double brightest = std::max({ parts[colors].At(i), parts[colors + 1].At(i), parts[colors + 2].At(i) });
-            level *= std::min(255.0, brightest + white) / 255.0;
+            double brightest = std::max({ parts[colors].At(i), parts[colors + 1].At(i), parts[colors + 2].At(i) }) + white;
+            if (colored) {
+                const int frame = firstFrame + (int)std::lround((double)i / (SAMPLES - 1) * (lastFrame - firstFrame));
+                if (const auto c = effectColors.At(frame * frameMS, layer); c) {
+                    brightest = std::max({ (*c)[0], (*c)[1], (*c)[2] });
+                }
+            }
+            level *= std::min(255.0, brightest) / 255.0;
         }
         if (parts.size() > shutter && !head.ShutterOpen(parts[shutter].At(i))) {
             level = 0.0;
         }
         light[i] = std::clamp(level, 0.0, 1.0);
+    }
+    if (std::all_of(light.begin(), light.end(), [&](double v) { return v == light.front(); })) {
+        light.resize(1);
     }
     return light;
 }
@@ -847,6 +941,9 @@ ScanResult Scan(SequenceElements& source, const pugi::xml_node& root, xLightsSho
         const bool swapped = dimmer != 0 && dimmer == head.shutter && shutter != 0 && shutter == head.dimmer;
         if (dimmer != 0 && !swapped) {
             head.dimmer = dimmer;
+        }
+        if (head.dimmer == 0) {
+            head.dimmer = OneChannelLight(*model, head);
         }
         if (head.shutter == 0 && shutter != 0) {
             namedShutters[node.attribute("name").as_string()] = shutter;
