@@ -897,7 +897,7 @@ struct SequencerGridV2View: View {
                             .overlay(alignment: .bottom) {
                                 ScrollbarOverlay(
                                     orientation: .horizontal,
-                                    viewportSize: geo.size.width - metrics.rowHeaderWidth,
+                                    viewportSize: geo.size.width - metrics.timelineLeft,
                                     contentSize: timeline.contentWidth(forDurationMS: extentMS),
                                     offset: Binding(
                                         get: { timeline.hScrollOffsetPx },
@@ -915,7 +915,7 @@ struct SequencerGridV2View: View {
                 // (and canvases don't re-draw) on every playback tick.
                 PlayPositionMarker(
                     timeline: timeline,
-                    rowHeaderWidth: metrics.rowHeaderWidth,
+                    timelineLeft: metrics.timelineLeft,
                     gridWidth: geo.size.width,
                     gridHeight: geo.size.height
                 )
@@ -927,13 +927,13 @@ struct SequencerGridV2View: View {
                 // zero-sized placeholder, not the main grid body.
                 AutoFollowPlayhead(
                     timeline: timeline,
-                    availableContentWidth: max(0, geo.size.width - metrics.rowHeaderWidth)
+                    availableContentWidth: max(0, geo.size.width - metrics.timelineLeft)
                 )
 
                 if viewModel.collab.isVisible {
                     CollabVisibleRangeReporter(
                         timeline: timeline,
-                        availableContentWidth: max(0, geo.size.width - metrics.rowHeaderWidth)
+                        availableContentWidth: max(0, geo.size.width - metrics.timelineLeft)
                     )
                 }
             }
@@ -957,7 +957,7 @@ struct SequencerGridV2View: View {
             .onChange(of: viewModel.selectedEffect) { _, sel in
                 scrollSelectionIntoView(
                     sel,
-                    viewportWidth: geo.size.width - metrics.rowHeaderWidth,
+                    viewportWidth: geo.size.width - metrics.timelineLeft,
                     availableGridH: availableGridH,
                     modelRows: modelRows,
                     modelAreaH: modelAreaH,
@@ -2374,7 +2374,7 @@ struct SequencerGridV2View: View {
     /// `fitDurationMS`) so later user zoom isn't clobbered.
     private func fitIfNeeded(durationMS: Int, availableWidth: CGFloat) {
         guard durationMS > 0 else { return }
-        let contentAvail = availableWidth - metrics.rowHeaderWidth
+        let contentAvail = availableWidth - metrics.timelineLeft
         guard contentAvail > 1 else { return }
         if fitDurationMS == durationMS { return }
         let ppms = contentAvail / CGFloat(durationMS)
@@ -2388,7 +2388,7 @@ struct SequencerGridV2View: View {
     private func zoomToFitSequence(availableWidth: CGFloat) {
         let durationMS = viewModel.sequenceDurationMS
         guard durationMS > 0 else { return }
-        let contentAvail = availableWidth - metrics.rowHeaderWidth
+        let contentAvail = availableWidth - metrics.timelineLeft
         guard contentAvail > 1 else { return }
         let ppms = contentAvail / CGFloat(durationMS)
         timeline.pixelsPerMS = TimelineState.clampedZoom(ppms)
@@ -2412,7 +2412,7 @@ struct SequencerGridV2View: View {
             }
         }
         guard minStart < maxEnd else { return }
-        let contentAvail = availableWidth - metrics.rowHeaderWidth
+        let contentAvail = availableWidth - metrics.timelineLeft
         guard contentAvail > 1 else { return }
         let rangeMS = maxEnd - minStart
         // Reserve ~15% margin total (7.5% each side) so selection
@@ -3065,7 +3065,7 @@ private struct AutoFollowPlayhead: View {
 private struct PlayPositionMarker: View {
     @Environment(SequencerViewModel.self) var viewModel
     let timeline: TimelineState
-    let rowHeaderWidth: CGFloat
+    let timelineLeft: CGFloat
     let gridWidth: CGFloat
     let gridHeight: CGFloat
 
@@ -3076,7 +3076,7 @@ private struct PlayPositionMarker: View {
         let active = viewModel.isPlaying || viewModel.isPaused
         let worldX = CGFloat(viewModel.playPositionMS) * timeline.pixelsPerMS
         let visibleX = worldX - timeline.hScrollOffsetPx
-        let availableW = gridWidth - rowHeaderWidth
+        let availableW = gridWidth - timelineLeft
         if active, visibleX >= 0, visibleX <= availableW {
             // Both the line and the triangle are drawn by a single
             // Shape so their x centers align automatically — nothing
@@ -3087,7 +3087,7 @@ private struct PlayPositionMarker: View {
                            flagHeight: Self.flagHeight)
                 .fill(Color.red)
                 .frame(width: Self.flagHalf * 2, height: gridHeight)
-                .offset(x: rowHeaderWidth + visibleX - Self.flagHalf, y: 0)
+                .offset(x: timelineLeft + visibleX - Self.flagHalf, y: 0)
                 .allowsHitTesting(false)
         }
     }
@@ -3136,7 +3136,7 @@ private struct ColumnResizeHandle: View {
             // Wider transparent hit target — a touch on a 0.5-pt
             // line is essentially impossible.
             Color.clear
-                .frame(width: 12)
+                .frame(width: GridMetrics.resizeHandleWidth)
                 .contentShape(Rectangle())
                 .hoverEffect(.highlight)
                 .gesture(
@@ -3151,7 +3151,7 @@ private struct ColumnResizeHandle: View {
                         .onEnded { _ in dragStartWidth = nil }
                 )
         }
-        .frame(width: 12, height: height)
+        .frame(width: GridMetrics.resizeHandleWidth, height: height)
     }
 }
 
