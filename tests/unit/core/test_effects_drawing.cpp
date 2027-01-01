@@ -354,6 +354,7 @@ struct Fixture {
     Element* element = nullptr;
     EffectLayer* layer = nullptr;
     Effect* last = nullptr;
+    bool missingFile = false; // after the last frame
 
     explicit Fixture(bool withTextBackend = true) {
         if (withTextBackend) backend = std::make_unique<BlockTextBackend>();
@@ -405,6 +406,7 @@ struct Fixture {
             fx->Render(e, renderSettings, rb);
             out.f.emplace_back(rb.GetPixels(), rb.GetPixels() + (size_t)w * h);
         }
+        missingFile = rb.missingFile;
         return out;
     }
 
@@ -1482,10 +1484,12 @@ TEST_CASE("Shape SVG rasterises the file in its own colours and flags a missing 
     CHECK_THAT(fr.cy(0), WithinAbs(12.0, 1.5));
     Frames bigger = f.Render("Shape", FixedShape("SVG", 2, { { "E_FILEPICKERCTRL_SVG", svg } }), blue, 24, 24, { 0 });
     CHECK(bigger.lit(0) > fr.lit(0));
+    CHECK_FALSE(f.missingFile);
     // a missing file paints the whole buffer red as an error marker
     Frames none = f.Render("Shape", FixedShape("SVG", 8, { { "E_FILEPICKERCTRL_SVG", td.File("missing.svg") } }), blue, 24, 24, { 0 });
     CHECK(none.lit(0) == 24 * 24);
     CHECK(none.allLit(0, PureRed));
+    CHECK(f.missingFile);
 }
 
 TEST_CASE("Shape fires on timing marks and honours the label filter", "[effects][drawing]") {

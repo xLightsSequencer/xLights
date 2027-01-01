@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -14,11 +15,16 @@
 
 #include <spdlog/sinks/callback_sink.h>
 
+#include "effects/EffectManager.h"
+#include "effects/RenderableEffect.h"
 #include "render/Effect.h"
 #include "render/EffectLayer.h"
 #include "render/Element.h"
+#include "render/IRenderProgressSink.h"
+#include "render/RenderBuffer.h"
 #include "render/RenderCache.h"
 #include "render/SequenceElements.h"
+#include "render/SequenceMedia.h"
 #include "utils/UtilClasses.h"
 
 #include "test_render_common.h"
@@ -273,6 +279,386 @@ TEST_CASE("Render cache cleanup deletes files no effect matches", "[render2][ren
     CHECK(CacheFiles(show.Folder()) == (std::vector<std::string>{ "On_M_1_0.cache", "On_M_1_100.cache" }));
     show.ctx->_renderCache.CleanupCache(&show.ctx->_sequenceElements);
     CHECK(CacheFiles(show.Folder()) == std::vector<std::string>{ "On_M_1_100.cache" });
+}
+
+namespace {
+
+// A show attached the way the iPad does it: the cache is in a folder of its own.
+struct AttachedShow : CacheShow {
+    fs::path own = dir.path / "own";
+
+    explicit AttachedShow(const ShowSpec& spec) : CacheShow(spec) {
+        fs::create_directories(own);
+        ctx->_renderCache.DetachSequence(&ctx->_sequenceElements);
+        Attach();
+    }
+    RenderCache& Cache() { return ctx->_renderCache; }
+    void Attach(const std::string& signature = "a") { Cache().AttachSequence(own.string(), xsqPath, signature); }
+    std::vector<std::string> Files() { return CacheFiles(Cache().GetCacheFolder()); }
+};
+
+} // namespace
+
+TEST_CASE("Attached render cache is used after the sequence is closed and opened", "[render2][rendercache]") {
+    AttachedShow show(RedOn());
+    REQUIRE(show.Render());
+    const std::string folder = show.Cache().GetCacheFolder();
+    const fs::path file = fs::path(folder) / "On_M_1_0.cache";
+    REQUIRE(fs::exists(file));
+
+    REQUIRE(show.ctx->CloseSequence());
+    CHECK(show.Cache().GetCacheFolder().empty());
+    REQUIRE(fs::exists(file));
+    WriteAll(file.string(), RecolourFrames(ReadAll(file.string())));
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+
+    SECTION("same signature") {
+        show.loaded.watcher->done = false;
+        show.Attach();
+        {
+            // what GetItem does: the load has this lock by the time Attach returns
+            std::unique_lock<std::mutex> lock(show.Cache().GetLoadMutex());
+            CHECK(show.loaded.watcher->done.load());
+        }
+        CHECK(show.Cache().GetCacheFolder() == folder);
+        REQUIRE(show.Render());
+        // green came from the file
+        for (unsigned f : { 0u, 10u, 19u }) CHECK(show.result.rgb(f, 0) == Rgb{ 0, 255, 0 });
+    }
+    SECTION("other signature") {
+        show.Attach("b");
+        CHECK(show.Files().empty());
+        REQUIRE(show.Render());
+        CHECK(show.result.rgb(5, 0) == Rgb{ 255, 0, 0 });
+        CHECK(show.Files().size() == 1);
+    }
+    SECTION("same name in another folder") {
+        show.Cache().AttachSequence(show.own.string(), (show.dir.path / "copy" / "seq.xsq").string(), "a");
+        CHECK(show.Cache().GetCacheFolder() != folder);
+        CHECK(show.Files().empty());
+        CHECK(fs::exists(file));
+    }
+    SECTION("turned off") {
+        show.Cache().Enable("Disabled");
+        show.Attach();
+        CHECK_FALSE(fs::exists(folder));
+        REQUIRE(show.Render());
+        CHECK(show.result.rgb(5, 0) == Rgb{ 255, 0, 0 });
+        CHECK_FALSE(fs::exists(folder));
+    }
+}
+
+TEST_CASE("Render cache limits keep large effects out", "[render2][rendercache]") {
+    constexpr size_t MB = 1024 * 1024;
+    ShowSpec s;
+    // 10 frames of 20,000 nodes at 4 bytes, twice: 0.8 MB each
+    s.models = R"(<model name="M" DisplayAs="Single Line" StartChannel="1" NumStrings="1" NodesPerString="20000" StringType="RGB Nodes"/>)";
+    s.effects.push_back(Eff("M", 0, "On", 0, 500, Pal("#FF0000"), "B_SLIDER_Blur=1"));
+    s.effects.push_back(Eff("M", 0, "On", 500, 1000, Pal("#0000FF"), "B_SLIDER_Blur=1"));
+    AttachedShow show(s);
+    size_t files = 0;
+
+    SECTION("no limits") {
+        show.Cache().SetMaximumSizeMB(1);
+        files = 2;
+    }
+    SECTION("over half of the maximum size") {
+        show.Cache().SetLimits(100 * MB, 0);
+        show.Cache().SetMaximumSizeMB(1);
+    }
+    SECTION("memory") {
+        show.Cache().SetLimits(MB / 2, 0);
+    }
+    SECTION("storage") {
+        show.Cache().SetLimits(100 * MB, SIZE_MAX / 2);
+    }
+    SECTION("within them") {
+        show.Cache().SetLimits(100 * MB, 1);
+        show.Cache().SetMaximumSizeMB(50);
+        files = 2;
+    }
+    REQUIRE(show.Render());
+    CHECK(show.result.rgb(5, 0) == Rgb{ 255, 0, 0 });
+    CHECK(show.result.rgb(15, 0) == Rgb{ 0, 0, 255 });
+    CHECK(show.Files().size() == files);
+}
+
+TEST_CASE("Render cache reserves and releases", "[render2][rendercache]") {
+    constexpr size_t MB = 1024 * 1024;
+    AttachedShow show(RedOn());
+    auto& rc = show.Cache();
+    CHECK(rc.Reserve(0, 4096 * MB));
+    rc.Release(4096 * MB, 4096 * MB);
+    CHECK_FALSE(rc.Reserve(0, 4096 * MB + 1));
+
+    rc.SetLimits(30 * MB, 0);
+    rc.SetMaximumSizeMB(50);
+    CHECK_FALSE(rc.Reserve(0, 26 * MB));
+    CHECK_FALSE(rc.Reserve(20 * MB, 6 * MB)); // a group's models share one file
+    CHECK(rc.Reserve(0, 20 * MB));
+    CHECK_FALSE(rc.Reserve(0, 20 * MB)); // memory
+    rc.Release(20 * MB, 0);              // written
+    CHECK(rc.Reserve(0, 20 * MB));
+    rc.Release(20 * MB, 0);
+    CHECK_FALSE(rc.Reserve(0, 20 * MB)); // 60 MB of files
+    rc.Release(0, 20 * MB);              // one was deleted
+    CHECK(rc.Reserve(0, 20 * MB));
+    rc.Release(20 * MB, 40 * MB);
+}
+
+TEST_CASE("Render cache purge and close reach strand effects", "[render2][rendercache]") {
+    ShowSpec s;
+    s.models = Matrix("M", 1, 2, 4);
+    s.effects.push_back(Eff("M", 0, "On", 0, 500, Pal("#FF0000"), "B_SLIDER_Blur=1"));
+    AttachedShow show(s);
+    REQUIRE(show.ctx->CloseSequence());
+    std::string xsq = BuildXsq(s);
+    const std::string end = "</EffectLayer>";
+    xsq.insert(xsq.find(end) + end.size(), R"(<Strand index="1"><Effect ref="0" name="On" startTime="0" endTime="1000" palette="0"/></Strand>)");
+    show.dir.Write("seq.xsq", xsq);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    show.Attach();
+    REQUIRE(show.Render());
+    const auto files = show.Files();
+    REQUIRE(files.size() == 2);
+    const std::string folder = show.Cache().GetCacheFolder();
+
+    SECTION("close keeps the files") {
+        REQUIRE(show.ctx->CloseSequence());
+        CHECK(CacheFiles(folder) == files);
+    }
+    SECTION("purge deletes them") {
+        show.Cache().Purge(&show.ctx->_sequenceElements, true);
+        CHECK(show.Files().empty());
+    }
+}
+
+TEST_CASE("Render cache keeps the effects of each node apart", "[render2][rendercache]") {
+    // N only gives the two effects their settings and palettes
+    ShowSpec s;
+    s.models = SingleLine("M", 1, 2) + SingleLine("N", 7, 2);
+    s.modelElements = { "N", "M" };
+    s.effects.push_back(Eff("N", 0, "On", 0, 1000, Pal("#FF0000"), "B_SLIDER_Blur=1"));
+    s.effects.push_back(Eff("N", 1, "On", 0, 1000, Pal("#0000FF"), "B_SLIDER_Blur=1"));
+    std::string xsq = BuildXsq(s);
+    std::string nodes = "<Strand index=\"0\">";
+    for (const char* i : { "0", "1" }) {
+        nodes += "<Node index=\"" + std::string(i) + "\"><Effect ref=\"0\" name=\"On\" startTime=\"0\" endTime=\"1000\" palette=\"" + i + "\"/></Node>";
+    }
+    nodes += "</Strand>";
+    const auto at = xsq.find("</Element></ElementEffects>");
+    REQUIRE(at != std::string::npos);
+    xsq.insert(at, nodes);
+    AttachedShow show(s);
+    REQUIRE(show.ctx->CloseSequence());
+    show.dir.Write("seq.xsq", xsq);
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    show.Attach();
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(show.Render());
+        CHECK(show.result.rgb(5, 0) == Rgb{ 255, 0, 0 });
+        CHECK(show.result.rgb(5, 1) == Rgb{ 0, 0, 255 });
+    }
+    CHECK(show.Files().size() == 4);
+}
+
+TEST_CASE("Render cache keeps an effect that another model duplicates", "[render2][rendercache]") {
+    ShowSpec s;
+    s.models = SingleLine("M", 1, 4) + SingleLine("N", 13, 4);
+    s.modelElements = { "M", "N" };
+    s.effects.push_back(Eff("M", 0, "On", 0, 1000, Pal("#FF0000"), "B_SLIDER_Blur=1"));
+    s.effects.push_back(Eff("N", 0, "Duplicate", 0, 1000, Pal("#FF0000"), "E_CHOICE_Duplicate_Model=M,E_SPINCTRL_Duplicate_Layer=1"));
+    AttachedShow show(s);
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(show.Render());
+        CHECK(show.result.rgb(5, 4) == Rgb{ 255, 0, 0 });
+        CHECK(show.Files() == std::vector<std::string>{ "On_M_1_0.cache" });
+    }
+}
+
+TEST_CASE("A countdown to a date is not cached", "[render2][rendercache]") {
+    EnsureLoggers();
+    EffectManager manager;
+    const RenderableEffect* text = manager.GetEffect("Text");
+    REQUIRE(text != nullptr);
+    SettingsMap settings;
+    settings["TEXTCTRL_Text"] = "Fri, 25 Dec 2099 00:00:00 +0100";
+    CHECK(text->SupportsRenderCache(settings));
+    settings["CHOICE_Text_Count"] = "to date 'd h m s'";
+    CHECK_FALSE(text->SupportsRenderCache(settings));
+    settings["CHOICE_Text_Count"] = "!to date!%fmt";
+    CHECK_FALSE(text->SupportsRenderCache(settings));
+}
+
+TEST_CASE("Render cache has room again after a refusal", "[render2][rendercache]") {
+    constexpr size_t MB = 1024 * 1024;
+    AttachedShow show(RedOn());
+    show.Cache().SetLimits(MB, SIZE_MAX / 2);
+    REQUIRE(show.Render());
+    CHECK(show.Files().empty());
+    show.Cache().SetLimits(MB, 0);
+    REQUIRE(show.Render());
+    CHECK(show.Files().size() == 1);
+}
+
+TEST_CASE("Render cache does not keep a missing file", "[render2][rendercache]") {
+    TempDir files;
+    ShowSpec s;
+    SECTION("picture") {
+        s.effects.push_back(Eff("M", 0, "Pictures", 0, 1000, Pal("#FFFFFF"), "E_TEXTCTRL_Pictures_Filename=" + files.File("p.png")));
+    }
+    size_t kept = 0;
+    SECTION("video") {
+        s.models = Matrix("M", 1, 4, 4);
+        s.effects.push_back(Eff("M", 0, "Video", 0, 1000, Pal("#FFFFFF"), "E_FILEPICKERCTRL_Video_Filename=" + files.File("v.mp4")));
+    }
+    SECTION("video on a single line, which never opens the file") {
+        s.effects.push_back(Eff("M", 0, "Video", 0, 1000, Pal("#FFFFFF"), "E_FILEPICKERCTRL_Video_Filename=" + files.File("v.mp4")));
+        kept = 1;
+    }
+    AttachedShow show(s);
+    REQUIRE(show.Render());
+    CHECK(show.result.rgb(5, 0) == Rgb{ 255, 0, 0 });
+    CHECK(show.Files().size() == kept);
+}
+
+TEST_CASE("Render cache keeps an effect once its missing file is there", "[render2][rendercache]") {
+    TempDir files;
+    ShowSpec s;
+    s.models = Matrix("M", 1, 4, 4);
+    std::string file, content;
+    const std::string svg = R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#0000FF"/></svg>)";
+    auto add = [&](const std::string& effect, const std::string& settings, const std::string& name) {
+        file = files.File(name);
+        s.effects.push_back(Eff("M", 0, effect, 0, 1000, Pal("#FFFFFF"), "B_SLIDER_Blur=1," + settings + file));
+    };
+    auto png = [] {
+        xlImage img(4, 4);
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 4; ++x) img.SetRGBA(x, y, 0, 0, 255, 255);
+        std::vector<uint8_t> out;
+        img.SaveAsPNG(out);
+        return std::string(out.begin(), out.end());
+    };
+    SECTION("picture") {
+        add("Pictures", "E_TEXTCTRL_Pictures_Filename=", "p.png");
+        content = png();
+    }
+    SECTION("face picture") {
+        add("Faces", "E_CHOICE_Faces_FaceDefinition=Talk,E_CHOICE_Faces_Phoneme=AI,E_CHOICE_Faces_Eyes=Open,E_TEXTCTRL_Unused=", "f.png");
+        const auto at = s.models.find("/>");
+        REQUIRE(at != std::string::npos);
+        s.models.replace(at, 2, "><faceInfo Name=\"Talk\" Type=\"Matrix\" ImagePlacement=\"Scaled\" Mouth-AI-EyesOpen=\"" + file + "\"/></model>");
+        content = png();
+    }
+    SECTION("glediator") {
+        add("Glediator", "E_FILEPICKERCTRL_Glediator_Filename=", "g.gled");
+        content = std::string(4 * 4 * 3 * 20, '\x40');
+    }
+    SECTION("ripple") {
+        add("Ripple", "E_CHOICE_Ripple_Object_To_Draw=SVG,E_CHOICE_Ripple_Draw_Style=Lines Inward,E_FILEPICKERCTRL_Ripple_SVG=", "r.svg");
+        content = svg;
+    }
+    AttachedShow show(s);
+    REQUIRE(show.Render());
+    CHECK(show.Files().empty());
+
+    WriteAll(file, content);
+    show.ctx->_sequenceElements.GetSequenceMedia().ReloadMedia(file);
+    REQUIRE(show.Render());
+    CHECK(show.Files().size() == 1);
+}
+
+TEST_CASE("Render cache does not keep a missing SVG after one that loaded", "[render2][rendercache]") {
+    TempDir files;
+    WriteAll(files.File("a.svg"), R"(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#0000FF"/></svg>)");
+    ShowSpec s;
+    s.models = Matrix("M", 1, 4, 4);
+    const std::string ripple = "E_CHOICE_Ripple_Object_To_Draw=SVG,E_CHOICE_Ripple_Draw_Style=Lines Inward,E_FILEPICKERCTRL_Ripple_SVG=";
+    s.effects.push_back(Eff("M", 0, "Ripple", 0, 500, Pal("#FFFFFF"), ripple + files.File("a.svg")));
+    s.effects.push_back(Eff("M", 0, "Ripple", 500, 1000, Pal("#FFFFFF"), ripple + files.File("b.svg")));
+    AttachedShow show(s);
+    REQUIRE(show.Render());
+    CHECK(show.Files() == std::vector<std::string>{ "Ripple_M_1_0.cache" });
+}
+
+TEST_CASE("Render cache drops an effect with one missing file until the next render", "[render2][rendercache]") {
+    AttachedShow show(RedOn());
+    Effect* effect = show.ctx->_sequenceElements.GetElement(0)->GetEffectLayer(0)->GetEffect(0);
+    Model* model = show.ctx->AllModels["M"];
+    REQUIRE(model != nullptr);
+    RenderBuffer rb(show.ctx.get(), nullptr, model);
+    rb.InitBuffer(2, 2, "None");
+    rb.SetFrameTimeInMs(50);
+    rb.SetEffectDuration(0, 1000);
+    SettingsMap settings;
+    effect->CopySettingsMap(settings, true);
+    const size_t size = sizeof(xlColor) * rb.GetPixelCount() * (rb.curEffEndPer - rb.curEffStartPer + 1);
+    show.Cache().SetLimits(size, 0);
+    auto render = [&](int missing) {
+        show.Cache().StartRender();
+        for (int f = rb.curEffStartPer; f <= rb.curEffEndPer; ++f) {
+            rb.curPeriod = f;
+            CHECK_FALSE(effect->GetFrame(rb, show.Cache(), settings));
+            if (f == missing) {
+                effect->DropFrames();
+            } else {
+                effect->AddFrame(rb, show.Cache());
+            }
+        }
+    };
+    render(5);
+    CHECK(show.Files().empty());
+    // all of the room is free again
+    CHECK(show.Cache().Reserve(0, size));
+    show.Cache().Release(size, size);
+    render(-1);
+    CHECK(show.Files().size() == 1);
+}
+
+TEST_CASE("Render cache replaces a file made with other settings", "[render2][rendercache]") {
+    AttachedShow show(RedOn());
+    REQUIRE(show.Render());
+    REQUIRE(show.ctx->CloseSequence());
+
+    show.dir.Write("seq.xsq", BuildXsq(RedOn("#0000FF")));
+    REQUIRE(show.ctx->OpenSequence(show.xsqPath));
+    show.Attach();
+    REQUIRE(show.Render());
+    CHECK(show.result.rgb(5, 0) == Rgb{ 0, 0, 255 });
+
+    // the red item must neither come back nor delete the blue file
+    REQUIRE(show.ctx->CloseSequence());
+    const fs::path file = show.own / "RenderCache";
+    size_t found = 0;
+    for (const auto& e : fs::recursive_directory_iterator(file)) found += e.path().extension() == ".cache";
+    CHECK(found == 1);
+}
+
+TEST_CASE("Render cache leaves out effects of another sequence", "[render2][rendercache]") {
+    // what a preset or shader preview renders
+    AttachedShow show(RedOn());
+    REQUIRE(show.Render());
+    REQUIRE(show.Files().size() == 1);
+    Model* model = show.ctx->AllModels["M"];
+    REQUIRE(model != nullptr);
+
+    SequenceElements other(show.ctx.get());
+    Element* element = other.AddElement("M", "model", true, false, false, false, false);
+    REQUIRE(element != nullptr);
+    EffectLayer* layer = element->GetEffectLayerCount() > 0 ? element->GetEffectLayer(0) : element->AddEffectLayer();
+    layer->AddEffect(0, "On", "B_SLIDER_Blur=1", Pal("#00FF00"), 100, 500, 0, false);
+    SequenceData data;
+    data.init(show.ctx->_seqData.NumChannels(), 20, 50);
+
+    show.ctx->_renderEngine->Render(other, data, { model }, { model }, 0, 19, nullptr, true, [](bool) {});
+    const auto start = std::chrono::steady_clock::now();
+    while (!show.ctx->IsRenderDone() && std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(show.ctx->IsRenderDone());
+    CHECK(data[5][1] == 255);
+    CHECK(show.Files().size() == 1);
 }
 
 TEST_CASE("Render cache purge with delete removes the files", "[render2][rendercache]") {

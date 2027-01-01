@@ -64,6 +64,7 @@ class Effect
     xlColorCurveVector mCC;
     xlDisplayList background;
     RenderCacheItem *mCache = nullptr;
+    bool mIsCopy = false;
     int64_t _timeToDelete = 0;
     std::string _linkedSymbolId;
 
@@ -74,6 +75,8 @@ public:
     Effect(EffectManager* effectManager, EffectLayer* parent, int id, const std::string & name, const std::string &settings, const std::string &palette,
         int startTimeMS, int endTimeMS, int Selected, bool Protected, bool importing = false);
     Effect(const Effect& e);
+    // A render temporary of the Duplicate effect. It has the cache file name of the effect it was made from.
+    bool IsCopy() const { return mIsCopy; }
     virtual ~Effect();
 
     int GetID() const { return mID; }
@@ -224,6 +227,8 @@ public:
     //gets the cached frame.   Returns true if the frame was filled into the buffer
     bool GetFrame(RenderBuffer &buffer, RenderCache &renderCache, const SettingsMap &settings);
     void AddFrame(RenderBuffer &buffer, RenderCache &renderCache);
+    // Keeps no frames of this effect until the next render.
+    void DropFrames();
     void PurgeCache(bool deleteCachefile = false);
     // For readers that must not wait for the settings, such as the render cache's
     // cleanup: a render holding them may be waiting for the cache's lock.

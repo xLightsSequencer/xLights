@@ -352,6 +352,7 @@ void GlediatorEffect::Render(Effect *effect, const SettingsMap &SettingsMap, Ren
         }
 
         auto* sm = buffer.GetSequenceMedia();
+        buffer.missingFile = true;
         if (sm == nullptr) return;
         auto binaryEntry = sm->GetBinaryFile(glediatorFilename, "glediator");
         if (!binaryEntry) return;
@@ -413,6 +414,7 @@ void GlediatorEffect::Render(Effect *effect, const SettingsMap &SettingsMap, Ren
             spdlog::warn("GlediatorEffect: Glediator file '{}' not found.", glediatorFilename);
         }
     }
+    buffer.missingFile = _csvReader == nullptr && _glediatorReader == nullptr;
 
     if (_csvReader != nullptr)
     {

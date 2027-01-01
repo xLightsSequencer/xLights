@@ -1122,7 +1122,9 @@ TEST_CASE("ReloadMedia re-reads external entries but not embedded ones", "[seq2]
     d.Write("s.fs", "two");
     for (const auto& p : { img, txt, svg, sh, bin, vid, aud }) {
         INFO(p);
+        const auto generation = m.GetContentGeneration();
         CHECK(m.ReloadMedia(p));
+        CHECK(m.GetContentGeneration() != generation);
     }
     CHECK(m.GetImage(img)->GetImageWidth() == 5);
     CHECK(m.GetTextFile(txt)->GetContent() == "two");
@@ -1251,6 +1253,20 @@ TEST_CASE("AddEmbeddedImageFromFile ignores bad input", "[seq2][media]") {
     CHECK_FALSE(m.HasImage("noframes.gif"));
 }
 
+TEST_CASE("The embedded content hash covers the frames of a picture series", "[seq2][media]") {
+    auto hash = [](uint8_t red, int ms) {
+        xlImage first(2, 2), second(2, 2);
+        second.SetRGBA(0, 0, red, 0, 0, 255);
+        SequenceMedia m;
+        m.AddEmbeddedImage("series.gif", std::vector<xlImage>{ first, second }, ms);
+        REQUIRE(m.HasImage("series.gif"));
+        return m.GetEmbeddedContentHash();
+    };
+    CHECK(hash(10, 50) == hash(10, 50));
+    CHECK(hash(10, 50) != hash(20, 50));
+    CHECK(hash(10, 50) != hash(10, 100));
+}
+
 TEST_CASE("Embedded entries can be saved back to a file", "[seq2][media]") {
     TempDir d;
     SequenceMedia m;
@@ -1289,7 +1305,9 @@ TEST_CASE("A removed image is loaded again rather than returned from the path ca
     auto second = m.GetImage(img);
     REQUIRE(second);
     CHECK(second != first);
+    const auto generation = m.GetContentGeneration();
     m.RemoveMedia(img);
+    CHECK(m.GetContentGeneration() != generation);
     CHECK(m.GetImage(img) != second);
 }
 
@@ -1322,7 +1340,11 @@ TEST_CASE("ReembedMediaFromDisk refreshes an embedded text file and keeps it emb
     d.Write("t.txt", "new");
     // an embedded copy ignores edits on disk
     CHECK(m.GetTextFile("t.txt")->GetContent() == "old");
+    const auto generation = m.GetContentGeneration();
+    const auto hash = m.GetEmbeddedContentHash();
     REQUIRE(m.ReembedMediaFromDisk("t.txt"));
+    CHECK(m.GetContentGeneration() != generation);
+    CHECK(m.GetEmbeddedContentHash() != hash);
     auto e = m.GetTextFile("t.txt");
     CHECK(e->GetContent() == "new");
     CHECK(e->IsEmbedded());

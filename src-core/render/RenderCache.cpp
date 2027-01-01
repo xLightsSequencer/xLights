@@ -20,8 +20,11 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <spdlog/fmt/fmt.h>
 #include <functional>
+#include <future>
 #include <thread>
 #include "xLightsVersion.h"
 #include "UtilFunctions.h"
@@ -58,9 +61,10 @@ static void ForEachRegularFile(const std::string& folder, const std::function<vo
     }
 }
 
-static void RenderCacheLoadThreadEntry(RenderCache* cache)
+static void RenderCacheLoadThreadEntry(RenderCache* cache, std::promise<void> locked)
 {
     std::unique_lock<std::mutex> lock(cache->GetLoadMutex());
+    locked.set_value();
 
     
 
@@ -205,7 +209,12 @@ void RenderCache::LoadCache()
         if (_loadThread.joinable()) {
             _loadThread.join();
         }
-        _loadThread = std::thread(RenderCacheLoadThreadEntry, this);
+        std::promise<void> locked;
+        std::future<void> isLocked = locked.get_future();
+        _loadThread = std::thread(RenderCacheLoadThreadEntry, this, std::move(locked));
+        // GetItem waits for the load on the mutex. Without this a render that starts at once
+        // gets there first and renders what the cache has.
+        isLocked.wait();
     }
 }
 
@@ -291,6 +300,72 @@ void RenderCache::RemoveItem(RenderCacheItem *item) {
         }
     }
     delete item;
+}
+
+static constexpr const char* SIGNATURE_FILE = "signature.txt";
+
+void RenderCache::AttachSequence(const std::string& path, const std::string& key, const std::string& signature)
+{
+    _storageLogged = false;
+    // The hash keeps sequences with the same name in different folders apart.
+    const std::string name = fmt::format("{}_{:08x}", fs::path(key).stem().string(), fnv1a(key));
+    const fs::path folder = fs::path(path) / "RenderCache" / (name + "_RENDER_CACHE");
+
+    bool same = false;
+    if (IsEnabled()) {
+        std::ifstream in(folder / SIGNATURE_FILE, std::ios::binary);
+        same = in && std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()) == signature;
+        if (!same) {
+            in.close();
+            std::error_code ec;
+            fs::remove_all(folder, ec);
+        }
+    }
+    SetSequence(path, name);
+    if (!same) {
+        SetSignature(signature);
+    }
+}
+
+void RenderCache::SetSignature(const std::string& signature)
+{
+    if (!IsEnabled() || _cacheFolder == "") return;
+    std::ofstream(fs::path(_cacheFolder) / SIGNATURE_FILE, std::ios::binary) << signature;
+}
+
+void RenderCache::DetachSequence(SequenceElements* sequenceElements)
+{
+    if (_cacheFolder == "") return;
+    CleanupCache(sequenceElements);
+    SetSequence("", "");
+    EnforceMaximumSize();
+}
+
+bool RenderCache::Reserve(size_t held, size_t bytes)
+{
+    constexpr size_t MAX = 4LL * 1024LL * 1024LL * 1024LL;
+    if (bytes > MAX) return false;
+
+    const bool limited = _maximumUnsaved != 0;
+    if (limited) {
+        // EnforceMaximumSize deletes a file over half of the maximum anyway
+        const size_t maximum = _maximumSizeMB * 1024 * 1024;
+        if (maximum != 0 && (held + bytes > maximum / 2 || _collected + bytes > maximum)) return false;
+        std::error_code ec;
+        const auto space = fs::space(_cacheFolder, ec);
+        if (ec || space.available < _minimumFree + bytes) {
+            if (!_storageLogged.exchange(true)) {
+                spdlog::get("render")->warn("Render cache: not enough free storage, so nothing more is cached for this sequence.");
+            }
+            return false;
+        }
+    }
+    if (_unsaved.fetch_add(bytes) + bytes > _maximumUnsaved && limited) {
+        _unsaved -= bytes;
+        return false;
+    }
+    _collected += bytes;
+    return true;
 }
 
 bool RenderCache::IsEffectOkForCaching(const SettingsMap& settings) const
@@ -384,6 +459,21 @@ RenderCacheItem* RenderCache::GetItem(Effect* effect, const SettingsMap& setting
         lock.unlock();
     }
 
+    // A loaded item for the same file holds other settings. The new one will replace the file, which
+    // that item may have mapped, and would delete when it is cleaned up.
+    const std::string file = RenderCacheItem::FileName(effect);
+    std::list<RenderCacheItem*> replaced;
+    {
+        std::unique_lock<std::shared_mutex> ulock(cache->lock);
+        for (auto it = l.begin(); it != l.end();) {
+            auto item = it++;
+            if ((*item)->IsFile(file)) replaced.splice(replaced.end(), l, item);
+        }
+    }
+    for (auto* item : replaced) {
+        item->Delete();
+    }
+
     spdlog::get("render")->info("RenderCache GetItem created a new render cache item for effect {} on model {} on layer {} at start time {}ms.",
         effect->GetEffectName(),
         buffer->GetModelName(),
@@ -425,7 +515,7 @@ static bool doOnEffectsInternal(Element *em, std::function<bool(Effect*)>& func)
     }
     if (em->GetType() == ElementType::ELEMENT_TYPE_MODEL) {
         ModelElement *me = (ModelElement*)em;
-        for (int x = 0; x < me->GetSubModelCount(); x++) {
+        for (int x = 0; x < me->GetSubModelAndStrandCount(); x++) {
             if (doOnEffectsInternal(me->GetSubModel(x), func)) {
                 return true;
             }
@@ -534,6 +624,10 @@ void RenderCache::Purge(SequenceElements* sequenceElements, bool dodelete)
     {
         spdlog::get("render")->debug("Purging render cache folder {}.", (const char *)_cacheFolder.c_str());
     }
+    if (dodelete) {
+        // The files that are still to be loaded have to go too.
+        std::unique_lock<std::mutex> loaded(_loadMutex);
+    }
 
     std::unique_lock<std::recursive_mutex> lock(_cacheLock);
     for (auto &it : _cache) {
@@ -590,6 +684,10 @@ RenderCacheItem::~RenderCacheItem()
 void RenderCacheItem::PurgeFrames()
 {
     _purged = true;
+    _purgedInRender = _renderCache->CurrentRender();
+    _renderCache->Release(_unsaved, _collected);
+    _unsaved = 0;
+    _collected = 0;
     for (auto& it : _frames) {
         for (int x = it.second.size() - 1; x >= 0; --x) {
             if (it.second[x] != nullptr) {
@@ -625,6 +723,43 @@ std::string RenderCacheItem::GetModelName(RenderBuffer* buffer)
     }
 }
 
+// Node layers have no layer number.
+static std::string LayerName(Effect* effect)
+{
+    EffectLayer* layer = effect->GetParentEffectLayer();
+    if (auto* node = dynamic_cast<NodeLayer*>(layer)) {
+        if (auto* strand = dynamic_cast<StrandElement*>(layer->GetParentElement())) {
+            return fmt::format("node{}", strand->GetNodeNumber(node));
+        }
+    }
+    return std::to_string(layer->GetLayerNumber());
+}
+
+std::string RenderCacheItem::FileName(Effect* effect)
+{
+    std::string elname = effect->GetParentEffectLayer()->GetParentElement()->GetFullName();
+    Replace(elname, "/", "_");
+    Replace(elname, "\\", "_");
+    Replace(elname, ":", "_");
+    Replace(elname, "?", "_");
+    Replace(elname, "*", "_");
+    Replace(elname, "$", "_");
+    return fmt::format("{}_{}_{}_{}.cache",
+            effect->GetEffectName(), elname,
+            LayerName(effect),
+            effect->GetStartTimeMS());
+}
+
+bool RenderCacheItem::CanRetry() const
+{
+    return _purged && _purgedInRender != _renderCache->CurrentRender();
+}
+
+bool RenderCacheItem::IsFile(const std::string& name) const
+{
+    return fs::path(_cacheFile).filename() == fs::path(name);
+}
+
 RenderCacheItem::RenderCacheItem(RenderCache* renderCache, Effect* effect, RenderBuffer* buffer) : _renderCache(renderCache)
 {
     _mmap = nullptr;
@@ -634,22 +769,11 @@ RenderCacheItem::RenderCacheItem(RenderCache* renderCache, Effect* effect, Rende
     std::string mname = GetModelName(buffer);
     assert(mname != "");
     _frameSize[mname] = sizeof(xlColor) * buffer->GetPixelCount();
-    std::string elname = effect->GetParentEffectLayer()->GetParentElement()->GetFullName();
-    Replace(elname, "/", "_");
-    Replace(elname, "\\", "_");
-    Replace(elname, ":", "_");
-    Replace(elname, "?", "_");
-    Replace(elname, "*", "_");
-    Replace(elname, "$", "_");
-    std::string file = fmt::format("{}_{}_{}_{}.cache",
-            effect->GetEffectName(), elname,
-            effect->GetParentEffectLayer()->GetLayerNumber(),
-            effect->GetStartTimeMS());
     _effectName = effect->GetEffectName();
-    _cacheFile = renderCache->GetCacheFolder() + GetPathSeparator() + file;
+    _cacheFile = renderCache->GetCacheFolder() + GetPathSeparator() + FileName(effect);
     _properties["Effect"] = effect->GetEffectName();
     _properties["Element"] = effect->GetParentEffectLayer()->GetParentElement()->GetFullName();
-    _properties["EffectLayer"] = std::to_string(effect->GetParentEffectLayer()->GetLayerNumber());
+    _properties["EffectLayer"] = LayerName(effect);
     _properties["StartMS"] = std::to_string(effect->GetStartTimeMS());
     _properties["EndMS"] = std::to_string(effect->GetEndTimeMS());
     _properties["Frames"] = std::to_string(buffer->curEffEndPer - buffer->curEffStartPer + 1);
@@ -676,7 +800,7 @@ bool RenderCacheItem::IsMatch(Effect* effect, RenderBuffer* buffer)
     if (std::atoi(_properties.at("StartMS").c_str()) != effect->GetStartTimeMS()) return false;
 
     EffectLayer* el = effect->GetParentEffectLayer();
-    if (std::atoi(_properties.at("EffectLayer").c_str()) != el->GetLayerNumber()) return false;
+    if (_properties.at("EffectLayer") != LayerName(effect)) return false;
 
     Element* e = el->GetParentElement();
     if (_properties.at("Element") != e->GetFullName()) return false;
@@ -804,16 +928,15 @@ void RenderCacheItem::AddFrame(RenderBuffer* buffer)
         }
     }
 
-    size_t totFramesSize = buffer->curEffEndPer - buffer->curEffStartPer + 1;
-    totFramesSize *= _frameSize[mname];
-    constexpr size_t MAX = 4LL * 1024LL * 1024LL * 1024LL;
-    if (totFramesSize > MAX) {
-        // more that 4GB in size, we're not going to cache this effect
-        PurgeFrames();
-        return;
-    }
-
     if (_frames.find(mname) == _frames.end()) {
+        size_t totFramesSize = buffer->curEffEndPer - buffer->curEffStartPer + 1;
+        totFramesSize *= _frameSize[mname];
+        if (!_renderCache->Reserve(_collected, totFramesSize)) {
+            PurgeFrames();
+            return;
+        }
+        _unsaved += totFramesSize;
+        _collected += totFramesSize;
         std::vector<unsigned char *> n;
         _frames[mname] = n;
     }
@@ -1200,6 +1323,8 @@ void RenderCacheItem::remmap() {
                 cur += _frameSize.at(itm.first);
             }
         }
+        _renderCache->Release(_unsaved, 0);
+        _unsaved = 0;
     }
 #endif
 }

@@ -155,6 +155,9 @@ bool TextEffect::SupportsRenderCache(const SettingsMap& settings) const
     // we dont want to use render cache if text is coming from lyric track, if you have text then it overrides the lyric track
     if (settings["TEXTCTRL_Text"] == ""  && settings["CHOICE_Text_LyricTrack"] != "")
         return false;
+    // a countdown to a date is different each time it renders
+    if (settings["CHOICE_Text_Count"].find("to date") != std::string::npos)
+        return false;
     return true;
 }
 

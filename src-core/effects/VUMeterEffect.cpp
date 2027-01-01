@@ -967,6 +967,7 @@ void VUMeterEffect::Render(RenderBuffer &buffer, SequenceElements *elements, int
             RenderLevelJumpFrame(buffer, usebars, sensitivity, _lasttimingmark, gain, true, _lastsize);
             break;
         case RenderType::LEVEL_SHAPE:
+            buffer.missingFile = shape == "SVG" && cache->GetImage() == nullptr;
 			RenderLevelShapeFrame(buffer, shape, _lastsize, sensitivity, slowdownfalls, xoffset, yoffset, usebars, gain, cache->GetImage());
 			break;
         case RenderType::COLOR_ON:

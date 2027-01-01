@@ -935,6 +935,7 @@ void VideoEffect::Render(RenderBuffer &buffer, std::string filename,
     else
     {
         // display a red background to show we have a problem
+        buffer.missingFile = buffer.BufferHt != 1; // no video is opened for a single line
         for (int y = 0; y < buffer.BufferHt; y++)
         {
             for (int x = 0; x < buffer.BufferWi; x++)

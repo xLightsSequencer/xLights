@@ -758,6 +758,7 @@ void ShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, RenderBuf
     ShaderRenderCache::ShaderInfo *si = cache->s_shaderInfo;
     // if there is no config then we should paint it red ... just like the video effect
     if (_shaderConfig == nullptr) {
+        buffer.missingFile = true;
         setRenderBufferAll(buffer, xlRED);
         UnsetGLContext(cache);
         return;

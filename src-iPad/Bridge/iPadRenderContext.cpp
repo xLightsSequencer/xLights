@@ -51,6 +51,7 @@
 #include "XmlSerializer/XmlSerializingVisitor.h"
 #include "XmlSerializer/XmlSerializer.h"
 
+#include <spdlog/fmt/fmt.h>
 #include <pugixml.hpp>
 #include <nlohmann/json.hpp>
 #include "utils/FileUtils.h"
@@ -75,6 +76,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -121,22 +123,17 @@ iPadRenderContext::iPadRenderContext() {
     // constructed by the xLightsShowContext base (effectManager self-resolves
     // its metadata dir from FileUtils::GetResourcesDir()).
     // Tier 1 memory-pressure mitigation:
-    //   * Cap the disk-backed render cache at 50 MB so iPadOS
-    //     doesn't balloon its memory-resident frame map by loading
-    //     a huge desktop-authored cache at sequence open.
+    //   * Limit the frames that wait in memory for their render
+    //     cache file, and leave storage free for the render.
     //   * Cap the undo history at 50 steps — every DeletedEffect /
     //     ModifiedEffect snapshot can be several KB of settings
     //     strings, so 2000-edit sessions on a long show add up.
     //     iPad users don't need desktop-scale undo depth anyway.
-    _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
+    _renderCache.SetLimits(512 * 1024 * 1024, 5ull * 1024 * 1024 * 1024);
     _sequenceElements.get_undo_mgr().SetMaxSteps(50);
 
-    // Render cache defaults OFF on iPad (see ReadRenderCacheMode): it trades
-    // memory + disk for re-render speed, and both are scarce here. The user
-    // can opt into "Locked Only" / "Enabled" via the Folder Config picker;
-    // EnsureRenderEngine re-reads it before every render so changes take
-    // effect without a restart.
-    _renderCache.Enable(ReadRenderCacheMode());
+    // Off until a sequence opens: AttachRenderCache reads the setting.
+    _renderCache.Enable("Disabled");
 }
 
 iPadRenderContext::~iPadRenderContext() {
@@ -2429,7 +2426,9 @@ void iPadRenderContext::AddSessionMediaFolder(const std::string& folder) {
 
 bool iPadRenderContext::CloseSequence() {
     ModelMutationScope mutate(*this);
-    if (!mutate.ok() || !xLightsShowContext::CloseSequence()) return false;
+    if (!mutate.ok()) return false;
+    DropOutdatedRenderCache();
+    if (!xLightsShowContext::CloseSequence()) return false;
     SetCanvasFramesFile("");
     return true;
 }
@@ -2499,6 +2498,7 @@ bool iPadRenderContext::OpenSequence(const std::string& path) {
     // worker read could OOB. Allocating here keeps the buffer stable for the
     // sequence's lifetime; RenderEngine::Render zeros per-frame data on clear.
     EnsureSequenceDataSized(true);
+    AttachRenderCache(path);
 
     spdlog::info("iPadRenderContext: Opened sequence {} ({} elements, {} ms)",
                  path,
@@ -2807,8 +2807,7 @@ size_t iPadRenderContext::ReadRenderCacheMaxMB() const {
     // @AppStorage("render.cacheMaxMB"). The desktop "Maximum Render Cache
     // Size" choices are Unlimited / 1 / 5 / 10 / 50 / 100 / 200 GB; the
     // SwiftUI picker stores the cap directly in MB (0 = Unlimited). Absent
-    // key → 50 MB, the long-standing iPad default that keeps a desktop-
-    // authored cache from ballooning the in-memory frame map at open.
+    // key → 50 MB, the iPad default.
     long mb = 50;
     CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("render.cacheMaxMB"),
                                                     kCFPreferencesCurrentApplication);
@@ -2882,6 +2881,7 @@ void iPadRenderContext::RenderEffectForModel(const std::string& model,
         return;
     }
     if (_renderEngine && _seqData.IsValidData()) {
+        DropOutdatedRenderCache();
         _renderEngine->RenderEffectForModel(model, startms, endms,
                                              _sequenceElements, _seqData,
                                              false, modelsChangeCount, clear);
@@ -2928,6 +2928,7 @@ int iPadRenderContext::RenderDependentModels() {
         std::lock_guard<std::mutex> lock(_deferredEditRenderLock);
         deferred.swap(_deferredEditRenders);
     }
+    if (!deferred.empty()) DropOutdatedRenderCache();
     for (const auto& [model, d] : deferred) {
         _renderEngine->RenderEffectForModel(model, d.startMs, d.endMs,
                                              _sequenceElements, _seqData,
@@ -2937,6 +2938,7 @@ int iPadRenderContext::RenderDependentModels() {
 
     std::vector<Element*> elsToRender;
     if (!_sequenceElements.GetElementsToRender(elsToRender)) return started;
+    DropOutdatedRenderCache();
 
     for (Element* el : elsToRender) {
         if (!el) continue;
@@ -2967,6 +2969,7 @@ bool iPadRenderContext::RenderModelAndWait(const std::string& model, int maxTime
         // Make sure no stale jobs are touching the model's frames before we
         // kick off a fresh full-range render.
         AbortRender(maxTimeMs);
+        DropOutdatedRenderCache();
         _renderEngine->RenderEffectForModel(model, 0, 99999999,
                                             _sequenceElements, _seqData,
                                             false, modelsChangeCount, true);
@@ -2991,11 +2994,109 @@ void iPadRenderContext::EnsureRenderEngine() {
         jobPool.Start(RenderEngine::RecommendedPoolSize());
         _renderEngine = std::make_unique<RenderEngine>(*this, jobPool, _renderCache);
     }
-    // Re-read the render-cache mode each render kickoff so the Folder Config
-    // picker takes effect without an app restart (the engine itself is long-
-    // lived). RenderEngine checks _renderCache.IsEnabled() per effect.
+}
+
+// The app's own folder moves when the app is installed again.
+static std::string WithoutAppContainer(const std::string& path) {
+    static const std::string container = "/Containers/Data/Application/";
+    const auto at = path.find(container);
+    if (at == std::string::npos) return path;
+    return path.substr(std::min(path.size(), path.find('/', at + container.size())));
+}
+
+static std::string UniqueSignature() {
+    return fmt::format("changed {}", std::chrono::system_clock::now().time_since_epoch().count());
+}
+
+// The sequence's audio, and the header values a Text effect can show.
+std::string iPadRenderContext::RenderCacheSequenceInfo() const {
+    if (!_sequenceFile) return {};
+    std::string info = WithoutAppContainer(_sequenceFile->GetMediaFile());
+    for (int i = 0; i < _sequenceFile->GetAltTrackCount(); ++i) {
+        info += fmt::format("\n{}|{}", WithoutAppContainer(_sequenceFile->GetAltTrack(i).path), _sequenceFile->GetAltTrackDisplayName(i));
+    }
+    for (int i = 0; i < (int)HEADER_INFO_TYPES::NUM_TYPES; ++i) info += "\n" + _sequenceFile->GetHeaderInfo((HEADER_INFO_TYPES)i);
+    return info;
+}
+
+// What cached frames are made from besides the effect settings. Frames made from anything else are
+// not used again.
+std::string iPadRenderContext::RenderCacheSignature() {
+    const auto layout = ShowFileGuard::Instance().RecordedFingerprint(showDirectory + "/xlights_rgbeffects.xml");
+    if (!layout || HasLayoutDirt()) return UniqueSignature();
+
+    std::set<std::string> files;
+    std::string marks;
+    std::function<void(Element*, Model*)> collect = [&](Element* element, Model* model) {
+        const auto refs = element->GetFileReferences(this, model, effectManager);
+        files.insert(refs.begin(), refs.end());
+        if (auto* me = dynamic_cast<ModelElement*>(element)) {
+            for (int i = 0; i < me->GetSubModelAndStrandCount(); ++i) collect(me->GetSubModel(i), model);
+        }
+        if (auto* strand = dynamic_cast<StrandElement*>(element)) {
+            for (int i = 0; i < strand->GetNodeLayerCount(); ++i) {
+                const auto nodeRefs = strand->GetNodeLayer(i)->GetFileReferences(this, model, effectManager);
+                files.insert(nodeRefs.begin(), nodeRefs.end());
+            }
+        }
+    };
+    for (size_t i = 0; i < _sequenceElements.GetElementCount(); ++i) {
+        Element* element = _sequenceElements.GetElement(i);
+        if (element->GetType() == ElementType::ELEMENT_TYPE_MODEL) collect(element, GetModel(element->GetModelName()));
+        if (element->GetType() == ElementType::ELEMENT_TYPE_TIMING) {
+            for (size_t l = 0; l < element->GetEffectLayerCount(); ++l) {
+                for (const Effect* mark : element->GetEffectLayer(l)->GetEffects()) {
+                    marks += fmt::format("{}|{}|{}|{}|{}\n", element->GetName(), l, mark->GetStartTimeMS(), mark->GetEndTimeMS(), mark->GetEffectName());
+                }
+            }
+        }
+    }
+    files.insert(_sequenceFile->GetMediaFile());
+    for (int i = 0; i < _sequenceFile->GetAltTrackCount(); ++i) files.insert(_sequenceFile->GetAltTrack(i).path);
+
+    std::string out = fmt::format("{} {}\n{} {}\n{}\n{}\n{}\n", xlights_version_string, _renderCacheBuild, layout->size, layout->hash,
+                                  _sequenceElements.GetSequenceMedia().GetEmbeddedContentHash(), std::hash<std::string>()(marks), std::hash<std::string>()(RenderCacheSequenceInfo()));
+    for (const auto& file : files) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(file, ec);
+        const auto time = std::filesystem::last_write_time(file, ec);
+        out += fmt::format("{}|{}|{}\n", WithoutAppContainer(file), ec ? 0 : size, ec ? 0 : time.time_since_epoch().count());
+    }
+    return out;
+}
+
+void iPadRenderContext::AttachRenderCache(const std::string& path) {
+    ModelMutationScope mutate(*this);
+    if (!mutate.ok() || _renderCacheFolder.empty()) return;
+
+    // A package is unpacked to a new temporary folder each time and can't be found again.
+    const std::string key = WithoutAppContainer(path);
+    if (key.starts_with("/tmp/")) return;
+
     _renderCache.Enable(ReadRenderCacheMode());
     _renderCache.SetMaximumSizeMB(ReadRenderCacheMaxMB());
+    _renderCacheInputs = RenderCacheInputs();
+    _renderCache.AttachSequence(_renderCacheFolder, key, _renderCache.IsEnabled() ? RenderCacheSignature() : "");
+}
+
+std::array<uint64_t, 7> iPadRenderContext::RenderCacheInputs() const {
+    uint64_t timing = 0;
+    for (size_t i = 0; i < _sequenceElements.GetElementCount(); ++i) {
+        const Element* element = _sequenceElements.GetElement(i);
+        if (element->GetType() == ElementType::ELEMENT_TYPE_TIMING) timing = timing * 31 + element->getChangeCount() + 1;
+    }
+    return { AllModels.GetModelGeneration(), _seqData.LayoutEdits(), _layoutDirt.Generation(), _layoutEditNotes,
+             _sequenceElements.GetSequenceMedia().GetContentGeneration(), timing, std::hash<std::string>()(RenderCacheSequenceInfo()) };
+}
+
+void iPadRenderContext::DropOutdatedRenderCache() {
+    const auto inputs = RenderCacheInputs();
+    if (inputs == _renderCacheInputs) return;
+    // A render that is still running can cache more frames made before the change.
+    if (IsRenderDone()) _renderCacheInputs = inputs;
+    PurgeRenderCache();
+    // The change may never be saved, so the next open can't use what this one caches from now on.
+    _renderCache.SetSignature(UniqueSignature());
 }
 
 bool iPadRenderContext::PrepareGroupsForRender() {
@@ -3005,6 +3106,7 @@ bool iPadRenderContext::PrepareGroupsForRender() {
     for (auto& [name, model] : AllModels) {
         if (model != nullptr) models.push_back(model);
     }
+    DropOutdatedRenderCache();
     RenderEngine::MakeGroupNodes(_sequenceElements, models, {}, true);
     return true;
 }
@@ -3106,19 +3208,17 @@ bool iPadRenderContext::HandleMemoryWarning() {
     //   * Have the render engine give back what it can and render
     //     fewer frames at once. It aborts at the next safe point
     //     only when the app is over its own limit.
-    //   * Drop the memory-resident render cache frames. The
-    //     on-disk cache stays — it rebuilds its mmap window on
-    //     next GetFrame.
+    //   * Leave the render cache alone: what no effect has asked for
+    //     yet is file mapped, and is only read when a sequence opens.
     //   * Drop UI-side derivatives from every media entry:
     //     preview thumbnails and scaled-image variants. Those
     //     rebuild lazily on the next media-picker or effect-panel
     //     access, usually sub-second.
     // The engine goes last, so it decides on what is left after the purges.
-    _renderCache.Purge(nullptr, false);
     _sequenceElements.GetSequenceMedia().PurgePreviewCaches();
     const bool aborted = HandleRenderMemoryWarning();
     spdlog::warn("iPadRenderContext: memory warning handled "
-                 "(render {}, cache + media previews purged)", aborted ? "abort signalled" : "continues");
+                 "(render {}, media previews purged)", aborted ? "abort signalled" : "continues");
     return aborted;
 }
 
@@ -3133,6 +3233,13 @@ void iPadRenderContext::HandleMemoryCritical() {
     // hold can be reclaimed. Warning just signals; Critical waits.
     if (_renderEngine) {
         AbortRender(3000);
+    }
+
+    // Frames of effects that were not finished wait in memory for their file. An open or close
+    // holds the gate while it changes the effects, and lets go of the cache itself.
+    {
+        std::unique_lock<std::timed_mutex> gate(_modelMutationGate, std::try_to_lock);
+        _renderCache.Purge(gate.owns_lock() ? &_sequenceElements : nullptr, false);
     }
 
     // Free the preset render scaffolding (shader preview rendering,

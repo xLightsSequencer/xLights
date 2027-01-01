@@ -846,6 +846,7 @@ void ShapeEffect::Render(Effect *effect, const SettingsMap &SettingsMap, RenderB
     }
 
     if (Object_To_Draw == RENDER_SHAPE_SVG) {
+        buffer.missingFile = cache->GetImage() == nullptr;
         if (buffer.BufferWi <= 0 || buffer.BufferHt <= 0 || buffer.BufferWi > 15000) {
             spdlog::error("Shape Effect (SVG): Invalid buffer size: width={}, height={}", buffer.BufferWi, buffer.BufferHt);
             return;

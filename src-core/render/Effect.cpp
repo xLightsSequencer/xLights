@@ -185,6 +185,7 @@ bool Effect::backgroundDisplayListsEnabled = true;
 // Used to create a temp copy of the effect in rendering only
 Effect::Effect(const Effect& ef)
 {
+    mIsCopy = true;
     mID = ef.mID;
     mUid = ef.mUid;
     mEffectIndex = ef.mEffectIndex;
@@ -1088,6 +1089,10 @@ bool operator<(const Effect &e1, const Effect &e2)
 
 bool Effect::GetFrame(RenderBuffer &buffer, RenderCache &renderCache, const SettingsMap &settings) {
     std::unique_lock<std::recursive_mutex> lock(settingsLock);
+    if (mCache && mCache->CanRetry()) {
+        mCache->Delete();
+        mCache = nullptr;
+    }
     if (mCache == nullptr) {
         mCache = renderCache.GetItem(this, settings, &buffer);
     }
@@ -1098,6 +1103,13 @@ void Effect::AddFrame(RenderBuffer &buffer, RenderCache &renderCache) {
     std::unique_lock<std::recursive_mutex> lock(settingsLock);
     if (mCache) {
         mCache->AddFrame(&buffer);
+    }
+}
+
+void Effect::DropFrames() {
+    std::unique_lock<std::recursive_mutex> lock(settingsLock);
+    if (mCache) {
+        mCache->PurgeFrames();
     }
 }
 

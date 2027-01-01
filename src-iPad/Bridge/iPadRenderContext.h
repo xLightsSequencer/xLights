@@ -44,6 +44,7 @@
 #include "utils/xlImage.h"
 #include "XmlSerializer/LayoutRecordPatch.h"
 
+#include <array>
 #include <atomic>
 #include <list>
 #include <map>
@@ -285,6 +286,13 @@ public:
     // Makes a group's nodes for the Model Preview pane. False while the show's
     // models are being rebuilt.
     bool EnsureModelNodes(const std::string& name);
+    // Where the render cache keeps its files: a folder on this iPad, never the
+    // show folder, whose cache belongs to the desktop.
+    void SetRenderCacheFolder(const std::string& folder, const std::string& build) {
+        _renderCacheFolder = folder;
+        _renderCacheBuild = build;
+    }
+    std::string GetRenderCacheMode() const { return ReadRenderCacheMode(); }
     // TOOLS-1b: drop all on-disk render-cache items for this sequence
     // (mirrors desktop xLightsFrame::OnMenuItem_PurgeRenderCacheSelected).
     void PurgeRenderCache() { _renderCache.Purge(&_sequenceElements, true); }
@@ -411,7 +419,7 @@ public:
     // memory warning or critical. A warning has rows render one frame at a
     // time for a minute and give back spare frame copies; it stops the render
     // only when xLights is over its own hard memory limit. Critical stops it.
-    // Both purge the render cache.
+    // Critical also drops the render cache's frames.
     bool HandleMemoryWarning(); // true when it stopped the render
     void HandleMemoryCritical();
 
@@ -1112,9 +1120,20 @@ private:
 
     // Ensures the render engine + its pool are ready before using them
     // from a preview render path (before `RenderAll` has been called).
-    // Also re-applies the render-cache mode app preference on every call
-    // so the Folder Config picker takes effect without an app restart.
     void EnsureRenderEngine();
+
+    // Gives the render cache the open sequence's folder and the current mode and size. Only when
+    // a sequence opens, so nothing it holds changes under a render.
+    void AttachRenderCache(const std::string& path);
+    std::string RenderCacheSignature();
+    std::string RenderCacheSequenceInfo() const;
+    // Call with the gate held, before a render starts.
+    void DropOutdatedRenderCache();
+    std::string _renderCacheFolder;
+    std::string _renderCacheBuild;
+    // Counters that move when something other than effect settings changes what is drawn.
+    std::array<uint64_t, 7> RenderCacheInputs() const;
+    std::array<uint64_t, 7> _renderCacheInputs{};
 
     // Reads the `render.cacheMode` app preference (written by the Folder
     // Config → Rendering picker via @AppStorage) and returns one of the
@@ -1127,7 +1146,7 @@ private:
     // Reads the `render.cacheMaxMB` app preference (Folder Config →
     // Rendering "Maximum Render Cache Size" picker, stored in MB; 0 =
     // Unlimited). Absent key → 50 MB, the iPad default. Fed to
-    // RenderCache::SetMaximumSizeMB at construction + each render kickoff.
+    // RenderCache::SetMaximumSizeMB when a sequence opens.
     size_t ReadRenderCacheMaxMB() const;
 
     // FSEQ-1 — FSEQ export format preferences, written by the Folder

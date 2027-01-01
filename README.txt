@@ -29,6 +29,12 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  models at once
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
+    -bug (ryanbuzzanca)          Render cache: an effect whose picture, video or shader file was
+                                 missing stayed red after the file was put back
+    -bug (ryanbuzzanca)          Render cache: effects on strands and nodes, and effects another model
+                                 duplicates, were rendered again after each open
+    -bug (ryanbuzzanca)          iPad - The Render Cache setting had no effect, as nothing was cached. It now
+                                 works from the next time a sequence is opened
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
                                  effects aimed for your own heads, with their dimmer, shutter and color rows
     -bug (ryanbuzzanca)          Poly Line: with a drop pattern and evenly spread lights the drops

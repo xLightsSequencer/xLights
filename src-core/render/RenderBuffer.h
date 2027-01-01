@@ -650,6 +650,9 @@ public:
     bool allowAlpha = false;
     bool dmx_buffer = false;
     bool _isCopy = false;
+    // Set by an effect that could not load its file, so the render cache does not keep the frame.
+    // The engine clears it before the effect renders.
+    bool missingFile = false;
 
     /* Places to store and data that is needed from one frame to another */
     std::map<int, EffectRenderCache*> infoCache;

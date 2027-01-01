@@ -425,6 +425,7 @@ bool xLightsShowContext::CloseSequence() {
         return false;
     }
     _remoteRenders.Reset();
+    _renderCache.DetachSequence(&_sequenceElements);
     _sequenceElements.Clear();
     _seqData.Cleanup();
     _seqData.SetLayoutIsNewer(false);

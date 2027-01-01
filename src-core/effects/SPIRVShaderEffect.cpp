@@ -241,6 +241,7 @@ void SPIRVShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, Rend
         cache->shaderFile = shaderFile;
     }
     if (cache->failed) {
+        buffer.missingFile = cache->config == nullptr;
         buffer.Fill(cache->config == nullptr ? xlRED : xlYELLOW);
         return;
     }
@@ -269,6 +270,7 @@ void SPIRVShaderEffect::Render(Effect* eff, const SettingsMap& SettingsMap, Rend
             delete cache->config;
             cache->config = nullptr; // signals red (missing/unparseable) on later frames
             cache->failed = true;
+            buffer.missingFile = true;
             buffer.Fill(xlRED);
             return;
         }

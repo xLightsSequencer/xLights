@@ -970,6 +970,10 @@ public:
 
     void InitialiseSVG(const std::string filename, RenderBuffer& buffer)
     {
+        if (_svgImage != nullptr) {
+            nsvgDelete(_svgImage);
+            _svgImage = nullptr;
+        }
         _svgFilename = filename;
         auto* seqMedia = buffer.GetSequenceMedia();
         if (seqMedia) {
@@ -1239,6 +1243,7 @@ void RippleEffect::Render(Effect* effect, const SettingsMap& SettingsMap, Render
     }
 
     if (Object_To_Draw == RENDER_RIPPLE_SVG) {
+        buffer.missingFile = cache->GetImage() == nullptr;
         buildSVG(shapes, cache->GetImage());
     }
 

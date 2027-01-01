@@ -366,6 +366,10 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     self = [super init];
     if (self) {
         _context = std::make_unique<iPadRenderContext>();
+        if (NSString* caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject) {
+            NSString* build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+            _context->SetRenderCacheFolder(caches.UTF8String, build ? build.UTF8String : "");
+        }
         // A per-device preference, not part of the show.
         _context->SetEnableSFXOutput([[NSUserDefaults standardUserDefaults] boolForKey:@"xLightsEnableSFXOutput"]);
         _context->_layoutLockChanged = []() {
@@ -16460,8 +16464,7 @@ namespace {
 
 // iPad-side callbacks for SequenceChecker. Per-check disable flags are
 // read back from the render context (populated from the CheckSequence
-// sheet's @AppStorage toggles); render-cache "Enabled" matches the
-// iPad's lack of that setting; the AVFoundation video probe and
+// sheet's @AppStorage toggles); the render cache mode and the AVFoundation video probe and
 // optional progress block are the remaining overrides.
 class iPadSequenceCheckerCallbacks final : public SequenceCheckerCallbacks {
 public:
@@ -16473,6 +16476,10 @@ public:
 
     bool IsCheckOptionDisabled(const std::string& option) const override {
         return _ctx && _ctx->IsCheckOptionDisabled(option);
+    }
+
+    std::string GetRenderCacheMode() const override {
+        return _ctx ? _ctx->GetRenderCacheMode() : "Enabled";
     }
 
     std::string CheckVideoCompatibility(const std::string& path) override {

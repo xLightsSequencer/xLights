@@ -180,6 +180,7 @@ public:
         if (iPadRenderContext* ctx = Context()) ctx->ConvertUnplayableGifVideoEffects(files);
     }
     bool IsCollabClient() const override { return collabClient; }
+    std::string RenderCacheMode() const override { return Context() != nullptr ? Context()->GetRenderCacheMode() : "Enabled"; }
     bool RequiresConsent() const override { return approval != AutomationApproval::Off; }
     SeqAutomationSessions* Sessions() override { return &sessions; }
     bool PromptForConsent(const EditSessionRequest& request) override {

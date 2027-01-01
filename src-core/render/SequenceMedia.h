@@ -558,6 +558,10 @@ public:
     std::vector<std::pair<std::string, MediaType>> GetAllMediaPaths() const;
     // Returns {isEmbedded, isEmbeddable} for any media path across all caches
     std::pair<bool, bool> GetMediaEmbedState(const std::string& filepath) const;
+    // Moves when the content behind a path already in use may have changed, so frames drawn with it are old.
+    uint64_t GetContentGeneration() const { return _contentGeneration; }
+    // Stays the same across runs while the embedded media does.
+    size_t GetEmbeddedContentHash() const;
     // Copy `src`'s embedded entry for `filepath` (image, text, SVG or shader)
     // into this cache, keeping it embedded. Returns true when `src` holds
     // `filepath` embedded; an entry already cached here is left untouched.
@@ -685,6 +689,7 @@ private:
 
     // Paths IsImageMissing() has already resolved and found nothing for.
     std::set<std::string> _missingImages;
+    std::atomic<uint64_t> _contentGeneration{ 0 };
 
     // By resolved path. Set only while a KeepVideoReaderInfo lives.
     std::optional<std::map<std::string, VideoReaderInfo>> _videoReaderInfo;

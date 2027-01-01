@@ -477,6 +477,7 @@ void PicturesEffect::Render(RenderBuffer& buffer,
         }
     }
     if (noImageFile) {
+        buffer.missingFile = true;
         for (int x = 0; x < BufferWi; x++) {
             for (int y = 0; y < BufferHt; y++) {
                 buffer.SetPixel(x, y, xlRED);

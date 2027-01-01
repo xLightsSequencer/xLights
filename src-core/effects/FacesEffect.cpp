@@ -1614,6 +1614,7 @@ void FacesEffect::RenderFaces(RenderBuffer& buffer,
             if (useCache) {
                 cache->AddImage(MakeKey(buffer.BufferWi, buffer.BufferHt, dirstr, picture, stf), crb);
             } else {
+                buffer.missingFile |= crb->missingFile;
                 // Not cached — copy pixels now, then delete the temp buffer.
                 for (int y = 0; y < buffer.BufferHt; y++) {
                     for (int x = 0; x < buffer.BufferWi; x++) {
@@ -1636,6 +1637,7 @@ void FacesEffect::RenderFaces(RenderBuffer& buffer,
             }
         }
         if (crb != nullptr) {
+            buffer.missingFile |= crb->missingFile;
             for (int y = 0; y < buffer.BufferHt; y++) {
                 for (int x = 0; x < buffer.BufferWi; x++) {
                     if (transparentBlack) {

@@ -378,7 +378,7 @@ struct FolderConfigView: View {
                     Text("Locked Only").tag("Locked Only")
                     Text("Enabled").tag("Enabled")
                 }
-                Text("Caches rendered effect frames to disk so re-renders are faster. This costs both memory and disk, which are limited on iPad, so it's OFF by default. \"Locked Only\" caches just the effects you've locked (the desktop default); \"Enabled\" caches every supported effect. Takes effect on the next render.")
+                Text("Caches rendered effect frames to disk so re-renders are faster. This costs both memory and disk, which are limited on iPad, so it's OFF by default. \"Locked Only\" caches just the effects you've locked (the desktop default); \"Enabled\" caches every supported effect. After replacing a picture, video or other file of an open sequence, use Purge Render Cache. Takes effect when a sequence is opened.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -393,7 +393,7 @@ struct FolderConfigView: View {
                     Text("1 GB").tag(1024)
                     Text("5 GB").tag(5120)
                 }
-                Text("Caps the on-disk render cache; oldest entries are evicted past the limit. 50 MB is the iPad default — keep it modest to leave room for the show. Takes effect on the next render.")
+                Text("Caps the on-disk render cache; oldest entries are evicted past the limit, and an effect that needs more than half of it isn't cached. 50 MB is the iPad default — a long effect on a big matrix needs more. Nothing is added while less than 5 GB of storage is free. Takes effect when a sequence is opened.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

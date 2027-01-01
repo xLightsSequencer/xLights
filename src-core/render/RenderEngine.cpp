@@ -4580,6 +4580,7 @@ void RenderEngine::Render(SequenceElements& seqElements,
                           std::function<void(bool)>&& callback)
 {
     _abortedRenderJobs = 0;
+    _renderCache.StartRender();
 
     // Once per dispatch, on the caller's thread, so an image the user drops in
     // after a failed render is picked up on the next one without going back to
@@ -5700,7 +5701,10 @@ bool RenderEngine::RenderEffectFromMap(bool suppress, Effect* effectObj, int lay
                                             (const char*)reff->Name().c_str(), (const char*)buffer.GetModelName().c_str(), layer, rb->curPeriod);
                                     }
                                 }
-                                else if (effectObj != nullptr && reff->SupportsRenderCache(SettingsMap) && _renderCache.IsEnabled()) {
+                                else if (effectObj != nullptr && reff->SupportsRenderCache(SettingsMap) && _renderCache.IsEnabled() && !effectObj->IsCopy() &&
+                                         // not a preset or shader preview, which has elements of its own
+                                         effectObj->GetParentEffectLayer()->GetParentElement()->GetSequenceElements() == &_ctx.GetSequenceElements()) {
+                                    rb->missingFile = false;
                                     if (!effectObj->GetFrame(*rb, _renderCache, SettingsMap)) {
                                         // Serial advance+draw: a migrated Snapshottable
                                         // effect advances here, then Render draws the
@@ -5724,7 +5728,11 @@ bool RenderEngine::RenderEffectFromMap(bool suppress, Effect* effectObj, int lay
                                             // and that is where the cache actually pays off.)
                                         } else {
                                             GPURenderUtils::waitForRenderCompletion(rb);
-                                            effectObj->AddFrame(*rb, _renderCache);
+                                            if (rb->missingFile) {
+                                                effectObj->DropFrames();
+                                            } else {
+                                                effectObj->AddFrame(*rb, _renderCache);
+                                            }
                                         }
                                     }
                                 }

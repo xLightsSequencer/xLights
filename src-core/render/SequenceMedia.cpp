@@ -1069,6 +1069,7 @@ void SequenceMedia::RemoveImage(const std::string& filepath)
 {
     XL_SEQ_MUTATION("SequenceMedia::RemoveImage");
     std::scoped_lock lock(_cacheMutex);
+    ++_contentGeneration;
     EraseImageLocked(filepath);
     _missingImages.erase(filepath);
 }
@@ -2265,6 +2266,31 @@ std::pair<bool, bool> SequenceMedia::GetMediaEmbedState(const std::string& filep
     return { false, false };
 }
 
+size_t SequenceMedia::GetEmbeddedContentHash() const {
+    std::scoped_lock lock(_cacheMutex);
+    size_t hash = 0;
+    auto add = [&hash](const auto& cache) {
+        for (const auto& [key, entry] : cache) {
+            if (!entry->IsEmbedded()) continue;
+            for (const auto* s : { &key, &entry->GetEmbeddedData() }) {
+                hash = hash * 31 + std::hash<std::string>()(*s);
+            }
+        }
+    };
+    add(_imageCache);
+    for (const auto& [key, entry] : _imageCache) {
+        if (!entry->IsEmbedded()) continue;
+        for (const auto& [ms, frame] : entry->GetFrameSeries()) {
+            hash = (hash * 31 + (size_t)ms) * 31 + std::hash<std::string>()(frame);
+        }
+    }
+    add(_textCache);
+    add(_svgCache);
+    add(_shaderCache);
+    add(_binaryCache);
+    return hash;
+}
+
 std::string SequenceMedia::FindEmbeddedKey(const std::string& filepath) const {
     if (filepath.empty()) return {};
     std::scoped_lock lock(_cacheMutex);
@@ -2347,6 +2373,7 @@ bool SequenceMedia::CopyEmbeddedMedia(const SequenceMedia& src, const std::strin
 void SequenceMedia::RemoveMedia(const std::string& filepath) {
     XL_SEQ_MUTATION("SequenceMedia::RemoveMedia");
     std::scoped_lock lock(_cacheMutex);
+    ++_contentGeneration;
     EraseImageLocked(filepath);
     _textCache.erase(filepath);
     _svgCache.erase(filepath);
@@ -2358,6 +2385,7 @@ void SequenceMedia::RemoveMedia(const std::string& filepath) {
 
 bool SequenceMedia::ReloadMedia(const std::string& filepath) {
     std::scoped_lock lock(_cacheMutex);
+    ++_contentGeneration;
 
     // Helper: if found and not embedded, erase from cache and re-create to reload from disk
     auto found = [&](auto& cache) -> bool {
@@ -2410,6 +2438,7 @@ void SequenceMedia::ForceRefreshEntry(const std::string& filepath,
                                       const std::string& resolvedPath,
                                       MediaType type) {
     if (filepath.empty()) return;
+    ++_contentGeneration;
 
     // resolvedPath is the known absolute file path supplied by the caller (e.g. from
     // the file picker). We use it directly so we bypass FixFile's stale positive/negative
@@ -2602,6 +2631,7 @@ bool SequenceMedia::ReembedMediaFromDisk(const std::string& filepath) {
         fresh->Embed();
         fresh->SetFilePath(filepath);
         slot = fresh;
+        ++_contentGeneration;
         return true;
     });
 }
@@ -2973,6 +3003,7 @@ bool SequenceMedia::PutEntry(const MediaEntryState& state, bool* contentChanged)
             existing->SetFilePath(key);
             return true;
         }
+        ++_contentGeneration;
 
         std::string loadPath;
         if (!state.embedded) {

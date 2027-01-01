@@ -215,9 +215,8 @@ bool HeadlessRenderContext::OpenSequence(const std::string& path) {
 
 void HeadlessRenderContext::EnsureRenderEngine() {
     if (!_renderEngine) {
-        // The GUI configures the render cache from the user preference
-        // (RenderCache::Enable()/SetSequence(), both only called in src-ui-wx);
-        // the headless path never did, so RenderCache::_mode kept its hardcoded
+        // The apps configure the render cache from the user preference; the
+        // headless path never did, so RenderCache::_mode kept its hardcoded
         // Enabled default with an empty cache folder — RenderEngine still ran the
         // GetFrame/AddFrame cache path in the frame-parallel workers with nowhere
         // to persist to.  A one-shot headless render has nothing to reuse a cache
