@@ -318,13 +318,15 @@ static std::string SequenceAutosavePathFor(NSString* xsqPath) {
     // extracted temp directory — destroying it (on close) wipes the
     // temp dir. `_packagePath` is the original `.xsqz` the session
     // was opened from; `-saveSequence` re-packs the temp dir back
-    // there. `_previousShowFolder` remembers the show dir that was
-    // active before the package open so we can restore it on close.
+    // there. `_previousShowFolder` and `_previousMediaFolders` remember
+    // the folders that were active before the package open so we can
+    // restore them on close.
     std::unique_ptr<SequencePackage> _openPackage;
     // From `-extractPackage:` until `-openPackagedSequence:` takes it.
     std::unique_ptr<SequencePackage> _extractedPackage;
     std::string _packagePath;
     std::string _previousShowFolder;
+    std::list<std::string> _previousMediaFolders;
 
     // FPP Connect — `discoverFPPInstances` builds this list and the
     // upload methods reuse it (the post-discovery FPP* objects carry
@@ -717,9 +719,10 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // to preserve if the new package open fails below.
     [self closeSequence];
 
-    // Remember the show folder that was active so closeSequence can
-    // restore it after this package session ends.
+    // Remember the folders that were active so closeSequence can
+    // restore them after this package session ends.
     _previousShowFolder = _context->GetShowDirectory();
+    _previousMediaFolders = _context->GetMediaFolders();
 
     // The extracted temp dir is a self-contained show folder (the
     // package carries the subset of xlights_rgbeffects / models /
@@ -734,20 +737,14 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     const std::string tempShowDir = pkg->GetTempShowFolder();
     if (!_context->LoadShowFolder(tempShowDir)) {
         printf("openPackagedSequence: LoadShowFolder('%s') failed\n", tempShowDir.c_str());
-        if (!_previousShowFolder.empty()) {
-            _context->LoadShowFolder(_previousShowFolder);
-            _previousShowFolder.clear();
-        }
+        [self restorePreviousShowFolder];
         return NO;
     }
 
     NSString* innerPath = [NSString stringWithUTF8String:pkg->GetXsqFile().string().c_str()];
     BOOL ok = [self openSequence:innerPath];
     if (!ok) {
-        if (!_previousShowFolder.empty()) {
-            _context->LoadShowFolder(_previousShowFolder);
-            _previousShowFolder.clear();
-        }
+        [self restorePreviousShowFolder];
         return NO;
     }
 
@@ -757,6 +754,14 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     _openPackage = std::move(pkg);
     _packagePath = pkgStr;
     return YES;
+}
+
+- (void)restorePreviousShowFolder {
+    if (!_previousShowFolder.empty()) {
+        _context->LoadShowFolder(_previousShowFolder, _previousMediaFolders);
+    }
+    _previousShowFolder.clear();
+    _previousMediaFolders.clear();
 }
 
 - (BOOL)isPackagedSequence {
@@ -877,14 +882,15 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     // Then restore the show folder that was active before the
     // package was opened so follow-on UI (sequence picker,
     // model selection, etc.) points back at the user's real
-    // show folder instead of the now-deleted temp.
+    // show folder instead of the now-deleted temp. A show folder
+    // chosen while the package was open stays.
     if (_openPackage) {
-        _openPackage.reset();
-        _packagePath.clear();
-        if (!_previousShowFolder.empty()) {
-            _context->LoadShowFolder(_previousShowFolder);
+        if (_context->GetShowDirectory() != _openPackage->GetTempShowFolder()) {
             _previousShowFolder.clear();
         }
+        _openPackage.reset();
+        _packagePath.clear();
+        [self restorePreviousShowFolder];
     }
 }
 

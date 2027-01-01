@@ -96,6 +96,23 @@ class SequencerViewModel {
     /// tmp dirs.
     @ObservationIgnored var packageSandboxDir: URL?
 
+    /// The unpacked package that took the place of the show folder, and what
+    /// closing it puts back, as the bridge does.
+    private struct PackageShow {
+        let folder: String
+        let replacedFolder: String?
+        let replacedWasLoaded: Bool
+    }
+    @ObservationIgnored private var packageShow: PackageShow?
+    /// The loaded show folder is an unpacked package, which nobody shares.
+    private var showFolderIsPackage: Bool {
+        packageShow != nil && showFolderPath == packageShow?.folder
+    }
+    /// Whether a show folder is loaded once the open package is closed.
+    var hasShowFolderAfterPackage: Bool {
+        showFolderIsPackage ? packageShow?.replacedWasLoaded == true : isShowFolderLoaded
+    }
+
     /// The last save reached the sandbox copy, which the bridge counts as
     /// saved, but not `packageOriginalURL`: there are still changes to save.
     @ObservationIgnored private var packageCopyBackFailed = false
@@ -2100,7 +2117,11 @@ class SequencerViewModel {
                 // showFolderPath so any UI that displays the
                 // current show folder shows something sensible
                 // during the package session.
-                self.showFolderPath = self.document.showFolderPath()
+                let folder = self.document.showFolderPath()
+                self.packageShow = PackageShow(folder: folder,
+                                               replacedFolder: self.showFolderPath,
+                                               replacedWasLoaded: self.isShowFolderLoaded)
+                self.showFolderPath = folder
                 self.isShowFolderLoaded = true
                 self.isSequenceLoaded = true
                 self.isDirty = false
@@ -3001,24 +3022,18 @@ class SequencerViewModel {
         cancelBackgroundRender()
 
         let sandbox = packageSandboxDir
-        let wasPackaged = sandbox != nil
         packageSandboxDir = nil
         packageOriginalURL = nil
         packageCopyBackFailed = false
 
-        // Post-package cleanup: if we opened an `.xsqz` on a fresh
-        // install with no pre-existing show folder, the bridge's
-        // show dir was pointed at the (now-wiped) temp dir. There's
-        // nothing sensible to route the user to, so drop back to
-        // the show-folder setup screen. FolderConfig.showFolder
-        // (the persisted config) tells us whether a "real" show
-        // folder was ever configured — if so, the bridge's
-        // closeSequence re-loads it and we leave
-        // isShowFolderLoaded true.
-        if wasPackaged && FolderConfig.showFolder == nil {
-            isShowFolderLoaded = false
-            showFolderPath = ""
+        // The bridge's closeSequence wipes the unpacked package and loads
+        // the show folder it replaced again. With none loaded before, such
+        // as on a fresh install, this goes back to the setup screen.
+        if showFolderIsPackage, let replaced = packageShow {
+            showFolderPath = replaced.replacedFolder
+            isShowFolderLoaded = replaced.replacedWasLoaded
         }
+        packageShow = nil
 
         // Drop the UI's view of the sequence BEFORE the teardown starts, not
         // after. The main actor keeps servicing SwiftUI across the await below,

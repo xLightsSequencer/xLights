@@ -130,7 +130,8 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // On a subsequent `-saveSequence`, the bridge re-packs the
 // temp dir back into `pkgPath` atomically — see
 // `-[saveSequence]`. `-closeSequence` wipes the temp dir and
-// restores whatever show folder was active before the open.
+// restores the show and media folders that were active before the
+// open, unless another show folder was loaded meanwhile.
 //
 // May take a noticeable time for large packages (disk I/O on
 // many-MB zips); Swift callers should dispatch this off the

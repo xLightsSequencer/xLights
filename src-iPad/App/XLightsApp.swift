@@ -847,7 +847,7 @@ struct ContentView: View {
             return
         }
         let overPackage = viewModel.isSequenceLoaded && viewModel.document.isPackagedSequence()
-        if !file.isPackage && overPackage && FolderConfig.showFolder == nil {
+        if !file.isPackage && overPackage && !viewModel.hasShowFolderAfterPackage {
             // Closing the package would leave no show folder to open it with.
             viewModel.openErrorMessage =
                 "Couldn't open \(url.lastPathComponent). It needs a show folder, and none is set up. "

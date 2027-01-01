@@ -29,6 +29,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  its unsaved changes without asking. Now it asks, like Close
     -bug (ryanbuzzanca)          iPad - A damaged sequence or package did not open and gave no message, and
                                  a sequence that was already closed could stay on the screen
+    -bug (ryanbuzzanca)          iPad - After a package was closed, the recent sequences were
+                                 missing and files in the media folders were not found
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
