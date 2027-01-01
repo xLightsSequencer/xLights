@@ -723,7 +723,9 @@ void xLightsFrame::LoadEffectsFile()
 
     // update version
     _effectPresetManager.SetVersion(XLIGHTS_RGBEFFECTS_VERSION);
-    SetXmlSetting("xlightsVersion", xlights_version_string);
+    // Not SetXmlSetting: a newer xLights opening the show is not a change to save.
+    // The next save writes this version.
+    _xmlSettings["xlightsVersion"] = xlights_version_string;
 
     // Handle upgrade of networks file to the controller/output structure
     bool converted = _outputManager.ConvertModelStartChannels(modelsNode);
