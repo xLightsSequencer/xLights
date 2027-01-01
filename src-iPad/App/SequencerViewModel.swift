@@ -1724,6 +1724,7 @@ class SequencerViewModel {
             refreshTimelineExtent()
             frameIntervalMS = Int(document.frameIntervalMS())
             hasAudio = document.hasAudio()
+            clearAudioAnalysis()
             reloadAltTracks()
             reloadRows()
             reloadTagPositions()
@@ -1895,6 +1896,7 @@ class SequencerViewModel {
         refreshTimelineExtent()
         frameIntervalMS = Int(document.frameIntervalMS())
         hasAudio = document.hasAudio()
+        clearAudioAnalysis()
         reloadAltTracks()
         reloadRows()
         reloadTagPositions()
@@ -2075,6 +2077,7 @@ class SequencerViewModel {
                 self.refreshTimelineExtent()
                 self.frameIntervalMS = Int(self.document.frameIntervalMS())
                 self.hasAudio = self.document.hasAudio()
+                self.clearAudioAnalysis()
                 self.reloadAltTracks()
                 self.reloadRows()
                 self.reloadTagPositions()
@@ -3144,7 +3147,10 @@ class SequencerViewModel {
     }
 
     /// Forgets what was worked out from the audio file.
+    /// Like the desktop, the next one starts with the unfiltered waveform.
     private func clearAudioAnalysis() {
+        waveformSampleCount = 0  // no waveform to read again for the filter
+        waveformFilter = .raw
         onsetTimesMS = []
         showOnsets = false
         onsetsComputed = false
@@ -3174,11 +3180,9 @@ class SequencerViewModel {
         reloadAltTracks()
         waveformPeaks = []
         clearAudioAnalysis()
-        if waveformFilter.requiresStems { waveformFilter = .raw }
         if hasAudio {
             loadWaveform(startMS: 0, endMS: sequenceDurationMS,
                          numSamples: targetWaveformSamples(pixelsPerMS: waveformPixelsPerMS))
-            syncPlaybackToWaveformFilter()
         }
         placeAudio(atMS: playPositionMS)
     }
