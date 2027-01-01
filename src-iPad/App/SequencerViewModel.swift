@@ -259,6 +259,11 @@ class SequencerViewModel {
     /// Why a sequence or package was not opened; the app shell shows it.
     var openErrorMessage: String?
 
+    private static func openFailedMessage(_ path: String) -> String {
+        "Couldn't open \((path as NSString).lastPathComponent). "
+            + "Try again. If it still fails, the file may be damaged or have no xLights sequence in it."
+    }
+
     /// Post-load "missing model" reconciliation prompt. Populated by
     /// `performOpenSequence` after a successful open whenever the
     /// bridge reports at least one model element referenced by the
@@ -1769,7 +1774,11 @@ class SequencerViewModel {
                         let ok = await Task.detached {
                             XLSequenceDocument.obtainAccess(toPath: path, enforceWritable: false)
                         }.value
-                        guard ok else { return }
+                        guard ok else {
+                            self.openErrorMessage = "Couldn't open \((path as NSString).lastPathComponent). "
+                                + "xLights has no access to its folder."
+                            return
+                        }
                         self.performOpenSequence(path: path, forceRender: forceRender)
                     }
                 }
@@ -1798,7 +1807,7 @@ class SequencerViewModel {
     }
 
     private func performOpenSequence(path: String, forceRender: Bool, forceReadOnly: Bool = false) {
-        if openInFlight {
+        if openInFlight || isExtractingPackage {
             print("performOpenSequence: ignoring concurrent open of \(path)")
             return
         }
@@ -1882,7 +1891,14 @@ class SequencerViewModel {
             openInFlight = false
             openingPath = nil
         }
-        guard opened else { return }
+        guard opened else {
+            // performOpenSequence has already closed the one before it.
+            isDirty = false
+            sequenceName = nil
+            hasAudio = false
+            openErrorMessage = Self.openFailedMessage(path)
+            return
+        }
 
         isSequenceLoaded = true
         isDirty = false
@@ -1992,36 +2008,50 @@ class SequencerViewModel {
     /// unzip, and the main queue is the SwiftUI update thread.
     /// `isExtractingPackage` flips to true for the duration so UI
     /// shells can show a progress affordance.
-    /// Primary entry point for opening an `.xsqz` already located
-    /// inside the app sandbox (no iCloud / Files-provider plumbing
-    /// needed). Used by the internal Repack + Extract paths where
-    /// the sandbox constraint doesn't apply. iOS callers coming in
-    /// from a Files tap should use `openPackagedSequence(sandboxPath:
-    /// originalURL:)` below, which handles the copy-in + copy-out
-    /// book-ending.
-    func openPackagedSequence(path: String) {
-        openPackagedSequence(sandboxPath: path, originalURL: nil)
-    }
-
-    /// Open an `.xsqz` that was copied into the app sandbox from a
-    /// Files-provider URL. `originalURL` is the user-tapped URL we
+    ///
+    /// `sandboxPath` is a copy in a scratch folder made for this open;
+    /// closing the sequence, or failing to open it, removes that folder.
+    /// `originalURL` is the user-tapped URL we
     /// should copy back to on save — iCloud Drive / external items
     /// need this round-trip because their path-based filesystem
-    /// access is denied without special entitlements. Pass nil when
-    /// the package already lives inside the sandbox.
-    func openPackagedSequence(sandboxPath: String, originalURL: URL?) {
+    /// access is denied without special entitlements.
+    /// `discardingChanges`: the user chose to drop those of the open sequence.
+    func openPackagedSequence(sandboxPath: String, originalURL: URL?, discardingChanges: Bool = false) {
+        let incomingDir = URL(fileURLWithPath: sandboxPath).deletingLastPathComponent()
         guard !isExtractingPackage, !openInFlight else {
             print("openPackagedSequence: ignoring \(sandboxPath) while the document is busy")
-            // An incoming copy made for this open is ours to remove; a
-            // package already in the sandbox (originalURL nil) is not.
-            if originalURL != nil {
-                try? FileManager.default.removeItem(
-                    at: URL(fileURLWithPath: sandboxPath).deletingLastPathComponent())
-            }
+            try? FileManager.default.removeItem(at: incomingDir)
             return
         }
         isExtractingPackage = true
 
+        Task {
+            // Before the open sequence is closed, so that a package that
+            // can't be read leaves it as it is.
+            let extracted = await Task.detached(priority: .userInitiated) { [document] in
+                document.extractPackage(atPath: sandboxPath)
+            }.value
+            // A detached window or someone in the session can have changed
+            // the open sequence meanwhile.
+            let changed = extracted && !discardingChanges && checkDirtyNow()
+            guard extracted, !changed else {
+                document.dropExtractedPackage()
+                try? FileManager.default.removeItem(at: incomingDir)
+                isExtractingPackage = false
+                openErrorMessage = changed
+                    ? "\((sandboxPath as NSString).lastPathComponent) was not opened, because the open sequence was changed in the meantime. "
+                        + "Open it again to choose what to do with the changes."
+                    : Self.openFailedMessage(sandboxPath)
+                return
+            }
+            // Playback, the timers and the grid read the open sequence, which
+            // the bridge would close on another thread.
+            if isSequenceLoaded { await closeSequence() }
+            openExtractedPackage(sandboxPath: sandboxPath, originalURL: originalURL)
+        }
+    }
+
+    private func openExtractedPackage(sandboxPath: String, originalURL: URL?) {
         // Remember the book-ending info so `saveSequence` can copy
         // the freshly-repacked sandbox file back to the original URL
         // and `closeSequence` can wipe the sandbox scratch dir.
@@ -2038,9 +2068,17 @@ class SequencerViewModel {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                if !ok {
+                    Task {
+                        // Nothing is open now; this removes the incoming copy.
+                        await self.closeSequence()
+                        self.isExtractingPackage = false
+                        self.openErrorMessage = Self.openFailedMessage(path)
+                    }
+                    return
+                }
                 self.isExtractingPackage = false
                 self.isRenderDone = false
-                if !ok { return }
                 self.dropPendingFseq(Self.fseqClosedMessage)
                 self.resetRenderInterruption()
 

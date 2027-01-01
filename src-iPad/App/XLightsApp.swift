@@ -735,7 +735,13 @@ struct ContentView: View {
         }
         .modifier(OpenFromOutsideModifier(
             viewModel: viewModel, held: $heldFile,
-            onOpen: { handleIncomingSequenceURL($0.url, answered: $0.answered) }))
+            onOpen: { handleIncomingSequenceURL($0.url, answered: $0.answered) },
+            onFailure: {
+                // That backup is not open.
+                backupOpenNoticeName = nil
+                // The setup prompt would keep the message waiting.
+                if !viewModel.isShowFolderLoaded { showFolderConfig = false }
+            }))
         .alert("Opened a Backup File",
                isPresented: Binding(
                 get: { backupOpenNoticeName != nil },
@@ -822,23 +828,49 @@ struct ContentView: View {
     /// downloads an `.xsqz`, taps it, the app opens it end-to-end).
     ///
     /// Opening it closes the open sequence, so unsaved changes are asked
-    /// about first. `answered` says which of them were.
+    /// about first. `answered` says which of them were, and `closed` that
+    /// the open sequence or session was closed for this file.
     private func handleIncomingSequenceURL(_ url: URL,
-                                           answered: Set<IncomingFile.Question> = []) {
+                                           answered: Set<IncomingFile.Question> = [],
+                                           closed: Bool = false) {
         let path = url.path
         guard !path.isEmpty else { return }
         let file = IncomingFile(url: url, answered: answered)
         // The newest file replaces one that is still waiting.
         pendingOpenURL = nil
         heldFile = nil
+        viewModel.pendingPresenceOpen = nil
         // A load or open in progress would drop this one (after a package
         // was already copied into the sandbox for it). Replayed when it ends.
         if viewModel.isBusyLoading {
             pendingOpenURL = url
             return
         }
+        let overPackage = viewModel.isSequenceLoaded && viewModel.document.isPackagedSequence()
+        if !file.isPackage && overPackage && FolderConfig.showFolder == nil {
+            // Closing the package would leave no show folder to open it with.
+            viewModel.openErrorMessage =
+                "Couldn't open \(url.lastPathComponent). It needs a show folder, and none is set up. "
+                + "Close the open sequence and choose a show folder first."
+            return
+        }
         if file.question(viewModel) != nil {
             heldFile = file
+            return
+        }
+        // A session ends with its sequence, and a session or package can have
+        // its own show folder. Close puts ours back; the file is opened once
+        // that has loaded. A package closes the open sequence itself, after
+        // checking the file, so here only when our folder must come back.
+        let collab = viewModel.collab
+        let closeFirst = file.isPackage
+            ? collab.restoreShowFolderOnClose || (collab.inSession && !viewModel.isSequenceLoaded)
+            : collab.inSession || collab.clientDocument || overPackage
+        if closeFirst && !closed {
+            Task {
+                await viewModel.closeSequence()
+                handleIncomingSequenceURL(url, answered: answered, closed: true)
+            }
             return
         }
 
@@ -873,7 +905,8 @@ struct ContentView: View {
                     return
                 }
                 viewModel.openPackagedSequence(sandboxPath: sandboxURL.path,
-                                                originalURL: url)
+                                                originalURL: url,
+                                                discardingChanges: answered.contains(.sequence))
             }
             return
         }
@@ -1674,6 +1707,7 @@ private struct OpenFromOutsideModifier: ViewModifier {
     /// The file to ask about, until the question is on the screen.
     @Binding var held: IncomingFile?
     let onOpen: (IncomingFile) -> Void
+    let onFailure: () -> Void
 
     @State private var asked: IncomingFile?
     @State private var question: IncomingFile.Question = .sequence
@@ -1696,6 +1730,7 @@ private struct OpenFromOutsideModifier: ViewModifier {
             }
             .task(id: viewModel.openErrorMessage) {
                 guard viewModel.openErrorMessage != nil else { return }
+                onFailure()
                 guard await screenIsFree(afterError: false), viewModel.openErrorMessage != nil else { return }
                 showingError = true
             }

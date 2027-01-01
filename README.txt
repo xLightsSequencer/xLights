@@ -27,6 +27,8 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
                                  already has one keeps it until you choose another track (#6809)
     -bug (ryanbuzzanca)          iPad - A file opened from the Files app replaced the open sequence and
                                  its unsaved changes without asking. Now it asks, like Close
+    -bug (ryanbuzzanca)          iPad - A damaged sequence or package did not open and gave no message, and
+                                 a sequence that was already closed could stay on the screen
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head

@@ -117,9 +117,16 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 - (void)closeSequence;
 - (BOOL)isSequenceLoaded;
 
-// xsqz open: `pkgPath` is a `.xsqz` / `.zip` / `.piz` package.
-// Extracts it to a temp dir (via `SequencePackage`), swaps the
-// show folder to that temp dir, and opens the inner `.xsq`.
+// First step of opening a package: extracts it to a temp dir (via
+// `SequencePackage`) without touching the open sequence. Returns NO
+// if it can't be read or has no sequence inside.
+- (BOOL)extractPackage:(NSString*)pkgPath NS_SWIFT_NAME(extractPackage(atPath:));
+// Removes what `-extractPackage:` extracted, when it is not opened after all.
+- (void)dropExtractedPackage;
+
+// xsqz open: `pkgPath` is a `.xsqz` / `.zip` / `.piz` package that
+// `-extractPackage:` has just extracted. Swaps the show folder to
+// that temp dir, and opens the inner `.xsq`.
 // On a subsequent `-saveSequence`, the bridge re-packs the
 // temp dir back into `pkgPath` atomically — see
 // `-[saveSequence]`. `-closeSequence` wipes the temp dir and
@@ -129,8 +136,7 @@ typedef NS_ENUM(NSInteger, XLAutosaveOfferKind) {
 // many-MB zips); Swift callers should dispatch this off the
 // main queue and show a progress affordance.
 //
-// Returns NO if extraction fails, the package has no `.xsq`
-// inside, or the internal open fails.
+// Returns NO if the internal open fails. No sequence is open then.
 - (BOOL)openPackagedSequence:(NSString*)pkgPath NS_SWIFT_NAME(openPackagedSequence(atPath:));
 
 // YES iff the currently-open sequence was opened via

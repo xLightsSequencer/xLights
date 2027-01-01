@@ -321,6 +321,8 @@ static std::string SequenceAutosavePathFor(NSString* xsqPath) {
     // there. `_previousShowFolder` remembers the show dir that was
     // active before the package open so we can restore it on close.
     std::unique_ptr<SequencePackage> _openPackage;
+    // From `-extractPackage:` until `-openPackagedSequence:` takes it.
+    std::unique_ptr<SequencePackage> _extractedPackage;
     std::string _packagePath;
     std::string _previousShowFolder;
 
@@ -661,8 +663,9 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
     return ok;
 }
 
-- (BOOL)openPackagedSequence:(NSString*)pkgPath {
-    if (!_context || pkgPath.length == 0) return NO;
+- (BOOL)extractPackage:(NSString*)pkgPath {
+    _extractedPackage.reset();
+    if (pkgPath.length == 0) return NO;
     std::string pkgStr([pkgPath UTF8String]);
 
     // Obtain access BEFORE the existence probe — on iOS, paths from
@@ -677,16 +680,6 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
 
     if (!FileExists(pkgStr)) return NO;
 
-    // Drop any currently-loaded sequence + previously-open package
-    // before we set up the new one. Doing this via closeSequence
-    // restores the previous show folder, which is the natural state
-    // to preserve if the new package open fails below.
-    [self closeSequence];
-
-    // Remember the show folder that was active so closeSequence can
-    // restore it after this package session ends.
-    _previousShowFolder = _context->GetShowDirectory();
-
     // SequencePackage does the extract. We pass `showDir=""` and
     // `seqXmlFileName=""` because the package's own `.xsq` supplies
     // both — the non-empty constructor parameters are only used by
@@ -699,17 +692,34 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
         /*models=*/nullptr);
     pkg->Extract();
     const std::filesystem::path& xsq = pkg->GetXsqFile();
-    if (xsq.empty() || !FileExists(xsq.string())) {
-        printf("openPackagedSequence: no .xsq found in package '%s'\n", pkgStr.c_str());
+    if (xsq.empty() || !SequenceFile::IsXmlSequence(xsq.string())) {
+        spdlog::warn("XLSequenceDocument: no sequence found in package '{}'", pkgStr);
         // Package destructor wipes the temp dir since we never set
-        // SetLeaveFiles(true). Restore the previous show folder
-        // since we already captured it above.
-        if (!_previousShowFolder.empty()) {
-            _context->LoadShowFolder(_previousShowFolder);
-            _previousShowFolder.clear();
-        }
+        // SetLeaveFiles(true).
         return NO;
     }
+    _extractedPackage = std::move(pkg);
+    return YES;
+}
+
+- (void)dropExtractedPackage {
+    _extractedPackage.reset();
+}
+
+- (BOOL)openPackagedSequence:(NSString*)pkgPath {
+    auto pkg = std::move(_extractedPackage);
+    if (!_context || !pkg || pkgPath.length == 0) return NO;
+    std::string pkgStr([pkgPath UTF8String]);
+
+    // Drop any currently-loaded sequence + previously-open package
+    // before we set up the new one. Doing this via closeSequence
+    // restores the previous show folder, which is the natural state
+    // to preserve if the new package open fails below.
+    [self closeSequence];
+
+    // Remember the show folder that was active so closeSequence can
+    // restore it after this package session ends.
+    _previousShowFolder = _context->GetShowDirectory();
 
     // The extracted temp dir is a self-contained show folder (the
     // package carries the subset of xlights_rgbeffects / models /
@@ -731,7 +741,7 @@ NSString* const XLSequenceSettingsChangedNotification = @"XLSequenceSettingsChan
         return NO;
     }
 
-    NSString* innerPath = [NSString stringWithUTF8String:xsq.string().c_str()];
+    NSString* innerPath = [NSString stringWithUTF8String:pkg->GetXsqFile().string().c_str()];
     BOOL ok = [self openSequence:innerPath];
     if (!ok) {
         if (!_previousShowFolder.empty()) {
