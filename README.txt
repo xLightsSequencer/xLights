@@ -11,6 +11,10 @@ Issue Tracker is found here: www.github.com/xLightsSequencer/xLights/issues
 XLIGHTS/NUTCRACKER RELEASE NOTES
 ---------------------------------
 2027.01  January ??, 2027
+    -enh (cybercop23)            Faces: a node range face can now have a default outline state ("State as outline"),
+                                 which new Faces effects turn on automatically
+    -enh (cybercop23)            MCP/automation: setFace takes stateOutline, getFaces reports it, and a Faces effect added
+                                 without its own outline settings takes it
     -bug (derwin12)              Automation: runScript runs Python scripts. It treated every file as Lua,
                                  so a .py file failed
     -bug (getjboards)            Value Curve: Flip gave the wrong levels on a slider that does not start at 0, such as

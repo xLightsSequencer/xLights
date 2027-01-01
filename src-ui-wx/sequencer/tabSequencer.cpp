@@ -1899,6 +1899,8 @@ void xLightsFrame::EffectDroppedOnGrid(wxCommandEvent& event)
             }
         }
 
+        mainSequencer->PanelEffectGrid->ApplyFaceStateOutline(effect);
+
         last_effect_created = effect;
 
         mainSequencer->PanelEffectGrid->ProcessDroppedEffect(effect);

@@ -19,6 +19,13 @@
 #include <wx/textctrl.h>
 
 #include "shared/controls/BulkEditControls.h"
+#include "effects/FacesEffect.h"
+#include "render/Effect.h"
+#include "render/EffectLayer.h"
+#include "render/Element.h"
+#include "sequencer/MainSequencer.h"
+#include "xLightsApp.h"
+#include "xLightsMain.h"
 #include "models/Model.h"
 #include "models/ModelGroup.h"
 #include "models/SubModel.h"
@@ -28,6 +35,16 @@ FacesPanel::FacesPanel(wxWindow* parent, const nlohmann::json& metadata)
     : JsonEffectPanel(parent, metadata, /*deferBuild*/ true) {
     BuildFromJson(metadata);
     ValidateWindow();
+
+    // Fired by the user only, not when an effect is loaded into the panel.
+    auto* faceChoice = dynamic_cast<wxChoice*>(
+        wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
+    if (faceChoice != nullptr) {
+        faceChoice->Bind(wxEVT_CHOICE, [this](wxCommandEvent& e) {
+            OnFaceDefinitionChosen();
+            e.Skip();
+        });
+    }
 }
 
 wxWindow* FacesPanel::CreateCustomControl(wxWindow* parentWin, wxSizer* sizer,
@@ -181,6 +198,28 @@ void FacesPanel::SetDefaultParameters() {
     UpdateMouthMovementEnable();
 }
 
+void FacesPanel::OnFaceDefinitionChosen() {
+    auto* faceChoice = dynamic_cast<wxChoice*>(
+        wxWindow::FindWindowByName("ID_CHOICE_Faces_FaceDefinition", this));
+    auto* outline = dynamic_cast<wxCheckBox*>(
+        wxWindow::FindWindowByName("ID_CHECKBOX_Faces_Outline", this));
+    auto* useState = dynamic_cast<wxChoice*>(
+        wxWindow::FindWindowByName("ID_CHOICE_Faces_UseState", this));
+    if (faceChoice == nullptr || outline == nullptr || useState == nullptr || _modelName.empty()) return;
+
+    SettingsMap settings;
+    if (outline->GetValue()) settings["E_CHECKBOX_Faces_Outline"] = "1";
+    if (!useState->GetStringSelection().empty()) {
+        settings["E_CHOICE_Faces_UseState"] = useState->GetStringSelection().ToStdString();
+    }
+    Model* model = xLightsApp::GetFrame()->AllModels[_modelName];
+    if (!FacesEffect::ApplyFaceChange(settings, model, faceChoice->GetStringSelection().ToStdString())) return;
+
+    outline->SetValue(std::as_const(settings).Get("E_CHECKBOX_Faces_Outline", "") == "1");
+    useState->SetStringSelection(std::as_const(settings).Get("E_CHOICE_Faces_UseState", ""));
+    ValidateWindow();
+}
+
 // Same exclusive pair as the State panel: only one of Phoneme / TimingTrack is stored.
 // Leaving both would make the phoneme win the mouth shape while "suppress when not
 // singing" still follows the timing track.
@@ -191,6 +230,18 @@ bool FacesPanel::BulkEditApplySetting(const std::string& rawId, const std::strin
     }
     if (rawId == "ID_CHOICE_Faces_TimingTrack") {
         BulkEditSetExclusiveSetting("Faces", "E_CHOICE_Faces_TimingTrack", value, "E_CHOICE_Faces_Phoneme");
+        return true;
+    }
+    if (rawId == "ID_CHOICE_Faces_FaceDefinition") {
+        xLightsApp::GetFrame()->GetMainSequencer()->ApplyCallbackToSelected("Faces", [value](Effect* e) -> bool {
+            SettingsMap& settings = e->GetSettings();
+            if (std::as_const(settings).Get("E_CHOICE_Faces_FaceDefinition", "") == value) return false;
+            settings["E_CHOICE_Faces_FaceDefinition"] = value;
+            Element* element = e->GetParentEffectLayer()->GetParentElement();
+            FacesEffect::ApplyFaceChange(settings, xLightsApp::GetFrame()->AllModels[element->GetModelName()], value);
+            e->IncrementChangeCount();
+            return true;
+        });
         return true;
     }
     return false;
@@ -243,6 +294,8 @@ void FacesPanel::SetPanelStatus(Model* cls) {
                 m = static_cast<SubModel*>(cls)->GetParent();
             }
         }
+
+        _modelName = m != nullptr ? m->GetFullName() : std::string();
 
         bool addRender = true;
         if (m != nullptr) {

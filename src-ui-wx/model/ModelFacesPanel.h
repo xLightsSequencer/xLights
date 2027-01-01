@@ -49,7 +49,12 @@ public:
     // Live (in-flight, not-yet-saved) state info from the States tab, used by
     // the state-outline overlay so it reflects unsaved edits.
     void SetStateInfoCallback(std::function<std::map<std::string, std::map<std::string, std::string>>()> getStateInfo) { _getStateInfo = std::move(getStateInfo); }
+    // Brings an imported face's outline state into the States tab.
+    void SetStateImportCallback(std::function<void(std::map<std::string, std::string>& face,
+                                                   const std::map<std::string, std::map<std::string, std::string>>& sourceStates)> cb) { _importState = std::move(cb); }
     void RefreshStateOutlineChoice(const std::map<std::string, std::map<std::string, std::string>>& stateInfo);
+    // Keeps faces naming a state as their outline pointed at it.
+    void OnStateRenamed(const std::string& from, const std::string& to);
 
     void SetFaceInfo(Model* cls, std::map<std::string, std::map<std::string, std::string>> const& info);
     [[nodiscard]] std::map<std::string, std::map<std::string, std::string>> GetFaceInfo() const;
@@ -86,6 +91,7 @@ public:
     wxChoice* MatrixImagePlacementChoice = nullptr;
     wxChoice* NameChoice = nullptr;
     wxChoice* StateOutlineChoice = nullptr;
+    wxCheckBox* SaveStateOutlineCheckBox = nullptr;
     wxChoice* OutlineFilterChoice = nullptr;
     wxChoice* EyesFilterChoice    = nullptr;
     wxChoice* MouthFilterChoice   = nullptr;
@@ -125,6 +131,7 @@ private:
     static const wxWindowID ID_PANEL1;
     static const long ID_TIMER1;
     static const wxWindowID ID_CHOICE_STATE_OUTLINE;
+    static const wxWindowID ID_CHECKBOX_SAVE_STATE_OUTLINE;
     static const wxWindowID ID_CHOICE_OUTLINE_FILTER;
     static const wxWindowID ID_CHOICE_EYES_FILTER;
     static const wxWindowID ID_CHOICE_MOUTH_FILTER;
@@ -156,6 +163,9 @@ private:
     void OnMatrixModelsGridLabelLeftDClick(wxGridEvent& event);
     void OnCheckBox_OutputToLightsClick(wxCommandEvent& event);
     void OnStateOutlineChoiceSelect(wxCommandEvent& event);
+    void OnSaveStateOutlineClick(wxCommandEvent& event);
+    // Saves the dropdown's state on the selected face if the box is checked, else removes it.
+    void StoreStateOutline();
     void OnOutlineFilterSelect(wxCommandEvent& event);
     void OnEyesFilterSelect(wxCommandEvent& event);
     void OnMouthFilterSelect(wxCommandEvent& event);
@@ -164,6 +174,8 @@ private:
     void UpdateFaceFilterDropdownItems();
     std::vector<int> GetActiveFilterRows() const;
     void ApplyStateOutlineOverlay();
+    // Shows the outline state saved with the selected face, checking the box if there is one.
+    void SelectStateOutlineChoice();
     void OnMatrixModelsGridResize(wxSizeEvent& event);
     void OnSingleNodeGridResize(wxSizeEvent& event);
     void OnNodeRangeGridResize(wxSizeEvent& event);
@@ -220,6 +232,7 @@ private:
     std::function<std::vector<std::string>()> _getSubModelNames;
     std::function<std::string(const std::string&)> _getSubModelRanges;
     std::function<std::map<std::string, std::map<std::string, std::string>>()> _getStateInfo;
+    std::function<void(std::map<std::string, std::string>&, const std::map<std::string, std::map<std::string, std::string>>&)> _importState;
     std::vector<uint32_t> _selected;
     bool _isActive = false;
     bool m_creating_bound_rect = false;

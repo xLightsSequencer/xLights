@@ -56,6 +56,7 @@
 #include "effects/GlediatorEffect.h"
 #include "effects/MovingHeadEffect.h"
 #include "effects/StateEffect.h"
+#include "effects/FacesEffect.h"
 #include "graphics/xlGraphicsAccumulators.h"
 #include "media/AudioManager.h"
 #include "media/NoteImporter.h"
@@ -6487,6 +6488,11 @@ static NSDictionary<NSString*, NSDictionary<NSString*, NSString*>*>* faceStateTo
     if (!m) return NO;
     _context->AbortRender(5000);
     m->SetStateInfo(faceStateFromNSDict(entries));
+    FaceStateData faces = m->GetFaceInfo();
+    FacesEffect::PruneStateOutlines(faces, m->GetStateInfo());
+    if (faces != m->GetFaceInfo()) {
+        m->SetFaceInfo(faces);
+    }
     _context->MarkLayoutModelDirty(std::string(modelName.UTF8String));
     // States have a separate state-info save path (used by the
     // DMX state editor); make sure it picks up the change too.
@@ -13696,6 +13702,57 @@ std::string buildXccDocument(const std::string& serialised) {
     return XLShowString(StateEffect::StateForDefinition([self _targetModelForRow:rowIndex],
                                                         std::string(definition.UTF8String ?: ""),
                                                         std::string(state.UTF8String ?: "")));
+}
+
+// The iPad side of desktop's EffectsGrid::ApplyFaceStateOutline, on the
+// settings a new effect is about to be created with.
+- (NSString*)applyFaceStateOutline:(NSString*)settings forEffect:(NSString*)effectName onRow:(int)rowIndex {
+    if (!_context || !_context->IsSequenceLoaded() || ![effectName isEqualToString:@"Faces"]) return settings;
+    SettingsMap map;
+    map.Parse(nullptr, std::string(settings.UTF8String), "Faces");
+    const std::string state = FacesEffect::GetFaceStateOutline([self _targetModelForRow:rowIndex],
+                                                               map.Get("E_CHOICE_Faces_FaceDefinition", ""),
+                                                               &_context->GetSequenceElements().GetSequenceFaces());
+    if (state.empty()) return settings;
+    map["E_CHECKBOX_Faces_Outline"] = "1";
+    map["E_CHOICE_Faces_UseState"] = state;
+    return [NSString stringWithUTF8String:map.AsString().c_str()];
+}
+
+// The settings for an effect being moved onto another row.
+- (NSString*)settingsForMovedEffect:(NSString*)settings named:(NSString*)effectName fromRow:(int)fromRow toRow:(int)toRow {
+    if (!_context || !_context->IsSequenceLoaded() || ![effectName isEqualToString:@"Faces"]) return settings;
+    SettingsMap map;
+    map.Parse(nullptr, std::string(settings.UTF8String), "Faces");
+    if (!FacesEffect::ApplyModelChange(map, [self _targetModelForRow:fromRow], [self _targetModelForRow:toRow],
+                                       &_context->GetSequenceElements().GetSequenceFaces())) return settings;
+    return [NSString stringWithUTF8String:map.AsString().c_str()];
+}
+
+// The settings to write when the user picks another face on an effect: key to
+// value, "" meaning remove. Empty when the outline stays as it is.
+- (NSDictionary<NSString*, NSString*>*)outlineSettingsForFace:(NSString*)face useState:(NSString*)useState onRow:(int)rowIndex {
+    if (!_context || !_context->IsSequenceLoaded()) return @{};
+    SettingsMap map;
+    if (useState.length > 0) map["E_CHOICE_Faces_UseState"] = std::string(useState.UTF8String);
+    if (!FacesEffect::ApplyFaceChange(map, [self _targetModelForRow:rowIndex], std::string(face.UTF8String))) return @{};
+    return @{
+        @"E_CHECKBOX_Faces_Outline" : XLShowString(map.Get("E_CHECKBOX_Faces_Outline", "")),
+        @"E_CHOICE_Faces_UseState" : XLShowString(map.Get("E_CHOICE_Faces_UseState", ""))
+    };
+}
+
+- (NSArray<NSString*>*)outlineStatesForModel:(NSString*)modelName {
+    if (!_context || !_context->HasModelManager() || !modelName) return @[];
+    Model* m = _context->GetModelManager()[std::string(modelName.UTF8String)];
+    if (!m) return @[];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const auto& [name, state] : m->GetStateInfo()) {
+        if (FacesEffect::IsOutlineState(state)) {
+            [out addObject:XLShowString(name)];
+        }
+    }
+    return out;
 }
 
 - (NSString*)seedSettingsForEffect:(NSString*)effectName onRow:(int)rowIndex {

@@ -59,6 +59,7 @@
 #include "xLightsApp.h"
 #include "render/SequenceFile.h"
 #include "effects/GlediatorEffect.h"
+#include "effects/FacesEffect.h"
 #include "effects/MovingHeadEffect.h"
 #include "effects/PicturesEffect.h"
 #include "ai/AIImageDialog.h"
@@ -1637,6 +1638,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                                                                                                    eff->GetEndTimeMS(),
                                                                                                    EFFECT_SELECTED,
                                                                                                    false);
+                                    ApplyFaceStateOutline(ef);
                                     if (res == nullptr)
                                         res = ef;
                                     if (ef != nullptr) {
@@ -1679,6 +1681,7 @@ Effect* EffectsGrid::FillRandomEffects() {
                                                                                mDropEndTimeMS,
                                                                                EFFECT_SELECTED,
                                                                                false);
+                ApplyFaceStateOutline(ef);
 
                 if (res == nullptr)
                     res = ef;
@@ -2156,6 +2159,9 @@ void EffectsGrid::DropEffectAt(int row, const std::string& effectName, const std
             }, false);
         }
         PrepareEffectFiles(effect);
+        if (std::as_const(*effect).GetSettings()["E_CHOICE_Faces_UseState"].empty()) {
+            ApplyFaceStateOutline(effect);
+        }
 
         mDropRow = row;
         xlights->ResetPanelDefaultSettings(effectName, nullptr, true);
@@ -4740,7 +4746,7 @@ void EffectsGrid::MoveSelectedEffectUp(bool shift) {
                     mSequenceElements->get_undo_mgr().CreateUndoStep();
                     Effect* ef = mSequenceElements->GetCommandExecutor().AddEffect(new_el,
                                                                                    mSelectedEffect->GetEffectName(),
-                                                                                   mSelectedEffect->GetSettingsAsString(),
+                                                                                   SettingsForMovedEffect(mSelectedEffect, new_el),
                                                                                    mSelectedEffect->GetPaletteAsString(),
                                                                                    mSelectedEffect->GetStartTimeMS(),
                                                                                    mSelectedEffect->GetEndTimeMS(),
@@ -4815,7 +4821,7 @@ void EffectsGrid::MoveSelectedEffectUp(bool shift) {
                             eff->SetTagged(false);
                             Effect* ef = mSequenceElements->GetCommandExecutor().AddEffect(el1,
                                                                                            eff->GetEffectName(),
-                                                                                           eff->GetSettingsAsString(),
+                                                                                           SettingsForMovedEffect(eff, el1),
                                                                                            eff->GetPaletteAsString(),
                                                                                            eff->GetStartTimeMS(),
                                                                                            eff->GetEndTimeMS(),
@@ -4896,7 +4902,7 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
                     mSequenceElements->get_undo_mgr().CreateUndoStep();
                     Effect* ef = mSequenceElements->GetCommandExecutor().AddEffect(new_el,
                                                                                    mSelectedEffect->GetEffectName(),
-                                                                                   mSelectedEffect->GetSettingsAsString(),
+                                                                                   SettingsForMovedEffect(mSelectedEffect, new_el),
                                                                                    mSelectedEffect->GetPaletteAsString(),
                                                                                    mSelectedEffect->GetStartTimeMS(),
                                                                                    mSelectedEffect->GetEndTimeMS(),
@@ -4972,7 +4978,7 @@ void EffectsGrid::MoveSelectedEffectDown(bool shift) {
                             eff->SetTagged(false);
                             Effect* ef = mSequenceElements->GetCommandExecutor().AddEffect(el2,
                                                                                            eff->GetEffectName(),
-                                                                                           eff->GetSettingsAsString(),
+                                                                                           SettingsForMovedEffect(eff, el2),
                                                                                            eff->GetPaletteAsString(),
                                                                                            eff->GetStartTimeMS(),
                                                                                            eff->GetEndTimeMS(),
@@ -6102,6 +6108,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                     }
                                     PrepareEffectFiles(&e);
                                 });
+                                if (_pastingNewEffect && !(_keepNamedState && !std::as_const(*ef).GetSettings()["E_CHOICE_Faces_UseState"].empty())) {
+                                    ApplyFaceStateOutline(ef);
+                                }
                                 if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
                                     sendRenderEvent(el->GetParentElement()->GetModelName(),
                                                     new_start_time,
@@ -6167,6 +6176,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                 }
                                 PrepareEffectFiles(&e);
                             });
+                            if (_pastingNewEffect && !(_keepNamedState && !std::as_const(*ef).GetSettings()["E_CHOICE_Faces_UseState"].empty())) {
+                                ApplyFaceStateOutline(ef);
+                            }
                             if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
                                 sendRenderEvent(el->GetParentElement()->GetModelName(),
                                                 mDropStartTimeMS,
@@ -6244,6 +6256,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                                 }
                                                 PrepareEffectFiles(&e);
                                             });
+                                            if (_pastingNewEffect && !(_keepNamedState && !std::as_const(*ef).GetSettings()["E_CHOICE_Faces_UseState"].empty())) {
+                                                ApplyFaceStateOutline(ef);
+                                            }
                                             if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
                                                 addedRanges.Add(eff->GetStartTimeMS(), eff->GetEndTimeMS());
                                             }
@@ -6285,6 +6300,9 @@ Effect* EffectsGrid::OldPaste(const wxString& data, const wxString& pasteDataVer
                                         }
                                         PrepareEffectFiles(&e);
                                     });
+                                    if (_pastingNewEffect && !(_keepNamedState && !std::as_const(*ef).GetSettings()["E_CHOICE_Faces_UseState"].empty())) {
+                                        ApplyFaceStateOutline(ef);
+                                    }
                                     if (!ef->GetPaletteMap().empty() && !ef->IsRenderDisabled()) {
                                         sendRenderEvent(el->GetParentElement()->GetModelName(),
                                                         start_time,
@@ -6421,6 +6439,34 @@ namespace {
             settings["E_TEXTCTRL_MH" + std::to_string(fixture) + "_Settings"] = wxJoin(newCmds, ';').ToStdString();
         }
     }
+}
+
+void EffectsGrid::ApplyFaceStateOutline(Effect* effect) {
+    if (effect == nullptr || effect->GetEffectName() != "Faces") return;
+    Element* element = effect->GetParentEffectLayer()->GetParentElement();
+    // submodel and strand rows take the parent model's faces
+    Model* model = xlights->AllModels[element->GetModelName()];
+    FacesEffect::ApplyStateOutline(mSequenceElements->GetCommandExecutor(), effect, model);
+}
+
+std::string EffectsGrid::SettingsForMovedEffect(Effect* effect, EffectLayer* destination) const {
+    std::string settings = effect->GetSettingsAsString();
+    if (effect->GetEffectName() != "Faces") return settings;
+    SettingsMap map;
+    map.Parse(nullptr, settings, "Faces");
+    const Model* from = xlights->AllModels[effect->GetParentEffectLayer()->GetParentElement()->GetModelName()];
+    const Model* to = xlights->AllModels[destination->GetParentElement()->GetModelName()];
+    if (!FacesEffect::ApplyModelChange(map, from, to, &mSequenceElements->GetSequenceFaces())) return settings;
+    return map.AsString();
+}
+
+Effect* EffectsGrid::PasteNewEffect(const wxString& data, const wxString& pasteDataVersion, bool keepNamedState) {
+    _pastingNewEffect = true;
+    _keepNamedState = keepNamedState;
+    Effect* effect = Paste(data, pasteDataVersion);
+    _pastingNewEffect = false;
+    _keepNamedState = false;
+    return effect;
 }
 
 Effect* EffectsGrid::Paste(const wxString& data, const wxString& pasteDataVersion, bool row_paste, bool layerMode) {

@@ -264,6 +264,8 @@ public:
     // model's element (including submodel/strand layers) so they follow the
     // rename. Returns the number of effects updated.
     int RenameModelFaceReferences(const std::string& modelName, const std::string& oldName, const std::string& newName);
+    // Same for a model state named as a Faces effect's outline.
+    int RenameModelStateOutlineReferences(const std::string& modelName, const std::string& oldName, const std::string& newName);
 
     bool SupportsModelBlending() const { return supportsModelBlending; }
     void SetSupportsModelBlending(bool b) { supportsModelBlending = b; }
@@ -319,6 +321,7 @@ public:
     const SongStructureManager& GetSongStructureManager() const { return mSongStructure; }
 protected:
 private:
+    int RenameFacesSetting(const std::string& modelName, const std::string& key, const std::string& oldName, const std::string& newName, const std::string& label);
     int LoadEffects(EffectLayer *layer,
         const std::string &type,
         const pugi::xml_node &effectLayerNode,

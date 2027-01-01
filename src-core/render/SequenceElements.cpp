@@ -2702,6 +2702,16 @@ bool SequenceElements::GetElementsToRender(std::vector<Element *> &models) {
 
 int SequenceElements::RenameModelFaceReferences(const std::string& modelName, const std::string& oldName, const std::string& newName)
 {
+    return RenameFacesSetting(modelName, "E_CHOICE_Faces_FaceDefinition", oldName, newName, "Rename Face");
+}
+
+int SequenceElements::RenameModelStateOutlineReferences(const std::string& modelName, const std::string& oldName, const std::string& newName)
+{
+    return RenameFacesSetting(modelName, "E_CHOICE_Faces_UseState", oldName, newName, "Rename State");
+}
+
+int SequenceElements::RenameFacesSetting(const std::string& modelName, const std::string& key, const std::string& oldName, const std::string& newName, const std::string& label)
+{
     if (oldName == newName || oldName.empty() || newName.empty()) {
         return 0;
     }
@@ -2711,7 +2721,7 @@ int SequenceElements::RenameModelFaceReferences(const std::string& modelName, co
     }
 
     int count = 0;
-    ScopedCommandBatch batch(GetCommandExecutor(), "Rename Face");
+    ScopedCommandBatch batch(GetCommandExecutor(), label);
     auto scanLayer = [&](EffectLayer* layer) {
         for (int k = 0; k < layer->GetEffectCount(); ++k) {
             Effect* eff = layer->GetEffect(k);
@@ -2719,9 +2729,9 @@ int SequenceElements::RenameModelFaceReferences(const std::string& modelName, co
             if (effName != "Faces" && effName != "CoroFaces") {
                 continue;
             }
-            if (eff->GetSettings().Get("E_CHOICE_Faces_FaceDefinition", "") == oldName) {
+            if (eff->GetSettings().Get(key, "") == oldName) {
                 // The rename itself isn't undoable, so neither is this.
-                GetCommandExecutor().SetEffectSetting(eff, "E_CHOICE_Faces_FaceDefinition", newName, false);
+                GetCommandExecutor().SetEffectSetting(eff, key, newName, false);
                 ++count;
             }
         }
