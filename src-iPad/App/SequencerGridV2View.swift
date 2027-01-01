@@ -2209,6 +2209,7 @@ struct SequencerGridV2View: View {
             waveformHeight: metrics.waveformHeight,
             hasAudio: viewModel.hasAudio,
             peaks: viewModel.hasAudio ? viewModel.waveformPeaks : [],
+            msPerPeak: viewModel.waveformMSPerPeak,
             scrollOffsetX: Binding(
                 get: { timeline.hScrollOffsetPx },
                 set: { timeline.hScrollOffsetPx = $0 }),

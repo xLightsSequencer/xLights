@@ -28,6 +28,10 @@ XLIGHTS/NUTCRACKER RELEASE NOTES
     -bug (ryanbuzzanca)          iPad - Stop ends the preview loop of a selected effect
     -bug (ryanbuzzanca)          iPad - The model rows could be scrolled out of sight. Now they stop
                                  at the last one
+    -bug (ryanbuzzanca)          Spectrogram: the last moment of the audio was drawn on to the right
+                                 edge. Now it is empty after the end of the audio
+    -bug (ryanbuzzanca)          iPad - The waveform is at the right time when it ends before the
+                                 sequence or its effects do, and at a close zoom
     -bug (ryanbuzzanca)          The log could show a user name and password that were part of a web
                                  or controller address
     -enh (AGFazio)               Import Effects: moving heads sequenced with DMX effects can be converted to Moving Head
