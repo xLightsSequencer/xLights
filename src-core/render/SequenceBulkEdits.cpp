@@ -16,6 +16,8 @@
 #include "Element.h"
 #include "SequenceEditCapture.h"
 #include "SequenceElements.h"
+#include "../effects/EffectManager.h"
+#include "../effects/RenderableEffect.h"
 #include "../utils/string_utils.h"
 
 #include <algorithm>
@@ -346,7 +348,7 @@ std::vector<PresetEffect> ParsePreset(const std::string& data) {
 
 } // namespace
 
-PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::vector<EffectLayer*>& rowLayers,
+PresetApplyResult ApplyPreset(SequenceElements& seq, const std::string& data, const std::string& version, const std::vector<EffectLayer*>& rowLayers,
                               const std::vector<PresetTarget>& targets, bool usingLayers, const std::string& label) {
     PresetApplyResult result;
     const std::vector<PresetEffect> preset = ParsePreset(data);

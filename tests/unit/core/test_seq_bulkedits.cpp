@@ -11,6 +11,7 @@
 #include "render/SequenceElements.h"
 #include "render/SequenceMutationGuard.h"
 #include "render/UndoManager.h"
+#include "xLightsVersion.h"
 
 #include <algorithm>
 #include <map>
@@ -288,13 +289,14 @@ struct PresetFixture : SeqFixture {
 
     // Applies the preset, requires that to be one undo step, and checks that
     // undo restores the state before and redo the state after.
-    PresetApplyResult Apply(const std::string& data, const std::vector<PresetTarget>& targets, bool usingLayers = false) {
+    PresetApplyResult Apply(const std::string& data, const std::vector<PresetTarget>& targets, bool usingLayers = false,
+                            const std::string& version = xlights_version_string) {
         Undo().Clear();
         const std::string before = Describe();
         const size_t rowsBefore = Rows().size();
         const unsigned serial = Undo().GetStepSerial();
         Recorder rec(Exec());
-        PresetApplyResult r = ApplyPreset(se, data, Rows(), targets, usingLayers);
+        PresetApplyResult r = ApplyPreset(se, data, version, Rows(), targets, usingLayers);
         const std::string after = Describe();
         const size_t rowsAfter = Rows().size();
         CHECK(after != before);
@@ -375,7 +377,7 @@ TEST_CASE("Apply Preset leaves a locked target alone", "[seq][bulk][undo][preset
     SECTION("the only target") {
         f.Undo().Clear();
         const std::string before = f.Describe();
-        PresetApplyResult r = ApplyPreset(f.se, PresetData({ { "On", 0, 200 } }), f.Rows(), { f.On(locked) }, false);
+        PresetApplyResult r = ApplyPreset(f.se, PresetData({ { "On", 0, 200 } }), xlights_version_string, f.Rows(), { f.On(locked) }, false);
         CHECK(r.added == 0);
         CHECK(r.changed.empty());
         CHECK(f.Describe() == before);
@@ -412,7 +414,7 @@ TEST_CASE("Apply Preset with a preset that holds no effects changes nothing", "[
     f.Undo().Clear();
     const std::string before = f.Describe();
     for (const std::string& data : { std::string(), PresetData({}), std::string("On\tx"), PresetData({ { "On", 500, 500 } }) }) {
-        CHECK(ApplyPreset(f.se, data, f.Rows(), { f.On(old) }, false).changed.empty());
+        CHECK(ApplyPreset(f.se, data, xlights_version_string, f.Rows(), { f.On(old) }, false).changed.empty());
     }
     CHECK(f.Describe() == before);
     CHECK_FALSE(f.Undo().CanUndo());
@@ -426,6 +428,26 @@ TEST_CASE("Apply Preset takes a target that is listed twice once", "[seq][bulk][
     CHECK(Times(f.Layer(0)) == std::vector<std::pair<int, int>>{ { 1000, 1500 } });
 }
 
+TEST_CASE("Apply Preset brings the settings of an older preset up to date", "[seq][bulk][undo][preset]") {
+    const std::string old = "CopyFormat1\t0\t1\t0\t0\t-1\tNO_PASTE_BY_CELL\n"
+                            "Circles\tE_CHECKBOX_Circles_Bubbles=1\tC_BUTTON_Palette1=#FF0000\t0\t500\t0\t-1000\tNO_PASTE_BY_CELL\tLAYER:0\n";
+    PresetFixture f;
+    const PresetTarget target{ f.RowOf(f.Layer(0)), 1000 };
+    auto oldBubbles = [&]() { return f.Layer(0)->GetEffect(0)->GetSettings().GetBool("E_CHECKBOX_Circles_Pre_2027_01_Bubbles"); };
+    SECTION("saved by an older version") {
+        f.Apply(old, { target }, false, "2026.24.1");
+        CHECK(oldBubbles());
+    }
+    SECTION("saved without a version, using layers") {
+        f.Apply(old, { target }, true, "");
+        CHECK(oldBubbles());
+    }
+    SECTION("saved by this version") {
+        f.Apply(old, { target });
+        CHECK_FALSE(oldBubbles());
+    }
+}
+
 // The iPad undoes a delete or a move to another row outside UndoManager: it
 // adds the effect again, unrecorded. Older recorded steps must still find it.
 TEST_CASE("Undo of Apply Preset finds an effect that was deleted and put back", "[seq][bulk][undo][preset]") {
@@ -433,7 +455,7 @@ TEST_CASE("Undo of Apply Preset finds an effect that was deleted and put back", 
     Effect* old = f.Add(f.Layer(0), "Bars", 1000, 2000);
     f.Undo().Clear();
     const std::string before = f.Describe();
-    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), f.Rows(), { f.On(old) }, false);
+    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), xlights_version_string, f.Rows(), { f.On(old) }, false);
     const std::string after = f.Describe();
     Effect* added = f.Layer(0)->GetEffect(0);
     const SeqObjectId uid = added->GetUid();
@@ -470,7 +492,7 @@ TEST_CASE("Redo of Apply Preset survives the host undoing an earlier edit of its
     setBars("1");
     const std::string start = f.Describe();
     setBars("2");
-    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), f.Rows(), { f.On(old) }, false);
+    ApplyPreset(f.se, PresetData({ { "On", 0, 500 } }), xlights_version_string, f.Rows(), { f.On(old) }, false);
     const std::string after = f.Describe();
 
     f.Undo().UndoLastStep();
